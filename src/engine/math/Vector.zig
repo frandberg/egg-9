@@ -1,0 +1,314 @@
+const std = @import("std");
+const assert = std.debug.assert;
+const fields = std.meta.fields;
+const fieldNames = std.meta.fieldNames;
+const testing = std.testing;
+const expectEql = testing.expectEqual;
+const expectAproxEql = testing.expectApproxEqRel;
+
+pub fn Vec(comptime element_count: comptime_int, comptime T: type) type {
+    const VecT = switch (element_count) {
+        2 => Vec2(T),
+        3 => Vec3(T),
+        4 => Vec4(T),
+        else => @compileError(std.fmt.comptimePrint("Only vectors of length 2, 3 and 4 are suported but got : {}\n", .{element_count})),
+    };
+    validateVector(VecT);
+    return VecT;
+}
+
+pub fn Vec2(comptime T: type) type {
+    return struct {
+        x: T,
+        y: T,
+    };
+}
+
+pub fn Vec3(comptime T: type) type {
+    return struct {
+        x: T,
+        y: T,
+        z: T,
+    };
+}
+
+pub fn Vec4(comptime T: type) type {
+    return struct {
+        x: T,
+        y: T,
+        z: T,
+        w: T,
+    };
+}
+
+pub fn add(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
+    const T = @TypeOf(a);
+    validateVector(T);
+
+    var result: T = undefined;
+    inline for (comptime fieldNames(T)) |name| {
+        @field(result, name) = @field(a, name) + @field(b, name);
+    }
+    return result;
+}
+
+test add {
+    const a = Vec3(u32){ .x = 1, .y = 2, .z = 3 };
+    const b = Vec3(u32){ .x = 4, .y = 5, .z = 6 };
+
+    const result = add(a, b);
+    const expected: Vec3(u32) = .{ .x = 5, .y = 7, .z = 9 };
+    try expectEql(expected, result);
+}
+
+pub fn addScalar(vec: anytype, scalar: ElemT(@TypeOf(vec))) @TypeOf(vec) {
+    const T = @TypeOf(vec);
+    validateVector(T);
+
+    var result: T = undefined;
+    inline for (comptime fieldNames(T)) |name| {
+        @field(result, name) = @field(vec, name) + scalar;
+    }
+    return result;
+}
+
+test addScalar {
+    const v = Vec2(u32){ .x = 3, .y = 4 };
+    const scalar: u32 = 5;
+
+    const result: Vec2(u32) = addScalar(v, scalar);
+    const expected: Vec2(u32) = .{ .x = 8, .y = 9 };
+    try expectEql(expected, result);
+}
+
+pub fn sub(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
+    const T = @TypeOf(a);
+    validateVector(T);
+
+    var result: T = undefined;
+    inline for (comptime fieldNames(T)) |name| {
+        @field(result, name) = @field(a, name) - @field(b, name);
+    }
+    return result;
+}
+
+test sub {
+    const a = Vec2(u32){ .x = 5, .y = 7 };
+    const b = Vec2(u32){ .x = 2, .y = 3 };
+
+    const result = sub(a, b);
+    const expected: Vec2(u32) = .{ .x = 3, .y = 4 };
+    try expectEql(expected, result);
+}
+
+pub fn subScalar(v: anytype, scalar: ElemT(@TypeOf(v))) @TypeOf(v) {
+    return addScalar(v, -scalar);
+}
+
+test subScalar {
+    const v = Vec3(i32){ .x = 10, .y = 20, .z = 30 };
+    const scalar: i32 = 5;
+
+    const result: Vec3(i32) = subScalar(v, scalar);
+    const expected: Vec3(i32) = .{ .x = 5, .y = 15, .z = 25 };
+    try expectEql(expected, result);
+}
+
+pub fn mulScalar(v: anytype, scalar: ElemT(@TypeOf(v))) @TypeOf(v) {
+    const T = @TypeOf(v);
+    validateVector(T);
+
+    var result: T = undefined;
+    inline for (comptime fieldNames(T)) |name| {
+        @field(result, name) = @field(v, name) * scalar;
+    }
+    return result;
+}
+
+test mulScalar {
+    const v = Vec4(u32){ .x = 1, .y = 2, .z = 3, .w = 4 };
+    const scalar: u32 = 2;
+
+    const result: Vec4(u32) = mulScalar(v, scalar);
+    const expected: Vec4(u32) = .{ .x = 2, .y = 4, .z = 6, .w = 8 };
+    try expectEql(expected, result);
+}
+
+pub fn dot(a: anytype, b: @TypeOf(a)) ElemT(@TypeOf(a)) {
+    const T = @TypeOf(a);
+    validateVector(T);
+    var result: ElemT(T) = 0;
+    inline for (comptime fieldNames(T)) |name| {
+        result += @field(a, name) * @field(b, name);
+    }
+    return result;
+}
+
+test dot {
+    const a = Vec3(u32){ .x = 1, .y = 2, .z = 3 };
+    const b = Vec3(u32){ .x = 4, .y = 5, .z = 6 };
+
+    const result = dot(a, b);
+    const expected: u32 = 32; // 1*4 + 2*5 + 3*6
+    try expectEql(expected, result);
+}
+
+pub fn length(v: anytype) ElemT(@TypeOf(v)) {
+    const T = @TypeOf(v);
+    validateVector(T);
+
+    var sum: ElemT(T) = 0;
+    inline for (comptime fieldNames(T)) |name| {
+        const element = @field(v, name);
+        sum += @as(ElemT(T), element) * @as(ElemT(T), element);
+    }
+    return std.math.sqrt(sum);
+}
+
+test length {
+    const v = Vec3(f32){ .x = 1, .y = 2, .z = 2 };
+
+    const result = length(v);
+    const expected: f32 = 3.0; // sqrt(1^2 + 2^2 + 2^2) = sqrt(9) = 3
+    try expectAproxEql(expected, result, std.math.floatEps(f32));
+}
+
+//returns 0 for zero vectors
+pub fn normalize(v: anytype) @TypeOf(v) {
+    const T = @TypeOf(v);
+    validateVector(T);
+
+    if (@typeInfo(ElemT(T)) != .float) {
+        @compileError("Cannot normalize vector with non-floating point elements");
+    }
+
+    const len = length(v);
+    if (len == 0) {
+        return v;
+    }
+
+    var result: T = undefined;
+    inline for (comptime fieldNames(T)) |name| {
+        @field(result, name) = @field(v, name) / len;
+    }
+    return result;
+}
+
+test normalize {
+    const v = Vec2(f32){ .x = 3, .y = 4 };
+
+    const result = normalize(v);
+    const expected: Vec2(f32) = .{ .x = 0.6, .y = 0.8 };
+    try expectAproxEql(expected.x, result.x, std.math.floatEps(f32));
+}
+
+pub fn lerp(a: anytype, b: @TypeOf(a), t: ElemT(@TypeOf(a))) @TypeOf(a) {
+    const T = @TypeOf(a);
+    validateVector(T);
+
+    var result: T = undefined;
+    inline for (comptime fieldNames(T)) |name| {
+        const a_elem = @field(a, name);
+        const b_elem = @field(b, name);
+        @field(result, name) = a_elem + (b_elem - a_elem) * t;
+    }
+    return result;
+}
+
+test lerp {
+    const a = Vec2(f32){ .x = 0.0, .y = 0.0 };
+    const b = Vec2(f32){ .x = 10.0, .y = 20.0 };
+    const t: f32 = 0.5;
+
+    const result = lerp(a, b, t);
+    const expected: Vec2(f32) = .{ .x = 5.0, .y = 10.0 };
+    try expectAproxEql(expected.x, result.x, std.math.floatEps(f32));
+    try expectAproxEql(expected.y, result.y, std.math.floatEps(f32));
+}
+
+pub fn eql(a: anytype, b: @TypeOf(a)) bool {
+    const T = @TypeOf(a);
+    validateVector(T);
+
+    inline for (comptime fieldNames(T)) |name| {
+        if (@field(a, name) != @field(b, name)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+pub fn simd(v: anytype) SimdT(@TypeOf(v)) {
+    const T = @TypeOf(v);
+    var result: SimdT(@TypeOf(v)) = undefined;
+    inline for (comptime fieldNames(T), 0..) |name, idx| {
+        const element = @field(v, name);
+        result[idx] = element;
+    }
+    return result;
+}
+
+pub fn fromSimd(simd_vec: anytype) StructVecT(@TypeOf(simd_vec)) {
+    const T = StructVecT(@TypeOf(simd_vec));
+    var result: T = undefined;
+    inline for (comptime fieldNames(T), 0..) |name, idx| {
+        const element = simd_vec[idx];
+        @field(result, name) = element;
+    }
+    return result;
+}
+
+pub fn SimdT(comptime T: type) type {
+    validateVector(T);
+    const element_count = fieldNames(T).len;
+    const ElementT = ElemT(T);
+    return @Vector(element_count, ElementT);
+}
+
+pub fn StructVecT(comptime T: type) type {
+    const type_info = @typeInfo(T);
+    if (type_info != .vector) {
+        @compileError("Type is not a Simd Vector");
+    }
+    const len = type_info.vector.len;
+    const ElementT = type_info.vector.child;
+    return Vec(len, ElementT);
+}
+
+pub fn ElemT(comptime T: type) type {
+    return fields(T)[0].type;
+}
+
+pub fn elementCount(comptime T: type) comptime_int {
+    return fieldNames(T).len;
+}
+
+pub fn isVector(comptime T: type) bool {
+    if (@typeInfo(T) != .@"struct") {
+        return false;
+    }
+
+    const ElementT = ElemT(T);
+    const element_count = elementCount(T);
+    switch (@typeInfo(ElementT)) {
+        .int, .float => {},
+        else => return false,
+    }
+    if (@sizeOf(T) != @sizeOf(ElementT) * element_count) {
+        return false;
+    }
+    if (element_count < 2) {
+        return false;
+    }
+    for (fields(T)) |field| {
+        if (field.type != ElementT) {
+            return false;
+        }
+    }
+    return true;
+}
+pub fn validateVector(comptime T: type) void {
+    if (!comptime isVector(T)) {
+        @compileError(std.fmt.comptimePrint("Type {} is not a valid vector type\n", .{T}));
+    }
+}

@@ -1,0 +1,320 @@
+const std = @import("std");
+const vk = @import("vulkan");
+const utils = @import("utils");
+const math = @import("math");
+
+const ContextCore = @import("../Context/ContextCore.zig");
+
+const wsi = @import("../Context/window_system_integration.zig");
+const Queue = @import("../Context/Queue.zig");
+
+const vulkan_common = @import("../common.zig");
+
+const Attachment = @import("Attachment.zig");
+
+const max_frames_in_flight = vulkan_common.max_frames_in_flight;
+const Swapchain = @This();
+
+const Instance = vk.InstanceProxy;
+const Device = vk.DeviceProxy;
+const log = std.log.scoped(.presenter);
+
+swapchain: vk.SwapchainKHR,
+surface: vk.SurfaceKHR,
+
+format: vk.Format,
+size: math.Size2Du,
+
+present_queue: Queue,
+
+images: [max_frames_in_flight]vk.Image,
+image_views: [max_frames_in_flight]vk.ImageView,
+acquired_indices: [max_frames_in_flight]?u32 = .{null} ** max_frames_in_flight,
+
+image_indices: utils.ArrayMap(u32, u32, max_frames_in_flight) = .empty,
+
+image_count: u32,
+sempahores: Semaphores,
+
+present_mode: vk.PresentModeKHR,
+
+pub fn init(
+    core: *const ContextCore,
+    surface_provider: wsi.SurfaceProvider,
+) !Swapchain {
+    const instance = core.instance;
+    const surface = try surface_provider.createSurface(instance.handle);
+    const desired_size = surface_provider.size();
+    errdefer instance.destroySurfaceKHR(surface, null);
+
+    return .create(core, surface, desired_size, null, core.vk_allocator);
+}
+
+pub fn deinit(self: *const Swapchain, core: *const ContextCore) void {
+    log.info("destroying swapchin", .{});
+
+    core.device.destroySwapchainKHR(self.swapchain, core.vk_allocator);
+    for (0..self.image_count) |i| {
+        core.device.destroyImageView(self.image_views[i], core.vk_allocator);
+    }
+    for (0..max_frames_in_flight) |i| {
+        core.device.destroySemaphore(self.sempahores.image_avalible[i], core.vk_allocator);
+        core.device.destroySemaphore(self.sempahores.render_finished[i], core.vk_allocator);
+    }
+    core.instance.destroySurfaceKHR(self.surface, null);
+}
+
+pub fn reinit(
+    self: *Swapchain,
+    core: *const ContextCore,
+    desired_size: math.Size2Du,
+    vk_allocator: ?*const vk.AllocationCallbacks,
+) !void {
+    const old_swapchain = self.*;
+    self.* = try .create(core, self.surface, desired_size, old_swapchain, vk_allocator);
+    old_swapchain.deinit(core, vk_allocator);
+}
+
+pub fn acquire(self: *Swapchain, frame_index: usize) !Attachment {
+    const index = frame_index % max_frames_in_flight;
+    const result = try self.backend_core.device.acquireNextImageKHR(self.swapchain, std.math.maxInt(u64), self.sempahores.image_avalible[index], .null_handle);
+    switch (result.result) {
+        .success => {},
+        .suboptimal_khr => {
+            log.warn("suboptimal swapchain, consider recreating it", .{});
+        },
+        else => return error.AcquireNextImageFailed,
+    }
+    self.image_indices[frame_index % max_frames_in_flight] = result.image_index;
+    return attachment(self, result.image_index);
+}
+
+fn attachment(self: *const Swapchain, image_index: u32) Attachment {
+    return .{
+        .image = self.images[image_index],
+        .view = self.image_views[image_index],
+        .format = self.format,
+        .size = self.size,
+        .last_usage = .undefined,
+    };
+}
+
+pub fn imageAvalible(self: *const Swapchain, image_index: u32) vk.Semaphore {
+    const index = image_index % max_frames_in_flight;
+    return self.sempahores.image_avalible[index];
+}
+
+pub fn renderFinished(self: *const Swapchain, image_index: u32) vk.Semaphore {
+    const index = image_index % max_frames_in_flight;
+    return self.sempahores.render_finished[index];
+}
+
+pub fn present(self: Swapchain, frame_index: usize) !void {
+    const image_index = self.image_indices[frame_index % max_frames_in_flight].?;
+    const wait_semaphore = self.sempahores.render_finished[frame_index % max_frames_in_flight];
+
+    const present_info = vk.PresentInfoKHR{
+        .wait_semaphore_count = 1,
+        .p_wait_semaphores = @ptrCast(&wait_semaphore),
+        .swapchain_count = 1,
+        .p_swapchains = @ptrCast(&self.swapchain),
+        .p_image_indices = @ptrCast(&image_index),
+    };
+    const result = try self.present_queue.handle.presentKHR(&present_info);
+    if (result != .success) {
+        log.err("failed to present swapchain image: {}", .{result});
+        return error.PresentFailed;
+    }
+}
+
+const SupportInfo = struct {
+    capabilities: vk.SurfaceCapabilitiesKHR,
+    formats: []const vk.SurfaceFormatKHR,
+    present_modes: []const vk.PresentModeKHR,
+
+    fn query(allocator: std.mem.Allocator, instance: vk.InstanceProxy, physicla_device: vk.PhysicalDevice, surface: vk.SurfaceKHR) !SupportInfo {
+        const capabilities = try instance.getPhysicalDeviceSurfaceCapabilitiesKHR(physicla_device, surface);
+        const formats = try instance.getPhysicalDeviceSurfaceFormatsAllocKHR(physicla_device, surface, allocator);
+        const present_modes = try instance.getPhysicalDeviceSurfacePresentModesAllocKHR(physicla_device, surface, allocator);
+
+        return .{
+            .capabilities = capabilities,
+            .formats = formats,
+            .present_modes = present_modes,
+        };
+    }
+
+    fn selectSurfaceFormat(self: SupportInfo, prefered_formats: []const vk.SurfaceFormatKHR) vk.SurfaceFormatKHR {
+        for (prefered_formats) |pref_format| {
+            for (self.formats) |avail_format| {
+                if (avail_format.format == pref_format.format and avail_format.color_space == pref_format.color_space) {
+                    return avail_format;
+                }
+            }
+        }
+        return self.formats[0];
+    }
+
+    fn selectPresentMode(self: SupportInfo) vk.PresentModeKHR {
+        for (self.present_modes) |availible_mode| {
+            if (availible_mode == .mailbox_khr) {
+                return .mailbox_khr;
+            }
+        }
+        return .fifo_khr;
+    }
+
+    fn release(self: SupportInfo, allocator: std.mem.Allocator) void {
+        allocator.free(self.formats);
+        allocator.free(self.present_modes);
+    }
+};
+
+fn create(
+    core: *const ContextCore,
+    surface: vk.SurfaceKHR,
+    desired_size: math.Size2Du,
+    old_swapchain: ?Swapchain,
+    vk_allocator: ?*const vk.AllocationCallbacks,
+) !Swapchain {
+    var alloc_buffer: [4096]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&alloc_buffer);
+    const support_info: SupportInfo = try .query(fba.allocator(), core.instance, core.physical_device, surface);
+
+    var sharing_mode: vk.SharingMode = .exclusive;
+    var queue_family_indices: [2]u32 = .{ core.present_queue.family_index, 0 };
+    var queue_family_count: u32 = 1;
+
+    if (core.graphics_queue.family_index != core.present_queue.family_index) {
+        sharing_mode = .concurrent;
+        queue_family_indices[1] = core.graphics_queue.family_index;
+        queue_family_count = 2;
+    }
+
+    const prefered_formats = [_]vk.SurfaceFormatKHR{
+        .{ .format = .b8g8r8a8_srgb, .color_space = .srgb_nonlinear_khr },
+        .{ .format = .r8g8b8a8_srgb, .color_space = .srgb_nonlinear_khr },
+    };
+
+    // const prefered_present_modes = [_]vk.PresentModeKHR{
+    //     .mailbox_khr,
+    //     .immediate_khr,
+    // };
+    const surface_format = support_info.selectSurfaceFormat(&prefered_formats);
+    const present_mode = support_info.selectPresentMode();
+
+    var image_count = support_info.capabilities.min_image_count + 1;
+    if (support_info.capabilities.max_image_count != 0 and
+        image_count > support_info.capabilities.max_image_count)
+    {
+        image_count = support_info.capabilities.max_image_count;
+    }
+
+    const extent =
+        if (support_info.capabilities.current_extent.width != std.math.maxInt(u32))
+            support_info.capabilities.current_extent
+        else
+            vk.Extent2D{
+                .width = std.math.clamp(
+                    desired_size.width,
+                    support_info.capabilities.min_image_extent.width,
+                    support_info.capabilities.max_image_extent.width,
+                ),
+                .height = std.math.clamp(
+                    desired_size.height,
+                    support_info.capabilities.min_image_extent.height,
+                    support_info.capabilities.max_image_extent.height,
+                ),
+            };
+
+    const create_info = vk.SwapchainCreateInfoKHR{
+        .surface = surface,
+        .min_image_count = image_count,
+        .image_format = surface_format.format,
+        .image_color_space = surface_format.color_space,
+        .image_extent = extent,
+        .image_array_layers = 1,
+        .image_usage = .{ .color_attachment_bit = true },
+        .image_sharing_mode = sharing_mode,
+        .queue_family_index_count = queue_family_count,
+        .p_queue_family_indices = &queue_family_indices,
+        .pre_transform = support_info.capabilities.current_transform,
+        .composite_alpha = .{ .opaque_bit_khr = true },
+        .present_mode = present_mode,
+        .clipped = .true,
+        .old_swapchain = if (old_swapchain) |sc| sc.swapchain else .null_handle,
+    };
+
+    const swapchain = try core.device.createSwapchainKHR(&create_info, vk_allocator);
+
+    var images: [max_frames_in_flight]vk.Image = undefined;
+    const result = try core.device.getSwapchainImagesKHR(swapchain, &image_count, &images);
+    std.debug.assert(result == .success);
+
+    var image_views: [max_frames_in_flight]vk.ImageView = undefined;
+    for (images[0..image_count], 0..) |image, i| {
+        const view_create_info: vk.ImageViewCreateInfo = .{
+            .image = image,
+            .view_type = .@"2d",
+            .format = surface_format.format,
+            .components = .{
+                .r = .identity,
+                .g = .identity,
+                .b = .identity,
+                .a = .identity,
+            },
+            .subresource_range = .{
+                .aspect_mask = .{ .color_bit = true },
+                .base_mip_level = 0,
+                .level_count = 1,
+                .base_array_layer = 0,
+                .layer_count = 1,
+            },
+        };
+        image_views[i] = try core.device.createImageView(&view_create_info, vk_allocator);
+    }
+
+    const sempahores = if (old_swapchain) |old_sc| old_sc.sempahores else try Semaphores.init(core.device, vk_allocator);
+    const size: math.Size2Du = .{
+        .width = extent.width,
+        .height = extent.height,
+    };
+
+    log.info("created swapchain", .{});
+    return .{
+        .present_mode = present_mode,
+        .swapchain = swapchain,
+        .sempahores = sempahores,
+        .present_queue = core.present_queue,
+        .surface = surface,
+        .images = images,
+        .image_views = image_views,
+        .image_count = image_count,
+        .format = surface_format.format,
+        .size = size,
+    };
+}
+
+const Semaphores = struct {
+    image_avalible: [max_frames_in_flight]vk.Semaphore,
+    render_finished: [max_frames_in_flight]vk.Semaphore,
+
+    pub fn init(device: Device, vk_allocator: ?*const vk.AllocationCallbacks) !Semaphores {
+        const create_info: vk.SemaphoreCreateInfo = .{};
+
+        var image_avalible: [max_frames_in_flight]vk.Semaphore = undefined;
+        for (0..max_frames_in_flight) |i| {
+            image_avalible[i] = try device.createSemaphore(&create_info, vk_allocator);
+        }
+
+        var render_finished: [max_frames_in_flight]vk.Semaphore = undefined;
+        for (0..max_frames_in_flight) |i| {
+            render_finished[i] = try device.createSemaphore(&create_info, vk_allocator);
+        }
+
+        return .{
+            .image_avalible = image_avalible,
+            .render_finished = render_finished,
+        };
+    }
+};
