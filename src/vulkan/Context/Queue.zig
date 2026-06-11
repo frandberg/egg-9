@@ -9,8 +9,8 @@ handle: vk.QueueProxy,
 family_index: u32,
 
 pub const Queues = struct {
-    graphics: Queue,
-    present: Queue,
+    graphics: ?Queue = null,
+    present: ?Queue = null,
 };
 pub const FamilyIndices = RoleStruct(?u32);
 pub const FamilyScore = RoleStruct(u32);
@@ -36,13 +36,15 @@ pub fn familyIsComplete(indices: FamilyIndices, required: Roles) bool {
     return true;
 }
 
-pub fn uniqueFamilyIndices(indices: FamilyIndices, allocator: std.mem.Allocator) ![]const u32 {
-    var set: std.AutoArrayHashMapUnmanaged(u32, void) = .empty;
+pub fn uniqueFamilyIndices(indices: FamilyIndices, required: Roles, allocator: std.mem.Allocator) ![]const u32 {
+    var set: std.array_hash_map.Auto(u32, void) = .empty;
     defer set.deinit(allocator);
 
     inline for (comptime std.meta.fieldNames(Roles)) |field| {
-        if (@field(indices, field)) |index| {
-            try set.put(allocator, index, {});
+        if (@field(required, field)) {
+            if (@field(indices, field)) |index| {
+                try set.put(allocator, index, {});
+            }
         }
     }
     const indices_slice = try allocator.alloc(u32, set.keys().len);
@@ -55,7 +57,7 @@ pub fn getQueueHandles(
     family_indices: FamilyIndices,
     queue_roles: Roles,
 ) Queues {
-    var queues: Queues = undefined;
+    var queues: Queues = .{};
     inline for (comptime std.meta.fieldNames(Roles)) |field| {
         if (@field(queue_roles, field)) {
             const family_index = @field(family_indices, field).?;
@@ -113,7 +115,7 @@ fn getQueueFamilyRoles(
     physical_device: vk.PhysicalDevice,
     wsi_support: wsi.Support,
 ) ![]const Roles {
-    var family_roloes: std.ArrayList(Roles) = .empty;
+    var family_roles: std.ArrayList(Roles) = .empty;
 
     const queue_family_properties =
         try instance.getPhysicalDeviceQueueFamilyPropertiesAlloc(physical_device, allocator);
@@ -130,9 +132,9 @@ fn getQueueFamilyRoles(
         if (wsi_support.checkPhysicalDeviceSurfaceSupport(instance.handle, physical_device, @intCast(index))) {
             roles.present = true;
         }
-        try family_roloes.append(allocator, roles);
+        try family_roles.append(allocator, roles);
     }
-    return family_roloes.toOwnedSlice(allocator);
+    return family_roles.toOwnedSlice(allocator);
 }
 
 fn calculateQueueFamilyScore(capabilities: Roles) FamilyScore {

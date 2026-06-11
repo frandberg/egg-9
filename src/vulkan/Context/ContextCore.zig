@@ -3,7 +3,6 @@ const builtin = @import("builtin");
 const vk = @import("vulkan");
 const wsi = @import("window_system_integration.zig");
 
-const vk_common = @import("../common.zig");
 const Queue = @import("Queue.zig");
 const SurfaceProvider = wsi.SurfaceProvider;
 
@@ -14,6 +13,16 @@ pub const Config = struct {
     enable_validation_layers: bool = true,
     enable_rendering: bool = true,
     enable_presentation: bool = true,
+};
+
+const DeviceRequirements = struct {
+    queue_roles: Queue.Roles,
+    features: Features,
+};
+
+const SelectedPhysicalDevice = struct {
+    physical_device: vk.PhysicalDevice,
+    device_info: PhysicalDeviceInfo,
 };
 
 vk_allocator: ?*const vk.AllocationCallbacks,
@@ -28,14 +37,11 @@ memory_props: vk.PhysicalDeviceMemoryProperties,
 device: Device,
 
 graphics_queue: Queue,
-present_queue: Queue,
+present_queue: ?Queue,
 
 const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
 const log = std.log.scoped(.vulkan_context);
-const assert = std.debug.assert;
-const optimize_mode = builtin.mode;
-const max_frames_in_flight = vk_common.max_frames_in_flight;
 
 const vk_instance_proc_addr = @extern(
     vk.PfnGetInstanceProcAddr,
@@ -57,6 +63,7 @@ pub fn init(
 
     var vki: vk.InstanceWrapper = undefined;
     const vk_allocator: ?*const vk.AllocationCallbacks = null;
+    const requirements = requirementsFromConfig(config);
 
     const enable_debug_messenger = config.enable_validation_layers;
     const instance = try createInstance(
@@ -79,26 +86,14 @@ pub fn init(
     errdefer if (debug_messenger) |messenger|
         instance.destroyDebugUtilsMessengerEXT(messenger, vk_allocator);
 
-    const physical_device = try pickPhysicalDevice(
+    const selected_device = try pickPhysicalDevice(
         allocator,
         instance,
         wsi_support,
+        requirements,
     );
-    const device_info = try PhysicalDeviceInfo.get(
-        allocator,
-        instance,
-        physical_device,
-        wsi_support,
-    );
-
-    if (device_info.queue_family_indices.graphics == null and
-        (config.enable_rendering or config.enable_presentation))
-    {
-        return error.NoGraphicsQueue;
-    }
-    if (device_info.queue_family_indices.present == null and config.enable_presentation) {
-        return error.NoPresentQueue;
-    }
+    const physical_device = selected_device.physical_device;
+    const device_info = selected_device.device_info;
 
     var vkd: vk.DeviceWrapper = undefined;
 
@@ -108,14 +103,13 @@ pub fn init(
         &vkd,
         physical_device,
         device_info,
-        config.enable_rendering,
-        config.enable_presentation,
+        requirements,
         vk_allocator,
     );
     errdefer device.destroyDevice(vk_allocator);
     log.info("Logical device created", .{});
 
-    const queues = Queue.getQueueHandles(device, device_info.queue_family_indices, .{ .graphics = true, .present = true });
+    const queues = Queue.getQueueHandles(device, device_info.queue_family_indices, requirements.queue_roles);
 
     const memory_info = instance.getPhysicalDeviceMemoryProperties(physical_device);
 
@@ -129,7 +123,7 @@ pub fn init(
         .physical_device = physical_device,
         .device_info = device_info,
         .device = device,
-        .graphics_queue = queues.graphics,
+        .graphics_queue = queues.graphics.?,
         .present_queue = queues.present,
         .memory_props = memory_info,
     };
@@ -196,11 +190,24 @@ fn createInstance(
     return vk.InstanceProxy.init(instance_raw, vki);
 }
 
+fn requirementsFromConfig(config: Config) DeviceRequirements {
+    return .{
+        .queue_roles = .{
+            .graphics = true,
+            .present = config.enable_presentation,
+        },
+        .features = .{
+            .dynamic_rendering = config.enable_rendering,
+            .synchronization_2 = true,
+        },
+    };
+}
+
 fn createDebugMessenger(instance: Instance, vk_allocator: ?*const vk.AllocationCallbacks) !vk.DebugUtilsMessengerEXT {
     const create_info: vk.DebugUtilsMessengerCreateInfoEXT = .{
         .message_severity = .{
             //.verbose_bit_ext = true,
-            //   .info_bit_ext = true,
+            .info_bit_ext = true,
             .warning_bit_ext = true,
             .error_bit_ext = true,
         },
@@ -245,12 +252,18 @@ fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, m
     return .false;
 }
 
-fn pickPhysicalDevice(arena: std.mem.Allocator, instance: Instance, wsi_support: wsi.Support) !vk.PhysicalDevice {
+fn pickPhysicalDevice(
+    arena: std.mem.Allocator,
+    instance: Instance,
+    wsi_support: wsi.Support,
+    requirements: DeviceRequirements,
+) !SelectedPhysicalDevice {
     const devices = try instance.enumeratePhysicalDevicesAlloc(arena);
     defer arena.free(devices);
 
     var best_score: u32 = 0;
     var best_index: ?usize = null;
+    var best_info: ?PhysicalDeviceInfo = null;
     for (devices, 0..) |device, index| {
         const candidate = try PhysicalDeviceInfo.get(
             arena,
@@ -258,16 +271,18 @@ fn pickPhysicalDevice(arena: std.mem.Allocator, instance: Instance, wsi_support:
             device,
             wsi_support,
         );
-        const score = try scorePhysicalDevice(
-            candidate,
-        );
+        const score = try scorePhysicalDevice(arena, instance, device, candidate, requirements);
         if (score > best_score) {
             best_score = score;
             best_index = index;
+            best_info = candidate;
         }
     }
     if (best_index) |index| {
-        return devices[index];
+        return .{
+            .physical_device = devices[index],
+            .device_info = best_info.?,
+        };
     } else {
         return error.NoSuitablePhysicalDevice;
     }
@@ -290,17 +305,23 @@ pub const PhysicalDeviceInfo = struct {
 };
 
 fn scorePhysicalDevice(
+    arena: std.mem.Allocator,
+    instance: Instance,
+    physical_device: vk.PhysicalDevice,
     device_candidate: PhysicalDeviceInfo,
+    requirements: DeviceRequirements,
 ) !u32 {
-    const queue_roles = Queue.Roles{
-        .graphics = true,
-        .present = true,
-    };
-    if (!Queue.familyIsComplete(device_candidate.queue_family_indices, queue_roles)) {
+    if (!Queue.familyIsComplete(device_candidate.queue_family_indices, requirements.queue_roles)) {
         return 0;
     }
 
-    if (!device_candidate.features.dynamic_rendering) {
+    if (!device_candidate.features.satisfies(requirements.features)) {
+        return 0;
+    }
+
+    if (requirements.queue_roles.present and
+        !try deviceHasExtension(arena, instance, physical_device, vk.extensions.khr_swapchain.name))
+    {
         return 0;
     }
 
@@ -318,17 +339,35 @@ fn scorePhysicalDevice(
     return score;
 }
 
+fn deviceHasExtension(
+    arena: std.mem.Allocator,
+    instance: Instance,
+    physical_device: vk.PhysicalDevice,
+    extension_name: [*:0]const u8,
+) !bool {
+    const supported_extensions = try instance.enumerateDeviceExtensionPropertiesAlloc(physical_device, null, arena);
+    defer arena.free(supported_extensions);
+
+    for (supported_extensions) |extension| {
+        const supported_name = std.mem.span(@as([*:0]const u8, @ptrCast(&extension.extension_name)));
+        if (std.mem.eql(u8, supported_name, std.mem.span(extension_name))) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 fn createLogicalDevice(
     allocator: std.mem.Allocator,
     instance: Instance,
     vkd: *vk.DeviceWrapper,
     physical_device: vk.PhysicalDevice,
     info: PhysicalDeviceInfo,
-    enalbe_rendering: bool,
-    enable_presentation: bool,
+    requirements: DeviceRequirements,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) !Device {
-    const indices = try Queue.uniqueFamilyIndices(info.queue_family_indices, allocator);
+    const indices = try Queue.uniqueFamilyIndices(info.queue_family_indices, requirements.queue_roles, allocator);
     defer allocator.free(indices);
 
     var queue_create_info_buffer: [2]vk.DeviceQueueCreateInfo = undefined;
@@ -351,19 +390,12 @@ fn createLogicalDevice(
     const supported_extensions = try instance.enumerateDeviceExtensionPropertiesAlloc(physical_device, null, allocator);
     defer allocator.free(supported_extensions);
 
-    var features_13 = vk.PhysicalDeviceVulkan13Features{
-        .dynamic_rendering = if (enalbe_rendering) .true else .false,
-        .synchronization_2 = .true,
-    };
-    const features: vk.PhysicalDeviceFeatures2 = .{
-        .features = .{},
-        .p_next = &features_13,
-    };
+    const features = try requirements.features.features2(allocator);
 
     for (supported_extensions) |extension| {
         const extension_name = std.mem.span(@as([*:0]const u8, @ptrCast(&extension.extension_name)));
 
-        if (std.mem.eql(u8, extension_name, vk.extensions.khr_swapchain.name) and enable_presentation) {
+        if (std.mem.eql(u8, extension_name, vk.extensions.khr_swapchain.name) and requirements.queue_roles.present) {
             try extensions.appendBounded(vk.extensions.khr_swapchain.name);
         }
         if (std.mem.eql(u8, extension_name, vk.extensions.khr_portability_subset.name) and builtin.os.tag == .macos) {
@@ -418,6 +450,16 @@ pub const Features = struct {
             suported_features.synchronization_2 = false;
         }
         return suported_features;
+    }
+
+    fn satisfies(self: Features, required: Features) bool {
+        if (required.dynamic_rendering and !self.dynamic_rendering) {
+            return false;
+        }
+        if (required.synchronization_2 and !self.synchronization_2) {
+            return false;
+        }
+        return true;
     }
 
     fn features2(self: Features, arena: std.mem.Allocator) !vk.PhysicalDeviceFeatures2 {

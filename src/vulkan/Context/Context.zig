@@ -17,8 +17,6 @@ pub fn init(allocator: std.mem.Allocator, config: Config, wsi_support: wsi.Suppo
     const core = try ContextCore.init(config, wsi_support);
     const resource_manager = ResourceManager.init(allocator);
 
-    std.debug.print("size of ContextCore: {}\n", .{@sizeOf(ContextCore)});
-
     return .{
         .core = core,
         .resource_manager = resource_manager,

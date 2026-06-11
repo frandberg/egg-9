@@ -180,12 +180,13 @@ fn create(
     var alloc_buffer: [4096]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&alloc_buffer);
     const support_info: SupportInfo = try .query(fba.allocator(), core.instance, core.physical_device, surface);
+    const present_queue = core.present_queue orelse return error.MissingPresentQueue;
 
     var sharing_mode: vk.SharingMode = .exclusive;
-    var queue_family_indices: [2]u32 = .{ core.present_queue.family_index, 0 };
+    var queue_family_indices: [2]u32 = .{ present_queue.family_index, 0 };
     var queue_family_count: u32 = 1;
 
-    if (core.graphics_queue.family_index != core.present_queue.family_index) {
+    if (core.graphics_queue.family_index != present_queue.family_index) {
         sharing_mode = .concurrent;
         queue_family_indices[1] = core.graphics_queue.family_index;
         queue_family_count = 2;
@@ -285,7 +286,7 @@ fn create(
         .present_mode = present_mode,
         .swapchain = swapchain,
         .sempahores = sempahores,
-        .present_queue = core.present_queue,
+        .present_queue = present_queue,
         .surface = surface,
         .images = images,
         .image_views = image_views,

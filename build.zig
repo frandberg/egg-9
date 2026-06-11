@@ -41,7 +41,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     const window_system_import = std.Build.Module.Import{ .name = "window_system", .module = window_system };
 
     const engine = b.addModule("engine", .{
-        .root_source_file = b.path("src/Engine/root.zig"),
+        .root_source_file = b.path("src/engine/root.zig"),
         .target = target,
         .imports = &.{ math_import, utils_import, graphics_import, window_system_import },
     });
@@ -56,7 +56,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     });
     const vk_import = std.Build.Module.Import{ .name = "vulkan", .module = vk_dep.module("vulkan-zig") };
     const vulkan_api = b.addModule("vulkan_api", .{
-        .root_source_file = b.path("src/Vulkan/root.zig"),
+        .root_source_file = b.path("src/vulkan/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{ vk_import, graphics_import, math_import, utils_import },
@@ -74,7 +74,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     zglfw_import.module.addImport(vk_import.name, vk_import.module);
 
     const glfw_api = b.addModule("glfw_api", .{
-        .root_source_file = b.path("src/Glfw/root.zig"),
+        .root_source_file = b.path("src/glfw/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{ zglfw_import, utils_import, math_import, window_system_import, vulkan_api_import, graphics_import },
