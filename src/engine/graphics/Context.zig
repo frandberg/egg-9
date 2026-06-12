@@ -14,10 +14,15 @@ pub fn createSurface(self: Context, provider: wsi.SurfaceProvider) !wsi.SurfaceH
     return surface_handle;
 }
 
+pub fn destroySurface(self: Context, surface_handle: wsi.SurfaceHandle) void {
+    self.vtab.destroySurface(self.ctx, surface_handle);
+}
+
 pub fn api(self: Context) ApiId {
     return self.vtab.api();
 }
 
 pub const VTab = struct {
     api: *const fn () ApiId,
+    destroy_surface: *const fn (ctx: *anyopaque, surface_handle: wsi.SurfaceHandle) void,
 };

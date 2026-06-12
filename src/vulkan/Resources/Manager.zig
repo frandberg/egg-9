@@ -1,12 +1,14 @@
 const std = @import("std");
 const Swapchain = @import("Swapchain.zig");
 
-const gfx = @import("graphics");
+const engine = @import("engine");
+const Gfx = engine.Graphics;
 const ContextCore = @import("../Context/ContextCore.zig");
 const wsi = @import("../Context/window_system_integration.zig");
 
+const log = std.log.scoped(.vulkan_resource_manager);
 const ResourceManager = @This();
-const SwapchainMap = std.array_hash_map.Auto(gfx.wsi.SurfaceHandle, Swapchain);
+const SwapchainMap = std.array_hash_map.Auto(Gfx.wsi.SurfaceHandle, Swapchain);
 
 allocator: std.mem.Allocator,
 swapchains: SwapchainMap = .empty,
@@ -24,7 +26,7 @@ pub fn deinit(self: *ResourceManager, ctx_core: *const ContextCore) void {
     self.swapchains.deinit(self.allocator);
 }
 
-pub fn createSwapchain(self: *ResourceManager, ctx_core: *const ContextCore, surface_provider: wsi.SurfaceProvider, surface_handle: gfx.wsi.SurfaceHandle) !void {
+pub fn createSwapchain(self: *ResourceManager, ctx_core: *const ContextCore, surface_provider: wsi.SurfaceProvider, surface_handle: Gfx.wsi.SurfaceHandle) !void {
     if (self.swapchains.contains(surface_handle)) {
         return error.AlreadyExists;
     }
@@ -33,8 +35,11 @@ pub fn createSwapchain(self: *ResourceManager, ctx_core: *const ContextCore, sur
     try self.swapchains.put(self.allocator, surface_handle, swaphcain);
 }
 
-pub fn destroySwapchain(self: *ResourceManager, ctx_core: *const ContextCore, surface_handle: gfx.SurfaceHandle) !void {
-    const swapchain = try self.swapchains.get(surface_handle);
+pub fn destroySwapchain(self: *ResourceManager, ctx_core: *const ContextCore, surface_handle: Gfx.wsi.SurfaceHandle) void {
+    const swapchain = self.swapchains.get(surface_handle) orelse {
+        log.warn("Trying to destroy non existant swapchain: {f}", .{surface_handle});
+        return;
+    };
     swapchain.deinit(ctx_core);
-    self.swapchains.remove(surface_handle);
+    _ = self.swapchains.swapRemove(surface_handle);
 }

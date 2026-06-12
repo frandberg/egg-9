@@ -3,14 +3,16 @@ const utils = @import("utils");
 const glfw = @import("glfw");
 const math = @import("math");
 const vk = @import("vulkan");
-const ws = @import("window_system");
+const engine = @import("engine");
 const gfx = @import("graphics");
 
 const assert = std.debug.assert;
 
 const Manager = @This();
-const WindowSpec = ws.window.Spec;
-const WindowHandle = ws.window.Handle;
+
+const WindowSystem = engine.WindowSystem;
+const WindowSpec = WindowSystem.window.Spec;
+const WindowHandle = WindowSystem.window.Handle;
 
 const log = std.log.scoped(.glfw_window_manager);
 

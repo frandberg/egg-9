@@ -1,12 +1,14 @@
 const std = @import("std");
 const wsi = @import("window_system_integration.zig");
-const gfx = @import("graphics");
+const engine = @import("engine");
+const Gfx = engine.Graphics;
 const ContextCore = @import("ContextCore.zig");
 const ResourceManager = @import("../Resources/Manager.zig");
 
+const GfxContext = Gfx.Context;
 const VulkanContext = @This();
 
-const vulkan_api_id = gfx.ApiId.generate(.vulkan, @typeName(@This()));
+const vulkan_api_id = Gfx.ApiId.generate(.vulkan, @typeName(@This()));
 
 pub const Config = ContextCore.Config;
 
@@ -28,21 +30,27 @@ pub fn deinit(self: *VulkanContext) void {
     self.core.deinit();
 }
 
-pub fn graphicsContext(self: *VulkanContext) gfx.Context {
+pub fn graphicsContext(self: *VulkanContext) GfxContext {
     return .{
         .ctx = self,
         .vtab = &vtab,
     };
 }
 
-pub fn createSurface(self: *VulkanContext, surface_provider: wsi.SurfaceProvider, surface_handle: gfx.wsi.SurfaceHandle) anyerror!void {
+pub fn createSurface(self: *VulkanContext, surface_provider: wsi.SurfaceProvider, surface_handle: Gfx.wsi.SurfaceHandle) anyerror!void {
     try self.resource_manager.createSwapchain(&self.core, surface_provider, surface_handle);
 }
 
-fn api() gfx.ApiId {
+fn destroySurface(ctx: *anyopaque, surface_handle: Gfx.wsi.SurfaceHandle) void {
+    const self: *VulkanContext = @ptrCast(@alignCast(ctx));
+    self.resource_manager.destroySwapchain(&self.core, surface_handle);
+}
+
+fn api() Gfx.ApiId {
     return vulkan_api_id;
 }
 
-const vtab: gfx.Context.VTab = .{
+const vtab: GfxContext.VTab = .{
     .api = &api,
+    .destroy_surface = &destroySurface,
 };

@@ -1,12 +1,13 @@
 const std = @import("std");
 const math = @import("math");
 const glfw = @import("glfw");
-const gfx = @import("graphics");
-const ws = @import("window_system");
+const engine = @import("engine");
+const Gfx = engine.Graphics;
+const ws = @import("window_system_api");
 const vk_api = @import("vulkan_api");
 
-const SurfaceProvider = gfx.wsi.SurfaceProvider;
-const SurfaceHandle = gfx.wsi.SurfaceHandle;
+const SurfaceProvider = Gfx.wsi.SurfaceProvider;
+const SurfaceHandle = Gfx.wsi.SurfaceHandle;
 
 const vk = struct {
     const Instance = vk_api.wsi.Instance;
@@ -42,7 +43,7 @@ pub fn vulkanWsiSupport() vk.WsiSupport {
     };
 }
 
-fn createSurface(ctx: *anyopaque, gfx_ctx: gfx.Context, handle: SurfaceHandle) anyerror!void {
+fn createSurface(ctx: *anyopaque, gfx_ctx: Gfx.Context, handle: SurfaceHandle) anyerror!void {
     const window: *glfw.Window = @ptrCast(ctx);
     const gfx_api_id = gfx_ctx.api();
     if (gfx_api_id.eql(vk.api_id)) {

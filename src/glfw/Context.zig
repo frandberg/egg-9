@@ -1,14 +1,16 @@
 const std = @import("std");
 const glfw = @import("glfw");
-const ws = @import("window_system");
-const gfx = @import("graphics");
+const engine = @import("engine");
+const Gfx = engine.Graphics;
 
 const WindowManager = @import("WindowManager.zig");
 const gi = @import("graphics_integration.zig");
 
+const WindowSystem = engine.WindowSystem;
+
 const Context = @This();
-const WindowHandle = ws.window.Handle;
-const WindowSpec = ws.window.Spec;
+const WindowHandle = WindowSystem.WindowHandle;
+const WindowSpec = WindowSystem.WindowSpec;
 
 allocator: std.mem.Allocator,
 window_manager: WindowManager,
@@ -31,7 +33,7 @@ pub fn deinit(self: *Context) void {
     glfw.terminate();
 }
 
-pub fn windowSystemContext(self: *Context) ws.Context {
+pub fn windowSystemContext(self: *Context) WindowSystem.Context {
     return .{
         .ctx = self,
         .vtab = &vtab,
@@ -48,7 +50,7 @@ fn destroyWindow(ctx: *anyopaque, handle: WindowHandle) void {
     self.window_manager.destroyWindow(handle);
 }
 
-fn windowSurfaceProvider(ctx: *anyopaque, handle: WindowHandle) ?gfx.wsi.SurfaceProvider {
+fn windowSurfaceProvider(ctx: *anyopaque, handle: WindowHandle) ?Gfx.wsi.SurfaceProvider {
     const self: *Context = @ptrCast(@alignCast(ctx));
     const window = self.window_manager.windows.get(handle) orelse return null;
     return gi.windowSurfaceProvider(window);
@@ -58,7 +60,7 @@ fn pollEvents(_: *anyopaque) void {
     glfw.pollEvents();
 }
 
-const vtab: ws.Context.VTab = .{
+const vtab: WindowSystem.Context.VTab = .{
     .create_window = &createWindow,
     .destroy_window = &destroyWindow,
     .window_surface_provider = &windowSurfaceProvider,
