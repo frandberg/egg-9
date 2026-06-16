@@ -1,6 +1,5 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const utils = @import("utils");
 const math = @import("math");
 
 const ContextCore = @import("../Context/ContextCore.zig");
@@ -31,8 +30,6 @@ images: [max_frames_in_flight]vk.Image,
 image_views: [max_frames_in_flight]vk.ImageView,
 acquired_indices: [max_frames_in_flight]?u32 = .{null} ** max_frames_in_flight,
 
-image_indices: utils.ArrayMap(u32, u32, max_frames_in_flight) = .empty,
-
 image_count: u32,
 sempahores: Semaphores,
 
@@ -42,25 +39,18 @@ pub fn init(
     core: *const ContextCore,
     surface_provider: wsi.SurfaceProvider,
 ) !Swapchain {
-    const instance = core.instance;
-    const surface = try surface_provider.createSurface(instance.handle);
+    const surface = try surface_provider.createSurface(core.instance.handle);
     const desired_size = surface_provider.size();
-    errdefer instance.destroySurfaceKHR(surface, null);
+    errdefer core.instance.destroySurfaceKHR(surface, null);
 
-    return .create(core, surface, desired_size, null, core.vk_allocator);
+    return .create(core, surface, desired_size, null);
 }
 
 pub fn deinit(self: *const Swapchain, core: *const ContextCore) void {
-    log.info("destroying swapchin", .{});
+    log.info("destroying swapchain", .{});
 
-    core.device.destroySwapchainKHR(self.swapchain, core.vk_allocator);
-    for (0..self.image_count) |i| {
-        core.device.destroyImageView(self.image_views[i], core.vk_allocator);
-    }
-    for (0..max_frames_in_flight) |i| {
-        core.device.destroySemaphore(self.sempahores.image_avalible[i], core.vk_allocator);
-        core.device.destroySemaphore(self.sempahores.render_finished[i], core.vk_allocator);
-    }
+    self.destroySwapchainResources(core);
+    self.sempahores.deinit(core.device, core.vk_allocator);
     core.instance.destroySurfaceKHR(self.surface, null);
 }
 
@@ -68,16 +58,20 @@ pub fn reinit(
     self: *Swapchain,
     core: *const ContextCore,
     desired_size: math.Size2Du,
-    vk_allocator: ?*const vk.AllocationCallbacks,
 ) !void {
     const old_swapchain = self.*;
-    self.* = try .create(core, self.surface, desired_size, old_swapchain, vk_allocator);
-    old_swapchain.deinit(core, vk_allocator);
+    self.* = try .create(core, self.surface, desired_size, old_swapchain);
+    (&old_swapchain).destroySwapchainResources(core);
 }
 
-pub fn acquire(self: *Swapchain, frame_index: usize) !Attachment {
+pub fn acquire(self: *Swapchain, core: *const ContextCore, frame_index: usize) !Attachment {
     const index = frame_index % max_frames_in_flight;
-    const result = try self.backend_core.device.acquireNextImageKHR(self.swapchain, std.math.maxInt(u64), self.sempahores.image_avalible[index], .null_handle);
+    const result = try core.device.acquireNextImageKHR(
+        self.swapchain,
+        std.math.maxInt(u64),
+        self.sempahores.image_avalible[index],
+        .null_handle,
+    );
     switch (result.result) {
         .success => {},
         .suboptimal_khr => {
@@ -85,7 +79,7 @@ pub fn acquire(self: *Swapchain, frame_index: usize) !Attachment {
         },
         else => return error.AcquireNextImageFailed,
     }
-    self.image_indices[frame_index % max_frames_in_flight] = result.image_index;
+    self.acquired_indices[index] = result.image_index;
     return attachment(self, result.image_index);
 }
 
@@ -109,9 +103,12 @@ pub fn renderFinished(self: *const Swapchain, image_index: u32) vk.Semaphore {
     return self.sempahores.render_finished[index];
 }
 
-pub fn present(self: Swapchain, frame_index: usize) !void {
-    const image_index = self.image_indices[frame_index % max_frames_in_flight].?;
-    const wait_semaphore = self.sempahores.render_finished[frame_index % max_frames_in_flight];
+pub fn present(self: *Swapchain, frame_index: usize) !void {
+    const index = frame_index % max_frames_in_flight;
+    defer self.acquired_indices[index] = null;
+
+    const image_index = self.acquired_indices[index] orelse return error.MissingAcquiredImage;
+    const wait_semaphore = self.sempahores.render_finished[index];
 
     const present_info = vk.PresentInfoKHR{
         .wait_semaphore_count = 1,
@@ -124,6 +121,13 @@ pub fn present(self: Swapchain, frame_index: usize) !void {
     if (result != .success) {
         log.err("failed to present swapchain image: {}", .{result});
         return error.PresentFailed;
+    }
+}
+
+fn destroySwapchainResources(self: *const Swapchain, core: *const ContextCore) void {
+    core.device.destroySwapchainKHR(self.swapchain, core.vk_allocator);
+    for (0..self.image_count) |i| {
+        core.device.destroyImageView(self.image_views[i], core.vk_allocator);
     }
 }
 
@@ -175,7 +179,6 @@ fn create(
     surface: vk.SurfaceKHR,
     desired_size: math.Size2Du,
     old_swapchain: ?Swapchain,
-    vk_allocator: ?*const vk.AllocationCallbacks,
 ) !Swapchain {
     var alloc_buffer: [4096]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&alloc_buffer);
@@ -208,8 +211,9 @@ fn create(
     if (support_info.capabilities.max_image_count != 0 and
         image_count > support_info.capabilities.max_image_count)
     {
-        image_count = support_info.capabilities.max_image_count;
+        image_count = @min(support_info.capabilities.max_image_count, max_frames_in_flight);
     }
+    image_count = @min(image_count, max_frames_in_flight);
 
     const extent =
         if (support_info.capabilities.current_extent.width != std.math.maxInt(u32))
@@ -246,7 +250,7 @@ fn create(
         .old_swapchain = if (old_swapchain) |sc| sc.swapchain else .null_handle,
     };
 
-    const swapchain = try core.device.createSwapchainKHR(&create_info, vk_allocator);
+    const swapchain = try core.device.createSwapchainKHR(&create_info, core.vk_allocator);
 
     var images: [max_frames_in_flight]vk.Image = undefined;
     const result = try core.device.getSwapchainImagesKHR(swapchain, &image_count, &images);
@@ -272,10 +276,10 @@ fn create(
                 .layer_count = 1,
             },
         };
-        image_views[i] = try core.device.createImageView(&view_create_info, vk_allocator);
+        image_views[i] = try core.device.createImageView(&view_create_info, core.vk_allocator);
     }
 
-    const sempahores = if (old_swapchain) |old_sc| old_sc.sempahores else try Semaphores.init(core.device, vk_allocator);
+    const sempahores = if (old_swapchain) |old_sc| old_sc.sempahores else try Semaphores.init(core.device, core.vk_allocator);
     const size: math.Size2Du = .{
         .width = extent.width,
         .height = extent.height,
@@ -300,16 +304,13 @@ const Semaphores = struct {
     image_avalible: [max_frames_in_flight]vk.Semaphore,
     render_finished: [max_frames_in_flight]vk.Semaphore,
 
-    pub fn init(device: Device, vk_allocator: ?*const vk.AllocationCallbacks) !Semaphores {
+    fn init(device: Device, vk_allocator: ?*const vk.AllocationCallbacks) !Semaphores {
         const create_info: vk.SemaphoreCreateInfo = .{};
 
         var image_avalible: [max_frames_in_flight]vk.Semaphore = undefined;
-        for (0..max_frames_in_flight) |i| {
-            image_avalible[i] = try device.createSemaphore(&create_info, vk_allocator);
-        }
-
         var render_finished: [max_frames_in_flight]vk.Semaphore = undefined;
         for (0..max_frames_in_flight) |i| {
+            image_avalible[i] = try device.createSemaphore(&create_info, vk_allocator);
             render_finished[i] = try device.createSemaphore(&create_info, vk_allocator);
         }
 
@@ -317,5 +318,12 @@ const Semaphores = struct {
             .image_avalible = image_avalible,
             .render_finished = render_finished,
         };
+    }
+
+    fn deinit(self: Semaphores, device: Device, vk_allocator: ?*const vk.AllocationCallbacks) void {
+        for (&self.image_avalible, &self.render_finished) |img_avalible, render_fin| {
+            device.destroySemaphore(img_avalible, vk_allocator);
+            device.destroySemaphore(render_fin, vk_allocator);
+        }
     }
 };

@@ -5,8 +5,10 @@ const Gfx = engine.Graphics;
 
 const WindowManager = @import("WindowManager.zig");
 const gi = @import("graphics_integration.zig");
+const EventQueue = @import("EventQueue.zig");
 
 const WindowSystem = engine.WindowSystem;
+const Event = WindowSystem.Event;
 
 const Context = @This();
 const WindowHandle = WindowSystem.WindowHandle;
@@ -14,6 +16,7 @@ const WindowSpec = WindowSystem.WindowSpec;
 
 allocator: std.mem.Allocator,
 window_manager: WindowManager,
+event_queue: EventQueue,
 
 const log = std.log.scoped(.glfw_context);
 pub fn init(allocator: std.mem.Allocator) !Context {
@@ -21,28 +24,36 @@ pub fn init(allocator: std.mem.Allocator) !Context {
     errdefer glfw.terminate();
 
     const window_manager = WindowManager.init(allocator);
+    const event_queue = EventQueue.init(allocator);
 
     return .{
         .allocator = allocator,
         .window_manager = window_manager,
+        .event_queue = event_queue,
     };
 }
 
 pub fn deinit(self: *Context) void {
     self.window_manager.deinit();
+    self.event_queue.deinit();
     glfw.terminate();
 }
 
 pub fn windowSystemContext(self: *Context) WindowSystem.Context {
     return .{
         .ctx = self,
-        .vtab = &vtab,
+        .vtab = &.{
+            .create_window = &createWindow,
+            .destroy_window = &destroyWindow,
+            .window_surface_provider = &windowSurfaceProvider,
+            .poll_events = &pollEvents,
+        },
     };
 }
 
 fn createWindow(ctx: *anyopaque, handle: WindowHandle, spec: WindowSpec) anyerror!void {
     const self: *Context = @ptrCast(@alignCast(ctx));
-    try self.window_manager.createWindow(handle, spec);
+    try self.window_manager.createWindow(handle, spec, &self.event_queue);
 }
 
 fn destroyWindow(ctx: *anyopaque, handle: WindowHandle) void {
@@ -56,8 +67,11 @@ fn windowSurfaceProvider(ctx: *anyopaque, handle: WindowHandle) ?Gfx.wsi.Surface
     return gi.windowSurfaceProvider(window);
 }
 
-fn pollEvents(_: *anyopaque) void {
+fn pollEvents(ctx: *anyopaque, allocator: std.mem.Allocator) []const Event {
+    const self: *Context = @ptrCast(@alignCast(ctx));
     glfw.pollEvents();
+
+    return self.event_queue.getEvents(allocator);
 }
 
 const vtab: WindowSystem.Context.VTab = .{

@@ -1,6 +1,6 @@
 const std = @import("std");
 
-pub fn DistinctHandle(comptime tag: @EnumLiteral(), IntT: type) type {
+pub fn DistinctInt(comptime tag: @EnumLiteral(), IntT: type) type {
     if (@typeInfo(IntT) != .int) {
         @compileError("IntT must be an integer type");
     }

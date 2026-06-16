@@ -1,10 +1,10 @@
 const std = @import("std");
 
-const distinct_handle = @import("distinct_handle.zig");
+const distinct_int = @import("distinct_int.zig");
 const array_map = @import("array_map.zig");
 const union_map = @import("union_map.zig");
 
-pub const DistinctHandle = distinct_handle.DistinctHandle;
+pub const DistinctInt = distinct_int.DistinctInt;
 
 pub const ArrayMap = array_map.ArrayMap;
 

@@ -52,5 +52,5 @@ fn api() Gfx.ApiId {
 
 const vtab: GfxContext.VTab = .{
     .api = &api,
-    .destroy_surface = &destroySurface,
+    .destroySurface = &destroySurface,
 };

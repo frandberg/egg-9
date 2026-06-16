@@ -1,15 +1,19 @@
 const std = @import("std");
 const Gfx = @import("../graphics/Graphics.zig");
 const utils = @import("utils");
+const event = @import("event.zig");
 
 pub const Context = @import("Context.zig");
 pub const window = @import("window.zig");
+pub const Event = event.Event;
 
 pub const WindowHandle = window.Handle;
 pub const WindowSpec = window.Spec;
+
 const SurfaceHandle = Gfx.wsi.SurfaceHandle;
 
 const log = std.log.scoped(.window_system);
+
 const WindowSystem = @This();
 
 const WindowSurfaceMap = std.array_hash_map.Auto(WindowHandle, SurfaceHandle);
@@ -32,10 +36,18 @@ pub fn deinit(self: *WindowSystem) void {
     self.window_to_surface.deinit(self.allocator);
 }
 
+pub fn pollEvents(self: *WindowSystem, allocator: std.mem.Allocator) []const Event {
+    return self.ws_ctx.pollEvents(allocator);
+}
+
 pub fn createWindow(self: *WindowSystem, spec: WindowSpec) !WindowHandle {
     const window_handle = try self.ws_ctx.createWindow(spec);
-    const surface_provider = self.ws_ctx.windowSurfaceProvider(window_handle).?;
+    errdefer self.ws_ctx.destroyWindow(window_handle);
+
+    const surface_provider = self.ws_ctx.windowSurfaceProvider(window_handle) orelse return error.NoSurfaceProvider;
+
     const surface_handle = try self.gfx_ctx.createSurface(surface_provider);
+    errdefer self.gfx_ctx.destroySurface(surface_handle);
 
     try self.window_to_surface.put(self.allocator, window_handle, surface_handle);
     return window_handle;

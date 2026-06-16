@@ -24,5 +24,5 @@ pub fn api(self: Context) ApiId {
 
 pub const VTab = struct {
     api: *const fn () ApiId,
-    destroy_surface: *const fn (ctx: *anyopaque, surface_handle: wsi.SurfaceHandle) void,
+    destroySurface: *const fn (ctx: *anyopaque, surface_handle: wsi.SurfaceHandle) void,
 };

@@ -1,7 +1,7 @@
 const utils = @import("utils");
 const GraphicsContext = @import("Context.zig");
 
-pub const SurfaceHandle = utils.DistinctHandle(.surface, u32);
+pub const SurfaceHandle = utils.DistinctInt(.surface, u32);
 
 pub const SurfaceProvider = struct {
     ctx: *anyopaque,

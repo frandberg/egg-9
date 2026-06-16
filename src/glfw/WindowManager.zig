@@ -2,9 +2,7 @@ const std = @import("std");
 const utils = @import("utils");
 const glfw = @import("glfw");
 const math = @import("math");
-const vk = @import("vulkan");
 const engine = @import("engine");
-const gfx = @import("graphics");
 
 const assert = std.debug.assert;
 
@@ -14,14 +12,20 @@ const WindowSystem = engine.WindowSystem;
 const WindowSpec = WindowSystem.window.Spec;
 const WindowHandle = WindowSystem.window.Handle;
 
+const EventQueue = @import("EventQueue.zig");
+const Event = engine.WindowSystem.Event;
+
 const log = std.log.scoped(.glfw_window_manager);
 
-const WindowMap = std.array_hash_map.Auto(WindowHandle, *glfw.Window);
+const HandleToWindowMap = std.array_hash_map.Auto(WindowHandle, *glfw.Window);
+const WindowToHandleMap = std.array_hash_map.Auto(*glfw.Window, WindowHandle);
 
 pub const empty = Manager{};
 
 allcoator: std.mem.Allocator,
-windows: WindowMap = .empty,
+
+windows: HandleToWindowMap = .empty,
+handles: WindowToHandleMap = .empty,
 
 pub fn init(allocator: std.mem.Allocator) Manager {
     return .{
@@ -34,9 +38,10 @@ pub fn deinit(self: *Manager) void {
         window.destroy();
     }
     self.windows.deinit(self.allcoator);
+    self.handles.deinit(self.allcoator);
 }
 
-pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec) anyerror!void {
+pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec, event_queue: *EventQueue) anyerror!void {
     const glfwDefaultWindowHints = @extern(*const fn () callconv(.c) void, .{
         .name = "glfwDefaultWindowHints",
         .library_name = "glfw",
@@ -55,8 +60,16 @@ pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec) anye
         null,
         null,
     );
+    errdefer window.destroy();
 
     try self.windows.put(self.allcoator, handle, window);
+    errdefer _ = self.windows.swapRemove(handle);
+
+    try self.handles.put(self.allcoator, window, handle);
+    errdefer _ = self.handles.swapRemove(self.allcoator, window);
+
+    window.setUserPointer(event_queue);
+    EventCallbacks.setUp(window);
 }
 
 pub fn destroyWindow(self: *Manager, handle: WindowHandle) void {
@@ -65,5 +78,16 @@ pub fn destroyWindow(self: *Manager, handle: WindowHandle) void {
         return;
     };
     window.value.destroy();
-    std.debug.assert(self.windows.swapRemove(handle));
+
+    std.debug.assert(self.handles.swapRemove(window.value));
 }
+
+const EventCallbacks = struct {
+    fn setUp(window: *glfw.Window) void {
+        _ = window.setCloseCallback(&onQuit);
+    }
+    fn onQuit(window: *glfw.Window) callconv(.c) void {
+        const event_queue: *EventQueue = window.getUserPointer(EventQueue).?;
+        event_queue.push(Event{ .window_quit = {} });
+    }
+};

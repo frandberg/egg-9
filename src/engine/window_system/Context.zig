@@ -1,5 +1,9 @@
+const std = @import("std");
 const Gfx = @import("../graphics/Graphics.zig");
 const window = @import("window.zig");
+const event = @import("event.zig");
+
+const Event = event.Event;
 
 const Context = @This();
 
@@ -20,8 +24,8 @@ pub fn windowSurfaceProvider(self: Context, handle: window.Handle) ?Gfx.wsi.Surf
     return self.vtab.window_surface_provider(self.ctx, handle);
 }
 
-pub fn pollEvents(self: Context) void {
-    self.vtab.poll_events(self.ctx);
+pub fn pollEvents(self: Context, allocator: std.mem.Allocator) []const Event {
+    return self.vtab.poll_events(self.ctx, allocator);
 }
 
 pub const VTab = struct {
@@ -30,5 +34,5 @@ pub const VTab = struct {
 
     window_surface_provider: *const fn (*anyopaque, window.Handle) ?Gfx.wsi.SurfaceProvider,
 
-    poll_events: *const fn (*anyopaque) void,
+    poll_events: *const fn (*anyopaque, std.mem.Allocator) []const Event,
 };
