@@ -18,7 +18,7 @@ const vk = struct {
     const SurfaceProvider = vk_api.wsi.SurfaceProvider;
     const WsiSupport = vk_api.wsi.Support;
 
-    const api_id = vk_api.api_id;
+    const api_id = vk_api.Context.vulkan_api_id;
 };
 
 const log = std.log.scoped(.glfw_graphics_integration);

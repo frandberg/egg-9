@@ -33,6 +33,9 @@ pub fn init(allocator: std.mem.Allocator, ws_ctx: Context, gfx_ctx: Gfx.Context)
 }
 
 pub fn deinit(self: *WindowSystem) void {
+    for (self.window_to_surface.keys()) |window_handle| {
+        self.ws_ctx.destroyWindow(window_handle);
+    }
     self.window_to_surface.deinit(self.allocator);
 }
 
@@ -56,6 +59,7 @@ pub fn createWindow(self: *WindowSystem, spec: WindowSpec) !WindowHandle {
 pub fn destroyWindow(self: *WindowSystem, window_handle: WindowHandle) void {
     if (self.window_to_surface.fetchSwapRemove(window_handle)) |kv| {
         const surface_handle = kv.value;
+
         self.gfx_ctx.destroySurface(surface_handle);
         self.ws_ctx.destroyWindow(window_handle);
     } else {

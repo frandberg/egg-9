@@ -40,7 +40,6 @@ pub fn main(_: std.process.Init) !void {
         io,
         .{ .ws = ws_ctx, .gfx = gfx_ctx },
     );
-
     defer app.deinit();
     app.app_ctx.pushLayer(layer);
 

@@ -4,28 +4,40 @@ const engine = @import("engine");
 const Gfx = engine.Graphics;
 const ContextCore = @import("ContextCore.zig");
 const ResourceManager = @import("../Resources/Manager.zig");
+const common = @import("../common.zig");
+const Frame = @import("Frame.zig");
 
 const GfxContext = Gfx.Context;
 const VulkanContext = @This();
 
-const vulkan_api_id = Gfx.ApiId.generate(.vulkan, @typeName(@This()));
+pub const vulkan_api_id = Gfx.ApiId.generate(.vulkan, @typeName(@This()));
+const max_frames_in_flight = common.max_frames_in_flight;
 
 pub const Config = ContextCore.Config;
 
 core: ContextCore,
 resource_manager: ResourceManager,
+frames: [max_frames_in_flight]Frame,
 
 pub fn init(allocator: std.mem.Allocator, config: Config, wsi_support: wsi.Support) !VulkanContext {
     const core = try ContextCore.init(config, wsi_support);
     const resource_manager = ResourceManager.init(allocator);
 
+    var frames: [max_frames_in_flight]Frame = undefined;
+    for (&frames) |*frame| {
+        frame.* = try Frame.init(core.device, core.graphics_queue.family_index, core.vk_allocator);
+    }
     return .{
         .core = core,
         .resource_manager = resource_manager,
+        .frames = frames,
     };
 }
 
 pub fn deinit(self: *VulkanContext) void {
+    for (&self.frames) |*frame| {
+        frame.deinit(self.core.device, self.core.vk_allocator);
+    }
     self.resource_manager.deinit(&self.core);
     self.core.deinit();
 }
