@@ -1,6 +1,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 const math = @import("math");
+const utils = @import("utils");
 
 const ContextCore = @import("../Context/ContextCore.zig");
 
@@ -16,7 +17,8 @@ const Swapchain = @This();
 
 const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
-const log = std.log.scoped(.presenter);
+const log = std.log.scoped(.vk_swapchain);
+const assert = utils.assert;
 
 swapchain: vk.SwapchainKHR,
 surface: vk.SurfaceKHR,
@@ -28,12 +30,14 @@ present_queue: Queue,
 
 images: [max_frames_in_flight]vk.Image,
 image_views: [max_frames_in_flight]vk.ImageView,
-acquired_indices: [max_frames_in_flight]?u32 = .{null} ** max_frames_in_flight,
+tickets: [max_frames_in_flight]?PresentTicket = .{null} ** max_frames_in_flight,
 
 image_count: u32,
 sempahores: Semaphores,
 
 present_mode: vk.PresentModeKHR,
+
+dirty: bool = false,
 
 pub fn init(
     core: *const ContextCore,
@@ -64,33 +68,50 @@ pub fn reinit(
     (&old_swapchain).destroySwapchainResources(core);
 }
 
-pub fn acquire(self: *Swapchain, core: *const ContextCore, frame_index: usize) !Attachment {
+pub fn acquire(self: *Swapchain, core: *const ContextCore, fence: vk.Fence, frame_index: usize) !?Attachment {
     const index = frame_index % max_frames_in_flight;
-    const result = try core.device.acquireNextImageKHR(
+    if (self.tickets[index]) |ticket| return self.attachment(ticket.image_index);
+
+    if (self.dirty) {
+        try self.recreateIfDrained(core);
+        if (self.dirty) return null;
+    }
+
+    const result = core.device.acquireNextImageKHR(
         self.swapchain,
         std.math.maxInt(u64),
         self.sempahores.image_avalible[index],
-        .null_handle,
-    );
+        fence,
+    ) catch |err| switch (err) {
+        error.OutOfDateKHR => {
+            self.dirty = true;
+            return null;
+        },
+        else => return err,
+    };
+
     switch (result.result) {
         .success => {},
-        .suboptimal_khr => {
-            log.warn("suboptimal swapchain, consider recreating it", .{});
+        .suboptimal_khr => self.dirty = true,
+        else => {
+            self.dirty = true;
+            return null;
         },
-        else => return error.AcquireNextImageFailed,
     }
-    self.acquired_indices[index] = result.image_index;
+    self.tickets[index] = .{
+        .image_index = result.image_index,
+        .fence = fence,
+    };
     return attachment(self, result.image_index);
 }
 
-fn attachment(self: *const Swapchain, image_index: u32) Attachment {
-    return .{
-        .image = self.images[image_index],
-        .view = self.image_views[image_index],
-        .format = self.format,
-        .size = self.size,
-        .last_usage = .undefined,
-    };
+fn recreateIfDrained(self: *Swapchain, core: *const ContextCore) !void {
+    if (!self.dirty) return;
+
+    if (!(try self.isEmpty(core.device))) return;
+
+    try self.reinit(core, self.size);
+    self.dirty = false;
 }
 
 pub fn imageAvalible(self: *const Swapchain, image_index: u32) vk.Semaphore {
@@ -103,11 +124,13 @@ pub fn renderFinished(self: *const Swapchain, image_index: u32) vk.Semaphore {
     return self.sempahores.render_finished[index];
 }
 
-pub fn present(self: *Swapchain, frame_index: usize) !void {
+pub fn present(self: *Swapchain, core: *const ContextCore, frame_index: usize) !void {
     const index = frame_index % max_frames_in_flight;
-    defer self.acquired_indices[index] = null;
+    const ticket = self.tickets[index] orelse {
+        if (self.dirty) try self.recreateIfDrained(core);
+        return;
+    };
 
-    const image_index = self.acquired_indices[index] orelse return error.MissingAcquiredImage;
     const wait_semaphore = self.sempahores.render_finished[index];
 
     const present_info = vk.PresentInfoKHR{
@@ -115,13 +138,53 @@ pub fn present(self: *Swapchain, frame_index: usize) !void {
         .p_wait_semaphores = @ptrCast(&wait_semaphore),
         .swapchain_count = 1,
         .p_swapchains = @ptrCast(&self.swapchain),
-        .p_image_indices = @ptrCast(&image_index),
+        .p_image_indices = @ptrCast(&ticket.image_index),
     };
-    const result = try self.present_queue.handle.presentKHR(&present_info);
-    if (result != .success) {
-        log.err("failed to present swapchain image: {}", .{result});
-        return error.PresentFailed;
+
+    const result = self.present_queue.handle.presentKHR(&present_info) catch |err| switch (err) {
+        error.OutOfDateKHR => {
+            self.dirty = true;
+            self.tickets[index] = null;
+            try self.recreateIfDrained(core);
+            return;
+        },
+        else => {
+            self.tickets[index] = null;
+            return err;
+        },
+    };
+
+    switch (result) {
+        .success => {},
+        .suboptimal_khr => self.dirty = true,
+        else => {
+            self.dirty = true;
+            log.err("failed to present swapchain image: {}", .{result});
+            self.tickets[index] = null;
+            try self.recreateIfDrained(core);
+            return error.PresentFailed;
+        },
     }
+
+    self.tickets[index] = null;
+
+    if (self.dirty) try self.recreateIfDrained(core);
+}
+
+pub fn resize(self: *Swapchain, new_size: math.Size2Du) void {
+    self.dirty = true;
+    self.size = new_size;
+}
+
+fn attachment(self: *const Swapchain, image_index: u32) Attachment {
+    assert(image_index < self.image_count, "Invalid image index: {}, swaphchain only has {} images", .{ image_index, self.image_count });
+    return .{
+        .image = self.images[image_index],
+        .view = self.image_views[image_index],
+        .format = self.format,
+        .size = self.size,
+        .last_usage = .undefined,
+    };
 }
 
 fn destroySwapchainResources(self: *const Swapchain, core: *const ContextCore) void {
@@ -130,6 +193,25 @@ fn destroySwapchainResources(self: *const Swapchain, core: *const ContextCore) v
         core.device.destroyImageView(self.image_views[i], core.vk_allocator);
     }
 }
+
+fn isEmpty(self: *const Swapchain, device: vk.DeviceProxy) !bool {
+    for (&self.tickets) |maybe_ticket| {
+        if (maybe_ticket) |ticket| {
+            const result = try device.getFenceStatus(ticket.fence);
+            switch (result) {
+                .success => {},
+                .not_ready => return false,
+            }
+        }
+    }
+
+    return true;
+}
+
+const PresentTicket = struct {
+    image_index: u32,
+    fence: vk.Fence,
+};
 
 const SupportInfo = struct {
     capabilities: vk.SurfaceCapabilitiesKHR,
@@ -254,7 +336,7 @@ fn create(
 
     var images: [max_frames_in_flight]vk.Image = undefined;
     const result = try core.device.getSwapchainImagesKHR(swapchain, &image_count, &images);
-    std.debug.assert(result == .success);
+    assert(result == .success, "failed to acquire swapchain image: {s}\n", .{@tagName(result)});
 
     var image_views: [max_frames_in_flight]vk.ImageView = undefined;
     for (images[0..image_count], 0..) |image, i| {

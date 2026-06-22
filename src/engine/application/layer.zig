@@ -3,7 +3,7 @@ const builint = @import("builtin");
 
 const utils = @import("utils");
 const Context = @import("Context.zig");
-const Renderer = @import("../renderer/Renderer.zig");
+const Renderer = @import("../renderer/Renderer.zig").Renderer;
 const WS = @import("../window_system/WindowSystem.zig");
 const Event = WS.Event;
 

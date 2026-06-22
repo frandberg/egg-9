@@ -4,7 +4,7 @@ const glfw = @import("glfw");
 const math = @import("math");
 const engine = @import("engine");
 
-const assert = std.debug.assert;
+const assert = utils.assert;
 
 const Manager = @This();
 
@@ -79,7 +79,7 @@ pub fn destroyWindow(self: *Manager, handle: WindowHandle) void {
     };
     window.value.destroy();
 
-    std.debug.assert(self.handles.swapRemove(window.value));
+    assert(self.handles.swapRemove(window.value), "No window with handle {} to remove\n", .{handle});
 }
 
 const EventCallbacks = struct {

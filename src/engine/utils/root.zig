@@ -1,5 +1,6 @@
 const std = @import("std");
 
+const asserts = @import("asserts.zig");
 const distinct_int = @import("distinct_int.zig");
 const array_map = @import("array_map.zig");
 const union_map = @import("union_map.zig");
@@ -10,6 +11,8 @@ pub const ArrayMap = array_map.ArrayMap;
 
 pub const UnionMap = union_map.UnionMap;
 pub const ArrayUnionMap = union_map.ArrayUnionMap;
+
+pub const assert = asserts.assert;
 
 pub fn bytesFromKB(kilobytes: usize) usize {
     return kilobytes * 1024;

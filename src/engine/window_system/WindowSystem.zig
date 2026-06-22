@@ -66,3 +66,7 @@ pub fn destroyWindow(self: *WindowSystem, window_handle: WindowHandle) void {
         log.warn("Tried to destroy non existant window {f}", .{window_handle});
     }
 }
+
+pub fn windowSurface(self: *const WindowSystem, handle: WindowHandle) ?SurfaceHandle {
+    return self.window_to_surface.get(handle);
+}

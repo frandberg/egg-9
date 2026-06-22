@@ -37,6 +37,13 @@ pub fn deinit(self: *Application) void {
 }
 
 pub fn run(self: *Application) !void {
+    var render_thread = try std.Thread.spawn(
+        .{},
+        renderLoop,
+        .{self},
+    );
+    defer render_thread.join();
+
     try self.runLoop();
 }
 
@@ -44,6 +51,13 @@ fn runLoop(self: *Application) !void {
     while (self.is_running.load(.monotonic) == true) {
         self.processEvents();
         self.processCommands();
+    }
+}
+
+fn renderLoop(self: *Application) !void {
+    while (self.is_running.load(.monotonic) == true) {
+        self.app_ctx.gfx.ctx.beginFrame();
+        self.app_ctx.gfx.ctx.endFrame();
     }
 }
 

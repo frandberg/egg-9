@@ -11,19 +11,24 @@ cmd_queue: CommandQueue,
 
 pub fn init(allocator: std.mem.Allocator, ws_ctx: WindowSystem.Context, gfx_ctx: Graphics.Context) ApplicationContext {
     const ws = WindowSystem.init(allocator, ws_ctx, gfx_ctx);
-    const cmd_queue = CommandQueue{
-        .allocator = allocator,
-    };
+    errdefer ws.deinit();
+
+    const gfx = Graphics.init(allocator, gfx_ctx);
+    errdefer gfx.deinit();
+
+    const cmd_queue = CommandQueue.init(allocator);
+    errdefer cmd_queue.deinit();
 
     return .{
         .ws = ws,
-        .gfx = .{},
+        .gfx = gfx,
         .cmd_queue = cmd_queue,
     };
 }
 
 pub fn deinit(self: *ApplicationContext) void {
     self.cmd_queue.deinit();
+    self.gfx.deinit();
     self.ws.deinit();
 }
 
@@ -44,6 +49,9 @@ const CommandQueue = struct {
     commands: std.ArrayList(Command) = .empty,
     mutex: std.atomic.Mutex = .unlocked,
 
+    fn init(allocator: std.mem.Allocator) CommandQueue {
+        return .{ .allocator = allocator };
+    }
     fn deinit(self: *CommandQueue) void {
         while (self.mutex.tryLock()) {
             std.Thread.yield() catch {};

@@ -22,7 +22,17 @@ pub fn api(self: Context) ApiId {
     return self.vtab.api();
 }
 
+pub fn beginFrame(self: Context) void {
+    self.vtab.beginFrame(self.ctx);
+}
+
+pub fn endFrame(self: Context) void {
+    self.vtab.endFrame(self.ctx);
+}
+
 pub const VTab = struct {
     api: *const fn () ApiId,
-    destroySurface: *const fn (ctx: *anyopaque, surface_handle: wsi.SurfaceHandle) void,
+    destroySurface: *const fn (*anyopaque, wsi.SurfaceHandle) void,
+    beginFrame: *const fn (*anyopaque) void,
+    endFrame: *const fn (*anyopaque) void,
 };

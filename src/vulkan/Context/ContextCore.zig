@@ -2,9 +2,12 @@ const std = @import("std");
 const builtin = @import("builtin");
 const vk = @import("vulkan");
 const wsi = @import("window_system_integration.zig");
+const utils = @import("utils");
 
 const Queue = @import("Queue.zig");
 const SurfaceProvider = wsi.SurfaceProvider;
+
+const assert = utils.assert;
 
 const VulkanContextCore = @This();
 
@@ -77,7 +80,7 @@ pub fn init(
     errdefer instance.destroyInstance(vk_allocator);
     log.info("Vulkan instance created", .{});
 
-    std.debug.assert(vki.dispatch.vkGetDeviceProcAddr != null);
+    assert(vki.dispatch.vkGetDeviceProcAddr != null, "failed to locate vulkan getProcAddr funtion", .{});
 
     const debug_messenger: ?vk.DebugUtilsMessengerEXT = if (enable_debug_messenger)
         try createDebugMessenger(instance, vk_allocator)
