@@ -8,7 +8,6 @@ const WindowHandle = engine.WindowSystem.WindowHandle;
 const AppContext = engine.Application.Context;
 
 window_handle: WindowHandle,
-render_target_handle: engine.Graphics.RenderTargetHandle,
 
 const SbLayer = @This();
 
@@ -25,9 +24,8 @@ const window_spec = engine.WindowSystem.WindowSpec{
 pub fn onAttach(self: *SbLayer, app_ctx: *AppContext) void {
     self.window_handle = app_ctx.ws.createWindow(window_spec) catch unreachable;
     const surface_handle = app_ctx.ws.windowSurface(self.window_handle).?;
-    self.render_target_handle = (app_ctx.gfx.addRenderTarget(.{ .surface = surface_handle }) catch unreachable);
 
-    log.info("window handle: {f}\nsurface_handle: {f}\nrender_target: {f}", .{ self.window_handle, surface_handle, self.render_target_handle });
+    log.info("window handle: {f}\nsurface_handle: {f}\n", .{ self.window_handle, surface_handle });
 }
 
 pub fn onDetach(self: *SbLayer, app_ctx: *AppContext) void {
