@@ -95,26 +95,22 @@ pub const Manager = struct {
     }
 
     pub fn update(self: *Manager, app_ctx: *Context, time_step: f32) void {
-        for (self.layers.items) |layer| {
+        for (self.layers.values()) |layer| {
             layer.onUpdate(app_ctx, time_step);
         }
     }
 
-    pub fn processEvents(self: *Manager, app_ctx: *Context) void {
-        const events = app_ctx.ws.pollEvents(self.allocator);
-        defer self.allocator.free(events);
-        for (events) |event| {
-            var iter = self.revIter();
-            while (iter.next()) |layer| {
-                if (layer.onEvent(app_ctx, event)) {
-                    break;
-                }
+    pub fn dispatchEvent(self: *Manager, app_ctx: *Context, event: Event) void {
+        var iter = self.revIter();
+        while (iter.next()) |layer| {
+            if (layer.onEvent(app_ctx, event)) {
+                break;
             }
         }
     }
 
     pub fn render(self: *Manager, renderer: *Renderer) void {
-        const iter = self.revIter();
+        var iter = self.revIter();
 
         while (iter.next()) |layer| {
             layer.onRender(renderer);

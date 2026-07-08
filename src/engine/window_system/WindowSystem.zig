@@ -33,8 +33,9 @@ pub fn init(allocator: std.mem.Allocator, ws_ctx: Context, gfx_ctx: Gfx.Context)
 }
 
 pub fn deinit(self: *WindowSystem) void {
-    for (self.window_to_surface.keys()) |window_handle| {
-        self.ws_ctx.destroyWindow(window_handle);
+    while (self.window_to_surface.count() != 0) {
+        const window_handle = self.window_to_surface.keys()[0];
+        self.destroyWindow(window_handle);
     }
     self.window_to_surface.deinit(self.allocator);
 }

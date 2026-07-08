@@ -47,25 +47,15 @@ pub fn quit(self: *ApplicationContext) void {
 const CommandQueue = struct {
     allocator: std.mem.Allocator,
     commands: std.ArrayList(Command) = .empty,
-    mutex: std.atomic.Mutex = .unlocked,
 
     fn init(allocator: std.mem.Allocator) CommandQueue {
         return .{ .allocator = allocator };
     }
     fn deinit(self: *CommandQueue) void {
-        while (self.mutex.tryLock()) {
-            std.Thread.yield() catch {};
-        }
-        defer self.mutex.unlock();
         self.commands.deinit(self.allocator);
     }
 
     fn push(self: *CommandQueue, command: Command) !void {
-        while (!self.mutex.tryLock()) {
-            std.Thread.yield() catch {};
-        }
-        defer self.mutex.unlock();
-
         try self.commands.append(self.allocator, command);
     }
 };

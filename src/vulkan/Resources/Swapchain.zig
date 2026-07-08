@@ -3,6 +3,7 @@ const vk = @import("vulkan");
 const math = @import("math");
 const utils = @import("utils");
 
+const Frame = @import("../Context/Frame.zig");
 const ContextCore = @import("../Context/ContextCore.zig");
 
 const wsi = @import("../Context/window_system_integration.zig");
@@ -28,8 +29,7 @@ size: math.Size2Du,
 
 present_queue: Queue,
 
-images: [max_frames_in_flight]vk.Image,
-image_views: [max_frames_in_flight]vk.ImageView,
+attachments: [max_frames_in_flight]Attachment,
 tickets: [max_frames_in_flight]?PresentTicket = .{null} ** max_frames_in_flight,
 
 image_count: u32,
@@ -68,7 +68,7 @@ pub fn reinit(
     (&old_swapchain).destroySwapchainResources(core);
 }
 
-pub fn acquire(self: *Swapchain, core: *const ContextCore, fence: vk.Fence, frame_index: usize) !?Attachment {
+pub fn getAttachment(self: *Swapchain, core: *const ContextCore, frame: *Frame, frame_index: usize) !?*Attachment {
     const index = frame_index % max_frames_in_flight;
     if (self.tickets[index]) |ticket| return self.attachment(ticket.image_index);
 
@@ -81,7 +81,7 @@ pub fn acquire(self: *Swapchain, core: *const ContextCore, fence: vk.Fence, fram
         self.swapchain,
         std.math.maxInt(u64),
         self.sempahores.image_avalible[index],
-        fence,
+        .null_handle,
     ) catch |err| switch (err) {
         error.OutOfDateKHR => {
             self.dirty = true;
@@ -100,9 +100,19 @@ pub fn acquire(self: *Swapchain, core: *const ContextCore, fence: vk.Fence, fram
     }
     self.tickets[index] = .{
         .image_index = result.image_index,
-        .fence = fence,
+        .fence = frame.in_flight_fence,
     };
+
+    try frame.addWaitSemaphore(self.sempahores.image_avalible[index], .{ .color_attachment_output_bit = true });
+    try frame.addSignalSemaphore(self.sempahores.render_finished[index]);
+
     return attachment(self, result.image_index);
+}
+
+pub fn activeAttachment(self: *Swapchain, frame_index: usize) ?*Attachment {
+    const index = frame_index % max_frames_in_flight;
+    const ticket = self.tickets[index] orelse return null;
+    return self.attachment(ticket.image_index);
 }
 
 fn recreateIfDrained(self: *Swapchain, core: *const ContextCore) !void {
@@ -131,11 +141,9 @@ pub fn present(self: *Swapchain, core: *const ContextCore, frame_index: usize) !
         return;
     };
 
-    const wait_semaphore = self.sempahores.render_finished[index];
-
     const present_info = vk.PresentInfoKHR{
         .wait_semaphore_count = 1,
-        .p_wait_semaphores = @ptrCast(&wait_semaphore),
+        .p_wait_semaphores = @ptrCast(&self.sempahores.render_finished[index]),
         .swapchain_count = 1,
         .p_swapchains = @ptrCast(&self.swapchain),
         .p_image_indices = @ptrCast(&ticket.image_index),
@@ -176,21 +184,15 @@ pub fn resize(self: *Swapchain, new_size: math.Size2Du) void {
     self.size = new_size;
 }
 
-fn attachment(self: *const Swapchain, image_index: u32) Attachment {
+fn attachment(self: *Swapchain, image_index: u32) *Attachment {
     assert(image_index < self.image_count, "Invalid image index: {}, swaphchain only has {} images", .{ image_index, self.image_count });
-    return .{
-        .image = self.images[image_index],
-        .view = self.image_views[image_index],
-        .format = self.format,
-        .size = self.size,
-        .last_usage = .undefined,
-    };
+    return &self.attachments[image_index];
 }
 
 fn destroySwapchainResources(self: *const Swapchain, core: *const ContextCore) void {
     core.device.destroySwapchainKHR(self.swapchain, core.vk_allocator);
-    for (0..self.image_count) |i| {
-        core.device.destroyImageView(self.image_views[i], core.vk_allocator);
+    for (self.attachments[0..self.image_count]) |att| {
+        core.device.destroyImageView(att.view, core.vk_allocator);
     }
 }
 
@@ -201,6 +203,7 @@ fn isEmpty(self: *const Swapchain, device: vk.DeviceProxy) !bool {
             switch (result) {
                 .success => {},
                 .not_ready => return false,
+                else => return false,
             }
         }
     }
@@ -338,7 +341,7 @@ fn create(
     const result = try core.device.getSwapchainImagesKHR(swapchain, &image_count, &images);
     assert(result == .success, "failed to acquire swapchain image: {s}\n", .{@tagName(result)});
 
-    var image_views: [max_frames_in_flight]vk.ImageView = undefined;
+    var attachments: [max_frames_in_flight]Attachment = undefined;
     for (images[0..image_count], 0..) |image, i| {
         const view_create_info: vk.ImageViewCreateInfo = .{
             .image = image,
@@ -358,7 +361,13 @@ fn create(
                 .layer_count = 1,
             },
         };
-        image_views[i] = try core.device.createImageView(&view_create_info, core.vk_allocator);
+        attachments[i] = .{
+            .image = image,
+            .view = try core.device.createImageView(&view_create_info, core.vk_allocator),
+            .format = surface_format.format,
+            .size = .{ .width = extent.width, .height = extent.height },
+            .last_usage = .undefined,
+        };
     }
 
     const sempahores = if (old_swapchain) |old_sc| old_sc.sempahores else try Semaphores.init(core.device, core.vk_allocator);
@@ -374,8 +383,7 @@ fn create(
         .sempahores = sempahores,
         .present_queue = present_queue,
         .surface = surface,
-        .images = images,
-        .image_views = image_views,
+        .attachments = attachments,
         .image_count = image_count,
         .format = surface_format.format,
         .size = size,

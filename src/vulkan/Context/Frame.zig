@@ -1,21 +1,18 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const common = @import("../common.zig");
-const Queue = @import("Queue.zig");
-const ContextCore = @import("ContextCore.zig");
 
 const Frame = @This();
 
 const log = std.log.scoped(.vk_frame);
 
-allocator: std.mem.Allocator,
-//core: *const ContextCore,
+arena: std.heap.ArenaAllocator,
 device: vk.DeviceProxy,
 cmd_pool: vk.CommandPool,
 cmd_buffer: vk.CommandBufferProxy,
 in_flight_fence: vk.Fence,
 
-sync: *Sync,
+sync: Sync,
+current_render_pass: ?RenderPassState = null,
 
 pub const Sync = struct {
     wait: std.MultiArrayList(WaitSync) = .empty,
@@ -26,6 +23,51 @@ pub const Sync = struct {
         stage: vk.PipelineStageFlags,
     };
 };
+
+pub const RenderPassState = struct {
+    cmd_buffer: vk.CommandBufferProxy,
+};
+
+pub fn init(
+    allocator: std.mem.Allocator,
+    device: vk.DeviceProxy,
+    queue_family_index: u32,
+    vk_allocator: ?*const vk.AllocationCallbacks,
+) Frame {
+    const cmd_pool = device.createCommandPool(&vk.CommandPoolCreateInfo{
+        .queue_family_index = queue_family_index,
+        .flags = .{ .reset_command_buffer_bit = true },
+    }, vk_allocator) catch unreachable;
+
+    var cmd_buffer_raw: vk.CommandBuffer = undefined;
+    device.allocateCommandBuffers(&vk.CommandBufferAllocateInfo{
+        .command_buffer_count = 1,
+        .command_pool = cmd_pool,
+        .level = .primary,
+    }, @ptrCast(&cmd_buffer_raw)) catch unreachable;
+
+    const cmd_buffer = vk.CommandBufferProxy.init(
+        cmd_buffer_raw,
+        device.wrapper,
+    );
+
+    const in_flight_fence = device.createFence(
+        &vk.FenceCreateInfo{ .flags = .{ .signaled_bit = true } },
+        vk_allocator,
+    ) catch unreachable;
+
+    const arena = std.heap.ArenaAllocator.init(allocator);
+
+    return .{
+        .arena = arena,
+        .device = device,
+        .cmd_pool = cmd_pool,
+        .cmd_buffer = cmd_buffer,
+        .in_flight_fence = in_flight_fence,
+        .sync = .{},
+        .current_render_pass = null,
+    };
+}
 
 pub fn begin(self: *Frame) !void {
     const result = try self.device.waitForFences(@ptrCast(&self.in_flight_fence), .true, std.math.maxInt(u64));
@@ -52,59 +94,34 @@ pub fn end(self: *const Frame, queue: vk.QueueProxy) !void {
     try queue.submit(@ptrCast(&submit_info), self.in_flight_fence);
 }
 
+pub fn addWaitSemaphore(self: *Frame, semaphore: vk.Semaphore, stage: vk.PipelineStageFlags) !void {
+    try self.sync.wait.append(self.arena.allocator(), .{
+        .semaphore = semaphore,
+        .stage = stage,
+    });
+}
+
+pub fn addSignalSemaphore(self: *Frame, semaphore: vk.Semaphore) !void {
+    try self.sync.signal.append(self.arena.allocator(), semaphore);
+}
+
 fn reset(self: *Frame) !void {
-    self.sync.* = .{};
+    self.sync = .{};
+    self.current_render_pass = null;
 
     try self.device.resetFences(@ptrCast(&self.in_flight_fence));
     try self.device.resetCommandPool(self.cmd_pool, .{});
+    _ = self.arena.reset(.free_all);
 }
 
-pub const Handles = struct {
-    cmd_pool: vk.CommandPool,
-    cmd_buffer: vk.CommandBufferProxy,
-    in_flight_fence: vk.Fence,
-
-    pub fn init(device: vk.DeviceProxy, queue_family_index: u32, vk_allocator: ?*const vk.AllocationCallbacks) !Handles {
-        const cmd_pool = try device.createCommandPool(&vk.CommandPoolCreateInfo{
-            .queue_family_index = queue_family_index,
-            .flags = .{ .reset_command_buffer_bit = true },
-        }, vk_allocator);
-        errdefer device.destroyCommandPool(cmd_pool, vk_allocator);
-
-        var cmd_buffer_raw: vk.CommandBuffer = undefined;
-        try device.allocateCommandBuffers(&vk.CommandBufferAllocateInfo{
-            .command_buffer_count = 1,
-            .command_pool = cmd_pool,
-            .level = .primary,
-        }, @ptrCast(&cmd_buffer_raw));
-        errdefer device.freeCommandBuffers(cmd_pool, @ptrCast(&cmd_buffer_raw));
-
-        const cmd_buffer = vk.CommandBufferProxy.init(
-            cmd_buffer_raw,
-            device.wrapper,
-        );
-
-        const in_fligth_fence = try device.createFence(
-            &vk.FenceCreateInfo{ .flags = .{ .signaled_bit = true } },
-            vk_allocator,
-        );
-        errdefer device.destroyFence(in_fligth_fence, vk_allocator);
-
-        return .{
-            .cmd_pool = cmd_pool,
-            .cmd_buffer = cmd_buffer,
-            .in_flight_fence = in_fligth_fence,
-        };
+pub fn deinit(self: *Frame, vk_allocator: ?*const vk.AllocationCallbacks) void {
+    const result = self.device.waitForFences(@ptrCast(&self.in_flight_fence), .true, std.math.maxInt(u64)) catch unreachable;
+    if (result != .success) {
+        log.err("Failed to wait for fence", .{});
     }
 
-    pub fn deinit(self: *Handles, device: vk.DeviceProxy, vk_allocator: ?*const vk.AllocationCallbacks) void {
-        const result = device.waitForFences(@ptrCast(&self.in_flight_fence), .true, std.math.maxInt(u64)) catch unreachable;
-        if (result != .success) {
-            log.err("Failed to wait for fence", .{});
-        }
-
-        device.destroyFence(self.in_flight_fence, vk_allocator);
-        device.freeCommandBuffers(self.cmd_pool, @ptrCast(&self.cmd_buffer.handle));
-        device.destroyCommandPool(self.cmd_pool, vk_allocator);
-    }
-};
+    self.device.destroyFence(self.in_flight_fence, vk_allocator);
+    self.device.freeCommandBuffers(self.cmd_pool, @ptrCast(&self.cmd_buffer.handle));
+    self.device.destroyCommandPool(self.cmd_pool, vk_allocator);
+    self.arena.deinit();
+}

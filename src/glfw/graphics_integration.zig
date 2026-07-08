@@ -22,6 +22,7 @@ const vk = struct {
 };
 
 const log = std.log.scoped(.glfw_graphics_integration);
+const noop_ctx: u8 = 0;
 
 pub fn windowSurfaceProvider(window: *glfw.Window) SurfaceProvider {
     return .{
@@ -33,9 +34,8 @@ pub fn windowSurfaceProvider(window: *glfw.Window) SurfaceProvider {
 }
 
 pub fn vulkanWsiSupport() vk.WsiSupport {
-    var ctx: void = {};
     return .{
-        .ctx = &ctx,
+        .ctx = @constCast(&noop_ctx),
         .vtab = &.{
             .get_required_instance_extensions = &getRequiredInstanceExtensions,
             .get_physical_device_presentation_support = &getPhysicalDevicePresentationSupport,

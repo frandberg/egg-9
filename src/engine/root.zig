@@ -1,5 +1,5 @@
 const layer = @import("application/layer.zig");
-const renderer = @import("renderer/renderer.zig");
+const renderer = @import("renderer/Renderer.zig");
 
 pub const Layer = layer.Layer;
 pub const WindowSystem = @import("window_system/WindowSystem.zig");

@@ -1,33 +1,36 @@
 const std = @import("std");
 const Gfx = @import("../graphics/Graphics.zig");
-const math = @import("math");
-const Attachment = @import("Attachment.zig");
 
-pub fn beginFrame(allocator: std.mem.Allocator, gfx_ctx: Gfx.Context) Renderer {
-    return .{
-        .allocator = allocator,
-        .gfx_ctx = gfx_ctx,
-    };
-}
-
-pub fn endFrame(renderer: *Renderer) void {
-    _ = renderer;
-}
+pub const FrameState = struct {
+    // Per-frame render state will grow here.
+};
 
 pub const Renderer = struct {
     allocator: std.mem.Allocator,
-    gfx_ctx: Gfx.Context,
+    gfx: *Gfx,
+    frame_state: FrameState = .{},
 
-    pub const RenderPassDesc = struct {
-        attachments: []const Attachment,
-        viewport: ?math.Viewport = null,
-    };
+    pub const RenderPassDesc = Gfx.RenderPassDesc;
+    pub const RenderPass = Gfx.RenderPass;
+    pub const RenderPassAttachment = Gfx.RenderPassAttachment;
+    pub const RenderPassClearValue = Gfx.RenderPassClearValue;
 
-    pub fn beginRenderPass(self: *Renderer) void {
+    pub fn init(allocator: std.mem.Allocator, gfx: *Gfx) Renderer {
+        return .{
+            .allocator = allocator,
+            .gfx = gfx,
+        };
+    }
+
+    pub fn deinit(self: *Renderer) void {
         _ = self;
     }
 
-    pub const RenderPass = struct {
-        renderer: *Renderer,
-    };
+    pub fn graphics(self: *Renderer) *Gfx {
+        return self.gfx;
+    }
+
+    pub fn beginRenderPass(self: *Renderer, desc: RenderPassDesc) anyerror!?RenderPass {
+        return try self.gfx.beginRenderPass(desc);
+    }
 };

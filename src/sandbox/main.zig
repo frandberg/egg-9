@@ -5,10 +5,13 @@ const vulkan_api = @import("vulkan_api");
 const glfw_api = @import("glfw_api");
 const engine = @import("engine");
 const SbLayer = @import("SbLayer.zig");
+const shutdown = @import("shutdown.zig");
 
 const Layer = engine.Layer;
 
 pub fn main(_: std.process.Init) !void {
+    shutdown.installSignalHandlers();
+
     var debug_allocator = std.heap.DebugAllocator(.{}){};
     defer _ = debug_allocator.deinit();
 
@@ -39,6 +42,7 @@ pub fn main(_: std.process.Init) !void {
         allocator,
         io,
         .{ .ws = ws_ctx, .gfx = gfx_ctx },
+        .{},
     );
     defer app.deinit();
     app.app_ctx.pushLayer(layer);

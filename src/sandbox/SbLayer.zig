@@ -1,13 +1,17 @@
 const std = @import("std");
 const engine = @import("engine");
+const shutdown = @import("shutdown.zig");
 
 const Layer = engine.Layer;
 const Event = engine.WindowSystem.Event;
 
 const WindowHandle = engine.WindowSystem.WindowHandle;
+const SurfaceHandle = engine.Graphics.SurfaceHandle;
+const Renderer = engine.Renderer;
 const AppContext = engine.Application.Context;
 
 window_handle: WindowHandle,
+surface_handle: SurfaceHandle,
 
 const SbLayer = @This();
 
@@ -23,9 +27,7 @@ const window_spec = engine.WindowSystem.WindowSpec{
 
 pub fn onAttach(self: *SbLayer, app_ctx: *AppContext) void {
     self.window_handle = app_ctx.ws.createWindow(window_spec) catch unreachable;
-    const surface_handle = app_ctx.ws.windowSurface(self.window_handle).?;
-
-    log.info("window handle: {f}\nsurface_handle: {f}\n", .{ self.window_handle, surface_handle });
+    self.surface_handle = app_ctx.ws.windowSurface(self.window_handle).?;
 }
 
 pub fn onDetach(self: *SbLayer, app_ctx: *AppContext) void {
@@ -33,9 +35,33 @@ pub fn onDetach(self: *SbLayer, app_ctx: *AppContext) void {
 }
 
 pub fn onEvent(_: *SbLayer, app_ctx: *AppContext, event: Event) bool {
-    std.debug.print("event to sb layer: {}\n", .{event});
     if (event == .window_quit) {
         app_ctx.quit();
     }
     return true;
+}
+
+pub fn onUpdate(_: *SbLayer, app_ctx: *AppContext, _: f32) void {
+    if (shutdown.consumeShutdownRequest()) {
+        app_ctx.quit();
+    }
+}
+
+pub fn onRender(self: *SbLayer, renderer: *Renderer) void {
+    const size = renderer.graphics().surfaceSize(self.surface_handle) catch unreachable;
+
+    const attachments = [_]Renderer.RenderPassAttachment{.{
+        .target = .{ .surface = self.surface_handle },
+        .usage = .color,
+        .clear_value = .{ .color = .{ 0.15, 0.25, 0.85, 1.0 } },
+    }};
+
+    const maybe_pass = renderer.beginRenderPass(.{
+        .attachments = &attachments,
+        .size = size,
+    }) catch unreachable;
+
+    if (maybe_pass) |pass| {
+        pass.end();
+    }
 }

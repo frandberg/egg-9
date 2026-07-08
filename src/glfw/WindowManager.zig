@@ -12,9 +12,6 @@ const WindowSystem = engine.WindowSystem;
 const WindowSpec = WindowSystem.window.Spec;
 const WindowHandle = WindowSystem.window.Handle;
 
-const EventQueue = @import("EventQueue.zig");
-const Event = engine.WindowSystem.Event;
-
 const log = std.log.scoped(.glfw_window_manager);
 
 const HandleToWindowMap = std.array_hash_map.Auto(WindowHandle, *glfw.Window);
@@ -41,7 +38,7 @@ pub fn deinit(self: *Manager) void {
     self.handles.deinit(self.allcoator);
 }
 
-pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec, event_queue: *EventQueue) anyerror!void {
+pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec) anyerror!void {
     const glfwDefaultWindowHints = @extern(*const fn () callconv(.c) void, .{
         .name = "glfwDefaultWindowHints",
         .library_name = "glfw",
@@ -68,8 +65,6 @@ pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec, even
     try self.handles.put(self.allcoator, window, handle);
     errdefer _ = self.handles.swapRemove(self.allcoator, window);
 
-    window.setUserPointer(event_queue);
-    EventCallbacks.setUp(window);
 }
 
 pub fn destroyWindow(self: *Manager, handle: WindowHandle) void {
@@ -82,12 +77,10 @@ pub fn destroyWindow(self: *Manager, handle: WindowHandle) void {
     assert(self.handles.swapRemove(window.value), "No window with handle {} to remove\n", .{handle});
 }
 
-const EventCallbacks = struct {
-    fn setUp(window: *glfw.Window) void {
-        _ = window.setCloseCallback(&onQuit);
-    }
-    fn onQuit(window: *glfw.Window) callconv(.c) void {
-        const event_queue: *EventQueue = window.getUserPointer(EventQueue).?;
-        event_queue.push(Event{ .window_quit = {} });
-    }
-};
+pub fn getWindow(self: *const Manager, handle: WindowHandle) ?*glfw.Window {
+    return self.windows.get(handle);
+}
+
+pub fn handleForWindow(self: *const Manager, window: *glfw.Window) ?WindowHandle {
+    return self.handles.get(window);
+}

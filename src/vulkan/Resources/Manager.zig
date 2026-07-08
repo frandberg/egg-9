@@ -1,4 +1,5 @@
 const std = @import("std");
+const vk = @import("vulkan");
 const Swapchain = @import("Swapchain.zig");
 
 const engine = @import("engine");
@@ -42,4 +43,24 @@ pub fn destroySwapchain(self: *ResourceManager, ctx_core: *const ContextCore, su
     };
     swapchain.deinit(ctx_core);
     _ = self.swapchains.swapRemove(surface_handle);
+}
+
+pub fn getSwapchain(self: *ResourceManager, surface_handle: Gfx.wsi.SurfaceHandle) ?*Swapchain {
+    return self.swapchains.getPtr(surface_handle);
+}
+
+pub fn transitionPresentAttachments(self: *ResourceManager, cmd_buffer: vk.CommandBufferProxy, frame_index: usize) void {
+    for (self.swapchains.values()) |*swapchain| {
+        if (swapchain.activeAttachment(frame_index)) |attachment| {
+            attachment.transition(cmd_buffer, .present);
+        }
+    }
+}
+
+pub fn presentActiveSwapchains(self: *ResourceManager, ctx_core: *const ContextCore, frame_index: usize) !void {
+    for (self.swapchains.values()) |*swapchain| {
+        if (swapchain.activeAttachment(frame_index) != null) {
+            try swapchain.present(ctx_core, frame_index);
+        }
+    }
 }

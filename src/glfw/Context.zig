@@ -4,8 +4,8 @@ const engine = @import("engine");
 const Gfx = engine.Graphics;
 
 const WindowManager = @import("WindowManager.zig");
-const gi = @import("graphics_integration.zig");
 const EventQueue = @import("EventQueue.zig");
+const gi = @import("graphics_integration.zig");
 
 const WindowSystem = engine.WindowSystem;
 const Event = WindowSystem.Event;
@@ -25,7 +25,6 @@ pub fn init(allocator: std.mem.Allocator) !Context {
 
     const window_manager = WindowManager.init(allocator);
     const event_queue = EventQueue.init(allocator);
-
     return .{
         .allocator = allocator,
         .window_manager = window_manager,
@@ -53,7 +52,11 @@ pub fn windowSystemContext(self: *Context) WindowSystem.Context {
 
 fn createWindow(ctx: *anyopaque, handle: WindowHandle, spec: WindowSpec) anyerror!void {
     const self: *Context = @ptrCast(@alignCast(ctx));
-    try self.window_manager.createWindow(handle, spec, &self.event_queue);
+    try self.window_manager.createWindow(handle, spec);
+
+    const window = self.window_manager.getWindow(handle).?;
+    window.setUserPointer(self);
+    EventCallbacks.setUp(window);
 }
 
 fn destroyWindow(ctx: *anyopaque, handle: WindowHandle) void {
@@ -73,6 +76,30 @@ fn pollEvents(ctx: *anyopaque, allocator: std.mem.Allocator) []const Event {
 
     return self.event_queue.getEvents(allocator);
 }
+
+const EventCallbacks = struct {
+    fn setUp(window: *glfw.Window) void {
+        _ = window.setCloseCallback(&onQuit);
+        _ = window.setFramebufferSizeCallback(&onFramebufferResize);
+    }
+
+    fn onQuit(window: *glfw.Window) callconv(.c) void {
+        const self: *Context = window.getUserPointer(Context).?;
+        self.event_queue.push(Event{ .window_quit = {} });
+    }
+
+    fn onFramebufferResize(window: *glfw.Window, width: c_int, height: c_int) callconv(.c) void {
+        const self: *Context = window.getUserPointer(Context).?;
+        const handle = self.window_manager.handleForWindow(window) orelse return;
+        self.event_queue.push(Event{ .window_resized = .{
+            .window = handle,
+            .size = .{
+                .width = @intCast(@max(width, 0)),
+                .height = @intCast(@max(height, 0)),
+            },
+        } });
+    }
+};
 
 const vtab: WindowSystem.Context.VTab = .{
     .create_window = &createWindow,
