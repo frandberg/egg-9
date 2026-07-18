@@ -1,7 +1,8 @@
 const std = @import("std");
 const math = @import("math");
 const wsi = @import("window_system_integration.zig");
-const render_pass = @import("render_pass.zig");
+const RenderPass = @import("RenderPass.zig");
+const Buffer = @import("Buffer.zig");
 
 const ApiId = @import("ApiId.zig");
 
@@ -44,8 +45,28 @@ pub fn resizeSurface(self: Context, surface_handle: wsi.SurfaceHandle, size: mat
     try self.vtab.resizeSurface(self.ctx, surface_handle, size);
 }
 
-pub fn beginRenderPass(self: Context, desc: render_pass.Desc) anyerror!?render_pass.RenderPass {
+pub fn beginRenderPass(self: Context, desc: RenderPass.Desc) anyerror!?RenderPass {
     return try self.vtab.beginRenderPass(self.ctx, desc);
+}
+
+pub fn createStaticBuffer(self: Context, usage: Buffer.Binding, size: usize, reader: *std.Io.Reader) !Buffer.Handle {
+    const buffer_handle = Buffer.Handle.next();
+    try self.vtab.createStaticBuffer(self.ctx, buffer_handle, usage, size, reader);
+    return buffer_handle;
+}
+
+pub fn createDynamicBuffer(self: Context, size: usize, usage: Buffer.Binding) !Buffer.Handle {
+    const buffer_handle = Buffer.Handle.next();
+    try self.vtab.createDynamicBuffer(self.ctx, buffer_handle, size, usage);
+    return buffer_handle;
+}
+
+pub fn uploadBuffer(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize, reader: *std.Io.Reader) !void {
+    try self.vtab.uploadBuffer(self.ctx, buffer_handle, offset, size, reader);
+}
+
+pub fn destroyBuffer(self: Context, buffer_handle: Buffer.Handle) void {
+    self.vtab.destroyBuffer(self.ctx, buffer_handle);
 }
 
 pub const VTab = struct {
@@ -56,5 +77,9 @@ pub const VTab = struct {
     waitIdle: *const fn (*anyopaque) anyerror!void,
     surfaceSize: *const fn (*anyopaque, wsi.SurfaceHandle) anyerror!math.Size2Du,
     resizeSurface: *const fn (*anyopaque, wsi.SurfaceHandle, math.Size2Du) anyerror!void,
-    beginRenderPass: *const fn (*anyopaque, render_pass.Desc) anyerror!?render_pass.RenderPass,
+    beginRenderPass: *const fn (*anyopaque, RenderPass.Desc) anyerror!?RenderPass,
+    createStaticBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize, *std.Io.Reader) anyerror!void,
+    createDynamicBuffer: *const fn (*anyopaque, Buffer.Handle, usize, Buffer.Binding) anyerror!void,
+    uploadBuffer: *const fn (*anyopaque, Buffer.Handle, u64, usize, *std.Io.Reader) anyerror!void,
+    destroyBuffer: *const fn (*anyopaque, Buffer.Handle) void,
 };

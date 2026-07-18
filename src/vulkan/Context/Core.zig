@@ -9,13 +9,22 @@ const SurfaceProvider = wsi.SurfaceProvider;
 
 const assert = utils.assert;
 
-const VulkanContextCore = @This();
+const VulkanCore = @This();
 
 pub const Config = struct {
     app_name: [*:0]const u8,
     enable_validation_layers: bool = true,
     enable_rendering: bool = true,
     enable_presentation: bool = true,
+};
+
+pub const Handles = struct {
+    vk_allocator: ?*const vk.AllocationCallbacks,
+    instance: Instance,
+    physical_device: vk.PhysicalDevice,
+    device: vk.DeviceProxy,
+    graphics_queue: Queue.Ref,
+    present_queue: ?Queue.Ref,
 };
 
 const DeviceRequirements = struct {
@@ -35,12 +44,10 @@ vkd: vk.DeviceWrapper,
 instance: Instance,
 debug_messenger: ?vk.DebugUtilsMessengerEXT,
 physical_device: vk.PhysicalDevice,
-device_info: PhysicalDeviceInfo,
-memory_props: vk.PhysicalDeviceMemoryProperties,
 device: Device,
 
 graphics_queue: Queue,
-present_queue: ?Queue,
+present_queue: ?Queue.Ref,
 
 const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
@@ -57,7 +64,7 @@ const vk_instance_proc_addr = @extern(
 pub fn init(
     config: Config,
     wsi_support: wsi.Support,
-) !VulkanContextCore {
+) !VulkanCore {
     var arena_buffer: [40000]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&arena_buffer);
     const allocator = fba.allocator();
@@ -80,7 +87,7 @@ pub fn init(
     errdefer instance.destroyInstance(vk_allocator);
     log.info("Vulkan instance created", .{});
 
-    assert(vki.dispatch.vkGetDeviceProcAddr != null, "failed to locate vulkan getProcAddr funtion", .{});
+    assert(vki.dispatch.vkGetDeviceProcAddr != null, "failed to locate vulkan getProcAddr function", .{});
 
     const debug_messenger: ?vk.DebugUtilsMessengerEXT = if (enable_debug_messenger)
         try createDebugMessenger(instance, vk_allocator)
@@ -112,9 +119,8 @@ pub fn init(
     errdefer device.destroyDevice(vk_allocator);
     log.info("Logical device created", .{});
 
-    const queues = Queue.getQueueHandles(device, device_info.queue_family_indices, requirements.queue_roles);
-
-    const memory_info = instance.getPhysicalDeviceMemoryProperties(physical_device);
+    var queues = try Queue.getQueueHandles(device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
+    errdefer queues.deinit(device, vk_allocator);
 
     return .{
         .vk_allocator = vk_allocator,
@@ -124,14 +130,18 @@ pub fn init(
         .instance = instance,
         .debug_messenger = debug_messenger,
         .physical_device = physical_device,
-        .device_info = device_info,
         .device = device,
         .graphics_queue = queues.graphics.?,
         .present_queue = queues.present,
-        .memory_props = memory_info,
     };
 }
-pub fn deinit(self: VulkanContextCore) void {
+pub fn deinit(self: VulkanCore) void {
+    var queues: Queue.Queues = .{
+        .graphics = self.graphics_queue,
+        .present = self.present_queue,
+    };
+    queues.deinit(self.device, self.vk_allocator);
+
     self.device.destroyDevice(self.vk_allocator);
     log.info("Logical device destroyed", .{});
 
@@ -141,6 +151,17 @@ pub fn deinit(self: VulkanContextCore) void {
 
     self.instance.destroyInstance(self.vk_allocator);
     log.info("Vulkan instance destroyed", .{});
+}
+
+pub fn handles(self: *const VulkanCore) Handles {
+    return .{
+        .vk_allocator = self.vk_allocator,
+        .instance = self.instance,
+        .physical_device = self.physical_device,
+        .device = self.device,
+        .graphics_queue = self.graphics_queue.ref(),
+        .present_queue = self.present_queue,
+    };
 }
 
 fn createInstance(
@@ -202,6 +223,7 @@ fn requirementsFromConfig(config: Config) DeviceRequirements {
         .features = .{
             .dynamic_rendering = config.enable_rendering,
             .synchronization_2 = true,
+            .timeline_semaphore = true,
         },
     };
 }
@@ -429,30 +451,39 @@ fn createLogicalDevice(
 pub const Features = struct {
     dynamic_rendering: bool = false,
     synchronization_2: bool = true,
+    timeline_semaphore: bool = false,
 
     fn getSupported(instance: Instance, physical_device: vk.PhysicalDevice) !Features {
+        var features_12: vk.PhysicalDeviceVulkan12Features = .{};
         var features_13: vk.PhysicalDeviceVulkan13Features = .{};
+
+        features_12.p_next = &features_13;
 
         var features_2 = vk.PhysicalDeviceFeatures2{
             .s_type = .physical_device_features_2,
-            .p_next = &features_13,
+            .p_next = &features_12,
             .features = .{},
         };
 
         instance.getPhysicalDeviceFeatures2(physical_device, &features_2);
-        var suported_features: Features = .{};
+        var supported_features: Features = .{};
 
         if (features_13.dynamic_rendering == .true) {
-            suported_features.dynamic_rendering = true;
+            supported_features.dynamic_rendering = true;
         } else {
-            suported_features.dynamic_rendering = false;
+            supported_features.dynamic_rendering = false;
         }
         if (features_13.synchronization_2 == .true) {
-            suported_features.synchronization_2 = true;
+            supported_features.synchronization_2 = true;
         } else {
-            suported_features.synchronization_2 = false;
+            supported_features.synchronization_2 = false;
         }
-        return suported_features;
+        if (features_12.timeline_semaphore == .true) {
+            supported_features.timeline_semaphore = true;
+        } else {
+            supported_features.timeline_semaphore = false;
+        }
+        return supported_features;
     }
 
     fn satisfies(self: Features, required: Features) bool {
@@ -462,12 +493,26 @@ pub const Features = struct {
         if (required.synchronization_2 and !self.synchronization_2) {
             return false;
         }
+        if (required.timeline_semaphore and !self.timeline_semaphore) {
+            return false;
+        }
         return true;
     }
 
     fn features2(self: Features, arena: std.mem.Allocator) !vk.PhysicalDeviceFeatures2 {
+        var features12 = try arena.create(vk.PhysicalDeviceVulkan12Features);
+        features12.* = .{};
+
         var features13 = try arena.create(vk.PhysicalDeviceVulkan13Features);
         features13.* = .{};
+
+        features12.p_next = features13;
+
+        if (self.timeline_semaphore) {
+            features12.timeline_semaphore = .true;
+        } else {
+            features12.timeline_semaphore = .false;
+        }
 
         if (self.dynamic_rendering) {
             features13.dynamic_rendering = .true;
@@ -482,7 +527,7 @@ pub const Features = struct {
 
         const features_2 = vk.PhysicalDeviceFeatures2{
             .s_type = .physical_device_features_2,
-            .p_next = features13,
+            .p_next = features12,
             .features = .{},
         };
         return features_2;

@@ -1,0 +1,196 @@
+const std = @import("std");
+const vk = @import("vulkan");
+
+const utils = @import("utils");
+const engine = @import("engine");
+const Core = @import("../Context/Core.zig");
+const Memory = @import("Memory.zig");
+
+const Gfx = engine.Graphics;
+const Buffer = @This();
+
+const assert = utils.assert;
+const log = std.log.scoped(.vk_buffer);
+
+handle: vk.Buffer,
+memory: Memory,
+size: u64,
+memory_kind: Memory.Kind,
+usage_set: UsageSet,
+current_usage: Usage,
+
+pub const UsageKind = enum {
+    binding,
+    transfer_src,
+    transfer_dst,
+};
+
+pub const UsageSet = struct {
+    binding: ?Gfx.Buffer.Binding = null,
+    transfer_src: bool = false,
+    transfer_dst: bool = false,
+};
+
+pub const Usage = union(UsageKind) {
+    binding: Gfx.Buffer.Binding,
+    transfer_src: void,
+    transfer_dst: void,
+};
+
+pub const CreateInfo = struct {
+    size: u64,
+    usage_set: UsageSet,
+    memory_kind: Memory.Kind,
+
+    initial_usage: Usage,
+};
+
+const State = struct {
+    stage: vk.PipelineStageFlags2,
+    access: vk.AccessFlags2,
+
+    const transfer_src: State = .{
+        .stage = .{ .copy_bit = true },
+        .access = .{ .transfer_read_bit = true },
+    };
+
+    const transfer_dst: State = .{
+        .stage = .{ .copy_bit = true },
+        .access = .{ .transfer_write_bit = true },
+    };
+};
+
+pub fn create(core_handles: *const Core.Handles, create_info: *const CreateInfo) !Buffer {
+    assert(create_info.usage_set.binding != null or create_info.usage_set.transfer_src or create_info.usage_set.transfer_dst, "No usage selected for buffer", .{});
+
+    const vk_create_info = vk.BufferCreateInfo{
+        .size = create_info.size,
+        .sharing_mode = .exclusive,
+        .usage = flagsFromUsageSet(create_info.usage_set),
+        .queue_family_index_count = 0,
+        .p_queue_family_indices = null,
+    };
+
+    const buffer = try core_handles.device.createBuffer(&vk_create_info, core_handles.vk_allocator);
+    errdefer core_handles.device.destroyBuffer(buffer, core_handles.vk_allocator);
+
+    const mem_req = core_handles.device.getBufferMemoryRequirements(buffer);
+
+    const memory = try Memory.alloc(core_handles, mem_req, create_info.memory_kind);
+    errdefer memory.free(core_handles);
+
+    try core_handles.device.bindBufferMemory(buffer, memory.handle, 0);
+
+    return .{
+        .handle = buffer,
+        .memory = memory,
+        .size = create_info.size,
+        .memory_kind = create_info.memory_kind,
+        .usage_set = create_info.usage_set,
+        .current_usage = create_info.initial_usage,
+    };
+}
+
+pub fn destroy(self: *const Buffer, core_handles: *const Core.Handles) void {
+    core_handles.device.destroyBuffer(self.handle, core_handles.vk_allocator);
+    self.memory.free(core_handles);
+}
+
+pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: Usage) !void {
+    if (!self.supportsUsage(new_usage)) {
+        log.err("Buffer does not support usage {}", .{new_usage});
+        return error.UsageNotSupported;
+    }
+
+    if (usageEql(self.current_usage, new_usage)) return;
+
+    const pipeline_barrier = self.pipelineBarrier(0, self.size, stateFromUsage(new_usage));
+
+    const dep_info = vk.DependencyInfo{
+        .buffer_memory_barrier_count = 1,
+        .p_buffer_memory_barriers = @ptrCast(&pipeline_barrier),
+    };
+
+    cmd_buffer.pipelineBarrier2(&dep_info);
+    self.current_usage = new_usage;
+}
+
+fn pipelineBarrier(
+    self: *const Buffer,
+    offset: u64,
+    size: u64,
+    new_state: State,
+) vk.BufferMemoryBarrier2 {
+    assert(offset + size <= self.size, "Barrier out of bounds: buffer size {}, offset {}, barrier size {}, offset + size {}", .{ self.size, offset, size, size + offset });
+
+    const old_state = self.currentState();
+
+    return vk.BufferMemoryBarrier2{
+        .src_stage_mask = old_state.stage,
+        .src_access_mask = old_state.access,
+
+        .dst_stage_mask = new_state.stage,
+        .dst_access_mask = new_state.access,
+
+        .src_queue_family_index = vk.QUEUE_FAMILY_IGNORED,
+        .dst_queue_family_index = vk.QUEUE_FAMILY_IGNORED,
+
+        .buffer = self.handle,
+        .offset = offset,
+        .size = size,
+    };
+}
+
+fn currentState(self: *const Buffer) State {
+    return stateFromUsage(self.current_usage);
+}
+
+fn stateFromUsage(usage: Usage) State {
+    return switch (usage) {
+        .binding => |binding| stateFromBinding(binding),
+        .transfer_src => .transfer_src,
+        .transfer_dst => .transfer_dst,
+    };
+}
+
+fn stateFromBinding(binding: Gfx.Buffer.Binding) State {
+    return switch (binding) {
+        .vertex => .{
+            .stage = .{ .vertex_attribute_input_bit = true },
+            .access = .{ .vertex_attribute_read_bit = true },
+        },
+        .index => .{
+            .stage = .{ .index_input_bit = true },
+            .access = .{ .index_read_bit = true },
+        },
+    };
+}
+
+pub fn supportsUsage(self: *const Buffer, usage: Usage) bool {
+    return switch (usage) {
+        .binding => |lhs| if (self.usage_set.binding) |rhs| lhs == rhs else false,
+        .transfer_src => self.usage_set.transfer_src,
+        .transfer_dst => self.usage_set.transfer_dst,
+    };
+}
+
+fn usageEql(lhs: Usage, rhs: Usage) bool {
+    if (std.meta.activeTag(lhs) != std.meta.activeTag(rhs)) return false;
+    return switch (lhs) {
+        .binding => |lhs_binding| lhs_binding == switch (rhs) {
+            .binding => |rhs_binding| rhs_binding,
+            else => unreachable,
+        },
+        .transfer_src, .transfer_dst => true,
+    };
+}
+
+fn flagsFromUsageSet(usage_set: UsageSet) vk.BufferUsageFlags {
+    var usage_flags: vk.BufferUsageFlags = .{ .transfer_src_bit = usage_set.transfer_src, .transfer_dst_bit = usage_set.transfer_dst };
+
+    if (usage_set.binding) |binding| switch (binding) {
+        .vertex => usage_flags.vertex_buffer_bit = true,
+        .index => usage_flags.index_buffer_bit = true,
+    };
+    return usage_flags;
+}

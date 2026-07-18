@@ -1,34 +1,23 @@
 # Current Priorities
 
 ## Immediate
+  - Implement graphics/rendering resource and functionality so that a triangle can be rendered without hacks or workarounds
+  - Make these new features into a nice api with Graphics and Renderer
 
-- Finish the frame lifecycle cleanly.
-- Keep presentation and attachment tracking correct.
-- Keep the main thread path simple and reliable.
-- Remove stale scaffolding after refactors.
+
 
 ## Verification
 
 - For code that affects engine runtime behavior, prefer both `zig build` and `zig build sandbox`.
 - Treat `zig build sandbox` as the default smoke test for startup, frame loop, presentation, and clean shutdown.
-- Use the sandbox signal-based shutdown path to end runtime verification cleanly.
+- Use the sandbox signal-based shutdown path to end runtime verification cleanly; do not rely on closing the window to stop the test app.
 
 ## Near Term
 
-- Stabilize the renderer as the layer-facing render API.
-- Add update/timestep flow to the application loop.
-- Add resize handling and swapchain recreation when needed.
-- Introduce real rendering resources only when the engine needs them.
-- Keep the code structured so features can expand later without pretending unsupported cases already work.
+  - Build a test renderer using the new graphics and rendering features.
 
-## Later
-
-- Add offscreen targets.
-- Add buffers, textures, shaders, and pipelines.
-- Add a first real higher-level renderer, such as scene or UI rendering.
 
 ## Avoid For Now
 
 - Scene graph complexity in the core.
 - Premature cross-backend abstractions.
-- Duplicate resource types in multiple layers.

@@ -10,10 +10,10 @@ pub const Renderer = struct {
     gfx: *Gfx,
     frame_state: FrameState = .{},
 
-    pub const RenderPassDesc = Gfx.RenderPassDesc;
+    pub const RenderPassDesc = Gfx.RenderPass.Desc;
     pub const RenderPass = Gfx.RenderPass;
-    pub const RenderPassAttachment = Gfx.RenderPassAttachment;
-    pub const RenderPassClearValue = Gfx.RenderPassClearValue;
+    pub const RenderPassAttachment = Gfx.RenderPass.Attachment;
+    pub const RenderPassClearValue = Gfx.RenderPass.ClearValue;
 
     pub fn init(allocator: std.mem.Allocator, gfx: *Gfx) Renderer {
         return .{

@@ -33,8 +33,17 @@
 - Own lifetime and tracking for backend-specific images, views, and transitions.
 - Translate engine abstractions into API calls.
 
+## Integration modules
+
+- Integration modules connect a concrete window-system implementation to a concrete graphics backend.
+- They may depend on both sides directly when the engine core stays interface-only.
+- They are the correct place for runtime pairing logic, such as selecting behavior based on the active graphics API.
+- They should stay narrow and explicit about which pairings are actually supported.
+- Examples include files such as `glfw/graphics_integration.zig`.
+
 ## Naming Guidance
 
 - Use `Graphics` for backend-neutral API concepts.
 - Use `Renderer` for frame-scoped engine behavior.
 - Use backend names only where the concept is genuinely backend-specific.
+- Use names like `*_integration` for modules that intentionally bridge concrete implementations across subsystem boundaries.

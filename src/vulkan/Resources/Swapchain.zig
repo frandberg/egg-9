@@ -3,15 +3,14 @@ const vk = @import("vulkan");
 const math = @import("math");
 const utils = @import("utils");
 
-const Frame = @import("../Context/Frame.zig");
-const ContextCore = @import("../Context/ContextCore.zig");
+const Core = @import("../Context/Core.zig");
 
 const wsi = @import("../Context/window_system_integration.zig");
 const Queue = @import("../Context/Queue.zig");
 
 const vulkan_common = @import("../common.zig");
 
-const Attachment = @import("Attachment.zig");
+const Image = @import("Image.zig");
 
 const max_frames_in_flight = vulkan_common.max_frames_in_flight;
 const Swapchain = @This();
@@ -27,60 +26,61 @@ surface: vk.SurfaceKHR,
 format: vk.Format,
 size: math.Size2Du,
 
-present_queue: Queue,
+present_queue: Queue.Ref,
 
-attachments: [max_frames_in_flight]Attachment,
+attachments: [max_frames_in_flight]Image,
 tickets: [max_frames_in_flight]?PresentTicket = .{null} ** max_frames_in_flight,
+retirement_tickets: [max_frames_in_flight]?Queue.SubmissionTicket = .{null} ** max_frames_in_flight,
 
 image_count: u32,
-sempahores: Semaphores,
+semaphores: Semaphores,
 
 present_mode: vk.PresentModeKHR,
 
 dirty: bool = false,
 
 pub fn init(
-    core: *const ContextCore,
+    core_handles: *const Core.Handles,
     surface_provider: wsi.SurfaceProvider,
 ) !Swapchain {
-    const surface = try surface_provider.createSurface(core.instance.handle);
+    const surface = try surface_provider.createSurface(core_handles.instance.handle);
     const desired_size = surface_provider.size();
-    errdefer core.instance.destroySurfaceKHR(surface, null);
+    errdefer core_handles.instance.destroySurfaceKHR(surface, null);
 
-    return .create(core, surface, desired_size, null);
+    return .create(core_handles, surface, desired_size, null);
 }
 
-pub fn deinit(self: *const Swapchain, core: *const ContextCore) void {
+pub fn deinit(self: *const Swapchain, core_handles: *const Core.Handles) void {
     log.info("destroying swapchain", .{});
 
-    self.destroySwapchainResources(core);
-    self.sempahores.deinit(core.device, core.vk_allocator);
-    core.instance.destroySurfaceKHR(self.surface, null);
+    self.destroySwapchainResources(core_handles);
+    self.semaphores.deinit(core_handles.device, core_handles.vk_allocator);
+    core_handles.instance.destroySurfaceKHR(self.surface, null);
 }
 
 pub fn reinit(
     self: *Swapchain,
-    core: *const ContextCore,
+    core_handles: *const Core.Handles,
     desired_size: math.Size2Du,
 ) !void {
     const old_swapchain = self.*;
-    self.* = try .create(core, self.surface, desired_size, old_swapchain);
-    (&old_swapchain).destroySwapchainResources(core);
+    self.* = try .create(core_handles, self.surface, desired_size, old_swapchain);
+    (&old_swapchain).destroySwapchainResources(core_handles);
 }
 
-pub fn getAttachment(self: *Swapchain, core: *const ContextCore, frame: *Frame, frame_index: usize) !?*Attachment {
+pub fn getAttachment(self: *Swapchain, core_handles: *const Core.Handles, frame_index: usize) !?*Image {
     const index = frame_index % max_frames_in_flight;
     if (self.tickets[index]) |ticket| return self.attachment(ticket.image_index);
 
     if (self.dirty) {
-        try self.recreateIfDrained(core);
-        if (self.dirty) return null;
+        try self.recreateIfDrained(core_handles);
+        return null;
     }
 
-    const result = core.device.acquireNextImageKHR(
+    const result = core_handles.device.acquireNextImageKHR(
         self.swapchain,
         std.math.maxInt(u64),
-        self.sempahores.image_avalible[index],
+        self.semaphores.image_available[index],
         .null_handle,
     ) catch |err| switch (err) {
         error.OutOfDateKHR => {
@@ -100,50 +100,50 @@ pub fn getAttachment(self: *Swapchain, core: *const ContextCore, frame: *Frame, 
     }
     self.tickets[index] = .{
         .image_index = result.image_index,
-        .fence = frame.in_flight_fence,
     };
-
-    try frame.addWaitSemaphore(self.sempahores.image_avalible[index], .{ .color_attachment_output_bit = true });
-    try frame.addSignalSemaphore(self.sempahores.render_finished[index]);
 
     return attachment(self, result.image_index);
 }
 
-pub fn activeAttachment(self: *Swapchain, frame_index: usize) ?*Attachment {
+pub fn activeAttachment(self: *Swapchain, frame_index: usize) ?*Image {
     const index = frame_index % max_frames_in_flight;
     const ticket = self.tickets[index] orelse return null;
     return self.attachment(ticket.image_index);
 }
 
-fn recreateIfDrained(self: *Swapchain, core: *const ContextCore) !void {
+fn recreateIfDrained(self: *Swapchain, core_handles: *const Core.Handles) !void {
     if (!self.dirty) return;
 
-    if (!(try self.isEmpty(core.device))) return;
+    if (!(try self.isEmpty(core_handles))) return;
 
-    try self.reinit(core, self.size);
+    try self.reinit(core_handles, self.size);
     self.dirty = false;
 }
 
-pub fn imageAvalible(self: *const Swapchain, image_index: u32) vk.Semaphore {
-    const index = image_index % max_frames_in_flight;
-    return self.sempahores.image_avalible[index];
-}
-
-pub fn renderFinished(self: *const Swapchain, image_index: u32) vk.Semaphore {
-    const index = image_index % max_frames_in_flight;
-    return self.sempahores.render_finished[index];
-}
-
-pub fn present(self: *Swapchain, core: *const ContextCore, frame_index: usize) !void {
+pub fn addSync(self: *Swapchain, builder: *Queue.SubmissionBuilder, frame_index: usize) !void {
     const index = frame_index % max_frames_in_flight;
-    const ticket = self.tickets[index] orelse {
-        if (self.dirty) try self.recreateIfDrained(core);
+    if (self.tickets[index] == null) return;
+
+    try builder.addBinaryWait(.{
+        .semaphore = self.semaphores.image_available[index],
+        .stage = .{ .color_attachment_output_bit = true },
+    });
+    try builder.addBinarySignal(self.semaphores.render_finished[index]);
+}
+
+pub fn present(self: *Swapchain, core_handles: *const Core.Handles, frame_index: usize, submission: Queue.SubmissionTicket) !void {
+    const index = frame_index % max_frames_in_flight;
+    const ticket = if (self.tickets[index]) |*ticket|
+        ticket
+    else {
+        if (self.dirty) try self.recreateIfDrained(core_handles);
         return;
     };
+    self.retirement_tickets[index] = submission;
 
     const present_info = vk.PresentInfoKHR{
         .wait_semaphore_count = 1,
-        .p_wait_semaphores = @ptrCast(&self.sempahores.render_finished[index]),
+        .p_wait_semaphores = @ptrCast(&self.semaphores.render_finished[index]),
         .swapchain_count = 1,
         .p_swapchains = @ptrCast(&self.swapchain),
         .p_image_indices = @ptrCast(&ticket.image_index),
@@ -153,7 +153,7 @@ pub fn present(self: *Swapchain, core: *const ContextCore, frame_index: usize) !
         error.OutOfDateKHR => {
             self.dirty = true;
             self.tickets[index] = null;
-            try self.recreateIfDrained(core);
+            try self.recreateIfDrained(core_handles);
             return;
         },
         else => {
@@ -169,14 +169,14 @@ pub fn present(self: *Swapchain, core: *const ContextCore, frame_index: usize) !
             self.dirty = true;
             log.err("failed to present swapchain image: {}", .{result});
             self.tickets[index] = null;
-            try self.recreateIfDrained(core);
+            try self.recreateIfDrained(core_handles);
             return error.PresentFailed;
         },
     }
 
     self.tickets[index] = null;
 
-    if (self.dirty) try self.recreateIfDrained(core);
+    if (self.dirty) try self.recreateIfDrained(core_handles);
 }
 
 pub fn resize(self: *Swapchain, new_size: math.Size2Du) void {
@@ -184,36 +184,43 @@ pub fn resize(self: *Swapchain, new_size: math.Size2Du) void {
     self.size = new_size;
 }
 
-fn attachment(self: *Swapchain, image_index: u32) *Attachment {
-    assert(image_index < self.image_count, "Invalid image index: {}, swaphchain only has {} images", .{ image_index, self.image_count });
+fn attachment(self: *Swapchain, image_index: u32) *Image {
+    assert(image_index < self.image_count, "Invalid image index: {}, swapchain only has {} images", .{ image_index, self.image_count });
     return &self.attachments[image_index];
 }
 
-fn destroySwapchainResources(self: *const Swapchain, core: *const ContextCore) void {
-    core.device.destroySwapchainKHR(self.swapchain, core.vk_allocator);
+fn destroySwapchainResources(self: *const Swapchain, core_handles: *const Core.Handles) void {
+    core_handles.device.destroySwapchainKHR(self.swapchain, core_handles.vk_allocator);
     for (self.attachments[0..self.image_count]) |att| {
-        core.device.destroyImageView(att.view, core.vk_allocator);
+        core_handles.device.destroyImageView(att.view, core_handles.vk_allocator);
     }
 }
 
-fn isEmpty(self: *const Swapchain, device: vk.DeviceProxy) !bool {
+fn isEmpty(self: *Swapchain, core_handles: *const Core.Handles) !bool {
+    try self.retireCompletedSubmissions(core_handles);
+
     for (&self.tickets) |maybe_ticket| {
-        if (maybe_ticket) |ticket| {
-            const result = try device.getFenceStatus(ticket.fence);
-            switch (result) {
-                .success => {},
-                .not_ready => return false,
-                else => return false,
-            }
-        }
+        if (maybe_ticket != null) return false;
+    }
+
+    for (&self.retirement_tickets) |maybe_submission| {
+        if (maybe_submission != null) return false;
     }
 
     return true;
 }
 
+fn retireCompletedSubmissions(self: *Swapchain, core_handles: *const Core.Handles) !void {
+    for (&self.retirement_tickets) |*maybe_submission| {
+        const submission = maybe_submission.* orelse continue;
+        if (!(try submission.isBlocking(core_handles.device))) {
+            maybe_submission.* = null;
+        }
+    }
+}
+
 const PresentTicket = struct {
     image_index: u32,
-    fence: vk.Fence,
 };
 
 const SupportInfo = struct {
@@ -221,10 +228,10 @@ const SupportInfo = struct {
     formats: []const vk.SurfaceFormatKHR,
     present_modes: []const vk.PresentModeKHR,
 
-    fn query(allocator: std.mem.Allocator, instance: vk.InstanceProxy, physicla_device: vk.PhysicalDevice, surface: vk.SurfaceKHR) !SupportInfo {
-        const capabilities = try instance.getPhysicalDeviceSurfaceCapabilitiesKHR(physicla_device, surface);
-        const formats = try instance.getPhysicalDeviceSurfaceFormatsAllocKHR(physicla_device, surface, allocator);
-        const present_modes = try instance.getPhysicalDeviceSurfacePresentModesAllocKHR(physicla_device, surface, allocator);
+    fn query(allocator: std.mem.Allocator, instance: vk.InstanceProxy, physical_device: vk.PhysicalDevice, surface: vk.SurfaceKHR) !SupportInfo {
+        const capabilities = try instance.getPhysicalDeviceSurfaceCapabilitiesKHR(physical_device, surface);
+        const formats = try instance.getPhysicalDeviceSurfaceFormatsAllocKHR(physical_device, surface, allocator);
+        const present_modes = try instance.getPhysicalDeviceSurfacePresentModesAllocKHR(physical_device, surface, allocator);
 
         return .{
             .capabilities = capabilities,
@@ -233,8 +240,8 @@ const SupportInfo = struct {
         };
     }
 
-    fn selectSurfaceFormat(self: SupportInfo, prefered_formats: []const vk.SurfaceFormatKHR) vk.SurfaceFormatKHR {
-        for (prefered_formats) |pref_format| {
+    fn selectSurfaceFormat(self: SupportInfo, preferred_formats: []const vk.SurfaceFormatKHR) vk.SurfaceFormatKHR {
+        for (preferred_formats) |pref_format| {
             for (self.formats) |avail_format| {
                 if (avail_format.format == pref_format.format and avail_format.color_space == pref_format.color_space) {
                     return avail_format;
@@ -245,8 +252,8 @@ const SupportInfo = struct {
     }
 
     fn selectPresentMode(self: SupportInfo) vk.PresentModeKHR {
-        for (self.present_modes) |availible_mode| {
-            if (availible_mode == .mailbox_khr) {
+        for (self.present_modes) |available_mode| {
+            if (available_mode == .mailbox_khr) {
                 return .mailbox_khr;
             }
         }
@@ -260,36 +267,36 @@ const SupportInfo = struct {
 };
 
 fn create(
-    core: *const ContextCore,
+    core_handles: *const Core.Handles,
     surface: vk.SurfaceKHR,
     desired_size: math.Size2Du,
     old_swapchain: ?Swapchain,
 ) !Swapchain {
     var alloc_buffer: [4096]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&alloc_buffer);
-    const support_info: SupportInfo = try .query(fba.allocator(), core.instance, core.physical_device, surface);
-    const present_queue = core.present_queue orelse return error.MissingPresentQueue;
+    const support_info: SupportInfo = try .query(fba.allocator(), core_handles.instance, core_handles.physical_device, surface);
+    const present_queue = core_handles.present_queue orelse return error.MissingPresentQueue;
 
     var sharing_mode: vk.SharingMode = .exclusive;
     var queue_family_indices: [2]u32 = .{ present_queue.family_index, 0 };
     var queue_family_count: u32 = 1;
 
-    if (core.graphics_queue.family_index != present_queue.family_index) {
+    if (core_handles.graphics_queue.family_index != present_queue.family_index) {
         sharing_mode = .concurrent;
-        queue_family_indices[1] = core.graphics_queue.family_index;
+        queue_family_indices[1] = core_handles.graphics_queue.family_index;
         queue_family_count = 2;
     }
 
-    const prefered_formats = [_]vk.SurfaceFormatKHR{
+    const preferred_formats = [_]vk.SurfaceFormatKHR{
         .{ .format = .b8g8r8a8_srgb, .color_space = .srgb_nonlinear_khr },
         .{ .format = .r8g8b8a8_srgb, .color_space = .srgb_nonlinear_khr },
     };
 
-    // const prefered_present_modes = [_]vk.PresentModeKHR{
+    // const preferred_present_modes = [_]vk.PresentModeKHR{
     //     .mailbox_khr,
     //     .immediate_khr,
     // };
-    const surface_format = support_info.selectSurfaceFormat(&prefered_formats);
+    const surface_format = support_info.selectSurfaceFormat(&preferred_formats);
     const present_mode = support_info.selectPresentMode();
 
     var image_count = support_info.capabilities.min_image_count + 1;
@@ -335,13 +342,13 @@ fn create(
         .old_swapchain = if (old_swapchain) |sc| sc.swapchain else .null_handle,
     };
 
-    const swapchain = try core.device.createSwapchainKHR(&create_info, core.vk_allocator);
+    const swapchain = try core_handles.device.createSwapchainKHR(&create_info, core_handles.vk_allocator);
 
     var images: [max_frames_in_flight]vk.Image = undefined;
-    const result = try core.device.getSwapchainImagesKHR(swapchain, &image_count, &images);
+    const result = try core_handles.device.getSwapchainImagesKHR(swapchain, &image_count, &images);
     assert(result == .success, "failed to acquire swapchain image: {s}\n", .{@tagName(result)});
 
-    var attachments: [max_frames_in_flight]Attachment = undefined;
+    var attachments: [max_frames_in_flight]Image = undefined;
     for (images[0..image_count], 0..) |image, i| {
         const view_create_info: vk.ImageViewCreateInfo = .{
             .image = image,
@@ -362,15 +369,15 @@ fn create(
             },
         };
         attachments[i] = .{
-            .image = image,
-            .view = try core.device.createImageView(&view_create_info, core.vk_allocator),
+            .handle = image,
+            .view = try core_handles.device.createImageView(&view_create_info, core_handles.vk_allocator),
             .format = surface_format.format,
             .size = .{ .width = extent.width, .height = extent.height },
             .last_usage = .undefined,
         };
     }
 
-    const sempahores = if (old_swapchain) |old_sc| old_sc.sempahores else try Semaphores.init(core.device, core.vk_allocator);
+    const semaphores = if (old_swapchain) |old_sc| old_sc.semaphores else try Semaphores.init(core_handles.device, core_handles.vk_allocator);
     const size: math.Size2Du = .{
         .width = extent.width,
         .height = extent.height,
@@ -380,7 +387,7 @@ fn create(
     return .{
         .present_mode = present_mode,
         .swapchain = swapchain,
-        .sempahores = sempahores,
+        .semaphores = semaphores,
         .present_queue = present_queue,
         .surface = surface,
         .attachments = attachments,
@@ -391,29 +398,29 @@ fn create(
 }
 
 const Semaphores = struct {
-    image_avalible: [max_frames_in_flight]vk.Semaphore,
+    image_available: [max_frames_in_flight]vk.Semaphore,
     render_finished: [max_frames_in_flight]vk.Semaphore,
 
     fn init(device: Device, vk_allocator: ?*const vk.AllocationCallbacks) !Semaphores {
         const create_info: vk.SemaphoreCreateInfo = .{};
 
-        var image_avalible: [max_frames_in_flight]vk.Semaphore = undefined;
+        var image_available: [max_frames_in_flight]vk.Semaphore = undefined;
         var render_finished: [max_frames_in_flight]vk.Semaphore = undefined;
         for (0..max_frames_in_flight) |i| {
-            image_avalible[i] = try device.createSemaphore(&create_info, vk_allocator);
+            image_available[i] = try device.createSemaphore(&create_info, vk_allocator);
             render_finished[i] = try device.createSemaphore(&create_info, vk_allocator);
         }
 
         return .{
-            .image_avalible = image_avalible,
+            .image_available = image_available,
             .render_finished = render_finished,
         };
     }
 
     fn deinit(self: Semaphores, device: Device, vk_allocator: ?*const vk.AllocationCallbacks) void {
-        for (&self.image_avalible, &self.render_finished) |img_avalible, render_fin| {
-            device.destroySemaphore(img_avalible, vk_allocator);
-            device.destroySemaphore(render_fin, vk_allocator);
+        for (&self.image_available, &self.render_finished) |image_available, render_finished| {
+            device.destroySemaphore(image_available, vk_allocator);
+            device.destroySemaphore(render_finished, vk_allocator);
         }
     }
 };

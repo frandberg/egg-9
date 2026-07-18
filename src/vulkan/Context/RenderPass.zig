@@ -5,21 +5,21 @@ const engine = @import("engine");
 const utils = @import("utils");
 
 const Gfx = engine.Graphics;
-const Frame = @import("Frame.zig");
-const ContextCore = @import("ContextCore.zig");
+const FrameContext = @import("FrameContext.zig");
+const Core = @import("Core.zig");
 const ResourceManager = @import("../Resources/Manager.zig");
-const Attachment = @import("../Resources/Attachment.zig");
+const Image = @import("../Resources/Image.zig");
 
 const assert = utils.assert;
 
 pub fn begin(
-    core: *const ContextCore,
+    core_handles: *const Core.Handles,
     resource_manager: *ResourceManager,
-    frame: *Frame,
+    frame: *FrameContext.Slot,
     frame_index: usize,
-    desc: Gfx.RenderPassDesc,
+    desc: Gfx.RenderPass.Desc,
 ) anyerror!?Gfx.RenderPass {
-    if (frame.current_render_pass != null) {
+    if (frame.has_active_render_pass) {
         return error.RenderPassAlreadyActive;
     }
 
@@ -32,7 +32,7 @@ pub fn begin(
     for (desc.attachments) |attachment_desc| {
         try validateAttachmentDesc(attachment_desc);
 
-        const attachment = try acquireAttachment(core, resource_manager, frame, frame_index, attachment_desc.target) orelse return null;
+        const attachment = try acquireAttachment(core_handles, resource_manager, frame_index, attachment_desc.target) orelse return null;
 
         if (attachment.size.width != desc.size.width or attachment.size.height != desc.size.height) {
             return error.InvalidRenderPassSize;
@@ -116,9 +116,7 @@ pub fn begin(
         },
     }});
 
-    frame.current_render_pass = .{
-        .cmd_buffer = frame.cmd_buffer,
-    };
+    frame.has_active_render_pass = true;
 
     return .{
         .ctx = frame,
@@ -127,33 +125,31 @@ pub fn begin(
 }
 
 fn acquireAttachment(
-    core: *const ContextCore,
+    core_handles: *const Core.Handles,
     resource_manager: *ResourceManager,
-    frame: *Frame,
     frame_index: usize,
     target: Gfx.RenderTarget,
-) anyerror!?*Attachment {
+) anyerror!?*Image {
     return switch (target) {
-        .surface => |surface| acquireSurfaceAttachment(core, resource_manager, frame, frame_index, surface),
+        .surface => |surface| acquireSurfaceAttachment(core_handles, resource_manager, frame_index, surface),
     };
 }
 
 fn acquireSurfaceAttachment(
-    core: *const ContextCore,
+    core_handles: *const Core.Handles,
     resource_manager: *ResourceManager,
-    frame: *Frame,
     frame_index: usize,
     surface_handle: Gfx.wsi.SurfaceHandle,
-) anyerror!?*Attachment {
+) anyerror!?*Image {
     const swapchain = resource_manager.getSwapchain(surface_handle) orelse return error.MissingSwapchain;
-    return try swapchain.getAttachment(core, frame, frame_index);
+    return try swapchain.getAttachment(core_handles, frame_index);
 }
 fn setViewport(ctx: *anyopaque, viewport: math.Viewport) void {
-    const frame: *Frame = @ptrCast(@alignCast(ctx));
-    const pass = frame.current_render_pass orelse {
+    const frame: *FrameContext.Slot = @ptrCast(@alignCast(ctx));
+    if (!frame.has_active_render_pass) {
         assert(false, "No active render pass", .{});
         return;
-    };
+    }
 
     const vk_viewport = vk.Viewport{
         .x = viewport.area.origin.x,
@@ -163,43 +159,43 @@ fn setViewport(ctx: *anyopaque, viewport: math.Viewport) void {
         .min_depth = viewport.depth.min,
         .max_depth = viewport.depth.max,
     };
-    pass.cmd_buffer.setViewport(0, &.{vk_viewport});
+    frame.cmd_buffer.setViewport(0, &.{vk_viewport});
 }
 
 fn setScissor(ctx: *anyopaque, scissor: math.Recti) void {
-    const frame: *Frame = @ptrCast(@alignCast(ctx));
-    const pass = frame.current_render_pass orelse {
+    const frame: *FrameContext.Slot = @ptrCast(@alignCast(ctx));
+    if (!frame.has_active_render_pass) {
         assert(false, "No active render pass", .{});
         return;
-    };
+    }
 
-    pass.cmd_buffer.setScissor(0, &.{vk.Rect2D{
+    frame.cmd_buffer.setScissor(0, &.{vk.Rect2D{
         .offset = .{ .x = scissor.origin.x, .y = scissor.origin.y },
         .extent = .{ .width = scissor.size.width, .height = scissor.size.height },
     }});
 }
 
 fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) void {
-    const frame: *Frame = @ptrCast(@alignCast(ctx));
-    const pass = frame.current_render_pass orelse {
+    const frame: *FrameContext.Slot = @ptrCast(@alignCast(ctx));
+    if (!frame.has_active_render_pass) {
         assert(false, "No active render pass", .{});
         return;
-    };
-    pass.cmd_buffer.draw(vertex_count, instance_count, first_vertex, first_instance);
+    }
+    frame.cmd_buffer.draw(vertex_count, instance_count, first_vertex, first_instance);
 }
 
 fn end(ctx: *anyopaque) void {
-    const frame: *Frame = @ptrCast(@alignCast(ctx));
-    const pass = frame.current_render_pass orelse {
+    const frame: *FrameContext.Slot = @ptrCast(@alignCast(ctx));
+    if (!frame.has_active_render_pass) {
         assert(false, "No active render pass", .{});
         return;
-    };
+    }
 
-    pass.cmd_buffer.endRendering();
-    frame.current_render_pass = null;
+    frame.cmd_buffer.endRendering();
+    frame.has_active_render_pass = false;
 }
 
-fn validateAttachmentDesc(attachment_desc: Gfx.RenderPassAttachment) !void {
+fn validateAttachmentDesc(attachment_desc: Gfx.RenderPass.Attachment) !void {
     switch (attachment_desc.usage) {
         .color => switch (attachment_desc.clear_value) {
             .none, .color => {},
@@ -212,7 +208,7 @@ fn validateAttachmentDesc(attachment_desc: Gfx.RenderPassAttachment) !void {
     }
 }
 
-fn backendUsageFor(attachment_desc: Gfx.RenderPassAttachment) Attachment.Usage {
+fn backendUsageFor(attachment_desc: Gfx.RenderPass.Attachment) Image.Usage {
     return switch (attachment_desc.usage) {
         .color => .color_attachment,
         .depth, .depth_stencil => .depth_attachment,
@@ -220,7 +216,7 @@ fn backendUsageFor(attachment_desc: Gfx.RenderPassAttachment) Attachment.Usage {
     };
 }
 
-fn imageLayoutFor(usage: Attachment.Usage) vk.ImageLayout {
+fn imageLayoutFor(usage: Image.Usage) vk.ImageLayout {
     return switch (usage) {
         .undefined => .undefined,
         .color_attachment => .color_attachment_optimal,
@@ -229,14 +225,14 @@ fn imageLayoutFor(usage: Attachment.Usage) vk.ImageLayout {
     };
 }
 
-fn loadOpFor(clear_value: Gfx.RenderPassClearValue) vk.AttachmentLoadOp {
+fn loadOpFor(clear_value: Gfx.RenderPass.ClearValue) vk.AttachmentLoadOp {
     return switch (clear_value) {
         .none => .load,
         .color, .depth_stencil => .clear,
     };
 }
 
-fn clearValueToVk(clear_value: Gfx.RenderPassClearValue) vk.ClearValue {
+fn clearValueToVk(clear_value: Gfx.RenderPass.ClearValue) vk.ClearValue {
     return switch (clear_value) {
         .none => .{ .color = .{ .float_32 = .{ 0, 0, 0, 0 } } },
         .color => |color| .{ .color = .{ .float_32 = color } },

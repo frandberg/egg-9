@@ -64,7 +64,7 @@ pub fn destroyWindow(self: *WindowSystem, window_handle: WindowHandle) void {
         self.gfx_ctx.destroySurface(surface_handle);
         self.ws_ctx.destroyWindow(window_handle);
     } else {
-        log.warn("Tried to destroy non existant window {f}", .{window_handle});
+        log.warn("Tried to destroy non-existent window {f}", .{window_handle});
     }
 }
 

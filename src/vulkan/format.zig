@@ -31,8 +31,8 @@ pub fn fromVulkan(format: vk.Format) !Format {
         .d32_sfloat_s8_uint => .d32_sfloat_s8_uint,
         .s8_uint => .s8_uint,
         else => blk: {
-            log.err("Unsuported vulkan format: {}", .{format});
-            break :blk error.UnsuportedFormat;
+            log.err("Unsupported vulkan format: {}", .{format});
+            break :blk error.UnsupportedFormat;
         },
     };
 }
