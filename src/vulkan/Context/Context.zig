@@ -169,6 +169,16 @@ fn destroyBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle) void {
     self.resource_manager.destroyBuffer(buffer_handle);
 }
 
+fn createGraphicsPipeline(ctx: *anyopaque, pipeline_handle: Gfx.Pipeline.Handle, desc: Gfx.Pipeline.GraphicsDesc) anyerror!void {
+    const self: *VulkanContext = @ptrCast(@alignCast(ctx));
+    try self.resource_manager.createGraphicsPipeline(pipeline_handle, desc);
+}
+
+fn destroyPipeline(ctx: *anyopaque, pipeline_handle: Gfx.Pipeline.Handle) void {
+    const self: *VulkanContext = @ptrCast(@alignCast(ctx));
+    self.resource_manager.destroyPipeline(pipeline_handle);
+}
+
 const vtab: GfxContext.VTab = .{
     .api = &api,
     .destroySurface = &destroySurface,
@@ -182,4 +192,6 @@ const vtab: GfxContext.VTab = .{
     .createDynamicBuffer = &createDynamicBuffer,
     .uploadBuffer = &uploadBuffer,
     .destroyBuffer = &destroyBuffer,
+    .createGraphicsPipeline = createGraphicsPipeline,
+    .destroyPipeline = destroyPipeline,
 };

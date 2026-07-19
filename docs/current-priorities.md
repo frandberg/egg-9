@@ -1,23 +1,26 @@
 # Current Priorities
 
 ## Immediate
-  - Implement graphics/rendering resource and functionality so that a triangle can be rendered without hacks or workarounds
-  - Make these new features into a nice api with Graphics and Renderer
+- Implement graphics pipelines in a solid and expandable way that integrates with the rest of the vulkan backend
+  and create the add it to the api agnsotic interface.
 
 
 
 ## Verification
 
-- For code that affects engine runtime behavior, prefer both `zig build` and `zig build sandbox`.
-- Treat `zig build sandbox` as the default smoke test for startup, frame loop, presentation, and clean shutdown.
-- Use the sandbox signal-based shutdown path to end runtime verification cleanly; do not rely on closing the window to stop the test app.
+- For code that affects engine runtime behavior, prefer `zig build` plus a short sandbox smoke test.
+- For sandbox smoke tests, run the installed app directly so the interrupt targets the actual process:
+  `zig build install && ./zig-out/bin/Sandbox & pid=$!; sleep 3; kill -INT "$pid"; wait "$pid"`.
+- Do not rely on interrupting `zig build sandbox`; that can signal the build runner instead of the spawned app and leave the window open.
+- Never run the sandbox without sending an interrupt within a few seconds.
 
-## Near Term
 
-  - Build a test renderer using the new graphics and rendering features.
+## Future 
+  - Build and ECS so that we can build higher level systems that operate on Scenes.
+  - Build a test renderer using the new graphics and rendering features and the ECS.
+
 
 
 ## Avoid For Now
 
 - Scene graph complexity in the core.
-- Premature cross-backend abstractions.

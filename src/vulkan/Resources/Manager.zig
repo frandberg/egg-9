@@ -8,20 +8,26 @@ const Core = @import("../Context/Core.zig");
 const Queue = @import("../Context/Queue.zig");
 const wsi = @import("../Context/window_system_integration.zig");
 const Buffer = @import("Buffer.zig");
+const Pipeline = @import("Pipeline.zig");
 
 const log = std.log.scoped(.vulkan_resource_manager);
 const ResourceManager = @This();
 const SwapchainMap = std.array_hash_map.Auto(Gfx.wsi.SurfaceHandle, Swapchain);
 const BufferMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, Buffer);
 const HostVisibleMemoryMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, []u8);
+const PipelineMap = std.AutoHashMapUnmanaged(Gfx.Pipeline.Handle, Pipeline);
 
 const BufferHandle = Gfx.Buffer.Handle;
 
 allocator: std.mem.Allocator,
 core_handles: Core.Handles,
+
 swapchains: SwapchainMap = .empty,
+
 buffers: BufferMap = .empty,
 host_visible_buffer_memory: HostVisibleMemoryMap = .empty,
+
+pipelines: PipelineMap = .empty,
 
 pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) ResourceManager {
     return .{
@@ -34,6 +40,13 @@ pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) ResourceMa
 }
 
 pub fn deinit(self: *ResourceManager) void {
+    while (self.pipelines.count() != 0) {
+        var it = self.pipelines.iterator();
+        const handle = it.next().?.key_ptr.*;
+        self.destroyPipeline(handle);
+    }
+    self.pipelines.deinit(self.allocator);
+
     while (self.buffers.count() != 0) {
         var it = self.buffers.iterator();
         const handle = it.next().?.key_ptr.*;
@@ -103,11 +116,11 @@ pub fn destroyBuffer(self: *ResourceManager, buffer_handle: BufferHandle) void {
     buffer.destroy(&self.core_handles);
 }
 
-pub fn getBuffer(self: *ResourceManager, buffer_handle: BufferHandle) ?*Buffer {
+pub fn getBuffer(self: *const ResourceManager, buffer_handle: BufferHandle) ?*Buffer {
     return self.buffers.getPtr(buffer_handle);
 }
 
-pub fn mappedBufferMemory(self: *ResourceManager, buffer_handle: BufferHandle) ?[]u8 {
+pub fn mappedBufferMemory(self: *const ResourceManager, buffer_handle: BufferHandle) ?[]u8 {
     return self.host_visible_buffer_memory.get(buffer_handle);
 }
 
@@ -165,4 +178,26 @@ pub fn uploadHostVisibleBuffer(self: *ResourceManager, buffer_handle: BufferHand
     if (offset_usize + size > mapped_memory.len) return error.UploadOutOfBounds;
 
     try reader.readSliceAll(mapped_memory[offset_usize..][0..size]);
+}
+
+pub fn createGraphicsPipeline(self: *ResourceManager, pipeline_handle: Gfx.Pipeline.Handle, desc: Gfx.Pipeline.GraphicsDesc) !void {
+    if (self.pipelines.contains(pipeline_handle)) return error.PipelineAlreadyExists;
+
+    const pipeline = try Pipeline.createGraphics(self.allocator, self.core_handles.device, desc, self.core_handles.vk_allocator);
+    errdefer pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator);
+
+    try self.pipelines.put(self.allocator, pipeline_handle, pipeline);
+}
+
+pub fn getPipeline(self: *const ResourceManager, pipeline_handle: Gfx.Pipeline.Handle) ?*const Pipeline {
+    return self.pipelines.getPtr(pipeline_handle);
+}
+
+pub fn destroyPipeline(self: *ResourceManager, pipeline_handle: Gfx.Pipeline.Handle) void {
+    const pipeline = if (self.pipelines.fetchRemove(pipeline_handle)) |kv| kv.value else {
+        log.err("Trying to destroy non existant pipeline", .{});
+        return;
+    };
+
+    pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator);
 }

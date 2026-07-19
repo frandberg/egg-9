@@ -36,6 +36,8 @@ pub fn main(_: std.process.Init) !void {
     const gfx_ctx = vulkan_ctx.graphicsContext();
 
     var sb_layer: SbLayer = undefined;
+    sb_layer.allocator = allocator;
+    sb_layer.io = io;
     const layer = Layer.init(&sb_layer);
 
     var app = engine.Application.init(

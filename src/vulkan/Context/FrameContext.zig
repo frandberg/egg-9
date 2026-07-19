@@ -17,7 +17,6 @@ pub const Slot = struct {
     cmd_pool: vk.CommandPool,
     cmd_buffer: vk.CommandBufferProxy,
     submission_tracker: Queue.SubmissionTracker = .{},
-    has_active_render_pass: bool = false,
 
     fn init(
         allocator: std.mem.Allocator,
@@ -48,7 +47,6 @@ pub const Slot = struct {
             .cmd_pool = cmd_pool,
             .cmd_buffer = cmd_buffer,
             .submission_tracker = .{},
-            .has_active_render_pass = false,
         };
     }
 
@@ -74,7 +72,6 @@ pub const Slot = struct {
     }
 
     fn reset(self: *Slot) !void {
-        self.has_active_render_pass = false;
         try self.core_handles.device.resetCommandPool(self.cmd_pool, .{});
         _ = self.arena.reset(.free_all);
     }
@@ -133,7 +130,6 @@ pub fn currentFrame(self: *FrameContext) ?*Slot {
 
 pub fn endFrame(self: *FrameContext, builder: *Queue.SubmissionBuilder) !void {
     const slot = self.currentFrame() orelse return error.NoActiveFrame;
-    if (slot.has_active_render_pass) return error.RenderPassStillActive;
 
     try slot.end(builder);
     self.current_slot_index = null;

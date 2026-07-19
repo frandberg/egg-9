@@ -1,6 +1,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 const math = @import("math");
+const vk_format = @import("../format.zig");
 
 handle: vk.Image,
 view: vk.ImageView,
@@ -120,24 +121,7 @@ fn stateFromUsage(usage: Usage) State {
     };
 }
 
-fn aspectMaskForFormat(format: vk.Format) vk.ImageAspectFlags {
-    return switch (format) {
-        // depth formats
-        .d16_unorm,
-        .d32_sfloat,
-        => .{ .depth_bit = true },
-
-        // stencil-only (rare)
-        .s8_uint => .{ .stencil_bit = true },
-
-        // depth + stencil
-        .d24_unorm_s8_uint,
-        .d32_sfloat_s8_uint,
-        => .{
-            .depth_bit = true,
-            .stencil_bit = true,
-        },
-
-        else => .{ .color_bit = true },
-    };
+fn aspectMaskForFormat(raw_format: vk.Format) vk.ImageAspectFlags {
+    const attachment_format = vk_format.attachmentFromVulkan(raw_format) catch return .{ .color_bit = true };
+    return vk_format.attachmentAspectMask(attachment_format);
 }

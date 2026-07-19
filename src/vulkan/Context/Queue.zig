@@ -137,7 +137,7 @@ pub const SubmissionTracker = struct {
             .idle => {},
             .cancelled => self.resetIdle(),
             .submitted => {
-                const ticket = self.ticket orelse unreachable;
+                const ticket = self.ticket orelse return error.SubmittedTrackerMissingTicket;
                 try ticket.wait(device, timeout_ns);
                 self.resetIdle();
             },

@@ -124,6 +124,9 @@ pub fn TransferContext(comptime max_batches_in_flight: u3) type {
 
             try dst.transition(slot.cmd_buffer, .transfer_dst);
             slot.cmd_buffer.copyBuffer(self.staging_buffer.buffer.handle, dst.handle, copies[0..copy_count]);
+            if (dst.usage_set.binding) |binding| {
+                try dst.transition(slot.cmd_buffer, .{ .binding = binding });
+            }
 
             if (first_allocation) {
                 slot.staging_offset = allocation.offset;

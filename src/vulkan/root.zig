@@ -1,8 +1,13 @@
-const engine = @import("engine");
-const Gfx = engine.Graphics;
 pub const Context = @import("Context/Context.zig");
 pub const wsi = @import("Context/window_system_integration.zig");
 pub const format = @import("format.zig");
 pub const Format = format.Format;
-pub const toVulkanFormat = format.toVulkan;
-pub const fromVulkanFormat = format.fromVulkan;
+pub const toVulkanColorFormat = format.toVulkanColor;
+pub const fromVulkanColorFormat = format.fromVulkanColor;
+pub const toVulkanDepthFormat = format.toVulkanDepth;
+pub const fromVulkanDepthFormat = format.fromVulkanDepth;
+pub const toVulkanStencilFormat = format.toVulkanStencil;
+pub const fromVulkanStencilFormat = format.fromVulkanStencil;
+pub const toVulkanDepthStencilFormat = format.toVulkanDepthStencil;
+pub const fromVulkanDepthStencilFormat = format.fromVulkanDepthStencil;
+pub const toVulkanVertexFormat = format.toVulkanVertex;

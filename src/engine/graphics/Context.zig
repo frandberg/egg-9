@@ -3,6 +3,7 @@ const math = @import("math");
 const wsi = @import("window_system_integration.zig");
 const RenderPass = @import("RenderPass.zig");
 const Buffer = @import("Buffer.zig");
+const Pipeline = @import("Pipeline.zig");
 
 const ApiId = @import("ApiId.zig");
 
@@ -69,6 +70,16 @@ pub fn destroyBuffer(self: Context, buffer_handle: Buffer.Handle) void {
     self.vtab.destroyBuffer(self.ctx, buffer_handle);
 }
 
+pub fn createGraphicsPipeline(self: Context, desc: Pipeline.GraphicsDesc) !Pipeline.Handle {
+    const handle = Pipeline.Handle.next();
+    try self.vtab.createGraphicsPipeline(self.ctx, handle, desc);
+    return handle;
+}
+
+pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
+    self.vtab.destroyPipeline(self.ctx, pipeline_handle);
+}
+
 pub const VTab = struct {
     api: *const fn () ApiId,
     destroySurface: *const fn (*anyopaque, wsi.SurfaceHandle) void,
@@ -82,4 +93,6 @@ pub const VTab = struct {
     createDynamicBuffer: *const fn (*anyopaque, Buffer.Handle, usize, Buffer.Binding) anyerror!void,
     uploadBuffer: *const fn (*anyopaque, Buffer.Handle, u64, usize, *std.Io.Reader) anyerror!void,
     destroyBuffer: *const fn (*anyopaque, Buffer.Handle) void,
+    createGraphicsPipeline: *const fn (*anyopaque, Pipeline.Handle, Pipeline.GraphicsDesc) anyerror!void,
+    destroyPipeline: *const fn (*anyopaque, Pipeline.Handle) void,
 };

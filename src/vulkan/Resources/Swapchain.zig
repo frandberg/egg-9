@@ -7,6 +7,7 @@ const Core = @import("../Context/Core.zig");
 
 const wsi = @import("../Context/window_system_integration.zig");
 const Queue = @import("../Context/Queue.zig");
+const vk_format = @import("../format.zig");
 
 const vulkan_common = @import("../common.zig");
 
@@ -288,8 +289,8 @@ fn create(
     }
 
     const preferred_formats = [_]vk.SurfaceFormatKHR{
-        .{ .format = .b8g8r8a8_srgb, .color_space = .srgb_nonlinear_khr },
-        .{ .format = .r8g8b8a8_srgb, .color_space = .srgb_nonlinear_khr },
+        .{ .format = vk_format.toVulkanColor(.b8g8r8a8_srgb), .color_space = .srgb_nonlinear_khr },
+        .{ .format = vk_format.toVulkanColor(.r8g8b8a8_srgb), .color_space = .srgb_nonlinear_khr },
     };
 
     // const preferred_present_modes = [_]vk.PresentModeKHR{

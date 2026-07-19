@@ -6,7 +6,7 @@ pub fn build(b: *std.Build) void {
 
     const modules = createEngineModules(b, target, optimize);
 
-    createSanboxApp(b, modules.sandbox);
+    createSanboxApp(b, target, optimize, modules.sandbox);
 }
 
 fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Modules {
@@ -83,12 +83,25 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     };
 }
 
-fn createSanboxApp(b: *std.Build, module: *std.Build.Module) void {
+fn createSanboxApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, module: *std.Build.Module) void {
     const sandbox_exe = b.addExecutable(.{
         .name = "Sandbox",
         .root_module = module,
     });
     b.installArtifact(sandbox_exe);
+
+    const mr_glsl = b.dependency("mr_glsl", .{
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const vertex_shader = compileGlslShader(b, mr_glsl, optimize, "src/sandbox/shaders/triangle.vert", "triangle.vert.spv");
+    const fragment_shader = compileGlslShader(b, mr_glsl, optimize, "src/sandbox/shaders/triangle.frag", "triangle.frag.spv");
+
+    const install_vertex_shader = b.addInstallBinFile(vertex_shader, "shaders/triangle.vert.spv");
+    const install_fragment_shader = b.addInstallBinFile(fragment_shader, "shaders/triangle.frag.spv");
+    b.getInstallStep().dependOn(&install_vertex_shader.step);
+    b.getInstallStep().dependOn(&install_fragment_shader.step);
 
     const run_step = b.step("sandbox", "Run the sandbox app");
 
@@ -100,6 +113,27 @@ fn createSanboxApp(b: *std.Build, module: *std.Build.Module) void {
     if (b.args) |args| {
         run_cmd.addArgs(args);
     }
+}
+
+fn compileGlslShader(
+    b: *std.Build,
+    mr_glsl: *std.Build.Dependency,
+    optimize: std.builtin.OptimizeMode,
+    source_path: []const u8,
+    output_name: []const u8,
+) std.Build.LazyPath {
+    const mr_glsl_exe = mr_glsl.artifact("mr_glsl");
+    const compile_shader = b.addRunArtifact(mr_glsl_exe);
+    compile_shader.addArgs(&.{ "--target", "Vulkan-1.3" });
+
+    switch (optimize) {
+        .Debug => compile_shader.addArg("--debug"),
+        .ReleaseSafe, .ReleaseFast => compile_shader.addArg("--optimize-perf"),
+        .ReleaseSmall => compile_shader.addArgs(&.{ "--optimize-perf", "--optimize-size" }),
+    }
+
+    compile_shader.addFileArg(b.path(source_path));
+    return compile_shader.addOutputFileArg(output_name);
 }
 
 const Modules = struct {

@@ -12,6 +12,11 @@ const Image = @import("../Resources/Image.zig");
 
 const assert = utils.assert;
 
+const State = struct {
+    cmd_buffer: vk.CommandBufferProxy,
+    resources: *const ResourceManager,
+};
+
 pub fn begin(
     core_handles: *const Core.Handles,
     resource_manager: *ResourceManager,
@@ -19,10 +24,6 @@ pub fn begin(
     frame_index: usize,
     desc: Gfx.RenderPass.Desc,
 ) anyerror!?Gfx.RenderPass {
-    if (frame.has_active_render_pass) {
-        return error.RenderPassAlreadyActive;
-    }
-
     const allocator = frame.arena.allocator();
     const color_attachments = try allocator.alloc(vk.RenderingAttachmentInfo, desc.attachments.len);
     var color_attachment_count: usize = 0;
@@ -116,10 +117,14 @@ pub fn begin(
         },
     }});
 
-    frame.has_active_render_pass = true;
+    const state = try allocator.create(State);
+    state.* = .{
+        .cmd_buffer = frame.cmd_buffer,
+        .resources = resource_manager,
+    };
 
     return .{
-        .ctx = frame,
+        .ctx = state,
         .vtab = &vtab,
     };
 }
@@ -145,11 +150,7 @@ fn acquireSurfaceAttachment(
     return try swapchain.getAttachment(core_handles, frame_index);
 }
 fn setViewport(ctx: *anyopaque, viewport: math.Viewport) void {
-    const frame: *FrameContext.Slot = @ptrCast(@alignCast(ctx));
-    if (!frame.has_active_render_pass) {
-        assert(false, "No active render pass", .{});
-        return;
-    }
+    const state: *State = @ptrCast(@alignCast(ctx));
 
     const vk_viewport = vk.Viewport{
         .x = viewport.area.origin.x,
@@ -159,40 +160,63 @@ fn setViewport(ctx: *anyopaque, viewport: math.Viewport) void {
         .min_depth = viewport.depth.min,
         .max_depth = viewport.depth.max,
     };
-    frame.cmd_buffer.setViewport(0, &.{vk_viewport});
+    state.cmd_buffer.setViewport(0, &.{vk_viewport});
 }
 
 fn setScissor(ctx: *anyopaque, scissor: math.Recti) void {
-    const frame: *FrameContext.Slot = @ptrCast(@alignCast(ctx));
-    if (!frame.has_active_render_pass) {
-        assert(false, "No active render pass", .{});
-        return;
-    }
+    const state: *State = @ptrCast(@alignCast(ctx));
 
-    frame.cmd_buffer.setScissor(0, &.{vk.Rect2D{
+    state.cmd_buffer.setScissor(0, &.{vk.Rect2D{
         .offset = .{ .x = scissor.origin.x, .y = scissor.origin.y },
         .extent = .{ .width = scissor.size.width, .height = scissor.size.height },
     }});
 }
 
-fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) void {
-    const frame: *FrameContext.Slot = @ptrCast(@alignCast(ctx));
-    if (!frame.has_active_render_pass) {
-        assert(false, "No active render pass", .{});
+fn bindPipeline(ctx: *anyopaque, pipeline_handle: Gfx.Pipeline.Handle) void {
+    const state: *State = @ptrCast(@alignCast(ctx));
+    const pipeline = state.resources.getPipeline(pipeline_handle) orelse {
+        assert(false, "Pipeline not found: {f}", .{pipeline_handle});
         return;
-    }
-    frame.cmd_buffer.draw(vertex_count, instance_count, first_vertex, first_instance);
+    };
+
+    state.cmd_buffer.bindPipeline(.graphics, pipeline.handle);
+}
+
+fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64) void {
+    const state: *State = @ptrCast(@alignCast(ctx));
+    const buffer = state.resources.getBuffer(buffer_handle) orelse {
+        assert(false, "Vertex buffer not found: {f}", .{buffer_handle});
+        return;
+    };
+
+    const buffers = [_]vk.Buffer{buffer.handle};
+    const offsets = [_]vk.DeviceSize{offset};
+    state.cmd_buffer.bindVertexBuffers(0, &buffers, &offsets);
+}
+
+fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: Gfx.RenderPass.IndexType) void {
+    const state: *State = @ptrCast(@alignCast(ctx));
+    const buffer = state.resources.getBuffer(buffer_handle) orelse {
+        assert(false, "Index buffer not found: {f}", .{buffer_handle});
+        return;
+    };
+
+    state.cmd_buffer.bindIndexBuffer(buffer.handle, offset, indexTypeToVk(index_type));
+}
+
+fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) void {
+    const state: *State = @ptrCast(@alignCast(ctx));
+    state.cmd_buffer.draw(vertex_count, instance_count, first_vertex, first_instance);
+}
+
+fn drawIndexed(ctx: *anyopaque, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) void {
+    const state: *State = @ptrCast(@alignCast(ctx));
+    state.cmd_buffer.drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
 }
 
 fn end(ctx: *anyopaque) void {
-    const frame: *FrameContext.Slot = @ptrCast(@alignCast(ctx));
-    if (!frame.has_active_render_pass) {
-        assert(false, "No active render pass", .{});
-        return;
-    }
-
-    frame.cmd_buffer.endRendering();
-    frame.has_active_render_pass = false;
+    const state: *State = @ptrCast(@alignCast(ctx));
+    state.cmd_buffer.endRendering();
 }
 
 fn validateAttachmentDesc(attachment_desc: Gfx.RenderPass.Attachment) !void {
@@ -240,9 +264,20 @@ fn clearValueToVk(clear_value: Gfx.RenderPass.ClearValue) vk.ClearValue {
     };
 }
 
+fn indexTypeToVk(index_type: Gfx.RenderPass.IndexType) vk.IndexType {
+    return switch (index_type) {
+        .u16 => .uint16,
+        .u32 => .uint32,
+    };
+}
+
 const vtab: Gfx.RenderPass.VTab = .{
     .setViewport = &setViewport,
     .setScissor = &setScissor,
+    .bindPipeline = &bindPipeline,
+    .bindVertexBuffer = &bindVertexBuffer,
+    .bindIndexBuffer = &bindIndexBuffer,
     .draw = &draw,
+    .drawIndexed = &drawIndexed,
     .end = &end,
 };
