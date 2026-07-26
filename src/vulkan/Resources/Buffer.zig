@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 
 const utils = @import("utils");
 const engine = @import("engine");
-const Core = @import("../Context/Core.zig");
+const Core = @import("../Core.zig");
 const Memory = @import("Memory.zig");
 
 const Gfx = engine.Graphics;

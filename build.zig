@@ -4,7 +4,13 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const app_mem_size = b.option(u64, "AppMemSize", "The size of the memory allocation for the application that the runtime makes") orelse 4 * 1024 * 1024 * 1024;
+
+    const options = b.addOptions();
+    options.addOption(u64, "app_mem_size", app_mem_size);
+
     const modules = createEngineModules(b, target, optimize);
+    modules.runtime.addOptions("options", options);
 
     createSanboxApp(b, target, optimize, modules.sandbox);
 }
@@ -18,7 +24,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     const math_import = std.Build.Module.Import{ .name = "math", .module = math };
 
     const utils = b.addModule("utils", .{
-        .root_source_file = b.path("src/engine/utils/root.zig"),
+        .root_source_file = b.path("src/utils/root.zig"),
         .target = target,
         .optimize = optimize,
     });
@@ -66,11 +72,19 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
     glfw_api.linkLibrary(zglfw_dep.artifact("glfw"));
 
+    const runtime = b.createModule(.{
+        .root_source_file = b.path("src/runtime/Runtime.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ vulkan_api_import, glfw_api_import, engine_import, utils_import },
+    });
+    const runtime_import = std.Build.Module.Import{ .name = "Runtime", .module = runtime };
+
     const sandbox = b.addModule("sandbox", .{
         .root_source_file = b.path("src/sandbox/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ engine_import, vulkan_api_import, glfw_api_import, math_import, utils_import },
+        .imports = &.{ runtime_import, engine_import, math_import, utils_import },
     });
 
     return .{
@@ -80,6 +94,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .sandbox = sandbox,
         .math = math,
         .utils = utils,
+        .runtime = runtime,
     };
 }
 
@@ -143,4 +158,5 @@ const Modules = struct {
     sandbox: *std.Build.Module,
     math: *std.Build.Module,
     utils: *std.Build.Module,
+    runtime: *std.Build.Module,
 };

@@ -1,5 +1,5 @@
-pub const Context = @import("Context/Context.zig");
-pub const wsi = @import("Context/window_system_integration.zig");
+pub const Backend = @import("Backend.zig");
+pub const wsi = @import("window_system_integration.zig");
 pub const format = @import("format.zig");
 pub const Format = format.Format;
 pub const toVulkanColorFormat = format.toVulkanColor;

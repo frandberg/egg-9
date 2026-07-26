@@ -3,10 +3,10 @@ const vk = @import("vulkan");
 const math = @import("math");
 const utils = @import("utils");
 
-const Core = @import("../Context/Core.zig");
+const Core = @import("../Core.zig");
 
-const wsi = @import("../Context/window_system_integration.zig");
-const Queue = @import("../Context/Queue.zig");
+const wsi = @import("../window_system_integration.zig");
+const Queue = @import("../Queue.zig");
 const vk_format = @import("../format.zig");
 
 const vulkan_common = @import("../common.zig");

@@ -10,7 +10,7 @@ const gi = @import("graphics_integration.zig");
 const WindowSystem = engine.WindowSystem;
 const Event = WindowSystem.Event;
 
-const Context = @This();
+const Backend = @This();
 const WindowHandle = WindowSystem.WindowHandle;
 const WindowSpec = WindowSystem.WindowSpec;
 
@@ -18,8 +18,8 @@ allocator: std.mem.Allocator,
 window_manager: WindowManager,
 event_queue: EventQueue,
 
-const log = std.log.scoped(.glfw_context);
-pub fn init(allocator: std.mem.Allocator) !Context {
+const log = std.log.scoped(.glfw_backend);
+pub fn init(allocator: std.mem.Allocator) !Backend {
     try glfw.init();
     errdefer glfw.terminate();
 
@@ -32,26 +32,38 @@ pub fn init(allocator: std.mem.Allocator) !Context {
     };
 }
 
-pub fn deinit(self: *Context) void {
+pub fn deinit(self: *Backend) void {
     self.window_manager.deinit();
     self.event_queue.deinit();
     glfw.terminate();
 }
 
-pub fn windowSystemContext(self: *Context) WindowSystem.Context {
+pub fn windowSystemContext(self: *Backend) WindowSystem.Context {
     return .{
         .ctx = self,
         .vtab = &.{
             .create_window = &createWindow,
             .destroy_window = &destroyWindow,
-            .window_surface_provider = &windowSurfaceProvider,
-            .poll_events = &pollEvents,
         },
     };
 }
 
+pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) []const Event {
+    glfw.pollEvents();
+    return self.event_queue.getEvents(allocator);
+}
+
+pub fn vulkanWsiSupport(_: *const Backend) gi.vk.WsiSupport {
+    return gi.vulkanWsiSupport();
+}
+
+pub fn vulkanSurfaceProvider(self: *const Backend, window_handle: WindowHandle) !gi.vk.SurfaceProvider {
+    const window = self.window_manager.getWindow(window_handle) orelse return error.WindowNotFound;
+    return gi.vulkanSurfaceProvider(window);
+}
+
 fn createWindow(ctx: *anyopaque, handle: WindowHandle, spec: WindowSpec) anyerror!void {
-    const self: *Context = @ptrCast(@alignCast(ctx));
+    const self: *Backend = @ptrCast(@alignCast(ctx));
     try self.window_manager.createWindow(handle, spec);
 
     const window = self.window_manager.getWindow(handle).?;
@@ -60,21 +72,8 @@ fn createWindow(ctx: *anyopaque, handle: WindowHandle, spec: WindowSpec) anyerro
 }
 
 fn destroyWindow(ctx: *anyopaque, handle: WindowHandle) void {
-    const self: *Context = @ptrCast(@alignCast(ctx));
+    const self: *Backend = @ptrCast(@alignCast(ctx));
     self.window_manager.destroyWindow(handle);
-}
-
-fn windowSurfaceProvider(ctx: *anyopaque, handle: WindowHandle) ?Gfx.wsi.SurfaceProvider {
-    const self: *Context = @ptrCast(@alignCast(ctx));
-    const window = self.window_manager.windows.get(handle) orelse return null;
-    return gi.windowSurfaceProvider(window);
-}
-
-fn pollEvents(ctx: *anyopaque, allocator: std.mem.Allocator) []const Event {
-    const self: *Context = @ptrCast(@alignCast(ctx));
-    glfw.pollEvents();
-
-    return self.event_queue.getEvents(allocator);
 }
 
 const EventCallbacks = struct {
@@ -84,12 +83,12 @@ const EventCallbacks = struct {
     }
 
     fn onQuit(window: *glfw.Window) callconv(.c) void {
-        const self: *Context = window.getUserPointer(Context).?;
+        const self: *Backend = window.getUserPointer(Backend).?;
         self.event_queue.push(Event{ .window_quit = {} });
     }
 
     fn onFramebufferResize(window: *glfw.Window, width: c_int, height: c_int) callconv(.c) void {
-        const self: *Context = window.getUserPointer(Context).?;
+        const self: *Backend = window.getUserPointer(Backend).?;
         const handle = self.window_manager.handleForWindow(window) orelse return;
         self.event_queue.push(Event{ .window_resized = .{
             .window = handle,
@@ -104,6 +103,4 @@ const EventCallbacks = struct {
 const vtab: WindowSystem.Context.VTab = .{
     .create_window = &createWindow,
     .destroy_window = &destroyWindow,
-    .window_surface_provider = &windowSurfaceProvider,
-    .poll_events = &pollEvents,
 };

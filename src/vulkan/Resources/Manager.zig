@@ -4,9 +4,9 @@ const Swapchain = @import("Swapchain.zig");
 
 const engine = @import("engine");
 const Gfx = engine.Graphics;
-const Core = @import("../Context/Core.zig");
-const Queue = @import("../Context/Queue.zig");
-const wsi = @import("../Context/window_system_integration.zig");
+const Core = @import("../Core.zig");
+const Queue = @import("../Queue.zig");
+const wsi = @import("../window_system_integration.zig");
 const Buffer = @import("Buffer.zig");
 const Pipeline = @import("Pipeline.zig");
 
@@ -84,7 +84,7 @@ pub fn destroySwapchain(self: *ResourceManager, surface_handle: Gfx.wsi.SurfaceH
     swapchain.deinit(&self.core_handles);
 }
 
-pub fn createStaticBuffer(self: *ResourceManager, buffer_handle: BufferHandle, binding: Gfx.Buffer.Binding, size: usize) !*Buffer {
+pub fn createStaticBuffer(self: *ResourceManager, buffer_handle: BufferHandle, binding: Gfx.Buffer.Binding, size: usize) !void {
     return try self.createBuffer(buffer_handle, &.{
         .size = @intCast(size),
         .usage_set = .{ .binding = binding, .transfer_dst = true },
@@ -93,8 +93,8 @@ pub fn createStaticBuffer(self: *ResourceManager, buffer_handle: BufferHandle, b
     });
 }
 
-pub fn createDynamic(self: *ResourceManager, buffer_handle: BufferHandle, binding: Gfx.Buffer.Binding, size: usize) !*Buffer {
-    return try self.createBuffer(buffer_handle, &.{
+pub fn createDynamicBuffer(self: *ResourceManager, buffer_handle: BufferHandle, binding: Gfx.Buffer.Binding, size: usize) !void {
+    try self.createBuffer(buffer_handle, &.{
         .size = @intCast(size),
         .usage_set = .{ .binding = binding },
         .memory_kind = .host_visible,
@@ -152,7 +152,7 @@ pub fn presentActiveSwapchains(self: *ResourceManager, frame_index: usize, submi
     }
 }
 
-fn createBuffer(self: *ResourceManager, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo) !*Buffer {
+fn createBuffer(self: *ResourceManager, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo) !void {
     if (self.buffers.contains(buffer_handle)) return error.BufferAlreadyExists;
 
     var buffer = try Buffer.create(&self.core_handles, create_info);
@@ -165,7 +165,6 @@ fn createBuffer(self: *ResourceManager, buffer_handle: BufferHandle, create_info
     }
 
     try self.buffers.put(self.allocator, buffer_handle, buffer);
-    return self.buffers.getPtr(buffer_handle).?;
 }
 
 pub fn uploadHostVisibleBuffer(self: *ResourceManager, buffer_handle: BufferHandle, offset: u64, size: usize, reader: *std.Io.Reader) !void {

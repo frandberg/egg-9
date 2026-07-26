@@ -23,6 +23,8 @@ pub fn push(self: *EventQueue, event: Event) void {
 }
 
 pub fn getEvents(self: *EventQueue, allocator: std.mem.Allocator) []const Event {
-    const events = self.events.toOwnedSlice(allocator) catch unreachable;
-    return events;
+    const events = self.events.toOwnedSlice(self.allocator) catch @panic("OOM");
+    const duped_events = allocator.dupe(Event, events) catch @panic("OOM");
+    self.allocator.free(events);
+    return duped_events;
 }

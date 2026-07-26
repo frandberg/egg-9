@@ -1,5 +1,5 @@
 const vk = @import("vulkan");
-const Core = @import("../Context/Core.zig");
+const Core = @import("../Core.zig");
 
 const utils = @import("utils");
 const assert = utils.assert;

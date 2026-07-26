@@ -12,7 +12,6 @@ const assert = utils.assert;
 const VulkanCore = @This();
 
 pub const Config = struct {
-    app_name: [*:0]const u8,
     enable_validation_layers: bool = true,
     enable_rendering: bool = true,
     enable_presentation: bool = true,
@@ -79,7 +78,7 @@ pub fn init(
     const instance = try createInstance(
         vkb,
         &vki,
-        config.app_name,
+        "egg-9",
         enable_debug_messenger,
         wsi_support,
         vk_allocator,

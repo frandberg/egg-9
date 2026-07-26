@@ -9,8 +9,8 @@ const assert = utils.assert;
 const Manager = @This();
 
 const WindowSystem = engine.WindowSystem;
-const WindowSpec = WindowSystem.window.Spec;
-const WindowHandle = WindowSystem.window.Handle;
+const WindowSpec = WindowSystem.WindowSpec;
+const WindowHandle = WindowSystem.WindowHandle;
 
 const log = std.log.scoped(.glfw_window_manager);
 
@@ -64,7 +64,6 @@ pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec) anye
 
     try self.handles.put(self.allcoator, window, handle);
     errdefer _ = self.handles.swapRemove(self.allcoator, window);
-
 }
 
 pub fn destroyWindow(self: *Manager, handle: WindowHandle) void {

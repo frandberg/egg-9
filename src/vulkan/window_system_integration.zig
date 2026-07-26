@@ -30,7 +30,7 @@ pub const Support = struct {
     pub fn getRequiredInstanceExtensions(self: Support) []const [*:0]const u8 {
         return self.vtab.get_required_instance_extensions(self.ctx);
     }
-    pub fn checkPhysicalDeviceSurfaceSupport(self: Support, instance: Instance, physical_device: vk.PhysicalDevice, queue_family_index: u32) bool {
+    pub fn checkPhysicalDeviceSurfaceSupport(self: Support, instance: Instance, physical_device: PhysicalDevice, queue_family_index: u32) bool {
         return self.vtab.get_physical_device_presentation_support(self.ctx, instance, physical_device, queue_family_index);
     }
 
@@ -44,14 +44,14 @@ pub const Support = struct {
 
     pub const VTab = struct {
         get_required_instance_extensions: *const fn (ctx: *anyopaque) []const [*:0]const u8,
-        get_physical_device_presentation_support: *const fn (ctx: *anyopaque, instance: Instance, physical_device: vk.PhysicalDevice, queue_family_index: u32) bool,
+        get_physical_device_presentation_support: *const fn (ctx: *anyopaque, instance: Instance, physical_device: PhysicalDevice, queue_family_index: u32) bool,
     };
 
     fn getRequiredInstanceExtensionsStub(_: *anyopaque) []const [*:0]const u8 {
         return &.{};
     }
 
-    fn getPhysicalDevicePresentationSupport(_: *anyopaque, _: Instance, _: vk.PhysicalDevice, _: u32) bool {
+    fn getPhysicalDevicePresentationSupport(_: *anyopaque, _: Instance, _: PhysicalDevice, _: u32) bool {
         return false;
     }
 };

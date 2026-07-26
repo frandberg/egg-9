@@ -7,11 +7,11 @@ pub const SurfaceProvider = struct {
     ctx: *anyopaque,
     vtab: *const VTab,
 
-    pub fn createSurface(self: SurfaceProvider, graphics_context: GraphicsContext, surface_handle: SurfaceHandle) !void {
-        try self.vtab.create_surface(self.ctx, graphics_context, surface_handle);
+    pub fn createSurface(self: SurfaceProvider) !void {
+        try self.vtab.create_surface(self.ctx);
     }
 
     pub const VTab = struct {
-        create_surface: *const fn (ctx: *anyopaque, graphics_context: GraphicsContext, surface_handle: SurfaceHandle) anyerror!void,
+        create_surface: *const fn (ctx: *anyopaque) anyerror!void,
     };
 };
