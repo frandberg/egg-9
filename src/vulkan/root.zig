@@ -1,4 +1,4 @@
-pub const Backend = @import("Backend.zig");
+pub const Backend = @import("NewBackend.zig").Backend;
 pub const wsi = @import("window_system_integration.zig");
 pub const format = @import("format.zig");
 pub const Format = format.Format;

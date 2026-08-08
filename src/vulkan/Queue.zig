@@ -81,6 +81,12 @@ pub const SubmissionState = enum {
 pub const SubmissionTracker = struct {
     state: State = .idle,
     ticket: ?SubmissionTicket = null,
+    post_submit: ?PostSubmit = null,
+
+    pub const PostSubmit = struct {
+        ctx: *anyopaque,
+        callback: *const fn (ctx: *anyopaque) anyerror!void,
+    };
 
     pub const State = enum {
         idle,
@@ -111,6 +117,9 @@ pub const SubmissionTracker = struct {
         if (self.state != .queued) return error.SubmissionTrackerNotQueued;
         self.ticket = ticket;
         self.state = .submitted;
+        if (self.post_submit) |post_submit| {
+            try post_submit.callback(post_submit.ctx);
+        }
     }
 
     pub fn cancel(self: *SubmissionTracker) void {
@@ -346,12 +355,13 @@ pub fn ref(self: Queue) Ref {
 
 pub fn submit(self: *Queue, builder: *SubmissionBuilder) !SubmissionTicket {
     if (builder.submitted) return error.SubmissionAlreadySubmitted;
+
     for (builder.trackers.items) |tracker| {
         if (tracker.state != .queued) return error.SubmissionTrackerNotQueued;
     }
 
     const signal_value = self.timeline.next_signal_value;
-    try self.submitRecorded(builder.allocator, .{
+    try self.submitRecorded(builder.allocator, SubmitDesc{
         .command_buffers = builder.command_buffers.items,
         .wait_binary = builder.wait_binary.items,
         .wait_timeline = builder.wait_timeline.items,

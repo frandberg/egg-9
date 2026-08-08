@@ -14,6 +14,11 @@ const Image = @import("../Resources/Image.zig");
 const assert = utils.assert;
 const RenderPass = @This();
 
+pub const AcquiredAttachment = struct {
+    image: *Image,
+    final_usage: Image.Usage,
+};
+
 cmd_buffer: vk.CommandBufferProxy,
 resources: *const ResourceManager,
 
@@ -28,7 +33,7 @@ pub fn begin(
     const color_attachments = try allocator.alloc(vk.RenderingAttachmentInfo, desc.color_attachments.len);
 
     for (desc.color_attachments, 0..) |attachment, i| {
-        const image = (try acquireAttachment(
+        const acquired_attachment = (try acquireAttachment(
             core_handles,
             resource_manager,
             frame_index,
@@ -36,14 +41,15 @@ pub fn begin(
         )) orelse
             std.debug.panic("Failed to acquire attachment from render target: {}", .{attachment.target});
 
-        if (image.size.width != desc.size.width or image.size.height != desc.size.height) {
+        if (acquired_attachment.image.size.width != desc.size.width or acquired_attachment.image.size.height != desc.size.height) {
             return error.InvalidRenderPassSize;
         }
 
-        image.transition(frame.cmd_buffer, .color_attachment);
+        try frame.addTarget(acquired_attachment.image, acquired_attachment.final_usage);
+        acquired_attachment.image.transition(frame.cmd_buffer, .color_attachment);
 
         color_attachments[i] = vk.RenderingAttachmentInfo{
-            .image_view = image.view,
+            .image_view = acquired_attachment.image.view,
             .image_layout = .color_attachment_optimal,
             .resolve_mode = .{},
             .resolve_image_layout = .undefined,
@@ -151,7 +157,7 @@ fn acquireAttachment(
     resource_manager: *ResourceManager,
     frame_index: usize,
     target: Renderer.RenderTarget,
-) !?*Image {
+) !?AcquiredAttachment {
     return switch (target) {
         .surface => |surface| acquireSurfaceAttachment(core_handles, resource_manager, frame_index, surface),
     };
@@ -161,26 +167,13 @@ fn acquireSurfaceAttachment(
     core_handles: *const Core.Handles,
     resource_manager: *ResourceManager,
     frame_index: usize,
-    surface_handle: Gfx.wsi.SurfaceHandle,
-) anyerror!?*Image {
+    surface_handle: Gfx.SurfaceHandle,
+) anyerror!?AcquiredAttachment {
     const swapchain = resource_manager.getSwapchain(surface_handle) orelse return error.MissingSwapchain;
-    return try swapchain.getAttachment(core_handles, frame_index);
-}
-
-fn backendUsageFor(attachment_desc: Gfx.RenderPass.Attachment) Image.Usage {
-    return switch (attachment_desc.usage) {
-        .color => .color_attachment,
-        .depth, .depth_stencil => .depth_attachment,
-        .stencil => .stencil_attachment,
-    };
-}
-
-fn imageLayoutFor(usage: Image.Usage) vk.ImageLayout {
-    return switch (usage) {
-        .undefined => .undefined,
-        .color_attachment => .color_attachment_optimal,
-        .depth_attachment, .stencil_attachment => .depth_stencil_attachment_optimal,
-        .present => .present_src_khr,
+    const image = try swapchain.getAttachment(core_handles, frame_index) orelse return null;
+    return .{
+        .image = image,
+        .final_usage = .present,
     };
 }
 

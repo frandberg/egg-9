@@ -1,6 +1,7 @@
 const std = @import("std");
 const engine = @import("engine");
 const math = @import("math");
+const rt = @import("runtime");
 
 const Event = engine.WindowSystem.Event;
 
@@ -12,19 +13,16 @@ const PipelineHandle = engine.Graphics.Pipeline.Handle;
 
 const Layer = @This();
 
-pub const info = engine.LayerInfo{
-    .size = @sizeOf(Layer),
-    .alignment = .fromByteUnits(@alignOf(Layer)),
-    .callbacks = .{
-        .on_init = &onInitThunk,
-        .on_deinit = &onDeinitThunk,
-        .on_attach = &onAttachThunk,
-        .on_detach = &onDetachThunk,
-        .on_update = &onUpdateThunk,
-        .on_render = &onRenderThunk,
-        .on_event = &onEventThunk,
-    },
+const caps = engine.PlatformCapabilities{
+    .graphics = true,
+    .present = true,
+    .window_system = true,
+    .renderer = true,
 };
+
+const LayerId = engine.LayerId;
+const PlatformContext = engine.PlatformContext(caps);
+const CommandBuffer = engine.CommandBuffer(caps);
 
 const Vertex = extern struct {
     position: [2]f32,
@@ -40,8 +38,8 @@ const triangle_vertices = [_]Vertex{
 const triangle_indices = [_]u32{ 0, 1, 2 };
 
 allocator: std.mem.Allocator,
-layer_id: engine.LayerId,
-platform_ctx: engine.PlatformContext,
+layer_id: LayerId,
+platform_ctx: PlatformContext,
 window_handle: WindowHandle,
 surface_handle: SurfaceHandle,
 vertex_buffer: BufferHandle,
@@ -60,12 +58,12 @@ const window_spec = engine.WindowSystem.WindowSpec{
     .title = "sandbox",
 };
 
-pub fn onInit(self: *Layer, layer_id: engine.LayerId, ctx: *engine.LayerInitContext) !void {
-    const platform_ctx = ctx.platform;
-    const window_handle = try platform_ctx.ws.createWindow(window_spec);
-    const surface_handle = try platform_ctx.createWindowSurface(window_handle);
+pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
+    var platform_ctx = ctx;
+    const window_handle = try platform_ctx.windowSystem().createWindow(window_spec);
+    const surface_handle = try platform_ctx.present().createPresentSurfaceForWindow(window_handle);
 
-    const surface_size = try platform_ctx.gfx.surfaceSize(surface_handle);
+    const surface_size = try platform_ctx.graphics().surfaceSize(surface_handle);
 
     const vertex_shader_bytes = try loadShaderBytes(ctx.io, ctx.allocator, "triangle.vert.spv");
     defer ctx.allocator.free(vertex_shader_bytes);
@@ -82,7 +80,7 @@ pub fn onInit(self: *Layer, layer_id: engine.LayerId, ctx: *engine.LayerInitCont
     };
     const color_formats = [_]engine.Graphics.Format.Color{.b8g8r8a8_srgb};
 
-    const pipeline = platform_ctx.gfx.createGraphicsPipeline(.{
+    const pipeline = platform_ctx.graphics().createGraphicsPipeline(.{
         .vertex_shader = .{ .code = vertex_shader },
         .fragment_shader = .{ .code = fragment_shader },
         .vertex_layout = .{
@@ -94,19 +92,19 @@ pub fn onInit(self: *Layer, layer_id: engine.LayerId, ctx: *engine.LayerInitCont
 
     const vertex_bytes = std.mem.sliceAsBytes(triangle_vertices[0..]);
     var vertex_reader = std.Io.Reader.fixed(vertex_bytes);
-    const vertex_buffer = try platform_ctx.gfx.createStaticBuffer(
+    const vertex_buffer = try platform_ctx.graphics().createStaticBuffer(
         .vertex,
         vertex_bytes.len,
     );
-    try platform_ctx.gfx.uploadBuffer(vertex_buffer, 0, vertex_bytes.len, &vertex_reader);
+    try platform_ctx.graphics().uploadBuffer(vertex_buffer, 0, vertex_bytes.len, &vertex_reader);
 
     const index_bytes = std.mem.sliceAsBytes(triangle_indices[0..]);
     var index_reader = std.Io.Reader.fixed(index_bytes);
-    const index_buffer = try platform_ctx.gfx.createStaticBuffer(
+    const index_buffer = try platform_ctx.graphics().createStaticBuffer(
         .index,
         index_bytes.len,
     );
-    try platform_ctx.gfx.uploadBuffer(index_buffer, 0, index_bytes.len, &index_reader);
+    try platform_ctx.graphics().uploadBuffer(index_buffer, 0, index_bytes.len, &index_reader);
 
     self.* = Layer{
         .allocator = ctx.allocator,
@@ -119,25 +117,24 @@ pub fn onInit(self: *Layer, layer_id: engine.LayerId, ctx: *engine.LayerInitCont
         .pipeline = pipeline,
         .window_handle = window_handle,
     };
-
-    ctx.cmd_buffer.attachLayer(layer_id);
 }
 
-pub fn onDeinit(self: *Layer, _: *engine.Application.CommandBuffer) void {
-    self.platform_ctx.gfx.destroyPipeline(self.pipeline);
-    self.platform_ctx.gfx.destroyBuffer(self.index_buffer);
-    self.platform_ctx.gfx.destroyBuffer(self.vertex_buffer);
-    self.platform_ctx.gfx.destroySurface(self.surface_handle);
-    self.platform_ctx.ws.destroyWindow(self.window_handle);
+pub fn onDeinit(self: *Layer, _: *CommandBuffer) void {
+    var platform_ctx = self.platform_ctx;
+    platform_ctx.graphics().destroyPipeline(self.pipeline);
+    platform_ctx.graphics().destroyBuffer(self.index_buffer);
+    platform_ctx.graphics().destroyBuffer(self.vertex_buffer);
+    platform_ctx.present().destroyPresentSurface(self.surface_handle);
+    platform_ctx.windowSystem().destroyWindow(self.window_handle);
 }
 
-pub fn onAttach(_: *Layer, _: *engine.Application.CommandBuffer) !void {}
+pub fn onAttach(_: *Layer, _: *CommandBuffer) !void {}
 
-pub fn onDetach(_: *Layer, _: *engine.Application.CommandBuffer) void {}
+pub fn onDetach(_: *Layer, _: *CommandBuffer) void {}
 
-pub fn onUpdate(_: *Layer, _: *engine.Application.CommandBuffer, _: std.Io.Duration) !void {}
+pub fn onUpdate(_: *Layer, _: *CommandBuffer, _: std.Io.Duration) !void {}
 
-pub fn onEvent(_: *Layer, cmd_buffer: *engine.Application.CommandBuffer, event: Event) !bool {
+pub fn onEvent(_: *Layer, cmd_buffer: *CommandBuffer, event: Event) !bool {
     if (event == .window_quit) {
         cmd_buffer.quit();
     }
@@ -161,41 +158,6 @@ pub fn onRender(self: *Layer, renderer: Renderer) !void {
     try renderer.bindIndexBuffer(self.index_buffer, 0, .u32);
     try renderer.drawIndexed(triangle_indices.len, 1, 0, 0, 0);
     renderer.endRenderPass();
-}
-
-fn onInitThunk(state: *anyopaque, id: engine.LayerId, ctx: *engine.LayerInitContext) !void {
-    const self: *Layer = @ptrCast(@alignCast(state));
-    try self.onInit(id, ctx);
-}
-
-fn onDeinitThunk(state: *anyopaque, cmd_buffer: *engine.Application.CommandBuffer) void {
-    const self: *Layer = @ptrCast(@alignCast(state));
-    self.onDeinit(cmd_buffer);
-}
-
-fn onAttachThunk(state: *anyopaque, cmd_buffer: *engine.Application.CommandBuffer) !void {
-    const self: *Layer = @ptrCast(@alignCast(state));
-    try self.onAttach(cmd_buffer);
-}
-
-fn onDetachThunk(state: *anyopaque, cmd_buffer: *engine.Application.CommandBuffer) void {
-    const self: *Layer = @ptrCast(@alignCast(state));
-    self.onDetach(cmd_buffer);
-}
-
-fn onUpdateThunk(state: *anyopaque, cmd_buffer: *engine.Application.CommandBuffer, time_step: std.Io.Duration) !void {
-    const self: *Layer = @ptrCast(@alignCast(state));
-    try self.onUpdate(cmd_buffer, time_step);
-}
-
-fn onRenderThunk(state: *anyopaque, renderer: Renderer) !void {
-    const self: *Layer = @ptrCast(@alignCast(state));
-    try self.onRender(renderer);
-}
-
-fn onEventThunk(state: *anyopaque, cmd_buffer: *engine.Application.CommandBuffer, event: Event) !bool {
-    const self: *Layer = @ptrCast(@alignCast(state));
-    return try self.onEvent(cmd_buffer, event);
 }
 
 fn loadShaderBytes(io: std.Io, allocator: std.mem.Allocator, file_name: []const u8) ![]align(@alignOf(u32)) u8 {

@@ -25,6 +25,11 @@ pub const ClearValue = union(enum) {
     },
 };
 
+pub const AcquiredAttachment = struct {
+    image: *Image,
+    final_usage: Image.Usage,
+};
+
 pub const Usage = enum {
     undefined,
 

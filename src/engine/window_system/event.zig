@@ -10,8 +10,3 @@ pub const Event = union(enum) {
         size: math.Size2Du,
     },
 };
-
-pub const WindowResized = struct {
-    window: WindowHandle,
-    size: math.Size2Du,
-};

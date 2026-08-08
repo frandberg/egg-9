@@ -1,6 +1,6 @@
 const std = @import("std");
 const math = @import("math");
-const wsi = @import("window_system_integration.zig");
+const Surface = @import("Surface.zig");
 const Buffer = @import("Buffer.zig");
 const Pipeline = @import("Pipeline.zig");
 
@@ -9,33 +9,15 @@ const Context = @This();
 ctx: *anyopaque,
 vtab: *const VTab,
 
-pub fn createSurface(self: Context, provider: wsi.SurfaceProvider) !wsi.SurfaceHandle {
-    const surface_handle = wsi.SurfaceHandle.next();
-    try provider.createSurface(self, surface_handle);
-    return surface_handle;
-}
-
-pub fn destroySurface(self: Context, surface_handle: wsi.SurfaceHandle) void {
+pub fn destroySurface(self: Context, surface_handle: Surface.Handle) void {
     self.vtab.destroySurface(self.ctx, surface_handle);
 }
 
-pub fn beginFrame(self: Context) !void {
-    try self.vtab.beginFrame(self.ctx);
-}
-
-pub fn endFrame(self: Context) !void {
-    try self.vtab.endFrame(self.ctx);
-}
-
-pub fn waitIdle(self: Context) !void {
-    try self.vtab.waitIdle(self.ctx);
-}
-
-pub fn surfaceSize(self: Context, surface_handle: wsi.SurfaceHandle) !math.Size2Du {
+pub fn surfaceSize(self: Context, surface_handle: Surface.Handle) !math.Size2Du {
     return try self.vtab.surfaceSize(self.ctx, surface_handle);
 }
 
-pub fn resizeSurface(self: Context, surface_handle: wsi.SurfaceHandle, size: math.Size2Du) !void {
+pub fn resizeSurface(self: Context, surface_handle: Surface.Handle, size: math.Size2Du) !void {
     try self.vtab.resizeSurface(self.ctx, surface_handle, size);
 }
 
@@ -70,9 +52,9 @@ pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
 }
 
 pub const VTab = struct {
-    destroySurface: *const fn (*anyopaque, wsi.SurfaceHandle) void,
-    surfaceSize: *const fn (*anyopaque, wsi.SurfaceHandle) anyerror!math.Size2Du,
-    resizeSurface: *const fn (*anyopaque, wsi.SurfaceHandle, math.Size2Du) anyerror!void,
+    destroySurface: *const fn (*anyopaque, Surface.Handle) void,
+    surfaceSize: *const fn (*anyopaque, Surface.Handle) anyerror!math.Size2Du,
+    resizeSurface: *const fn (*anyopaque, Surface.Handle, math.Size2Du) anyerror!void,
     createStaticBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
     createDynamicBuffer: *const fn (*anyopaque, Buffer.Handle, usize, Buffer.Binding) anyerror!void,
     uploadBuffer: *const fn (*anyopaque, Buffer.Handle, u64, usize, *std.Io.Reader) anyerror!void,

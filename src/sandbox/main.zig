@@ -1,14 +1,26 @@
 const std = @import("std");
 const Layer = @import("Layer.zig");
-const Runtime = @import("Runtime");
+const rt = @import("runtime");
 const engine = @import("engine");
 
-pub fn main(init: std.process.Init) !void {
-    const app_mem = try init.gpa.alloc(u8, 1024 * 1024 * 4);
-    defer init.gpa.free(app_mem);
+const platform_caps = rt.PlatformCapabilities{
+    .window_system = true,
+    .graphics = true,
+    .renderer = true,
+    .present = true,
+};
 
-    var runtime: *Runtime = try Runtime.init(init.io, init.gpa, app_mem, Layer.info);
+const Runtime = rt.Runtime(platform_caps);
+
+pub fn main(init: std.process.Init) !void {
+    const runtime = try Runtime.init(init.gpa, init.io);
     defer runtime.deinit();
 
-    try runtime.runLoop();
+    var cmd_buffer = runtime.initCommandBuffer();
+
+    const layer_id = cmd_buffer.initLayer(Runtime.genLayerDesc(Layer));
+    cmd_buffer.attachLayer(layer_id);
+
+    runtime.submitCommandBuffer(&cmd_buffer);
+    try runtime.run();
 }

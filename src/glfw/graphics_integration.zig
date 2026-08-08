@@ -1,13 +1,6 @@
-const std = @import("std");
 const math = @import("math");
 const glfw = @import("glfw");
-const engine = @import("engine");
-const Gfx = engine.Graphics;
-const ws = @import("window_system_api");
 const vk_api = @import("vulkan_api");
-
-const SurfaceProvider = Gfx.wsi.SurfaceProvider;
-const SurfaceHandle = Gfx.wsi.SurfaceHandle;
 
 pub const vk = struct {
     pub const Instance = vk_api.wsi.Instance;
@@ -18,12 +11,11 @@ pub const vk = struct {
     pub const WsiSupport = vk_api.wsi.Support;
 };
 
-const log = std.log.scoped(.glfw_graphics_integration);
+var support_ctx: void = {};
 
 pub fn vulkanWsiSupport() vk.WsiSupport {
-    var void_ctx: void = {};
     return .{
-        .ctx = &void_ctx,
+        .ctx = &support_ctx,
         .vtab = &.{
             .get_required_instance_extensions = &getRequiredInstanceExtensions,
             .get_physical_device_presentation_support = &getPhysicalDevicePresentationSupport,

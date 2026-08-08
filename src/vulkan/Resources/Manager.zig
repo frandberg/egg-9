@@ -11,11 +11,12 @@ const Buffer = @import("Buffer.zig");
 const Pipeline = @import("Pipeline.zig");
 
 const log = std.log.scoped(.vulkan_resource_manager);
-const ResourceManager = @This();
-const SwapchainMap = std.array_hash_map.Auto(Gfx.wsi.SurfaceHandle, Swapchain);
+const SwapchainMap = std.array_hash_map.Auto(Gfx.SurfaceHandle, Swapchain);
 const BufferMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, Buffer);
 const HostVisibleMemoryMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, []u8);
 const PipelineMap = std.AutoHashMapUnmanaged(Gfx.Pipeline.Handle, Pipeline);
+
+const ResourceManager = @This();
 
 const BufferHandle = Gfx.Buffer.Handle;
 
@@ -61,7 +62,7 @@ pub fn deinit(self: *ResourceManager) void {
     self.swapchains.deinit(self.allocator);
 }
 
-pub fn createSwapchain(self: *ResourceManager, surface_provider: wsi.SurfaceProvider, surface_handle: Gfx.wsi.SurfaceHandle) !void {
+pub fn createSwapchain(self: *ResourceManager, surface_provider: wsi.SurfaceProvider, surface_handle: Gfx.SurfaceHandle) !void {
     if (self.swapchains.contains(surface_handle)) {
         return error.AlreadyExists;
     }
@@ -70,7 +71,7 @@ pub fn createSwapchain(self: *ResourceManager, surface_provider: wsi.SurfaceProv
     try self.swapchains.put(self.allocator, surface_handle, swapchain);
 }
 
-pub fn destroySwapchain(self: *ResourceManager, surface_handle: Gfx.wsi.SurfaceHandle) void {
+pub fn destroySwapchain(self: *ResourceManager, surface_handle: Gfx.SurfaceHandle) void {
     self.core_handles.device.deviceWaitIdle() catch |err| {
         log.err("Failed to wait idle before destroying swapchain {f}: {}", .{ surface_handle, err });
         return;
@@ -124,7 +125,7 @@ pub fn mappedBufferMemory(self: *const ResourceManager, buffer_handle: BufferHan
     return self.host_visible_buffer_memory.get(buffer_handle);
 }
 
-pub fn getSwapchain(self: *ResourceManager, surface_handle: Gfx.wsi.SurfaceHandle) ?*Swapchain {
+pub fn getSwapchain(self: *ResourceManager, surface_handle: Gfx.SurfaceHandle) ?*Swapchain {
     return self.swapchains.getPtr(surface_handle);
 }
 

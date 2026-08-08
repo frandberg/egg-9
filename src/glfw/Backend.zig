@@ -99,8 +99,3 @@ const EventCallbacks = struct {
         } });
     }
 };
-
-const vtab: WindowSystem.Context.VTab = .{
-    .create_window = &createWindow,
-    .destroy_window = &destroyWindow,
-};

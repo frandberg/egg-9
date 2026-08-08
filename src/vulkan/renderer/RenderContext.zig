@@ -68,16 +68,17 @@ pub fn currentFrameContext(self: *RenderContext) ?*FrameContext {
 }
 
 pub fn end(self: *RenderContext) !void {
-    const frame_context = self.currentFrameContext() orelse return error.NoActiveFrame;
+    const frame_context = self.currentFrameContext() orelse @panic("No active frame when ending");
 
     assert(self.render_pass == null, "Render pass still active", .{});
     try frame_context.end();
-    self.frame_index += 1;
 }
 
-pub fn flush(self: *RenderContext, builder: *Queue.SubmissionBuilder) !void {
+pub fn submit(self: *RenderContext, resource_manager: *ResourceManager, builder: *Queue.SubmissionBuilder) !void {
     const frame_context = self.currentFrameContext() orelse return error.NoActiveFrame;
-    try frame_context.flush(builder);
+    try frame_context.submit(builder);
+    try resource_manager.addActiveSwapchainSync(builder, self.frame_index);
+    self.frame_index += 1;
     self.frame_ctx_idx = null;
 }
 

@@ -2,41 +2,50 @@ const std = @import("std");
 const layer = @import("layer.zig");
 
 const LayerId = layer.Id;
-const LayerInfo = layer.Info;
 
-pub const CommandBuffer = struct {
-    allocator: std.mem.Allocator,
-    commands: std.ArrayList(Command),
+pub fn CommandBuffer(comptime caps: layer.PlatformCapabilities) type {
+    return struct {
+        allocator: std.mem.Allocator,
+        commands: std.ArrayList(Command(caps)),
 
-    pub fn initLayer(self: *CommandBuffer, layer_info: LayerInfo) void {
-        self.commands.append(self.allocator, Command{ .init_layer = layer_info }) catch @panic("OOM");
-    }
+        const Self = @This();
+        const Cmd = Command(caps);
 
-    pub fn deinitLayer(self: *CommandBuffer, layer_id: LayerId) void {
-        self.commands.append(self.allocator, Command{ .deinit_layer = layer_id });
-    }
-    pub fn attachLayer(self: *CommandBuffer, layer_id: LayerId) void {
-        self.commands.append(self.allocator, Command{ .attach_layer = layer_id }) catch @panic("OOM");
-    }
+        pub fn initLayer(self: *Self, layer_desc: layer.LayerDesc(caps)) LayerId {
+            const layer_id = LayerId.next();
+            self.commands.append(self.allocator, Cmd{ .init_layer = .{ .id = layer_id, .desc = layer_desc } }) catch @panic("OOM");
+            return layer_id;
+        }
 
-    pub fn detachLayer(self: *CommandBuffer, layer_id: LayerId) void {
-        self.commands.append(self.allocator, Command{ .detach_layer = layer_id }) catch @panic("OOM");
-    }
+        pub fn deinitLayer(self: *Self, layer_id: LayerId) void {
+            self.commands.append(self.allocator, Cmd{ .deinit_layer = layer_id }) catch @panic("OOM");
+        }
 
-    pub fn quit(self: *CommandBuffer) void {
-        self.commands.append(self.allocator, Command{ .quit = {} }) catch @panic("OOM");
-    }
-};
+        pub fn attachLayer(self: *Self, layer_id: LayerId) void {
+            self.commands.append(self.allocator, Cmd{ .attach_layer = layer_id }) catch @panic("OOM");
+        }
 
-pub const Command = union(enum) {
-    init_layer: LayerInfo,
-    deinit_layer: LayerId,
-    attach_layer: LayerId,
-    detach_layer: LayerId,
-    quit: void,
+        pub fn detachLayer(self: *Self, layer_id: LayerId) void {
+            self.commands.append(self.allocator, Cmd{ .detach_layer = layer_id }) catch @panic("OOM");
+        }
 
-    pub const InitLayer = struct {
-        id: LayerId,
-        info: LayerInfo,
+        pub fn quit(self: *Self) void {
+            self.commands.append(self.allocator, Cmd{ .quit = {} }) catch @panic("OOM");
+        }
     };
-};
+}
+
+pub fn Command(comptime caps: layer.PlatformCapabilities) type {
+    return union(enum) {
+        pub const InitLayer = struct {
+            id: LayerId,
+            desc: layer.LayerDesc(caps),
+        };
+
+        init_layer: InitLayer,
+        deinit_layer: LayerId,
+        attach_layer: LayerId,
+        detach_layer: LayerId,
+        quit: void,
+    };
+}
