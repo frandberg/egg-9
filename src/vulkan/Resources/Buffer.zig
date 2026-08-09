@@ -163,6 +163,14 @@ fn stateFromBinding(binding: Gfx.Buffer.Binding) State {
             .stage = .{ .index_input_bit = true },
             .access = .{ .index_read_bit = true },
         },
+        .uniform => .{
+            .stage = .{ .vertex_shader_bit = true, .fragment_shader_bit = true },
+            .access = .{ .uniform_read_bit = true },
+        },
+        .storage => .{
+            .stage = .{ .vertex_shader_bit = true, .fragment_shader_bit = true },
+            .access = .{ .shader_read_bit = true, .shader_write_bit = true },
+        },
     };
 }
 
@@ -191,6 +199,8 @@ fn flagsFromUsageSet(usage_set: UsageSet) vk.BufferUsageFlags {
     if (usage_set.binding) |binding| switch (binding) {
         .vertex => usage_flags.vertex_buffer_bit = true,
         .index => usage_flags.index_buffer_bit = true,
+        .uniform => usage_flags.uniform_buffer_bit = true,
+        .storage => usage_flags.storage_buffer_bit = true,
     };
     return usage_flags;
 }

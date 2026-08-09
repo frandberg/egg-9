@@ -21,6 +21,8 @@ pub const AcquiredAttachment = struct {
 
 cmd_buffer: vk.CommandBufferProxy,
 resources: *const ResourceManager,
+active_pipeline_layout: ?vk.PipelineLayout = null,
+active_pipeline: ?Gfx.Pipeline.Handle = null,
 
 pub fn begin(
     core_handles: *const Core.Handles,
@@ -119,13 +121,35 @@ pub fn end(self: *const RenderPass) void {
     self.cmd_buffer.endRendering();
 }
 
-pub fn bindPipeline(self: *const RenderPass, pipeline_handle: Gfx.Pipeline.Handle) void {
+pub fn bindPipeline(self: *RenderPass, pipeline_handle: Gfx.Pipeline.Handle) void {
     const pipeline = self.resources.getPipeline(pipeline_handle) orelse {
         assert(false, "Pipeline not found: {f}", .{pipeline_handle});
         return;
     };
 
     self.cmd_buffer.bindPipeline(.graphics, pipeline.handle);
+    self.active_pipeline_layout = pipeline.layout;
+    self.active_pipeline = pipeline_handle;
+}
+
+pub fn bindShaderData(self: *const RenderPass, set_handle: Gfx.ShaderData.SetHandle, slot: u32) void {
+    const pipeline_layout = self.active_pipeline_layout orelse @panic("Cannot bind shader data before binding a pipeline");
+    const set = self.resources.getShaderDataSet(set_handle) orelse {
+        assert(false, "Shader data set not found: {f}", .{set_handle});
+        return;
+    };
+
+    self.cmd_buffer.bindDescriptorSets(.graphics, pipeline_layout, slot, &.{set.handle}, &.{});
+}
+
+pub fn setShaderConstants(self: *const RenderPass, offset: u32, bytes: []const u8) !void {
+    if (bytes.len == 0) return;
+    const pipeline_layout = self.active_pipeline_layout orelse return error.NoActivePipeline;
+    const pipeline_handle = self.active_pipeline orelse return error.NoActivePipeline;
+    const pipeline = self.resources.getPipeline(pipeline_handle) orelse return error.PipelineNotFound;
+    const size: u32 = @intCast(bytes.len);
+    const stages = try pipeline.shaderConstantStages(offset, size);
+    self.cmd_buffer.pushConstants(pipeline_layout, stages, offset, size, bytes.ptr);
 }
 
 pub fn bindVertexBuffer(self: *const RenderPass, buffer_handle: Gfx.Buffer.Handle, offset: u64) void {

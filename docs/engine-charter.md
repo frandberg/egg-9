@@ -23,6 +23,15 @@ This project is a small engine core with explicit rendering control, not a scene
 - It is acceptable to structure a system for future expansion while only supporting one or a few concrete cases today.
 - Unsupported cases must stay explicit; do not make the API imply support that the implementation does not actually have yet.
 
+## Scene and Subsystem Ownership
+
+- The runtime provides services such as `Graphics.Context`, `Renderer`, windowing, events, and frame orchestration; it should not own game scene data.
+- Higher-level systems such as a `SceneRenderer` should be owned by the game or layer that uses them, not by the runtime.
+- Subsystems may store their own data directly in subsystem-local stores for performance rather than relying on a traditional central ECS component store.
+- Game code may associate subsystem-local handles, such as a future `SceneObjectId`, with its own entity ids.
+- A scene renderer should use `Graphics.Context` to create and upload GPU resources and use the frame-scoped `Renderer` to record rendering work.
+- A scene renderer should not become hidden global state or a mandatory engine-wide scene graph.
+
 ## Non-Goals
 
 - No monolithic engine framework.

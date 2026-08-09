@@ -101,12 +101,12 @@ pub fn endRenderPass(self: *RenderContext) void {
     self.render_pass = null;
 }
 
-pub fn bindPipeline(self: *const RenderContext, pipeline_handle: Gfx.Pipeline.Handle) void {
+pub fn bindPipeline(self: *RenderContext, pipeline_handle: Gfx.Pipeline.Handle) void {
     const render_pass = self.activeRenderPass();
     render_pass.bindPipeline(pipeline_handle);
 }
 
-pub fn bindVertexBuffer(self: *const RenderContext, buffer_handle: Gfx.Buffer.Handle, offset: u64) void {
+pub fn bindVertexBuffer(self: *RenderContext, buffer_handle: Gfx.Buffer.Handle, offset: u64) void {
     const render_pass = self.activeRenderPass();
     render_pass.bindVertexBuffer(buffer_handle, offset);
 }
@@ -116,16 +116,26 @@ pub fn bindIndexBuffer(self: *RenderContext, buffer_handle: Gfx.Buffer.Handle, o
     render_pass.bindIndexBuffer(buffer_handle, offset, index_type);
 }
 
-pub fn draw(self: *const RenderContext, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) void {
+pub fn bindShaderData(self: *RenderContext, set_handle: Gfx.ShaderData.SetHandle, slot: u32) void {
+    const render_pass = self.activeRenderPass();
+    render_pass.bindShaderData(set_handle, slot);
+}
+
+pub fn setShaderConstants(self: *RenderContext, offset: u32, bytes: []const u8) !void {
+    const render_pass = self.activeRenderPass();
+    try render_pass.setShaderConstants(offset, bytes);
+}
+
+pub fn draw(self: *RenderContext, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) void {
     const render_pass = self.activeRenderPass();
     render_pass.draw(vertex_count, instance_count, first_vertex, first_instance);
 }
 
-pub fn drawIndexed(self: *const RenderContext, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) void {
+pub fn drawIndexed(self: *RenderContext, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) void {
     const render_pass = self.activeRenderPass();
     render_pass.drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
 }
 
-fn activeRenderPass(self: *const RenderContext) RenderPass {
-    return self.render_pass orelse @panic("No active render pass");
+fn activeRenderPass(self: *RenderContext) *RenderPass {
+    return if (self.render_pass) |*render_pass| render_pass else @panic("No active render pass");
 }

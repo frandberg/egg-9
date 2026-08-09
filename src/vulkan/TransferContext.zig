@@ -5,6 +5,10 @@ const common = @import("common.zig");
 const Core = @import("Core.zig");
 const Queue = @import("Queue.zig");
 const Buffer = @import("Resources/Buffer.zig");
+const Texture = @import("Resources/Texture.zig");
+const engine = @import("engine");
+
+const Gfx = engine.Graphics;
 
 const max_batches_in_flight = 4;
 
@@ -123,9 +127,73 @@ pub fn uploadBuffer(self: *Self, dst: *Buffer, dst_offset: u64, size: usize, rea
     }
 
     if (first_allocation) {
-        slot.staging_offset = allocation.offset;
+        slot.staging_offset = allocation.release_offset;
     }
-    slot.staging_size += allocation.size;
+    slot.staging_size += allocation.release_size;
+    allocation_active = false;
+}
+
+pub fn uploadTexture(self: *Self, dst: *Texture, desc: Gfx.Texture.UploadDesc, reader: *std.Io.Reader) !void {
+    if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureUploadSize;
+    if (desc.size.width > dst.image.size.width or desc.size.height > dst.image.size.height) return error.UploadOutOfBounds;
+
+    const texel_size = try Texture.texelSize(dst.format);
+    const row_size = @as(usize, @intCast(desc.size.width)) * texel_size;
+    const row_pitch = desc.bytes_per_row orelse row_size;
+    if (row_pitch < row_size) return error.InvalidTextureRowPitch;
+    if (row_pitch % texel_size != 0) return error.InvalidTextureRowPitch;
+
+    const upload_size = row_pitch * @as(usize, @intCast(desc.size.height));
+    if (upload_size == 0) return;
+
+    const slot_index = try self.getBatchSlotIndex();
+    const slot = &self.batch_slots[slot_index];
+    const first_allocation = slot.staging_size == 0;
+
+    const allocation = self.staging_buffer.allocateContiguous(upload_size) catch |err| {
+        if (first_allocation) {
+            self.discardCurrentBatch() catch {};
+        }
+        return err;
+    };
+    var allocation_active = true;
+    errdefer {
+        if (allocation_active) {
+            self.staging_buffer.rollback(allocation);
+            if (first_allocation) {
+                self.discardCurrentBatch() catch {};
+            }
+        }
+    }
+
+    try reader.readSliceAll(self.staging_buffer.mapped_memory[allocation.offset..][0..allocation.size]);
+
+    const region = vk.BufferImageCopy{
+        .buffer_offset = @intCast(allocation.offset),
+        .buffer_row_length = @intCast(row_pitch / texel_size),
+        .buffer_image_height = 0,
+        .image_subresource = .{
+            .aspect_mask = .{ .color_bit = true },
+            .mip_level = 0,
+            .base_array_layer = 0,
+            .layer_count = 1,
+        },
+        .image_offset = .{ .x = 0, .y = 0, .z = 0 },
+        .image_extent = .{
+            .width = desc.size.width,
+            .height = desc.size.height,
+            .depth = 1,
+        },
+    };
+
+    dst.image.transition(slot.cmd_buffer, .transfer_dst);
+    slot.cmd_buffer.copyBufferToImage(self.staging_buffer.buffer.handle, dst.image.handle, .transfer_dst_optimal, &.{region});
+    dst.image.transition(slot.cmd_buffer, .shader_read);
+
+    if (first_allocation) {
+        slot.staging_offset = allocation.release_offset;
+    }
+    slot.staging_size += allocation.release_size;
     allocation_active = false;
 }
 
@@ -246,6 +314,8 @@ const StagingBuffer = struct {
     const Allocation = struct {
         offset: usize,
         size: usize,
+        release_offset: usize,
+        release_size: usize,
     };
 
     fn init(core_handles: *const Core.Handles, size: usize) !StagingBuffer {
@@ -285,6 +355,29 @@ const StagingBuffer = struct {
         return .{
             .offset = offset,
             .size = size,
+            .release_offset = offset,
+            .release_size = size,
+        };
+    }
+
+    fn allocateContiguous(self: *StagingBuffer, size: usize) !Allocation {
+        if (size > self.mapped_memory.len) return error.UploadTooLarge;
+        if (self.availableCapacity() < size) return error.StagingRingFull;
+        if (self.head + size <= self.mapped_memory.len) return try self.allocate(size);
+
+        const padding = self.mapped_memory.len - self.head;
+        if (self.availableCapacity() < padding + size) return error.StagingRingFull;
+
+        const release_offset = self.head;
+        self.head = 0;
+        self.used += padding;
+
+        const allocation = try self.allocate(size);
+        return .{
+            .offset = allocation.offset,
+            .size = allocation.size,
+            .release_offset = release_offset,
+            .release_size = padding + allocation.size,
         };
     }
 
@@ -297,9 +390,9 @@ const StagingBuffer = struct {
     }
 
     fn rollback(self: *StagingBuffer, allocation: Allocation) void {
-        std.debug.assert(allocation.size <= self.used);
-        self.head = allocation.offset;
-        self.used -= allocation.size;
+        std.debug.assert(allocation.release_size <= self.used);
+        self.head = allocation.release_offset;
+        self.used -= allocation.release_size;
     }
 
     fn availableCapacity(self: *const StagingBuffer) usize {

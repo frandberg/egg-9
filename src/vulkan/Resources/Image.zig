@@ -37,6 +37,9 @@ pub const Usage = enum {
     depth_attachment,
     stencil_attachment,
 
+    transfer_dst,
+    shader_read,
+
     present,
 };
 
@@ -117,6 +120,16 @@ fn stateFromUsage(usage: Usage) State {
                 .depth_stencil_attachment_write_bit = true,
             },
             .stage = .{ .early_fragment_tests_bit = true, .late_fragment_tests_bit = true },
+        },
+        .transfer_dst => .{
+            .layout = .transfer_dst_optimal,
+            .access = .{ .transfer_write_bit = true },
+            .stage = .{ .copy_bit = true },
+        },
+        .shader_read => .{
+            .layout = .shader_read_only_optimal,
+            .access = .{ .shader_read_bit = true },
+            .stage = .{ .vertex_shader_bit = true, .fragment_shader_bit = true },
         },
         .present => .{
             .layout = .present_src_khr,

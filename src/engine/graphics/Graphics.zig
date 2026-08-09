@@ -3,6 +3,10 @@ pub const Surface = @import("Surface.zig");
 pub const SurfaceHandle = Surface.Handle;
 pub const Format = @import("format.zig");
 pub const Buffer = @import("Buffer.zig");
+pub const Texture = @import("Texture.zig");
+pub const Sampler = @import("Sampler.zig");
+pub const ShaderData = @import("ShaderData.zig");
+pub const ShaderConstants = @import("ShaderConstants.zig");
 
 pub const Pipeline = @import("Pipeline.zig");
 

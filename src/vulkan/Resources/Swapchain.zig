@@ -25,6 +25,7 @@ swapchain: vk.SwapchainKHR,
 surface: vk.SurfaceKHR,
 
 format: vk.Format,
+present_mode: vk.PresentModeKHR,
 size: math.Size2Du,
 
 present_queue: Queue.Ref,
@@ -35,8 +36,6 @@ retirement_tickets: [max_frames_in_flight]?Queue.SubmissionTicket = .{null} ** m
 
 image_count: u32,
 semaphores: Semaphores,
-
-present_mode: vk.PresentModeKHR,
 
 dirty: bool = false,
 
@@ -136,10 +135,10 @@ pub fn present(self: *Swapchain, core_handles: *const Core.Handles, frame_index:
     const index = frame_index % max_frames_in_flight;
     const ticket = if (self.tickets[index]) |*ticket|
         ticket
-    else {
-        if (self.dirty) try self.recreateIfDrained(core_handles);
+    else if (self.dirty) {
+        try self.recreateIfDrained(core_handles);
         return;
-    };
+    } else return;
     self.retirement_tickets[index] = submission;
 
     const present_info = vk.PresentInfoKHR{
