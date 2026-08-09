@@ -1,13 +1,5 @@
-pub const Backend = @import("NewBackend.zig").Backend;
+const backend = @import("backend.zig");
+pub const Backend = backend.Backend;
 pub const wsi = @import("window_system_integration.zig");
 pub const format = @import("format.zig");
 pub const Format = format.Format;
-pub const toVulkanColorFormat = format.toVulkanColor;
-pub const fromVulkanColorFormat = format.fromVulkanColor;
-pub const toVulkanDepthFormat = format.toVulkanDepth;
-pub const fromVulkanDepthFormat = format.fromVulkanDepth;
-pub const toVulkanStencilFormat = format.toVulkanStencil;
-pub const fromVulkanStencilFormat = format.fromVulkanStencil;
-pub const toVulkanDepthStencilFormat = format.toVulkanDepthStencil;
-pub const fromVulkanDepthStencilFormat = format.fromVulkanDepthStencil;
-pub const toVulkanVertexFormat = format.toVulkanVertex;
