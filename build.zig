@@ -67,7 +67,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     glfw_api.linkLibrary(zglfw_dep.artifact("glfw"));
 
     const runtime = b.addModule("runtime", .{
-        .root_source_file = b.path("src/runtime/NewRuntime.zig"),
+        .root_source_file = b.path("src/runtime/runtime.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{ vulkan_api_import, glfw_api_import, engine_import, utils_import },

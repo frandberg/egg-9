@@ -4,7 +4,6 @@ const utils = @import("utils");
 
 const Event = engine.WindowSystem.Event;
 const Renderer = engine.Renderer;
-const command_queue = @import("command_queue.zig");
 
 const graphpics_backend = @import("Platform/graphics_backend.zig");
 const GraphicsBackend = graphpics_backend.GraphicsBackend;
@@ -20,7 +19,7 @@ pub fn LayerManager(comptime caps: PlatformCapabilities) type {
         const Self = @This();
 
         const LayerDesc = engine.LayerDesc(caps);
-        const CommandQueue = command_queue.CommandQueue(caps);
+        const CommandQueue = engine.CommandQueue(caps);
         const PlatformContext = engine.PlatformContext(caps);
 
         const Layer = struct {
@@ -42,21 +41,21 @@ pub fn LayerManager(comptime caps: PlatformCapabilities) type {
             };
         }
 
-        pub fn deinit(self: *Self, cmd_queue: *CommandQueue) void {
+        pub fn deinit(self: *Self) void {
             while (self.stack.items.len > 0) {
                 const layer_id = self.stack.items[self.stack.items.len - 1];
-                self.detachLayer(layer_id, cmd_queue);
+                self.detachLayer(layer_id);
             }
             self.stack.deinit(self.allocator);
 
             while (self.layers.len > 0) {
                 const id = self.layers.get(0).id;
-                self.deinitLayer(id, cmd_queue);
+                self.deinitLayer(id);
             }
             self.layers.deinit(self.allocator);
         }
 
-        pub fn initLayer(self: *Self, layer_id: LayerId, desc: LayerDesc, cmd_queue: *CommandQueue, runtime_ctx: PlatformContext) !void {
+        pub fn initLayer(self: *Self, layer_id: LayerId, desc: LayerDesc, runtime_ctx: PlatformContext) !void {
             const state = self.allocator.rawAlloc(desc.size, desc.alignment, @returnAddress()) orelse return error.OutOfMemory;
             errdefer self.allocator.rawFree(state[0..desc.size], desc.alignment, @returnAddress());
 
@@ -69,47 +68,39 @@ pub fn LayerManager(comptime caps: PlatformCapabilities) type {
             try self.layers.append(self.allocator, instance);
             errdefer _ = self.layers.pop();
 
-            var cmd_buffer = cmd_queue.initCommandBuffer();
             if (desc.callbacks.init) |on_init| {
                 try on_init(instance.state, layer_id, runtime_ctx);
             }
-            cmd_queue.submitCommandBuffer(&cmd_buffer);
         }
 
-        pub fn deinitLayer(self: *Self, layer_id: LayerId, cmd_queue: *CommandQueue) void {
+        pub fn deinitLayer(self: *Self, layer_id: LayerId) void {
             const index = self.getIndex(layer_id);
             const instance = self.layers.get(index);
             self.layers.swapRemove(index);
 
-            var cmd_buffer = cmd_queue.initCommandBuffer();
             if (instance.desc.callbacks.deinit) |on_deinit| {
-                on_deinit(instance.state, &cmd_buffer);
+                on_deinit(instance.state);
             }
-            cmd_queue.submitCommandBuffer(&cmd_buffer);
 
             self.allocator.rawFree(@as([*]u8, @ptrCast(instance.state))[0..instance.desc.size], instance.desc.alignment, @returnAddress());
         }
 
-        pub fn attachLayer(self: *Self, layer_id: LayerId, cmd_queue: *CommandQueue) !void {
+        pub fn attachLayer(self: *Self, layer_id: LayerId) !void {
             const instance = self.getInstance(layer_id);
 
-            var cmd_buffer = cmd_queue.initCommandBuffer();
             if (instance.desc.callbacks.on_attach) |on_attach| {
-                try on_attach(instance.state, &cmd_buffer);
+                try on_attach(instance.state);
             }
-            cmd_queue.submitCommandBuffer(&cmd_buffer);
 
             try self.stack.append(self.allocator, layer_id);
         }
 
-        pub fn detachLayer(self: *Self, layer_id: LayerId, cmd_queue: *CommandQueue) void {
+        pub fn detachLayer(self: *Self, layer_id: LayerId) void {
             const instance = self.getInstance(layer_id);
 
-            var cmd_buffer = cmd_queue.initCommandBuffer();
             if (instance.desc.callbacks.on_detach) |on_detach| {
-                on_detach(instance.state, &cmd_buffer);
+                on_detach(instance.state);
             }
-            cmd_queue.submitCommandBuffer(&cmd_buffer);
 
             _ = self.stack.orderedRemove(self.getStackIndex(layer_id));
         }
@@ -118,13 +109,11 @@ pub fn LayerManager(comptime caps: PlatformCapabilities) type {
             for (self.stack.items) |layer_id| {
                 const instance = self.getInstance(layer_id);
 
-                var cmd_buffer = cmd_queue.initCommandBuffer();
                 if (instance.desc.callbacks.on_update) |on_update| {
-                    on_update(instance.state, &cmd_buffer, time_step) catch |err| {
+                    on_update(instance.state, cmd_queue, time_step) catch |err| {
                         log.err("layer update failed for {f}: {}", .{ layer_id, err });
                     };
                 }
-                cmd_queue.submitCommandBuffer(&cmd_buffer);
             }
         }
 
@@ -147,15 +136,13 @@ pub fn LayerManager(comptime caps: PlatformCapabilities) type {
             while (iter.next()) |layer_id| {
                 const instance = self.getInstance(layer_id);
 
-                var cmd_buffer = cmd_queue.initCommandBuffer();
                 const consumed = if (instance.desc.callbacks.additional_capabilities.on_event) |on_event|
-                    on_event(instance.state, &cmd_buffer, event) catch |err| blk: {
+                    on_event(instance.state, cmd_queue, event) catch |err| blk: {
                         log.err("layer event failed for {f}: {}", .{ layer_id, err });
                         break :blk false;
                     }
                 else
                     false;
-                cmd_queue.submitCommandBuffer(&cmd_buffer);
                 if (consumed) return;
             }
         }

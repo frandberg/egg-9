@@ -13,14 +13,10 @@ const platform_caps = rt.PlatformCapabilities{
 const Runtime = rt.Runtime(platform_caps);
 
 pub fn main(init: std.process.Init) !void {
-    const runtime = try Runtime.init(init.gpa, init.io);
+    const runtime = try Runtime.init(init.gpa, init.io, .{
+        .root_layer = Runtime.genLayerDesc(Layer),
+    });
     defer runtime.deinit();
 
-    var cmd_buffer = runtime.initCommandBuffer();
-
-    const layer_id = cmd_buffer.initLayer(Runtime.genLayerDesc(Layer));
-    cmd_buffer.attachLayer(layer_id);
-
-    runtime.submitCommandBuffer(&cmd_buffer);
     try runtime.run();
 }

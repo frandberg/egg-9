@@ -3,7 +3,7 @@ const layer = @import("layer.zig");
 
 const LayerId = layer.Id;
 
-pub fn CommandBuffer(comptime caps: layer.PlatformCapabilities) type {
+pub fn CommandQueue(comptime caps: layer.PlatformCapabilities) type {
     return struct {
         allocator: std.mem.Allocator,
         commands: std.ArrayList(Command(caps)),
@@ -32,6 +32,7 @@ pub fn CommandBuffer(comptime caps: layer.PlatformCapabilities) type {
         pub fn quit(self: *Self) void {
             self.commands.append(self.allocator, Cmd{ .quit = {} }) catch @panic("OOM");
         }
+
     };
 }
 

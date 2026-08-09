@@ -36,20 +36,23 @@ pub fn InitFn(comptime caps: PlatformCapabilities) type {
     return fn (*anyopaque, Id, PlatformContext(caps)) anyerror!void;
 }
 pub fn DeinitFn(comptime caps: PlatformCapabilities) type {
-    return fn (*anyopaque, *commands.CommandBuffer(caps)) void;
+    _ = caps;
+    return fn (*anyopaque) void;
 }
 pub fn OnAttachFn(comptime caps: PlatformCapabilities) type {
-    return fn (*anyopaque, *commands.CommandBuffer(caps)) anyerror!void;
+    _ = caps;
+    return fn (*anyopaque) anyerror!void;
 }
 pub fn OnDetachFn(comptime caps: PlatformCapabilities) type {
-    return fn (*anyopaque, *commands.CommandBuffer(caps)) void;
+    _ = caps;
+    return fn (*anyopaque) void;
 }
 pub fn OnUpdateFn(comptime caps: PlatformCapabilities) type {
-    return fn (*anyopaque, *commands.CommandBuffer(caps), std.Io.Duration) anyerror!void;
+    return fn (*anyopaque, *commands.CommandQueue(caps), std.Io.Duration) anyerror!void;
 }
 pub const OnRenderFn = fn (*anyopaque, Renderer) anyerror!void;
 pub fn OnEventFn(comptime caps: PlatformCapabilities) type {
-    return fn (*anyopaque, *commands.CommandBuffer(caps), WindowSystem.Event) anyerror!bool;
+    return fn (*anyopaque, *commands.CommandQueue(caps), WindowSystem.Event) anyerror!bool;
 }
 
 pub fn LayerDesc(comptime caps: PlatformCapabilities) type {
@@ -102,28 +105,28 @@ pub fn LayerDesc(comptime caps: PlatformCapabilities) type {
                     try layer(state).onInit(id, ctx);
                 }
 
-                fn deinit(state: *anyopaque, cmd_buffer: *commands.CommandBuffer(caps)) void {
-                    layer(state).onDeinit(cmd_buffer);
+                fn deinit(state: *anyopaque) void {
+                    layer(state).onDeinit();
                 }
 
-                fn onAttach(state: *anyopaque, cmd_buffer: *commands.CommandBuffer(caps)) anyerror!void {
-                    try layer(state).onAttach(cmd_buffer);
+                fn onAttach(state: *anyopaque) anyerror!void {
+                    try layer(state).onAttach();
                 }
 
-                fn onDetach(state: *anyopaque, cmd_buffer: *commands.CommandBuffer(caps)) void {
-                    layer(state).onDetach(cmd_buffer);
+                fn onDetach(state: *anyopaque) void {
+                    layer(state).onDetach();
                 }
 
-                fn onUpdate(state: *anyopaque, cmd_buffer: *commands.CommandBuffer(caps), time_step: std.Io.Duration) anyerror!void {
-                    try layer(state).onUpdate(cmd_buffer, time_step);
+                fn onUpdate(state: *anyopaque, command_queue: *commands.CommandQueue(caps), time_step: std.Io.Duration) anyerror!void {
+                    try layer(state).onUpdate(command_queue, time_step);
                 }
 
                 fn onRender(state: *anyopaque, renderer: Renderer) anyerror!void {
                     try layer(state).onRender(renderer);
                 }
 
-                fn onEvent(state: *anyopaque, cmd_buffer: *commands.CommandBuffer(caps), event: WindowSystem.Event) anyerror!bool {
-                    return try layer(state).onEvent(cmd_buffer, event);
+                fn onEvent(state: *anyopaque, command_queue: *commands.CommandQueue(caps), event: WindowSystem.Event) anyerror!bool {
+                    return try layer(state).onEvent(command_queue, event);
                 }
             };
         }

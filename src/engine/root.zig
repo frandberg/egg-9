@@ -8,7 +8,7 @@ pub const Renderer = @import("renderer/Renderer.zig");
 pub const Presentation = @import("presentation/Presentation.zig");
 
 pub const Command = commands.Command;
-pub const CommandBuffer = commands.CommandBuffer;
+pub const CommandQueue = commands.CommandQueue;
 pub const LayerId = layer.Id;
 pub const LayerDesc = layer.LayerDesc;
 pub const PlatformCapabilities = layer.PlatformCapabilities;

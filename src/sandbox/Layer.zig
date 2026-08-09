@@ -22,7 +22,7 @@ const caps = engine.PlatformCapabilities{
 
 const LayerId = engine.LayerId;
 const PlatformContext = engine.PlatformContext(caps);
-const CommandBuffer = engine.CommandBuffer(caps);
+const CommandQueue = engine.CommandQueue(caps);
 
 const Vertex = extern struct {
     position: [2]f32,
@@ -119,7 +119,7 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
     };
 }
 
-pub fn onDeinit(self: *Layer, _: *CommandBuffer) void {
+pub fn onDeinit(self: *Layer) void {
     var platform_ctx = self.platform_ctx;
     platform_ctx.graphics().destroyPipeline(self.pipeline);
     platform_ctx.graphics().destroyBuffer(self.index_buffer);
@@ -128,15 +128,15 @@ pub fn onDeinit(self: *Layer, _: *CommandBuffer) void {
     platform_ctx.windowSystem().destroyWindow(self.window_handle);
 }
 
-pub fn onAttach(_: *Layer, _: *CommandBuffer) !void {}
+pub fn onAttach(_: *Layer) !void {}
 
-pub fn onDetach(_: *Layer, _: *CommandBuffer) void {}
+pub fn onDetach(_: *Layer) void {}
 
-pub fn onUpdate(_: *Layer, _: *CommandBuffer, _: std.Io.Duration) !void {}
+pub fn onUpdate(_: *Layer, _: *CommandQueue, _: std.Io.Duration) !void {}
 
-pub fn onEvent(_: *Layer, cmd_buffer: *CommandBuffer, event: Event) !bool {
+pub fn onEvent(_: *Layer, commands: *CommandQueue, event: Event) !bool {
     if (event == .window_quit) {
-        cmd_buffer.quit();
+        commands.quit();
     }
     return true;
 }
