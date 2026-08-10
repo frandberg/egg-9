@@ -1,0 +1,121 @@
+const std = @import("std");
+
+pub fn Uuid(comptime tag: @EnumLiteral()) type {
+    return struct {
+        const Self = @This();
+        pub const uuid_tag = tag;
+
+        value: u128,
+
+        pub fn generate(random: std.Random) Self {
+            var value = random.int(u128);
+
+            value &= ~(@as(u128, 0xf) << 76);
+            value |= @as(u128, 0x4) << 76;
+
+            value &= ~(@as(u128, 0x3) << 62);
+            value |= @as(u128, 0x2) << 62;
+
+            return .{ .value = value };
+        }
+
+        pub fn fromInt(value: u128) Self {
+            std.debug.assert(isV4(value));
+            return .{ .value = value };
+        }
+
+        pub fn parse(text: []const u8) !Self {
+            if (text.len != 36) return error.InvalidUuid;
+            if (text[8] != '-' or text[13] != '-' or text[18] != '-' or text[23] != '-') return error.InvalidUuid;
+
+            var value: u128 = 0;
+            var digit_count: u8 = 0;
+            for (text, 0..) |char, i| {
+                switch (i) {
+                    8, 13, 18, 23 => continue,
+                    else => {},
+                }
+
+                const digit = try hexValue(char);
+                value = (value << 4) | digit;
+                digit_count += 1;
+            }
+
+            if (digit_count != 32) return error.InvalidUuid;
+
+            const version = (value >> 76) & 0xf;
+            if (version != 4) return error.InvalidUuidVersion;
+
+            const variant = (value >> 62) & 0x3;
+            if (variant != 0x2) return error.InvalidUuidVariant;
+
+            return .{ .value = value };
+        }
+
+        pub fn eql(lhs: Self, rhs: Self) bool {
+            return lhs.value == rhs.value;
+        }
+
+        pub fn toString(self: Self, buffer: *[36]u8) []const u8 {
+            var out_index: usize = 0;
+            var digit_index: usize = 0;
+            while (digit_index < 32) : (digit_index += 1) {
+                if (out_index == 8 or out_index == 13 or out_index == 18 or out_index == 23) {
+                    buffer[out_index] = '-';
+                    out_index += 1;
+                }
+
+                const shift: u7 = @intCast((31 - digit_index) * 4);
+                const digit: u8 = @intCast((self.value >> shift) & 0xf);
+                buffer[out_index] = hexDigit(digit);
+                out_index += 1;
+            }
+            return buffer[0..];
+        }
+
+        pub fn format(self: Self, writer: *std.Io.Writer) !void {
+            var buffer: [36]u8 = undefined;
+            try writer.writeAll(self.toString(&buffer));
+        }
+    };
+}
+
+fn isV4(value: u128) bool {
+    const version = (value >> 76) & 0xf;
+    const variant = (value >> 62) & 0x3;
+    return version == 4 and variant == 0x2;
+}
+
+fn hexValue(char: u8) !u128 {
+    return switch (char) {
+        '0'...'9' => char - '0',
+        'a'...'f' => char - 'a' + 10,
+        'A'...'F' => char - 'A' + 10,
+        else => error.InvalidUuid,
+    };
+}
+
+fn hexDigit(value: u8) u8 {
+    return switch (value) {
+        0...9 => '0' + value,
+        10...15 => 'a' + value - 10,
+        else => unreachable,
+    };
+}
+
+test "uuid parses and formats canonical v4 values" {
+    const TestId = Uuid(.uuid_test);
+    const id = try TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61c");
+
+    var buffer: [36]u8 = undefined;
+    try std.testing.expectEqualStrings("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61c", id.toString(&buffer));
+}
+
+test "uuid generation sets v4 version and rfc variant bits" {
+    const TestId = Uuid(.uuid_test);
+    var prng = std.Random.DefaultPrng.init(1234);
+    const id = TestId.generate(prng.random());
+
+    try std.testing.expectEqual(@as(u128, 4), (id.value >> 76) & 0xf);
+    try std.testing.expectEqual(@as(u128, 2), (id.value >> 62) & 0x3);
+}

@@ -353,7 +353,7 @@ pub fn ref(self: Queue) Ref {
     };
 }
 
-pub fn submit(self: *Queue, builder: *SubmissionBuilder) !SubmissionTicket {
+pub fn submit(self: *Queue, builder: *SubmissionBuilder) !void {
     if (builder.submitted) return error.SubmissionAlreadySubmitted;
 
     for (builder.trackers.items) |tracker| {
@@ -377,8 +377,6 @@ pub fn submit(self: *Queue, builder: *SubmissionBuilder) !SubmissionTicket {
         try tracker.submit(submission_ticket);
     }
     builder.submitted = true;
-
-    return submission_ticket;
 }
 
 fn submitRecorded(self: *Queue, allocator: std.mem.Allocator, desc: SubmitDesc, signal_value: u64) !void {

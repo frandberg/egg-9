@@ -49,10 +49,15 @@
             .url = "git+https://codeberg.org/Games-by-Mason/mr_glsl#eee63bbf58020c90887f1e540fd0ec087ed9f7bd",
             .hash = "mr_glsl-1.1.0-TvZVkD29AAAw12RovIdV-MtFXnoIw3U6xaCB9YXZ3FOL",
         },
+        .zigimg = .{
+            .url = "git+https://github.com/zigimg/zigimg#096115a3eeae1a4c477496d575f1f1f74865387c",
+            .hash = "zigimg-0.1.0-8_eo2mHBFwDLhWjXriR17_b7VF6qML1f98Xokp7ZZbop",
+        },
     },
     .paths = .{
         "build.zig",
         "build.zig.zon",
+        "sandbox",
         "src",
         // For example...
         //"LICENSE",

@@ -6,7 +6,8 @@ pub fn build(b: *std.Build) void {
 
     const modules = createEngineModules(b, target, optimize);
 
-    createSanboxApp(b, target, optimize, modules.sandbox);
+    const asset_manifest_exe = createAssetManifestTool(b, modules.asset_manifest_tool);
+    createSanboxApp(b, target, optimize, modules.sandbox, asset_manifest_exe);
 }
 
 fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Modules {
@@ -24,10 +25,16 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     });
     const utils_import = std.Build.Module.Import{ .name = "utils", .module = utils };
 
+    const zigimg_dep = b.dependency("zigimg", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    const zigimg_import = std.Build.Module.Import{ .name = "zigimg", .module = zigimg_dep.module("zigimg") };
+
     const engine = b.addModule("engine", .{
         .root_source_file = b.path("src/engine/root.zig"),
         .target = target,
-        .imports = &.{ math_import, utils_import },
+        .imports = &.{ math_import, utils_import, zigimg_import },
     });
     const engine_import = std.Build.Module.Import{ .name = "engine", .module = engine };
 
@@ -75,10 +82,17 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     const runtime_import = std.Build.Module.Import{ .name = "runtime", .module = runtime };
 
     const sandbox = b.addModule("sandbox", .{
-        .root_source_file = b.path("src/sandbox/main.zig"),
+        .root_source_file = b.path("sandbox/src/main.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{ runtime_import, engine_import, math_import, utils_import },
+    });
+
+    const asset_manifest_tool = b.addModule("asset_manifest_tool", .{
+        .root_source_file = b.path("src/tools/asset_manifest/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ engine_import, math_import, utils_import },
     });
 
     return .{
@@ -89,10 +103,29 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .math = math,
         .utils = utils,
         .runtime = runtime,
+        .asset_manifest_tool = asset_manifest_tool,
     };
 }
 
-fn createSanboxApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, module: *std.Build.Module) void {
+fn createAssetManifestTool(b: *std.Build, module: *std.Build.Module) *std.Build.Step.Compile {
+    const asset_manifest_exe = b.addExecutable(.{
+        .name = "AssetManifest",
+        .root_module = module,
+    });
+    b.installArtifact(asset_manifest_exe);
+
+    const asset_manifest_step = b.step("asset-manifest", "Generate an asset manifest from a folder");
+    const run_cmd = b.addRunArtifact(asset_manifest_exe);
+    asset_manifest_step.dependOn(&run_cmd.step);
+
+    if (b.args) |args| {
+        run_cmd.addArgs(args);
+    }
+
+    return asset_manifest_exe;
+}
+
+fn createSanboxApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, module: *std.Build.Module, asset_manifest_exe: *std.Build.Step.Compile) void {
     const sandbox_exe = b.addExecutable(.{
         .name = "Sandbox",
         .root_module = module,
@@ -104,13 +137,22 @@ fn createSanboxApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
         .optimize = optimize,
     });
 
-    const vertex_shader = compileGlslShader(b, mr_glsl, optimize, "src/sandbox/shaders/triangle.vert", "triangle.vert.spv");
-    const fragment_shader = compileGlslShader(b, mr_glsl, optimize, "src/sandbox/shaders/triangle.frag", "triangle.frag.spv");
+    const vertex_shader = compileGlslShader(b, mr_glsl, optimize, "sandbox/assets/shaders/triangle.vert", "triangle.vert.spv");
+    const fragment_shader = compileGlslShader(b, mr_glsl, optimize, "sandbox/assets/shaders/triangle.frag", "triangle.frag.spv");
 
     const install_vertex_shader = b.addInstallBinFile(vertex_shader, "shaders/triangle.vert.spv");
     const install_fragment_shader = b.addInstallBinFile(fragment_shader, "shaders/triangle.frag.spv");
+    const install_texture = b.addInstallBinFile(b.path("sandbox/assets/textures/test_texture.png"), "textures/test_texture.png");
+    const install_asset_manifest = b.addInstallBinFile(b.path("sandbox/assets/registry.txt"), "assets/registry.txt");
+
+    const generate_sandbox_manifest = b.addRunArtifact(asset_manifest_exe);
+    generate_sandbox_manifest.addArgs(&.{ "sandbox/assets", "sandbox/assets/registry.txt" });
+
     b.getInstallStep().dependOn(&install_vertex_shader.step);
     b.getInstallStep().dependOn(&install_fragment_shader.step);
+    b.getInstallStep().dependOn(&install_texture.step);
+    install_asset_manifest.step.dependOn(&generate_sandbox_manifest.step);
+    b.getInstallStep().dependOn(&install_asset_manifest.step);
 
     const run_step = b.step("sandbox", "Run the sandbox app");
 
@@ -153,4 +195,5 @@ const Modules = struct {
     math: *std.Build.Module,
     utils: *std.Build.Module,
     runtime: *std.Build.Module,
+    asset_manifest_tool: *std.Build.Module,
 };

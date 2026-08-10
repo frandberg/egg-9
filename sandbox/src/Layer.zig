@@ -10,10 +10,13 @@ const SurfaceHandle = engine.Graphics.SurfaceHandle;
 const Renderer = engine.Renderer;
 const BufferHandle = engine.Graphics.Buffer.Handle;
 const PipelineHandle = engine.Graphics.Pipeline.Handle;
-const TextureHandle = engine.Graphics.Texture.Handle;
 const SamplerHandle = engine.Graphics.Sampler.Handle;
 const ShaderDataLayoutHandle = engine.Graphics.ShaderData.LayoutHandle;
 const ShaderDataSetHandle = engine.Graphics.ShaderData.SetHandle;
+
+const triangle_vertex_shader_asset_path = "sandbox/assets/shaders/triangle.vert";
+const triangle_fragment_shader_asset_path = "sandbox/assets/shaders/triangle.frag";
+const test_texture_asset_path = "sandbox/assets/textures/test_texture.png";
 
 const Layer = @This();
 
@@ -27,10 +30,12 @@ const caps = engine.PlatformCapabilities{
 const LayerId = engine.LayerId;
 const PlatformContext = engine.PlatformContext(caps);
 const CommandQueue = engine.CommandQueue(caps);
+const AssetManager = engine.Asset.Manager(caps.assetConfig());
 
 const Vertex = extern struct {
     position: [2]f32,
     color: [3]f32,
+    uv: [2]f32,
 };
 
 const Uniforms = extern struct {
@@ -43,13 +48,14 @@ const ShaderConstants = extern struct {
     multiplier: [4]f32,
 };
 
-const triangle_vertices = [_]Vertex{
-    .{ .position = .{ 0.0, -0.5 }, .color = .{ 1.0, 0.0, 0.0 } },
-    .{ .position = .{ 0.5, 0.5 }, .color = .{ 0.0, 1.0, 0.0 } },
-    .{ .position = .{ -0.5, 0.5 }, .color = .{ 0.0, 0.0, 1.0 } },
+const quad_vertices = [_]Vertex{
+    .{ .position = .{ -0.5, -0.5 }, .color = .{ 1.0, 0.0, 0.0 }, .uv = .{ 0.0, 1.0 } },
+    .{ .position = .{ 0.5, -0.5 }, .color = .{ 0.0, 1.0, 0.0 }, .uv = .{ 1.0, 1.0 } },
+    .{ .position = .{ 0.5, 0.5 }, .color = .{ 0.0, 0.0, 1.0 }, .uv = .{ 1.0, 0.0 } },
+    .{ .position = .{ -0.5, 0.5 }, .color = .{ 1.0, 1.0, 1.0 }, .uv = .{ 0.0, 0.0 } },
 };
 
-const triangle_indices = [_]u32{ 0, 1, 2 };
+const quad_indices = [_]u32{ 0, 1, 2, 2, 3, 0 };
 
 allocator: std.mem.Allocator,
 layer_id: LayerId,
@@ -61,10 +67,11 @@ index_buffer: BufferHandle,
 uniform_buffer: BufferHandle,
 storage_buffer: BufferHandle,
 pipeline: PipelineHandle,
-texture: TextureHandle,
 sampler: SamplerHandle,
 shader_data_layout: ShaderDataLayoutHandle,
 shader_data_set: ShaderDataSetHandle,
+asset_registry: engine.Asset.Registry,
+asset_manager: AssetManager,
 
 surface_size: math.Size2Du,
 
@@ -94,9 +101,33 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
     const vertex_shader = std.mem.bytesAsSlice(u32, vertex_shader_bytes);
     const fragment_shader = std.mem.bytesAsSlice(u32, fragment_shader_bytes);
 
+    const exe_dir = try std.process.executableDirPathAlloc(ctx.io, ctx.allocator);
+    defer ctx.allocator.free(exe_dir);
+
+    var asset_registry = engine.Asset.Registry.init(ctx.allocator);
+    errdefer asset_registry.deinit();
+    try loadAssetManifest(ctx.io, ctx.allocator, exe_dir, &asset_registry);
+
+    var asset_manager = try AssetManager.initWithGraphics(ctx.allocator, ctx.io, asset_registry.view(), platform_ctx.graphics(), exe_dir);
+    errdefer asset_manager.deinit();
+
+    const triangle_vertex_shader_asset = try shaderAssetHandle(&asset_registry, triangle_vertex_shader_asset_path);
+    const triangle_fragment_shader_asset = try shaderAssetHandle(&asset_registry, triangle_fragment_shader_asset_path);
+    const test_texture_asset = try textureAssetHandle(&asset_registry, test_texture_asset_path);
+
+    _ = try asset_manager.loadShader(triangle_vertex_shader_asset);
+    _ = try asset_manager.loadShader(triangle_fragment_shader_asset);
+    _ = asset_manager.loadTexture(test_texture_asset) catch |err| {
+        log.err("failed to load texture asset: {}", .{err});
+        return err;
+    };
+    const texture = try asset_manager.texture(test_texture_asset);
+    log.info("loaded asset manifest and texture asset", .{});
+
     const vertex_attributes = [_]engine.Graphics.Pipeline.VertexAttribute{
         .{ .location = 0, .offset = @offsetOf(Vertex, "position"), .format = .f32x2 },
         .{ .location = 1, .offset = @offsetOf(Vertex, "color"), .format = .f32x3 },
+        .{ .location = 2, .offset = @offsetOf(Vertex, "uv"), .format = .f32x2 },
     };
     const color_formats = [_]engine.Graphics.Format.Color{.b8g8r8a8_srgb};
     const shader_data_bindings = [_]engine.Graphics.ShaderData.Binding{
@@ -138,17 +169,6 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
         .shader_constants = &shader_constants,
     }) catch unreachable;
 
-    const texture = try platform_ctx.graphics().createTexture(.{
-        .size = .{ .width = 1, .height = 1 },
-        .format = .r8g8b8a8_srgb,
-    });
-
-    const white_texel = [_]u8{ 255, 255, 255, 255 };
-    var texture_reader = std.Io.Reader.fixed(white_texel[0..]);
-    try platform_ctx.graphics().uploadTexture(texture, .{
-        .size = .{ .width = 1, .height = 1 },
-    }, &texture_reader);
-
     const sampler = try platform_ctx.graphics().createSampler(.{});
 
     const uniforms = Uniforms{
@@ -188,7 +208,7 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
     };
     try platform_ctx.graphics().writeShaderData(shader_data_set, &shader_data_writes);
 
-    const vertex_bytes = std.mem.sliceAsBytes(triangle_vertices[0..]);
+    const vertex_bytes = std.mem.sliceAsBytes(quad_vertices[0..]);
     var vertex_reader = std.Io.Reader.fixed(vertex_bytes);
     const vertex_buffer = try platform_ctx.graphics().createStaticBuffer(
         .vertex,
@@ -196,7 +216,7 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
     );
     try platform_ctx.graphics().uploadBuffer(vertex_buffer, 0, vertex_bytes.len, &vertex_reader);
 
-    const index_bytes = std.mem.sliceAsBytes(triangle_indices[0..]);
+    const index_bytes = std.mem.sliceAsBytes(quad_indices[0..]);
     var index_reader = std.Io.Reader.fixed(index_bytes);
     const index_buffer = try platform_ctx.graphics().createStaticBuffer(
         .index,
@@ -215,10 +235,11 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
         .uniform_buffer = uniform_buffer,
         .storage_buffer = storage_buffer,
         .pipeline = pipeline,
-        .texture = texture,
         .sampler = sampler,
         .shader_data_layout = shader_data_layout,
         .shader_data_set = shader_data_set,
+        .asset_registry = asset_registry,
+        .asset_manager = asset_manager,
         .window_handle = window_handle,
     };
 }
@@ -229,7 +250,8 @@ pub fn onDeinit(self: *Layer) void {
     platform_ctx.graphics().destroyShaderDataSet(self.shader_data_set);
     platform_ctx.graphics().destroyShaderDataLayout(self.shader_data_layout);
     platform_ctx.graphics().destroySampler(self.sampler);
-    platform_ctx.graphics().destroyTexture(self.texture);
+    self.asset_manager.deinit();
+    self.asset_registry.deinit();
     platform_ctx.graphics().destroyBuffer(self.storage_buffer);
     platform_ctx.graphics().destroyBuffer(self.uniform_buffer);
     platform_ctx.graphics().destroyBuffer(self.index_buffer);
@@ -269,7 +291,7 @@ pub fn onRender(self: *Layer, renderer: Renderer) !void {
     try renderer.bindShaderData(0, self.shader_data_set);
     try renderer.bindVertexBuffer(self.vertex_buffer, 0);
     try renderer.bindIndexBuffer(self.index_buffer, 0, .u32);
-    try renderer.drawIndexed(triangle_indices.len, 1, 0, 0, 0);
+    try renderer.drawIndexed(quad_indices.len, 1, 0, 0, 0);
     renderer.endRenderPass();
 }
 
@@ -292,4 +314,27 @@ fn loadShaderBytes(io: std.Io, allocator: std.mem.Allocator, file_name: []const 
 
     if (bytes.len % @sizeOf(u32) != 0) return error.InvalidShaderCodeSize;
     return bytes;
+}
+
+fn loadAssetManifest(io: std.Io, allocator: std.mem.Allocator, exe_dir: []const u8, registry: *engine.Asset.Registry) !void {
+    const manifest_path = try std.fs.path.join(allocator, &.{ exe_dir, "assets", "registry.txt" });
+    defer allocator.free(manifest_path);
+
+    try registry.loadManifest(io, manifest_path);
+}
+
+fn shaderAssetHandle(registry: *const engine.Asset.Registry, source_path: []const u8) !engine.Asset.ShaderHandle {
+    const info = registry.getBySourcePath(source_path) orelse return error.AssetNotFound;
+    return switch (info.handle) {
+        .shader => |handle| handle,
+        else => error.AssetKindMismatch,
+    };
+}
+
+fn textureAssetHandle(registry: *const engine.Asset.Registry, source_path: []const u8) !engine.Asset.TextureHandle {
+    const info = registry.getBySourcePath(source_path) orelse return error.AssetNotFound;
+    return switch (info.handle) {
+        .texture => |handle| handle,
+        else => error.AssetKindMismatch,
+    };
 }

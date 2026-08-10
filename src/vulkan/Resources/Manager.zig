@@ -1,12 +1,9 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const Swapchain = @import("Swapchain.zig");
 
 const engine = @import("engine");
 const Gfx = engine.Graphics;
 const Core = @import("../Core.zig");
-const Queue = @import("../Queue.zig");
-const wsi = @import("../window_system_integration.zig");
 const Buffer = @import("Buffer.zig");
 const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
@@ -14,7 +11,6 @@ const Sampler = @import("Sampler.zig");
 const ShaderData = @import("ShaderData.zig");
 
 const log = std.log.scoped(.vulkan_resource_manager);
-const SwapchainMap = std.array_hash_map.Auto(Gfx.SurfaceHandle, Swapchain);
 const BufferMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, Buffer);
 const HostVisibleMemoryMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, []u8);
 const PipelineMap = std.AutoHashMapUnmanaged(Gfx.Pipeline.Handle, Pipeline);
@@ -30,8 +26,6 @@ const BufferHandle = Gfx.Buffer.Handle;
 allocator: std.mem.Allocator,
 core_handles: Core.Handles,
 
-swapchains: SwapchainMap = .empty,
-
 buffers: BufferMap = .empty,
 host_visible_buffer_memory: HostVisibleMemoryMap = .empty,
 textures: TextureMap = .empty,
@@ -45,7 +39,6 @@ pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) ResourceMa
     return .{
         .allocator = allocator,
         .core_handles = core_handles,
-        .swapchains = .empty,
         .buffers = .empty,
         .host_visible_buffer_memory = .empty,
         .textures = .empty,
@@ -99,33 +92,6 @@ pub fn deinit(self: *ResourceManager) void {
     self.host_visible_buffer_memory.deinit(self.allocator);
     self.buffers.deinit(self.allocator);
 
-    for (self.swapchains.values()) |*swapchain| {
-        swapchain.deinit(&self.core_handles);
-    }
-    self.swapchains.deinit(self.allocator);
-}
-
-pub fn createSwapchain(self: *ResourceManager, surface_provider: wsi.SurfaceProvider, surface_handle: Gfx.SurfaceHandle) !void {
-    if (self.swapchains.contains(surface_handle)) {
-        return error.AlreadyExists;
-    }
-    const swapchain = try Swapchain.init(&self.core_handles, surface_provider);
-    errdefer swapchain.deinit(&self.core_handles);
-    try self.swapchains.put(self.allocator, surface_handle, swapchain);
-}
-
-pub fn destroySwapchain(self: *ResourceManager, surface_handle: Gfx.SurfaceHandle) void {
-    self.core_handles.device.deviceWaitIdle() catch |err| {
-        log.err("Failed to wait idle before destroying swapchain {f}: {}", .{ surface_handle, err });
-        return;
-    };
-
-    const kv = self.swapchains.fetchSwapRemove(surface_handle) orelse {
-        log.warn("Trying to destroy non-existent swapchain: {f}", .{surface_handle});
-        return;
-    };
-    const swapchain = kv.value;
-    swapchain.deinit(&self.core_handles);
 }
 
 pub fn createStaticBuffer(self: *ResourceManager, buffer_handle: BufferHandle, binding: Gfx.Buffer.Binding, size: usize) !void {
@@ -261,34 +227,6 @@ pub fn destroyShaderDataSet(self: *ResourceManager, set_handle: Gfx.ShaderData.S
     };
 
     set.destroy(&self.core_handles);
-}
-
-pub fn getSwapchain(self: *ResourceManager, surface_handle: Gfx.SurfaceHandle) ?*Swapchain {
-    return self.swapchains.getPtr(surface_handle);
-}
-
-pub fn transitionPresentAttachments(self: *ResourceManager, cmd_buffer: vk.CommandBufferProxy, frame_index: usize) void {
-    for (self.swapchains.values()) |*swapchain| {
-        if (swapchain.activeAttachment(frame_index)) |attachment| {
-            attachment.transition(cmd_buffer, .present);
-        }
-    }
-}
-
-pub fn addActiveSwapchainSync(self: *ResourceManager, builder: *Queue.SubmissionBuilder, frame_index: usize) !void {
-    for (self.swapchains.values()) |*swapchain| {
-        if (swapchain.activeAttachment(frame_index) != null) {
-            try swapchain.addSync(builder, frame_index);
-        }
-    }
-}
-
-pub fn presentActiveSwapchains(self: *ResourceManager, frame_index: usize, submission: Queue.SubmissionTicket) !void {
-    for (self.swapchains.values()) |*swapchain| {
-        if (swapchain.activeAttachment(frame_index) != null) {
-            try swapchain.present(&self.core_handles, frame_index, submission);
-        }
-    }
 }
 
 fn createBuffer(self: *ResourceManager, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo) !void {

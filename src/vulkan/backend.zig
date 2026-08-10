@@ -1,5 +1,6 @@
 const std = @import("std");
 const RenderContext = @import("renderer/RenderContext.zig");
+const PresentContext = @import("PresentContext.zig");
 const TransferContext = @import("TransferContext.zig");
 const Core = @import("Core.zig");
 const ResourceManager = @import("Resources/Manager.zig");
@@ -17,19 +18,17 @@ const Gfx = engine.Graphics;
 const default_staging_buffer_size = 16 * 1024 * 1024;
 
 pub fn Backend(comptime config: Gfx.Config) type {
+    if (!config.renderer and config.present) {
+        @compileError("Vulkan presentation requires rendering to be enabled. Set config.renderer = true.");
+    }
     return struct {
         allocator: std.mem.Allocator,
         core: Core,
         transfer_ctx: TransferContext,
         resource_manager: ResourceManager,
         additional_caps: AdditionalCapabilities(config),
-        pending_presentation: ?PendingPresentation = null,
 
         const VulkanBackend = @This();
-        const PendingPresentation = struct {
-            frame_index: usize,
-            submission: Queue.SubmissionTicket,
-        };
 
         pub fn init(allocator: std.mem.Allocator) !VulkanBackend {
             if (config.present) {
@@ -68,7 +67,6 @@ pub fn Backend(comptime config: Gfx.Config) type {
                 .transfer_ctx = transfer_ctx,
                 .resource_manager = resource_manager,
                 .additional_caps = additional_caps,
-                .pending_presentation = null,
             };
         }
 
@@ -88,7 +86,7 @@ pub fn Backend(comptime config: Gfx.Config) type {
             if (!config.present) {
                 @compileError("Surface creation requires presentation to be enabled in the graphics config.");
             }
-            try self.resource_manager.createSwapchain(surface_provider, surface_handle);
+            try self.presentContext().createSurface(surface_provider, surface_handle);
         }
 
         pub fn submit(self: *VulkanBackend) !void {
@@ -99,18 +97,16 @@ pub fn Backend(comptime config: Gfx.Config) type {
 
             try self.transfer_ctx.flush(&builder);
 
-            const frame_index = if (config.renderer) self.renderContext().frame_index else 0;
             if (config.renderer) {
-                try self.renderContext().submit(&self.resource_manager, &builder);
+                const frame_index = self.renderContext().frame_index;
+                try self.renderContext().submit(&builder);
+
+                if (config.present) {
+                    try self.presentContext().addActiveSwapchainSync(&builder, frame_index);
+                }
             }
 
-            const ticket = try self.core.graphics_queue.submit(&builder);
-            if (config.present) {
-                self.pending_presentation = .{
-                    .frame_index = frame_index,
-                    .submission = ticket,
-                };
-            }
+            try self.core.graphics_queue.submit(&builder);
         }
 
         pub fn beginRendering(self: *VulkanBackend) !Renderer {
@@ -122,7 +118,6 @@ pub fn Backend(comptime config: Gfx.Config) type {
         }
 
         pub fn endRendering(self: *VulkanBackend) !void {
-            self.resource_manager.transitionPresentAttachments(self.renderContext().currentFrameContext().?.cmd_buffer, self.renderContext().frame_index);
             try self.renderContext().end();
         }
 
@@ -130,9 +125,7 @@ pub fn Backend(comptime config: Gfx.Config) type {
             if (!config.present) {
                 @compileError("Presentation is not enabled in the graphics config.");
             }
-            const pending = self.pending_presentation orelse return;
-            self.pending_presentation = null;
-            try self.resource_manager.presentActiveSwapchains(pending.frame_index, pending.submission);
+            try self.presentContext().present();
         }
 
         pub fn graphicsContext(self: *VulkanBackend) Gfx.Context {
@@ -149,23 +142,28 @@ pub fn Backend(comptime config: Gfx.Config) type {
             return &self.additional_caps.caps.render_ctx;
         }
 
+        fn presentContext(self: *VulkanBackend) *PresentContext {
+            if (!config.present) {
+                @compileError("PresentContext is not available because presentation is disabled in the configuration.");
+            }
+            return &self.additional_caps.caps.present_ctx;
+        }
+
         //############ Context interface ################################################3
 
         fn destroySurface(ctx: *anyopaque, surface_handle: Gfx.SurfaceHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroySwapchain(surface_handle);
+            self.presentContext().destroySurface(surface_handle);
         }
 
         fn surfaceSize(ctx: *anyopaque, surface_handle: Gfx.SurfaceHandle) !math.Size2Du {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            const swapchain = self.resource_manager.getSwapchain(surface_handle) orelse return error.MissingSurface;
-            return swapchain.size;
+            return try self.presentContext().surfaceSize(surface_handle);
         }
 
         fn resizeSurface(ctx: *anyopaque, surface_handle: Gfx.SurfaceHandle, size: math.Size2Du) !void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            const swapchain = self.resource_manager.getSwapchain(surface_handle) orelse return error.MissingSurface;
-            swapchain.resize(size);
+            try self.presentContext().resizeSurface(surface_handle, size);
         }
 
         fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, usage: Gfx.Buffer.Binding, size: usize) anyerror!void {
@@ -262,7 +260,8 @@ pub fn Backend(comptime config: Gfx.Config) type {
 
         fn beginRenderPass(ctx: *anyopaque, desc: Renderer.RenderPass.Desc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.renderContext().beginRenderPass(&self.resource_manager, desc);
+            const present_context: ?*PresentContext = if (config.present) self.presentContext() else null;
+            try self.renderContext().beginRenderPass(&self.resource_manager, present_context, desc);
         }
 
         fn endRenderPass(ctx: *anyopaque) void {
@@ -346,6 +345,7 @@ pub fn Backend(comptime config: Gfx.Config) type {
 fn AdditionalCapabilities(comptime config: Gfx.Config) type {
     var field_count: comptime_int = 0;
     if (config.renderer) field_count += 1;
+    if (config.present) field_count += 1;
 
     var field_names_buffer: [field_count][]const u8 = undefined;
     var field_names = std.ArrayList([]const u8).initBuffer(&field_names_buffer);
@@ -355,6 +355,11 @@ fn AdditionalCapabilities(comptime config: Gfx.Config) type {
     if (config.renderer) {
         field_names.appendBounded("render_ctx") catch unreachable;
         field_types.appendBounded(RenderContext) catch unreachable;
+    }
+
+    if (config.present) {
+        field_names.appendBounded("present_ctx") catch unreachable;
+        field_types.appendBounded(PresentContext) catch unreachable;
     }
 
     const field_attribs = [_]std.builtin.Type.StructField.Attributes{.{}} ** field_count;
@@ -379,6 +384,10 @@ fn AdditionalCapabilities(comptime config: Gfx.Config) type {
                 caps.render_ctx = try RenderContext.init(allocator, core_handles);
             }
 
+            if (config.present) {
+                caps.present_ctx = PresentContext.init(allocator, core_handles);
+            }
+
             return Self{
                 .caps = caps,
             };
@@ -387,6 +396,9 @@ fn AdditionalCapabilities(comptime config: Gfx.Config) type {
         pub fn deinit(self: *Self) void {
             if (config.renderer) {
                 self.caps.render_ctx.deinit();
+            }
+            if (config.present) {
+                self.caps.present_ctx.deinit();
             }
         }
     };

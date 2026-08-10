@@ -32,7 +32,7 @@ present_queue: Queue.Ref,
 
 attachments: [max_frames_in_flight]Image,
 tickets: [max_frames_in_flight]?PresentTicket = .{null} ** max_frames_in_flight,
-retirement_tickets: [max_frames_in_flight]?Queue.SubmissionTicket = .{null} ** max_frames_in_flight,
+submission_trackers: [max_frames_in_flight]Queue.SubmissionTracker = .{Queue.SubmissionTracker{}} ** max_frames_in_flight,
 
 image_count: u32,
 semaphores: Semaphores,
@@ -120,63 +120,70 @@ fn recreateIfDrained(self: *Swapchain, core_handles: *const Core.Handles) !void 
     self.dirty = false;
 }
 
-pub fn addSync(self: *Swapchain, builder: *Queue.SubmissionBuilder, frame_index: usize) !void {
+pub fn addSync(self: *Swapchain, core_handles: *const Core.Handles, builder: *Queue.SubmissionBuilder, frame_index: usize) !void {
     const index = frame_index % max_frames_in_flight;
     if (self.tickets[index] == null) return;
+
+    const tracker = &self.submission_trackers[index];
+    if (!(try tracker.retireIfComplete(core_handles.device))) return error.SwapchainFrameStillSubmitted;
+    try tracker.beginRecording();
+    errdefer tracker.cancel();
 
     try builder.addBinaryWait(.{
         .semaphore = self.semaphores.image_available[index],
         .stage = .{ .color_attachment_output_bit = true },
     });
     try builder.addBinarySignal(self.semaphores.render_finished[index]);
+    try builder.trackSubmission(tracker);
 }
 
-pub fn present(self: *Swapchain, core_handles: *const Core.Handles, frame_index: usize, submission: Queue.SubmissionTicket) !void {
-    const index = frame_index % max_frames_in_flight;
-    const ticket = if (self.tickets[index]) |*ticket|
-        ticket
-    else if (self.dirty) {
-        try self.recreateIfDrained(core_handles);
-        return;
-    } else return;
-    self.retirement_tickets[index] = submission;
+pub fn present(self: *Swapchain, core_handles: *const Core.Handles) !void {
+    var presented = false;
 
-    const present_info = vk.PresentInfoKHR{
-        .wait_semaphore_count = 1,
-        .p_wait_semaphores = @ptrCast(&self.semaphores.render_finished[index]),
-        .swapchain_count = 1,
-        .p_swapchains = @ptrCast(&self.swapchain),
-        .p_image_indices = @ptrCast(&ticket.image_index),
-    };
+    for (&self.tickets, 0..) |*maybe_ticket, index| {
+        const ticket = maybe_ticket.* orelse continue;
+        const tracker = &self.submission_trackers[index];
+        if (tracker.state != .submitted) return error.SwapchainImageNotSubmitted;
 
-    const result = self.present_queue.handle.presentKHR(&present_info) catch |err| switch (err) {
-        error.OutOfDateKHR => {
-            self.dirty = true;
-            self.tickets[index] = null;
-            try self.recreateIfDrained(core_handles);
-            return;
-        },
-        else => {
-            self.tickets[index] = null;
-            return err;
-        },
-    };
+        const present_info = vk.PresentInfoKHR{
+            .wait_semaphore_count = 1,
+            .p_wait_semaphores = @ptrCast(&self.semaphores.render_finished[index]),
+            .swapchain_count = 1,
+            .p_swapchains = @ptrCast(&self.swapchain),
+            .p_image_indices = @ptrCast(&ticket.image_index),
+        };
 
-    switch (result) {
-        .success => {},
-        .suboptimal_khr => self.dirty = true,
-        else => {
-            self.dirty = true;
-            log.err("failed to present swapchain image: {}", .{result});
-            self.tickets[index] = null;
-            try self.recreateIfDrained(core_handles);
-            return error.PresentFailed;
-        },
+        const result = self.present_queue.handle.presentKHR(&present_info) catch |err| switch (err) {
+            error.OutOfDateKHR => {
+                self.dirty = true;
+                maybe_ticket.* = null;
+                try self.recreateIfDrained(core_handles);
+                return;
+            },
+            else => {
+                maybe_ticket.* = null;
+                return err;
+            },
+        };
+
+        switch (result) {
+            .success => {},
+            .suboptimal_khr => self.dirty = true,
+            else => {
+                self.dirty = true;
+                log.err("failed to present swapchain image: {}", .{result});
+                maybe_ticket.* = null;
+                try self.recreateIfDrained(core_handles);
+                return error.PresentFailed;
+            },
+        }
+
+        maybe_ticket.* = null;
+        presented = true;
     }
 
-    self.tickets[index] = null;
-
-    if (self.dirty) try self.recreateIfDrained(core_handles);
+    if (presented and self.dirty) try self.recreateIfDrained(core_handles);
+    if (!presented and self.dirty) try self.recreateIfDrained(core_handles);
 }
 
 pub fn resize(self: *Swapchain, new_size: math.Size2Du) void {
@@ -197,26 +204,15 @@ fn destroySwapchainResources(self: *const Swapchain, core_handles: *const Core.H
 }
 
 fn isEmpty(self: *Swapchain, core_handles: *const Core.Handles) !bool {
-    try self.retireCompletedSubmissions(core_handles);
-
     for (&self.tickets) |maybe_ticket| {
         if (maybe_ticket != null) return false;
     }
 
-    for (&self.retirement_tickets) |maybe_submission| {
-        if (maybe_submission != null) return false;
+    for (&self.submission_trackers) |*tracker| {
+        if (!(try tracker.retireIfComplete(core_handles.device))) return false;
     }
 
     return true;
-}
-
-fn retireCompletedSubmissions(self: *Swapchain, core_handles: *const Core.Handles) !void {
-    for (&self.retirement_tickets) |*maybe_submission| {
-        const submission = maybe_submission.* orelse continue;
-        if (!(try submission.isBlocking(core_handles.device))) {
-            maybe_submission.* = null;
-        }
-    }
 }
 
 const PresentTicket = struct {

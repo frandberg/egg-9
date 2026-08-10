@@ -6,6 +6,7 @@ const Renderer = @import("../renderer/Renderer.zig");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
 const Graphics = @import("../graphics/Graphics.zig");
 const Presentation = @import("../presentation/Presentation.zig");
+const Asset = @import("../asset/root.zig");
 
 pub const Id = utils.DistinctInt(.layer, u32);
 
@@ -28,6 +29,12 @@ pub const PlatformCapabilities = struct {
         return .{
             .renderer = self.renderer,
             .present = self.present,
+        };
+    }
+
+    pub fn assetConfig(self: PlatformCapabilities) Asset.Config {
+        return .{
+            .graphics = self.graphics,
         };
     }
 };

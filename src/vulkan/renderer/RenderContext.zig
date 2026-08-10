@@ -6,6 +6,7 @@ const Core = @import("../Core.zig");
 const RenderPass = @import("RenderPass.zig");
 const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../Resources/Manager.zig");
+const PresentContext = @import("../PresentContext.zig");
 const Queue = @import("../Queue.zig");
 const common = @import("../common.zig");
 
@@ -74,10 +75,9 @@ pub fn end(self: *RenderContext) !void {
     try frame_context.end();
 }
 
-pub fn submit(self: *RenderContext, resource_manager: *ResourceManager, builder: *Queue.SubmissionBuilder) !void {
+pub fn submit(self: *RenderContext, builder: *Queue.SubmissionBuilder) !void {
     const frame_context = self.currentFrameContext() orelse return error.NoActiveFrame;
     try frame_context.submit(builder);
-    try resource_manager.addActiveSwapchainSync(builder, self.frame_index);
     self.frame_index += 1;
     self.frame_ctx_idx = null;
 }
@@ -89,10 +89,10 @@ pub fn cancelFrame(self: *RenderContext) void {
     self.frame_ctx_idx = null;
 }
 
-pub fn beginRenderPass(self: *RenderContext, resource_manager: *ResourceManager, desc: Renderer.RenderPass.Desc) !void {
+pub fn beginRenderPass(self: *RenderContext, resource_manager: *ResourceManager, present_context: ?*PresentContext, desc: Renderer.RenderPass.Desc) !void {
     assert(self.render_pass == null, "Render pass already active", .{});
     const frame_ctx = self.currentFrameContext() orelse @panic("No active frame");
-    self.render_pass = try RenderPass.begin(&self.core_handles, resource_manager, frame_ctx, self.frame_index, desc);
+    self.render_pass = try RenderPass.begin(&self.core_handles, resource_manager, present_context, frame_ctx, self.frame_index, desc);
 }
 
 pub fn endRenderPass(self: *RenderContext) void {

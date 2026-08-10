@@ -9,6 +9,7 @@ const Renderer = engine.Renderer;
 const FrameContext = @import("FrameContext.zig");
 const Core = @import("../Core.zig");
 const ResourceManager = @import("../Resources/Manager.zig");
+const PresentContext = @import("../PresentContext.zig");
 const Image = @import("../Resources/Image.zig");
 
 const assert = utils.assert;
@@ -27,6 +28,7 @@ active_pipeline: ?Gfx.Pipeline.Handle = null,
 pub fn begin(
     core_handles: *const Core.Handles,
     resource_manager: *ResourceManager,
+    present_context: ?*PresentContext,
     frame: *FrameContext,
     frame_index: usize,
     desc: Renderer.RenderPass.Desc,
@@ -38,6 +40,7 @@ pub fn begin(
         const acquired_attachment = (try acquireAttachment(
             core_handles,
             resource_manager,
+            present_context,
             frame_index,
             attachment.target,
         )) orelse
@@ -179,26 +182,25 @@ pub fn drawIndexed(self: *const RenderPass, index_count: u32, instance_count: u3
 fn acquireAttachment(
     core_handles: *const Core.Handles,
     resource_manager: *ResourceManager,
+    present_context: ?*PresentContext,
     frame_index: usize,
     target: Renderer.RenderTarget,
 ) !?AcquiredAttachment {
+    _ = core_handles;
+    _ = resource_manager;
     return switch (target) {
-        .surface => |surface| acquireSurfaceAttachment(core_handles, resource_manager, frame_index, surface),
+        .surface => |surface| acquireSurfaceAttachment(present_context, frame_index, surface),
     };
 }
 
 fn acquireSurfaceAttachment(
-    core_handles: *const Core.Handles,
-    resource_manager: *ResourceManager,
+    present_context: ?*PresentContext,
     frame_index: usize,
     surface_handle: Gfx.SurfaceHandle,
 ) anyerror!?AcquiredAttachment {
-    const swapchain = resource_manager.getSwapchain(surface_handle) orelse return error.MissingSwapchain;
-    const image = try swapchain.getAttachment(core_handles, frame_index) orelse return null;
-    return .{
-        .image = image,
-        .final_usage = .present,
-    };
+    const present = present_context orelse return error.PresentationNotEnabled;
+    const attachment = try present.acquireSurfaceAttachment(surface_handle, frame_index) orelse return null;
+    return .{ .image = attachment.image, .final_usage = attachment.final_usage };
 }
 
 fn loadOpFor(clear_value: Renderer.RenderPass.ClearValue) vk.AttachmentLoadOp {

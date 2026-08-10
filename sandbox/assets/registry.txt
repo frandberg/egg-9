@@ -1,0 +1,4 @@
+# uuid kind source_path artifact_path
+3a3b9b9d-8cf7-463f-b2ad-a82becf0853c shader sandbox/assets/shaders/triangle.frag shaders/triangle.frag.spv
+c1aac0e3-8e56-4767-bb39-d791af2f5a12 shader sandbox/assets/shaders/triangle.vert shaders/triangle.vert.spv
+29fd801b-f977-42b0-b58c-f0e0aa311dc7 texture sandbox/assets/textures/test_texture.png textures/test_texture.png
