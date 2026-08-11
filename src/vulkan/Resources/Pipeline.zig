@@ -7,16 +7,33 @@ const vk_format = @import("../format.zig");
 const Gfx = engine.Graphics;
 
 handle: vk.Pipeline,
-layout: vk.PipelineLayout,
-shader_constants: []const Gfx.ShaderConstants.Range,
+layout: Gfx.PipelineLayout.Handle,
 
 const Pipeline = @This();
+
+pub const GraphicsDesc = struct {
+    layout: Gfx.PipelineLayout.Handle,
+    vertex_shader: Gfx.Pipeline.ShaderCode,
+    fragment_shader: Gfx.Pipeline.ShaderCode,
+    vertex_layout: Gfx.Pipeline.VertexLayout,
+    color_formats: []const Gfx.format.Color,
+
+    pub fn fromGraphicsDesc(desc: Gfx.Pipeline.GraphicsDesc) GraphicsDesc {
+        return .{
+            .layout = desc.layout,
+            .vertex_shader = desc.vertex_shader,
+            .fragment_shader = desc.fragment_shader,
+            .vertex_layout = desc.vertex_layout,
+            .color_formats = desc.color_formats,
+        };
+    }
+};
 
 pub fn createGraphics(
     allocator: std.mem.Allocator,
     device: vk.DeviceProxy,
-    desc: Gfx.Pipeline.GraphicsDesc,
-    shader_data_layouts: []const vk.DescriptorSetLayout,
+    desc: GraphicsDesc,
+    vk_layout: vk.PipelineLayout,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) !Pipeline {
     if (desc.vertex_shader.code.len == 0) return error.MissingVertexShaderCode;
@@ -24,35 +41,11 @@ pub fn createGraphics(
     if (desc.color_formats.len == 0) return error.MissingColorFormat;
     if (desc.vertex_layout.attributes.len > 0 and desc.vertex_layout.stride == 0) return error.InvalidVertexStride;
 
-    const shader_constants = try allocator.dupe(Gfx.ShaderConstants.Range, desc.shader_constants);
-    errdefer allocator.free(shader_constants);
-
-    const push_constant_ranges = try allocator.alloc(vk.PushConstantRange, desc.shader_constants.len);
-    defer allocator.free(push_constant_ranges);
-    for (desc.shader_constants, push_constant_ranges) |range, *out_range| {
-        if (range.size == 0) return error.EmptyShaderConstantsRange;
-        if (!range.visibility.vertex and !range.visibility.fragment) return error.EmptyShaderConstantsVisibility;
-        out_range.* = .{
-            .stage_flags = shaderStages(range.visibility),
-            .offset = range.offset,
-            .size = range.size,
-        };
-    }
-
     const vertex_shader = try createShaderModule(device, desc.vertex_shader, vk_allocator);
     defer device.destroyShaderModule(vertex_shader, vk_allocator);
 
     const fragment_shader = try createShaderModule(device, desc.fragment_shader, vk_allocator);
     defer device.destroyShaderModule(fragment_shader, vk_allocator);
-
-    const layout_create_info = vk.PipelineLayoutCreateInfo{
-        .set_layout_count = @intCast(shader_data_layouts.len),
-        .p_set_layouts = if (shader_data_layouts.len == 0) null else shader_data_layouts.ptr,
-        .push_constant_range_count = @intCast(push_constant_ranges.len),
-        .p_push_constant_ranges = if (push_constant_ranges.len == 0) null else push_constant_ranges.ptr,
-    };
-    const layout = try device.createPipelineLayout(&layout_create_info, vk_allocator);
-    errdefer device.destroyPipelineLayout(layout, vk_allocator);
 
     const color_formats = try allocator.alloc(vk.Format, desc.color_formats.len);
     defer allocator.free(color_formats);
@@ -60,15 +53,31 @@ pub fn createGraphics(
         out_format.* = vk_format.toVulkanColor(format);
     }
 
-    const vertex_attributes = try allocator.alloc(vk.VertexInputAttributeDescription, desc.vertex_layout.attributes.len);
+    var vertex_attribute_count: usize = 0;
+    for (desc.vertex_layout.attributes) |attribute| {
+        vertex_attribute_count += @intCast(Gfx.ShaderDataType.vertexAttributeLocationCount(attribute.data_type));
+    }
+
+    const vertex_attributes = try allocator.alloc(vk.VertexInputAttributeDescription, vertex_attribute_count);
     defer allocator.free(vertex_attributes);
-    for (desc.vertex_layout.attributes, vertex_attributes) |attribute, *out_attribute| {
-        out_attribute.* = .{
-            .location = attribute.location,
-            .binding = 0,
-            .format = vk_format.toVulkanVertex(attribute.format),
-            .offset = attribute.offset,
-        };
+
+    var out_attribute_index: usize = 0;
+    for (desc.vertex_layout.attributes) |attribute| {
+        const column_type = Gfx.ShaderDataType.matrixColumnDataType(attribute.data_type) orelse attribute.data_type;
+        const location_count = Gfx.ShaderDataType.vertexAttributeLocationCount(attribute.data_type);
+        const column_size = Gfx.ShaderDataType.byteSize(column_type);
+        const format = try vk_format.shaderDataTypeToFormat(column_type);
+
+        for (0..location_count) |column_index| {
+            const column_index_u32: u32 = @intCast(column_index);
+            vertex_attributes[out_attribute_index] = .{
+                .location = attribute.location + column_index_u32,
+                .binding = 0,
+                .format = format,
+                .offset = attribute.offset + column_size * column_index_u32,
+            };
+            out_attribute_index += 1;
+        }
     }
 
     const vertex_binding = vk.VertexInputBindingDescription{
@@ -180,7 +189,7 @@ pub fn createGraphics(
         .p_depth_stencil_state = null,
         .p_color_blend_state = &color_blend_state,
         .p_dynamic_state = &dynamic_state,
-        .layout = layout,
+        .layout = vk_layout,
         .render_pass = .null_handle,
         .subpass = 0,
         .base_pipeline_handle = .null_handle,
@@ -192,31 +201,14 @@ pub fn createGraphics(
     const result = try device.createGraphicsPipelines(.null_handle, pipeline_create_infos[0..], vk_allocator, pipelines[0..]);
     if (result != .success) return error.GraphicsPipelineIncomplete;
 
-    return .{ .handle = pipelines[0], .layout = layout, .shader_constants = shader_constants };
+    return .{ .handle = pipelines[0], .layout = desc.layout };
 }
 
 pub fn destroy(self: Pipeline, allocator: std.mem.Allocator, device: vk.DeviceProxy, vk_allocator: ?*const vk.AllocationCallbacks) void {
+    _ = allocator;
     if (self.handle != .null_handle) {
         device.destroyPipeline(self.handle, vk_allocator);
     }
-    device.destroyPipelineLayout(self.layout, vk_allocator);
-    allocator.free(self.shader_constants);
-}
-
-pub fn shaderConstantStages(self: *const Pipeline, offset: u32, size: u32) !vk.ShaderStageFlags {
-    const end = offset + size;
-    var stages: vk.ShaderStageFlags = .{};
-    var found = false;
-
-    for (self.shader_constants) |range| {
-        const range_end = range.offset + range.size;
-        if (offset < range.offset or end > range_end) continue;
-        stages = mergeStages(stages, shaderStages(range.visibility));
-        found = true;
-    }
-
-    if (!found) return error.ShaderConstantsRangeNotFound;
-    return stages;
 }
 
 fn createShaderModule(device: vk.DeviceProxy, shader: Gfx.Pipeline.ShaderCode, vk_allocator: ?*const vk.AllocationCallbacks) !vk.ShaderModule {
@@ -225,18 +217,4 @@ fn createShaderModule(device: vk.DeviceProxy, shader: Gfx.Pipeline.ShaderCode, v
         .p_code = shader.code.ptr,
     };
     return try device.createShaderModule(&create_info, vk_allocator);
-}
-
-fn shaderStages(visibility: Gfx.ShaderData.Visibility) vk.ShaderStageFlags {
-    return .{
-        .vertex_bit = visibility.vertex,
-        .fragment_bit = visibility.fragment,
-    };
-}
-
-fn mergeStages(lhs: vk.ShaderStageFlags, rhs: vk.ShaderStageFlags) vk.ShaderStageFlags {
-    return .{
-        .vertex_bit = lhs.vertex_bit or rhs.vertex_bit,
-        .fragment_bit = lhs.fragment_bit or rhs.fragment_bit,
-    };
 }

@@ -2,6 +2,7 @@ const std = @import("std");
 const math = @import("math");
 const Surface = @import("Surface.zig");
 const Buffer = @import("Buffer.zig");
+const PipelineLayout = @import("PipelineLayout.zig");
 const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
@@ -143,6 +144,16 @@ pub fn destroyShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) voi
     self.vtab.destroyShaderDataSet(self.ctx, set_handle);
 }
 
+pub fn createPipelineLayout(self: Context, desc: PipelineLayout.Desc) !PipelineLayout.Handle {
+    const handle = PipelineLayout.Handle.next();
+    try self.vtab.createPipelineLayout(self.ctx, handle, desc);
+    return handle;
+}
+
+pub fn destroyPipelineLayout(self: Context, layout_handle: PipelineLayout.Handle) void {
+    self.vtab.destroyPipelineLayout(self.ctx, layout_handle);
+}
+
 pub fn createGraphicsPipeline(self: Context, desc: Pipeline.GraphicsDesc) !Pipeline.Handle {
     const handle = Pipeline.Handle.next();
     try self.vtab.createGraphicsPipeline(self.ctx, handle, desc);
@@ -177,6 +188,8 @@ pub const VTab = struct {
     createShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.LayoutHandle) anyerror!void,
     writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
     destroyShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle) void,
+    createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle, PipelineLayout.Desc) anyerror!void,
+    destroyPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle) void,
     createGraphicsPipeline: *const fn (*anyopaque, Pipeline.Handle, Pipeline.GraphicsDesc) anyerror!void,
     destroyPipeline: *const fn (*anyopaque, Pipeline.Handle) void,
 };

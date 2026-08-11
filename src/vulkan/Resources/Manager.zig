@@ -5,6 +5,7 @@ const engine = @import("engine");
 const Gfx = engine.Graphics;
 const Core = @import("../Core.zig");
 const Buffer = @import("Buffer.zig");
+const PipelineLayout = @import("PipelineLayout.zig");
 const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
@@ -16,6 +17,7 @@ const assert = utils.assert;
 const log = std.log.scoped(.vulkan_resource_manager);
 const BufferMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, Buffer);
 const HostVisibleMemoryMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, []u8);
+const PipelineLayoutMap = std.AutoHashMapUnmanaged(Gfx.PipelineLayout.Handle, PipelineLayout);
 const PipelineMap = std.AutoHashMapUnmanaged(Gfx.Pipeline.Handle, Pipeline);
 const TextureMap = std.AutoHashMapUnmanaged(Gfx.Texture.Handle, Texture);
 const SamplerMap = std.AutoHashMapUnmanaged(Gfx.Sampler.Handle, Sampler);
@@ -37,6 +39,7 @@ shader_data_layouts: ShaderDataLayoutMap = .empty,
 shader_data_sets: ShaderDataSetMap = .empty,
 active_writes: ActiveWriteStore = .{},
 
+pipeline_layouts: PipelineLayoutMap = .empty,
 pipelines: PipelineMap = .empty,
 
 pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) ResourceManager {
@@ -49,51 +52,56 @@ pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) ResourceMa
         .samplers = .empty,
         .shader_data_layouts = .empty,
         .shader_data_sets = .empty,
+        .pipeline_layouts = .empty,
+        .pipelines = .empty,
     };
 }
 
 pub fn deinit(self: *ResourceManager) void {
     assert(self.active_writes.count() == 0, "Cannot deinit Vulkan resources with active graphics writes", .{});
 
-    while (self.pipelines.count() != 0) {
-        var it = self.pipelines.iterator();
-        const handle = it.next().?.key_ptr.*;
-        self.destroyPipeline(handle);
+    var pipeline_it = self.pipelines.iterator();
+    while (pipeline_it.next()) |kv| {
+        kv.value_ptr.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
     }
     self.pipelines.deinit(self.allocator);
 
-    while (self.shader_data_sets.count() != 0) {
-        var it = self.shader_data_sets.iterator();
-        const handle = it.next().?.key_ptr.*;
-        self.destroyShaderDataSet(handle);
+    var pipeline_layout_it = self.pipeline_layouts.iterator();
+    while (pipeline_layout_it.next()) |kv| {
+        kv.value_ptr.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
+    }
+    self.pipeline_layouts.deinit(self.allocator);
+
+    var shader_data_set_it = self.shader_data_sets.iterator();
+    while (shader_data_set_it.next()) |kv| {
+        kv.value_ptr.destroy(&self.core_handles);
     }
     self.shader_data_sets.deinit(self.allocator);
 
-    while (self.shader_data_layouts.count() != 0) {
-        var it = self.shader_data_layouts.iterator();
-        const handle = it.next().?.key_ptr.*;
-        self.destroyShaderDataLayout(handle);
+    var shader_data_layout_it = self.shader_data_layouts.iterator();
+    while (shader_data_layout_it.next()) |kv| {
+        kv.value_ptr.destroy(self.allocator, &self.core_handles);
     }
     self.shader_data_layouts.deinit(self.allocator);
 
-    while (self.samplers.count() != 0) {
-        var it = self.samplers.iterator();
-        const handle = it.next().?.key_ptr.*;
-        self.destroySampler(handle);
+    var sampler_it = self.samplers.iterator();
+    while (sampler_it.next()) |kv| {
+        kv.value_ptr.destroy(&self.core_handles);
     }
     self.samplers.deinit(self.allocator);
 
-    while (self.textures.count() != 0) {
-        var it = self.textures.iterator();
-        const handle = it.next().?.key_ptr.*;
-        self.destroyTexture(handle);
+    var texture_it = self.textures.iterator();
+    while (texture_it.next()) |kv| {
+        kv.value_ptr.destroy(&self.core_handles);
     }
     self.textures.deinit(self.allocator);
 
-    while (self.buffers.count() != 0) {
-        var it = self.buffers.iterator();
-        const handle = it.next().?.key_ptr.*;
-        self.destroyBuffer(handle);
+    var buffer_it = self.buffers.iterator();
+    while (buffer_it.next()) |kv| {
+        if (self.host_visible_buffer_memory.remove(kv.key_ptr.*)) {
+            kv.value_ptr.memory.unmap(self.core_handles.device);
+        }
+        kv.value_ptr.destroy(&self.core_handles);
     }
     self.host_visible_buffer_memory.deinit(self.allocator);
     self.buffers.deinit(self.allocator);
@@ -352,6 +360,40 @@ pub fn destroyShaderDataSet(self: *ResourceManager, set_handle: Gfx.ShaderData.S
     set.destroy(&self.core_handles);
 }
 
+pub fn createPipelineLayout(self: *ResourceManager, layout_handle: Gfx.PipelineLayout.Handle, desc: Gfx.PipelineLayout.Desc) !void {
+    if (self.pipeline_layouts.contains(layout_handle)) return error.PipelineLayoutAlreadyExists;
+
+    const shader_data_layouts = try self.allocator.alloc(vk.DescriptorSetLayout, desc.shader_data_layouts.len);
+    defer self.allocator.free(shader_data_layouts);
+    for (desc.shader_data_layouts, shader_data_layouts) |shader_data_layout_handle, *out_layout| {
+        const layout = self.getShaderDataLayout(shader_data_layout_handle) orelse return error.ShaderDataLayoutNotFound;
+        out_layout.* = layout.handle;
+    }
+
+    const pipeline_layout = try PipelineLayout.create(self.allocator, self.core_handles.device, .{
+        .shader_data_layouts = shader_data_layouts,
+        .shader_constants = desc.shader_constants,
+    }, self.core_handles.vk_allocator);
+    errdefer pipeline_layout.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
+
+    try self.pipeline_layouts.put(self.allocator, layout_handle, pipeline_layout);
+}
+
+pub fn getPipelineLayout(self: *const ResourceManager, layout_handle: Gfx.PipelineLayout.Handle) ?*const PipelineLayout {
+    return self.pipeline_layouts.getPtr(layout_handle);
+}
+
+pub fn destroyPipelineLayout(self: *ResourceManager, layout_handle: Gfx.PipelineLayout.Handle) void {
+    assert(!self.pipelineLayoutInUse(layout_handle), "Cannot destroy pipeline layout {f} while pipelines still reference it", .{layout_handle});
+
+    const layout = if (self.pipeline_layouts.fetchRemove(layout_handle)) |kv| kv.value else {
+        log.err("Trying to destroy non-existent pipeline layout: {f}", .{layout_handle});
+        return;
+    };
+
+    layout.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
+}
+
 fn createBuffer(self: *ResourceManager, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo) !void {
     if (self.buffers.contains(buffer_handle)) return error.BufferAlreadyExists;
 
@@ -382,14 +424,9 @@ pub fn uploadHostVisibleBuffer(self: *ResourceManager, buffer_handle: BufferHand
 pub fn createGraphicsPipeline(self: *ResourceManager, pipeline_handle: Gfx.Pipeline.Handle, desc: Gfx.Pipeline.GraphicsDesc) !void {
     if (self.pipelines.contains(pipeline_handle)) return error.PipelineAlreadyExists;
 
-    const shader_data_layouts = try self.allocator.alloc(vk.DescriptorSetLayout, desc.shader_data_layouts.len);
-    defer self.allocator.free(shader_data_layouts);
-    for (desc.shader_data_layouts, shader_data_layouts) |layout_handle, *out_layout| {
-        const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
-        out_layout.* = layout.handle;
-    }
-
-    const pipeline = try Pipeline.createGraphics(self.allocator, self.core_handles.device, desc, shader_data_layouts, self.core_handles.vk_allocator);
+    const layout = self.getPipelineLayout(desc.layout) orelse return error.PipelineLayoutNotFound;
+    const pipeline_desc = Pipeline.GraphicsDesc.fromGraphicsDesc(desc);
+    const pipeline = try Pipeline.createGraphics(self.allocator, self.core_handles.device, pipeline_desc, layout.handle, self.core_handles.vk_allocator);
     errdefer pipeline.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
 
     try self.pipelines.put(self.allocator, pipeline_handle, pipeline);
@@ -406,6 +443,14 @@ pub fn destroyPipeline(self: *ResourceManager, pipeline_handle: Gfx.Pipeline.Han
     };
 
     pipeline.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
+}
+
+fn pipelineLayoutInUse(self: *const ResourceManager, layout_handle: Gfx.PipelineLayout.Handle) bool {
+    var it = self.pipelines.iterator();
+    while (it.next()) |kv| {
+        if (kv.value_ptr.layout.eql(layout_handle)) return true;
+    }
+    return false;
 }
 
 const ActiveWrite = union(enum) {

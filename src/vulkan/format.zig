@@ -4,6 +4,7 @@ const engine = @import("engine");
 
 const log = std.log.scoped(.vulkan_format);
 pub const Format = engine.Graphics.format;
+const ShaderDataType = engine.Graphics.ShaderDataType;
 
 comptime {
     @setEvalBranchQuota(100_000);
@@ -11,7 +12,7 @@ comptime {
     validateFormatEnum(Format.Depth);
     validateFormatEnum(Format.Stencil);
     validateFormatEnum(Format.DepthStencil);
-    validateVertexFormatEnum();
+    validateShaderDataTypeFormats();
 }
 
 pub fn toVulkanColor(format: Format.Color) vk.Format {
@@ -46,8 +47,23 @@ pub fn fromVulkanDepthStencil(format: vk.Format) !Format.DepthStencil {
     return try fromVulkan(Format.DepthStencil, format);
 }
 
-pub fn toVulkanVertex(format: Format.Vertex) vk.Format {
-    return switch (format) {
+pub fn shaderDataTypeToFormat(data_type: ShaderDataType) !vk.Format {
+    return switch (data_type) {
+        .float => .r32_sfloat,
+        .float2 => .r32g32_sfloat,
+        .float3 => .r32g32b32_sfloat,
+        .float4 => .r32g32b32a32_sfloat,
+
+        .int => .r32_sint,
+        .int2 => .r32g32_sint,
+        .int3 => .r32g32b32_sint,
+        .int4 => .r32g32b32a32_sint,
+
+        .uint => .r32_uint,
+        .uint2 => .r32g32_uint,
+        .uint3 => .r32g32b32_uint,
+        .uint4 => .r32g32b32a32_uint,
+
         .unorm8 => .r8_unorm,
         .unorm8x2 => .r8g8_unorm,
         .unorm8x3 => .r8g8b8_unorm,
@@ -56,22 +72,6 @@ pub fn toVulkanVertex(format: Format.Vertex) vk.Format {
         .snorm8x2 => .r8g8_snorm,
         .snorm8x3 => .r8g8b8_snorm,
         .snorm8x4 => .r8g8b8a8_snorm,
-        .uscaled8 => .r8_uscaled,
-        .uscaled8x2 => .r8g8_uscaled,
-        .uscaled8x3 => .r8g8b8_uscaled,
-        .uscaled8x4 => .r8g8b8a8_uscaled,
-        .sscaled8 => .r8_sscaled,
-        .sscaled8x2 => .r8g8_sscaled,
-        .sscaled8x3 => .r8g8b8_sscaled,
-        .sscaled8x4 => .r8g8b8a8_sscaled,
-        .uint8 => .r8_uint,
-        .uint8x2 => .r8g8_uint,
-        .uint8x3 => .r8g8b8_uint,
-        .uint8x4 => .r8g8b8a8_uint,
-        .sint8 => .r8_sint,
-        .sint8x2 => .r8g8_sint,
-        .sint8x3 => .r8g8b8_sint,
-        .sint8x4 => .r8g8b8a8_sint,
 
         .unorm16 => .r16_unorm,
         .unorm16x2 => .r16g16_unorm,
@@ -81,52 +81,8 @@ pub fn toVulkanVertex(format: Format.Vertex) vk.Format {
         .snorm16x2 => .r16g16_snorm,
         .snorm16x3 => .r16g16b16_snorm,
         .snorm16x4 => .r16g16b16a16_snorm,
-        .uscaled16 => .r16_uscaled,
-        .uscaled16x2 => .r16g16_uscaled,
-        .uscaled16x3 => .r16g16b16_uscaled,
-        .uscaled16x4 => .r16g16b16a16_uscaled,
-        .sscaled16 => .r16_sscaled,
-        .sscaled16x2 => .r16g16_sscaled,
-        .sscaled16x3 => .r16g16b16_sscaled,
-        .sscaled16x4 => .r16g16b16a16_sscaled,
-        .uint16 => .r16_uint,
-        .uint16x2 => .r16g16_uint,
-        .uint16x3 => .r16g16b16_uint,
-        .uint16x4 => .r16g16b16a16_uint,
-        .sint16 => .r16_sint,
-        .sint16x2 => .r16g16_sint,
-        .sint16x3 => .r16g16b16_sint,
-        .sint16x4 => .r16g16b16a16_sint,
-        .f16 => .r16_sfloat,
-        .f16x2 => .r16g16_sfloat,
-        .f16x3 => .r16g16b16_sfloat,
-        .f16x4 => .r16g16b16a16_sfloat,
 
-        .uint32 => .r32_uint,
-        .uint32x2 => .r32g32_uint,
-        .uint32x3 => .r32g32b32_uint,
-        .uint32x4 => .r32g32b32a32_uint,
-        .sint32 => .r32_sint,
-        .sint32x2 => .r32g32_sint,
-        .sint32x3 => .r32g32b32_sint,
-        .sint32x4 => .r32g32b32a32_sint,
-        .f32 => .r32_sfloat,
-        .f32x2 => .r32g32_sfloat,
-        .f32x3 => .r32g32b32_sfloat,
-        .f32x4 => .r32g32b32a32_sfloat,
-
-        .uint64 => .r64_uint,
-        .uint64x2 => .r64g64_uint,
-        .uint64x3 => .r64g64b64_uint,
-        .uint64x4 => .r64g64b64a64_uint,
-        .sint64 => .r64_sint,
-        .sint64x2 => .r64g64_sint,
-        .sint64x3 => .r64g64b64_sint,
-        .sint64x4 => .r64g64b64a64_sint,
-        .f64 => .r64_sfloat,
-        .f64x2 => .r64g64_sfloat,
-        .f64x3 => .r64g64b64_sfloat,
-        .f64x4 => .r64g64b64a64_sfloat,
+        .mat2, .mat3, .mat4 => error.MatrixDataTypeHasNoSingleFormat,
     };
 }
 
@@ -172,8 +128,11 @@ fn validateFormatEnum(comptime T: type) void {
     }
 }
 
-fn validateVertexFormatEnum() void {
-    for (std.meta.fields(Format.Vertex)) |field| {
-        _ = toVulkanVertex(@field(Format.Vertex, field.name));
+fn validateShaderDataTypeFormats() void {
+    for (std.meta.fields(ShaderDataType)) |field| {
+        const data_type = @field(ShaderDataType, field.name);
+        if (ShaderDataType.matrixColumnDataType(data_type) == null) {
+            _ = shaderDataTypeToFormat(data_type) catch |err| @compileError("No matching Vulkan format for ShaderDataType." ++ field.name ++ ": " ++ @errorName(err));
+        }
     }
 }

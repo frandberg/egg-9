@@ -95,7 +95,7 @@ fn uplaodIndexData(graphics: Graphics.Context, index_buffer: Graphics.Buffer.Han
     graphics.uploadBufferSlice(u16, index_buffer, &index_data);
 }
 
-fn pipelineDesc(graphics: Graphics.Context, target: Renderer.RenderTarget, shader_data_layout: Graphics.ShaderData.LayoutHandle) Graphics.Pipeline.GraphicsDesc {
+fn pipelineDesc(graphics: Graphics.Context, target: Renderer.RenderTarget, pipeline_layout: Graphics.PipelineLayout.Handle) Graphics.Pipeline.GraphicsDesc {
     const vertext_shader = Graphics.Pipeline.ShaderCode{
         .code = @embedFile("shaders/batch_renderer.vert.spv"),
         .entry_point = "main",
@@ -106,18 +106,17 @@ fn pipelineDesc(graphics: Graphics.Context, target: Renderer.RenderTarget, shade
     };
 
     return Graphics.Pipeline.GraphicsDesc{
+        .layout = pipeline_layout,
         .color_formats = target.getFormat(graphics),
         .vertex_shader = vertext_shader,
         .fragment_shader = fragment_shader,
         .vertex_layout = .{
             .attributes = &.{
-                .{ .format = .float3, .offset = 0 },
-                .{ .format = .float2, .offset = @sizeOf(math.Vec3f) },
-                .{ .format = .uint32, .offset = @sizeOf(math.Vec3f) + @sizeOf(math.Vec2f) },
+                .{ .location = 0, .data_type = .float3, .offset = 0 },
+                .{ .location = 1, .data_type = .float2, .offset = @sizeOf(math.Vec3f) },
+                .{ .location = 2, .data_type = .float, .offset = @sizeOf(math.Vec3f) + @sizeOf(math.Vec2f) },
             },
             .stride = @sizeOf(Vertex),
         },
-        .shader_constants = &.{},
-        .shader_data_layouts = &.{shader_data_layout},
     };
 }

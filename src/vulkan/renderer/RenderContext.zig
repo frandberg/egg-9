@@ -116,14 +116,14 @@ pub fn bindIndexBuffer(self: *RenderContext, buffer_handle: Gfx.Buffer.Handle, o
     render_pass.bindIndexBuffer(buffer_handle, offset, index_type);
 }
 
-pub fn bindShaderData(self: *RenderContext, set_handle: Gfx.ShaderData.SetHandle, slot: u32) void {
+pub fn bindShaderData(self: *RenderContext, layout_handle: Gfx.PipelineLayout.Handle, set_handle: Gfx.ShaderData.SetHandle, slot: u32) void {
     const render_pass = self.activeRenderPass();
-    render_pass.bindShaderData(set_handle, slot);
+    render_pass.bindShaderData(layout_handle, set_handle, slot);
 }
 
-pub fn setShaderConstants(self: *RenderContext, offset: u32, bytes: []const u8) !void {
+pub fn setShaderConstants(self: *RenderContext, layout_handle: Gfx.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
     const render_pass = self.activeRenderPass();
-    try render_pass.setShaderConstants(offset, bytes);
+    try render_pass.setShaderConstants(layout_handle, offset, bytes);
 }
 
 pub fn draw(self: *RenderContext, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) void {

@@ -50,10 +50,12 @@ pub fn Manager(comptime config: Config) type {
         }
 
         pub fn deinit(self: *Self) void {
-            while (self.loaded.count() != 0) {
-                var it = self.loaded.iterator();
-                const handle = it.next().?.key_ptr.*;
-                self.unload(handle);
+            var it = self.loaded.iterator();
+            while (it.next()) |kv| {
+                switch (kv.value_ptr.*) {
+                    .texture => |graphics_texture| self.impl.graphics.destroyTexture(graphics_texture),
+                    .shader => {},
+                }
             }
             self.loaded.deinit(self.allocator);
             self.allocator.free(self.artifact_root_path);

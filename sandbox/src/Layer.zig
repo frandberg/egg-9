@@ -9,6 +9,7 @@ const WindowHandle = engine.WindowSystem.WindowHandle;
 const SurfaceHandle = engine.Graphics.SurfaceHandle;
 const Renderer = engine.Renderer;
 const BufferHandle = engine.Graphics.Buffer.Handle;
+const PipelineLayoutHandle = engine.Graphics.PipelineLayout.Handle;
 const PipelineHandle = engine.Graphics.Pipeline.Handle;
 const SamplerHandle = engine.Graphics.Sampler.Handle;
 const ShaderDataLayoutHandle = engine.Graphics.ShaderData.LayoutHandle;
@@ -66,6 +67,7 @@ vertex_buffer: BufferHandle,
 index_buffer: BufferHandle,
 uniform_buffer: BufferHandle,
 storage_buffer: BufferHandle,
+pipeline_layout: PipelineLayoutHandle,
 pipeline: PipelineHandle,
 sampler: SamplerHandle,
 shader_data_layout: ShaderDataLayoutHandle,
@@ -125,9 +127,9 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
     log.info("loaded asset manifest and texture asset", .{});
 
     const vertex_attributes = [_]engine.Graphics.Pipeline.VertexAttribute{
-        .{ .location = 0, .offset = @offsetOf(Vertex, "position"), .format = .f32x2 },
-        .{ .location = 1, .offset = @offsetOf(Vertex, "color"), .format = .f32x3 },
-        .{ .location = 2, .offset = @offsetOf(Vertex, "uv"), .format = .f32x2 },
+        .{ .location = 0, .offset = @offsetOf(Vertex, "position"), .data_type = .float2 },
+        .{ .location = 1, .offset = @offsetOf(Vertex, "color"), .data_type = .float3 },
+        .{ .location = 2, .offset = @offsetOf(Vertex, "uv"), .data_type = .float2 },
     };
     const color_formats = [_]engine.Graphics.format.Color{.b8g8r8a8_srgb};
     const shader_data_bindings = [_]engine.Graphics.ShaderData.Binding{
@@ -150,14 +152,19 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
     const shader_data_layout = try platform_ctx.graphics().createShaderDataLayout(.{
         .bindings = &shader_data_bindings,
     });
-    const shader_data_layouts = [_]engine.Graphics.ShaderData.LayoutHandle{shader_data_layout};
     const shader_constants = [_]engine.Graphics.ShaderConstants.Range{.{
         .offset = 0,
         .size = @sizeOf(ShaderConstants),
         .visibility = .{ .fragment = true },
     }};
+    const pipeline_layout = try platform_ctx.graphics().createPipelineLayout(.{
+        .shader_data_layouts = &.{shader_data_layout},
+        .shader_constants = &shader_constants,
+    });
+    errdefer platform_ctx.graphics().destroyPipelineLayout(pipeline_layout);
 
     const pipeline = platform_ctx.graphics().createGraphicsPipeline(.{
+        .layout = pipeline_layout,
         .vertex_shader = .{ .code = vertex_shader },
         .fragment_shader = .{ .code = fragment_shader },
         .vertex_layout = .{
@@ -165,9 +172,8 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
             .attributes = &vertex_attributes,
         },
         .color_formats = &color_formats,
-        .shader_data_layouts = &shader_data_layouts,
-        .shader_constants = &shader_constants,
     }) catch unreachable;
+    errdefer platform_ctx.graphics().destroyPipeline(pipeline);
 
     const sampler = try platform_ctx.graphics().createSampler(.{});
 
@@ -242,6 +248,7 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
         .vertex_buffer = vertex_buffer,
         .uniform_buffer = uniform_buffer,
         .storage_buffer = storage_buffer,
+        .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
         .sampler = sampler,
         .shader_data_layout = shader_data_layout,
@@ -255,6 +262,7 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
 pub fn onDeinit(self: *Layer) void {
     var platform_ctx = self.platform_ctx;
     platform_ctx.graphics().destroyPipeline(self.pipeline);
+    platform_ctx.graphics().destroyPipelineLayout(self.pipeline_layout);
     platform_ctx.graphics().destroyShaderDataSet(self.shader_data_set);
     platform_ctx.graphics().destroyShaderDataLayout(self.shader_data_layout);
     platform_ctx.graphics().destroySampler(self.sampler);
@@ -295,8 +303,8 @@ pub fn onRender(self: *Layer, renderer: Renderer) !void {
 
     try renderer.bindPipeline(self.pipeline);
     const constants = ShaderConstants{ .multiplier = .{ 1.0, 1.0, 1.0, 1.0 } };
-    try renderer.setShaderConstants(0, std.mem.asBytes(&constants));
-    try renderer.bindShaderData(0, self.shader_data_set);
+    try renderer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
+    try renderer.bindShaderData(self.pipeline_layout, 0, self.shader_data_set);
     try renderer.bindVertexBuffer(self.vertex_buffer, 0);
     try renderer.bindIndexBuffer(self.index_buffer, 0, .u32);
     try renderer.drawIndexed(quad_indices.len, 1, 0, 0, 0);

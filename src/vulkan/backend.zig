@@ -308,6 +308,16 @@ pub fn Backend(comptime config: Graphics.Config) type {
             self.resource_manager.destroyShaderDataSet(set_handle);
         }
 
+        fn createPipelineLayout(ctx: *anyopaque, layout_handle: Graphics.PipelineLayout.Handle, desc: Graphics.PipelineLayout.Desc) anyerror!void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            try self.resource_manager.createPipelineLayout(layout_handle, desc);
+        }
+
+        fn destroyPipelineLayout(ctx: *anyopaque, layout_handle: Graphics.PipelineLayout.Handle) void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            self.resource_manager.destroyPipelineLayout(layout_handle);
+        }
+
         fn createGraphicsPipeline(ctx: *anyopaque, pipeline_handle: Graphics.Pipeline.Handle, desc: Graphics.Pipeline.GraphicsDesc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createGraphicsPipeline(pipeline_handle, desc);
@@ -346,14 +356,14 @@ pub fn Backend(comptime config: Graphics.Config) type {
             self.renderContext().bindIndexBuffer(buffer_handle, offset, index_type);
         }
 
-        fn bindShaderData(ctx: *anyopaque, slot: u32, set_handle: Graphics.ShaderData.SetHandle) anyerror!void {
+        fn bindShaderData(ctx: *anyopaque, layout_handle: Graphics.PipelineLayout.Handle, slot: u32, set_handle: Graphics.ShaderData.SetHandle) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.renderContext().bindShaderData(set_handle, slot);
+            self.renderContext().bindShaderData(layout_handle, set_handle, slot);
         }
 
-        fn setShaderConstants(ctx: *anyopaque, offset: u32, bytes: []const u8) anyerror!void {
+        fn setShaderConstants(ctx: *anyopaque, layout_handle: Graphics.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.renderContext().setShaderConstants(offset, bytes);
+            try self.renderContext().setShaderConstants(layout_handle, offset, bytes);
         }
 
         fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) anyerror!void {
@@ -392,6 +402,8 @@ pub fn Backend(comptime config: Graphics.Config) type {
             .createShaderDataSet = &createShaderDataSet,
             .writeShaderData = &writeShaderData,
             .destroyShaderDataSet = &destroyShaderDataSet,
+            .createPipelineLayout = createPipelineLayout,
+            .destroyPipelineLayout = destroyPipelineLayout,
             .createGraphicsPipeline = createGraphicsPipeline,
             .destroyPipeline = destroyPipeline,
         };

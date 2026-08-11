@@ -3,6 +3,7 @@ const Gfx = @import("../graphics/Graphics.zig");
 
 const Buffer = Gfx.Buffer;
 const Pipeline = Gfx.Pipeline;
+const PipelineLayout = Gfx.PipelineLayout;
 const ShaderData = Gfx.ShaderData;
 const render_target = @import("render_target.zig");
 
@@ -35,12 +36,12 @@ pub fn bindIndexBuffer(self: Renderer, buffer: Buffer.Handle, offset: u64, index
     try self.vtab.bindIndexBuffer(self.ctx, buffer, offset, index_type);
 }
 
-pub fn bindShaderData(self: Renderer, slot: u32, set: ShaderData.SetHandle) !void {
-    try self.vtab.bindShaderData(self.ctx, slot, set);
+pub fn bindShaderData(self: Renderer, layout: PipelineLayout.Handle, slot: u32, set: ShaderData.SetHandle) !void {
+    try self.vtab.bindShaderData(self.ctx, layout, slot, set);
 }
 
-pub fn setShaderConstants(self: Renderer, offset: u32, bytes: []const u8) !void {
-    try self.vtab.setShaderConstants(self.ctx, offset, bytes);
+pub fn setShaderConstants(self: Renderer, layout: PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
+    try self.vtab.setShaderConstants(self.ctx, layout, offset, bytes);
 }
 
 pub fn draw(self: Renderer, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) !void {
@@ -57,8 +58,8 @@ pub const VTab = struct {
     bindPipeline: *const fn (*anyopaque, Pipeline.Handle) anyerror!void,
     bindVertexBuffer: *const fn (*anyopaque, Buffer.Handle, u64) anyerror!void,
     bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) anyerror!void,
-    bindShaderData: *const fn (*anyopaque, u32, ShaderData.SetHandle) anyerror!void,
-    setShaderConstants: *const fn (*anyopaque, u32, []const u8) anyerror!void,
+    bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) anyerror!void,
+    setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) anyerror!void,
     draw: *const fn (*anyopaque, u32, u32, u32, u32) anyerror!void,
     drawIndexed: *const fn (*anyopaque, u32, u32, u32, i32, u32) anyerror!void,
 };

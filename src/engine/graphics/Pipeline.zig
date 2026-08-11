@@ -1,17 +1,16 @@
 const utils = @import("utils");
 const Format = @import("format.zig");
-const ShaderData = @import("ShaderData.zig");
-const ShaderConstants = @import("ShaderConstants.zig");
+const PipelineLayout = @import("PipelineLayout.zig");
+const ShaderDataType = @import("ShaderDataType.zig").Type;
 
 pub const Handle = utils.DistinctInt(.pipeline, u32);
 
 pub const GraphicsDesc = struct {
+    layout: PipelineLayout.Handle,
     vertex_shader: ShaderCode,
     fragment_shader: ShaderCode,
     vertex_layout: VertexLayout,
     color_formats: []const Format.Color,
-    shader_data_layouts: []const ShaderData.LayoutHandle = &.{},
-    shader_constants: []const ShaderConstants.Range = &.{},
 };
 
 pub const ShaderCode = struct {
@@ -27,5 +26,5 @@ pub const VertexLayout = struct {
 pub const VertexAttribute = struct {
     location: u32,
     offset: u32,
-    format: Format.Vertex,
+    data_type: ShaderDataType,
 };
