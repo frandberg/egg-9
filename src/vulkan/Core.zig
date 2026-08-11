@@ -3,9 +3,11 @@ const builtin = @import("builtin");
 const vk = @import("vulkan");
 const wsi = @import("window_system_integration.zig");
 const utils = @import("utils");
+const engine = @import("engine");
 
 const Queue = @import("Queue.zig");
 const SurfaceProvider = wsi.SurfaceProvider;
+const Limits = engine.Graphics.Limits;
 
 const assert = utils.assert;
 
@@ -161,6 +163,10 @@ pub fn handles(self: *const VulkanCore) Handles {
         .graphics_queue = self.graphics_queue.ref(),
         .present_queue = self.present_queue,
     };
+}
+
+pub fn limits(_: *const VulkanCore) Limits {
+    return .{};
 }
 
 fn createInstance(

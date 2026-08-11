@@ -129,7 +129,7 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
         .{ .location = 1, .offset = @offsetOf(Vertex, "color"), .format = .f32x3 },
         .{ .location = 2, .offset = @offsetOf(Vertex, "uv"), .format = .f32x2 },
     };
-    const color_formats = [_]engine.Graphics.Format.Color{.b8g8r8a8_srgb};
+    const color_formats = [_]engine.Graphics.format.Color{.b8g8r8a8_srgb};
     const shader_data_bindings = [_]engine.Graphics.ShaderData.Binding{
         .{
             .index = 0,
@@ -177,9 +177,11 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
         ._padding = .{ 0.0, 0.0, 0.0 },
     };
     const uniform_bytes = std.mem.asBytes(&uniforms);
-    var uniform_reader = std.Io.Reader.fixed(uniform_bytes);
     const uniform_buffer = try platform_ctx.graphics().createDynamicBuffer(uniform_bytes.len, .uniform);
-    try platform_ctx.graphics().uploadBuffer(uniform_buffer, 0, uniform_bytes.len, &uniform_reader);
+    const uniform_write = try platform_ctx.graphics().beginBufferWrite(uniform_buffer, 0, uniform_bytes.len);
+    errdefer platform_ctx.graphics().cancelBufferWrite(uniform_write);
+    @memcpy(uniform_write.bytes, uniform_bytes);
+    try platform_ctx.graphics().endBufferWrite(uniform_write);
 
     const palette_colors = [_][4]f32{
         .{ 1.0, 1.0, 1.0, 1.0 },
@@ -187,9 +189,11 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
         .{ 1.0, 1.0, 1.0, 1.0 },
     };
     const palette_bytes = std.mem.sliceAsBytes(palette_colors[0..]);
-    var palette_reader = std.Io.Reader.fixed(palette_bytes);
     const storage_buffer = try platform_ctx.graphics().createStaticBuffer(.storage, palette_bytes.len);
-    try platform_ctx.graphics().uploadBuffer(storage_buffer, 0, palette_bytes.len, &palette_reader);
+    const palette_write = try platform_ctx.graphics().beginBufferWrite(storage_buffer, 0, palette_bytes.len);
+    errdefer platform_ctx.graphics().cancelBufferWrite(palette_write);
+    @memcpy(palette_write.bytes, palette_bytes);
+    try platform_ctx.graphics().endBufferWrite(palette_write);
 
     const shader_data_set = try platform_ctx.graphics().createShaderDataSet(shader_data_layout);
     const shader_data_writes = [_]engine.Graphics.ShaderData.Write{
@@ -209,20 +213,24 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
     try platform_ctx.graphics().writeShaderData(shader_data_set, &shader_data_writes);
 
     const vertex_bytes = std.mem.sliceAsBytes(quad_vertices[0..]);
-    var vertex_reader = std.Io.Reader.fixed(vertex_bytes);
     const vertex_buffer = try platform_ctx.graphics().createStaticBuffer(
         .vertex,
         vertex_bytes.len,
     );
-    try platform_ctx.graphics().uploadBuffer(vertex_buffer, 0, vertex_bytes.len, &vertex_reader);
+    const vertex_write = try platform_ctx.graphics().beginBufferWrite(vertex_buffer, 0, vertex_bytes.len);
+    errdefer platform_ctx.graphics().cancelBufferWrite(vertex_write);
+    @memcpy(vertex_write.bytes, vertex_bytes);
+    try platform_ctx.graphics().endBufferWrite(vertex_write);
 
     const index_bytes = std.mem.sliceAsBytes(quad_indices[0..]);
-    var index_reader = std.Io.Reader.fixed(index_bytes);
     const index_buffer = try platform_ctx.graphics().createStaticBuffer(
         .index,
         index_bytes.len,
     );
-    try platform_ctx.graphics().uploadBuffer(index_buffer, 0, index_bytes.len, &index_reader);
+    const index_write = try platform_ctx.graphics().beginBufferWrite(index_buffer, 0, index_bytes.len);
+    errdefer platform_ctx.graphics().cancelBufferWrite(index_write);
+    @memcpy(index_write.bytes, index_bytes);
+    try platform_ctx.graphics().endBufferWrite(index_write);
 
     self.* = Layer{
         .allocator = ctx.allocator,

@@ -8,6 +8,11 @@ const Vec2i = Vec2(i32);
 
 const assert = std.debug.assert;
 
+pub const Dimension = enum {
+    @"2d",
+    @"3d",
+};
+
 pub fn Size2D(comptime T: type) type {
     return struct {
         width: T,

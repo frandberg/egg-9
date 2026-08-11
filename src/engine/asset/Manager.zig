@@ -80,10 +80,12 @@ pub fn Manager(comptime config: Config) type {
             });
             errdefer self.impl.graphics.destroyTexture(graphics_texture);
 
-            var texture_reader = std.Io.Reader.fixed(decoded_image.rgbaBytes());
-            try self.impl.graphics.uploadTexture(graphics_texture, .{
+            const texture_write = try self.impl.graphics.beginTextureWrite(graphics_texture, .{
                 .size = decoded_image.size(),
-            }, &texture_reader);
+            });
+            errdefer self.impl.graphics.cancelTextureWrite(texture_write);
+            @memcpy(texture_write.bytes, decoded_image.rgbaBytes());
+            try self.impl.graphics.endTextureWrite(texture_write);
 
             try self.loaded.put(self.allocator, asset_handle, .{ .texture = graphics_texture });
             return handle;

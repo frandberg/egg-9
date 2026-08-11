@@ -18,14 +18,14 @@ pub fn Vec(comptime element_count: comptime_int, comptime T: type) type {
 }
 
 pub fn Vec2(comptime T: type) type {
-    return struct {
+    return extern struct {
         x: T,
         y: T,
     };
 }
 
 pub fn Vec3(comptime T: type) type {
-    return struct {
+    return extern struct {
         x: T,
         y: T,
         z: T,
@@ -33,7 +33,7 @@ pub fn Vec3(comptime T: type) type {
 }
 
 pub fn Vec4(comptime T: type) type {
-    return struct {
+    return extern struct {
         x: T,
         y: T,
         z: T,

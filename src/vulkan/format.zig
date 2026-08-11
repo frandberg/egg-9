@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 const engine = @import("engine");
 
 const log = std.log.scoped(.vulkan_format);
-pub const Format = engine.Graphics.Format;
+pub const Format = engine.Graphics.format;
 
 comptime {
     @setEvalBranchQuota(100_000);

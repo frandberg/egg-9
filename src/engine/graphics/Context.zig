@@ -6,11 +6,17 @@ const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
 const ShaderData = @import("ShaderData.zig");
+const Limits = @import("Limits.zig");
+const format = @import("format.zig");
 
 const Context = @This();
 
 ctx: *anyopaque,
 vtab: *const VTab,
+
+pub fn limits(self: Context) Limits {
+    return self.vtab.limits(self.ctx);
+}
 
 pub fn destroySurface(self: Context, surface_handle: Surface.Handle) void {
     self.vtab.destroySurface(self.ctx, surface_handle);
@@ -18,6 +24,10 @@ pub fn destroySurface(self: Context, surface_handle: Surface.Handle) void {
 
 pub fn surfaceSize(self: Context, surface_handle: Surface.Handle) !math.Size2Du {
     return try self.vtab.surfaceSize(self.ctx, surface_handle);
+}
+
+pub fn surfaceFormat(self: Context, surface_handle: Surface.Handle) !format.Color {
+    return try self.vtab.surfaceFormat(self.ctx, surface_handle);
 }
 
 pub fn resizeSurface(self: Context, surface_handle: Surface.Handle, size: math.Size2Du) !void {
@@ -36,8 +46,33 @@ pub fn createDynamicBuffer(self: Context, size: usize, usage: Buffer.Binding) !B
     return buffer_handle;
 }
 
+pub fn beginBufferWrite(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize) !Buffer.WriteDesc {
+    return try self.vtab.beginBufferWrite(self.ctx, buffer_handle, offset, size);
+}
+
+pub fn endBufferWrite(self: Context, write: Buffer.WriteDesc) !void {
+    try self.vtab.endBufferWrite(self.ctx, write);
+}
+
+pub fn cancelBufferWrite(self: Context, write: Buffer.WriteDesc) void {
+    self.vtab.cancelBufferWrite(self.ctx, write);
+}
+
 pub fn uploadBuffer(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize, reader: *std.Io.Reader) !void {
-    try self.vtab.uploadBuffer(self.ctx, buffer_handle, offset, size, reader);
+    const write = try self.beginBufferWrite(buffer_handle, offset, size);
+    errdefer self.cancelBufferWrite(write);
+
+    try reader.readSliceAll(write.bytes);
+    try self.endBufferWrite(write);
+}
+
+pub fn uploadBufferSlice(self: Context, comptime T: type, buffer_handle: Buffer.Handle, offset: u64, values: []const T) !void {
+    const bytes = std.mem.sliceAsBytes(values);
+    const write = try self.beginBufferWrite(buffer_handle, offset, bytes.len);
+    errdefer self.cancelBufferWrite(write);
+
+    @memcpy(write.bytes, bytes);
+    try self.endBufferWrite(write);
 }
 
 pub fn destroyBuffer(self: Context, buffer_handle: Buffer.Handle) void {
@@ -50,8 +85,24 @@ pub fn createTexture(self: Context, desc: Texture.Desc) !Texture.Handle {
     return texture_handle;
 }
 
+pub fn beginTextureWrite(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc) !Texture.WriteDesc {
+    return try self.vtab.beginTextureWrite(self.ctx, texture_handle, desc);
+}
+
+pub fn endTextureWrite(self: Context, write: Texture.WriteDesc) !void {
+    try self.vtab.endTextureWrite(self.ctx, write);
+}
+
+pub fn cancelTextureWrite(self: Context, write: Texture.WriteDesc) void {
+    self.vtab.cancelTextureWrite(self.ctx, write);
+}
+
 pub fn uploadTexture(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc, reader: *std.Io.Reader) !void {
-    try self.vtab.uploadTexture(self.ctx, texture_handle, desc, reader);
+    const write = try self.beginTextureWrite(texture_handle, desc);
+    errdefer self.cancelTextureWrite(write);
+
+    try reader.readSliceAll(write.bytes);
+    try self.endTextureWrite(write);
 }
 
 pub fn destroyTexture(self: Context, texture_handle: Texture.Handle) void {
@@ -103,15 +154,21 @@ pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
 }
 
 pub const VTab = struct {
+    limits: *const fn (*anyopaque) Limits,
     destroySurface: *const fn (*anyopaque, Surface.Handle) void,
     surfaceSize: *const fn (*anyopaque, Surface.Handle) anyerror!math.Size2Du,
+    surfaceFormat: *const fn (*anyopaque, Surface.Handle) anyerror!format.Color,
     resizeSurface: *const fn (*anyopaque, Surface.Handle, math.Size2Du) anyerror!void,
     createStaticBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
     createDynamicBuffer: *const fn (*anyopaque, Buffer.Handle, usize, Buffer.Binding) anyerror!void,
-    uploadBuffer: *const fn (*anyopaque, Buffer.Handle, u64, usize, *std.Io.Reader) anyerror!void,
+    beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
+    endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
+    cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
     destroyBuffer: *const fn (*anyopaque, Buffer.Handle) void,
     createTexture: *const fn (*anyopaque, Texture.Handle, Texture.Desc) anyerror!void,
-    uploadTexture: *const fn (*anyopaque, Texture.Handle, Texture.UploadDesc, *std.Io.Reader) anyerror!void,
+    beginTextureWrite: *const fn (*anyopaque, Texture.Handle, Texture.UploadDesc) anyerror!Texture.WriteDesc,
+    endTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) anyerror!void,
+    cancelTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) void,
     destroyTexture: *const fn (*anyopaque, Texture.Handle) void,
     createSampler: *const fn (*anyopaque, Sampler.Handle, Sampler.Desc) anyerror!void,
     destroySampler: *const fn (*anyopaque, Sampler.Handle) void,

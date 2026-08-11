@@ -1,7 +1,6 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const common = @import("common.zig");
 const Core = @import("Core.zig");
 const Queue = @import("Queue.zig");
 const Buffer = @import("Resources/Buffer.zig");
@@ -15,16 +14,22 @@ const max_batches_in_flight = 4;
 allocator: std.mem.Allocator,
 core_handles: Core.Handles,
 cmd_pool: vk.CommandPool,
-staging_buffer: StagingBuffer,
+staging_pool: StagingPool,
 
 batch_slots: [max_batches_in_flight]BatchSlot,
 current_batch_slot_index: ?usize = null,
 
 const Self = @This();
 
-pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles, staging_buffer_size: usize) !Self {
-    var staging_buffer = try StagingBuffer.init(&core_handles, staging_buffer_size);
-    errdefer staging_buffer.deinit(&core_handles);
+pub const Config = struct {
+    default_page_size: usize = 16 * 1024 * 1024,
+    min_resident_pages: usize = 1,
+    max_resident_bytes: usize = 256 * 1024 * 1024,
+};
+
+pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles, config: Config) !Self {
+    var staging_pool = try StagingPool.init(allocator, &core_handles, config);
+    errdefer staging_pool.deinit(allocator, &core_handles);
 
     const cmd_pool = try core_handles.device.createCommandPool(&.{
         .queue_family_index = core_handles.graphics_queue.family_index,
@@ -43,17 +48,24 @@ pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles, staging_bu
     }, cmd_buffers[0..].ptr);
 
     var batch_slots: [max_batches_in_flight]BatchSlot = undefined;
+    var initialized_slots: usize = 0;
+    errdefer {
+        for (batch_slots[0..initialized_slots]) |*slot| {
+            slot.submitted_pages.deinit(allocator);
+        }
+    }
     for (&batch_slots, cmd_buffers) |*slot, cmd_buffer| {
         slot.* = .{
             .cmd_buffer = vk.CommandBufferProxy.init(cmd_buffer, core_handles.device.wrapper),
         };
+        initialized_slots += 1;
     }
 
     return .{
         .allocator = allocator,
         .core_handles = core_handles,
         .cmd_pool = cmd_pool,
-        .staging_buffer = staging_buffer,
+        .staging_pool = staging_pool,
         .batch_slots = batch_slots,
         .current_batch_slot_index = null,
     };
@@ -63,6 +75,7 @@ pub fn deinit(self: *Self) void {
     for (&self.batch_slots) |*slot| {
         slot.submission_tracker.cancel();
         slot.submission_tracker.waitAndReset(self.core_handles.device, std.math.maxInt(u64)) catch {};
+        slot.submitted_pages.deinit(self.allocator);
     }
 
     var cmd_buffers: [max_batches_in_flight]vk.CommandBuffer = undefined;
@@ -72,68 +85,66 @@ pub fn deinit(self: *Self) void {
 
     self.core_handles.device.freeCommandBuffers(self.cmd_pool, cmd_buffers[0..]);
     self.core_handles.device.destroyCommandPool(self.cmd_pool, self.core_handles.vk_allocator);
-    self.staging_buffer.deinit(&self.core_handles);
+    self.staging_pool.deinit(self.allocator, &self.core_handles);
 }
 
 pub fn uploadBuffer(self: *Self, dst: *Buffer, dst_offset: u64, size: usize, reader: *std.Io.Reader) !void {
     if (size == 0) return;
 
+    const allocation = try self.beginBufferWrite(dst, dst_offset, size);
+    errdefer self.cancelWrite(allocation);
+    try reader.readSliceAll(allocation.bytes);
+    try self.endBufferWrite(dst, dst_offset, allocation);
+}
+
+pub fn beginBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, size: usize) !StagingAllocation {
+    if (size == 0) return error.EmptyUpload;
+
     const size_u64: u64 = @intCast(size);
     if (dst_offset > dst.size or size_u64 > dst.size - dst_offset) return error.UploadOutOfBounds;
     if (!dst.supportsUsage(.transfer_dst)) return error.UsageNotSupported;
 
+    return try self.allocateStaging(size);
+}
+
+pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: StagingAllocation) !void {
     const slot_index = try self.getBatchSlotIndex();
     const slot = &self.batch_slots[slot_index];
-    const first_allocation = slot.staging_size == 0;
 
-    const allocation = self.staging_buffer.allocate(size) catch |err| {
-        if (first_allocation) {
-            self.discardCurrentBatch() catch {};
-        }
-        return err;
+    const copy = vk.BufferCopy{
+        .src_offset = @intCast(allocation.offset),
+        .dst_offset = dst_offset,
+        .size = @intCast(allocation.size),
     };
-    var allocation_active = true;
-    errdefer {
-        if (allocation_active) {
-            self.staging_buffer.rollback(allocation);
-            if (first_allocation) {
-                self.discardCurrentBatch() catch {};
-            }
-        }
-    }
 
-    var copies: [2]vk.BufferCopy = undefined;
-    var copy_count: usize = 0;
-    var copied: usize = 0;
-    while (copied < allocation.size) {
-        const src_offset = (allocation.offset + copied) % self.staging_buffer.mapped_memory.len;
-        const chunk_size = @min(allocation.size - copied, self.staging_buffer.mapped_memory.len - src_offset);
-
-        try reader.readSliceAll(self.staging_buffer.mapped_memory[src_offset..][0..chunk_size]);
-
-        copies[copy_count] = .{
-            .src_offset = @intCast(src_offset),
-            .dst_offset = dst_offset + @as(u64, @intCast(copied)),
-            .size = @intCast(chunk_size),
-        };
-        copy_count += 1;
-        copied += chunk_size;
-    }
-
+    const page = self.staging_pool.pagePtr(allocation.page_index);
     try dst.transition(slot.cmd_buffer, .transfer_dst);
-    slot.cmd_buffer.copyBuffer(self.staging_buffer.buffer.handle, dst.handle, copies[0..copy_count]);
+    slot.cmd_buffer.copyBuffer(page.buffer.handle, dst.handle, &.{copy});
     if (dst.usage_set.binding) |binding| {
         try dst.transition(slot.cmd_buffer, .{ .binding = binding });
     }
-
-    if (first_allocation) {
-        slot.staging_offset = allocation.release_offset;
-    }
-    slot.staging_size += allocation.release_size;
-    allocation_active = false;
+    try self.commitStaging(slot_index, allocation);
+    slot.has_commands = true;
 }
 
 pub fn uploadTexture(self: *Self, dst: *Texture, desc: Gfx.Texture.UploadDesc, reader: *std.Io.Reader) !void {
+    if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureUploadSize;
+
+    const write = try self.beginTextureWrite(dst, desc);
+    errdefer self.cancelWrite(write.allocation);
+
+    try reader.readSliceAll(write.allocation.bytes);
+    try self.endTextureWrite(dst, write);
+}
+
+pub const TextureWrite = struct {
+    allocation: StagingAllocation,
+    size: Gfx.Texture.UploadDesc,
+    row_pitch: usize,
+    texel_size: usize,
+};
+
+pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gfx.Texture.UploadDesc) !TextureWrite {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureUploadSize;
     if (desc.size.width > dst.image.size.width or desc.size.height > dst.image.size.height) return error.UploadOutOfBounds;
 
@@ -144,33 +155,23 @@ pub fn uploadTexture(self: *Self, dst: *Texture, desc: Gfx.Texture.UploadDesc, r
     if (row_pitch % texel_size != 0) return error.InvalidTextureRowPitch;
 
     const upload_size = row_pitch * @as(usize, @intCast(desc.size.height));
-    if (upload_size == 0) return;
+    if (upload_size == 0) return error.EmptyUpload;
 
+    return .{
+        .allocation = try self.allocateStaging(upload_size),
+        .size = .{ .size = desc.size, .bytes_per_row = desc.bytes_per_row },
+        .row_pitch = row_pitch,
+        .texel_size = texel_size,
+    };
+}
+
+pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) !void {
     const slot_index = try self.getBatchSlotIndex();
     const slot = &self.batch_slots[slot_index];
-    const first_allocation = slot.staging_size == 0;
-
-    const allocation = self.staging_buffer.allocateContiguous(upload_size) catch |err| {
-        if (first_allocation) {
-            self.discardCurrentBatch() catch {};
-        }
-        return err;
-    };
-    var allocation_active = true;
-    errdefer {
-        if (allocation_active) {
-            self.staging_buffer.rollback(allocation);
-            if (first_allocation) {
-                self.discardCurrentBatch() catch {};
-            }
-        }
-    }
-
-    try reader.readSliceAll(self.staging_buffer.mapped_memory[allocation.offset..][0..allocation.size]);
-
+    const allocation = write.allocation;
     const region = vk.BufferImageCopy{
         .buffer_offset = @intCast(allocation.offset),
-        .buffer_row_length = @intCast(row_pitch / texel_size),
+        .buffer_row_length = @intCast(write.row_pitch / write.texel_size),
         .buffer_image_height = 0,
         .image_subresource = .{
             .aspect_mask = .{ .color_bit = true },
@@ -180,29 +181,32 @@ pub fn uploadTexture(self: *Self, dst: *Texture, desc: Gfx.Texture.UploadDesc, r
         },
         .image_offset = .{ .x = 0, .y = 0, .z = 0 },
         .image_extent = .{
-            .width = desc.size.width,
-            .height = desc.size.height,
+            .width = write.size.size.width,
+            .height = write.size.size.height,
             .depth = 1,
         },
     };
 
+    const page = self.staging_pool.pagePtr(allocation.page_index);
     dst.image.transition(slot.cmd_buffer, .transfer_dst);
-    slot.cmd_buffer.copyBufferToImage(self.staging_buffer.buffer.handle, dst.image.handle, .transfer_dst_optimal, &.{region});
+    slot.cmd_buffer.copyBufferToImage(page.buffer.handle, dst.image.handle, .transfer_dst_optimal, &.{region});
     dst.image.transition(slot.cmd_buffer, .shader_read);
+    try self.commitStaging(slot_index, allocation);
+    slot.has_commands = true;
+}
 
-    if (first_allocation) {
-        slot.staging_offset = allocation.release_offset;
-    }
-    slot.staging_size += allocation.release_size;
-    allocation_active = false;
+pub fn cancelWrite(self: *Self, allocation: StagingAllocation) void {
+    self.staging_pool.releaseActive(allocation);
+    self.staging_pool.trimIdlePages(self.allocator, &self.core_handles);
 }
 
 pub fn flush(self: *Self, builder: *Queue.SubmissionBuilder) !void {
     const slot_index = self.current_batch_slot_index orelse return;
     const slot = &self.batch_slots[slot_index];
 
-    if (slot.staging_size == 0) {
+    if (slot.submitted_pages.items.len == 0 or !slot.has_commands) {
         self.current_batch_slot_index = null;
+        self.releaseBatchPages(slot_index);
         slot.submission_tracker.resetIdle();
         try slot.cmd_buffer.resetCommandBuffer(.{});
         return;
@@ -221,6 +225,7 @@ pub fn hasPendingBatch(self: *const Self) bool {
 }
 
 fn retireCompleted(self: *Self) !void {
+    var retired_any = false;
     for (&self.batch_slots, 0..) |*slot, i| {
         if (self.current_batch_slot_index == i) continue;
         if (slot.submission_tracker.isIdle()) continue;
@@ -228,9 +233,13 @@ fn retireCompleted(self: *Self) !void {
         if (!(try slot.submission_tracker.retireIfComplete(self.core_handles.device))) continue;
 
         try slot.cmd_buffer.resetCommandBuffer(.{});
+        self.releaseBatchPages(i);
+        retired_any = true;
     }
 
-    self.releaseCompletedStagingRanges();
+    if (retired_any) {
+        self.staging_pool.trimIdlePages(self.allocator, &self.core_handles);
+    }
 }
 
 fn getBatchSlotIndex(self: *Self) !usize {
@@ -247,11 +256,8 @@ fn beginBatch(self: *Self) !usize {
 
     try slot.cmd_buffer.resetCommandBuffer(.{});
     try slot.submission_tracker.beginRecording();
-
-    slot.staging_size = 0;
-    slot.staging_offset = self.staging_buffer.head;
-
     errdefer slot.submission_tracker.cancel();
+    slot.has_commands = false;
 
     try slot.cmd_buffer.beginCommandBuffer(&.{});
     self.current_batch_slot_index = slot_index;
@@ -265,137 +271,275 @@ fn discardCurrentBatch(self: *Self) !void {
     slot.submission_tracker.cancel();
     try slot.submission_tracker.waitAndReset(self.core_handles.device, 0);
     try slot.cmd_buffer.resetCommandBuffer(.{});
+    self.releaseBatchPages(slot_index);
+    self.staging_pool.trimIdlePages(self.allocator, &self.core_handles);
 }
 
 fn findAvailableBatchSlot(self: *const Self) ?usize {
     for (self.batch_slots, 0..) |slot, i| {
         if (self.current_batch_slot_index == i) continue;
         if (!slot.submission_tracker.isIdle()) continue;
-        if (slot.staging_size != 0) continue;
+        if (slot.submitted_pages.items.len != 0) continue;
         return i;
     }
     return null;
 }
 
-fn releaseCompletedStagingRanges(self: *Self) void {
-    var progressed = true;
-    while (progressed) {
-        progressed = false;
+fn allocateStaging(self: *Self, size: usize) !StagingAllocation {
+    return self.staging_pool.allocate(self.allocator, &self.core_handles, size) catch |err| switch (err) {
+        error.StagingMemoryBudgetExceeded => retry: {
+            try self.retireCompleted();
+            break :retry try self.staging_pool.allocate(self.allocator, &self.core_handles, size);
+        },
+        else => return err,
+    };
+}
 
-        for (&self.batch_slots, 0..) |*slot, i| {
-            if (slot.staging_size == 0) continue;
-            if (self.current_batch_slot_index == i) continue;
-            if (!slot.submission_tracker.isIdle()) continue;
-            if (slot.staging_offset != self.staging_buffer.tail) continue;
+fn commitStaging(self: *Self, slot_index: usize, allocation: StagingAllocation) !void {
+    self.staging_pool.commit(allocation);
+    errdefer self.staging_pool.uncommit(allocation);
+    const slot = &self.batch_slots[slot_index];
+    try slot.submitted_pages.append(self.allocator, allocation.page_index);
+}
 
-            self.staging_buffer.release(slot.staging_offset, slot.staging_size);
-            slot.staging_offset = 0;
-            slot.staging_size = 0;
-            progressed = true;
-            break;
-        }
+fn releaseBatchPages(self: *Self, slot_index: usize) void {
+    const slot = &self.batch_slots[slot_index];
+    for (slot.submitted_pages.items) |page_index| {
+        self.staging_pool.releaseSubmitted(page_index);
     }
+    slot.submitted_pages.clearRetainingCapacity();
+    slot.has_commands = false;
 }
 
 const BatchSlot = struct {
     cmd_buffer: vk.CommandBufferProxy,
     submission_tracker: Queue.SubmissionTracker = .{},
-    staging_offset: usize = 0,
-    staging_size: usize = 0,
+    submitted_pages: std.ArrayList(u32) = .empty,
+    has_commands: bool = false,
 };
 
-const StagingBuffer = struct {
+pub const StagingAllocation = struct {
+    page_index: u32,
+    offset: usize,
+    size: usize,
+    bytes: []u8,
+};
+
+const StagingPool = struct {
+    pages: std.ArrayList(?StagingPage) = .empty,
+    config: Config,
+    resident_bytes: usize = 0,
+    resident_page_count: usize = 0,
+
+    fn init(allocator: std.mem.Allocator, core_handles: *const Core.Handles, config: Config) !StagingPool {
+        try validateConfig(config);
+
+        var pool = StagingPool{
+            .config = config,
+        };
+        errdefer pool.deinit(allocator, core_handles);
+
+        for (0..config.min_resident_pages) |_| {
+            _ = try pool.createPage(allocator, core_handles, config.default_page_size);
+        }
+
+        return pool;
+    }
+
+    fn deinit(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const Core.Handles) void {
+        for (self.pages.items) |*maybe_page| {
+            if (maybe_page.*) |*page| {
+                page.deinit(core_handles);
+                maybe_page.* = null;
+            }
+        }
+        self.pages.deinit(allocator);
+        self.* = undefined;
+    }
+
+    fn allocate(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const Core.Handles, size: usize) !StagingAllocation {
+        if (size == 0) return error.EmptyUpload;
+        if (size > self.config.max_resident_bytes) return error.UploadTooLarge;
+
+        if (self.findWritablePage(size)) |page_index| {
+            return self.allocateFromPage(page_index, size);
+        }
+
+        const page_index = try self.createPage(allocator, core_handles, pageSizeFor(self.config, size));
+        return self.allocateFromPage(page_index, size);
+    }
+
+    fn commit(self: *StagingPool, allocation: StagingAllocation) void {
+        const page = self.pagePtr(allocation.page_index);
+        const active_count = page.active_ref_count.fetchSub(1, .release);
+        std.debug.assert(active_count > 0);
+        _ = page.submitted_ref_count.fetchAdd(1, .monotonic);
+    }
+
+    fn uncommit(self: *StagingPool, allocation: StagingAllocation) void {
+        const page = self.pagePtr(allocation.page_index);
+        const submitted_count = page.submitted_ref_count.fetchSub(1, .release);
+        std.debug.assert(submitted_count > 0);
+        _ = page.active_ref_count.fetchAdd(1, .monotonic);
+    }
+
+    fn releaseActive(self: *StagingPool, allocation: StagingAllocation) void {
+        const page = self.pagePtr(allocation.page_index);
+        const active_count = page.active_ref_count.fetchSub(1, .release);
+        std.debug.assert(active_count > 0);
+        self.resetPageIfUnused(page);
+    }
+
+    fn releaseSubmitted(self: *StagingPool, page_index: u32) void {
+        const page = self.pagePtr(page_index);
+        const submitted_count = page.submitted_ref_count.fetchSub(1, .release);
+        std.debug.assert(submitted_count > 0);
+        self.resetPageIfUnused(page);
+    }
+
+    fn trimIdlePages(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const Core.Handles) void {
+        _ = allocator;
+        self.trimIdlePagesMatching(core_handles, true);
+        self.trimIdlePagesMatching(core_handles, false);
+    }
+
+    fn trimIdlePagesMatching(self: *StagingPool, core_handles: *const Core.Handles, oversized_only: bool) void {
+        if (self.resident_page_count <= self.config.min_resident_pages) return;
+
+        for (self.pages.items) |*maybe_page| {
+            if (self.resident_page_count <= self.config.min_resident_pages) return;
+
+            const page = if (maybe_page.*) |*page| page else continue;
+            if (!page.isUnused()) continue;
+            if (oversized_only and page.capacity <= self.config.default_page_size) continue;
+
+            self.resident_bytes -= page.capacity;
+            self.resident_page_count -= 1;
+            page.deinit(core_handles);
+            maybe_page.* = null;
+        }
+    }
+
+    fn allocateFromPage(self: *StagingPool, page_index: u32, size: usize) StagingAllocation {
+        const page = self.pagePtr(page_index);
+        std.debug.assert(page.used + size <= page.capacity);
+
+        const offset = page.used;
+        page.used += size;
+        _ = page.active_ref_count.fetchAdd(1, .monotonic);
+
+        return .{
+            .page_index = page_index,
+            .offset = offset,
+            .size = size,
+            .bytes = page.mapped_memory[offset..][0..size],
+        };
+    }
+
+    fn findWritablePage(self: *StagingPool, size: usize) ?u32 {
+        for (self.pages.items, 0..) |*maybe_page, i| {
+            const page = if (maybe_page.*) |*page| page else continue;
+            if (page.remainingCapacity() >= size) return @intCast(i);
+        }
+        return null;
+    }
+
+    fn resetPageIfUnused(_: *StagingPool, page: *StagingPage) void {
+        if (!page.isUnused()) return;
+        page.used = 0;
+    }
+
+    fn createPage(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const Core.Handles, size: usize) !u32 {
+        if (size > self.config.max_resident_bytes) return error.UploadTooLarge;
+        if (self.config.max_resident_bytes - self.resident_bytes < size) return error.StagingMemoryBudgetExceeded;
+
+        var page = try StagingPage.init(core_handles, size);
+        errdefer page.deinit(core_handles);
+
+        if (self.findEmptyPageSlot()) |index| {
+            self.pages.items[index] = page;
+            self.resident_bytes += size;
+            self.resident_page_count += 1;
+            return @intCast(index);
+        }
+
+        const index: u32 = @intCast(self.pages.items.len);
+        try self.pages.append(allocator, page);
+        self.resident_bytes += size;
+        self.resident_page_count += 1;
+        return index;
+    }
+
+    fn findEmptyPageSlot(self: *const StagingPool) ?usize {
+        for (self.pages.items, 0..) |maybe_page, i| {
+            if (maybe_page == null) return i;
+        }
+        return null;
+    }
+
+    fn pagePtr(self: *StagingPool, index: u32) *StagingPage {
+        const page_index: usize = index;
+        if (self.pages.items[page_index]) |*page| return page;
+        unreachable;
+    }
+};
+
+const StagingPage = struct {
     buffer: Buffer,
     mapped_memory: []u8,
-    head: usize = 0,
-    tail: usize = 0,
     used: usize = 0,
+    capacity: usize,
+    active_ref_count: std.atomic.Value(u32) = .init(0),
+    submitted_ref_count: std.atomic.Value(u32) = .init(0),
 
-    const Allocation = struct {
-        offset: usize,
-        size: usize,
-        release_offset: usize,
-        release_size: usize,
-    };
-
-    fn init(core_handles: *const Core.Handles, size: usize) !StagingBuffer {
+    fn init(core_handles: *const Core.Handles, size: usize) !StagingPage {
         const buffer = try Buffer.create(core_handles, &.{
             .usage_set = .{ .transfer_src = true },
             .initial_usage = .transfer_src,
             .memory_kind = .host_visible,
-            .size = size,
+            .size = @intCast(size),
         });
         errdefer buffer.destroy(core_handles);
 
-        const mapped_memory = try buffer.memory.map(core_handles.device, 0, size);
+        const mapped_memory = try buffer.memory.map(core_handles.device, 0, @intCast(size));
         errdefer buffer.memory.unmap(core_handles.device);
 
         return .{
             .buffer = buffer,
             .mapped_memory = mapped_memory,
-            .head = 0,
-            .tail = 0,
             .used = 0,
+            .capacity = size,
+            .active_ref_count = .init(0),
+            .submitted_ref_count = .init(0),
         };
     }
 
-    fn deinit(self: *StagingBuffer, core_handles: *const Core.Handles) void {
+    fn deinit(self: *StagingPage, core_handles: *const Core.Handles) void {
         self.buffer.memory.unmap(core_handles.device);
         self.buffer.destroy(core_handles);
     }
 
-    fn allocate(self: *StagingBuffer, size: usize) !Allocation {
-        if (size > self.mapped_memory.len) return error.UploadTooLarge;
-        if (self.availableCapacity() < size) return error.StagingRingFull;
-
-        const offset = self.head;
-        self.head = (self.head + size) % self.mapped_memory.len;
-        self.used += size;
-
-        return .{
-            .offset = offset,
-            .size = size,
-            .release_offset = offset,
-            .release_size = size,
-        };
+    fn remainingCapacity(self: *const StagingPage) usize {
+        return self.capacity - self.used;
     }
 
-    fn allocateContiguous(self: *StagingBuffer, size: usize) !Allocation {
-        if (size > self.mapped_memory.len) return error.UploadTooLarge;
-        if (self.availableCapacity() < size) return error.StagingRingFull;
-        if (self.head + size <= self.mapped_memory.len) return try self.allocate(size);
-
-        const padding = self.mapped_memory.len - self.head;
-        if (self.availableCapacity() < padding + size) return error.StagingRingFull;
-
-        const release_offset = self.head;
-        self.head = 0;
-        self.used += padding;
-
-        const allocation = try self.allocate(size);
-        return .{
-            .offset = allocation.offset,
-            .size = allocation.size,
-            .release_offset = release_offset,
-            .release_size = padding + allocation.size,
-        };
-    }
-
-    fn release(self: *StagingBuffer, offset: usize, size: usize) void {
-        std.debug.assert(offset == self.tail);
-        std.debug.assert(size <= self.used);
-
-        self.tail = (self.tail + size) % self.mapped_memory.len;
-        self.used -= size;
-    }
-
-    fn rollback(self: *StagingBuffer, allocation: Allocation) void {
-        std.debug.assert(allocation.release_size <= self.used);
-        self.head = allocation.release_offset;
-        self.used -= allocation.release_size;
-    }
-
-    fn availableCapacity(self: *const StagingBuffer) usize {
-        return self.mapped_memory.len - self.used;
+    fn isUnused(self: *const StagingPage) bool {
+        return self.active_ref_count.load(.acquire) == 0 and self.submitted_ref_count.load(.acquire) == 0;
     }
 };
+
+fn validateConfig(config: Config) !void {
+    if (config.default_page_size == 0) return error.InvalidTransferConfig;
+    if (config.min_resident_pages == 0) return error.InvalidTransferConfig;
+    if (config.max_resident_bytes < config.default_page_size) return error.InvalidTransferConfig;
+    if (config.min_resident_pages > config.max_resident_bytes / config.default_page_size) return error.InvalidTransferConfig;
+}
+
+fn pageSizeFor(config: Config, size: usize) usize {
+    var page_size = config.default_page_size;
+    while (page_size < size) {
+        if (page_size > std.math.maxInt(usize) / 2) return size;
+        page_size *= 2;
+    }
+    return page_size;
+}

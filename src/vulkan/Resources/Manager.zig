@@ -9,7 +9,10 @@ const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
 const ShaderData = @import("ShaderData.zig");
+const TransferContext = @import("../TransferContext.zig");
+const utils = @import("utils");
 
+const assert = utils.assert;
 const log = std.log.scoped(.vulkan_resource_manager);
 const BufferMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, Buffer);
 const HostVisibleMemoryMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, []u8);
@@ -32,6 +35,7 @@ textures: TextureMap = .empty,
 samplers: SamplerMap = .empty,
 shader_data_layouts: ShaderDataLayoutMap = .empty,
 shader_data_sets: ShaderDataSetMap = .empty,
+active_writes: ActiveWriteStore = .{},
 
 pipelines: PipelineMap = .empty,
 
@@ -49,6 +53,8 @@ pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) ResourceMa
 }
 
 pub fn deinit(self: *ResourceManager) void {
+    assert(self.active_writes.count() == 0, "Cannot deinit Vulkan resources with active graphics writes", .{});
+
     while (self.pipelines.count() != 0) {
         var it = self.pipelines.iterator();
         const handle = it.next().?.key_ptr.*;
@@ -91,7 +97,7 @@ pub fn deinit(self: *ResourceManager) void {
     }
     self.host_visible_buffer_memory.deinit(self.allocator);
     self.buffers.deinit(self.allocator);
-
+    self.active_writes.deinit(self.allocator);
 }
 
 pub fn createStaticBuffer(self: *ResourceManager, buffer_handle: BufferHandle, binding: Gfx.Buffer.Binding, size: usize) !void {
@@ -113,6 +119,8 @@ pub fn createDynamicBuffer(self: *ResourceManager, buffer_handle: BufferHandle, 
 }
 
 pub fn destroyBuffer(self: *ResourceManager, buffer_handle: BufferHandle) void {
+    assert(!self.active_writes.hasBuffer(buffer_handle), "Cannot destroy buffer {f} while it has active writes", .{buffer_handle});
+
     const buffer = if (self.buffers.fetchRemove(buffer_handle)) |kv|
         kv.value
     else {
@@ -134,6 +142,68 @@ pub fn mappedBufferMemory(self: *const ResourceManager, buffer_handle: BufferHan
     return self.host_visible_buffer_memory.get(buffer_handle);
 }
 
+pub fn beginBufferWrite(self: *ResourceManager, transfer_ctx: *TransferContext, buffer_handle: BufferHandle, offset: u64, size: usize) !Gfx.Buffer.WriteDesc {
+    if (size == 0) return error.EmptyUpload;
+
+    const buffer = self.getBuffer(buffer_handle) orelse return error.BufferNotFound;
+    const offset_usize: usize = @intCast(offset);
+    if (offset_usize > buffer.size or size > buffer.size - offset_usize) return error.UploadOutOfBounds;
+
+    if (self.mappedBufferMemory(buffer_handle)) |mapped_memory| {
+        const handle = try self.active_writes.add(self.allocator, .{ .mapped_buffer = .{
+            .buffer_handle = buffer_handle,
+            .offset = offset,
+            .size = size,
+        } });
+        return .{
+            .handle = handle,
+            .bytes = mapped_memory[offset_usize..][0..size],
+        };
+    }
+
+    const allocation = try transfer_ctx.beginBufferWrite(buffer, offset, size);
+    const handle = self.active_writes.add(self.allocator, .{ .staged_buffer = .{
+        .buffer_handle = buffer_handle,
+        .offset = offset,
+        .allocation = allocation,
+    } }) catch |err| {
+        transfer_ctx.cancelWrite(allocation);
+        return err;
+    };
+
+    return .{
+        .handle = handle,
+        .bytes = allocation.bytes,
+    };
+}
+
+pub fn endBufferWrite(self: *ResourceManager, transfer_ctx: *TransferContext, write: Gfx.Buffer.WriteDesc) !void {
+    const active_write = try self.active_writes.get(write.handle);
+
+    switch (active_write) {
+        .mapped_buffer => {},
+        .staged_buffer => |staged| {
+            const buffer = self.getBuffer(staged.buffer_handle) orelse return error.BufferNotFound;
+            try transfer_ctx.endBufferWrite(buffer, staged.offset, staged.allocation);
+        },
+        .staged_texture => return error.InvalidWriteKind,
+    }
+
+    _ = try self.active_writes.take(write.handle);
+}
+
+pub fn cancelBufferWrite(self: *ResourceManager, transfer_ctx: *TransferContext, write: Gfx.Buffer.WriteDesc) void {
+    const active_write = self.active_writes.take(write.handle) catch |err| {
+        assert(false, "invalid buffer write cancel: {}", .{err});
+        return;
+    };
+    switch (active_write) {
+        .mapped_buffer => {},
+        .staged_buffer => |staged| transfer_ctx.cancelWrite(staged.allocation),
+        .staged_texture => assert(false, "texture write passed to cancelBufferWrite", .{}),
+    }
+}
+
 pub fn createTexture(self: *ResourceManager, texture_handle: Gfx.Texture.Handle, desc: Gfx.Texture.Desc) !void {
     if (self.textures.contains(texture_handle)) return error.TextureAlreadyExists;
 
@@ -148,12 +218,65 @@ pub fn getTexture(self: *const ResourceManager, texture_handle: Gfx.Texture.Hand
 }
 
 pub fn destroyTexture(self: *ResourceManager, texture_handle: Gfx.Texture.Handle) void {
+    assert(!self.active_writes.hasTexture(texture_handle), "Cannot destroy texture {f} while it has active writes", .{texture_handle});
+
     const texture = if (self.textures.fetchRemove(texture_handle)) |kv| kv.value else {
         log.err("Trying to destroy non-existent texture: {f}", .{texture_handle});
         return;
     };
 
     texture.destroy(&self.core_handles);
+}
+
+pub fn beginTextureWrite(self: *ResourceManager, transfer_ctx: *TransferContext, texture_handle: Gfx.Texture.Handle, desc: Gfx.Texture.UploadDesc) !Gfx.Texture.WriteDesc {
+    const texture = self.getTexture(texture_handle) orelse return error.TextureNotFound;
+    const transfer_write = try transfer_ctx.beginTextureWrite(texture, desc);
+    const handle = self.active_writes.add(self.allocator, .{ .staged_texture = .{
+        .texture_handle = texture_handle,
+        .allocation = transfer_write.allocation,
+        .size = transfer_write.size,
+        .row_pitch = transfer_write.row_pitch,
+        .texel_size = transfer_write.texel_size,
+    } }) catch |err| {
+        transfer_ctx.cancelWrite(transfer_write.allocation);
+        return err;
+    };
+
+    return .{
+        .handle = handle,
+        .bytes = transfer_write.allocation.bytes,
+        .bytes_per_row = transfer_write.row_pitch,
+    };
+}
+
+pub fn endTextureWrite(self: *ResourceManager, transfer_ctx: *TransferContext, write: Gfx.Texture.WriteDesc) !void {
+    const active_write = try self.active_writes.get(write.handle);
+
+    switch (active_write) {
+        .mapped_buffer, .staged_buffer => return error.InvalidWriteKind,
+        .staged_texture => |staged| {
+            const texture = self.getTexture(staged.texture_handle) orelse return error.TextureNotFound;
+            try transfer_ctx.endTextureWrite(texture, .{
+                .allocation = staged.allocation,
+                .size = staged.size,
+                .row_pitch = staged.row_pitch,
+                .texel_size = staged.texel_size,
+            });
+        },
+    }
+
+    _ = try self.active_writes.take(write.handle);
+}
+
+pub fn cancelTextureWrite(self: *ResourceManager, transfer_ctx: *TransferContext, write: Gfx.Texture.WriteDesc) void {
+    const active_write = self.active_writes.take(write.handle) catch |err| {
+        assert(false, "invalid texture write cancel: {}", .{err});
+        return;
+    };
+    switch (active_write) {
+        .mapped_buffer, .staged_buffer => assert(false, "buffer write passed to cancelTextureWrite", .{}),
+        .staged_texture => |staged| transfer_ctx.cancelWrite(staged.allocation),
+    }
 }
 
 pub fn createSampler(self: *ResourceManager, sampler_handle: Gfx.Sampler.Handle, desc: Gfx.Sampler.Desc) !void {
@@ -284,3 +407,126 @@ pub fn destroyPipeline(self: *ResourceManager, pipeline_handle: Gfx.Pipeline.Han
 
     pipeline.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
 }
+
+const ActiveWrite = union(enum) {
+    mapped_buffer: struct {
+        buffer_handle: Gfx.Buffer.Handle,
+        offset: u64,
+        size: usize,
+    },
+    staged_buffer: struct {
+        buffer_handle: Gfx.Buffer.Handle,
+        offset: u64,
+        allocation: TransferContext.StagingAllocation,
+    },
+    staged_texture: struct {
+        texture_handle: Gfx.Texture.Handle,
+        allocation: TransferContext.StagingAllocation,
+        size: Gfx.Texture.UploadDesc,
+        row_pitch: usize,
+        texel_size: usize,
+    },
+};
+
+const ActiveWriteStore = struct {
+    slots: std.ArrayList(Slot) = .empty,
+    first_free: ?u32 = null,
+    occupied_count: usize = 0,
+
+    const Handle = Gfx.Write.Handle;
+
+    const SlotState = union(enum) {
+        occupied,
+        free: ?u32,
+    };
+
+    const Slot = struct {
+        generation: u32,
+        state: SlotState,
+        value: ActiveWrite,
+    };
+
+    pub fn deinit(self: *ActiveWriteStore, allocator: std.mem.Allocator) void {
+        self.slots.deinit(allocator);
+        self.* = undefined;
+    }
+
+    pub fn count(self: *const ActiveWriteStore) usize {
+        return self.occupied_count;
+    }
+
+    pub fn add(self: *ActiveWriteStore, allocator: std.mem.Allocator, value: ActiveWrite) !Handle {
+        if (self.first_free) |free_index| {
+            const index: usize = free_index;
+            self.first_free = switch (self.slots.items[index].state) {
+                .free => |next| next,
+                .occupied => unreachable,
+            };
+            self.slots.items[index].state = .occupied;
+            self.slots.items[index].value = value;
+            self.occupied_count += 1;
+            return .{
+                .index = free_index,
+                .generation = self.slots.items[index].generation,
+            };
+        }
+
+        const index: u32 = @intCast(self.slots.items.len);
+        try self.slots.append(allocator, .{
+            .generation = 0,
+            .state = .occupied,
+            .value = value,
+        });
+        self.occupied_count += 1;
+        return .{ .index = index, .generation = 0 };
+    }
+
+    pub fn get(self: *const ActiveWriteStore, handle: Handle) !ActiveWrite {
+        const index = try self.validate(handle);
+        return self.slots.items[index].value;
+    }
+
+    pub fn take(self: *ActiveWriteStore, handle: Handle) !ActiveWrite {
+        const index = try self.validate(handle);
+        const value = self.slots.items[index].value;
+        self.slots.items[index].generation +%= 1;
+        self.slots.items[index].state = .{ .free = self.first_free };
+        self.first_free = handle.index;
+        self.occupied_count -= 1;
+        return value;
+    }
+
+    pub fn hasBuffer(self: *const ActiveWriteStore, buffer_handle: Gfx.Buffer.Handle) bool {
+        for (self.slots.items) |slot| {
+            if (std.meta.activeTag(slot.state) != .occupied) continue;
+            switch (slot.value) {
+                .mapped_buffer => |write| if (write.buffer_handle.eql(buffer_handle)) return true,
+                .staged_buffer => |write| if (write.buffer_handle.eql(buffer_handle)) return true,
+                .staged_texture => {},
+            }
+        }
+        return false;
+    }
+
+    pub fn hasTexture(self: *const ActiveWriteStore, texture_handle: Gfx.Texture.Handle) bool {
+        for (self.slots.items) |slot| {
+            if (std.meta.activeTag(slot.state) != .occupied) continue;
+            switch (slot.value) {
+                .mapped_buffer, .staged_buffer => {},
+                .staged_texture => |write| if (write.texture_handle.eql(texture_handle)) return true,
+            }
+        }
+        return false;
+    }
+
+    fn validate(self: *const ActiveWriteStore, handle: Handle) !usize {
+        if (handle.index >= self.slots.items.len) return error.InvalidWriteHandle;
+
+        const index: usize = handle.index;
+        const slot = &self.slots.items[index];
+        if (slot.generation != handle.generation) return error.StaleWriteHandle;
+        if (std.meta.activeTag(slot.state) != .occupied) return error.InvalidWriteHandle;
+
+        return index;
+    }
+};

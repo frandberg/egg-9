@@ -7,6 +7,7 @@ const Queue = @import("Queue.zig");
 const wsi = @import("window_system_integration.zig");
 const Swapchain = @import("Resources/Swapchain.zig");
 const Image = @import("Resources/Image.zig");
+const format = @import("format.zig");
 
 const Gfx = engine.Graphics;
 const PresentContext = @This();
@@ -64,6 +65,12 @@ pub fn destroySurface(self: *PresentContext, surface_handle: Gfx.SurfaceHandle) 
 pub fn surfaceSize(self: *PresentContext, surface_handle: Gfx.SurfaceHandle) !math.Size2Du {
     const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
     return swapchain.size;
+}
+
+pub fn surfaceFormat(self: *PresentContext, surface_handle: Gfx.SurfaceHandle) !Gfx.format.Color {
+    const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
+    const color_format = try format.fromVulkanColor(swapchain.format);
+    return color_format;
 }
 
 pub fn resizeSurface(self: *PresentContext, surface_handle: Gfx.SurfaceHandle, size: math.Size2Du) !void {

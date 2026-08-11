@@ -17,6 +17,7 @@ pub const Mat2f = Matrix.Mat(2, 2, f32);
 pub const Mat3f = Matrix.Mat(3, 3, f32);
 pub const Mat4f = Matrix.Mat(4, 4, f32);
 
+pub const Dimension = Geometry.Dimension;
 pub const Transform2D = Transform.Transform2D;
 
 pub const Recti = Geometry.Recti;

@@ -14,10 +14,9 @@ const assert = utils.assert;
 const Renderer = engine.Renderer;
 
 const wsi = @import("window_system_integration.zig");
-const Gfx = engine.Graphics;
-const default_staging_buffer_size = 16 * 1024 * 1024;
+const Graphics = engine.Graphics;
 
-pub fn Backend(comptime config: Gfx.Config) type {
+pub fn Backend(comptime config: Graphics.Config) type {
     if (!config.renderer and config.present) {
         @compileError("Vulkan presentation requires rendering to be enabled. Set config.renderer = true.");
     }
@@ -26,6 +25,7 @@ pub fn Backend(comptime config: Gfx.Config) type {
         core: Core,
         transfer_ctx: TransferContext,
         resource_manager: ResourceManager,
+        upload_lock: std.atomic.Mutex,
         additional_caps: AdditionalCapabilities(config),
 
         const VulkanBackend = @This();
@@ -52,7 +52,7 @@ pub fn Backend(comptime config: Gfx.Config) type {
 
             const core_handles = core.handles();
 
-            var transfer_ctx = try TransferContext.init(allocator, core_handles, default_staging_buffer_size);
+            var transfer_ctx = try TransferContext.init(allocator, core_handles, .{});
             errdefer transfer_ctx.deinit();
 
             var resource_manager = ResourceManager.init(allocator, core_handles);
@@ -66,12 +66,15 @@ pub fn Backend(comptime config: Gfx.Config) type {
                 .core = core,
                 .transfer_ctx = transfer_ctx,
                 .resource_manager = resource_manager,
+                .upload_lock = .unlocked,
                 .additional_caps = additional_caps,
             };
         }
 
         pub fn deinit(self: *VulkanBackend) void {
             self.waitIdle() catch {};
+            self.lockUploads();
+            defer self.unlockUploads();
             self.additional_caps.deinit();
             self.resource_manager.deinit();
             self.transfer_ctx.deinit();
@@ -82,7 +85,7 @@ pub fn Backend(comptime config: Gfx.Config) type {
             try self.core.device.deviceWaitIdle();
         }
 
-        pub fn createSurface(self: *VulkanBackend, surface_provider: wsi.SurfaceProvider, surface_handle: Gfx.SurfaceHandle) anyerror!void {
+        pub fn createSurface(self: *VulkanBackend, surface_provider: wsi.SurfaceProvider, surface_handle: Graphics.SurfaceHandle) anyerror!void {
             if (!config.present) {
                 @compileError("Surface creation requires presentation to be enabled in the graphics config.");
             }
@@ -95,7 +98,11 @@ pub fn Backend(comptime config: Gfx.Config) type {
             var builder = Queue.SubmissionBuilder.init(self.allocator);
             defer builder.deinit();
 
-            try self.transfer_ctx.flush(&builder);
+            {
+                self.lockUploads();
+                defer self.unlockUploads();
+                try self.transfer_ctx.flush(&builder);
+            }
 
             if (config.renderer) {
                 const frame_index = self.renderContext().frame_index;
@@ -128,7 +135,7 @@ pub fn Backend(comptime config: Gfx.Config) type {
             try self.presentContext().present();
         }
 
-        pub fn graphicsContext(self: *VulkanBackend) Gfx.Context {
+        pub fn graphicsContext(self: *VulkanBackend) Graphics.Context {
             return .{
                 .ctx = self,
                 .vtab = &ctx_vtab,
@@ -149,109 +156,164 @@ pub fn Backend(comptime config: Gfx.Config) type {
             return &self.additional_caps.caps.present_ctx;
         }
 
+        fn lockUploads(self: *VulkanBackend) void {
+            while (!self.upload_lock.tryLock()) {
+                std.atomic.spinLoopHint();
+            }
+        }
+
+        fn unlockUploads(self: *VulkanBackend) void {
+            self.upload_lock.unlock();
+        }
+
         //############ Context interface ################################################3
 
-        fn destroySurface(ctx: *anyopaque, surface_handle: Gfx.SurfaceHandle) void {
+        fn limits(_: *anyopaque) Graphics.Limits {
+            return .{};
+        }
+
+        fn destroySurface(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.presentContext().destroySurface(surface_handle);
         }
 
-        fn surfaceSize(ctx: *anyopaque, surface_handle: Gfx.SurfaceHandle) !math.Size2Du {
+        fn surfaceSize(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle) anyerror!math.Size2Du {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             return try self.presentContext().surfaceSize(surface_handle);
         }
 
-        fn resizeSurface(ctx: *anyopaque, surface_handle: Gfx.SurfaceHandle, size: math.Size2Du) !void {
+        fn surfaceFormat(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle) anyerror!Graphics.format.Color {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            return try self.presentContext().surfaceFormat(surface_handle);
+        }
+
+        fn resizeSurface(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle, size: math.Size2Du) !void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.presentContext().resizeSurface(surface_handle, size);
         }
 
-        fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, usage: Gfx.Buffer.Binding, size: usize) anyerror!void {
+        fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, usage: Graphics.Buffer.Binding, size: usize) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createStaticBuffer(buffer_handle, usage, size);
             errdefer self.resource_manager.destroyBuffer(buffer_handle);
         }
-        fn createDynamicBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, size: usize, usage: Gfx.Buffer.Binding) anyerror!void {
+        fn createDynamicBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, size: usize, usage: Graphics.Buffer.Binding) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             _ = try self.resource_manager.createDynamicBuffer(buffer_handle, usage, size);
         }
 
-        fn uploadBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64, size: usize, reader: *std.Io.Reader) anyerror!void {
+        fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, offset: u64, size: usize) anyerror!Graphics.Buffer.WriteDesc {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            self.lockUploads();
+            defer self.unlockUploads();
 
-            if (self.resource_manager.mappedBufferMemory(buffer_handle) != null) {
-                try self.resource_manager.uploadHostVisibleBuffer(buffer_handle, offset, size, reader);
-                return;
-            }
-
-            const buffer = self.resource_manager.getBuffer(buffer_handle) orelse return error.BufferNotFound;
-            try self.transfer_ctx.uploadBuffer(buffer, offset, size, reader);
+            return try self.resource_manager.beginBufferWrite(&self.transfer_ctx, buffer_handle, offset, size);
         }
 
-        fn destroyBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle) void {
+        fn endBufferWrite(ctx: *anyopaque, write: Graphics.Buffer.WriteDesc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            self.lockUploads();
+            defer self.unlockUploads();
+
+            try self.resource_manager.endBufferWrite(&self.transfer_ctx, write);
+        }
+
+        fn cancelBufferWrite(ctx: *anyopaque, write: Graphics.Buffer.WriteDesc) void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            self.lockUploads();
+            defer self.unlockUploads();
+
+            self.resource_manager.cancelBufferWrite(&self.transfer_ctx, write);
+        }
+
+        fn destroyBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle) void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            self.lockUploads();
+            defer self.unlockUploads();
+
             assert(!self.transfer_ctx.hasPendingBatch(), "Cannot destroy buffer {f} while transfer uploads are pending", .{buffer_handle});
             self.resource_manager.destroyBuffer(buffer_handle);
         }
 
-        fn createTexture(ctx: *anyopaque, texture_handle: Gfx.Texture.Handle, desc: Gfx.Texture.Desc) anyerror!void {
+        fn createTexture(ctx: *anyopaque, texture_handle: Graphics.Texture.Handle, desc: Graphics.Texture.Desc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createTexture(texture_handle, desc);
         }
 
-        fn uploadTexture(ctx: *anyopaque, texture_handle: Gfx.Texture.Handle, desc: Gfx.Texture.UploadDesc, reader: *std.Io.Reader) anyerror!void {
+        fn beginTextureWrite(ctx: *anyopaque, texture_handle: Graphics.Texture.Handle, desc: Graphics.Texture.UploadDesc) anyerror!Graphics.Texture.WriteDesc {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            const texture = self.resource_manager.getTexture(texture_handle) orelse return error.TextureNotFound;
-            try self.transfer_ctx.uploadTexture(texture, desc, reader);
+            self.lockUploads();
+            defer self.unlockUploads();
+
+            return try self.resource_manager.beginTextureWrite(&self.transfer_ctx, texture_handle, desc);
         }
 
-        fn destroyTexture(ctx: *anyopaque, texture_handle: Gfx.Texture.Handle) void {
+        fn endTextureWrite(ctx: *anyopaque, write: Graphics.Texture.WriteDesc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            self.lockUploads();
+            defer self.unlockUploads();
+
+            try self.resource_manager.endTextureWrite(&self.transfer_ctx, write);
+        }
+
+        fn cancelTextureWrite(ctx: *anyopaque, write: Graphics.Texture.WriteDesc) void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            self.lockUploads();
+            defer self.unlockUploads();
+
+            self.resource_manager.cancelTextureWrite(&self.transfer_ctx, write);
+        }
+
+        fn destroyTexture(ctx: *anyopaque, texture_handle: Graphics.Texture.Handle) void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            self.lockUploads();
+            defer self.unlockUploads();
+
             assert(!self.transfer_ctx.hasPendingBatch(), "Cannot destroy texture {f} while transfer uploads are pending", .{texture_handle});
             self.resource_manager.destroyTexture(texture_handle);
         }
 
-        fn createSampler(ctx: *anyopaque, sampler_handle: Gfx.Sampler.Handle, desc: Gfx.Sampler.Desc) anyerror!void {
+        fn createSampler(ctx: *anyopaque, sampler_handle: Graphics.Sampler.Handle, desc: Graphics.Sampler.Desc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createSampler(sampler_handle, desc);
         }
 
-        fn destroySampler(ctx: *anyopaque, sampler_handle: Gfx.Sampler.Handle) void {
+        fn destroySampler(ctx: *anyopaque, sampler_handle: Graphics.Sampler.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.resource_manager.destroySampler(sampler_handle);
         }
 
-        fn createShaderDataLayout(ctx: *anyopaque, layout_handle: Gfx.ShaderData.LayoutHandle, desc: Gfx.ShaderData.LayoutDesc) anyerror!void {
+        fn createShaderDataLayout(ctx: *anyopaque, layout_handle: Graphics.ShaderData.LayoutHandle, desc: Graphics.ShaderData.LayoutDesc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createShaderDataLayout(layout_handle, desc);
         }
 
-        fn destroyShaderDataLayout(ctx: *anyopaque, layout_handle: Gfx.ShaderData.LayoutHandle) void {
+        fn destroyShaderDataLayout(ctx: *anyopaque, layout_handle: Graphics.ShaderData.LayoutHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.resource_manager.destroyShaderDataLayout(layout_handle);
         }
 
-        fn createShaderDataSet(ctx: *anyopaque, set_handle: Gfx.ShaderData.SetHandle, layout_handle: Gfx.ShaderData.LayoutHandle) anyerror!void {
+        fn createShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, layout_handle: Graphics.ShaderData.LayoutHandle) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createShaderDataSet(set_handle, layout_handle);
         }
 
-        fn writeShaderData(ctx: *anyopaque, set_handle: Gfx.ShaderData.SetHandle, writes: []const Gfx.ShaderData.Write) anyerror!void {
+        fn writeShaderData(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, writes: []const Graphics.ShaderData.Write) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.writeShaderData(set_handle, writes);
         }
 
-        fn destroyShaderDataSet(ctx: *anyopaque, set_handle: Gfx.ShaderData.SetHandle) void {
+        fn destroyShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.resource_manager.destroyShaderDataSet(set_handle);
         }
 
-        fn createGraphicsPipeline(ctx: *anyopaque, pipeline_handle: Gfx.Pipeline.Handle, desc: Gfx.Pipeline.GraphicsDesc) anyerror!void {
+        fn createGraphicsPipeline(ctx: *anyopaque, pipeline_handle: Graphics.Pipeline.Handle, desc: Graphics.Pipeline.GraphicsDesc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createGraphicsPipeline(pipeline_handle, desc);
         }
 
-        fn destroyPipeline(ctx: *anyopaque, pipeline_handle: Gfx.Pipeline.Handle) void {
+        fn destroyPipeline(ctx: *anyopaque, pipeline_handle: Graphics.Pipeline.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.resource_manager.destroyPipeline(pipeline_handle);
         }
@@ -269,22 +331,22 @@ pub fn Backend(comptime config: Gfx.Config) type {
             self.renderContext().endRenderPass();
         }
 
-        fn bindPipeline(ctx: *anyopaque, pipeline_handle: Gfx.Pipeline.Handle) anyerror!void {
+        fn bindPipeline(ctx: *anyopaque, pipeline_handle: Graphics.Pipeline.Handle) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.renderContext().bindPipeline(pipeline_handle);
         }
 
-        fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64) anyerror!void {
+        fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, offset: u64) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.renderContext().bindVertexBuffer(buffer_handle, offset);
         }
 
-        fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: Renderer.IndexType) anyerror!void {
+        fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, offset: u64, index_type: Renderer.IndexType) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.renderContext().bindIndexBuffer(buffer_handle, offset, index_type);
         }
 
-        fn bindShaderData(ctx: *anyopaque, slot: u32, set_handle: Gfx.ShaderData.SetHandle) anyerror!void {
+        fn bindShaderData(ctx: *anyopaque, slot: u32, set_handle: Graphics.ShaderData.SetHandle) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.renderContext().bindShaderData(set_handle, slot);
         }
@@ -306,16 +368,22 @@ pub fn Backend(comptime config: Gfx.Config) type {
 
         //##########################################################################################################
 
-        const ctx_vtab = Gfx.Context.VTab{
+        const ctx_vtab = Graphics.Context.VTab{
+            .limits = &limits,
             .destroySurface = &destroySurface,
             .surfaceSize = &surfaceSize,
+            .surfaceFormat = &surfaceFormat,
             .resizeSurface = &resizeSurface,
             .createStaticBuffer = &createStaticBuffer,
             .createDynamicBuffer = &createDynamicBuffer,
-            .uploadBuffer = &uploadBuffer,
+            .beginBufferWrite = &beginBufferWrite,
+            .endBufferWrite = &endBufferWrite,
+            .cancelBufferWrite = &cancelBufferWrite,
             .destroyBuffer = &destroyBuffer,
             .createTexture = &createTexture,
-            .uploadTexture = &uploadTexture,
+            .beginTextureWrite = &beginTextureWrite,
+            .endTextureWrite = &endTextureWrite,
+            .cancelTextureWrite = &cancelTextureWrite,
             .destroyTexture = &destroyTexture,
             .createSampler = &createSampler,
             .destroySampler = &destroySampler,
@@ -342,7 +410,7 @@ pub fn Backend(comptime config: Gfx.Config) type {
     };
 }
 
-fn AdditionalCapabilities(comptime config: Gfx.Config) type {
+fn AdditionalCapabilities(comptime config: Graphics.Config) type {
     var field_count: comptime_int = 0;
     if (config.renderer) field_count += 1;
     if (config.present) field_count += 1;
