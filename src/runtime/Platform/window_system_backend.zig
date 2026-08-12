@@ -1,8 +1,8 @@
 const std = @import("std");
 const glfw = @import("glfw_api");
-const engine = @import("engine");
+const core = @import("core");
 const graphics_backend = @import("graphics_backend.zig");
-const WindowSystem = engine.WindowSystem;
+const WindowSystem = core.WindowSystem;
 
 pub const Api = enum {
     glfw,

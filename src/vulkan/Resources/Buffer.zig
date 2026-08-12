@@ -2,11 +2,11 @@ const std = @import("std");
 const vk = @import("vulkan");
 
 const utils = @import("utils");
-const engine = @import("engine");
+const engine_core = @import("core");
 const Core = @import("../Core.zig");
 const Memory = @import("Memory.zig");
 
-const Gfx = engine.Graphics;
+const Gfx = engine_core.Graphics;
 const Buffer = @This();
 
 const assert = utils.assert;

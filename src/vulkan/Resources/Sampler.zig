@@ -1,9 +1,9 @@
 const vk = @import("vulkan");
-const engine = @import("engine");
+const engine_core = @import("core");
 
 const Core = @import("../Core.zig");
 
-const Gfx = engine.Graphics;
+const Gfx = engine_core.Graphics;
 
 handle: vk.Sampler,
 

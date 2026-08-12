@@ -31,12 +31,19 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     });
     const zigimg_import = std.Build.Module.Import{ .name = "zigimg", .module = zigimg_dep.module("zigimg") };
 
-    const engine = b.addModule("engine", .{
+    const core = b.addModule("core", .{
+        .root_source_file = b.path("src/core/root.zig"),
+        .target = target,
+        .imports = &.{ math_import, utils_import },
+    });
+    const core_import = std.Build.Module.Import{ .name = "core", .module = core };
+
+    const engine = b.addModule("egg-9", .{
         .root_source_file = b.path("src/engine/root.zig"),
         .target = target,
-        .imports = &.{ math_import, utils_import, zigimg_import },
+        .imports = &.{ core_import, math_import, utils_import, zigimg_import },
     });
-    const engine_import = std.Build.Module.Import{ .name = "engine", .module = engine };
+    const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
 
     //vulkan
     const vk_registry = b.dependency("vulkan_headers", .{}).path("registry/vk.xml");
@@ -50,7 +57,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .root_source_file = b.path("src/vulkan/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ vk_import, engine_import, math_import, utils_import },
+        .imports = &.{ vk_import, core_import, math_import, utils_import },
     });
     vulkan_api.linkSystemLibrary("vulkan", .{});
     const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
@@ -68,7 +75,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .root_source_file = b.path("src/glfw/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ zglfw_import, utils_import, math_import, engine_import, vulkan_api_import },
+        .imports = &.{ zglfw_import, utils_import, math_import, core_import, vulkan_api_import },
     });
     const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
     glfw_api.linkLibrary(zglfw_dep.artifact("glfw"));
@@ -77,7 +84,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .root_source_file = b.path("src/runtime/runtime.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ vulkan_api_import, glfw_api_import, engine_import, utils_import },
+        .imports = &.{ vulkan_api_import, glfw_api_import, core_import, utils_import },
     });
     const runtime_import = std.Build.Module.Import{ .name = "runtime", .module = runtime };
 
@@ -97,6 +104,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
 
     return .{
         .engine = engine,
+        .core = core,
         .vulkan_api = vulkan_api,
         .glfw_api = glfw_api,
         .sandbox = sandbox,
@@ -189,6 +197,7 @@ fn compileGlslShader(
 
 const Modules = struct {
     engine: *std.Build.Module,
+    core: *std.Build.Module,
     vulkan_api: *std.Build.Module,
     glfw_api: *std.Build.Module,
     sandbox: *std.Build.Module,

@@ -5,9 +5,9 @@ const Core = @import("Core.zig");
 const Queue = @import("Queue.zig");
 const Buffer = @import("Resources/Buffer.zig");
 const Texture = @import("Resources/Texture.zig");
-const engine = @import("engine");
+const engine_core = @import("core");
 
-const Gfx = engine.Graphics;
+const Gfx = engine_core.Graphics;
 
 const max_batches_in_flight = 4;
 

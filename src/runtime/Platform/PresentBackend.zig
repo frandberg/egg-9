@@ -1,17 +1,17 @@
-const engine = @import("engine");
+const core = @import("core");
 
 const window_system_backend = @import("window_system_backend.zig");
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 
 const graphics_backend = @import("graphics_backend.zig");
 const GraphicsBackend = graphics_backend.GraphicsBackend;
-const Graphics = engine.Graphics;
+const Graphics = core.Graphics;
 const SurfaceHandle = Graphics.SurfaceHandle;
 pub fn createSurfaceForWindow(
     comptime gfx_config: Graphics.Config,
     ws_backend: *WindowSystemBackend,
     gfx_backend: *GraphicsBackend(gfx_config),
-    window_handle: engine.WindowSystem.WindowHandle,
+    window_handle: core.WindowSystem.WindowHandle,
     surface_handle: Graphics.SurfaceHandle,
 ) !void {
     switch (ws_backend.*) {

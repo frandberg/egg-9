@@ -1,5 +1,5 @@
 const std = @import("std");
-const engine = @import("engine");
+const engine = @import("egg-9");
 
 const Asset = engine.Asset;
 

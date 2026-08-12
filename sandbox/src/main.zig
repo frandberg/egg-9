@@ -1,7 +1,7 @@
 const std = @import("std");
 const Application = @import("Application.zig");
 const rt = @import("runtime");
-const engine = @import("engine");
+const engine = @import("egg-9");
 
 const platform_caps = rt.PlatformCapabilities{
     .window_system = true,

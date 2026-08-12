@@ -1,11 +1,11 @@
 const std = @import("std");
 const math = @import("math");
 const vk = @import("vulkan");
-const engine = @import("engine");
+const engine_core = @import("core");
 const utils = @import("utils");
 
-const Gfx = engine.Graphics;
-const Renderer = engine.Renderer;
+const Gfx = engine_core.Graphics;
+const Renderer = engine_core.Renderer;
 const FrameContext = @import("FrameContext.zig");
 const Core = @import("../Core.zig");
 const ResourceManager = @import("../Resources/Manager.zig");

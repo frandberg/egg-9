@@ -1,9 +1,9 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const engine = @import("engine");
+const engine_core = @import("core");
 
-const Gfx = engine.Graphics;
+const Gfx = engine_core.Graphics;
 
 handle: vk.PipelineLayout,
 shader_constants: []const Gfx.ShaderConstants.Range,

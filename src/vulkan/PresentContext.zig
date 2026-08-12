@@ -1,6 +1,6 @@
 const std = @import("std");
 const math = @import("math");
-const engine = @import("engine");
+const engine_core = @import("core");
 
 const Core = @import("Core.zig");
 const Queue = @import("Queue.zig");
@@ -9,7 +9,7 @@ const Swapchain = @import("Resources/Swapchain.zig");
 const Image = @import("Resources/Image.zig");
 const format = @import("format.zig");
 
-const Gfx = engine.Graphics;
+const Gfx = engine_core.Graphics;
 const PresentContext = @This();
 
 const log = std.log.scoped(.vulkan_present_context);

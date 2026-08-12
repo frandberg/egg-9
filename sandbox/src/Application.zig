@@ -1,5 +1,5 @@
 const std = @import("std");
-const engine = @import("engine");
+const engine = @import("egg-9");
 const math = @import("math");
 const rt = @import("runtime");
 
@@ -30,7 +30,7 @@ const caps = engine.PlatformCapabilities{
 
 const PlatformContext = engine.PlatformContext(caps);
 const CommandQueue = engine.CommandQueue(caps);
-const AssetManager = engine.Asset.Manager(caps.assetConfig());
+const AssetManager = engine.Asset.Manager(.{ .graphics = caps.graphics });
 
 const Vertex = extern struct {
     position: [2]f32,

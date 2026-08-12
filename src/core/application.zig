@@ -1,11 +1,10 @@
 const std = @import("std");
 
 const commands = @import("commands.zig");
-const Renderer = @import("../renderer/Renderer.zig");
-const WindowSystem = @import("../window_system/WindowSystem.zig");
-const Graphics = @import("../graphics/Graphics.zig");
-const Presentation = @import("../presentation/Presentation.zig");
-const Asset = @import("../asset/root.zig");
+const Renderer = @import("renderer/Renderer.zig");
+const WindowSystem = @import("window_system/WindowSystem.zig");
+const Graphics = @import("graphics/Graphics.zig");
+const Presentation = @import("presentation/Presentation.zig");
 
 pub const PlatformCapabilities = struct {
     graphics: bool,
@@ -29,11 +28,6 @@ pub const PlatformCapabilities = struct {
         };
     }
 
-    pub fn assetConfig(self: PlatformCapabilities) Asset.Config {
-        return .{
-            .graphics = self.graphics,
-        };
-    }
 };
 
 pub fn InitFn(comptime caps: PlatformCapabilities) type {

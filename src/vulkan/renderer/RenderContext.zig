@@ -1,5 +1,5 @@
 const std = @import("std");
-const engine = @import("engine");
+const engine_core = @import("core");
 const utils = @import("utils");
 
 const Core = @import("../Core.zig");
@@ -10,8 +10,8 @@ const PresentContext = @import("../PresentContext.zig");
 const Queue = @import("../Queue.zig");
 const common = @import("../common.zig");
 
-const Gfx = engine.Graphics;
-const Renderer = engine.Renderer;
+const Gfx = engine_core.Graphics;
+const Renderer = engine_core.Renderer;
 const max_frames_in_flight = common.max_frames_in_flight;
 const assert = utils.assert;
 const RenderContext = @This();

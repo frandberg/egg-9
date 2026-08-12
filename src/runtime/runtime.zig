@@ -1,9 +1,9 @@
 const std = @import("std");
-const engine = @import("engine");
+const core = @import("core");
 const platform = @import("Platform/platform.zig");
 const shutdown = @import("shutdown.zig");
 
-pub const PlatformCapabilities = engine.PlatformCapabilities;
+pub const PlatformCapabilities = core.PlatformCapabilities;
 
 pub fn Runtime(comptime caps: PlatformCapabilities) type {
     caps.validate();
@@ -21,10 +21,10 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
 
         platform: platform.Platform(caps),
 
-        pub const genApplicationDesc = engine.ApplicationDesc(caps).from;
-        pub const ApplicationDesc = engine.ApplicationDesc(caps);
-        pub const PlatformContext = engine.PlatformContext(caps);
-        pub const CommandQueue = engine.CommandQueue(caps);
+        pub const genApplicationDesc = core.ApplicationDesc(caps).from;
+        pub const ApplicationDesc = core.ApplicationDesc(caps);
+        pub const PlatformContext = core.PlatformContext(caps);
+        pub const CommandQueue = core.CommandQueue(caps);
 
         const Application = struct {
             desc: ApplicationDesc,
@@ -175,7 +175,7 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             try self.platform.graphcisBackend().endRendering();
         }
 
-        fn dispatchEvent(self: *Self, command_queue: *CommandQueue, event: engine.WindowSystem.Event) void {
+        fn dispatchEvent(self: *Self, command_queue: *CommandQueue, event: core.WindowSystem.Event) void {
             if (self.application.desc.callbacks.additional_capabilities.on_event) |on_event| {
                 _ = on_event(self.application.state, command_queue, event) catch |err| {
                     std.log.err("application event failed: {}", .{err});

@@ -1,19 +1,18 @@
-const utils = @import("utils");
-const application = @import("core/application.zig");
-const commands = @import("core/commands.zig");
+pub const Core = @import("core");
+
 const transform_store = @import("world/transform_store.zig");
 
-pub const WindowSystem = @import("window_system/WindowSystem.zig");
-pub const Graphics = @import("graphics/Graphics.zig");
-pub const Renderer = @import("renderer/Renderer.zig");
-pub const Presentation = @import("presentation/Presentation.zig");
+pub const WindowSystem = Core.WindowSystem;
+pub const Graphics = Core.Graphics;
+pub const Renderer = Core.Renderer;
+pub const Presentation = Core.Presentation;
 pub const Asset = @import("asset/root.zig");
 pub const TransformStore = transform_store.Store;
 
-pub const Command = commands.Command;
-pub const CommandQueue = commands.CommandQueue;
-pub const ApplicationDesc = application.ApplicationDesc;
-pub const PlatformCapabilities = application.PlatformCapabilities;
-pub const PlatformContext = application.PlatformContext;
+pub const Command = Core.Command;
+pub const CommandQueue = Core.CommandQueue;
+pub const ApplicationDesc = Core.ApplicationDesc;
+pub const PlatformCapabilities = Core.PlatformCapabilities;
+pub const PlatformContext = Core.PlatformContext;
 
 pub const BatchRenderer = @import("batch_renderer/BatchRenderer.zig");

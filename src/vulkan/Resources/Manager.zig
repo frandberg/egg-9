@@ -1,8 +1,8 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const engine = @import("engine");
-const Gfx = engine.Graphics;
+const engine_core = @import("core");
+const Gfx = engine_core.Graphics;
 const Core = @import("../Core.zig");
 const Buffer = @import("Buffer.zig");
 const PipelineLayout = @import("PipelineLayout.zig");

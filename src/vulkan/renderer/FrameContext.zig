@@ -3,11 +3,11 @@ const vk = @import("vulkan");
 const common = @import("../common.zig");
 const Core = @import("../Core.zig");
 const Queue = @import("../Queue.zig");
-const engine = @import("engine");
-const RenderTarget = engine.Renderer.RenderTarget;
+const engine_core = @import("core");
+const RenderTarget = engine_core.Renderer.RenderTarget;
 const Image = @import("../Resources/Image.zig");
 
-const SurfaceHandle = engine.Graphics.SurfaceHandle;
+const SurfaceHandle = engine_core.Graphics.SurfaceHandle;
 
 const FrameContext = @This();
 const max_frames_in_flight = common.max_frames_in_flight;

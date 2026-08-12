@@ -3,11 +3,11 @@ const builtin = @import("builtin");
 const vk = @import("vulkan");
 const wsi = @import("window_system_integration.zig");
 const utils = @import("utils");
-const engine = @import("engine");
+const engine_core = @import("core");
 
 const Queue = @import("Queue.zig");
 const SurfaceProvider = wsi.SurfaceProvider;
-const Limits = engine.Graphics.Limits;
+const Limits = engine_core.Graphics.Limits;
 
 const assert = utils.assert;
 

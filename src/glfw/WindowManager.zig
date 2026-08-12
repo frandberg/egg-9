@@ -2,13 +2,13 @@ const std = @import("std");
 const utils = @import("utils");
 const glfw = @import("glfw");
 const math = @import("math");
-const engine = @import("engine");
+const core = @import("core");
 
 const assert = utils.assert;
 
 const Manager = @This();
 
-const WindowSystem = engine.WindowSystem;
+const WindowSystem = core.WindowSystem;
 const WindowSpec = WindowSystem.WindowSpec;
 const WindowHandle = WindowSystem.WindowHandle;
 

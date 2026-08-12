@@ -1,6 +1,6 @@
 const std = @import("std");
-const engine = @import("engine");
-const Graphics = engine.Graphics;
+const core = @import("core");
+const Graphics = core.Graphics;
 const vulkan = @import("vulkan_api");
 
 pub const Api = enum {
@@ -44,7 +44,7 @@ pub fn GraphicsBackend(comptime config: Graphics.Config) type {
             };
         }
 
-        pub fn beginRendering(self: *Self) !engine.Renderer {
+        pub fn beginRendering(self: *Self) !core.Renderer {
             return switch (self.*) {
                 .vulkan => |*vulkan_backend| vulkan_backend.beginRendering(),
             };

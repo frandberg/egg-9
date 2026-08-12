@@ -1,5 +1,5 @@
 const std = @import("std");
-const engine = @import("engine");
+const core = @import("core");
 
 const window_system_backend = @import("window_system_backend.zig");
 const graphics_backend = @import("graphics_backend.zig");
@@ -8,10 +8,10 @@ const PresentBackend = @import("PresentBackend.zig");
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const GraphicsBackend = graphics_backend.GraphicsBackend;
 
-const WindowSystem = engine.WindowSystem;
-const Graphics = engine.Graphics;
+const WindowSystem = core.WindowSystem;
+const Graphics = core.Graphics;
 
-const Capabilities = engine.PlatformCapabilities;
+const Capabilities = core.PlatformCapabilities;
 
 pub fn Platform(comptime caps: Capabilities) type {
     const Impl = GenImpl(caps);
@@ -73,8 +73,8 @@ pub fn Platform(comptime caps: Capabilities) type {
             return &self.impl.graphics;
         }
 
-        pub fn context(self: *Self, allocator: std.mem.Allocator, io: std.Io) engine.PlatformContext(caps) {
-            var ctx: engine.PlatformContext(caps) = undefined;
+        pub fn context(self: *Self, allocator: std.mem.Allocator, io: std.Io) core.PlatformContext(caps) {
+            var ctx: core.PlatformContext(caps) = undefined;
             ctx.allocator = allocator;
             ctx.io = io;
             if (caps.window_system) {
@@ -89,24 +89,24 @@ pub fn Platform(comptime caps: Capabilities) type {
             return ctx;
         }
 
-        fn presentContext(self: *Self) engine.Presentation {
+        fn presentContext(self: *Self) core.Presentation {
             if (!caps.graphics or !caps.present or !caps.window_system) {
                 @compileError("Present context requires graphics, present, and window system capabilities.");
             }
-            return engine.Presentation{
+            return core.Presentation{
                 .ctx = self,
                 .vtab = &present_ctx_vtab,
             };
         }
 
-        const present_ctx_vtab = engine.Presentation.VTab{
+        const present_ctx_vtab = core.Presentation.VTab{
             .createPresentSurfaceForWindow = &createPresentSurfaceForWindow,
             .destroyPresentSurface = &destroyPresentSurface,
         };
 
         fn createPresentSurfaceForWindow(
             ctx: *anyopaque,
-            window_handle: engine.WindowSystem.WindowHandle,
+            window_handle: core.WindowSystem.WindowHandle,
             surface_handle: Graphics.SurfaceHandle,
         ) anyerror!void {
             if (!caps.graphics or !caps.present or !caps.window_system) {
@@ -193,7 +193,7 @@ fn GenContextImpl(comptime caps: Capabilities) type {
 
     if (caps.present) {
         field_names.appendBounded("present") catch unreachable;
-            field_types.appendBounded(engine.Presentation) catch unreachable;
+            field_types.appendBounded(core.Presentation) catch unreachable;
     }
 
     return @Struct(

@@ -4,17 +4,17 @@ const PresentContext = @import("PresentContext.zig");
 const TransferContext = @import("TransferContext.zig");
 const Core = @import("Core.zig");
 const ResourceManager = @import("Resources/Manager.zig");
-const engine = @import("engine");
+const engine_core = @import("core");
 const math = @import("math");
 const Queue = @import("Queue.zig");
 const utils = @import("utils");
 const builtin = @import("builtin");
 
 const assert = utils.assert;
-const Renderer = engine.Renderer;
+const Renderer = engine_core.Renderer;
 
 const wsi = @import("window_system_integration.zig");
-const Graphics = engine.Graphics;
+const Graphics = engine_core.Graphics;
 
 pub fn Backend(comptime config: Graphics.Config) type {
     if (!config.renderer and config.present) {

@@ -1,7 +1,7 @@
 const std = @import("std");
-const engine = @import("engine");
+const core = @import("core");
 
-const Event = engine.WindowSystem.Event;
+const Event = core.WindowSystem.Event;
 
 const EventQueue = @This();
 

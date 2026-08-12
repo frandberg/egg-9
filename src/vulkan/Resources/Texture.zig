@@ -1,12 +1,12 @@
 const vk = @import("vulkan");
-const engine = @import("engine");
+const engine_core = @import("core");
 
 const Core = @import("../Core.zig");
 const vk_format = @import("../format.zig");
 const Image = @import("Image.zig");
 const Memory = @import("Memory.zig");
 
-const Graphics = engine.Graphics;
+const Graphics = engine_core.Graphics;
 const Texture = @This();
 
 image: Image,

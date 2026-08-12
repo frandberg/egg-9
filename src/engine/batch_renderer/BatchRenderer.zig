@@ -1,7 +1,9 @@
 const std = @import("std");
 const math = @import("math");
-const Graphics = @import("../graphics/Graphics.zig");
-const Renderer = @import("../renderer/Renderer.zig");
+const core = @import("core");
+
+const Graphics = core.Graphics;
+const Renderer = core.Renderer;
 
 const max_textures = 32;
 const max_quads = 1024;

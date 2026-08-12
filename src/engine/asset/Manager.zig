@@ -1,6 +1,7 @@
 const std = @import("std");
+const core = @import("core");
 
-const Graphics = @import("../graphics/Graphics.zig");
+const Graphics = core.Graphics;
 const Asset = @import("Asset.zig");
 const ImageLoader = @import("ImageLoader.zig");
 const Registry = @import("Registry.zig");

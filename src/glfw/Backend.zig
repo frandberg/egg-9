@@ -1,13 +1,13 @@
 const std = @import("std");
 const glfw = @import("glfw");
-const engine = @import("engine");
-const Gfx = engine.Graphics;
+const core = @import("core");
+const Gfx = core.Graphics;
 
 const WindowManager = @import("WindowManager.zig");
 const EventQueue = @import("EventQueue.zig");
 const gi = @import("graphics_integration.zig");
 
-const WindowSystem = engine.WindowSystem;
+const WindowSystem = core.WindowSystem;
 const Event = WindowSystem.Event;
 
 const Backend = @This();
