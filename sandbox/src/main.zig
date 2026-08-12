@@ -1,5 +1,5 @@
 const std = @import("std");
-const Layer = @import("Layer.zig");
+const Application = @import("Application.zig");
 const rt = @import("runtime");
 const engine = @import("engine");
 
@@ -14,7 +14,7 @@ const Runtime = rt.Runtime(platform_caps);
 
 pub fn main(init: std.process.Init) !void {
     const runtime = try Runtime.init(init.gpa, init.io, .{
-        .root_layer = Runtime.genLayerDesc(Layer),
+        .application = Runtime.genApplicationDesc(Application),
     });
     defer runtime.deinit();
 

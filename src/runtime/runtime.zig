@@ -1,5 +1,4 @@
 const std = @import("std");
-const layer_manager = @import("layer_manager.zig");
 const engine = @import("engine");
 const platform = @import("Platform/platform.zig");
 const shutdown = @import("shutdown.zig");
@@ -12,9 +11,9 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         allocator: std.mem.Allocator,
         io: std.Io,
 
-        layer_manager: LayerManager,
+        application: Application,
+        application_initialized: bool = false,
         frame_arena: std.heap.ArenaAllocator,
-        root_layer_id: LayerId,
 
         fixed_time_step: std.Io.Duration = .fromSeconds(1 / 60),
         is_running: std.atomic.Value(bool) = .init(true),
@@ -22,26 +21,25 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
 
         platform: platform.Platform(caps),
 
-        pub const genLayerDesc = engine.LayerDesc(caps).from;
-        pub const LayerDesc = engine.LayerDesc(caps);
-        pub const LayerId = engine.LayerId;
+        pub const genApplicationDesc = engine.ApplicationDesc(caps).from;
+        pub const ApplicationDesc = engine.ApplicationDesc(caps);
         pub const PlatformContext = engine.PlatformContext(caps);
         pub const CommandQueue = engine.CommandQueue(caps);
-        const LayerManager = layer_manager.LayerManager(caps);
+
+        const Application = struct {
+            desc: ApplicationDesc,
+            state: *anyopaque,
+        };
 
         pub const Desc = struct {
-            root_layer: LayerDesc,
+            application: ApplicationDesc,
             fixed_time_step: std.Io.Duration = .fromSeconds(1 / 60),
         };
 
         const Self = @This();
 
         pub fn init(allocator: std.mem.Allocator, io: std.Io, desc: Desc) !*Self {
-            var layer_mnger: LayerManager = LayerManager.init(allocator);
-            errdefer layer_mnger.deinit();
-
             var pltfrm = platform.Platform(caps).init(allocator) catch |err| {
-                layer_mnger.deinit();
                 return err;
             };
             errdefer pltfrm.deinit();
@@ -52,13 +50,12 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             const runtime = try allocator.create(Self);
             errdefer allocator.destroy(runtime);
 
-            const root_layer_id = LayerId.next();
             runtime.* = Self{
                 .allocator = allocator,
                 .io = io,
-                .layer_manager = layer_mnger,
+                .application = undefined,
+                .application_initialized = false,
                 .frame_arena = frame_arena,
-                .root_layer_id = root_layer_id,
                 .fixed_time_step = desc.fixed_time_step,
                 .platform = pltfrm,
             };
@@ -67,8 +64,8 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
 
             runtime.shutdown = try shutdown.install(&runtime.is_running);
 
-            try runtime.layer_manager.initLayer(root_layer_id, desc.root_layer, runtime.platform.context(allocator, io));
-            try runtime.layer_manager.attachLayer(root_layer_id);
+            try runtime.initApplication(desc.application);
+            runtime.application_initialized = true;
 
             return runtime;
         }
@@ -81,7 +78,9 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
                     std.log.err("failed to wait for graphics idle during runtime shutdown: {}", .{err});
                 };
             }
-            self.layer_manager.deinit();
+            if (self.application_initialized) {
+                self.deinitApplication();
+            }
             self.frame_arena.deinit();
             self.platform.deinit();
             allocator.destroy(self);
@@ -101,9 +100,9 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
                 if (caps.window_system) {
                     self.processEvents(&command_queue);
                 }
-                self.layer_manager.update(&command_queue, self.fixed_time_step);
+                self.updateApplication(&command_queue, self.fixed_time_step);
                 if (caps.renderer) {
-                    try self.layer_manager.render(self.platform.graphcisBackend());
+                    try self.renderApplication();
                 }
                 if (caps.graphics) {
                     try self.platform.graphcisBackend().submit();
@@ -122,14 +121,6 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             for (command_queue.commands.items) |command| {
                 switch (command) {
                     .quit => self.is_running.store(false, .monotonic),
-                    .init_layer => |init_layer| self.layer_manager.initLayer(init_layer.id, init_layer.desc, self.platform.context(self.allocator, self.io)) catch |err| {
-                        std.log.err("failed to initialize layer: {}", .{err});
-                    },
-                    .deinit_layer => |layer_id| self.layer_manager.deinitLayer(layer_id),
-                    .attach_layer => |layer_id| self.layer_manager.attachLayer(layer_id) catch |err| {
-                        std.log.err("failed to attach layer {f}: {}", .{ layer_id, err });
-                    },
-                    .detach_layer => |layer_id| self.layer_manager.detachLayer(layer_id),
                 }
             }
         }
@@ -138,7 +129,58 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             const events = self.platform.windowSystemBackend().pollEvents(self.allocator);
             defer self.allocator.free(events);
             for (events) |event| {
-                self.layer_manager.dispatchEvent(command_queue, event);
+                self.dispatchEvent(command_queue, event);
+            }
+        }
+
+        fn initApplication(self: *Self, desc: ApplicationDesc) !void {
+            const state = self.allocator.rawAlloc(desc.size, desc.alignment, @returnAddress()) orelse return error.OutOfMemory;
+            errdefer self.allocator.rawFree(state[0..desc.size], desc.alignment, @returnAddress());
+
+            self.application = .{
+                .desc = desc,
+                .state = @ptrCast(state),
+            };
+
+            if (desc.callbacks.init) |on_init| {
+                try on_init(self.application.state, self.platform.context(self.allocator, self.io));
+            }
+        }
+
+        fn deinitApplication(self: *Self) void {
+            const application = self.application;
+
+            if (application.desc.callbacks.deinit) |on_deinit| {
+                on_deinit(application.state);
+            }
+
+            self.allocator.rawFree(@as([*]u8, @ptrCast(application.state))[0..application.desc.size], application.desc.alignment, @returnAddress());
+        }
+
+        fn updateApplication(self: *Self, command_queue: *CommandQueue, time_step: std.Io.Duration) void {
+            if (self.application.desc.callbacks.on_update) |on_update| {
+                on_update(self.application.state, command_queue, time_step) catch |err| {
+                    std.log.err("application update failed: {}", .{err});
+                };
+            }
+        }
+
+        fn renderApplication(self: *Self) !void {
+            const renderer = try self.platform.graphcisBackend().beginRendering();
+            if (self.application.desc.callbacks.additional_capabilities.on_render) |on_render| {
+                on_render(self.application.state, renderer) catch |err| {
+                    std.log.err("application render failed: {}", .{err});
+                };
+            }
+            try self.platform.graphcisBackend().endRendering();
+        }
+
+        fn dispatchEvent(self: *Self, command_queue: *CommandQueue, event: engine.WindowSystem.Event) void {
+            if (self.application.desc.callbacks.additional_capabilities.on_event) |on_event| {
+                _ = on_event(self.application.state, command_queue, event) catch |err| {
+                    std.log.err("application event failed: {}", .{err});
+                    return;
+                };
             }
         }
     };

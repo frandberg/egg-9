@@ -7,7 +7,6 @@ pub const Texture = @import("Texture.zig");
 pub const Sampler = @import("Sampler.zig");
 pub const ShaderData = @import("ShaderData.zig");
 pub const ShaderConstants = @import("ShaderConstants.zig");
-pub const ShaderDataType = @import("ShaderDataType.zig").Type;
 pub const Limits = @import("Limits.zig");
 pub const Write = @import("Write.zig");
 

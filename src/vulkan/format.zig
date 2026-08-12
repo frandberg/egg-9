@@ -4,7 +4,7 @@ const engine = @import("engine");
 
 const log = std.log.scoped(.vulkan_format);
 pub const Format = engine.Graphics.format;
-const ShaderDataType = engine.Graphics.ShaderDataType;
+const VertexDataType = engine.Graphics.Pipeline.VertexDataType;
 
 comptime {
     @setEvalBranchQuota(100_000);
@@ -12,7 +12,7 @@ comptime {
     validateFormatEnum(Format.Depth);
     validateFormatEnum(Format.Stencil);
     validateFormatEnum(Format.DepthStencil);
-    validateShaderDataTypeFormats();
+    validateVertexDataTypeFormats();
 }
 
 pub fn toVulkanColor(format: Format.Color) vk.Format {
@@ -47,7 +47,7 @@ pub fn fromVulkanDepthStencil(format: vk.Format) !Format.DepthStencil {
     return try fromVulkan(Format.DepthStencil, format);
 }
 
-pub fn shaderDataTypeToFormat(data_type: ShaderDataType) !vk.Format {
+pub fn vertexDataTypeToFormat(data_type: VertexDataType) vk.Format {
     return switch (data_type) {
         .float => .r32_sfloat,
         .float2 => .r32g32_sfloat,
@@ -81,8 +81,6 @@ pub fn shaderDataTypeToFormat(data_type: ShaderDataType) !vk.Format {
         .snorm16x2 => .r16g16_snorm,
         .snorm16x3 => .r16g16b16_snorm,
         .snorm16x4 => .r16g16b16a16_snorm,
-
-        .mat2, .mat3, .mat4 => error.MatrixDataTypeHasNoSingleFormat,
     };
 }
 
@@ -128,11 +126,8 @@ fn validateFormatEnum(comptime T: type) void {
     }
 }
 
-fn validateShaderDataTypeFormats() void {
-    for (std.meta.fields(ShaderDataType)) |field| {
-        const data_type = @field(ShaderDataType, field.name);
-        if (ShaderDataType.matrixColumnDataType(data_type) == null) {
-            _ = shaderDataTypeToFormat(data_type) catch |err| @compileError("No matching Vulkan format for ShaderDataType." ++ field.name ++ ": " ++ @errorName(err));
-        }
+fn validateVertexDataTypeFormats() void {
+    for (std.meta.fields(VertexDataType)) |field| {
+        _ = vertexDataTypeToFormat(@field(VertexDataType, field.name));
     }
 }

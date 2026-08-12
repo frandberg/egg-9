@@ -1,5 +1,5 @@
 const utils = @import("utils");
-const layer = @import("core/layer.zig");
+const application = @import("core/application.zig");
 const commands = @import("core/commands.zig");
 const transform_store = @import("world/transform_store.zig");
 
@@ -12,9 +12,8 @@ pub const TransformStore = transform_store.Store;
 
 pub const Command = commands.Command;
 pub const CommandQueue = commands.CommandQueue;
-pub const LayerId = layer.Id;
-pub const LayerDesc = layer.LayerDesc;
-pub const PlatformCapabilities = layer.PlatformCapabilities;
-pub const PlatformContext = layer.PlatformContext;
+pub const ApplicationDesc = application.ApplicationDesc;
+pub const PlatformCapabilities = application.PlatformCapabilities;
+pub const PlatformContext = application.PlatformContext;
 
 pub const BatchRenderer = @import("batch_renderer/BatchRenderer.zig");

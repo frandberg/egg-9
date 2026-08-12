@@ -19,7 +19,7 @@ const triangle_vertex_shader_asset_path = "sandbox/assets/shaders/triangle.vert"
 const triangle_fragment_shader_asset_path = "sandbox/assets/shaders/triangle.frag";
 const test_texture_asset_path = "sandbox/assets/textures/test_texture.png";
 
-const Layer = @This();
+const Application = @This();
 
 const caps = engine.PlatformCapabilities{
     .graphics = true,
@@ -28,7 +28,6 @@ const caps = engine.PlatformCapabilities{
     .renderer = true,
 };
 
-const LayerId = engine.LayerId;
 const PlatformContext = engine.PlatformContext(caps);
 const CommandQueue = engine.CommandQueue(caps);
 const AssetManager = engine.Asset.Manager(caps.assetConfig());
@@ -59,7 +58,6 @@ const quad_vertices = [_]Vertex{
 const quad_indices = [_]u32{ 0, 1, 2, 2, 3, 0 };
 
 allocator: std.mem.Allocator,
-layer_id: LayerId,
 platform_ctx: PlatformContext,
 window_handle: WindowHandle,
 surface_handle: SurfaceHandle,
@@ -87,7 +85,7 @@ const window_spec = engine.WindowSystem.WindowSpec{
     .title = "sandbox",
 };
 
-pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
+pub fn onInit(self: *Application, ctx: PlatformContext) !void {
     var platform_ctx = ctx;
     const window_handle = try platform_ctx.windowSystem().createWindow(window_spec);
     const surface_handle = try platform_ctx.present().createPresentSurfaceForWindow(window_handle);
@@ -238,9 +236,8 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
     @memcpy(index_write.bytes, index_bytes);
     try platform_ctx.graphics().endBufferWrite(index_write);
 
-    self.* = Layer{
+    self.* = Application{
         .allocator = ctx.allocator,
-        .layer_id = layer_id,
         .platform_ctx = platform_ctx,
         .surface_handle = surface_handle,
         .surface_size = surface_size,
@@ -259,7 +256,7 @@ pub fn onInit(self: *Layer, layer_id: LayerId, ctx: PlatformContext) !void {
     };
 }
 
-pub fn onDeinit(self: *Layer) void {
+pub fn onDeinit(self: *Application) void {
     var platform_ctx = self.platform_ctx;
     platform_ctx.graphics().destroyPipeline(self.pipeline);
     platform_ctx.graphics().destroyPipelineLayout(self.pipeline_layout);
@@ -276,20 +273,16 @@ pub fn onDeinit(self: *Layer) void {
     platform_ctx.windowSystem().destroyWindow(self.window_handle);
 }
 
-pub fn onAttach(_: *Layer) !void {}
+pub fn onUpdate(_: *Application, _: *CommandQueue, _: std.Io.Duration) !void {}
 
-pub fn onDetach(_: *Layer) void {}
-
-pub fn onUpdate(_: *Layer, _: *CommandQueue, _: std.Io.Duration) !void {}
-
-pub fn onEvent(_: *Layer, commands: *CommandQueue, event: Event) !bool {
+pub fn onEvent(_: *Application, commands: *CommandQueue, event: Event) !bool {
     if (event == .window_quit) {
         commands.quit();
     }
     return true;
 }
 
-pub fn onRender(self: *Layer, renderer: Renderer) !void {
+pub fn onRender(self: *Application, renderer: Renderer) !void {
     const attachments = [_]Renderer.RenderPass.ColorAttachment{.{
         .target = .{ .surface = self.surface_handle },
         .clear_value = .{ .float = .{ 0.15, 0.25, 0.85, 1.0 } },

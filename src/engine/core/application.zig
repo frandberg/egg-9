@@ -1,5 +1,4 @@
 const std = @import("std");
-const utils = @import("utils");
 
 const commands = @import("commands.zig");
 const Renderer = @import("../renderer/Renderer.zig");
@@ -7,8 +6,6 @@ const WindowSystem = @import("../window_system/WindowSystem.zig");
 const Graphics = @import("../graphics/Graphics.zig");
 const Presentation = @import("../presentation/Presentation.zig");
 const Asset = @import("../asset/root.zig");
-
-pub const Id = utils.DistinctInt(.layer, u32);
 
 pub const PlatformCapabilities = struct {
     graphics: bool,
@@ -40,17 +37,9 @@ pub const PlatformCapabilities = struct {
 };
 
 pub fn InitFn(comptime caps: PlatformCapabilities) type {
-    return fn (*anyopaque, Id, PlatformContext(caps)) anyerror!void;
+    return fn (*anyopaque, PlatformContext(caps)) anyerror!void;
 }
 pub fn DeinitFn(comptime caps: PlatformCapabilities) type {
-    _ = caps;
-    return fn (*anyopaque) void;
-}
-pub fn OnAttachFn(comptime caps: PlatformCapabilities) type {
-    _ = caps;
-    return fn (*anyopaque) anyerror!void;
-}
-pub fn OnDetachFn(comptime caps: PlatformCapabilities) type {
     _ = caps;
     return fn (*anyopaque) void;
 }
@@ -62,7 +51,7 @@ pub fn OnEventFn(comptime caps: PlatformCapabilities) type {
     return fn (*anyopaque, *commands.CommandQueue(caps), WindowSystem.Event) anyerror!bool;
 }
 
-pub fn LayerDesc(comptime caps: PlatformCapabilities) type {
+pub fn ApplicationDesc(comptime caps: PlatformCapabilities) type {
     return struct {
         size: usize,
         alignment: std.mem.Alignment,
@@ -72,68 +61,58 @@ pub fn LayerDesc(comptime caps: PlatformCapabilities) type {
 
         pub const Callbacks = GenCallbacks(caps);
 
-        pub fn from(comptime Layer: type) Self {
-            const Thunks = GenThunks(Layer);
+        pub fn from(comptime Application: type) Self {
+            const Thunks = GenThunks(Application);
 
             return .{
-                .size = @sizeOf(Layer),
-                .alignment = .fromByteUnits(@alignOf(Layer)),
+                .size = @sizeOf(Application),
+                .alignment = .fromByteUnits(@alignOf(Application)),
                 .callbacks = .{
-                    .init = if (@hasDecl(Layer, "onInit")) &Thunks.init else null,
-                    .deinit = if (@hasDecl(Layer, "onDeinit")) &Thunks.deinit else null,
-                    .on_attach = if (@hasDecl(Layer, "onAttach")) &Thunks.onAttach else null,
-                    .on_detach = if (@hasDecl(Layer, "onDetach")) &Thunks.onDetach else null,
-                    .on_update = if (@hasDecl(Layer, "onUpdate")) &Thunks.onUpdate else null,
-                    .additional_capabilities = additionalCapabilities(Layer, Thunks),
+                    .init = if (@hasDecl(Application, "onInit")) &Thunks.init else null,
+                    .deinit = if (@hasDecl(Application, "onDeinit")) &Thunks.deinit else null,
+                    .on_update = if (@hasDecl(Application, "onUpdate")) &Thunks.onUpdate else null,
+                    .additional_capabilities = additionalCapabilities(Application, Thunks),
                 },
             };
         }
 
-        fn additionalCapabilities(comptime Layer: type, comptime Thunks: type) Callbacks.AdditionalCapabilities {
+        fn additionalCapabilities(comptime Application: type, comptime Thunks: type) Callbacks.AdditionalCapabilities {
             var callbacks: Callbacks.AdditionalCapabilities = undefined;
 
             if (caps.window_system) {
-                callbacks.on_event = if (@hasDecl(Layer, "onEvent")) &Thunks.onEvent else null;
+                callbacks.on_event = if (@hasDecl(Application, "onEvent")) &Thunks.onEvent else null;
             }
             if (caps.renderer) {
-                callbacks.on_render = if (@hasDecl(Layer, "onRender")) &Thunks.onRender else null;
+                callbacks.on_render = if (@hasDecl(Application, "onRender")) &Thunks.onRender else null;
             }
 
             return callbacks;
         }
 
-        fn GenThunks(comptime Layer: type) type {
+        fn GenThunks(comptime Application: type) type {
             return struct {
-                fn layer(state: *anyopaque) *Layer {
+                fn application(state: *anyopaque) *Application {
                     return @ptrCast(@alignCast(state));
                 }
 
-                fn init(state: *anyopaque, id: Id, ctx: PlatformContext(caps)) anyerror!void {
-                    try layer(state).onInit(id, ctx);
+                fn init(state: *anyopaque, ctx: PlatformContext(caps)) anyerror!void {
+                    try application(state).onInit(ctx);
                 }
 
                 fn deinit(state: *anyopaque) void {
-                    layer(state).onDeinit();
-                }
-
-                fn onAttach(state: *anyopaque) anyerror!void {
-                    try layer(state).onAttach();
-                }
-
-                fn onDetach(state: *anyopaque) void {
-                    layer(state).onDetach();
+                    application(state).onDeinit();
                 }
 
                 fn onUpdate(state: *anyopaque, command_queue: *commands.CommandQueue(caps), time_step: std.Io.Duration) anyerror!void {
-                    try layer(state).onUpdate(command_queue, time_step);
+                    try application(state).onUpdate(command_queue, time_step);
                 }
 
                 fn onRender(state: *anyopaque, renderer: Renderer) anyerror!void {
-                    try layer(state).onRender(renderer);
+                    try application(state).onRender(renderer);
                 }
 
                 fn onEvent(state: *anyopaque, command_queue: *commands.CommandQueue(caps), event: WindowSystem.Event) anyerror!bool {
-                    return try layer(state).onEvent(command_queue, event);
+                    return try application(state).onEvent(command_queue, event);
                 }
             };
         }
@@ -208,8 +187,6 @@ fn GenCallbacks(comptime caps: PlatformCapabilities) type {
 
         init: ?*const InitFn(caps),
         deinit: ?*const DeinitFn(caps),
-        on_attach: ?*const OnAttachFn(caps),
-        on_detach: ?*const OnDetachFn(caps),
         on_update: ?*const OnUpdateFn(caps),
 
         additional_capabilities: AdditionalCapabilities,

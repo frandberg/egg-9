@@ -24,3 +24,4 @@
 ## Avoid For Now
 
 - Scene graph complexity in the core.
+- Do not touch or consider `src/engine/batch_renderer` for now; it is not ready and sandbox is not using it.

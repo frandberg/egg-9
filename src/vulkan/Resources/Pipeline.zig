@@ -53,31 +53,15 @@ pub fn createGraphics(
         out_format.* = vk_format.toVulkanColor(format);
     }
 
-    var vertex_attribute_count: usize = 0;
-    for (desc.vertex_layout.attributes) |attribute| {
-        vertex_attribute_count += @intCast(Gfx.ShaderDataType.vertexAttributeLocationCount(attribute.data_type));
-    }
-
-    const vertex_attributes = try allocator.alloc(vk.VertexInputAttributeDescription, vertex_attribute_count);
+    const vertex_attributes = try allocator.alloc(vk.VertexInputAttributeDescription, desc.vertex_layout.attributes.len);
     defer allocator.free(vertex_attributes);
-
-    var out_attribute_index: usize = 0;
-    for (desc.vertex_layout.attributes) |attribute| {
-        const column_type = Gfx.ShaderDataType.matrixColumnDataType(attribute.data_type) orelse attribute.data_type;
-        const location_count = Gfx.ShaderDataType.vertexAttributeLocationCount(attribute.data_type);
-        const column_size = Gfx.ShaderDataType.byteSize(column_type);
-        const format = try vk_format.shaderDataTypeToFormat(column_type);
-
-        for (0..location_count) |column_index| {
-            const column_index_u32: u32 = @intCast(column_index);
-            vertex_attributes[out_attribute_index] = .{
-                .location = attribute.location + column_index_u32,
-                .binding = 0,
-                .format = format,
-                .offset = attribute.offset + column_size * column_index_u32,
-            };
-            out_attribute_index += 1;
-        }
+    for (desc.vertex_layout.attributes, vertex_attributes) |attribute, *out_attribute| {
+        out_attribute.* = .{
+            .location = attribute.location,
+            .binding = 0,
+            .format = vk_format.vertexDataTypeToFormat(attribute.data_type),
+            .offset = attribute.offset,
+        };
     }
 
     const vertex_binding = vk.VertexInputBindingDescription{
