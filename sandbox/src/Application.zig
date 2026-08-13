@@ -28,8 +28,7 @@ const caps = engine.PlatformCapabilities{
     .renderer = true,
 };
 
-const PlatformContext = engine.PlatformContext(caps);
-const CommandQueue = engine.CommandQueue(caps);
+const RuntimeContext = engine.RuntimeContext(caps);
 const AssetManager = engine.Asset.Manager(.{ .graphics = caps.graphics });
 
 const Vertex = extern struct {
@@ -58,7 +57,7 @@ const quad_vertices = [_]Vertex{
 const quad_indices = [_]u32{ 0, 1, 2, 2, 3, 0 };
 
 allocator: std.mem.Allocator,
-platform_ctx: PlatformContext,
+runtime_ctx: RuntimeContext,
 window_handle: WindowHandle,
 surface_handle: SurfaceHandle,
 vertex_buffer: BufferHandle,
@@ -85,12 +84,12 @@ const window_spec = engine.WindowSystem.WindowSpec{
     .title = "sandbox",
 };
 
-pub fn onInit(self: *Application, ctx: PlatformContext) !void {
-    var platform_ctx = ctx;
-    const window_handle = try platform_ctx.windowSystem().createWindow(window_spec);
-    const surface_handle = try platform_ctx.present().createPresentSurfaceForWindow(window_handle);
+pub fn init(ctx: *RuntimeContext) !Application {
+    var runtime_ctx = ctx.*;
+    const window_handle = try runtime_ctx.windowSystem().createWindow(window_spec);
+    const surface_handle = try runtime_ctx.present().createPresentSurfaceForWindow(window_handle);
 
-    const surface_size = try platform_ctx.graphics().surfaceSize(surface_handle);
+    const surface_size = try runtime_ctx.graphics().surfaceSize(surface_handle);
 
     const vertex_shader_bytes = try loadShaderBytes(ctx.io, ctx.allocator, "triangle.vert.spv");
     defer ctx.allocator.free(vertex_shader_bytes);
@@ -108,7 +107,7 @@ pub fn onInit(self: *Application, ctx: PlatformContext) !void {
     errdefer asset_registry.deinit();
     try loadAssetManifest(ctx.io, ctx.allocator, exe_dir, &asset_registry);
 
-    var asset_manager = try AssetManager.initWithGraphics(ctx.allocator, ctx.io, asset_registry.view(), platform_ctx.graphics(), exe_dir);
+    var asset_manager = try AssetManager.initWithGraphics(ctx.allocator, ctx.io, asset_registry.view(), runtime_ctx.graphics(), exe_dir);
     errdefer asset_manager.deinit();
 
     const triangle_vertex_shader_asset = try shaderAssetHandle(&asset_registry, triangle_vertex_shader_asset_path);
@@ -147,7 +146,7 @@ pub fn onInit(self: *Application, ctx: PlatformContext) !void {
             .visibility = .{ .fragment = true },
         },
     };
-    const shader_data_layout = try platform_ctx.graphics().createShaderDataLayout(.{
+    const shader_data_layout = try runtime_ctx.graphics().createShaderDataLayout(.{
         .bindings = &shader_data_bindings,
     });
     const shader_constants = [_]engine.Graphics.ShaderConstants.Range{.{
@@ -155,13 +154,13 @@ pub fn onInit(self: *Application, ctx: PlatformContext) !void {
         .size = @sizeOf(ShaderConstants),
         .visibility = .{ .fragment = true },
     }};
-    const pipeline_layout = try platform_ctx.graphics().createPipelineLayout(.{
+    const pipeline_layout = try runtime_ctx.graphics().createPipelineLayout(.{
         .shader_data_layouts = &.{shader_data_layout},
         .shader_constants = &shader_constants,
     });
-    errdefer platform_ctx.graphics().destroyPipelineLayout(pipeline_layout);
+    errdefer runtime_ctx.graphics().destroyPipelineLayout(pipeline_layout);
 
-    const pipeline = platform_ctx.graphics().createGraphicsPipeline(.{
+    const pipeline = runtime_ctx.graphics().createGraphicsPipeline(.{
         .layout = pipeline_layout,
         .vertex_shader = .{ .code = vertex_shader },
         .fragment_shader = .{ .code = fragment_shader },
@@ -171,9 +170,9 @@ pub fn onInit(self: *Application, ctx: PlatformContext) !void {
         },
         .color_formats = &color_formats,
     }) catch unreachable;
-    errdefer platform_ctx.graphics().destroyPipeline(pipeline);
+    errdefer runtime_ctx.graphics().destroyPipeline(pipeline);
 
-    const sampler = try platform_ctx.graphics().createSampler(.{});
+    const sampler = try runtime_ctx.graphics().createSampler(.{});
 
     const uniforms = Uniforms{
         .tint = .{ 1.0, 1.0, 1.0, 1.0 },
@@ -181,11 +180,11 @@ pub fn onInit(self: *Application, ctx: PlatformContext) !void {
         ._padding = .{ 0.0, 0.0, 0.0 },
     };
     const uniform_bytes = std.mem.asBytes(&uniforms);
-    const uniform_buffer = try platform_ctx.graphics().createDynamicBuffer(uniform_bytes.len, .uniform);
-    const uniform_write = try platform_ctx.graphics().beginBufferWrite(uniform_buffer, 0, uniform_bytes.len);
-    errdefer platform_ctx.graphics().cancelBufferWrite(uniform_write);
+    const uniform_buffer = try runtime_ctx.graphics().createDynamicBuffer(uniform_bytes.len, .uniform);
+    const uniform_write = try runtime_ctx.graphics().beginBufferWrite(uniform_buffer, 0, uniform_bytes.len);
+    errdefer runtime_ctx.graphics().cancelBufferWrite(uniform_write);
     @memcpy(uniform_write.bytes, uniform_bytes);
-    try platform_ctx.graphics().endBufferWrite(uniform_write);
+    try runtime_ctx.graphics().endBufferWrite(uniform_write);
 
     const palette_colors = [_][4]f32{
         .{ 1.0, 1.0, 1.0, 1.0 },
@@ -193,13 +192,13 @@ pub fn onInit(self: *Application, ctx: PlatformContext) !void {
         .{ 1.0, 1.0, 1.0, 1.0 },
     };
     const palette_bytes = std.mem.sliceAsBytes(palette_colors[0..]);
-    const storage_buffer = try platform_ctx.graphics().createStaticBuffer(.storage, palette_bytes.len);
-    const palette_write = try platform_ctx.graphics().beginBufferWrite(storage_buffer, 0, palette_bytes.len);
-    errdefer platform_ctx.graphics().cancelBufferWrite(palette_write);
+    const storage_buffer = try runtime_ctx.graphics().createStaticBuffer(.storage, palette_bytes.len);
+    const palette_write = try runtime_ctx.graphics().beginBufferWrite(storage_buffer, 0, palette_bytes.len);
+    errdefer runtime_ctx.graphics().cancelBufferWrite(palette_write);
     @memcpy(palette_write.bytes, palette_bytes);
-    try platform_ctx.graphics().endBufferWrite(palette_write);
+    try runtime_ctx.graphics().endBufferWrite(palette_write);
 
-    const shader_data_set = try platform_ctx.graphics().createShaderDataSet(shader_data_layout);
+    const shader_data_set = try runtime_ctx.graphics().createShaderDataSet(shader_data_layout);
     const shader_data_writes = [_]engine.Graphics.ShaderData.Write{
         .{
             .binding = 0,
@@ -214,31 +213,31 @@ pub fn onInit(self: *Application, ctx: PlatformContext) !void {
             .value = .{ .storage_buffer = .{ .buffer = storage_buffer, .size = palette_bytes.len } },
         },
     };
-    try platform_ctx.graphics().writeShaderData(shader_data_set, &shader_data_writes);
+    try runtime_ctx.graphics().writeShaderData(shader_data_set, &shader_data_writes);
 
     const vertex_bytes = std.mem.sliceAsBytes(quad_vertices[0..]);
-    const vertex_buffer = try platform_ctx.graphics().createStaticBuffer(
+    const vertex_buffer = try runtime_ctx.graphics().createStaticBuffer(
         .vertex,
         vertex_bytes.len,
     );
-    const vertex_write = try platform_ctx.graphics().beginBufferWrite(vertex_buffer, 0, vertex_bytes.len);
-    errdefer platform_ctx.graphics().cancelBufferWrite(vertex_write);
+    const vertex_write = try runtime_ctx.graphics().beginBufferWrite(vertex_buffer, 0, vertex_bytes.len);
+    errdefer runtime_ctx.graphics().cancelBufferWrite(vertex_write);
     @memcpy(vertex_write.bytes, vertex_bytes);
-    try platform_ctx.graphics().endBufferWrite(vertex_write);
+    try runtime_ctx.graphics().endBufferWrite(vertex_write);
 
     const index_bytes = std.mem.sliceAsBytes(quad_indices[0..]);
-    const index_buffer = try platform_ctx.graphics().createStaticBuffer(
+    const index_buffer = try runtime_ctx.graphics().createStaticBuffer(
         .index,
         index_bytes.len,
     );
-    const index_write = try platform_ctx.graphics().beginBufferWrite(index_buffer, 0, index_bytes.len);
-    errdefer platform_ctx.graphics().cancelBufferWrite(index_write);
+    const index_write = try runtime_ctx.graphics().beginBufferWrite(index_buffer, 0, index_bytes.len);
+    errdefer runtime_ctx.graphics().cancelBufferWrite(index_write);
     @memcpy(index_write.bytes, index_bytes);
-    try platform_ctx.graphics().endBufferWrite(index_write);
+    try runtime_ctx.graphics().endBufferWrite(index_write);
 
-    self.* = Application{
+    return Application{
         .allocator = ctx.allocator,
-        .platform_ctx = platform_ctx,
+        .runtime_ctx = runtime_ctx,
         .surface_handle = surface_handle,
         .surface_size = surface_size,
         .index_buffer = index_buffer,
@@ -256,33 +255,33 @@ pub fn onInit(self: *Application, ctx: PlatformContext) !void {
     };
 }
 
-pub fn onDeinit(self: *Application) void {
-    var platform_ctx = self.platform_ctx;
-    platform_ctx.graphics().destroyPipeline(self.pipeline);
-    platform_ctx.graphics().destroyPipelineLayout(self.pipeline_layout);
-    platform_ctx.graphics().destroyShaderDataSet(self.shader_data_set);
-    platform_ctx.graphics().destroyShaderDataLayout(self.shader_data_layout);
-    platform_ctx.graphics().destroySampler(self.sampler);
+pub fn deinit(self: *Application) void {
+    var runtime_ctx = self.runtime_ctx;
+    runtime_ctx.graphics().destroyPipeline(self.pipeline);
+    runtime_ctx.graphics().destroyPipelineLayout(self.pipeline_layout);
+    runtime_ctx.graphics().destroyShaderDataSet(self.shader_data_set);
+    runtime_ctx.graphics().destroyShaderDataLayout(self.shader_data_layout);
+    runtime_ctx.graphics().destroySampler(self.sampler);
     self.asset_manager.deinit();
     self.asset_registry.deinit();
-    platform_ctx.graphics().destroyBuffer(self.storage_buffer);
-    platform_ctx.graphics().destroyBuffer(self.uniform_buffer);
-    platform_ctx.graphics().destroyBuffer(self.index_buffer);
-    platform_ctx.graphics().destroyBuffer(self.vertex_buffer);
-    platform_ctx.present().destroyPresentSurface(self.surface_handle);
-    platform_ctx.windowSystem().destroyWindow(self.window_handle);
+    runtime_ctx.graphics().destroyBuffer(self.storage_buffer);
+    runtime_ctx.graphics().destroyBuffer(self.uniform_buffer);
+    runtime_ctx.graphics().destroyBuffer(self.index_buffer);
+    runtime_ctx.graphics().destroyBuffer(self.vertex_buffer);
+    runtime_ctx.present().destroyPresentSurface(self.surface_handle);
+    runtime_ctx.windowSystem().destroyWindow(self.window_handle);
 }
 
-pub fn onUpdate(_: *Application, _: *CommandQueue, _: std.Io.Duration) !void {}
+pub fn update(_: *Application, _: std.Io.Duration) !void {}
 
-pub fn onEvent(_: *Application, commands: *CommandQueue, event: Event) !bool {
-    if (event == .window_quit) {
-        commands.quit();
+pub fn event(self: *Application, evt: Event) !bool {
+    if (evt == .window_quit) {
+        self.runtime_ctx.quit();
     }
     return true;
 }
 
-pub fn onRender(self: *Application, renderer: Renderer) !void {
+pub fn render(self: *Application, renderer: Renderer) !void {
     const attachments = [_]Renderer.RenderPass.ColorAttachment{.{
         .target = .{ .surface = self.surface_handle },
         .clear_value = .{ .float = .{ 0.15, 0.25, 0.85, 1.0 } },

@@ -73,18 +73,19 @@ pub fn Platform(comptime caps: Capabilities) type {
             return &self.impl.graphics;
         }
 
-        pub fn context(self: *Self, allocator: std.mem.Allocator, io: std.Io) core.PlatformContext(caps) {
-            var ctx: core.PlatformContext(caps) = undefined;
+        pub fn context(self: *Self, allocator: std.mem.Allocator, io: std.Io, controls: *core.RuntimeControls) core.RuntimeContext(caps) {
+            var ctx: core.RuntimeContext(caps) = undefined;
             ctx.allocator = allocator;
             ctx.io = io;
+            ctx.controls = controls;
             if (caps.window_system) {
-                ctx.impl.window_system = self.impl.window_system.context();
+                ctx.services.window_system = self.impl.window_system.context();
             }
             if (caps.graphics) {
-                ctx.impl.graphics = self.impl.graphics.graphicsContext();
+                ctx.services.graphics = self.impl.graphics.graphicsContext();
             }
             if (caps.present) {
-                ctx.impl.present = self.presentContext();
+                ctx.services.present = self.presentContext();
             }
             return ctx;
         }

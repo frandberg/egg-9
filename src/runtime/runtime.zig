@@ -12,33 +12,27 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         io: std.Io,
 
         application: Application,
+        application_state: ?*anyopaque = null,
         application_initialized: bool = false,
         frame_arena: std.heap.ArenaAllocator,
 
         fixed_time_step: std.Io.Duration = .fromSeconds(1 / 60),
         is_running: std.atomic.Value(bool) = .init(true),
+        controls: *core.RuntimeControls,
         shutdown: shutdown.State = .{},
 
         platform: platform.Platform(caps),
 
-        pub const genApplicationDesc = core.ApplicationDesc(caps).from;
-        pub const ApplicationDesc = core.ApplicationDesc(caps);
-        pub const PlatformContext = core.PlatformContext(caps);
-        pub const CommandQueue = core.CommandQueue(caps);
-
-        const Application = struct {
-            desc: ApplicationDesc,
-            state: *anyopaque,
-        };
+        pub const Application = core.Application(caps);
+        pub const RuntimeContext = core.RuntimeContext(caps);
 
         pub const Desc = struct {
-            application: ApplicationDesc,
             fixed_time_step: std.Io.Duration = .fromSeconds(1 / 60),
         };
 
         const Self = @This();
 
-        pub fn init(allocator: std.mem.Allocator, io: std.Io, desc: Desc) !*Self {
+        pub fn init(comptime App: type, allocator: std.mem.Allocator, io: std.Io, desc: Desc) !*Self {
             var pltfrm = platform.Platform(caps).init(allocator) catch |err| {
                 return err;
             };
@@ -47,16 +41,22 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             var frame_arena = std.heap.ArenaAllocator.init(allocator);
             errdefer frame_arena.deinit();
 
+            const controls = try allocator.create(core.RuntimeControls);
+            errdefer allocator.destroy(controls);
+            controls.* = .{};
+
             const runtime = try allocator.create(Self);
             errdefer allocator.destroy(runtime);
 
             runtime.* = Self{
                 .allocator = allocator,
                 .io = io,
-                .application = undefined,
+                .application = core.application.reflect.applicationFor(caps, App),
+                .application_state = null,
                 .application_initialized = false,
                 .frame_arena = frame_arena,
                 .fixed_time_step = desc.fixed_time_step,
+                .controls = controls,
                 .platform = pltfrm,
             };
 
@@ -64,7 +64,7 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
 
             runtime.shutdown = try shutdown.install(&runtime.is_running);
 
-            try runtime.initApplication(desc.application);
+            try runtime.initApplication();
             runtime.application_initialized = true;
 
             return runtime;
@@ -81,6 +81,7 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             if (self.application_initialized) {
                 self.deinitApplication();
             }
+            allocator.destroy(self.controls);
             self.frame_arena.deinit();
             self.platform.deinit();
             allocator.destroy(self);
@@ -92,15 +93,11 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
                 const frame_end_time = frame_start_time.addDuration(.{ .clock = .awake, .raw = self.fixed_time_step });
 
                 _ = self.frame_arena.reset(.retain_capacity);
-                var command_queue = CommandQueue{
-                    .allocator = self.frame_arena.allocator(),
-                    .commands = .empty,
-                };
 
                 if (caps.window_system) {
-                    self.processEvents(&command_queue);
+                    self.processEvents();
                 }
-                self.updateApplication(&command_queue, self.fixed_time_step);
+                self.updateApplication(self.fixed_time_step);
                 if (caps.renderer) {
                     try self.renderApplication();
                 }
@@ -111,77 +108,63 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
                     try self.platform.graphcisBackend().present();
                 }
 
-                self.processCommands(&command_queue);
+                if (self.controls.quit_requested) {
+                    self.is_running.store(false, .monotonic);
+                }
 
                 try frame_end_time.wait(self.io);
             }
         }
 
-        fn processCommands(self: *Self, command_queue: *CommandQueue) void {
-            for (command_queue.commands.items) |command| {
-                switch (command) {
-                    .quit => self.is_running.store(false, .monotonic),
-                }
-            }
-        }
-
-        fn processEvents(self: *Self, command_queue: *CommandQueue) void {
+        fn processEvents(self: *Self) void {
             const events = self.platform.windowSystemBackend().pollEvents(self.allocator);
             defer self.allocator.free(events);
             for (events) |event| {
-                self.dispatchEvent(command_queue, event);
+                self.dispatchEvent(event);
             }
         }
 
-        fn initApplication(self: *Self, desc: ApplicationDesc) !void {
-            const state = self.allocator.rawAlloc(desc.size, desc.alignment, @returnAddress()) orelse return error.OutOfMemory;
-            errdefer self.allocator.rawFree(state[0..desc.size], desc.alignment, @returnAddress());
-
-            self.application = .{
-                .desc = desc,
-                .state = @ptrCast(state),
-            };
-
-            if (desc.callbacks.init) |on_init| {
-                try on_init(self.application.state, self.platform.context(self.allocator, self.io));
-            }
+        fn initApplication(self: *Self) !void {
+            var ctx = self.context();
+            self.application_state = try self.application.create(&ctx);
         }
 
         fn deinitApplication(self: *Self) void {
-            const application = self.application;
-
-            if (application.desc.callbacks.deinit) |on_deinit| {
-                on_deinit(application.state);
-            }
-
-            self.allocator.rawFree(@as([*]u8, @ptrCast(application.state))[0..application.desc.size], application.desc.alignment, @returnAddress());
+            const state = self.application_state orelse return;
+            self.application.destroy(state, self.allocator);
+            self.application_state = null;
         }
 
-        fn updateApplication(self: *Self, command_queue: *CommandQueue, time_step: std.Io.Duration) void {
-            if (self.application.desc.callbacks.on_update) |on_update| {
-                on_update(self.application.state, command_queue, time_step) catch |err| {
-                    std.log.err("application update failed: {}", .{err});
-                };
-            }
+        fn updateApplication(self: *Self, time_step: std.Io.Duration) void {
+            const state = self.application_state orelse return;
+            self.application.update(state, time_step) catch |err| {
+                std.log.err("application update failed: {}", .{err});
+            };
         }
 
         fn renderApplication(self: *Self) !void {
+            const state = self.application_state orelse return;
             const renderer = try self.platform.graphcisBackend().beginRendering();
-            if (self.application.desc.callbacks.additional_capabilities.on_render) |on_render| {
-                on_render(self.application.state, renderer) catch |err| {
+            if (self.application.additional_callbacks.on_render) |on_render| {
+                on_render(state, renderer) catch |err| {
                     std.log.err("application render failed: {}", .{err});
                 };
             }
             try self.platform.graphcisBackend().endRendering();
         }
 
-        fn dispatchEvent(self: *Self, command_queue: *CommandQueue, event: core.WindowSystem.Event) void {
-            if (self.application.desc.callbacks.additional_capabilities.on_event) |on_event| {
-                _ = on_event(self.application.state, command_queue, event) catch |err| {
+        fn dispatchEvent(self: *Self, event: core.WindowSystem.Event) void {
+            const state = self.application_state orelse return;
+            if (self.application.additional_callbacks.on_event) |on_event| {
+                _ = on_event(state, event) catch |err| {
                     std.log.err("application event failed: {}", .{err});
                     return;
                 };
             }
+        }
+
+        fn context(self: *Self) RuntimeContext {
+            return self.platform.context(self.allocator, self.io, self.controls);
         }
     };
 }

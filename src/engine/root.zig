@@ -9,10 +9,8 @@ pub const Presentation = Core.Presentation;
 pub const Asset = @import("asset/root.zig");
 pub const TransformStore = transform_store.Store;
 
-pub const Command = Core.Command;
-pub const CommandQueue = Core.CommandQueue;
-pub const ApplicationDesc = Core.ApplicationDesc;
+pub const Application = Core.Application;
 pub const PlatformCapabilities = Core.PlatformCapabilities;
-pub const PlatformContext = Core.PlatformContext;
+pub const RuntimeContext = Core.RuntimeContext;
 
 pub const BatchRenderer = @import("batch_renderer/BatchRenderer.zig");

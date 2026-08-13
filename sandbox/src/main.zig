@@ -13,9 +13,7 @@ const platform_caps = rt.PlatformCapabilities{
 const Runtime = rt.Runtime(platform_caps);
 
 pub fn main(init: std.process.Init) !void {
-    const runtime = try Runtime.init(init.gpa, init.io, .{
-        .application = Runtime.genApplicationDesc(Application),
-    });
+    const runtime = try Runtime.init(Application, init.gpa, init.io, .{});
     defer runtime.deinit();
 
     try runtime.run();
