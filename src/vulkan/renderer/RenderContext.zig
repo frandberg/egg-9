@@ -49,7 +49,7 @@ pub fn deinit(self: *RenderContext) void {
     }
 }
 
-pub fn begin(self: *RenderContext) !void {
+pub fn begin(self: *RenderContext, resource_manager: *ResourceManager) !void {
     if (self.frame_ctx_idx != null) return error.FrameAlreadyActive;
 
     const frame_ctx_idx = self.frame_index % max_frames_in_flight;
@@ -57,6 +57,7 @@ pub fn begin(self: *RenderContext) !void {
     const frame_ctx = &self.frame_ctxs[frame_ctx_idx];
 
     try frame_ctx.submission_tracker.waitAndReset(self.core_handles.device, std.math.maxInt(u64));
+    try resource_manager.resetTransientShaderDataSetPools(frame_ctx_idx);
 
     try frame_ctx.begin();
 

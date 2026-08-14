@@ -1,29 +1,8 @@
 const std = @import("std");
 
-const Asset = @import("Asset.zig");
+const Asset = @import("types.zig");
 
 const Registry = @This();
-
-pub const View = struct {
-    ptr: *const anyopaque,
-    getFn: *const fn (*const anyopaque, Asset.Handle) ?Asset.Info,
-
-    pub fn get(self: View, handle: Asset.Handle) ?Asset.Info {
-        return self.getFn(self.ptr, handle);
-    }
-
-    pub fn getTexture(self: View, handle: Asset.TextureHandle) ?Asset.Info {
-        const info = self.get(.{ .texture = handle }) orelse return null;
-        std.debug.assert(info.kind() == .texture);
-        return info;
-    }
-
-    pub fn getShader(self: View, handle: Asset.ShaderHandle) ?Asset.Info {
-        const info = self.get(.{ .shader = handle }) orelse return null;
-        std.debug.assert(info.kind() == .shader);
-        return info;
-    }
-};
 
 allocator: std.mem.Allocator,
 by_handle: std.AutoHashMapUnmanaged(Asset.Handle, Asset.Info) = .empty,
@@ -38,13 +17,6 @@ pub fn deinit(self: *Registry) void {
         self.freeInfo(entry.value_ptr.*);
     }
     self.by_handle.deinit(self.allocator);
-}
-
-pub fn view(self: *const Registry) View {
-    return .{
-        .ptr = self,
-        .getFn = getFromView,
-    };
 }
 
 pub fn put(self: *Registry, info: Asset.Info) !void {
@@ -129,11 +101,6 @@ fn dupeInfo(self: *Registry, info: Asset.Info) !Asset.Info {
 fn freeInfo(self: *Registry, info: Asset.Info) void {
     self.allocator.free(info.source_path);
     self.allocator.free(info.artifact_path);
-}
-
-fn getFromView(ptr: *const anyopaque, handle: Asset.Handle) ?Asset.Info {
-    const registry: *const Registry = @ptrCast(@alignCast(ptr));
-    return registry.get(handle);
 }
 
 test "registry stores and retrieves copied asset info" {

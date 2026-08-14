@@ -22,6 +22,7 @@ const PipelineMap = std.AutoHashMapUnmanaged(Gfx.Pipeline.Handle, Pipeline);
 const TextureMap = std.AutoHashMapUnmanaged(Gfx.Texture.Handle, Texture);
 const SamplerMap = std.AutoHashMapUnmanaged(Gfx.Sampler.Handle, Sampler);
 const ShaderDataLayoutMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.LayoutHandle, ShaderData.Layout);
+const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetPoolHandle, ShaderData.SetPool);
 const ShaderDataSetMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetHandle, ShaderData.Set);
 
 const ResourceManager = @This();
@@ -36,6 +37,7 @@ host_visible_buffer_memory: HostVisibleMemoryMap = .empty,
 textures: TextureMap = .empty,
 samplers: SamplerMap = .empty,
 shader_data_layouts: ShaderDataLayoutMap = .empty,
+shader_data_set_pools: ShaderDataSetPoolMap = .empty,
 shader_data_sets: ShaderDataSetMap = .empty,
 active_writes: ActiveWriteStore = .{},
 
@@ -51,6 +53,7 @@ pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) ResourceMa
         .textures = .empty,
         .samplers = .empty,
         .shader_data_layouts = .empty,
+        .shader_data_set_pools = .empty,
         .shader_data_sets = .empty,
         .pipeline_layouts = .empty,
         .pipelines = .empty,
@@ -72,11 +75,13 @@ pub fn deinit(self: *ResourceManager) void {
     }
     self.pipeline_layouts.deinit(self.allocator);
 
-    var shader_data_set_it = self.shader_data_sets.iterator();
-    while (shader_data_set_it.next()) |kv| {
+    self.shader_data_sets.deinit(self.allocator);
+
+    var shader_data_set_pool_it = self.shader_data_set_pools.iterator();
+    while (shader_data_set_pool_it.next()) |kv| {
         kv.value_ptr.destroy(&self.core_handles);
     }
-    self.shader_data_sets.deinit(self.allocator);
+    self.shader_data_set_pools.deinit(self.allocator);
 
     var shader_data_layout_it = self.shader_data_layouts.iterator();
     while (shader_data_layout_it.next()) |kv| {
@@ -331,14 +336,72 @@ pub fn destroyShaderDataLayout(self: *ResourceManager, layout_handle: Gfx.Shader
     layout.destroy(self.allocator, &self.core_handles);
 }
 
-pub fn createShaderDataSet(self: *ResourceManager, set_handle: Gfx.ShaderData.SetHandle, layout_handle: Gfx.ShaderData.LayoutHandle) !void {
+pub fn createShaderDataSetPool(self: *ResourceManager, pool_handle: Gfx.ShaderData.SetPoolHandle, desc: Gfx.ShaderData.SetPoolDesc) !void {
+    if (self.shader_data_set_pools.contains(pool_handle)) return error.ShaderDataSetPoolAlreadyExists;
+
+    const pool = try ShaderData.SetPool.create(self.allocator, &self.core_handles, desc);
+    errdefer pool.destroy(&self.core_handles);
+
+    try self.shader_data_set_pools.put(self.allocator, pool_handle, pool);
+}
+
+pub fn destroyShaderDataSetPool(self: *ResourceManager, pool_handle: Gfx.ShaderData.SetPoolHandle) void {
+    const pool = if (self.shader_data_set_pools.fetchRemove(pool_handle)) |kv| kv.value else {
+        log.err("Trying to destroy non-existent shader data set pool: {f}", .{pool_handle});
+        return;
+    };
+
+    self.removeShaderDataSetsForPool(pool_handle);
+    pool.destroy(&self.core_handles);
+}
+
+pub fn allocateShaderDataSet(self: *ResourceManager, set_handle: Gfx.ShaderData.SetHandle, pool_handle: Gfx.ShaderData.SetPoolHandle, layout_handle: Gfx.ShaderData.LayoutHandle) !bool {
     if (self.shader_data_sets.contains(set_handle)) return error.ShaderDataSetAlreadyExists;
     const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
+    const pool_union = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
+    const cost = ShaderData.layoutCost(layout);
 
-    const set = try ShaderData.Set.create(self.allocator, &self.core_handles, layout_handle, layout);
-    errdefer set.destroy(&self.core_handles);
+    return switch (pool_union.*) {
+        .persistent => |*pool| blk: {
+            const descriptor_set = (try pool.allocate(&self.core_handles, layout, cost)) orelse break :blk false;
+            errdefer pool.free(&self.core_handles, descriptor_set, cost);
 
-    try self.shader_data_sets.put(self.allocator, set_handle, set);
+            try self.shader_data_sets.put(self.allocator, set_handle, .{
+                .handle = descriptor_set,
+                .layout_handle = layout_handle,
+                .pool_handle = pool_handle,
+                .usage = .persistent,
+                .frame_index = null,
+                .cost = cost,
+            });
+            break :blk true;
+        },
+        .transient => error.ShaderDataSetPoolUsageMismatch,
+    };
+}
+
+pub fn allocateTransientShaderDataSet(self: *ResourceManager, set_handle: Gfx.ShaderData.SetHandle, pool_handle: Gfx.ShaderData.SetPoolHandle, layout_handle: Gfx.ShaderData.LayoutHandle, frame_index: usize) !bool {
+    if (self.shader_data_sets.contains(set_handle)) return error.ShaderDataSetAlreadyExists;
+    const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
+    const pool_union = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
+    const cost = ShaderData.layoutCost(layout);
+
+    return switch (pool_union.*) {
+        .persistent => error.ShaderDataSetPoolUsageMismatch,
+        .transient => |*pool| blk: {
+            const descriptor_set = (try pool.allocate(&self.core_handles, frame_index, layout, cost)) orelse break :blk false;
+
+            try self.shader_data_sets.put(self.allocator, set_handle, .{
+                .handle = descriptor_set,
+                .layout_handle = layout_handle,
+                .pool_handle = pool_handle,
+                .usage = .transient,
+                .frame_index = frame_index,
+                .cost = cost,
+            });
+            break :blk true;
+        },
+    };
 }
 
 pub fn getShaderDataSet(self: *const ResourceManager, set_handle: Gfx.ShaderData.SetHandle) ?*const ShaderData.Set {
@@ -348,16 +411,128 @@ pub fn getShaderDataSet(self: *const ResourceManager, set_handle: Gfx.ShaderData
 pub fn writeShaderData(self: *ResourceManager, set_handle: Gfx.ShaderData.SetHandle, writes: []const Gfx.ShaderData.Write) !void {
     const set = self.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
     const layout = self.getShaderDataLayout(set.layout_handle) orelse return error.ShaderDataLayoutNotFound;
-    try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, writes, &self.buffers, &self.textures, &self.samplers);
+
+    var arena_state = std.heap.ArenaAllocator.init(self.allocator);
+    defer arena_state.deinit();
+
+    const arena = arena_state.allocator();
+    const resolved_writes = try arena.alloc(ShaderData.ResolvedWrite, writes.len);
+    for (writes, resolved_writes) |write, *resolved_write| {
+        resolved_write.* = .{
+            .binding = write.binding,
+            .array_element = write.array_element,
+            .value = try self.resolveShaderDataValue(write.value),
+        };
+    }
+
+    try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved_writes);
 }
 
-pub fn destroyShaderDataSet(self: *ResourceManager, set_handle: Gfx.ShaderData.SetHandle) void {
+fn resolveShaderDataValue(self: *const ResourceManager, value: Gfx.ShaderData.Value) !ShaderData.ResolvedValue {
+    return switch (value) {
+        .uniform_buffer => |range| blk: {
+            const buffer = self.buffers.getPtr(range.buffer) orelse return error.BufferNotFound;
+            break :blk .{ .uniform_buffer = .{
+                .buffer = buffer.handle,
+                .offset = range.offset,
+                .size = range.size,
+            } };
+        },
+        .storage_buffer => |range| blk: {
+            const buffer = self.buffers.getPtr(range.buffer) orelse return error.BufferNotFound;
+            break :blk .{ .storage_buffer = .{
+                .buffer = buffer.handle,
+                .offset = range.offset,
+                .size = range.size,
+            } };
+        },
+        .texture => |texture_handle| blk: {
+            const texture = self.textures.getPtr(texture_handle) orelse return error.TextureNotFound;
+            break :blk .{ .texture = .{
+                .image_view = texture.image.view,
+            } };
+        },
+        .sampler => |sampler_handle| blk: {
+            const sampler = self.samplers.getPtr(sampler_handle) orelse return error.SamplerNotFound;
+            break :blk .{ .sampler = sampler.handle };
+        },
+        .texture_sampler => |pair| blk: {
+            const texture = self.textures.getPtr(pair.texture) orelse return error.TextureNotFound;
+            const sampler = self.samplers.getPtr(pair.sampler) orelse return error.SamplerNotFound;
+            break :blk .{ .texture_sampler = .{
+                .image_view = texture.image.view,
+                .sampler = sampler.handle,
+            } };
+        },
+    };
+}
+
+pub fn freeShaderDataSet(self: *ResourceManager, set_handle: Gfx.ShaderData.SetHandle) void {
     const set = if (self.shader_data_sets.fetchRemove(set_handle)) |kv| kv.value else {
         log.err("Trying to destroy non-existent shader data set: {f}", .{set_handle});
         return;
     };
 
-    set.destroy(&self.core_handles);
+    if (set.usage != .persistent) {
+        log.err("Trying to free transient shader data set: {f}", .{set_handle});
+        return;
+    }
+
+    const pool_union = self.shader_data_set_pools.getPtr(set.pool_handle) orelse {
+        log.err("Trying to free shader data set {f} from missing pool: {f}", .{ set_handle, set.pool_handle });
+        return;
+    };
+
+    switch (pool_union.*) {
+        .persistent => |*pool| pool.free(&self.core_handles, set.handle, set.cost),
+        .transient => log.err("Trying to free persistent shader data set {f} from transient pool: {f}", .{ set_handle, set.pool_handle }),
+    }
+}
+
+pub fn resetTransientShaderDataSetPools(self: *ResourceManager, frame_index: usize) !void {
+    self.removeTransientShaderDataSetsForFrame(frame_index);
+
+    var it = self.shader_data_set_pools.iterator();
+    while (it.next()) |kv| {
+        switch (kv.value_ptr.*) {
+            .persistent => {},
+            .transient => |*pool| try pool.reset(&self.core_handles, frame_index),
+        }
+    }
+}
+
+fn removeShaderDataSetsForPool(self: *ResourceManager, pool_handle: Gfx.ShaderData.SetPoolHandle) void {
+    while (true) {
+        var handle_to_remove: ?Gfx.ShaderData.SetHandle = null;
+        var it = self.shader_data_sets.iterator();
+        while (it.next()) |kv| {
+            if (kv.value_ptr.pool_handle.eql(pool_handle)) {
+                handle_to_remove = kv.key_ptr.*;
+                break;
+            }
+        }
+
+        if (handle_to_remove) |set_handle| {
+            _ = self.shader_data_sets.remove(set_handle);
+        } else break;
+    }
+}
+
+fn removeTransientShaderDataSetsForFrame(self: *ResourceManager, frame_index: usize) void {
+    while (true) {
+        var handle_to_remove: ?Gfx.ShaderData.SetHandle = null;
+        var it = self.shader_data_sets.iterator();
+        while (it.next()) |kv| {
+            if (kv.value_ptr.usage == .transient and kv.value_ptr.frame_index.? == frame_index) {
+                handle_to_remove = kv.key_ptr.*;
+                break;
+            }
+        }
+
+        if (handle_to_remove) |set_handle| {
+            _ = self.shader_data_sets.remove(set_handle);
+        } else break;
+    }
 }
 
 pub fn createPipelineLayout(self: *ResourceManager, layout_handle: Gfx.PipelineLayout.Handle, desc: Gfx.PipelineLayout.Desc) !void {

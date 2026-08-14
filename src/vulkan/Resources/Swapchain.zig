@@ -197,10 +197,10 @@ fn attachment(self: *Swapchain, image_index: u32) *Image {
 }
 
 fn destroySwapchainResources(self: *const Swapchain, core_handles: *const Core.Handles) void {
-    core_handles.device.destroySwapchainKHR(self.swapchain, core_handles.vk_allocator);
     for (self.attachments[0..self.image_count]) |att| {
         core_handles.device.destroyImageView(att.view, core_handles.vk_allocator);
     }
+    core_handles.device.destroySwapchainKHR(self.swapchain, core_handles.vk_allocator);
 }
 
 fn isEmpty(self: *Swapchain, core_handles: *const Core.Handles) !bool {

@@ -44,10 +44,17 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     });
     const core_import = std.Build.Module.Import{ .name = "core", .module = core };
 
+    const asset = b.addModule("asset", .{
+        .root_source_file = b.path("src/engine/asset/root.zig"),
+        .target = target,
+        .imports = &.{ core_import, math_import, utils_import, zigimg_import },
+    });
+    const asset_import = std.Build.Module.Import{ .name = "asset", .module = asset };
+
     const engine = b.addModule("egg-9", .{
         .root_source_file = b.path("src/engine/root.zig"),
         .target = target,
-        .imports = &.{ core_import, math_import, utils_import, zigimg_import },
+        .imports = &.{ asset_import, core_import, math_import, utils_import },
     });
     const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
 
@@ -105,11 +112,12 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .root_source_file = b.path("src/tools/asset_manifest/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ engine_import, math_import, utils_import },
+        .imports = &.{asset_import},
     });
 
     return .{
         .engine = engine,
+        .asset = asset,
         .core = core,
         .vulkan_api = vulkan_api,
         .glfw_api = glfw_api,
@@ -212,6 +220,7 @@ fn compileGlslShader(
 
 const Modules = struct {
     engine: *std.Build.Module,
+    asset: *std.Build.Module,
     core: *std.Build.Module,
     vulkan_api: *std.Build.Module,
     glfw_api: *std.Build.Module,

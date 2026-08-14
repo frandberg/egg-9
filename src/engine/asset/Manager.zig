@@ -2,7 +2,7 @@ const std = @import("std");
 const core = @import("core");
 
 const Graphics = core.Graphics;
-const Asset = @import("Asset.zig");
+const Asset = @import("types.zig");
 const ImageLoader = @import("ImageLoader.zig");
 const Registry = @import("Registry.zig");
 
@@ -29,12 +29,12 @@ pub fn Manager(comptime config: Config) type {
 
         allocator: std.mem.Allocator,
         io: std.Io,
-        registry: Registry.View,
+        registry: *const Registry,
         artifact_root_path: []const u8,
         impl: Impl(config),
         loaded: std.AutoHashMapUnmanaged(Asset.Handle, LoadedAsset) = .empty,
 
-        pub fn initWithGraphics(allocator: std.mem.Allocator, io: std.Io, registry: Registry.View, graphics: Graphics.Context, artifact_root_path: []const u8) !Self {
+        pub fn initWithGraphics(allocator: std.mem.Allocator, io: std.Io, registry: *const Registry, graphics: Graphics.Context, artifact_root_path: []const u8) !Self {
             if (!config.graphics) {
                 @compileError("Asset manager was not configured with graphics support.");
             }
@@ -62,13 +62,13 @@ pub fn Manager(comptime config: Config) type {
             self.allocator.free(self.artifact_root_path);
         }
 
-        pub fn loadTexture(self: *Self, handle: Asset.TextureHandle) !Asset.TextureHandle {
+        pub fn loadTexture(self: *Self, handle: Asset.TextureHandle) !void {
             if (!config.graphics) {
                 @compileError("Texture assets require graphics support.");
             }
 
             const asset_handle = Asset.Handle{ .texture = handle };
-            if (self.loaded.contains(asset_handle)) return handle;
+            if (self.loaded.contains(asset_handle)) return;
             const info = self.registry.getTexture(handle) orelse return error.AssetNotFound;
 
             const artifact_path = try self.resolveArtifactPath(info.artifact_path);
@@ -91,7 +91,6 @@ pub fn Manager(comptime config: Config) type {
             try self.impl.graphics.endTextureWrite(texture_write);
 
             try self.loaded.put(self.allocator, asset_handle, .{ .texture = graphics_texture });
-            return handle;
         }
 
         pub fn texture(self: *const Self, handle: Asset.TextureHandle) !Graphics.Texture.Handle {
@@ -106,19 +105,34 @@ pub fn Manager(comptime config: Config) type {
             };
         }
 
-        pub fn loadShader(self: *Self, handle: Asset.ShaderHandle) !Asset.ShaderHandle {
+        pub fn unloadTexture(self: *Self, handle: Asset.TextureHandle) void {
+            self.unload(.{ .texture = handle });
+        }
+
+        pub fn isTextureLoaded(self: *const Self, handle: Asset.TextureHandle) bool {
+            return self.isLoaded(.{ .texture = handle });
+        }
+
+        pub fn loadShader(self: *Self, handle: Asset.ShaderHandle) !void {
             if (!config.graphics) {
                 @compileError("Shader assets require graphics support.");
             }
 
             const asset_handle = Asset.Handle{ .shader = handle };
-            if (self.loaded.contains(asset_handle)) return handle;
+            if (self.loaded.contains(asset_handle)) return;
             _ = self.registry.getShader(handle) orelse return error.AssetNotFound;
             try self.loaded.put(self.allocator, asset_handle, .{ .shader = {} });
-            return handle;
         }
 
-        pub fn unload(self: *Self, handle: Asset.Handle) void {
+        pub fn unloadShader(self: *Self, handle: Asset.ShaderHandle) void {
+            self.unload(.{ .shader = handle });
+        }
+
+        pub fn isShaderLoaded(self: *const Self, handle: Asset.ShaderHandle) bool {
+            return self.isLoaded(.{ .shader = handle });
+        }
+
+        fn unload(self: *Self, handle: Asset.Handle) void {
             const kv = self.loaded.fetchRemove(handle) orelse return;
             switch (kv.value) {
                 .texture => |graphics_texture| self.impl.graphics.destroyTexture(graphics_texture),
@@ -126,7 +140,7 @@ pub fn Manager(comptime config: Config) type {
             }
         }
 
-        pub fn isLoaded(self: *const Self, handle: Asset.Handle) bool {
+        fn isLoaded(self: *const Self, handle: Asset.Handle) bool {
             return self.loaded.contains(handle);
         }
 
@@ -180,9 +194,9 @@ test "manager validates loaded asset kind" {
         .vtab = undefined,
     };
 
-    var manager = try Manager(.{ .graphics = true }).initWithGraphics(std.testing.allocator, std.testing.io, registry.view(), graphics, ".");
+    var manager = try Manager(.{ .graphics = true }).initWithGraphics(std.testing.allocator, std.testing.io, &registry, graphics, ".");
     defer manager.deinit();
 
-    _ = try manager.loadShader(handle);
-    try std.testing.expect(manager.isLoaded(.{ .shader = handle }));
+    try manager.loadShader(handle);
+    try std.testing.expect(manager.isShaderLoaded(handle));
 }

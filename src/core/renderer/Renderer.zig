@@ -40,6 +40,16 @@ pub fn bindShaderData(self: Renderer, layout: PipelineLayout.Handle, slot: u32, 
     try self.vtab.bindShaderData(self.ctx, layout, slot, set);
 }
 
+pub fn allocateTransientShaderDataSet(self: Renderer, pool: ShaderData.SetPoolHandle, layout: ShaderData.LayoutHandle) !?ShaderData.SetHandle {
+    const set_handle = ShaderData.SetHandle.next();
+    if (!try self.vtab.allocateTransientShaderDataSet(self.ctx, set_handle, pool, layout)) return null;
+    return set_handle;
+}
+
+pub fn writeShaderData(self: Renderer, set: ShaderData.SetHandle, writes: []const ShaderData.Write) !void {
+    try self.vtab.writeShaderData(self.ctx, set, writes);
+}
+
 pub fn setShaderConstants(self: Renderer, layout: PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
     try self.vtab.setShaderConstants(self.ctx, layout, offset, bytes);
 }
@@ -59,6 +69,8 @@ pub const VTab = struct {
     bindVertexBuffer: *const fn (*anyopaque, Buffer.Handle, u64) anyerror!void,
     bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) anyerror!void,
     bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) anyerror!void,
+    allocateTransientShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!bool,
+    writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
     setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) anyerror!void,
     draw: *const fn (*anyopaque, u32, u32, u32, u32) anyerror!void,
     drawIndexed: *const fn (*anyopaque, u32, u32, u32, i32, u32) anyerror!void,

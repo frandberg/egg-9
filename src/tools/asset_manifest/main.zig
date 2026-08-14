@@ -1,7 +1,5 @@
 const std = @import("std");
-const engine = @import("egg-9");
-
-const Asset = engine.Asset;
+const Asset = @import("asset");
 
 const Entry = Asset.Info;
 

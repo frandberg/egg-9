@@ -99,11 +99,11 @@ pub fn cancelTextureWrite(self: Context, write: Texture.WriteDesc) void {
     self.vtab.cancelTextureWrite(self.ctx, write);
 }
 
-pub fn uploadTexture(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc, reader: *std.Io.Reader) !void {
+pub fn uploadTextureSlice(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc, write_bytes: []const u8) !void {
     const write = try self.beginTextureWrite(texture_handle, desc);
     errdefer self.cancelTextureWrite(write);
 
-    try reader.readSliceAll(write.bytes);
+    @memcpy(write.bytes, write_bytes);
     try self.endTextureWrite(write);
 }
 
@@ -131,9 +131,19 @@ pub fn destroyShaderDataLayout(self: Context, layout_handle: ShaderData.LayoutHa
     self.vtab.destroyShaderDataLayout(self.ctx, layout_handle);
 }
 
-pub fn createShaderDataSet(self: Context, layout_handle: ShaderData.LayoutHandle) !ShaderData.SetHandle {
+pub fn createShaderDataSetPool(self: Context, desc: ShaderData.SetPoolDesc) !ShaderData.SetPoolHandle {
+    const pool_handle = ShaderData.SetPoolHandle.next();
+    try self.vtab.createShaderDataSetPool(self.ctx, pool_handle, desc);
+    return pool_handle;
+}
+
+pub fn destroyShaderDataSetPool(self: Context, pool_handle: ShaderData.SetPoolHandle) void {
+    self.vtab.destroyShaderDataSetPool(self.ctx, pool_handle);
+}
+
+pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandle, layout_handle: ShaderData.LayoutHandle) !?ShaderData.SetHandle {
     const set_handle = ShaderData.SetHandle.next();
-    try self.vtab.createShaderDataSet(self.ctx, set_handle, layout_handle);
+    if (!try self.vtab.allocateShaderDataSet(self.ctx, set_handle, pool_handle, layout_handle)) return null;
     return set_handle;
 }
 
@@ -141,8 +151,8 @@ pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: 
     try self.vtab.writeShaderData(self.ctx, set_handle, writes);
 }
 
-pub fn destroyShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
-    self.vtab.destroyShaderDataSet(self.ctx, set_handle);
+pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
+    self.vtab.freeShaderDataSet(self.ctx, set_handle);
 }
 
 pub fn createPipelineLayout(self: Context, desc: PipelineLayout.Desc) !PipelineLayout.Handle {
@@ -186,9 +196,11 @@ pub const VTab = struct {
     destroySampler: *const fn (*anyopaque, Sampler.Handle) void,
     createShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutHandle, ShaderData.LayoutDesc) anyerror!void,
     destroyShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutHandle) void,
-    createShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.LayoutHandle) anyerror!void,
+    createShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle, ShaderData.SetPoolDesc) anyerror!void,
+    destroyShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle) void,
+    allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!bool,
     writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
-    destroyShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle) void,
+    freeShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle) void,
     createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle, PipelineLayout.Desc) anyerror!void,
     destroyPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle) void,
     createGraphicsPipeline: *const fn (*anyopaque, Pipeline.Handle, Pipeline.GraphicsDesc) anyerror!void,

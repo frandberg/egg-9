@@ -117,7 +117,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
         }
 
         pub fn beginRendering(self: *VulkanBackend) !Renderer {
-            try self.renderContext().begin();
+            try self.renderContext().begin(&self.resource_manager);
             return .{
                 .ctx = self,
                 .vtab = &renderer_vtab,
@@ -292,9 +292,19 @@ pub fn Backend(comptime config: Graphics.Config) type {
             self.resource_manager.destroyShaderDataLayout(layout_handle);
         }
 
-        fn createShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, layout_handle: Graphics.ShaderData.LayoutHandle) anyerror!void {
+        fn createShaderDataSetPool(ctx: *anyopaque, pool_handle: Graphics.ShaderData.SetPoolHandle, desc: Graphics.ShaderData.SetPoolDesc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.createShaderDataSet(set_handle, layout_handle);
+            try self.resource_manager.createShaderDataSetPool(pool_handle, desc);
+        }
+
+        fn destroyShaderDataSetPool(ctx: *anyopaque, pool_handle: Graphics.ShaderData.SetPoolHandle) void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            self.resource_manager.destroyShaderDataSetPool(pool_handle);
+        }
+
+        fn allocateShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, pool_handle: Graphics.ShaderData.SetPoolHandle, layout_handle: Graphics.ShaderData.LayoutHandle) anyerror!bool {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            return try self.resource_manager.allocateShaderDataSet(set_handle, pool_handle, layout_handle);
         }
 
         fn writeShaderData(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, writes: []const Graphics.ShaderData.Write) anyerror!void {
@@ -302,9 +312,9 @@ pub fn Backend(comptime config: Graphics.Config) type {
             try self.resource_manager.writeShaderData(set_handle, writes);
         }
 
-        fn destroyShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle) void {
+        fn freeShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroyShaderDataSet(set_handle);
+            self.resource_manager.freeShaderDataSet(set_handle);
         }
 
         fn createPipelineLayout(ctx: *anyopaque, layout_handle: Graphics.PipelineLayout.Handle, desc: Graphics.PipelineLayout.Desc) anyerror!void {
@@ -360,6 +370,17 @@ pub fn Backend(comptime config: Graphics.Config) type {
             self.renderContext().bindShaderData(layout_handle, set_handle, slot);
         }
 
+        fn allocateTransientShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, pool_handle: Graphics.ShaderData.SetPoolHandle, layout_handle: Graphics.ShaderData.LayoutHandle) anyerror!bool {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const frame_ctx_idx = self.renderContext().frame_ctx_idx orelse return error.NoActiveFrame;
+            return try self.resource_manager.allocateTransientShaderDataSet(set_handle, pool_handle, layout_handle, frame_ctx_idx);
+        }
+
+        fn writeRendererShaderData(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, writes: []const Graphics.ShaderData.Write) anyerror!void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            try self.resource_manager.writeShaderData(set_handle, writes);
+        }
+
         fn setShaderConstants(ctx: *anyopaque, layout_handle: Graphics.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.renderContext().setShaderConstants(layout_handle, offset, bytes);
@@ -398,9 +419,11 @@ pub fn Backend(comptime config: Graphics.Config) type {
             .destroySampler = &destroySampler,
             .createShaderDataLayout = &createShaderDataLayout,
             .destroyShaderDataLayout = &destroyShaderDataLayout,
-            .createShaderDataSet = &createShaderDataSet,
+            .createShaderDataSetPool = &createShaderDataSetPool,
+            .destroyShaderDataSetPool = &destroyShaderDataSetPool,
+            .allocateShaderDataSet = &allocateShaderDataSet,
             .writeShaderData = &writeShaderData,
-            .destroyShaderDataSet = &destroyShaderDataSet,
+            .freeShaderDataSet = &freeShaderDataSet,
             .createPipelineLayout = createPipelineLayout,
             .destroyPipelineLayout = destroyPipelineLayout,
             .createGraphicsPipeline = createGraphicsPipeline,
@@ -414,6 +437,8 @@ pub fn Backend(comptime config: Graphics.Config) type {
             .bindVertexBuffer = &bindVertexBuffer,
             .bindIndexBuffer = &bindIndexBuffer,
             .bindShaderData = &bindShaderData,
+            .allocateTransientShaderDataSet = &allocateTransientShaderDataSet,
+            .writeShaderData = &writeRendererShaderData,
             .setShaderConstants = &setShaderConstants,
             .draw = &draw,
             .drawIndexed = &drawIndexed,

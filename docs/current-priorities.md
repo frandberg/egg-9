@@ -1,8 +1,8 @@
 # Current Priorities
 
 ## Immediate
-- Implement graphics pipelines in a solid and expandable way that integrates with the rest of the vulkan backend
-  and create the add it to the api agnsotic interface.
+Create a batch renderer with that uses what we've abstracted in the graphics and rendering features. 
+Make this a simple api so that sanbox app can become clean.
 
 
 
@@ -13,15 +13,15 @@
   `zig build install && ./zig-out/bin/Sandbox & pid=$!; sleep 3; kill -INT "$pid"; wait "$pid"`.
 - Do not rely on interrupting `zig build sandbox`; that can signal the build runner instead of the spawned app and leave the window open.
 - Never run the sandbox without sending an interrupt within a few seconds.
+- If a build fails, do to unrelated errors, do not assume the sandbox is valid, ask before refactoring other parts of the code 
+  to make the build work.
 
 
 ## Future 
-  - Build and ECS so that we can build higher level systems that operate on Scenes.
-  - Build a test renderer using the new graphics and rendering features and the ECS.
-
+Add more engine systems and refine graphic capabilities.
+Build out sandbox in accordance with the engine features and capabilities to 
+test the engines capabilities.
 
 
 ## Avoid For Now
-
 - Scene graph complexity in the core.
-- Do not touch or consider `src/engine/batch_renderer` for now; it is not ready and sandbox is not using it.

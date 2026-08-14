@@ -1,12 +1,12 @@
-pub const Asset = @import("Asset.zig");
+const types = @import("types.zig");
 pub const Registry = @import("Registry.zig");
 const manager = @import("Manager.zig");
 
 pub const Config = manager.Config;
 pub const Manager = manager.Manager;
 
-pub const Kind = Asset.Kind;
-pub const Handle = Asset.Handle;
-pub const Info = Asset.Info;
-pub const TextureHandle = Asset.TextureHandle;
-pub const ShaderHandle = Asset.ShaderHandle;
+pub const Kind = types.Kind;
+pub const Handle = types.Handle;
+pub const Info = types.Info;
+pub const TextureHandle = types.TextureHandle;
+pub const ShaderHandle = types.ShaderHandle;
