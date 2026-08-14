@@ -21,6 +21,14 @@ pub fn Vec2(comptime T: type) type {
     return extern struct {
         x: T,
         y: T,
+
+        pub fn fromVec3(vec3: Vec3(T)) Vec2(T) {
+            return Vec2(T){ .x = vec3.x, .y = vec3.y };
+        }
+
+        pub fn fromVec4(vec4: Vec4(T)) Vec2(T) {
+            return Vec2(T){ .x = vec4.x, .y = vec4.y };
+        }
     };
 }
 
@@ -29,6 +37,14 @@ pub fn Vec3(comptime T: type) type {
         x: T,
         y: T,
         z: T,
+
+        pub fn fromVec2(vec2: Vec2(T), z: T) Vec3(T) {
+            return Vec3(T){ .x = vec2.x, .y = vec2.y, .z = z };
+        }
+
+        pub fn fromVec4(vec4: Vec4(T)) Vec3(T) {
+            return Vec3(T){ .x = vec4.x, .y = vec4.y, .z = vec4.z };
+        }
     };
 }
 
@@ -38,6 +54,14 @@ pub fn Vec4(comptime T: type) type {
         y: T,
         z: T,
         w: T,
+
+        pub fn fromVec2(vec2: Vec2(T), z: T, w: T) Vec4(T) {
+            return Vec4(T){ .x = vec2.x, .y = vec2.y, .z = z, .w = w };
+        }
+
+        pub fn fromVec3(vec3: Vec3(T), w: T) Vec4(T) {
+            return Vec4(T){ .x = vec3.x, .y = vec3.y, .z = vec3.z, .w = w };
+        }
     };
 }
 

@@ -182,7 +182,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
             return try self.presentContext().surfaceSize(surface_handle);
         }
 
-        fn surfaceFormat(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle) anyerror!Graphics.format.Color {
+        fn surfaceFormat(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle) anyerror!Graphics.Format.Color {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             return try self.presentContext().surfaceFormat(surface_handle);
         }
@@ -195,11 +195,10 @@ pub fn Backend(comptime config: Graphics.Config) type {
         fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, usage: Graphics.Buffer.Binding, size: usize) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createStaticBuffer(buffer_handle, usage, size);
-            errdefer self.resource_manager.destroyBuffer(buffer_handle);
         }
-        fn createDynamicBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, size: usize, usage: Graphics.Buffer.Binding) anyerror!void {
+        fn createDynamicBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, usage: Graphics.Buffer.Binding, size: usize) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            _ = try self.resource_manager.createDynamicBuffer(buffer_handle, usage, size);
+            try self.resource_manager.createDynamicBuffer(buffer_handle, usage, size);
         }
 
         fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, offset: u64, size: usize) anyerror!Graphics.Buffer.WriteDesc {

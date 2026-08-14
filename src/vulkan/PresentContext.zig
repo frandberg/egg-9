@@ -67,7 +67,7 @@ pub fn surfaceSize(self: *PresentContext, surface_handle: Gfx.SurfaceHandle) !ma
     return swapchain.size;
 }
 
-pub fn surfaceFormat(self: *PresentContext, surface_handle: Gfx.SurfaceHandle) !Gfx.format.Color {
+pub fn surfaceFormat(self: *PresentContext, surface_handle: Gfx.SurfaceHandle) !Gfx.Format.Color {
     const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
     const color_format = try format.fromVulkanColor(swapchain.format);
     return color_format;

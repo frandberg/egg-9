@@ -41,8 +41,7 @@ pub fn begin(
             present_context,
             frame_index,
             attachment.target,
-        )) orelse
-            std.debug.panic("Failed to acquire attachment from render target: {}", .{attachment.target});
+        )) orelse return error.FailedToAcquireAttachment;
 
         if (acquired_attachment.image.size.width != desc.size.width or acquired_attachment.image.size.height != desc.size.height) {
             return error.InvalidRenderPassSize;

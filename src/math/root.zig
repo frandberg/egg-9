@@ -13,9 +13,7 @@ pub const Vec2f = Vector.Vec2(f32);
 pub const Vec3f = Vector.Vec3(f32);
 pub const Vec4f = Vector.Vec4(f32);
 
-pub const Mat2f = Matrix.Mat(2, 2, f32);
-pub const Mat3f = Matrix.Mat(3, 3, f32);
-pub const Mat4f = Matrix.Mat(4, 4, f32);
+pub const Mat4f = Matrix.Mat4f;
 
 pub const Dimension = Geometry.Dimension;
 pub const Transform2D = Transform.Transform2D;
@@ -37,6 +35,7 @@ pub const AABB3f = AABB3(f32);
 pub const Quad2D = Geometry.Quad2D;
 pub const Quad3D = Geometry.Quad3D;
 
-pub const Color = @import("Color.zig");
+const color = @import("color.zig");
+pub const Color = color.Color;
 
 pub const edge2D = Geometry.edge2D;

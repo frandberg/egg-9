@@ -6,6 +6,12 @@ pub fn build(b: *std.Build) void {
 
     const modules = createEngineModules(b, target, optimize);
 
+    const mr_glsl = b.dependency("mr_glsl", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    compileInternalShaders(b, modules.engine, mr_glsl, optimize);
+
     const asset_manifest_exe = createAssetManifestTool(b, modules.asset_manifest_tool);
     createSanboxApp(b, target, optimize, modules.sandbox, asset_manifest_exe);
 }
@@ -172,6 +178,15 @@ fn createSanboxApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     if (b.args) |args| {
         run_cmd.addArgs(args);
     }
+}
+
+fn compileInternalShaders(b: *std.Build, engine_module: *std.Build.Module, mr_glsl: *std.Build.Dependency, optimize: std.builtin.OptimizeMode) void {
+    engine_module.addAnonymousImport("batch_vert_shader", .{
+        .root_source_file = compileGlslShader(b, mr_glsl, optimize, "src/engine/batch_renderer/shaders/batch.vert", "batch.vert.spv"),
+    });
+    engine_module.addAnonymousImport("batch_frag_shader", .{
+        .root_source_file = compileGlslShader(b, mr_glsl, optimize, "src/engine/batch_renderer/shaders/batch.frag", "batch.frag.spv"),
+    });
 }
 
 fn compileGlslShader(

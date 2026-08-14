@@ -16,7 +16,7 @@ pub const GraphicsDesc = struct {
     vertex_shader: Gfx.Pipeline.ShaderCode,
     fragment_shader: Gfx.Pipeline.ShaderCode,
     vertex_layout: Gfx.Pipeline.VertexLayout,
-    color_formats: []const Gfx.format.Color,
+    color_formats: []const Gfx.Format.Color,
 
     pub fn fromGraphicsDesc(desc: Gfx.Pipeline.GraphicsDesc) GraphicsDesc {
         return .{

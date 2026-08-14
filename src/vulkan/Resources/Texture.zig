@@ -11,7 +11,7 @@ const Texture = @This();
 
 image: Image,
 memory: Memory,
-format: Graphics.format.Color,
+format: Graphics.Format.Color,
 
 pub fn create(core_handles: *const Core.Handles, desc: Graphics.Texture.Desc) !Texture {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;
@@ -84,7 +84,7 @@ pub fn destroy(self: *const Texture, core_handles: *const Core.Handles) void {
     self.memory.free(core_handles);
 }
 
-pub fn texelSize(format: Graphics.format.Color) !usize {
+pub fn texelSize(format: Graphics.Format.Color) !usize {
     return switch (format) {
         .r8_unorm, .r8_snorm, .r8_uscaled, .r8_sscaled, .r8_uint, .r8_sint, .r8_srgb => 1,
         .r8g8_unorm, .r8g8_snorm, .r8g8_uscaled, .r8g8_sscaled, .r8g8_uint, .r8g8_sint, .r8g8_srgb => 2,

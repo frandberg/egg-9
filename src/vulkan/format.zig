@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 const engine_core = @import("core");
 
 const log = std.log.scoped(.vulkan_format);
-pub const Format = engine_core.Graphics.format;
+pub const Format = engine_core.Graphics.Format;
 const VertexDataType = engine_core.Graphics.Pipeline.VertexDataType;
 
 comptime {
@@ -84,7 +84,7 @@ pub fn vertexDataTypeToFormat(data_type: VertexDataType) vk.Format {
     };
 }
 
-pub fn attachmentAspectMask(format: Format.Attachment) vk.ImageAspectFlags {
+pub fn attachmentAspectMask(format: Format) vk.ImageAspectFlags {
     return switch (format) {
         .color => .{ .color_bit = true },
         .depth => .{ .depth_bit = true },
@@ -93,7 +93,7 @@ pub fn attachmentAspectMask(format: Format.Attachment) vk.ImageAspectFlags {
     };
 }
 
-pub fn attachmentFromVulkan(format: vk.Format) !Format.Attachment {
+pub fn attachmentFromVulkan(format: vk.Format) !Format {
     if (fromVulkanMaybe(Format.Color, format)) |color| return .{ .color = color };
     if (fromVulkanMaybe(Format.Depth, format)) |depth| return .{ .depth = depth };
     if (fromVulkanMaybe(Format.Stencil, format)) |stencil| return .{ .stencil = stencil };

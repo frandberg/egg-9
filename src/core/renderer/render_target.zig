@@ -13,11 +13,11 @@ pub const RenderTarget = union(enum) {
         };
     }
 
-    pub fn getFormat(self: RenderTarget, graphics: Gfx.Context) !Gfx.Format.Attachment {
+    pub fn getFormat(self: RenderTarget, graphics: Gfx.Context) !Gfx.Format {
         return switch (self) {
             .surface => |surface| {
                 const format = try graphics.surfaceFormat(surface);
-                return Gfx.Format.Attachment{ .color = format };
+                return Gfx.Format{ .color = format };
             },
         };
     }

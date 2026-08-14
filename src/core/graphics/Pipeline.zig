@@ -1,5 +1,6 @@
 const utils = @import("utils");
-const Format = @import("format.zig");
+const fmt = @import("format.zig");
+const Format = fmt.Format;
 const PipelineLayout = @import("PipelineLayout.zig");
 
 pub const Handle = utils.DistinctInt(.pipeline, u32);

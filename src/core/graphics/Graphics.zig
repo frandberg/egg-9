@@ -1,7 +1,9 @@
 pub const Context = @import("Context.zig");
 pub const Surface = @import("Surface.zig");
 pub const SurfaceHandle = Surface.Handle;
-pub const format = @import("format.zig");
+const fmt = @import("format.zig");
+
+pub const Format = fmt.Format;
 pub const Buffer = @import("Buffer.zig");
 pub const Texture = @import("Texture.zig");
 pub const Sampler = @import("Sampler.zig");

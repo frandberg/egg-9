@@ -19,10 +19,10 @@ fn additionalCallbacks(comptime caps: interface.PlatformCapabilities, comptime A
     var callbacks: interface.Application(caps).AdditionalCallbacks = undefined;
 
     if (caps.window_system) {
-        callbacks.on_event = if (@hasDecl(App, "event")) &Thunks.onEvent else null;
+        callbacks.on_event = if (@hasDecl(App, "onEvent")) &Thunks.onEvent else null;
     }
     if (caps.renderer) {
-        callbacks.on_render = if (@hasDecl(App, "render")) &Thunks.onRender else null;
+        callbacks.on_render = if (@hasDecl(App, "onRender")) &Thunks.onRender else null;
     }
 
     return callbacks;
@@ -35,38 +35,38 @@ fn GenThunks(comptime caps: interface.PlatformCapabilities, comptime App: type) 
         }
 
         fn create(ctx: *interface.RuntimeContext(caps)) anyerror!*anyopaque {
-            if (!@hasDecl(App, "init")) {
-                @compileError("Application must declare init");
+            if (!@hasDecl(App, "onInit")) {
+                @compileError("Application must declare onInit");
             }
             const state = try ctx.allocator.create(App);
             errdefer ctx.allocator.destroy(state);
 
-            state.* = try App.init(ctx);
+            state.* = try App.onInit(ctx);
             return state;
         }
 
         fn destroy(state: *anyopaque, allocator: std.mem.Allocator) void {
-            if (!@hasDecl(App, "deinit")) {
-                @compileError("Application must declare deinit");
+            if (!@hasDecl(App, "onDeinit")) {
+                @compileError("Application must declare onDeinit");
             }
             const application = app(state);
-            application.deinit();
+            application.onDeinit();
             allocator.destroy(application);
         }
 
         fn update(state: *anyopaque, time_step: std.Io.Duration) anyerror!void {
-            if (!@hasDecl(App, "update")) {
-                @compileError("Application must declare update");
+            if (!@hasDecl(App, "onUpdate")) {
+                @compileError("Application must declare onUpdate");
             }
-            try app(state).update(time_step);
+            try app(state).onUpdate(time_step);
         }
 
         fn onRender(state: *anyopaque, renderer: Renderer) anyerror!void {
-            try app(state).render(renderer);
+            try app(state).onRender(renderer);
         }
 
         fn onEvent(state: *anyopaque, event: WindowSystem.Event) anyerror!bool {
-            return try app(state).event(event);
+            return try app(state).onEvent(event);
         }
     };
 }

@@ -8,7 +8,8 @@ const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
 const ShaderData = @import("ShaderData.zig");
 const Limits = @import("Limits.zig");
-const format = @import("format.zig");
+const fmt = @import("format.zig");
+const Format = fmt.Format;
 
 const Context = @This();
 
@@ -27,7 +28,7 @@ pub fn surfaceSize(self: Context, surface_handle: Surface.Handle) !math.Size2Du 
     return try self.vtab.surfaceSize(self.ctx, surface_handle);
 }
 
-pub fn surfaceFormat(self: Context, surface_handle: Surface.Handle) !format.Color {
+pub fn surfaceFormat(self: Context, surface_handle: Surface.Handle) !Format.Color {
     return try self.vtab.surfaceFormat(self.ctx, surface_handle);
 }
 
@@ -41,9 +42,9 @@ pub fn createStaticBuffer(self: Context, usage: Buffer.Binding, size: usize) !Bu
     return buffer_handle;
 }
 
-pub fn createDynamicBuffer(self: Context, size: usize, usage: Buffer.Binding) !Buffer.Handle {
+pub fn createDynamicBuffer(self: Context, usage: Buffer.Binding, size: usize) !Buffer.Handle {
     const buffer_handle = Buffer.Handle.next();
-    try self.vtab.createDynamicBuffer(self.ctx, buffer_handle, size, usage);
+    try self.vtab.createDynamicBuffer(self.ctx, buffer_handle, usage, size);
     return buffer_handle;
 }
 
@@ -168,10 +169,10 @@ pub const VTab = struct {
     limits: *const fn (*anyopaque) Limits,
     destroySurface: *const fn (*anyopaque, Surface.Handle) void,
     surfaceSize: *const fn (*anyopaque, Surface.Handle) anyerror!math.Size2Du,
-    surfaceFormat: *const fn (*anyopaque, Surface.Handle) anyerror!format.Color,
+    surfaceFormat: *const fn (*anyopaque, Surface.Handle) anyerror!Format.Color,
     resizeSurface: *const fn (*anyopaque, Surface.Handle, math.Size2Du) anyerror!void,
     createStaticBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
-    createDynamicBuffer: *const fn (*anyopaque, Buffer.Handle, usize, Buffer.Binding) anyerror!void,
+    createDynamicBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,

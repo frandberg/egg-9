@@ -11,8 +11,6 @@ pub const Layout = struct {
     bindings: []Gfx.ShaderData.Binding,
 
     pub fn create(allocator: std.mem.Allocator, core_handles: *const Core.Handles, desc: Gfx.ShaderData.LayoutDesc) !Layout {
-        if (desc.bindings.len == 0) return error.EmptyShaderDataLayout;
-
         const bindings = try allocator.dupe(Gfx.ShaderData.Binding, desc.bindings);
         errdefer allocator.free(bindings);
 

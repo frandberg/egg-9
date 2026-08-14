@@ -1,5 +1,6 @@
 .zig-cache/
 .DS_Store
+.mise.toml
 
 zig-out/
 zig-pkg/

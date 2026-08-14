@@ -1,6 +1,7 @@
 const math = @import("math");
 const utils = @import("utils");
-const Format = @import("format.zig");
+const fmt = @import("format.zig");
+const Format = fmt.Format;
 const Write = @import("Write.zig");
 
 pub const Handle = utils.DistinctInt(.texture, u32);
