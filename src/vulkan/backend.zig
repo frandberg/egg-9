@@ -107,11 +107,11 @@ pub fn Backend(comptime config: Graphics.Config) type {
             }
 
             if (config.renderer) {
-                const frame_index = self.renderContext().frame_index;
+                //const frame_index = self.renderContext().frame_index;
                 try self.renderContext().submit(&builder);
 
                 if (config.present) {
-                    try self.presentContext().addActiveSwapchainSync(&builder, frame_index);
+                    try self.presentContext().addActiveSwapchainSync(&builder);
                 }
             }
 

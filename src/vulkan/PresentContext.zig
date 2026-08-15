@@ -80,24 +80,41 @@ pub fn resizeSurface(self: *PresentContext, surface_handle: Gfx.SurfaceHandle, s
 
 pub fn acquireSurfaceAttachment(self: *PresentContext, surface_handle: Gfx.SurfaceHandle, frame_index: usize) !?AcquiredAttachment {
     const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSwapchain;
-    const image = try swapchain.getAttachment(&self.core_handles, frame_index) orelse return null;
+    _ = frame_index;
+    const image = try swapchain.getAttachment(&self.core_handles) orelse return null;
     return .{
         .image = image,
         .final_usage = .present,
     };
 }
 
-pub fn addActiveSwapchainSync(self: *PresentContext, builder: *Queue.SubmissionBuilder, frame_index: usize) !void {
+pub fn addActiveSwapchainSync(self: *PresentContext, builder: *Queue.SubmissionBuilder) !void {
     for (self.swapchains.values()) |*swapchain| {
-        if (swapchain.activeAttachment(frame_index) != null) {
-            try swapchain.addSync(&self.core_handles, builder, frame_index);
+        if (swapchain.hasAcquiredImage()) {
+            try swapchain.addSync(&self.core_handles, builder);
         }
     }
 }
 
 pub fn present(self: *PresentContext) !void {
-    for (self.swapchains.values()) |*swapchain| {
-        try swapchain.present(&self.core_handles);
+    const present_queue = self.core_handles.present_queue orelse return error.MissingPresentQueue;
+    const swapchains = self.swapchains.values();
+    var dirty = try std.DynamicBitSet.initEmpty(self.allocator, swapchains.len);
+    defer dirty.deinit();
+
+    for (swapchains, 0..) |*swapchain, i| {
+        try swapchain.present(present_queue);
+        if (swapchain.dirty) {
+            dirty.set(i);
+        }
+    }
+    if (dirty.count() == 0) return;
+    try self.core_handles.device.queueWaitIdle(present_queue.handle.handle);
+
+    var dirty_iter = dirty.iterator(.{});
+
+    while (dirty_iter.next()) |i| {
+        try swapchains[i].reinit(&self.core_handles);
     }
 }
 

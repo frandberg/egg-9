@@ -21,6 +21,11 @@ const Device = vk.DeviceProxy;
 const log = std.log.scoped(.vk_swapchain);
 const assert = utils.assert;
 
+const PresentTicket = struct {
+    image_index: u32,
+    frame_index: usize,
+};
+
 swapchain: vk.SwapchainKHR,
 surface: vk.SurfaceKHR,
 
@@ -28,11 +33,11 @@ format: vk.Format,
 present_mode: vk.PresentModeKHR,
 size: math.Size2Du,
 
-present_queue: Queue.Ref,
-
 attachments: [max_frames_in_flight]Image,
-tickets: [max_frames_in_flight]?PresentTicket = .{null} ** max_frames_in_flight,
+ticket: ?u32 = null,
 submission_trackers: [max_frames_in_flight]Queue.SubmissionTracker = .{Queue.SubmissionTracker{}} ** max_frames_in_flight,
+
+frame_slot: usize = 0,
 
 image_count: u32,
 semaphores: Semaphores,
@@ -61,33 +66,29 @@ pub fn deinit(self: *const Swapchain, core_handles: *const core.Handles) void {
 pub fn reinit(
     self: *Swapchain,
     core_handles: *const core.Handles,
-    desired_size: math.Size2Du,
 ) !void {
     const old_swapchain = self.*;
-    self.* = try .create(core_handles, self.surface, desired_size, old_swapchain);
+    self.* = try .create(core_handles, self.surface, self.size, old_swapchain);
     (&old_swapchain).destroySwapchainResources(core_handles);
 }
 
-pub fn getAttachment(self: *Swapchain, core_handles: *const core.Handles, frame_index: usize) !?*Image {
-    const index = frame_index % max_frames_in_flight;
-    if (self.tickets[index]) |ticket| return self.attachment(ticket.image_index);
-
+pub fn getAttachment(self: *Swapchain, core_handles: *const core.Handles) !?*Image {
     if (self.dirty) {
-        try self.recreateIfDrained(core_handles);
         return null;
+    }
+
+    if (self.ticket) |ticket| {
+        return self.attachment(ticket);
     }
 
     const result = core_handles.device.acquireNextImageKHR(
         self.swapchain,
         std.math.maxInt(u64),
-        self.semaphores.image_available[index],
+        self.semaphores.image_available[self.frame_slot],
         .null_handle,
-    ) catch |err| switch (err) {
-        error.OutOfDateKHR => {
-            self.dirty = true;
-            return null;
-        },
-        else => return err,
+    ) catch {
+        self.dirty = true;
+        return null;
     };
 
     switch (result.result) {
@@ -98,17 +99,13 @@ pub fn getAttachment(self: *Swapchain, core_handles: *const core.Handles, frame_
             return null;
         },
     }
-    self.tickets[index] = .{
-        .image_index = result.image_index,
-    };
+    self.ticket = result.image_index;
 
-    return attachment(self, result.image_index);
+    return self.attachment(result.image_index);
 }
 
-pub fn activeAttachment(self: *Swapchain, frame_index: usize) ?*Image {
-    const index = frame_index % max_frames_in_flight;
-    const ticket = self.tickets[index] orelse return null;
-    return self.attachment(ticket.image_index);
+pub fn hasAcquiredImage(self: *Swapchain) bool {
+    return self.ticket != null;
 }
 
 fn recreateIfDrained(self: *Swapchain, core_handles: *const core.Handles) !void {
@@ -120,70 +117,62 @@ fn recreateIfDrained(self: *Swapchain, core_handles: *const core.Handles) !void 
     self.dirty = false;
 }
 
-pub fn addSync(self: *Swapchain, core_handles: *const core.Handles, builder: *Queue.SubmissionBuilder, frame_index: usize) !void {
-    const index = frame_index % max_frames_in_flight;
-    if (self.tickets[index] == null) return;
+pub fn addSync(self: *Swapchain, core_handles: *const core.Handles, builder: *Queue.SubmissionBuilder) !void {
+    if (self.ticket == null) return;
 
-    const tracker = &self.submission_trackers[index];
-    if (!(try tracker.retireIfComplete(core_handles.device))) return error.SwapchainFrameStillSubmitted;
+    const tracker = &self.submission_trackers[self.frame_slot];
+    const is_blocking = try tracker.retireIfComplete(core_handles.device);
+
+    if (is_blocking) {
+        log.info("waiting for swapchain submission tracker to complete", .{});
+        try core_handles.device.deviceWaitIdle();
+    }
+
     try tracker.beginRecording();
     errdefer tracker.cancel();
 
     try builder.addBinaryWait(.{
-        .semaphore = self.semaphores.image_available[index],
+        .semaphore = self.semaphores.image_available[self.frame_slot],
         .stage = .{ .color_attachment_output_bit = true },
     });
-    try builder.addBinarySignal(self.semaphores.render_finished[index]);
+    try builder.addBinarySignal(self.semaphores.render_finished[self.frame_slot]);
     try builder.trackSubmission(tracker);
 }
 
-pub fn present(self: *Swapchain, core_handles: *const core.Handles) !void {
-    var presented = false;
+pub fn present(self: *Swapchain, present_queue: Queue.Ref) !void {
+    const ticket = self.ticket orelse return;
 
-    for (&self.tickets, 0..) |*maybe_ticket, index| {
-        const ticket = maybe_ticket.* orelse continue;
-        const tracker = &self.submission_trackers[index];
-        if (tracker.state != .submitted) return error.SwapchainImageNotSubmitted;
+    const tracker = &self.submission_trackers[self.frame_slot];
+    if (tracker.state != .submitted) return error.SwapchainImageNotSubmitted;
 
-        const present_info = vk.PresentInfoKHR{
-            .wait_semaphore_count = 1,
-            .p_wait_semaphores = @ptrCast(&self.semaphores.render_finished[index]),
-            .swapchain_count = 1,
-            .p_swapchains = @ptrCast(&self.swapchain),
-            .p_image_indices = @ptrCast(&ticket.image_index),
-        };
+    const present_info = vk.PresentInfoKHR{
+        .wait_semaphore_count = 1,
+        .p_wait_semaphores = @ptrCast(&self.semaphores.render_finished[self.frame_slot]),
+        .swapchain_count = 1,
+        .p_swapchains = @ptrCast(&self.swapchain),
+        .p_image_indices = @ptrCast(&ticket),
+    };
 
-        const result = self.present_queue.handle.presentKHR(&present_info) catch |err| switch (err) {
-            error.OutOfDateKHR => {
-                self.dirty = true;
-                maybe_ticket.* = null;
-                try self.recreateIfDrained(core_handles);
-                return;
-            },
-            else => {
-                maybe_ticket.* = null;
-                return err;
-            },
-        };
-
-        switch (result) {
-            .success => {},
-            .suboptimal_khr => self.dirty = true,
-            else => {
-                self.dirty = true;
-                log.err("failed to present swapchain image: {}", .{result});
-                maybe_ticket.* = null;
-                try self.recreateIfDrained(core_handles);
-                return error.PresentFailed;
-            },
-        }
-
-        maybe_ticket.* = null;
-        presented = true;
+    defer {
+        self.ticket = null;
+        self.frame_slot = (self.frame_slot + 1) % max_frames_in_flight;
     }
 
-    if (presented and self.dirty) try self.recreateIfDrained(core_handles);
-    if (!presented and self.dirty) try self.recreateIfDrained(core_handles);
+    const result = present_queue.handle.presentKHR(&present_info) catch |err| {
+        log.err("failed to present swapchain image: {}", .{err});
+        self.dirty = true;
+        return;
+    };
+
+    switch (result) {
+        .success => {},
+        .suboptimal_khr => self.dirty = true,
+        else => {
+            log.err("failed to present swapchain image: {}", .{result});
+            self.dirty = true;
+            return error.PresentFailed;
+        },
+    }
 }
 
 pub fn resize(self: *Swapchain, new_size: math.Size2Du) void {
@@ -197,27 +186,11 @@ fn attachment(self: *Swapchain, image_index: u32) *Image {
 }
 
 fn destroySwapchainResources(self: *const Swapchain, core_handles: *const core.Handles) void {
-    for (self.attachments[0..self.image_count]) |att| {
-        core_handles.device.destroyImageView(att.view, core_handles.vk_allocator);
+    for (self.attachments[0..self.image_count]) |image| {
+        core_handles.device.destroyImageView(image.view, core_handles.vk_allocator);
     }
     core_handles.device.destroySwapchainKHR(self.swapchain, core_handles.vk_allocator);
 }
-
-fn isEmpty(self: *Swapchain, core_handles: *const core.Handles) !bool {
-    for (&self.tickets) |maybe_ticket| {
-        if (maybe_ticket != null) return false;
-    }
-
-    for (&self.submission_trackers) |*tracker| {
-        if (!(try tracker.retireIfComplete(core_handles.device))) return false;
-    }
-
-    return true;
-}
-
-const PresentTicket = struct {
-    image_index: u32,
-};
 
 const SupportInfo = struct {
     capabilities: vk.SurfaceCapabilitiesKHR,
@@ -288,20 +261,19 @@ fn create(
         .{ .format = vk_format.toVulkanColor(.r8g8b8a8_srgb), .color_space = .srgb_nonlinear_khr },
     };
 
-    // const preferred_present_modes = [_]vk.PresentModeKHR{
-    //     .mailbox_khr,
-    //     .immediate_khr,
-    // };
     const surface_format = support_info.selectSurfaceFormat(&preferred_formats);
     const present_mode = support_info.selectPresentMode();
 
+    const max_image_count: u32 = if (present_mode == .mailbox_khr) max_frames_in_flight else 2;
     var image_count = support_info.capabilities.min_image_count + 1;
+
     if (support_info.capabilities.max_image_count != 0 and
         image_count > support_info.capabilities.max_image_count)
     {
-        image_count = @min(support_info.capabilities.max_image_count, max_frames_in_flight);
+        image_count = @min(support_info.capabilities.max_image_count, max_image_count);
+    } else {
+        image_count = @min(image_count, max_image_count);
     }
-    image_count = @min(image_count, max_frames_in_flight);
 
     const extent =
         if (support_info.capabilities.current_extent.width != std.math.maxInt(u32))
@@ -384,7 +356,6 @@ fn create(
         .present_mode = present_mode,
         .swapchain = swapchain,
         .semaphores = semaphores,
-        .present_queue = present_queue,
         .surface = surface,
         .attachments = attachments,
         .image_count = image_count,
