@@ -1,7 +1,7 @@
 const vk = @import("vulkan");
 const engine_core = @import("core");
 
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 const vk_format = @import("../format.zig");
 const Image = @import("Image.zig");
 const Memory = @import("Memory.zig");
@@ -13,7 +13,7 @@ image: Image,
 memory: Memory,
 format: Graphics.Format.Color,
 
-pub fn create(core_handles: *const Core.Handles, desc: Graphics.Texture.Desc) !Texture {
+pub fn create(core_handles: *const core.Handles, desc: Graphics.Texture.Desc) !Texture {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;
 
     const format = vk_format.toVulkanColor(desc.format);
@@ -78,7 +78,7 @@ pub fn create(core_handles: *const Core.Handles, desc: Graphics.Texture.Desc) !T
     };
 }
 
-pub fn destroy(self: *const Texture, core_handles: *const Core.Handles) void {
+pub fn destroy(self: *const Texture, core_handles: *const core.Handles) void {
     core_handles.device.destroyImageView(self.image.view, core_handles.vk_allocator);
     core_handles.device.destroyImage(self.image.handle, core_handles.vk_allocator);
     self.memory.free(core_handles);

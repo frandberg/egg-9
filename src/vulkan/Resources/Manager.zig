@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 
 const engine_core = @import("core");
 const Gfx = engine_core.Graphics;
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 const Buffer = @import("Buffer.zig");
 const PipelineLayout = @import("PipelineLayout.zig");
 const Pipeline = @import("Pipeline.zig");
@@ -30,7 +30,7 @@ const ResourceManager = @This();
 const BufferHandle = Gfx.Buffer.Handle;
 
 allocator: std.mem.Allocator,
-core_handles: Core.Handles,
+core_handles: core.Handles,
 
 buffers: BufferMap = .empty,
 host_visible_buffer_memory: HostVisibleMemoryMap = .empty,
@@ -44,7 +44,7 @@ active_writes: ActiveWriteStore = .{},
 pipeline_layouts: PipelineLayoutMap = .empty,
 pipelines: PipelineMap = .empty,
 
-pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) ResourceManager {
+pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) ResourceManager {
     return .{
         .allocator = allocator,
         .core_handles = core_handles,

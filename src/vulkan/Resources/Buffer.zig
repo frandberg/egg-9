@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 
 const utils = @import("utils");
 const engine_core = @import("core");
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 const Memory = @import("Memory.zig");
 
 const Gfx = engine_core.Graphics;
@@ -60,7 +60,7 @@ const State = struct {
     };
 };
 
-pub fn create(core_handles: *const Core.Handles, create_info: *const CreateInfo) !Buffer {
+pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo) !Buffer {
     assert(create_info.usage_set.binding != null or create_info.usage_set.transfer_src or create_info.usage_set.transfer_dst, "No usage selected for buffer", .{});
 
     const vk_create_info = vk.BufferCreateInfo{
@@ -91,7 +91,7 @@ pub fn create(core_handles: *const Core.Handles, create_info: *const CreateInfo)
     };
 }
 
-pub fn destroy(self: *const Buffer, core_handles: *const Core.Handles) void {
+pub fn destroy(self: *const Buffer, core_handles: *const core.Handles) void {
     core_handles.device.destroyBuffer(self.handle, core_handles.vk_allocator);
     self.memory.free(core_handles);
 }

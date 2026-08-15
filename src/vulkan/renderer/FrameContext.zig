@@ -1,7 +1,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 const common = @import("../common.zig");
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 const Queue = @import("../Queue.zig");
 const engine_core = @import("core");
 const RenderTarget = engine_core.Renderer.RenderTarget;
@@ -13,7 +13,7 @@ const FrameContext = @This();
 const max_frames_in_flight = common.max_frames_in_flight;
 
 arena: std.heap.ArenaAllocator,
-core_handles: Core.Handles,
+core_handles: core.Handles,
 cmd_pool: vk.CommandPool,
 acquired_targets: std.ArrayList(AcquiredTarget),
 cmd_buffer: vk.CommandBufferProxy,
@@ -24,7 +24,7 @@ const AcquiredTarget = struct {
     final_usage: Image.Usage,
 };
 
-pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles, queue_family_index: u32) !FrameContext {
+pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles, queue_family_index: u32) !FrameContext {
     const cmd_pool = try core_handles.device.createCommandPool(&vk.CommandPoolCreateInfo{
         .queue_family_index = queue_family_index,
         .flags = .{ .reset_command_buffer_bit = true },

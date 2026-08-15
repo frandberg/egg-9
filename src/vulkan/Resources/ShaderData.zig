@@ -2,7 +2,7 @@ const std = @import("std");
 const vk = @import("vulkan");
 const engine_core = @import("core");
 
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 const common = @import("../common.zig");
 
 const Gfx = engine_core.Graphics;
@@ -12,7 +12,7 @@ pub const Layout = struct {
     handle: vk.DescriptorSetLayout,
     bindings: []Gfx.ShaderData.Binding,
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const Core.Handles, desc: Gfx.ShaderData.LayoutDesc) !Layout {
+    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, desc: Gfx.ShaderData.LayoutDesc) !Layout {
         const bindings = try allocator.dupe(Gfx.ShaderData.Binding, desc.bindings);
         errdefer allocator.free(bindings);
 
@@ -42,7 +42,7 @@ pub const Layout = struct {
         };
     }
 
-    pub fn destroy(self: Layout, allocator: std.mem.Allocator, core_handles: *const Core.Handles) void {
+    pub fn destroy(self: Layout, allocator: std.mem.Allocator, core_handles: *const core.Handles) void {
         core_handles.device.destroyDescriptorSetLayout(self.handle, core_handles.vk_allocator);
         allocator.free(self.bindings);
     }
@@ -68,7 +68,7 @@ pub const SetPool = union(Gfx.ShaderData.SetPoolUsage) {
     persistent: PersistentSetPool,
     transient: TransientSetPool,
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const Core.Handles, desc: Gfx.ShaderData.SetPoolDesc) !SetPool {
+    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, desc: Gfx.ShaderData.SetPoolDesc) !SetPool {
         if (desc.capacity.sets == 0) return error.EmptyShaderDataSetPool;
         return switch (desc.usage) {
             .persistent => .{ .persistent = try PersistentSetPool.create(allocator, core_handles, desc.capacity) },
@@ -76,7 +76,7 @@ pub const SetPool = union(Gfx.ShaderData.SetPoolUsage) {
         };
     }
 
-    pub fn destroy(self: SetPool, core_handles: *const Core.Handles) void {
+    pub fn destroy(self: SetPool, core_handles: *const core.Handles) void {
         switch (self) {
             .persistent => |pool| pool.destroy(core_handles),
             .transient => |pool| pool.destroy(core_handles),
@@ -89,25 +89,25 @@ pub const PersistentSetPool = struct {
     capacity: Gfx.ShaderData.SetPoolCapacity,
     used: Gfx.ShaderData.SetPoolCapacity = .{ .sets = 0 },
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const Core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity) !PersistentSetPool {
+    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity) !PersistentSetPool {
         return .{
             .pool = try createDescriptorPool(allocator, core_handles, capacity, .{ .free_descriptor_set_bit = true }),
             .capacity = capacity,
         };
     }
 
-    pub fn destroy(self: PersistentSetPool, core_handles: *const Core.Handles) void {
+    pub fn destroy(self: PersistentSetPool, core_handles: *const core.Handles) void {
         core_handles.device.destroyDescriptorPool(self.pool, core_handles.vk_allocator);
     }
 
-    pub fn allocate(self: *PersistentSetPool, core_handles: *const Core.Handles, layout: *const Layout, cost: Gfx.ShaderData.SetPoolCapacity) !?vk.DescriptorSet {
+    pub fn allocate(self: *PersistentSetPool, core_handles: *const core.Handles, layout: *const Layout, cost: Gfx.ShaderData.SetPoolCapacity) !?vk.DescriptorSet {
         if (!hasCapacity(self.capacity, self.used, cost)) return null;
         const set = try allocateDescriptorSet(core_handles, self.pool, layout.handle);
         self.used.add(cost);
         return set;
     }
 
-    pub fn free(self: *PersistentSetPool, core_handles: *const Core.Handles, set: vk.DescriptorSet, cost: Gfx.ShaderData.SetPoolCapacity) void {
+    pub fn free(self: *PersistentSetPool, core_handles: *const core.Handles, set: vk.DescriptorSet, cost: Gfx.ShaderData.SetPoolCapacity) void {
         const sets = [_]vk.DescriptorSet{set};
         core_handles.device.freeDescriptorSets(self.pool, &sets) catch return;
         self.used.sub(cost);
@@ -119,7 +119,7 @@ pub const TransientSetPool = struct {
     capacity: Gfx.ShaderData.SetPoolCapacity,
     used: [max_frames_in_flight]Gfx.ShaderData.SetPoolCapacity,
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const Core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity) !TransientSetPool {
+    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity) !TransientSetPool {
         var pools: [max_frames_in_flight]vk.DescriptorPool = undefined;
         var initialized: usize = 0;
         errdefer for (pools[0..initialized]) |pool| {
@@ -138,20 +138,20 @@ pub const TransientSetPool = struct {
         };
     }
 
-    pub fn destroy(self: TransientSetPool, core_handles: *const Core.Handles) void {
+    pub fn destroy(self: TransientSetPool, core_handles: *const core.Handles) void {
         for (self.pools) |pool| {
             core_handles.device.destroyDescriptorPool(pool, core_handles.vk_allocator);
         }
     }
 
-    pub fn allocate(self: *TransientSetPool, core_handles: *const Core.Handles, frame_index: usize, layout: *const Layout, cost: Gfx.ShaderData.SetPoolCapacity) !?vk.DescriptorSet {
+    pub fn allocate(self: *TransientSetPool, core_handles: *const core.Handles, frame_index: usize, layout: *const Layout, cost: Gfx.ShaderData.SetPoolCapacity) !?vk.DescriptorSet {
         if (!hasCapacity(self.capacity, self.used[frame_index], cost)) return null;
         const set = try allocateDescriptorSet(core_handles, self.pools[frame_index], layout.handle);
         self.used[frame_index].add(cost);
         return set;
     }
 
-    pub fn reset(self: *TransientSetPool, core_handles: *const Core.Handles, frame_index: usize) !void {
+    pub fn reset(self: *TransientSetPool, core_handles: *const core.Handles, frame_index: usize) !void {
         try core_handles.device.resetDescriptorPool(self.pools[frame_index], .{});
         self.used[frame_index] = .{ .sets = 0 };
     }
@@ -178,7 +178,7 @@ fn hasCapacity(capacity: Gfx.ShaderData.SetPoolCapacity, used: Gfx.ShaderData.Se
     return remaining.contains(cost);
 }
 
-fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const Core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity, flags: vk.DescriptorPoolCreateFlags) !vk.DescriptorPool {
+fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity, flags: vk.DescriptorPoolCreateFlags) !vk.DescriptorPool {
     const pool_sizes = try descriptorPoolSizes(allocator, capacity);
     defer allocator.free(pool_sizes);
 
@@ -192,7 +192,7 @@ fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const Core.
     return try core_handles.device.createDescriptorPool(&pool_create_info, core_handles.vk_allocator);
 }
 
-fn allocateDescriptorSet(core_handles: *const Core.Handles, pool: vk.DescriptorPool, layout: vk.DescriptorSetLayout) !vk.DescriptorSet {
+fn allocateDescriptorSet(core_handles: *const core.Handles, pool: vk.DescriptorPool, layout: vk.DescriptorSetLayout) !vk.DescriptorSet {
     const set_layouts = [_]vk.DescriptorSetLayout{layout};
     const alloc_info = vk.DescriptorSetAllocateInfo{
         .descriptor_pool = pool,
@@ -238,7 +238,7 @@ pub const ResolvedWrite = struct {
 
 pub fn writeSet(
     allocator: std.mem.Allocator,
-    core_handles: *const Core.Handles,
+    core_handles: *const core.Handles,
     set: *const Set,
     layout: *const Layout,
     writes: []const ResolvedWrite,

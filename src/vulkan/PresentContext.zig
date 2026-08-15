@@ -2,7 +2,7 @@ const std = @import("std");
 const math = @import("math");
 const engine_core = @import("core");
 
-const Core = @import("Core.zig");
+const core = @import("core.zig");
 const Queue = @import("Queue.zig");
 const wsi = @import("window_system_integration.zig");
 const Swapchain = @import("Resources/Swapchain.zig");
@@ -16,7 +16,7 @@ const log = std.log.scoped(.vulkan_present_context);
 const SwapchainMap = std.array_hash_map.Auto(Gfx.SurfaceHandle, Swapchain);
 
 allocator: std.mem.Allocator,
-core_handles: Core.Handles,
+core_handles: core.Handles,
 swapchains: SwapchainMap = .empty,
 
 pub const AcquiredAttachment = struct {
@@ -24,7 +24,7 @@ pub const AcquiredAttachment = struct {
     final_usage: Image.Usage,
 };
 
-pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) PresentContext {
+pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) PresentContext {
     return .{
         .allocator = allocator,
         .core_handles = core_handles,

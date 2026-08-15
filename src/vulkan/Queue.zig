@@ -260,18 +260,79 @@ pub const SubmissionBuilder = struct {
     }
 };
 
-pub const Queues = struct {
-    graphics: ?Queue = null,
-    present: ?Ref = null,
-
-    pub fn deinit(self: *Queues, device: Device, vk_allocator: ?*const vk.AllocationCallbacks) void {
-        if (self.graphics) |queue| {
-            queue.deinit(device, vk_allocator);
-            self.graphics = null;
-        }
-        self.present = null;
-    }
+pub const Config = struct {
+    graphics: bool,
+    present: bool,
 };
+
+pub fn Queues(comptime config: Config) type {
+    const max_queue_count = @as(usize, @intFromBool(config.graphics)) + @as(usize, @intFromBool(config.present));
+
+    return struct {
+        count: usize = 0,
+        queues: [max_queue_count]Queue = undefined,
+
+        graphics_index: if (config.graphics) u1 else void = if (config.graphics) 0 else {},
+        present_index: if (config.present) u1 else void = if (config.present) 0 else {},
+
+        const Self = @This();
+
+        pub fn graphics(self: *Self) *Queue {
+            if (!config.graphics) @compileError("graphics queue role is not enabled");
+            return &self.queues[self.graphics_index];
+        }
+
+        pub fn graphicsRef(self: *const Self) Ref {
+            if (!config.graphics) @compileError("graphics queue role is not enabled");
+            return self.queues[self.graphics_index].ref();
+        }
+
+        pub fn present(self: *Self) *Queue {
+            if (!config.present) @compileError("present queue role is not enabled");
+            return &self.queues[self.present_index];
+        }
+
+        pub fn presentRef(self: *const Self) Ref {
+            if (!config.present) @compileError("present queue role is not enabled");
+            return self.queues[self.present_index].ref();
+        }
+
+        pub fn deinit(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks) void {
+            for (self.queues[0..self.count]) |queue| {
+                queue.deinit(device, vk_allocator);
+            }
+            self.count = 0;
+        }
+
+        fn addGraphics(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !void {
+            if (!config.graphics) @compileError("graphics queue role is not enabled");
+            self.graphics_index = try self.queueIndex(device, vk_allocator, family_index);
+        }
+
+        fn addPresent(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !void {
+            if (!config.present) @compileError("present queue role is not enabled");
+            self.present_index = try self.queueIndex(device, vk_allocator, family_index);
+        }
+
+        fn queueIndex(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !u1 {
+            if (self.findFamily(family_index)) |index| return index;
+
+            if (self.count >= max_queue_count) return error.TooManyQueues;
+
+            const index: u1 = @intCast(self.count);
+            self.queues[index] = try Queue.init(device, vk_allocator, family_index);
+            self.count += 1;
+            return index;
+        }
+
+        fn findFamily(self: *const Self, family_index: u32) ?u1 {
+            for (self.queues[0..self.count], 0..) |queue, index| {
+                if (queue.family_index == family_index) return @intCast(index);
+            }
+            return null;
+        }
+    };
+}
 pub const FamilyIndices = RoleStruct(?u32);
 pub const FamilyScore = RoleStruct(u32);
 pub const Roles = RoleStruct(bool);
@@ -313,40 +374,39 @@ pub fn uniqueFamilyIndices(indices: FamilyIndices, required: Roles, allocator: s
 }
 
 pub fn getQueueHandles(
+    comptime config: Config,
     device: Device,
     vk_allocator: ?*const vk.AllocationCallbacks,
     family_indices: FamilyIndices,
     queue_roles: Roles,
-) !Queues {
-    var queues: Queues = .{};
+) !Queues(config) {
+    var queues: Queues(config) = .{};
     errdefer queues.deinit(device, vk_allocator);
 
-    if (queue_roles.graphics) {
-        const family_index = family_indices.graphics.?;
-        const queue = device.getDeviceQueue(family_index, 0);
-        queues.graphics = .{
-            .handle = .init(queue, device.wrapper),
-            .family_index = family_index,
-            .timeline = try Timeline.init(device, vk_allocator),
-        };
+    if (config.graphics and queue_roles.graphics) {
+        try queues.addGraphics(device, vk_allocator, family_indices.graphics.?);
     }
 
-    if (queue_roles.present) {
-        const family_index = family_indices.present.?;
-        const queue = device.getDeviceQueue(family_index, 0);
-        queues.present = .{
-            .handle = .init(queue, device.wrapper),
-            .family_index = family_index,
-        };
+    if (config.present and queue_roles.present) {
+        try queues.addPresent(device, vk_allocator, family_indices.present.?);
     }
     return queues;
+}
+
+fn init(device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !Queue {
+    const queue = device.getDeviceQueue(family_index, 0);
+    return .{
+        .handle = .init(queue, device.wrapper),
+        .family_index = family_index,
+        .timeline = try Timeline.init(device, vk_allocator),
+    };
 }
 
 pub fn deinit(self: Queue, device: Device, vk_allocator: ?*const vk.AllocationCallbacks) void {
     self.timeline.deinit(device, vk_allocator);
 }
 
-pub fn ref(self: Queue) Ref {
+pub fn ref(self: *const Queue) Ref {
     return .{
         .handle = self.handle,
         .family_index = self.family_index,

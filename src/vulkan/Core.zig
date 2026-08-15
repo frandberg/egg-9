@@ -11,8 +11,6 @@ const Limits = engine_core.Graphics.Limits;
 
 const assert = utils.assert;
 
-const VulkanCore = @This();
-
 pub const Config = struct {
     enable_validation_layers: bool = true,
     enable_rendering: bool = true,
@@ -38,18 +36,6 @@ const SelectedPhysicalDevice = struct {
     device_info: PhysicalDeviceInfo,
 };
 
-vk_allocator: ?*const vk.AllocationCallbacks,
-vkb: vk.BaseWrapper,
-vki: vk.InstanceWrapper,
-vkd: vk.DeviceWrapper,
-instance: Instance,
-debug_messenger: ?vk.DebugUtilsMessengerEXT,
-physical_device: vk.PhysicalDevice,
-device: Device,
-
-graphics_queue: Queue,
-present_queue: ?Queue.Ref,
-
 const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
 const log = std.log.scoped(.vulkan_context);
@@ -62,111 +48,136 @@ const vk_instance_proc_addr = @extern(
     },
 );
 
-pub fn init(
-    config: Config,
-    wsi_support: wsi.Support,
-) !VulkanCore {
-    var arena_buffer: [40000]u8 = undefined;
-    var fba = std.heap.FixedBufferAllocator.init(&arena_buffer);
-    const allocator = fba.allocator();
+pub fn Core(comptime config: Config) type {
+    return struct {
+        vk_allocator: ?*const vk.AllocationCallbacks,
+        vkb: vk.BaseWrapper,
+        vki: vk.InstanceWrapper,
+        vkd: vk.DeviceWrapper,
+        instance: Instance,
+        debug_messenger: ?vk.DebugUtilsMessengerEXT,
+        physical_device: vk.PhysicalDevice,
+        device: Device,
+        queues: Queue.Queues(queueConfig(config)),
 
-    const vkb = vk.BaseWrapper.load(vk_instance_proc_addr);
+        const VulkanCore = @This();
 
-    var vki: vk.InstanceWrapper = undefined;
-    const vk_allocator: ?*const vk.AllocationCallbacks = null;
-    const requirements = requirementsFromConfig(config);
+        pub fn init(wsi_support: wsi.Support) !VulkanCore {
+            var arena_buffer: [40000]u8 = undefined;
+            var fba = std.heap.FixedBufferAllocator.init(&arena_buffer);
+            const allocator = fba.allocator();
 
-    const enable_debug_messenger = config.enable_validation_layers;
-    const instance = try createInstance(
-        vkb,
-        &vki,
-        "egg-9",
-        enable_debug_messenger,
-        wsi_support,
-        vk_allocator,
-    );
-    errdefer instance.destroyInstance(vk_allocator);
-    log.info("Vulkan instance created", .{});
+            const vkb = vk.BaseWrapper.load(vk_instance_proc_addr);
 
-    assert(vki.dispatch.vkGetDeviceProcAddr != null, "failed to locate vulkan getProcAddr function", .{});
+            var vki: vk.InstanceWrapper = undefined;
+            const vk_allocator: ?*const vk.AllocationCallbacks = null;
+            const requirements = requirementsFromConfig(config);
 
-    const debug_messenger: ?vk.DebugUtilsMessengerEXT = if (enable_debug_messenger)
-        try createDebugMessenger(instance, vk_allocator)
-    else
-        null;
-    errdefer if (debug_messenger) |messenger|
-        instance.destroyDebugUtilsMessengerEXT(messenger, vk_allocator);
+            const enable_debug_messenger = config.enable_validation_layers;
+            const instance = try createInstance(
+                vkb,
+                &vki,
+                "egg-9",
+                enable_debug_messenger,
+                wsi_support,
+                vk_allocator,
+            );
+            errdefer instance.destroyInstance(vk_allocator);
+            log.info("Vulkan instance created", .{});
 
-    const selected_device = try pickPhysicalDevice(
-        allocator,
-        instance,
-        wsi_support,
-        requirements,
-    );
-    const physical_device = selected_device.physical_device;
-    const device_info = selected_device.device_info;
+            assert(vki.dispatch.vkGetDeviceProcAddr != null, "failed to locate vulkan getProcAddr function", .{});
 
-    var vkd: vk.DeviceWrapper = undefined;
+            const debug_messenger: ?vk.DebugUtilsMessengerEXT = if (enable_debug_messenger)
+                try createDebugMessenger(instance, vk_allocator)
+            else
+                null;
+            errdefer if (debug_messenger) |messenger|
+                instance.destroyDebugUtilsMessengerEXT(messenger, vk_allocator);
 
-    const device = try createLogicalDevice(
-        allocator,
-        instance,
-        &vkd,
-        physical_device,
-        device_info,
-        requirements,
-        vk_allocator,
-    );
-    errdefer device.destroyDevice(vk_allocator);
-    log.info("Logical device created", .{});
+            const selected_device = try pickPhysicalDevice(
+                allocator,
+                instance,
+                wsi_support,
+                requirements,
+            );
+            const physical_device = selected_device.physical_device;
+            const device_info = selected_device.device_info;
 
-    var queues = try Queue.getQueueHandles(device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
-    errdefer queues.deinit(device, vk_allocator);
+            var vkd: vk.DeviceWrapper = undefined;
 
+            const device = try createLogicalDevice(
+                allocator,
+                instance,
+                &vkd,
+                physical_device,
+                device_info,
+                requirements,
+                vk_allocator,
+            );
+            errdefer device.destroyDevice(vk_allocator);
+            log.info("Logical device created", .{});
+
+            var queues = try Queue.getQueueHandles(queueConfig(config), device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
+            errdefer queues.deinit(device, vk_allocator);
+
+            return .{
+                .vk_allocator = vk_allocator,
+                .vkb = vkb,
+                .vki = vki,
+                .vkd = vkd,
+                .instance = instance,
+                .debug_messenger = debug_messenger,
+                .physical_device = physical_device,
+                .device = device,
+                .queues = queues,
+            };
+        }
+
+        pub fn deinit(self: *VulkanCore) void {
+            self.queues.deinit(self.device, self.vk_allocator);
+
+            self.device.destroyDevice(self.vk_allocator);
+            log.info("Logical device destroyed", .{});
+
+            if (self.debug_messenger) |messenger| {
+                self.instance.destroyDebugUtilsMessengerEXT(messenger, self.vk_allocator);
+            }
+
+            self.instance.destroyInstance(self.vk_allocator);
+            log.info("Vulkan instance destroyed", .{});
+        }
+
+        pub fn handles(self: *const VulkanCore) Handles {
+            return .{
+                .vk_allocator = self.vk_allocator,
+                .instance = self.instance,
+                .physical_device = self.physical_device,
+                .device = self.device,
+                .graphics_queue = self.queues.graphicsRef(),
+                .present_queue = if (config.enable_presentation) self.queues.presentRef() else null,
+            };
+        }
+
+        pub fn graphicsQueue(self: *VulkanCore) *Queue {
+            return self.queues.graphics();
+        }
+
+        pub fn presentQueue(self: *VulkanCore) ?*Queue {
+            if (!config.enable_presentation) return null;
+            return self.queues.present();
+        }
+
+        pub fn limits(_: *const VulkanCore) Limits {
+            return .{};
+        }
+    };
+}
+
+fn queueConfig(comptime config: Config) Queue.Config {
     return .{
-        .vk_allocator = vk_allocator,
-        .vkb = vkb,
-        .vki = vki,
-        .vkd = vkd,
-        .instance = instance,
-        .debug_messenger = debug_messenger,
-        .physical_device = physical_device,
-        .device = device,
-        .graphics_queue = queues.graphics.?,
-        .present_queue = queues.present,
+        .graphics = true,
+        .present = config.enable_presentation,
     };
-}
-pub fn deinit(self: VulkanCore) void {
-    var queues: Queue.Queues = .{
-        .graphics = self.graphics_queue,
-        .present = self.present_queue,
-    };
-    queues.deinit(self.device, self.vk_allocator);
-
-    self.device.destroyDevice(self.vk_allocator);
-    log.info("Logical device destroyed", .{});
-
-    if (self.debug_messenger) |messenger| {
-        self.instance.destroyDebugUtilsMessengerEXT(messenger, self.vk_allocator);
-    }
-
-    self.instance.destroyInstance(self.vk_allocator);
-    log.info("Vulkan instance destroyed", .{});
-}
-
-pub fn handles(self: *const VulkanCore) Handles {
-    return .{
-        .vk_allocator = self.vk_allocator,
-        .instance = self.instance,
-        .physical_device = self.physical_device,
-        .device = self.device,
-        .graphics_queue = self.graphics_queue.ref(),
-        .present_queue = self.present_queue,
-    };
-}
-
-pub fn limits(_: *const VulkanCore) Limits {
-    return .{};
 }
 
 fn createInstance(
@@ -454,9 +465,9 @@ fn createLogicalDevice(
 }
 
 pub const Features = struct {
-    dynamic_rendering: bool = false,
+    dynamic_rendering: bool = true,
     synchronization_2: bool = true,
-    timeline_semaphore: bool = false,
+    timeline_semaphore: bool = true,
 
     fn getSupported(instance: Instance, physical_device: vk.PhysicalDevice) !Features {
         var features_12: vk.PhysicalDeviceVulkan12Features = .{};

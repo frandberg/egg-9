@@ -1,5 +1,5 @@
 const vk = @import("vulkan");
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 
 const utils = @import("utils");
 const assert = utils.assert;
@@ -21,7 +21,7 @@ pub const Kind = enum {
         };
     }
 };
-pub fn alloc(core_handles: *const Core.Handles, req: vk.MemoryRequirements, kind: Kind) !Memory {
+pub fn alloc(core_handles: *const core.Handles, req: vk.MemoryRequirements, kind: Kind) !Memory {
     const mem_type_index = findMemoryTypeIndex(core_handles, req, kind.flags()) orelse return error.NoSuitableMemoryTypeFound;
 
     const alloc_info = vk.MemoryAllocateInfo{
@@ -37,7 +37,7 @@ pub fn alloc(core_handles: *const Core.Handles, req: vk.MemoryRequirements, kind
     };
 }
 
-pub fn free(self: *const Memory, core_handles: *const Core.Handles) void {
+pub fn free(self: *const Memory, core_handles: *const core.Handles) void {
     core_handles.device.freeMemory(self.handle, core_handles.vk_allocator);
 }
 
@@ -55,7 +55,7 @@ pub fn unmap(self: *const Memory, device: vk.DeviceProxy) void {
     device.unmapMemory(self.handle);
 }
 
-fn findMemoryTypeIndex(core_handles: *const Core.Handles, req: vk.MemoryRequirements, props: vk.MemoryPropertyFlags) ?u32 {
+fn findMemoryTypeIndex(core_handles: *const core.Handles, req: vk.MemoryRequirements, props: vk.MemoryPropertyFlags) ?u32 {
     const device_mem_props = core_handles.instance.getPhysicalDeviceMemoryProperties(core_handles.physical_device);
     const count: usize = @intCast(device_mem_props.memory_type_count);
     for (device_mem_props.memory_types[0..count], 0..) |memory_type, i| {

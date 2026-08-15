@@ -7,7 +7,7 @@ const utils = @import("utils");
 const Gfx = engine_core.Graphics;
 const Renderer = engine_core.Renderer;
 const FrameContext = @import("FrameContext.zig");
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 const ResourceManager = @import("../Resources/Manager.zig");
 const PresentContext = @import("../PresentContext.zig");
 const Image = @import("../Resources/Image.zig");
@@ -24,7 +24,7 @@ cmd_buffer: vk.CommandBufferProxy,
 resources: *const ResourceManager,
 
 pub fn begin(
-    core_handles: *const Core.Handles,
+    core_handles: *const core.Handles,
     resource_manager: *ResourceManager,
     present_context: ?*PresentContext,
     frame: *FrameContext,
@@ -176,7 +176,7 @@ pub fn drawIndexed(self: *const RenderPass, index_count: u32, instance_count: u3
 }
 
 fn acquireAttachment(
-    core_handles: *const Core.Handles,
+    core_handles: *const core.Handles,
     resource_manager: *ResourceManager,
     present_context: ?*PresentContext,
     frame_index: usize,

@@ -1,7 +1,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const Core = @import("Core.zig");
+const core = @import("core.zig");
 const Queue = @import("Queue.zig");
 const Buffer = @import("Resources/Buffer.zig");
 const Texture = @import("Resources/Texture.zig");
@@ -12,7 +12,7 @@ const Gfx = engine_core.Graphics;
 const max_batches_in_flight = 4;
 
 allocator: std.mem.Allocator,
-core_handles: Core.Handles,
+core_handles: core.Handles,
 cmd_pool: vk.CommandPool,
 staging_pool: StagingPool,
 
@@ -27,7 +27,7 @@ pub const Config = struct {
     max_resident_bytes: usize = 256 * 1024 * 1024,
 };
 
-pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles, config: Config) !Self {
+pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles, config: Config) !Self {
     var staging_pool = try StagingPool.init(allocator, &core_handles, config);
     errdefer staging_pool.deinit(allocator, &core_handles);
 
@@ -331,7 +331,7 @@ const StagingPool = struct {
     resident_bytes: usize = 0,
     resident_page_count: usize = 0,
 
-    fn init(allocator: std.mem.Allocator, core_handles: *const Core.Handles, config: Config) !StagingPool {
+    fn init(allocator: std.mem.Allocator, core_handles: *const core.Handles, config: Config) !StagingPool {
         try validateConfig(config);
 
         var pool = StagingPool{
@@ -346,7 +346,7 @@ const StagingPool = struct {
         return pool;
     }
 
-    fn deinit(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const Core.Handles) void {
+    fn deinit(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const core.Handles) void {
         for (self.pages.items) |*maybe_page| {
             if (maybe_page.*) |*page| {
                 page.deinit(core_handles);
@@ -357,7 +357,7 @@ const StagingPool = struct {
         self.* = undefined;
     }
 
-    fn allocate(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const Core.Handles, size: usize) !StagingAllocation {
+    fn allocate(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const core.Handles, size: usize) !StagingAllocation {
         if (size == 0) return error.EmptyUpload;
         if (size > self.config.max_resident_bytes) return error.UploadTooLarge;
 
@@ -397,13 +397,13 @@ const StagingPool = struct {
         self.resetPageIfUnused(page);
     }
 
-    fn trimIdlePages(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const Core.Handles) void {
+    fn trimIdlePages(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const core.Handles) void {
         _ = allocator;
         self.trimIdlePagesMatching(core_handles, true);
         self.trimIdlePagesMatching(core_handles, false);
     }
 
-    fn trimIdlePagesMatching(self: *StagingPool, core_handles: *const Core.Handles, oversized_only: bool) void {
+    fn trimIdlePagesMatching(self: *StagingPool, core_handles: *const core.Handles, oversized_only: bool) void {
         if (self.resident_page_count <= self.config.min_resident_pages) return;
 
         for (self.pages.items) |*maybe_page| {
@@ -449,7 +449,7 @@ const StagingPool = struct {
         page.used = 0;
     }
 
-    fn createPage(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const Core.Handles, size: usize) !u32 {
+    fn createPage(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const core.Handles, size: usize) !u32 {
         if (size > self.config.max_resident_bytes) return error.UploadTooLarge;
         if (self.config.max_resident_bytes - self.resident_bytes < size) return error.StagingMemoryBudgetExceeded;
 
@@ -492,7 +492,7 @@ const StagingPage = struct {
     active_ref_count: std.atomic.Value(u32) = .init(0),
     submitted_ref_count: std.atomic.Value(u32) = .init(0),
 
-    fn init(core_handles: *const Core.Handles, size: usize) !StagingPage {
+    fn init(core_handles: *const core.Handles, size: usize) !StagingPage {
         const buffer = try Buffer.create(core_handles, &.{
             .usage_set = .{ .transfer_src = true },
             .initial_usage = .transfer_src,
@@ -514,7 +514,7 @@ const StagingPage = struct {
         };
     }
 
-    fn deinit(self: *StagingPage, core_handles: *const Core.Handles) void {
+    fn deinit(self: *StagingPage, core_handles: *const core.Handles) void {
         self.buffer.memory.unmap(core_handles.device);
         self.buffer.destroy(core_handles);
     }

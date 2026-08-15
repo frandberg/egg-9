@@ -1,7 +1,7 @@
 const vk = @import("vulkan");
 const engine_core = @import("core");
 
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 
 const Gfx = engine_core.Graphics;
 
@@ -9,7 +9,7 @@ handle: vk.Sampler,
 
 const Sampler = @This();
 
-pub fn create(core_handles: *const Core.Handles, desc: Gfx.Sampler.Desc) !Sampler {
+pub fn create(core_handles: *const core.Handles, desc: Gfx.Sampler.Desc) !Sampler {
     const create_info = vk.SamplerCreateInfo{
         .mag_filter = filterToVk(desc.mag_filter),
         .min_filter = filterToVk(desc.min_filter),
@@ -31,7 +31,7 @@ pub fn create(core_handles: *const Core.Handles, desc: Gfx.Sampler.Desc) !Sample
     return .{ .handle = try core_handles.device.createSampler(&create_info, core_handles.vk_allocator) };
 }
 
-pub fn destroy(self: Sampler, core_handles: *const Core.Handles) void {
+pub fn destroy(self: Sampler, core_handles: *const core.Handles) void {
     core_handles.device.destroySampler(self.handle, core_handles.vk_allocator);
 }
 

@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 const math = @import("math");
 const utils = @import("utils");
 
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 
 const wsi = @import("../window_system_integration.zig");
 const Queue = @import("../Queue.zig");
@@ -40,7 +40,7 @@ semaphores: Semaphores,
 dirty: bool = false,
 
 pub fn init(
-    core_handles: *const Core.Handles,
+    core_handles: *const core.Handles,
     surface_provider: wsi.SurfaceProvider,
 ) !Swapchain {
     const surface = try surface_provider.createSurface(core_handles.instance.handle);
@@ -50,7 +50,7 @@ pub fn init(
     return .create(core_handles, surface, desired_size, null);
 }
 
-pub fn deinit(self: *const Swapchain, core_handles: *const Core.Handles) void {
+pub fn deinit(self: *const Swapchain, core_handles: *const core.Handles) void {
     log.info("destroying swapchain", .{});
 
     self.destroySwapchainResources(core_handles);
@@ -60,7 +60,7 @@ pub fn deinit(self: *const Swapchain, core_handles: *const Core.Handles) void {
 
 pub fn reinit(
     self: *Swapchain,
-    core_handles: *const Core.Handles,
+    core_handles: *const core.Handles,
     desired_size: math.Size2Du,
 ) !void {
     const old_swapchain = self.*;
@@ -68,7 +68,7 @@ pub fn reinit(
     (&old_swapchain).destroySwapchainResources(core_handles);
 }
 
-pub fn getAttachment(self: *Swapchain, core_handles: *const Core.Handles, frame_index: usize) !?*Image {
+pub fn getAttachment(self: *Swapchain, core_handles: *const core.Handles, frame_index: usize) !?*Image {
     const index = frame_index % max_frames_in_flight;
     if (self.tickets[index]) |ticket| return self.attachment(ticket.image_index);
 
@@ -111,7 +111,7 @@ pub fn activeAttachment(self: *Swapchain, frame_index: usize) ?*Image {
     return self.attachment(ticket.image_index);
 }
 
-fn recreateIfDrained(self: *Swapchain, core_handles: *const Core.Handles) !void {
+fn recreateIfDrained(self: *Swapchain, core_handles: *const core.Handles) !void {
     if (!self.dirty) return;
 
     if (!(try self.isEmpty(core_handles))) return;
@@ -120,7 +120,7 @@ fn recreateIfDrained(self: *Swapchain, core_handles: *const Core.Handles) !void 
     self.dirty = false;
 }
 
-pub fn addSync(self: *Swapchain, core_handles: *const Core.Handles, builder: *Queue.SubmissionBuilder, frame_index: usize) !void {
+pub fn addSync(self: *Swapchain, core_handles: *const core.Handles, builder: *Queue.SubmissionBuilder, frame_index: usize) !void {
     const index = frame_index % max_frames_in_flight;
     if (self.tickets[index] == null) return;
 
@@ -137,7 +137,7 @@ pub fn addSync(self: *Swapchain, core_handles: *const Core.Handles, builder: *Qu
     try builder.trackSubmission(tracker);
 }
 
-pub fn present(self: *Swapchain, core_handles: *const Core.Handles) !void {
+pub fn present(self: *Swapchain, core_handles: *const core.Handles) !void {
     var presented = false;
 
     for (&self.tickets, 0..) |*maybe_ticket, index| {
@@ -196,14 +196,14 @@ fn attachment(self: *Swapchain, image_index: u32) *Image {
     return &self.attachments[image_index];
 }
 
-fn destroySwapchainResources(self: *const Swapchain, core_handles: *const Core.Handles) void {
+fn destroySwapchainResources(self: *const Swapchain, core_handles: *const core.Handles) void {
     for (self.attachments[0..self.image_count]) |att| {
         core_handles.device.destroyImageView(att.view, core_handles.vk_allocator);
     }
     core_handles.device.destroySwapchainKHR(self.swapchain, core_handles.vk_allocator);
 }
 
-fn isEmpty(self: *Swapchain, core_handles: *const Core.Handles) !bool {
+fn isEmpty(self: *Swapchain, core_handles: *const core.Handles) !bool {
     for (&self.tickets) |maybe_ticket| {
         if (maybe_ticket != null) return false;
     }
@@ -263,7 +263,7 @@ const SupportInfo = struct {
 };
 
 fn create(
-    core_handles: *const Core.Handles,
+    core_handles: *const core.Handles,
     surface: vk.SurfaceKHR,
     desired_size: math.Size2Du,
     old_swapchain: ?Swapchain,

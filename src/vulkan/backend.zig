@@ -2,7 +2,7 @@ const std = @import("std");
 const RenderContext = @import("renderer/RenderContext.zig");
 const PresentContext = @import("PresentContext.zig");
 const TransferContext = @import("TransferContext.zig");
-const Core = @import("Core.zig");
+const core = @import("core.zig");
 const ResourceManager = @import("Resources/Manager.zig");
 const engine_core = @import("core");
 const math = @import("math");
@@ -20,9 +20,16 @@ pub fn Backend(comptime config: Graphics.Config) type {
     if (!config.renderer and config.present) {
         @compileError("Vulkan presentation requires rendering to be enabled. Set config.renderer = true.");
     }
+    const core_config = core.Config{
+        .enable_validation_layers = builtin.mode == .Debug or builtin.mode == .ReleaseSafe,
+        .enable_rendering = config.renderer,
+        .enable_presentation = config.present,
+    };
+    const VulkanCore = core.Core(core_config);
+
     return struct {
         allocator: std.mem.Allocator,
-        core: Core,
+        core: VulkanCore,
         transfer_ctx: TransferContext,
         resource_manager: ResourceManager,
         upload_lock: std.atomic.Mutex,
@@ -42,15 +49,10 @@ pub fn Backend(comptime config: Graphics.Config) type {
         }
 
         fn initInternal(allocator: std.mem.Allocator, present_support: wsi.Support) !VulkanBackend {
-            const core_config = Core.Config{
-                .enable_validation_layers = builtin.mode == .Debug or builtin.mode == .ReleaseSafe,
-                .enable_rendering = config.renderer,
-                .enable_presentation = config.present,
-            };
-            const core = try Core.init(core_config, present_support);
-            errdefer core.deinit();
+            var vulkan_core = try VulkanCore.init(present_support);
+            errdefer vulkan_core.deinit();
 
-            const core_handles = core.handles();
+            const core_handles = vulkan_core.handles();
 
             var transfer_ctx = try TransferContext.init(allocator, core_handles, .{});
             errdefer transfer_ctx.deinit();
@@ -63,7 +65,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
 
             return VulkanBackend{
                 .allocator = allocator,
-                .core = core,
+                .core = vulkan_core,
                 .transfer_ctx = transfer_ctx,
                 .resource_manager = resource_manager,
                 .upload_lock = .unlocked,
@@ -113,7 +115,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
                 }
             }
 
-            try self.core.graphics_queue.submit(&builder);
+            try self.core.graphicsQueue().submit(&builder);
         }
 
         pub fn beginRendering(self: *VulkanBackend) !Renderer {
@@ -481,7 +483,7 @@ fn AdditionalCapabilities(comptime config: Graphics.Config) type {
 
         const Self = @This();
 
-        pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) !Self {
+        pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) !Self {
             var caps: Caps = undefined;
 
             if (config.renderer) {

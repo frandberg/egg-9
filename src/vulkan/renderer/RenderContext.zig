@@ -2,7 +2,7 @@ const std = @import("std");
 const engine_core = @import("core");
 const utils = @import("utils");
 
-const Core = @import("../Core.zig");
+const core = @import("../core.zig");
 const RenderPass = @import("RenderPass.zig");
 const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../Resources/Manager.zig");
@@ -16,13 +16,13 @@ const max_frames_in_flight = common.max_frames_in_flight;
 const assert = utils.assert;
 const RenderContext = @This();
 
-core_handles: Core.Handles,
+core_handles: core.Handles,
 frame_ctxs: [max_frames_in_flight]FrameContext,
 frame_ctx_idx: ?usize = null,
 render_pass: ?RenderPass = null,
 frame_index: usize = 0,
 
-pub fn init(allocator: std.mem.Allocator, core_handles: Core.Handles) !RenderContext {
+pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) !RenderContext {
     var frames: [max_frames_in_flight]FrameContext = undefined;
     var initialized: usize = 0;
     errdefer {
