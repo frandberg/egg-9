@@ -170,8 +170,9 @@ pub fn Backend(comptime config: Graphics.Config) type {
 
         //############ Context interface ################################################3
 
-        fn limits(_: *anyopaque) Graphics.Limits {
-            return .{};
+        fn limits(ctx: *anyopaque) Graphics.Limits {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            return self.core.limits();
         }
 
         fn destroySurface(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle) void {

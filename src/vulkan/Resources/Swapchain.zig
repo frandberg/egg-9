@@ -81,6 +81,7 @@ pub fn getAttachment(self: *Swapchain, core_handles: *const core.Handles) !?*Ima
         return self.attachment(ticket);
     }
 
+    try self.submission_trackers[self.frame_slot].waitAndReset(core_handles.device, std.math.maxInt(u64));
     const result = core_handles.device.acquireNextImageKHR(
         self.swapchain,
         std.math.maxInt(u64),
@@ -108,26 +109,15 @@ pub fn hasAcquiredImage(self: *Swapchain) bool {
     return self.ticket != null;
 }
 
-fn recreateIfDrained(self: *Swapchain, core_handles: *const core.Handles) !void {
-    if (!self.dirty) return;
-
-    if (!(try self.isEmpty(core_handles))) return;
-
-    try self.reinit(core_handles, self.size);
-    self.dirty = false;
-}
-
 pub fn addSync(self: *Swapchain, core_handles: *const core.Handles, builder: *Queue.SubmissionBuilder) !void {
     if (self.ticket == null) return;
 
     const tracker = &self.submission_trackers[self.frame_slot];
-    const is_blocking = try tracker.retireIfComplete(core_handles.device);
-
-    if (is_blocking) {
-        log.info("waiting for swapchain submission tracker to complete", .{});
-        try core_handles.device.deviceWaitIdle();
+    const is_complete = try tracker.retireIfComplete(core_handles.device);
+    if (!is_complete) {
+        log.err("frame still in flight, waiting for completion", .{});
+        try tracker.waitAndReset(core_handles.device, std.math.maxInt(u64));
     }
-
     try tracker.beginRecording();
     errdefer tracker.cancel();
 

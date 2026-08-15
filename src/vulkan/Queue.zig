@@ -81,12 +81,6 @@ pub const SubmissionState = enum {
 pub const SubmissionTracker = struct {
     state: State = .idle,
     ticket: ?SubmissionTicket = null,
-    post_submit: ?PostSubmit = null,
-
-    pub const PostSubmit = struct {
-        ctx: *anyopaque,
-        callback: *const fn (ctx: *anyopaque) anyerror!void,
-    };
 
     pub const State = enum {
         idle,
@@ -117,9 +111,6 @@ pub const SubmissionTracker = struct {
         if (self.state != .queued) return error.SubmissionTrackerNotQueued;
         self.ticket = ticket;
         self.state = .submitted;
-        if (self.post_submit) |post_submit| {
-            try post_submit.callback(post_submit.ctx);
-        }
     }
 
     pub fn cancel(self: *SubmissionTracker) void {
