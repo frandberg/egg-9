@@ -53,6 +53,22 @@
             .url = "git+https://github.com/zigimg/zigimg#096115a3eeae1a4c477496d575f1f1f74865387c",
             .hash = "zigimg-0.1.0-8_eo2mHBFwDLhWjXriR17_b7VF6qML1f98Xokp7ZZbop",
         },
+        .vulkan_loader = .{
+            .url = "git+https://github.com/KhronosGroup/Vulkan-Loader.git?ref=vulkan-sdk-1.4.357.0#5f157b62e333c63260d05d81bf66faa216ab0fb8",
+            .hash = "N-V-__8AAIW5kwBZpEi0YIkUmydnwVEp51gormoH7B--vniO",
+        },
+        .vk_validation_layers = .{
+            .url = "git+https://github.com/KhronosGroup/Vulkan-ValidationLayers.git?ref=vulkan-sdk-1.4.357.0#f4874eee15c78d7bdb2b7e60659d539f14741500",
+            .hash = "N-V-__8AADZRnAMj1j-Ku3SCjEllfCVtwwQS7iTcm-8LHWv8",
+        },
+        .moltenvk = .{
+            .url = "https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar",
+            .hash = "N-V-__8AAE_YiwPIE_JJGNssqD-hldlwyTTI7tQDZMXFtb9m",
+        },
+        .vulkan_loader_headers = .{
+            .url = "git+https://github.com/KhronosGroup/Vulkan-Headers.git?ref=vulkan-sdk-1.4.357.0#31386378257ac8653ce5b32c93baec385259ebbe",
+            .hash = "N-V-__8AAPSxggLg8X91Fy0Z7vCUMKA69RVnmvp4YvSdiJdT",
+        },
     },
     .paths = .{
         "build.zig",

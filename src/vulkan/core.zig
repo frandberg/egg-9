@@ -1,6 +1,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const vk = @import("vulkan");
+const vk_runtime = if (builtin.os.tag == .macos) @import("macos_vulkan_runtime") else struct {
+    pub const library_name = "vulkan";
+};
 const wsi = @import("window_system_integration.zig");
 const utils = @import("utils");
 const engine_core = @import("core");
@@ -44,7 +47,7 @@ const vk_instance_proc_addr = @extern(
     vk.PfnGetInstanceProcAddr,
     .{
         .name = "vkGetInstanceProcAddr",
-        .library_name = "vulkan",
+        .library_name = vk_runtime.library_name,
     },
 );
 

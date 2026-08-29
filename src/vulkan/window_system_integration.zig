@@ -5,6 +5,8 @@ pub const Instance = vk.Instance;
 pub const Surface = vk.SurfaceKHR;
 pub const PhysicalDevice = vk.PhysicalDevice;
 
+pub const Loader = vk.PfnGetInstanceProcAddr;
+
 pub const SurfaceProvider = struct {
     ctx: *anyopaque,
     vtab: *const VTab,

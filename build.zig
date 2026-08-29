@@ -1,4 +1,5 @@
 const std = @import("std");
+const macos_build = @import("build/macos.zig");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -13,7 +14,7 @@ pub fn build(b: *std.Build) void {
     compileInternalShaders(b, modules.engine, mr_glsl, optimize);
 
     const asset_manifest_exe = createAssetManifestTool(b, modules.asset_manifest_tool);
-    createSanboxApp(b, target, optimize, modules.sandbox, asset_manifest_exe);
+    createSanboxApp(b, target, optimize, modules.sandbox, asset_manifest_exe, modules.macos_vulkan_runtime);
 }
 
 fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Modules {
@@ -58,6 +59,11 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     });
     const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
 
+    const macos_vulkan_runtime: ?macos_build.VulkanRuntime = if (target.result.os.tag == .macos)
+        macos_build.configureVulkan(b, target, optimize)
+    else
+        null;
+
     //vulkan
     const vk_registry = b.dependency("vulkan_headers", .{}).path("registry/vk.xml");
     const vk_dep = b.dependency("vulkan", .{
@@ -72,7 +78,12 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .optimize = optimize,
         .imports = &.{ vk_import, core_import, math_import, utils_import },
     });
-    vulkan_api.linkSystemLibrary("vulkan", .{});
+    if (macos_vulkan_runtime) |vulkan_runtime| {
+        vulkan_runtime.addOptionsImport(vulkan_api);
+        vulkan_runtime.link(vulkan_api);
+    } else {
+        vulkan_api.linkSystemLibrary("vulkan", .{});
+    }
     const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
 
     //glfw
@@ -88,7 +99,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .root_source_file = b.path("src/glfw/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ zglfw_import, utils_import, math_import, core_import, vulkan_api_import },
+        .imports = &.{ zglfw_import, utils_import, math_import, core_import, vulkan_api_import, vk_import },
     });
     const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
     glfw_api.linkLibrary(zglfw_dep.artifact("glfw"));
@@ -126,6 +137,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .utils = utils,
         .runtime = runtime,
         .asset_manifest_tool = asset_manifest_tool,
+        .macos_vulkan_runtime = macos_vulkan_runtime,
     };
 }
 
@@ -147,12 +159,23 @@ fn createAssetManifestTool(b: *std.Build, module: *std.Build.Module) *std.Build.
     return asset_manifest_exe;
 }
 
-fn createSanboxApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, module: *std.Build.Module, asset_manifest_exe: *std.Build.Step.Compile) void {
+fn createSanboxApp(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    module: *std.Build.Module,
+    asset_manifest_exe: *std.Build.Step.Compile,
+    macos_vulkan_runtime: ?macos_build.VulkanRuntime,
+) void {
     const sandbox_exe = b.addExecutable(.{
         .name = "Sandbox",
         .root_module = module,
     });
     b.installArtifact(sandbox_exe);
+
+    if (macos_vulkan_runtime) |vulkan_runtime| {
+        vulkan_runtime.installFor(sandbox_exe);
+    }
 
     const mr_glsl = b.dependency("mr_glsl", .{
         .target = target,
@@ -181,7 +204,11 @@ fn createSanboxApp(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
     const run_cmd = b.addRunArtifact(sandbox_exe);
     run_step.dependOn(&run_cmd.step);
 
-    run_cmd.step.dependOn(b.getInstallStep());
+    if (macos_vulkan_runtime) |vulkan_runtime| {
+        vulkan_runtime.configureRun(run_cmd);
+    } else {
+        run_cmd.step.dependOn(b.getInstallStep());
+    }
 
     if (b.args) |args| {
         run_cmd.addArgs(args);
@@ -229,4 +256,5 @@ const Modules = struct {
     utils: *std.Build.Module,
     runtime: *std.Build.Module,
     asset_manifest_tool: *std.Build.Module,
+    macos_vulkan_runtime: ?macos_build.VulkanRuntime,
 };

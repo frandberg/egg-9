@@ -53,5 +53,5 @@ fn getPhysicalDevicePresentationSupport(_: *anyopaque, instnace: vk.Instance, ph
 }
 
 fn getRequiredInstanceExtensions(_: *anyopaque) []const [*:0]const u8 {
-    return glfw.getRequiredInstanceExtensions() catch &.{};
+    return glfw.getRequiredInstanceExtensions() catch @panic("Failed to get required instance extensions from GLFW");
 }
