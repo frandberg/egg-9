@@ -57,9 +57,8 @@ pub fn Application(comptime caps: PlatformCapabilities) type {
         create: *const CreateFn(caps),
         destroy: *const DestroyFn(caps),
         update: *const UpdateFn(caps),
-        additional_callbacks: AdditionalCallbacks,
-
-        pub const AdditionalCallbacks = GenAdditionalCallbacks(caps);
+        on_event: if (caps.window_system) ?*const EventFn(caps) else void,
+        on_render: if (caps.renderer) ?*const RenderFn(caps) else void,
     };
 }
 
@@ -99,72 +98,10 @@ pub fn RuntimeContext(comptime caps: PlatformCapabilities) type {
     };
 }
 
-fn GenAdditionalCallbacks(comptime caps: PlatformCapabilities) type {
-    caps.validate();
-
-    var field_count: comptime_int = 0;
-    if (caps.window_system) field_count += 1;
-    if (caps.renderer) field_count += 1;
-
-    var field_names_buffer: [field_count][]const u8 = undefined;
-    var field_names = std.ArrayList([]const u8).initBuffer(&field_names_buffer);
-    var field_types_buffer: [field_count]type = undefined;
-    var field_types = std.ArrayList(type).initBuffer(&field_types_buffer);
-
-    if (caps.window_system) {
-        field_names.appendBounded("on_event") catch unreachable;
-        field_types.appendBounded(?*const EventFn(caps)) catch unreachable;
-    }
-
-    if (caps.renderer) {
-        field_names.appendBounded("on_render") catch unreachable;
-        field_types.appendBounded(?*const RenderFn(caps)) catch unreachable;
-    }
-
-    const field_attribs = [_]std.builtin.Type.StructField.Attributes{.{}} ** field_count;
-
-    return @Struct(
-        .auto,
-        null,
-        &field_names_buffer,
-        &field_types_buffer,
-        &field_attribs,
-    );
-}
-
 fn RuntimeServices(comptime caps: PlatformCapabilities) type {
-    var field_count: comptime_int = 0;
-    if (caps.window_system) field_count += 1;
-    if (caps.graphics) field_count += 1;
-    if (caps.present) field_count += 1;
-
-    var field_names_buffer: [field_count][]const u8 = undefined;
-    var field_names = std.ArrayList([]const u8).initBuffer(&field_names_buffer);
-    var field_types_buffer: [field_count]type = undefined;
-    var field_types = std.ArrayList(type).initBuffer(&field_types_buffer);
-
-    const field_attribs = [_]std.builtin.Type.StructField.Attributes{.{}} ** field_count;
-
-    if (caps.window_system) {
-        field_names.appendBounded("window_system") catch unreachable;
-        field_types.appendBounded(WindowSystem.Context) catch unreachable;
-    }
-
-    if (caps.graphics) {
-        field_names.appendBounded("graphics") catch unreachable;
-        field_types.appendBounded(Graphics.Context) catch unreachable;
-    }
-
-    if (caps.present) {
-        field_names.appendBounded("present") catch unreachable;
-        field_types.appendBounded(Presentation) catch unreachable;
-    }
-
-    return @Struct(
-        .auto,
-        null,
-        &field_names_buffer,
-        &field_types_buffer,
-        &field_attribs,
-    );
+    return struct {
+        window_system: if (caps.window_system) WindowSystem.Context else void,
+        graphics: if (caps.graphics) Graphics.Context else void,
+        present: if (caps.present) Presentation else void,
+    };
 }

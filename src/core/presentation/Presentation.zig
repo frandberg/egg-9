@@ -9,17 +9,17 @@ vtab: *const VTab,
 
 pub const SurfaceHandle = Graphics.SurfaceHandle;
 
-pub fn createPresentSurfaceForWindow(self: Presentation, window_handle: WindowHandle) !SurfaceHandle {
+pub fn createSurfaceForWindow(self: Presentation, window_handle: WindowHandle) !SurfaceHandle {
     const surface_handle = SurfaceHandle.next();
-    try self.vtab.createPresentSurfaceForWindow(self.ctx, window_handle, surface_handle);
+    try self.vtab.createSurfaceForWindow(self.ctx, window_handle, surface_handle);
     return surface_handle;
 }
 
-pub fn destroyPresentSurface(self: Presentation, surface_handle: SurfaceHandle) void {
-    self.vtab.destroyPresentSurface(self.ctx, surface_handle);
+pub fn destroySurface(self: Presentation, surface_handle: SurfaceHandle) void {
+    self.vtab.destroySurface(self.ctx, surface_handle);
 }
 
 pub const VTab = struct {
-    createPresentSurfaceForWindow: *const fn (*anyopaque, WindowHandle, SurfaceHandle) anyerror!void,
-    destroyPresentSurface: *const fn (*anyopaque, SurfaceHandle) void,
+    createSurfaceForWindow: *const fn (*anyopaque, WindowHandle, SurfaceHandle) anyerror!void,
+    destroySurface: *const fn (*anyopaque, SurfaceHandle) void,
 };

@@ -5,7 +5,6 @@ const utils = @import("utils");
 
 const core = @import("../core.zig");
 
-const wsi = @import("../window_system_integration.zig");
 const Queue = @import("../Queue.zig");
 const vk_format = @import("../format.zig");
 
@@ -46,10 +45,9 @@ dirty: bool = false,
 
 pub fn init(
     core_handles: *const core.Handles,
-    surface_provider: wsi.SurfaceProvider,
+    surface: vk.SurfaceKHR,
+    desired_size: math.Size2Du,
 ) !Swapchain {
-    const surface = try surface_provider.createSurface(core_handles.instance.handle);
-    const desired_size = surface_provider.size();
     errdefer core_handles.instance.destroySurfaceKHR(surface, null);
 
     return .create(core_handles, surface, desired_size, null);

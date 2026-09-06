@@ -72,19 +72,6 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .registry = vk_registry,
     });
     const vk_import = std.Build.Module.Import{ .name = "vulkan", .module = vk_dep.module("vulkan-zig") };
-    const vulkan_api = b.addModule("vulkan_api", .{
-        .root_source_file = b.path("src/vulkan/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ vk_import, core_import, math_import, utils_import },
-    });
-    if (macos_vulkan_runtime) |vulkan_runtime| {
-        vulkan_runtime.addOptionsImport(vulkan_api);
-        vulkan_runtime.link(vulkan_api);
-    } else {
-        vulkan_api.linkSystemLibrary("vulkan", .{});
-    }
-    const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
 
     //glfw
     const zglfw_dep = b.dependency("zglfw", .{
@@ -95,11 +82,25 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     const zglfw_import = std.Build.Module.Import{ .name = "glfw", .module = zglfw_dep.module("root") };
     zglfw_import.module.addImport(vk_import.name, vk_import.module);
 
+    const vulkan_api = b.addModule("vulkan_api", .{
+        .root_source_file = b.path("src/vulkan/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ vk_import, zglfw_import, core_import, math_import, utils_import },
+    });
+    if (macos_vulkan_runtime) |vulkan_runtime| {
+        vulkan_runtime.addOptionsImport(vulkan_api);
+        vulkan_runtime.link(vulkan_api);
+    } else {
+        vulkan_api.linkSystemLibrary("vulkan", .{});
+    }
+    const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
+
     const glfw_api = b.addModule("glfw_api", .{
         .root_source_file = b.path("src/glfw/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ zglfw_import, utils_import, math_import, core_import, vulkan_api_import, vk_import },
+        .imports = &.{ zglfw_import, utils_import, math_import, core_import },
     });
     const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
     glfw_api.linkLibrary(zglfw_dep.artifact("glfw"));

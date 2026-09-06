@@ -2,14 +2,17 @@ const std = @import("std");
 const core = @import("core");
 const Graphics = core.Graphics;
 const vulkan = @import("vulkan_api");
+const window_system_backend = @import("window_system_backend.zig");
 
 pub const Api = enum {
     vulkan,
 };
 
-pub fn GraphicsBackend(comptime config: Graphics.Config) type {
+pub fn GraphicsBackend(comptime config: Graphics.Config, comptime window_system_api: ?window_system_backend.Api) type {
+    const vulkan_wsi = vulkanWsiApi(config, window_system_api);
+
     return union(Api) {
-        vulkan: vulkan.Backend(config),
+        vulkan: vulkan.Backend(config, vulkan_wsi),
 
         const Self = @This();
 
@@ -18,17 +21,7 @@ pub fn GraphicsBackend(comptime config: Graphics.Config) type {
             allocator: std.mem.Allocator,
         ) !Self {
             return switch (api) {
-                .vulkan => .{ .vulkan = try vulkan.Backend(config).init(allocator) },
-            };
-        }
-
-        pub fn initWithPresentSupport(
-            backend_tag: Api,
-            allocator: std.mem.Allocator,
-            present_support: PresentSupport(backend_tag),
-        ) !Self {
-            return switch (backend_tag) {
-                .vulkan => .{ .vulkan = try vulkan.Backend(config).initWithPresentSupport(allocator, present_support) },
+                .vulkan => .{ .vulkan = try vulkan.Backend(config, vulkan_wsi).init(allocator) },
             };
         }
 
@@ -76,14 +69,11 @@ pub fn GraphicsBackend(comptime config: Graphics.Config) type {
     };
 }
 
-pub fn PresentSupport(comptime graphics_tag: Api) type {
-    return switch (graphics_tag) {
-        .vulkan => vulkan.wsi.Support,
-    };
-}
+fn vulkanWsiApi(comptime config: Graphics.Config, comptime window_system_api: ?window_system_backend.Api) vulkan.wsi.Api {
+    if (!config.present) return .none;
 
-pub fn PresentSurfaceProvider(comptime graphics_tag: Api) type {
-    return switch (graphics_tag) {
-        .vulkan => vulkan.wsi.SurfaceProvider,
+    const api = window_system_api orelse @compileError("Vulkan presentation requires a window-system backend.");
+    return switch (api) {
+        .glfw => .glfw,
     };
 }

@@ -16,7 +16,7 @@ const Renderer = engine_core.Renderer;
 const wsi = @import("window_system_integration.zig");
 const Graphics = engine_core.Graphics;
 
-pub fn Backend(comptime config: Graphics.Config) type {
+pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type {
     if (!config.renderer and config.present) {
         @compileError("Vulkan presentation requires rendering to be enabled. Set config.renderer = true.");
     }
@@ -25,7 +25,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
         .enable_rendering = config.renderer,
         .enable_presentation = config.present,
     };
-    const VulkanCore = core.Core(core_config);
+    const VulkanCore = core.Core(core_config, wsi_api);
 
     return struct {
         allocator: std.mem.Allocator,
@@ -33,23 +33,13 @@ pub fn Backend(comptime config: Graphics.Config) type {
         transfer_ctx: TransferContext,
         resource_manager: ResourceManager,
         upload_lock: std.atomic.Mutex,
-        additional_caps: AdditionalCapabilities(config),
+        render_ctx: if (config.renderer) RenderContext else void,
+        present_ctx: if (config.present) PresentContext else void,
 
         const VulkanBackend = @This();
 
         pub fn init(allocator: std.mem.Allocator) !VulkanBackend {
-            if (config.present) {
-                @compileError("Vulkan presentation requires present support. Use initWithPresentSupport.");
-            }
-            return initInternal(allocator, .none);
-        }
-
-        pub fn initWithPresentSupport(allocator: std.mem.Allocator, present_support: wsi.Support) !VulkanBackend {
-            return initInternal(allocator, present_support);
-        }
-
-        fn initInternal(allocator: std.mem.Allocator, present_support: wsi.Support) !VulkanBackend {
-            var vulkan_core = try VulkanCore.init(present_support);
+            var vulkan_core = try VulkanCore.init();
             errdefer vulkan_core.deinit();
 
             const core_handles = vulkan_core.handles();
@@ -60,8 +50,14 @@ pub fn Backend(comptime config: Graphics.Config) type {
             var resource_manager = ResourceManager.init(allocator, core_handles);
             errdefer resource_manager.deinit();
 
-            const additional_caps = try AdditionalCapabilities(config).init(allocator, core_handles);
-            errdefer additional_caps.deinit();
+            var render_ctx: if (config.renderer) RenderContext else void = if (config.renderer)
+                try RenderContext.init(allocator, core_handles)
+            else {};
+            errdefer if (config.renderer) render_ctx.deinit();
+
+            const present_ctx: if (config.present) PresentContext else void = if (config.present)
+                PresentContext.init(allocator, core_handles)
+            else {};
 
             return VulkanBackend{
                 .allocator = allocator,
@@ -69,7 +65,8 @@ pub fn Backend(comptime config: Graphics.Config) type {
                 .transfer_ctx = transfer_ctx,
                 .resource_manager = resource_manager,
                 .upload_lock = .unlocked,
-                .additional_caps = additional_caps,
+                .render_ctx = render_ctx,
+                .present_ctx = present_ctx,
             };
         }
 
@@ -77,7 +74,12 @@ pub fn Backend(comptime config: Graphics.Config) type {
             self.waitIdle() catch {};
             self.lockUploads();
             defer self.unlockUploads();
-            self.additional_caps.deinit();
+            if (config.renderer) {
+                self.render_ctx.deinit();
+            }
+            if (config.present) {
+                self.present_ctx.deinit();
+            }
             self.resource_manager.deinit();
             self.transfer_ctx.deinit();
             self.core.deinit();
@@ -87,11 +89,14 @@ pub fn Backend(comptime config: Graphics.Config) type {
             try self.core.device.deviceWaitIdle();
         }
 
-        pub fn createSurface(self: *VulkanBackend, surface_provider: wsi.SurfaceProvider, surface_handle: Graphics.SurfaceHandle) anyerror!void {
+        pub fn createSurfaceForGlfwWindow(self: *VulkanBackend, window: *wsi.GlfwWindow, surface_handle: Graphics.SurfaceHandle) anyerror!void {
             if (!config.present) {
                 @compileError("Surface creation requires presentation to be enabled in the graphics config.");
             }
-            try self.presentContext().createSurface(surface_provider, surface_handle);
+            if (wsi_api != .glfw) {
+                @compileError("This Vulkan backend was not built with GLFW presentation support.");
+            }
+            try self.presentContext().createSurfaceForGlfwWindow(window, surface_handle);
         }
 
         pub fn submit(self: *VulkanBackend) !void {
@@ -148,14 +153,14 @@ pub fn Backend(comptime config: Graphics.Config) type {
             if (!config.renderer) {
                 @compileError("RenderContext is not available because rendering is disabled in the configuration.");
             }
-            return &self.additional_caps.caps.render_ctx;
+            return &self.render_ctx;
         }
 
         fn presentContext(self: *VulkanBackend) *PresentContext {
             if (!config.present) {
                 @compileError("PresentContext is not available because presentation is disabled in the configuration.");
             }
-            return &self.additional_caps.caps.present_ctx;
+            return &self.present_ctx;
         }
 
         fn lockUploads(self: *VulkanBackend) void {
@@ -446,67 +451,5 @@ pub fn Backend(comptime config: Graphics.Config) type {
             .draw = &draw,
             .drawIndexed = &drawIndexed,
         };
-    };
-}
-
-fn AdditionalCapabilities(comptime config: Graphics.Config) type {
-    var field_count: comptime_int = 0;
-    if (config.renderer) field_count += 1;
-    if (config.present) field_count += 1;
-
-    var field_names_buffer: [field_count][]const u8 = undefined;
-    var field_names = std.ArrayList([]const u8).initBuffer(&field_names_buffer);
-    var field_types_buffer: [field_count]type = undefined;
-    var field_types = std.ArrayList(type).initBuffer(&field_types_buffer);
-
-    if (config.renderer) {
-        field_names.appendBounded("render_ctx") catch unreachable;
-        field_types.appendBounded(RenderContext) catch unreachable;
-    }
-
-    if (config.present) {
-        field_names.appendBounded("present_ctx") catch unreachable;
-        field_types.appendBounded(PresentContext) catch unreachable;
-    }
-
-    const field_attribs = [_]std.builtin.Type.StructField.Attributes{.{}} ** field_count;
-
-    const Caps = @Struct(
-        .auto,
-        null,
-        &field_names_buffer,
-        &field_types_buffer,
-        &field_attribs,
-    );
-
-    return struct {
-        caps: Caps,
-
-        const Self = @This();
-
-        pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) !Self {
-            var caps: Caps = undefined;
-
-            if (config.renderer) {
-                caps.render_ctx = try RenderContext.init(allocator, core_handles);
-            }
-
-            if (config.present) {
-                caps.present_ctx = PresentContext.init(allocator, core_handles);
-            }
-
-            return Self{
-                .caps = caps,
-            };
-        }
-
-        pub fn deinit(self: *Self) void {
-            if (config.renderer) {
-                self.caps.render_ctx.deinit();
-            }
-            if (config.present) {
-                self.caps.present_ctx.deinit();
-            }
-        }
     };
 }

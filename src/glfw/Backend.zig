@@ -1,11 +1,9 @@
 const std = @import("std");
 const glfw = @import("glfw");
 const core = @import("core");
-const Gfx = core.Graphics;
 
 const WindowManager = @import("WindowManager.zig");
 const EventQueue = @import("EventQueue.zig");
-const gi = @import("graphics_integration.zig");
 
 const WindowSystem = core.WindowSystem;
 const Event = WindowSystem.Event;
@@ -53,13 +51,8 @@ pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) []const Event {
     return self.event_queue.getEvents(allocator);
 }
 
-pub fn vulkanWsiSupport(_: *const Backend) gi.vk.WsiSupport {
-    return gi.vulkanWsiSupport();
-}
-
-pub fn vulkanSurfaceProvider(self: *const Backend, window_handle: WindowHandle) !gi.vk.SurfaceProvider {
-    const window = self.window_manager.getWindow(window_handle) orelse return error.WindowNotFound;
-    return gi.vulkanSurfaceProvider(window);
+pub fn nativeWindow(self: *const Backend, window_handle: WindowHandle) !*glfw.Window {
+    return self.window_manager.getWindow(window_handle) orelse error.WindowNotFound;
 }
 
 fn createWindow(ctx: *anyopaque, handle: WindowHandle, spec: WindowSpec) anyerror!void {

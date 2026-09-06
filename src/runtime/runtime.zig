@@ -1,12 +1,20 @@
 const std = @import("std");
 const core = @import("core");
-const platform = @import("Platform/platform.zig");
+const window_system_backend = @import("Platform/window_system_backend.zig");
+const graphics_backend = @import("Platform/graphics_backend.zig");
+const presentation = @import("presentation.zig");
 const shutdown = @import("shutdown.zig");
 
 pub const PlatformCapabilities = core.PlatformCapabilities;
 
+const WindowSystemBackend = window_system_backend.WindowSystemBackend;
+const GraphicsBackend = graphics_backend.GraphicsBackend;
+
 pub fn Runtime(comptime caps: PlatformCapabilities) type {
     caps.validate();
+
+    const GfxBackend = GraphicsBackend(caps.gfxConfig(), presentation.windowSystemApi(caps));
+
     return struct {
         allocator: std.mem.Allocator,
         io: std.Io,
@@ -21,7 +29,8 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         controls: *core.RuntimeControls,
         shutdown: shutdown.State = .{},
 
-        platform: platform.Platform(caps),
+        window_system: if (caps.window_system) WindowSystemBackend else void,
+        graphics: if (caps.graphics) GfxBackend else void,
 
         pub const Application = core.Application(caps);
         pub const RuntimeContext = core.RuntimeContext(caps);
@@ -33,10 +42,17 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         const Self = @This();
 
         pub fn init(comptime App: type, allocator: std.mem.Allocator, io: std.Io, desc: Desc) !*Self {
-            var pltfrm = platform.Platform(caps).init(allocator) catch |err| {
-                return err;
-            };
-            errdefer pltfrm.deinit();
+            var window_system: if (caps.window_system) WindowSystemBackend else void = if (caps.window_system)
+                try WindowSystemBackend.init(.glfw, allocator)
+            else {};
+            var window_system_owned_by_runtime = false;
+            errdefer if (caps.window_system and !window_system_owned_by_runtime) window_system.deinit();
+
+            var graphics: if (caps.graphics) GfxBackend else void = if (caps.graphics)
+                try GfxBackend.init(.vulkan, allocator)
+            else {};
+            var graphics_owned_by_runtime = false;
+            errdefer if (caps.graphics and !graphics_owned_by_runtime) graphics.deinit();
 
             var frame_arena = std.heap.ArenaAllocator.init(allocator);
             errdefer frame_arena.deinit();
@@ -57,8 +73,11 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
                 .frame_arena = frame_arena,
                 .fixed_time_step = desc.fixed_time_step,
                 .controls = controls,
-                .platform = pltfrm,
+                .window_system = window_system,
+                .graphics = graphics,
             };
+            window_system_owned_by_runtime = true;
+            graphics_owned_by_runtime = true;
 
             errdefer runtime.deinit();
 
@@ -74,7 +93,7 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             const allocator = self.allocator;
             shutdown.uninstall(&self.shutdown, &self.is_running);
             if (caps.graphics) {
-                self.platform.graphcisBackend().waitIdle() catch |err| {
+                self.graphicsBackend().waitIdle() catch |err| {
                     std.log.err("failed to wait for graphics idle during runtime shutdown: {}", .{err});
                 };
             }
@@ -83,7 +102,12 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             }
             allocator.destroy(self.controls);
             self.frame_arena.deinit();
-            self.platform.deinit();
+            if (caps.graphics) {
+                self.graphics.deinit();
+            }
+            if (caps.window_system) {
+                self.window_system.deinit();
+            }
             allocator.destroy(self);
         }
 
@@ -102,10 +126,10 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
                     try self.renderApplication();
                 }
                 if (caps.graphics) {
-                    try self.platform.graphcisBackend().submit();
+                    try self.graphicsBackend().submit();
                 }
                 if (caps.present) {
-                    try self.platform.graphcisBackend().present();
+                    try self.graphicsBackend().present();
                 }
 
                 if (self.controls.quit_requested) {
@@ -117,7 +141,7 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         }
 
         fn processEvents(self: *Self) void {
-            const events = self.platform.windowSystemBackend().pollEvents(self.allocator);
+            const events = self.windowSystemBackend().pollEvents(self.allocator);
             defer self.allocator.free(events);
             for (events) |event| {
                 self.dispatchEvent(event);
@@ -143,19 +167,25 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         }
 
         fn renderApplication(self: *Self) !void {
+            if (!caps.renderer) {
+                @compileError("Application rendering is not enabled in the platform capabilities.");
+            }
             const state = self.application_state orelse return;
-            const renderer = try self.platform.graphcisBackend().beginRendering();
-            if (self.application.additional_callbacks.on_render) |on_render| {
+            const renderer = try self.graphicsBackend().beginRendering();
+            if (self.application.on_render) |on_render| {
                 on_render(state, renderer) catch |err| {
                     std.log.err("application render failed: {}", .{err});
                 };
             }
-            try self.platform.graphcisBackend().endRendering();
+            try self.graphicsBackend().endRendering();
         }
 
         fn dispatchEvent(self: *Self, event: core.WindowSystem.Event) void {
+            if (!caps.window_system) {
+                @compileError("Window system events are not enabled in the platform capabilities.");
+            }
             const state = self.application_state orelse return;
-            if (self.application.additional_callbacks.on_event) |on_event| {
+            if (self.application.on_event) |on_event| {
                 _ = on_event(state, event) catch |err| {
                     std.log.err("application event failed: {}", .{err});
                     return;
@@ -164,7 +194,34 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         }
 
         fn context(self: *Self) RuntimeContext {
-            return self.platform.context(self.allocator, self.io, self.controls);
+            var ctx: RuntimeContext = undefined;
+            ctx.allocator = self.allocator;
+            ctx.io = self.io;
+            ctx.controls = self.controls;
+            if (caps.window_system) {
+                ctx.services.window_system = self.window_system.context();
+            }
+            if (caps.graphics) {
+                ctx.services.graphics = self.graphics.graphicsContext();
+            }
+            if (caps.present) {
+                ctx.services.present = presentation.create(Self, caps, self);
+            }
+            return ctx;
+        }
+
+        fn windowSystemBackend(self: *Self) *WindowSystemBackend {
+            if (!caps.window_system) {
+                @compileError("Window system backend is not enabled in the platform capabilities.");
+            }
+            return &self.window_system;
+        }
+
+        fn graphicsBackend(self: *Self) *GfxBackend {
+            if (!caps.graphics) {
+                @compileError("Graphics backend is not enabled in the platform capabilities.");
+            }
+            return &self.graphics;
         }
     };
 }

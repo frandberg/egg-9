@@ -1,7 +1,6 @@
 const std = @import("std");
 const glfw = @import("glfw_api");
 const core = @import("core");
-const graphics_backend = @import("graphics_backend.zig");
 const WindowSystem = core.WindowSystem;
 
 pub const Api = enum {
@@ -24,26 +23,6 @@ pub const WindowSystemBackend = union(Api) {
     pub fn pollEvents(self: *WindowSystemBackend, frame_allocator: std.mem.Allocator) []const WindowSystem.Event {
         return switch (self.*) {
             .glfw => |*glfw_backend| glfw_backend.pollEvents(frame_allocator),
-        };
-    }
-
-    pub fn presentSupport(self: *WindowSystemBackend, comptime graphics_tag: graphics_backend.Api) graphics_backend.PresentSupport(graphics_tag) {
-        return switch (self.*) {
-            .glfw => |*glfw_backend| switch (graphics_tag) {
-                .vulkan => glfw_backend.vulkanWsiSupport(),
-            },
-        };
-    }
-
-    pub fn presentSurfaceProvider(
-        self: *WindowSystemBackend,
-        comptime graphics_api: graphics_backend.Api,
-        window_handle: WindowSystem.WindowHandle,
-    ) !graphics_backend.PresentSurfaceProvider(graphics_api) {
-        return switch (self.*) {
-            .glfw => |*glfw_backdend| switch (graphics_api) {
-                .vulkan => try glfw_backdend.vulkanSurfaceProvider(window_handle),
-            },
         };
     }
 

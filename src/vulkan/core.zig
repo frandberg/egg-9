@@ -9,7 +9,6 @@ const utils = @import("utils");
 const engine_core = @import("core");
 
 const Queue = @import("Queue.zig");
-const SurfaceProvider = wsi.SurfaceProvider;
 const Limits = engine_core.Graphics.Limits;
 
 const assert = utils.assert;
@@ -51,7 +50,11 @@ const vk_instance_proc_addr = @extern(
     },
 );
 
-pub fn Core(comptime config: Config) type {
+pub fn Core(comptime config: Config, comptime wsi_api: wsi.Api) type {
+    if (config.enable_presentation and wsi_api == .none) {
+        @compileError("Vulkan presentation requires a concrete window-system integration.");
+    }
+
     return struct {
         vk_allocator: ?*const vk.AllocationCallbacks,
         vkb: vk.BaseWrapper,
@@ -65,12 +68,13 @@ pub fn Core(comptime config: Config) type {
 
         const VulkanCore = @This();
 
-        pub fn init(wsi_support: wsi.Support) !VulkanCore {
+        pub fn init() !VulkanCore {
             var arena_buffer: [40000]u8 = undefined;
             var fba = std.heap.FixedBufferAllocator.init(&arena_buffer);
             const allocator = fba.allocator();
 
             const vkb = vk.BaseWrapper.load(vk_instance_proc_addr);
+            wsi.init(wsi_api, vk_instance_proc_addr);
 
             var vki: vk.InstanceWrapper = undefined;
             const vk_allocator: ?*const vk.AllocationCallbacks = null;
@@ -78,11 +82,11 @@ pub fn Core(comptime config: Config) type {
 
             const enable_debug_messenger = config.enable_validation_layers;
             const instance = try createInstance(
+                wsi_api,
                 vkb,
                 &vki,
                 "egg-9",
                 enable_debug_messenger,
-                wsi_support,
                 vk_allocator,
             );
             errdefer instance.destroyInstance(vk_allocator);
@@ -98,9 +102,9 @@ pub fn Core(comptime config: Config) type {
                 instance.destroyDebugUtilsMessengerEXT(messenger, vk_allocator);
 
             const selected_device = try pickPhysicalDevice(
+                wsi_api,
                 allocator,
                 instance,
-                wsi_support,
                 requirements,
             );
             const physical_device = selected_device.physical_device;
@@ -255,17 +259,17 @@ fn queueConfig(comptime config: Config) Queue.Config {
 }
 
 fn createInstance(
+    comptime wsi_api: wsi.Api,
     vkb: vk.BaseWrapper,
     vki: *vk.InstanceWrapper,
     app_name: [*:0]const u8,
     enable_debug_messenger: bool,
-    wsi_support: wsi.Support,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) !Instance {
     var extensions_buffer: [16][*:0]const u8 = undefined;
     var extensions: std.ArrayList([*:0]const u8) = .initBuffer(&extensions_buffer);
 
-    try extensions.appendSliceBounded(wsi_support.getRequiredInstanceExtensions());
+    try extensions.appendSliceBounded(wsi.requiredInstanceExtensions(wsi_api));
 
     if (enable_debug_messenger) {
         try extensions.appendBounded(vk.extensions.ext_debug_utils.name);
@@ -368,9 +372,9 @@ fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, m
 }
 
 fn pickPhysicalDevice(
+    comptime wsi_api: wsi.Api,
     arena: std.mem.Allocator,
     instance: Instance,
-    wsi_support: wsi.Support,
     requirements: DeviceRequirements,
 ) !SelectedPhysicalDevice {
     const devices = try instance.enumeratePhysicalDevicesAlloc(arena);
@@ -381,10 +385,10 @@ fn pickPhysicalDevice(
     var best_info: ?PhysicalDeviceInfo = null;
     for (devices, 0..) |device, index| {
         const candidate = try PhysicalDeviceInfo.get(
+            wsi_api,
             arena,
             instance,
             device,
-            wsi_support,
         );
         const score = try scorePhysicalDevice(arena, instance, device, candidate, requirements);
         if (score > best_score) {
@@ -409,9 +413,9 @@ pub const PhysicalDeviceInfo = struct {
     properties: vk.PhysicalDeviceProperties,
     memory_props: vk.PhysicalDeviceMemoryProperties,
 
-    fn get(allocator: std.mem.Allocator, instance: Instance, physical_device: vk.PhysicalDevice, wsi_support: wsi.Support) !PhysicalDeviceInfo {
+    fn get(comptime wsi_api: wsi.Api, allocator: std.mem.Allocator, instance: Instance, physical_device: vk.PhysicalDevice) !PhysicalDeviceInfo {
         return .{
-            .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_support),
+            .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_api),
             .features = try Features.getSupported(instance, physical_device),
             .properties = instance.getPhysicalDeviceProperties(physical_device),
             .memory_props = instance.getPhysicalDeviceMemoryProperties(physical_device),

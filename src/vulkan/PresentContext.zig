@@ -39,10 +39,13 @@ pub fn deinit(self: *PresentContext) void {
     self.swapchains.deinit(self.allocator);
 }
 
-pub fn createSurface(self: *PresentContext, surface_provider: wsi.SurfaceProvider, surface_handle: Gfx.SurfaceHandle) !void {
+pub fn createSurfaceForGlfwWindow(self: *PresentContext, window: *wsi.GlfwWindow, surface_handle: Gfx.SurfaceHandle) !void {
     if (self.swapchains.contains(surface_handle)) return error.AlreadyExists;
 
-    const swapchain = try Swapchain.init(&self.core_handles, surface_provider);
+    const surface = try wsi.createSurfaceForGlfwWindow(window, self.core_handles.instance.handle);
+    const size = wsi.framebufferSizeForGlfwWindow(window);
+
+    const swapchain = try Swapchain.init(&self.core_handles, surface, size);
     errdefer swapchain.deinit(&self.core_handles);
 
     try self.swapchains.put(self.allocator, surface_handle, swapchain);

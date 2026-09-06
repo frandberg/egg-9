@@ -57,8 +57,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     const window_handle = try runtime_ctx.windowSystem().createWindow(window_spec);
     errdefer runtime_ctx.windowSystem().destroyWindow(window_handle);
 
-    const surface_handle = try runtime_ctx.present().createPresentSurfaceForWindow(window_handle);
-    errdefer runtime_ctx.present().destroyPresentSurface(surface_handle);
+    const surface_handle = try runtime_ctx.present().createSurfaceForWindow(window_handle);
+    errdefer runtime_ctx.present().destroySurface(surface_handle);
 
     const camera = engine.camera.Orthographic.init(engine.camera.Orthographic.Desc{
         .height = 2.0,
@@ -120,7 +120,7 @@ pub fn onDeinit(self: *Application) void {
     self.batch_renderer.deinit();
     self.asset_manager.deinit();
     self.asset_registry.deinit();
-    runtime_ctx.present().destroyPresentSurface(self.surface_handle);
+    runtime_ctx.present().destroySurface(self.surface_handle);
     runtime_ctx.windowSystem().destroyWindow(self.window_handle);
 }
 

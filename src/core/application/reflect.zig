@@ -11,21 +11,13 @@ pub fn applicationFor(comptime caps: interface.PlatformCapabilities, comptime Ap
         .create = &Thunks.create,
         .destroy = &Thunks.destroy,
         .update = &Thunks.update,
-        .additional_callbacks = additionalCallbacks(caps, App, Thunks),
+        .on_event = if (caps.window_system)
+            if (@hasDecl(App, "onEvent")) &Thunks.onEvent else null
+        else {},
+        .on_render = if (caps.renderer)
+            if (@hasDecl(App, "onRender")) &Thunks.onRender else null
+        else {},
     };
-}
-
-fn additionalCallbacks(comptime caps: interface.PlatformCapabilities, comptime App: type, comptime Thunks: type) interface.Application(caps).AdditionalCallbacks {
-    var callbacks: interface.Application(caps).AdditionalCallbacks = undefined;
-
-    if (caps.window_system) {
-        callbacks.on_event = if (@hasDecl(App, "onEvent")) &Thunks.onEvent else null;
-    }
-    if (caps.renderer) {
-        callbacks.on_render = if (@hasDecl(App, "onRender")) &Thunks.onRender else null;
-    }
-
-    return callbacks;
 }
 
 fn GenThunks(comptime caps: interface.PlatformCapabilities, comptime App: type) type {
