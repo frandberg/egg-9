@@ -1,16 +1,21 @@
 const std = @import("std");
 const vk = @import("vulkan");
+const math = @import("math");
 
 const engine_core = @import("core");
 const Gfx = engine_core.Graphics;
 const core = @import("../core.zig");
 const Buffer = @import("Buffer.zig");
+const Image = @import("Image.zig");
 const PipelineLayout = @import("PipelineLayout.zig");
 const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
 const ShaderData = @import("ShaderData.zig");
+const Queue = @import("../Queue.zig");
 const TransferContext = @import("../TransferContext.zig");
+const Swapchain = @import("Swapchain.zig");
+const format = @import("../format.zig");
 const utils = @import("utils");
 
 const assert = utils.assert;
@@ -24,6 +29,7 @@ const SamplerMap = std.AutoHashMapUnmanaged(Gfx.Sampler.Handle, Sampler);
 const ShaderDataLayoutMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.LayoutHandle, ShaderData.Layout);
 const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetPoolHandle, ShaderData.SetPool);
 const ShaderDataSetMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetHandle, ShaderData.Set);
+const SwapchainMap = std.AutoHashMapUnmanaged(Gfx.Surface.Handle, Swapchain);
 
 const ResourceManager = @This();
 
@@ -39,8 +45,8 @@ samplers: SamplerMap = .empty,
 shader_data_layouts: ShaderDataLayoutMap = .empty,
 shader_data_set_pools: ShaderDataSetPoolMap = .empty,
 shader_data_sets: ShaderDataSetMap = .empty,
+swapchains: SwapchainMap = .empty,
 active_writes: ActiveWriteStore = .{},
-
 pipeline_layouts: PipelineLayoutMap = .empty,
 pipelines: PipelineMap = .empty,
 
@@ -48,20 +54,17 @@ pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) ResourceMa
     return .{
         .allocator = allocator,
         .core_handles = core_handles,
-        .buffers = .empty,
-        .host_visible_buffer_memory = .empty,
-        .textures = .empty,
-        .samplers = .empty,
-        .shader_data_layouts = .empty,
-        .shader_data_set_pools = .empty,
-        .shader_data_sets = .empty,
-        .pipeline_layouts = .empty,
-        .pipelines = .empty,
     };
 }
 
 pub fn deinit(self: *ResourceManager) void {
     assert(self.active_writes.count() == 0, "Cannot deinit Vulkan resources with active graphics writes", .{});
+
+    var swapchain_it = self.swapchains.iterator();
+    while (swapchain_it.next()) |kv| {
+        kv.value_ptr.deinit(&self.core_handles);
+    }
+    self.swapchains.deinit(self.allocator);
 
     var pipeline_it = self.pipelines.iterator();
     while (pipeline_it.next()) |kv| {
@@ -594,6 +597,87 @@ pub fn uploadHostVisibleBuffer(self: *ResourceManager, buffer_handle: BufferHand
     if (offset_usize + size > mapped_memory.len) return error.UploadOutOfBounds;
 
     try reader.readSliceAll(mapped_memory[offset_usize..][0..size]);
+}
+
+pub fn createSurface(self: *ResourceManager, surface_handle: Gfx.Surface.Handle, surface: vk.SurfaceKHR, size: math.Size2Du) !void {
+    if (self.swapchains.contains(surface_handle)) {
+        self.core_handles.instance.destroySurfaceKHR(surface, null);
+        return error.SurfaceAlreadyExists;
+    }
+
+    const swapchain = try Swapchain.init(&self.core_handles, surface, size);
+    errdefer swapchain.deinit(&self.core_handles);
+
+    try self.swapchains.put(self.allocator, surface_handle, swapchain);
+}
+
+pub fn destroySurface(self: *ResourceManager, surface_handle: Gfx.Surface.Handle) void {
+    self.core_handles.device.deviceWaitIdle() catch |err| {
+        log.err("Failed to wait idle before destroying surface {f}: {}", .{ surface_handle, err });
+        return;
+    };
+
+    var swapchain = if (self.swapchains.fetchRemove(surface_handle)) |kv| kv.value else {
+        log.err("Trying to destroy non-existent surface: {f}", .{surface_handle});
+        return;
+    };
+
+    swapchain.deinit(&self.core_handles);
+}
+
+pub fn surfaceSize(self: *ResourceManager, surface_handle: Gfx.Surface.Handle) !math.Size2Du {
+    const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
+    return swapchain.size;
+}
+
+pub fn surfaceFormat(self: *ResourceManager, surface_handle: Gfx.Surface.Handle) !Gfx.Format.Color {
+    const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
+    return try format.fromVulkanColor(swapchain.format);
+}
+
+pub fn resizeSurface(self: *ResourceManager, surface_handle: Gfx.Surface.Handle, size: math.Size2Du) !void {
+    const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
+    swapchain.resize(size);
+}
+
+pub fn acquireSurfaceImage(self: *ResourceManager, surface_handle: Gfx.Surface.Handle) !?*Image {
+    const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
+    return try swapchain.getAttachment(&self.core_handles);
+}
+
+pub fn addActiveSwapchainSync(self: *ResourceManager, builder: *Queue.SubmissionBuilder) !void {
+    var swapchain_it = self.swapchains.iterator();
+    while (swapchain_it.next()) |kv| {
+        if (kv.value_ptr.hasAcquiredImage()) {
+            try kv.value_ptr.addSync(&self.core_handles, builder);
+        }
+    }
+}
+
+pub fn presentSurfaces(self: *ResourceManager) !void {
+    const present_queue = self.core_handles.present_queue orelse return error.MissingPresentQueue;
+    var dirty_surfaces: std.ArrayList(Gfx.Surface.Handle) = .empty;
+    defer dirty_surfaces.deinit(self.allocator);
+
+    var present_it = self.swapchains.iterator();
+    while (present_it.next()) |kv| {
+        try kv.value_ptr.present(present_queue);
+        if (kv.value_ptr.dirty) {
+            try dirty_surfaces.append(self.allocator, kv.key_ptr.*);
+        }
+    }
+
+    if (dirty_surfaces.items.len == 0) return;
+    try self.core_handles.device.queueWaitIdle(present_queue.handle.handle);
+
+    for (dirty_surfaces.items) |surface_handle| {
+        const swapchain = self.getSwapchain(surface_handle) orelse continue;
+        try swapchain.reinit(&self.core_handles);
+    }
+}
+
+fn getSwapchain(self: *ResourceManager, surface_handle: Gfx.Surface.Handle) ?*Swapchain {
+    return self.swapchains.getPtr(surface_handle);
 }
 
 pub fn createGraphicsPipeline(self: *ResourceManager, pipeline_handle: Gfx.Pipeline.Handle, desc: Gfx.Pipeline.GraphicsDesc) !void {

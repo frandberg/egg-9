@@ -1,6 +1,5 @@
 const std = @import("std");
 const RenderContext = @import("renderer/RenderContext.zig");
-const PresentContext = @import("PresentContext.zig");
 const TransferContext = @import("TransferContext.zig");
 const core = @import("core.zig");
 const ResourceManager = @import("Resources/Manager.zig");
@@ -34,7 +33,6 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
         resource_manager: ResourceManager,
         upload_lock: std.atomic.Mutex,
         render_ctx: if (config.renderer) RenderContext else void,
-        present_ctx: if (config.present) PresentContext else void,
 
         const VulkanBackend = @This();
 
@@ -55,10 +53,6 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
             else {};
             errdefer if (config.renderer) render_ctx.deinit();
 
-            const present_ctx: if (config.present) PresentContext else void = if (config.present)
-                PresentContext.init(allocator, core_handles)
-            else {};
-
             return VulkanBackend{
                 .allocator = allocator,
                 .core = vulkan_core,
@@ -66,7 +60,6 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
                 .resource_manager = resource_manager,
                 .upload_lock = .unlocked,
                 .render_ctx = render_ctx,
-                .present_ctx = present_ctx,
             };
         }
 
@@ -76,9 +69,6 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
             defer self.unlockUploads();
             if (config.renderer) {
                 self.render_ctx.deinit();
-            }
-            if (config.present) {
-                self.present_ctx.deinit();
             }
             self.resource_manager.deinit();
             self.transfer_ctx.deinit();
@@ -96,7 +86,10 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
             if (wsi_api != .glfw) {
                 @compileError("This Vulkan backend was not built with GLFW presentation support.");
             }
-            try self.presentContext().createSurfaceForGlfwWindow(window, surface_handle);
+            const surface = try wsi.createSurfaceForGlfwWindow(window, self.core.handles().instance.handle);
+            const size = wsi.framebufferSizeForGlfwWindow(window);
+
+            try self.resource_manager.createSurface(surface_handle, surface, size);
         }
 
         pub fn submit(self: *VulkanBackend) !void {
@@ -116,7 +109,7 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
                 try self.renderContext().submit(&builder);
 
                 if (config.present) {
-                    try self.presentContext().addActiveSwapchainSync(&builder);
+                    try self.resource_manager.addActiveSwapchainSync(&builder);
                 }
             }
 
@@ -139,7 +132,7 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
             if (!config.present) {
                 @compileError("Presentation is not enabled in the graphics config.");
             }
-            try self.presentContext().present();
+            try self.resource_manager.presentSurfaces();
         }
 
         pub fn graphicsContext(self: *VulkanBackend) Graphics.Context {
@@ -154,13 +147,6 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
                 @compileError("RenderContext is not available because rendering is disabled in the configuration.");
             }
             return &self.render_ctx;
-        }
-
-        fn presentContext(self: *VulkanBackend) *PresentContext {
-            if (!config.present) {
-                @compileError("PresentContext is not available because presentation is disabled in the configuration.");
-            }
-            return &self.present_ctx;
         }
 
         fn lockUploads(self: *VulkanBackend) void {
@@ -182,22 +168,22 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
 
         fn destroySurface(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.presentContext().destroySurface(surface_handle);
+            self.resource_manager.destroySurface(surface_handle);
         }
 
         fn surfaceSize(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle) anyerror!math.Size2Du {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            return try self.presentContext().surfaceSize(surface_handle);
+            return try self.resource_manager.surfaceSize(surface_handle);
         }
 
         fn surfaceFormat(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle) anyerror!Graphics.Format.Color {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            return try self.presentContext().surfaceFormat(surface_handle);
+            return try self.resource_manager.surfaceFormat(surface_handle);
         }
 
         fn resizeSurface(ctx: *anyopaque, surface_handle: Graphics.SurfaceHandle, size: math.Size2Du) !void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.presentContext().resizeSurface(surface_handle, size);
+            try self.resource_manager.resizeSurface(surface_handle, size);
         }
 
         fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, usage: Graphics.Buffer.Binding, size: usize) anyerror!void {
@@ -349,8 +335,7 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
 
         fn beginRenderPass(ctx: *anyopaque, desc: Renderer.RenderPass.Desc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            const present_context: ?*PresentContext = if (config.present) self.presentContext() else null;
-            try self.renderContext().beginRenderPass(&self.resource_manager, present_context, desc);
+            try self.renderContext().beginRenderPass(&self.resource_manager, desc);
         }
 
         fn endRenderPass(ctx: *anyopaque) void {
