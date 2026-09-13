@@ -1,9 +1,8 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const vk = @import("vulkan");
-const vk_runtime = if (builtin.os.tag == .macos) @import("macos_vulkan_runtime") else struct {
-    pub const library_name = "vulkan";
-};
+const Loader = @import("Loader.zig");
+
 const wsi = @import("window_system_integration.zig");
 const utils = @import("utils");
 const engine_core = @import("core");
@@ -14,9 +13,9 @@ const Limits = engine_core.Graphics.Limits;
 const assert = utils.assert;
 
 pub const Config = struct {
-    enable_validation_layers: bool = true,
-    enable_rendering: bool = true,
-    enable_presentation: bool = true,
+    enable_validation_layers: bool,
+    enable_rendering: bool,
+    enable_presentation: bool,
 };
 
 pub const Handles = struct {
@@ -42,19 +41,7 @@ const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
 const log = std.log.scoped(.vulkan_context);
 
-const vk_instance_proc_addr = @extern(
-    vk.PfnGetInstanceProcAddr,
-    .{
-        .name = "vkGetInstanceProcAddr",
-        .library_name = vk_runtime.library_name,
-    },
-);
-
-pub fn Core(comptime config: Config, comptime wsi_api: wsi.Api) type {
-    if (config.enable_presentation and wsi_api == .none) {
-        @compileError("Vulkan presentation requires a concrete window-system integration.");
-    }
-
+pub fn Core(comptime config: Config) type {
     return struct {
         vk_allocator: ?*const vk.AllocationCallbacks,
         vkb: vk.BaseWrapper,
@@ -68,13 +55,18 @@ pub fn Core(comptime config: Config, comptime wsi_api: wsi.Api) type {
 
         const VulkanCore = @This();
 
-        pub fn init() !VulkanCore {
+        pub fn init(
+            comptime wsi_api: ?wsi.Api,
+            loader: Loader,
+        ) !VulkanCore {
+            if (config.enable_presentation and wsi_api == null) {
+                @compileError("Vulkan presentation requires a concrete window-system integration.");
+            }
             var arena_buffer: [40000]u8 = undefined;
             var fba = std.heap.FixedBufferAllocator.init(&arena_buffer);
             const allocator = fba.allocator();
 
-            const vkb = vk.BaseWrapper.load(vk_instance_proc_addr);
-            wsi.init(wsi_api, vk_instance_proc_addr);
+            const vkb = vk.BaseWrapper.load(loader.getInstanceProcAddr);
 
             var vki: vk.InstanceWrapper = undefined;
             const vk_allocator: ?*const vk.AllocationCallbacks = null;
@@ -259,7 +251,7 @@ fn queueConfig(comptime config: Config) Queue.Config {
 }
 
 fn createInstance(
-    comptime wsi_api: wsi.Api,
+    comptime wsi_api: ?wsi.Api,
     vkb: vk.BaseWrapper,
     vki: *vk.InstanceWrapper,
     app_name: [*:0]const u8,
@@ -269,7 +261,8 @@ fn createInstance(
     var extensions_buffer: [16][*:0]const u8 = undefined;
     var extensions: std.ArrayList([*:0]const u8) = .initBuffer(&extensions_buffer);
 
-    try extensions.appendSliceBounded(wsi.requiredInstanceExtensions(wsi_api));
+    if (wsi_api) |api|
+        try extensions.appendSliceBounded(wsi.requiredInstanceExtensions(api));
 
     if (enable_debug_messenger) {
         try extensions.appendBounded(vk.extensions.ext_debug_utils.name);
@@ -372,7 +365,7 @@ fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, m
 }
 
 fn pickPhysicalDevice(
-    comptime wsi_api: wsi.Api,
+    comptime wsi_api: ?wsi.Api,
     arena: std.mem.Allocator,
     instance: Instance,
     requirements: DeviceRequirements,
@@ -406,22 +399,6 @@ fn pickPhysicalDevice(
         return error.NoSuitablePhysicalDevice;
     }
 }
-
-pub const PhysicalDeviceInfo = struct {
-    queue_family_indices: Queue.FamilyIndices,
-    features: Features,
-    properties: vk.PhysicalDeviceProperties,
-    memory_props: vk.PhysicalDeviceMemoryProperties,
-
-    fn get(comptime wsi_api: wsi.Api, allocator: std.mem.Allocator, instance: Instance, physical_device: vk.PhysicalDevice) !PhysicalDeviceInfo {
-        return .{
-            .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_api),
-            .features = try Features.getSupported(instance, physical_device),
-            .properties = instance.getPhysicalDeviceProperties(physical_device),
-            .memory_props = instance.getPhysicalDeviceMemoryProperties(physical_device),
-        };
-    }
-};
 
 fn scorePhysicalDevice(
     arena: std.mem.Allocator,
@@ -541,6 +518,22 @@ fn createLogicalDevice(
     vkd.* = vk.DeviceWrapper.load(device_raw, instance.wrapper.dispatch.vkGetDeviceProcAddr.?);
     return vk.DeviceProxy.init(device_raw, vkd);
 }
+
+pub const PhysicalDeviceInfo = struct {
+    queue_family_indices: Queue.FamilyIndices,
+    features: Features,
+    properties: vk.PhysicalDeviceProperties,
+    memory_props: vk.PhysicalDeviceMemoryProperties,
+
+    fn get(comptime wsi_api: ?wsi.Api, allocator: std.mem.Allocator, instance: Instance, physical_device: vk.PhysicalDevice) !PhysicalDeviceInfo {
+        return .{
+            .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_api),
+            .features = try Features.getSupported(instance, physical_device),
+            .properties = instance.getPhysicalDeviceProperties(physical_device),
+            .memory_props = instance.getPhysicalDeviceMemoryProperties(physical_device),
+        };
+    }
+};
 
 pub const Features = struct {
     dynamic_rendering: bool = true,

@@ -1,9 +1,13 @@
 const std = @import("std");
-const macos_build = @import("build/macos.zig");
+const app_build = @import("build/app.zig");
+const install = @import("build/install.zig");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
+
+    const sandbox_dist_install = b.option(bool, "dist", "installs sandbox as dist") orelse false;
+    const sandbox_portable_install = b.option(bool, "portable", "installs sandbox as a portable/bundled app; false installs a plain dev build that resolves the Vulkan loader via $VULKAN_SDK") orelse false;
 
     const modules = createEngineModules(b, target, optimize);
 
@@ -14,7 +18,7 @@ pub fn build(b: *std.Build) void {
     compileInternalShaders(b, modules.engine, mr_glsl, optimize);
 
     const asset_manifest_exe = createAssetManifestTool(b, modules.asset_manifest_tool);
-    createSanboxApp(b, target, optimize, modules.sandbox, asset_manifest_exe, modules.macos_vulkan_runtime);
+    createSanboxApp(b, target, optimize, modules, asset_manifest_exe, sandbox_portable_install, sandbox_dist_install);
 }
 
 fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Modules {
@@ -59,11 +63,6 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     });
     const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
 
-    const macos_vulkan_runtime: ?macos_build.VulkanRuntime = if (target.result.os.tag == .macos)
-        macos_build.configureVulkan(b, target, optimize)
-    else
-        null;
-
     //vulkan
     const vk_registry = b.dependency("vulkan_headers", .{}).path("registry/vk.xml");
     const vk_dep = b.dependency("vulkan", .{
@@ -88,36 +87,19 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .optimize = optimize,
         .imports = &.{ vk_import, zglfw_import, core_import, math_import, utils_import },
     });
-    if (macos_vulkan_runtime) |vulkan_runtime| {
-        vulkan_runtime.addOptionsImport(vulkan_api);
-        vulkan_runtime.link(vulkan_api);
-    } else {
-        vulkan_api.linkSystemLibrary("vulkan", .{});
-    }
-    const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
-
     const glfw_api = b.addModule("glfw_api", .{
         .root_source_file = b.path("src/glfw/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{ zglfw_import, utils_import, math_import, core_import },
     });
-    const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
     glfw_api.linkLibrary(zglfw_dep.artifact("glfw"));
 
-    const runtime = b.addModule("runtime", .{
-        .root_source_file = b.path("src/runtime/runtime.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ vulkan_api_import, glfw_api_import, core_import, utils_import },
-    });
-    const runtime_import = std.Build.Module.Import{ .name = "runtime", .module = runtime };
-
     const sandbox = b.addModule("sandbox", .{
-        .root_source_file = b.path("sandbox/src/main.zig"),
+        .root_source_file = b.path("sandbox/src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ runtime_import, engine_import, math_import, utils_import },
+        .imports = &.{ engine_import, math_import, utils_import },
     });
 
     const asset_manifest_tool = b.addModule("asset_manifest_tool", .{
@@ -136,9 +118,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .sandbox = sandbox,
         .math = math,
         .utils = utils,
-        .runtime = runtime,
         .asset_manifest_tool = asset_manifest_tool,
-        .macos_vulkan_runtime = macos_vulkan_runtime,
     };
 }
 
@@ -164,19 +144,24 @@ fn createSanboxApp(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
-    module: *std.Build.Module,
+    modules: Modules,
     asset_manifest_exe: *std.Build.Step.Compile,
-    macos_vulkan_runtime: ?macos_build.VulkanRuntime,
+    portable_install: bool,
+    dist_install: bool,
 ) void {
-    const sandbox_exe = b.addExecutable(.{
+    const sandbox_exe = app_build.createApp(.{
+        .b = b,
+        .target = target,
+        .optimize = optimize,
         .name = "Sandbox",
-        .root_module = module,
+        .app_module = modules.sandbox,
+        .imports = .{
+            .core = modules.core,
+            .vulkan_api = modules.vulkan_api,
+            .glfw_api = modules.glfw_api,
+            .utils = modules.utils,
+        },
     });
-    b.installArtifact(sandbox_exe);
-
-    if (macos_vulkan_runtime) |vulkan_runtime| {
-        vulkan_runtime.installFor(sandbox_exe);
-    }
 
     const mr_glsl = b.dependency("mr_glsl", .{
         .target = target,
@@ -186,30 +171,45 @@ fn createSanboxApp(
     const vertex_shader = compileGlslShader(b, mr_glsl, optimize, "sandbox/assets/shaders/triangle.vert", "triangle.vert.spv");
     const fragment_shader = compileGlslShader(b, mr_glsl, optimize, "sandbox/assets/shaders/triangle.frag", "triangle.frag.spv");
 
-    const install_vertex_shader = b.addInstallBinFile(vertex_shader, "shaders/triangle.vert.spv");
-    const install_fragment_shader = b.addInstallBinFile(fragment_shader, "shaders/triangle.frag.spv");
-    const install_texture = b.addInstallBinFile(b.path("sandbox/assets/textures/test_texture.png"), "textures/test_texture.png");
-    const install_asset_manifest = b.addInstallBinFile(b.path("sandbox/assets/registry.txt"), "assets/registry.txt");
-
     const generate_sandbox_manifest = b.addRunArtifact(asset_manifest_exe);
     generate_sandbox_manifest.addArgs(&.{ "sandbox/assets", "sandbox/assets/registry.txt" });
 
-    b.getInstallStep().dependOn(&install_vertex_shader.step);
-    b.getInstallStep().dependOn(&install_fragment_shader.step);
-    b.getInstallStep().dependOn(&install_texture.step);
-    install_asset_manifest.step.dependOn(&generate_sandbox_manifest.step);
-    b.getInstallStep().dependOn(&install_asset_manifest.step);
+    const assets = b.allocator.create([4]install.Asset) catch @panic("OOM");
+    assets.* = .{
+        .{ .source = vertex_shader, .dest_rel_path = "shaders/triangle.vert.spv" },
+        .{ .source = fragment_shader, .dest_rel_path = "shaders/triangle.frag.spv" },
+        .{ .source = b.path("sandbox/assets/textures/test_texture.png"), .dest_rel_path = "textures/test_texture.png" },
+        .{ .source = b.path("sandbox/assets/registry.txt"), .dest_rel_path = "assets/registry.txt", .step_dep = &generate_sandbox_manifest.step },
+    };
+
+    const install_info = install.InstallInfo{
+        .b = b,
+        .target = target,
+        .exe = sandbox_exe,
+        .app_name = "Sandbox",
+        .assets = assets,
+        .gfx_backend = .vulkan,
+    };
+
+    const install_result = if (portable_install)
+        install.addInstallPortableApp(install_info, dist_install, .{ .generated = .{
+            .bundle_identifier = "dev.frandberg.egg-9.sandbox",
+            .bundle_name = "Sandbox",
+        } })
+    else
+        install.addInstallApp(install_info);
+    b.getInstallStep().dependOn(install_result.step);
+
+    const sandbox_options = b.addOptions();
+    sandbox_options.addOptionPath("asset_dir", install_result.asset_dir);
+    modules.sandbox.addOptions("sandbox_options", sandbox_options);
 
     const run_step = b.step("sandbox", "Run the sandbox app");
 
     const run_cmd = b.addRunArtifact(sandbox_exe);
     run_step.dependOn(&run_cmd.step);
 
-    if (macos_vulkan_runtime) |vulkan_runtime| {
-        vulkan_runtime.configureRun(run_cmd);
-    } else {
-        run_cmd.step.dependOn(b.getInstallStep());
-    }
+    run_cmd.step.dependOn(install_result.step);
 
     if (b.args) |args| {
         run_cmd.addArgs(args);
@@ -255,7 +255,5 @@ const Modules = struct {
     sandbox: *std.Build.Module,
     math: *std.Build.Module,
     utils: *std.Build.Module,
-    runtime: *std.Build.Module,
     asset_manifest_tool: *std.Build.Module,
-    macos_vulkan_runtime: ?macos_build.VulkanRuntime,
 };

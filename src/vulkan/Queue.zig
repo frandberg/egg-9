@@ -503,7 +503,7 @@ pub fn findFamilyIndices(
     allocator: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
-    comptime wsi_api: wsi.Api,
+    comptime wsi_api: ?wsi.Api,
 ) !FamilyIndices {
     const family_queue_roles = try getQueueFamilyRoles(
         allocator,
@@ -541,7 +541,7 @@ fn getQueueFamilyRoles(
     allocator: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
-    comptime wsi_api: wsi.Api,
+    comptime wsi_api: ?wsi.Api,
 ) ![]const Roles {
     var family_roles: std.ArrayList(Roles) = .empty;
 
@@ -557,8 +557,10 @@ fn getQueueFamilyRoles(
         if (properties.queue_flags.graphics_bit) {
             roles.graphics = true;
         }
-        if (wsi.checkPhysicalDevicePresentationSupport(wsi_api, instance.handle, physical_device, @intCast(index))) {
-            roles.present = true;
+        if (wsi_api) |api| {
+            if (wsi.checkPhysicalDevicePresentationSupport(api, instance.handle, physical_device, @intCast(index))) {
+                roles.present = true;
+            }
         }
         try family_roles.append(allocator, roles);
     }

@@ -1,7 +1,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const math = @import("math");
-const rt = @import("runtime");
+const sandbox_options = @import("sandbox_options");
 
 const Event = engine.WindowSystem.Event;
 
@@ -17,7 +17,7 @@ const ShaderDataSetHandle = engine.Graphics.ShaderData.SetHandle;
 
 const Application = @This();
 
-const caps = engine.PlatformCapabilities{
+pub const capabilities = engine.Application.PlatformCapabilities{
     .graphics = true,
     .present = true,
     .window_system = true,
@@ -30,7 +30,7 @@ const asset_cfg = engine.Asset.Config{
 const AssetManager = engine.Asset.Manager(asset_cfg);
 const AssetRegistry = engine.Asset.Registry;
 
-const RuntimeContext = engine.RuntimeContext(caps);
+const RuntimeContext = engine.Application.RuntimeContext(capabilities);
 
 allocator: std.mem.Allocator,
 runtime_ctx: RuntimeContext,
@@ -71,17 +71,14 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         },
     });
 
-    const exe_dir = try std.process.executableDirPathAlloc(ctx.io, ctx.allocator);
-    defer ctx.allocator.free(exe_dir);
-
-    const manifest_path = try std.fs.path.join(ctx.allocator, &.{ exe_dir, "assets", "registry.txt" });
+    const manifest_path = try std.fs.path.join(ctx.allocator, &.{ sandbox_options.asset_dir, "assets", "registry.txt" });
     defer ctx.allocator.free(manifest_path);
 
     var asset_registry = AssetRegistry.init(ctx.allocator);
     errdefer asset_registry.deinit();
     try asset_registry.loadManifest(ctx.io, manifest_path);
 
-    var asset_manager = try AssetManager.initWithGraphics(ctx.allocator, ctx.io, &asset_registry, ctx.graphics(), exe_dir);
+    var asset_manager = try AssetManager.initWithGraphics(ctx.allocator, ctx.io, &asset_registry, ctx.graphics(), sandbox_options.asset_dir);
     errdefer asset_manager.deinit();
 
     const texture_asset_handle = try engine.Asset.TextureHandle.parse("29fd801b-f977-42b0-b58c-f0e0aa311dc7");

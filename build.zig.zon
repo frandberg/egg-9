@@ -36,42 +36,32 @@
             .url = "git+https://github.com/Snektron/vulkan-zig#b496a6a561ffbbeb530b0f9ed4e059f88c0723a5",
             .hash = "vulkan-0.0.0-r7Ytx7N9AwD7IZt5_XNHtkJ4G9qY0pCH-cpcOsbL8wzD",
         },
-
         .vulkan_headers = .{
             .url = "git+https://github.com/KhronosGroup/Vulkan-Headers.git#b379292b2ab6df5771ba9870d53cf8b2c9295daf",
             .hash = "N-V-__8AAM34oAGhETbSClWAuslf16TtTxxQw-N6kDUPpFM0",
-        },
-        .zglfw = .{
-            .path = "../zglfw",
         },
         .mr_glsl = .{
             .url = "git+https://codeberg.org/Games-by-Mason/mr_glsl#eee63bbf58020c90887f1e540fd0ec087ed9f7bd",
             .hash = "mr_glsl-1.1.0-TvZVkD29AAAw12RovIdV-MtFXnoIw3U6xaCB9YXZ3FOL",
         },
+        .zglfw = .{
+            .url = "git+https://github.com/frandberg/zglfw.git#85805f6e78270558c355e8a2e127782cea4ef0f6",
+            .hash = "zglfw-0.10.0-dev-zgVDNIm7IQBnwPOOn4DGrC4ikv49fjJ_4-RxwpiqIi6k",
+        },
         .zigimg = .{
             .url = "git+https://github.com/zigimg/zigimg#096115a3eeae1a4c477496d575f1f1f74865387c",
             .hash = "zigimg-0.1.0-8_eo2mHBFwDLhWjXriR17_b7VF6qML1f98Xokp7ZZbop",
         },
-        .vulkan_loader = .{
-            .url = "git+https://github.com/KhronosGroup/Vulkan-Loader.git?ref=vulkan-sdk-1.4.357.0#5f157b62e333c63260d05d81bf66faa216ab0fb8",
-            .hash = "N-V-__8AAIW5kwBZpEi0YIkUmydnwVEp51gormoH7B--vniO",
-        },
-        .vk_validation_layers = .{
-            .url = "git+https://github.com/KhronosGroup/Vulkan-ValidationLayers.git?ref=vulkan-sdk-1.4.357.0#f4874eee15c78d7bdb2b7e60659d539f14741500",
-            .hash = "N-V-__8AADZRnAMj1j-Ku3SCjEllfCVtwwQS7iTcm-8LHWv8",
-        },
         .moltenvk = .{
             .url = "https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar",
             .hash = "N-V-__8AAE_YiwPIE_JJGNssqD-hldlwyTTI7tQDZMXFtb9m",
-        },
-        .vulkan_loader_headers = .{
-            .url = "git+https://github.com/KhronosGroup/Vulkan-Headers.git?ref=vulkan-sdk-1.4.357.0#31386378257ac8653ce5b32c93baec385259ebbe",
-            .hash = "N-V-__8AAPSxggLg8X91Fy0Z7vCUMKA69RVnmvp4YvSdiJdT",
+            .lazy = true,
         },
     },
     .paths = .{
         "build.zig",
         "build.zig.zon",
+        "build",
         "sandbox",
         "src",
         // For example...

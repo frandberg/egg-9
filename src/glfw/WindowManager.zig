@@ -39,16 +39,11 @@ pub fn deinit(self: *Manager) void {
 }
 
 pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec) anyerror!void {
-    const glfwDefaultWindowHints = @extern(*const fn () callconv(.c) void, .{
-        .name = "glfwDefaultWindowHints",
-        .library_name = "glfw",
-    });
-
-    glfwDefaultWindowHints();
-    glfw.windowHint(.client_api, .no_api);
-    glfw.windowHint(.visible, true);
-    glfw.windowHint(.resizable, true);
-    glfw.windowHint(.maximized, false);
+    glfw.WindowHint.reset();
+    glfw.WindowHint.set(.client_api, .no_api);
+    glfw.WindowHint.set(.visible, true);
+    glfw.WindowHint.set(.resizable, true);
+    glfw.WindowHint.set(.maximized, false);
 
     const window = try glfw.createWindow(
         @intCast(spec.size.width),

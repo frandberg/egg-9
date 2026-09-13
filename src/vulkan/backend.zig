@@ -8,6 +8,7 @@ const math = @import("math");
 const Queue = @import("Queue.zig");
 const utils = @import("utils");
 const builtin = @import("builtin");
+const Loader = @import("Loader.zig");
 
 const assert = utils.assert;
 const Renderer = engine_core.Renderer;
@@ -15,7 +16,7 @@ const Renderer = engine_core.Renderer;
 const wsi = @import("window_system_integration.zig");
 const Graphics = engine_core.Graphics;
 
-pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type {
+pub fn Backend(comptime config: Graphics.Config) type {
     if (!config.renderer and config.present) {
         @compileError("Vulkan presentation requires rendering to be enabled. Set config.renderer = true.");
     }
@@ -24,7 +25,7 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
         .enable_rendering = config.renderer,
         .enable_presentation = config.present,
     };
-    const VulkanCore = core.Core(core_config, wsi_api);
+    const VulkanCore = core.Core(core_config);
 
     return struct {
         allocator: std.mem.Allocator,
@@ -36,8 +37,8 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
 
         const VulkanBackend = @This();
 
-        pub fn init(allocator: std.mem.Allocator) !VulkanBackend {
-            var vulkan_core = try VulkanCore.init();
+        pub fn init(comptime wsi_api: ?wsi.Api, allocator: std.mem.Allocator, loader: Loader) !VulkanBackend {
+            var vulkan_core = try VulkanCore.init(wsi_api, loader);
             errdefer vulkan_core.deinit();
 
             const core_handles = vulkan_core.handles();
@@ -83,10 +84,7 @@ pub fn Backend(comptime config: Graphics.Config, comptime wsi_api: wsi.Api) type
             if (!config.present) {
                 @compileError("Surface creation requires presentation to be enabled in the graphics config.");
             }
-            if (wsi_api != .glfw) {
-                @compileError("This Vulkan backend was not built with GLFW presentation support.");
-            }
-            const surface = try wsi.createSurfaceForGlfwWindow(window, self.core.handles().instance.handle);
+            const surface = try wsi.createSurfaceForGlfwWindow(window, self.core.instance.handle);
             const size = wsi.framebufferSizeForGlfwWindow(window);
 
             try self.resource_manager.createSurface(surface_handle, surface, size);

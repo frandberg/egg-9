@@ -13,7 +13,7 @@ const GraphicsBackend = graphics_backend.GraphicsBackend;
 pub fn Runtime(comptime caps: PlatformCapabilities) type {
     caps.validate();
 
-    const GfxBackend = GraphicsBackend(caps.gfxConfig(), presentation.windowSystemApi(caps));
+    const GfxBackend = GraphicsBackend(caps.gfxConfig());
 
     return struct {
         allocator: std.mem.Allocator,
@@ -21,18 +21,17 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
 
         application: Application,
         application_state: ?*anyopaque = null,
-        application_initialized: bool = false,
         frame_arena: std.heap.ArenaAllocator,
 
         fixed_time_step: std.Io.Duration = .fromSeconds(1 / 60),
         is_running: std.atomic.Value(bool) = .init(true),
-        controls: *core.RuntimeControls,
+        controls: core.RuntimeControls,
         shutdown: shutdown.State = .{},
 
         window_system: if (caps.window_system) WindowSystemBackend else void,
         graphics: if (caps.graphics) GfxBackend else void,
 
-        pub const Application = core.Application(caps);
+        pub const Application = core.Application.Application(caps);
         pub const RuntimeContext = core.RuntimeContext(caps);
 
         pub const Desc = struct {
@@ -41,66 +40,54 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
 
         const Self = @This();
 
-        pub fn init(comptime App: type, allocator: std.mem.Allocator, io: std.Io, desc: Desc) !*Self {
+        pub fn init(comptime App: type, allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map, desc: Desc) !*Self {
+            const runtime = try allocator.create(Self);
+            errdefer allocator.destroy(runtime);
+
+            var gfx_bootstrap = try graphics_backend.Bootstrap.init(.vulkan, .glfw, allocator, environ);
+            errdefer gfx_bootstrap.deinit();
+
             var window_system: if (caps.window_system) WindowSystemBackend else void = if (caps.window_system)
                 try WindowSystemBackend.init(.glfw, allocator)
             else {};
-            var window_system_owned_by_runtime = false;
-            errdefer if (caps.window_system and !window_system_owned_by_runtime) window_system.deinit();
+            errdefer if (caps.window_system) window_system.deinit();
 
             var graphics: if (caps.graphics) GfxBackend else void = if (caps.graphics)
-                try GfxBackend.init(.vulkan, allocator)
+                try GfxBackend.init(.glfw, allocator, gfx_bootstrap)
             else {};
-            var graphics_owned_by_runtime = false;
-            errdefer if (caps.graphics and !graphics_owned_by_runtime) graphics.deinit();
+            errdefer if (caps.graphics) graphics.deinit();
 
             var frame_arena = std.heap.ArenaAllocator.init(allocator);
             errdefer frame_arena.deinit();
 
-            const controls = try allocator.create(core.RuntimeControls);
-            errdefer allocator.destroy(controls);
-            controls.* = .{};
-
-            const runtime = try allocator.create(Self);
-            errdefer allocator.destroy(runtime);
+            const sd = try shutdown.install(&runtime.is_running);
 
             runtime.* = Self{
                 .allocator = allocator,
                 .io = io,
                 .application = core.application.reflect.applicationFor(caps, App),
                 .application_state = null,
-                .application_initialized = false,
                 .frame_arena = frame_arena,
                 .fixed_time_step = desc.fixed_time_step,
-                .controls = controls,
+                .controls = .{},
                 .window_system = window_system,
                 .graphics = graphics,
+                .shutdown = sd,
             };
-            window_system_owned_by_runtime = true;
-            graphics_owned_by_runtime = true;
-
-            errdefer runtime.deinit();
-
-            runtime.shutdown = try shutdown.install(&runtime.is_running);
 
             try runtime.initApplication();
-            runtime.application_initialized = true;
 
             return runtime;
         }
 
         pub fn deinit(self: *Self) void {
-            const allocator = self.allocator;
-            shutdown.uninstall(&self.shutdown, &self.is_running);
             if (caps.graphics) {
                 self.graphicsBackend().waitIdle() catch |err| {
                     std.log.err("failed to wait for graphics idle during runtime shutdown: {}", .{err});
                 };
             }
-            if (self.application_initialized) {
-                self.deinitApplication();
-            }
-            allocator.destroy(self.controls);
+            self.deinitApplication();
+            shutdown.uninstall(&self.shutdown, &self.is_running);
             self.frame_arena.deinit();
             if (caps.graphics) {
                 self.graphics.deinit();
@@ -108,7 +95,8 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             if (caps.window_system) {
                 self.window_system.deinit();
             }
-            allocator.destroy(self);
+
+            self.allocator.destroy(self);
         }
 
         pub fn run(self: *Self) !void {
@@ -197,7 +185,7 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             var ctx: RuntimeContext = undefined;
             ctx.allocator = self.allocator;
             ctx.io = self.io;
-            ctx.controls = self.controls;
+            ctx.controls = &self.controls;
             if (caps.window_system) {
                 ctx.services.window_system = self.window_system.context();
             }
