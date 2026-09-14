@@ -20,7 +20,9 @@ pub const camera = @import("camera/camera.zig");
 pub const TransformStore = transform_store.Store;
 
 pub const Application = Core.Application;
-pub const PlatformCapabilities = Core.PlatformCapabilities;
+pub const Config = Core.Config;
+pub const GraphicsApi = Core.GraphicsApi;
+pub const WindowSystemApi = Core.WindowSystemApi;
 pub const RuntimeContext = Core.RuntimeContext;
 
 pub const BatchRenderer = @import("batch_renderer/BatchRenderer.zig");

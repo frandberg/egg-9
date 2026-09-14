@@ -15,7 +15,4 @@ pub const Write = @import("Write.zig");
 pub const PipelineLayout = @import("PipelineLayout.zig");
 pub const Pipeline = @import("Pipeline.zig");
 
-pub const Config = struct {
-    renderer: bool,
-    present: bool,
-};
+pub const Config = @import("config").GraphicsConfig;

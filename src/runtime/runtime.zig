@@ -5,15 +5,17 @@ const graphics_backend = @import("Platform/graphics_backend.zig");
 const presentation = @import("presentation.zig");
 const shutdown = @import("shutdown.zig");
 
-pub const PlatformCapabilities = core.PlatformCapabilities;
+pub const Config = core.Config;
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const GraphicsBackend = graphics_backend.GraphicsBackend;
 
-pub fn Runtime(comptime caps: PlatformCapabilities) type {
-    caps.validate();
+pub fn Runtime(comptime config: Config) type {
+    config.validate();
 
-    const GfxBackend = GraphicsBackend(caps.gfxConfig());
+    const GfxBackend = GraphicsBackend(config.graphics orelse core.Graphics.Config{
+        .vulkan = .{ .enable_renderer = false, .enable_presentation = false },
+    });
 
     return struct {
         allocator: std.mem.Allocator,
@@ -28,11 +30,11 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         controls: core.RuntimeControls,
         shutdown: shutdown.State = .{},
 
-        window_system: if (caps.window_system) WindowSystemBackend else void,
-        graphics: if (caps.graphics) GfxBackend else void,
+        window_system: if (config.window_system != null) WindowSystemBackend else void,
+        graphics: if (config.graphics != null) GfxBackend else void,
 
-        pub const Application = core.Application.Application(caps);
-        pub const RuntimeContext = core.RuntimeContext(caps);
+        pub const Application = core.Application.Application(config);
+        pub const RuntimeContext = core.RuntimeContext(config);
 
         pub const Desc = struct {
             fixed_time_step: std.Io.Duration = .fromSeconds(1 / 60),
@@ -47,15 +49,15 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             var gfx_bootstrap = try graphics_backend.Bootstrap.init(.vulkan, .glfw, allocator, environ);
             errdefer gfx_bootstrap.deinit();
 
-            var window_system: if (caps.window_system) WindowSystemBackend else void = if (caps.window_system)
+            var window_system: if (config.window_system != null) WindowSystemBackend else void = if (config.window_system != null)
                 try WindowSystemBackend.init(.glfw, allocator)
             else {};
-            errdefer if (caps.window_system) window_system.deinit();
+            errdefer if (config.window_system != null) window_system.deinit();
 
-            var graphics: if (caps.graphics) GfxBackend else void = if (caps.graphics)
+            var graphics: if (config.graphics != null) GfxBackend else void = if (config.graphics != null)
                 try GfxBackend.init(.glfw, allocator, gfx_bootstrap)
             else {};
-            errdefer if (caps.graphics) graphics.deinit();
+            errdefer if (config.graphics != null) graphics.deinit();
 
             var frame_arena = std.heap.ArenaAllocator.init(allocator);
             errdefer frame_arena.deinit();
@@ -65,7 +67,7 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             runtime.* = Self{
                 .allocator = allocator,
                 .io = io,
-                .application = core.application.reflect.applicationFor(caps, App),
+                .application = core.application.reflect.applicationFor(config, App),
                 .application_state = null,
                 .frame_arena = frame_arena,
                 .fixed_time_step = desc.fixed_time_step,
@@ -81,7 +83,7 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         }
 
         pub fn deinit(self: *Self) void {
-            if (caps.graphics) {
+            if (config.graphics != null) {
                 self.graphicsBackend().waitIdle() catch |err| {
                     std.log.err("failed to wait for graphics idle during runtime shutdown: {}", .{err});
                 };
@@ -89,10 +91,10 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             self.deinitApplication();
             shutdown.uninstall(&self.shutdown, &self.is_running);
             self.frame_arena.deinit();
-            if (caps.graphics) {
+            if (config.graphics != null) {
                 self.graphics.deinit();
             }
-            if (caps.window_system) {
+            if (config.window_system != null) {
                 self.window_system.deinit();
             }
 
@@ -106,17 +108,17 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
 
                 _ = self.frame_arena.reset(.retain_capacity);
 
-                if (caps.window_system) {
+                if (config.window_system != null) {
                     self.processEvents();
                 }
                 self.updateApplication(self.fixed_time_step);
-                if (caps.renderer) {
+                if (config.graphics != null and comptime config.graphics.?.enableRenderer()) {
                     try self.renderApplication();
                 }
-                if (caps.graphics) {
+                if (config.graphics != null) {
                     try self.graphicsBackend().submit();
                 }
-                if (caps.present) {
+                if (config.graphics != null and comptime config.graphics.?.enablePresentation()) {
                     try self.graphicsBackend().present();
                 }
 
@@ -155,8 +157,8 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         }
 
         fn renderApplication(self: *Self) !void {
-            if (!caps.renderer) {
-                @compileError("Application rendering is not enabled in the platform capabilities.");
+            if (config.graphics == null or !comptime config.graphics.?.enableRenderer()) {
+                @compileError("Application rendering is not enabled in the configuration.");
             }
             const state = self.application_state orelse return;
             const renderer = try self.graphicsBackend().beginRendering();
@@ -169,8 +171,8 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
         }
 
         fn dispatchEvent(self: *Self, event: core.WindowSystem.Event) void {
-            if (!caps.window_system) {
-                @compileError("Window system events are not enabled in the platform capabilities.");
+            if (config.window_system == null) {
+                @compileError("Window system events are not enabled in the configuration.");
             }
             const state = self.application_state orelse return;
             if (self.application.on_event) |on_event| {
@@ -186,28 +188,28 @@ pub fn Runtime(comptime caps: PlatformCapabilities) type {
             ctx.allocator = self.allocator;
             ctx.io = self.io;
             ctx.controls = &self.controls;
-            if (caps.window_system) {
+            if (config.window_system != null) {
                 ctx.services.window_system = self.window_system.context();
             }
-            if (caps.graphics) {
+            if (config.graphics != null) {
                 ctx.services.graphics = self.graphics.graphicsContext();
             }
-            if (caps.present) {
-                ctx.services.present = presentation.create(Self, caps, self);
+            if (config.graphics != null and comptime config.graphics.?.enablePresentation()) {
+                ctx.services.present = presentation.create(Self, config, self);
             }
             return ctx;
         }
 
         fn windowSystemBackend(self: *Self) *WindowSystemBackend {
-            if (!caps.window_system) {
-                @compileError("Window system backend is not enabled in the platform capabilities.");
+            if (config.window_system == null) {
+                @compileError("Window system backend is not enabled in the configuration.");
             }
             return &self.window_system;
         }
 
         fn graphicsBackend(self: *Self) *GfxBackend {
-            if (!caps.graphics) {
-                @compileError("Graphics backend is not enabled in the platform capabilities.");
+            if (config.graphics == null) {
+                @compileError("Graphics backend is not enabled in the configuration.");
             }
             return &self.graphics;
         }

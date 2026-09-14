@@ -1,27 +1,25 @@
 const core = @import("core");
 
-const window_system_backend = @import("Platform/window_system_backend.zig");
-
-pub fn create(comptime Runtime: type, comptime caps: core.PlatformCapabilities, runtime: *Runtime) core.Presentation {
-    if (!caps.graphics or !caps.present or !caps.window_system) {
-        @compileError("Presentation requires graphics, present, and window system capabilities.");
+pub fn create(comptime Runtime: type, comptime config: core.Config, runtime: *Runtime) core.Presentation {
+    if (config.graphics == null or !comptime config.graphics.?.enablePresentation() or config.window_system == null) {
+        @compileError("Presentation requires graphics, presentation, and window system to be configured.");
     }
     return .{
         .ctx = runtime,
-        .vtab = &Adapter(Runtime, caps).vtab,
+        .vtab = &Adapter(Runtime, config).vtab,
     };
 }
 
-pub fn windowSystemApi(comptime caps: core.PlatformCapabilities) ?window_system_backend.Api {
-    if (!caps.present) return null;
+pub fn windowSystemApi(comptime config: core.Config) ?core.WindowSystemApi {
+    if (config.graphics == null or !comptime config.graphics.?.enablePresentation()) return null;
 
-    if (!caps.window_system) {
+    if (config.window_system == null) {
         @compileError("Presentation requires a window system to provide graphics presentation support.");
     }
     return .glfw;
 }
 
-fn Adapter(comptime Runtime: type, comptime caps: core.PlatformCapabilities) type {
+fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
     return struct {
         const vtab = core.Presentation.VTab{
             .createSurfaceForWindow = &createSurfaceForWindow,
@@ -33,8 +31,8 @@ fn Adapter(comptime Runtime: type, comptime caps: core.PlatformCapabilities) typ
             window_handle: core.WindowSystem.WindowHandle,
             surface_handle: core.Graphics.SurfaceHandle,
         ) anyerror!void {
-            if (!caps.graphics or !caps.present or !caps.window_system) {
-                @compileError("Surface creation requires graphics, present, and window system capabilities.");
+            if (config.graphics == null or !comptime config.graphics.?.enablePresentation() or config.window_system == null) {
+                @compileError("Surface creation requires graphics, presentation, and window system to be configured.");
             }
 
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
@@ -49,8 +47,8 @@ fn Adapter(comptime Runtime: type, comptime caps: core.PlatformCapabilities) typ
         }
 
         fn destroySurface(ctx: *anyopaque, surface_handle: core.Graphics.SurfaceHandle) void {
-            if (!caps.graphics or !caps.present) {
-                @compileError("Surface destruction requires graphics and present capabilities.");
+            if (config.graphics == null or !comptime config.graphics.?.enablePresentation()) {
+                @compileError("Surface destruction requires graphics and presentation to be configured.");
             }
 
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));

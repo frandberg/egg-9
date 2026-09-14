@@ -17,11 +17,9 @@ const ShaderDataSetHandle = engine.Graphics.ShaderData.SetHandle;
 
 const Application = @This();
 
-pub const capabilities = engine.Application.PlatformCapabilities{
-    .graphics = true,
-    .present = true,
-    .window_system = true,
-    .renderer = true,
+pub const config = engine.Application.Config{
+    .window_system = .{ .glfw = .{} },
+    .graphics = .{ .vulkan = .{ .enable_rendering = true, .enable_presentation = true } },
 };
 
 const asset_cfg = engine.Asset.Config{
@@ -30,7 +28,7 @@ const asset_cfg = engine.Asset.Config{
 const AssetManager = engine.Asset.Manager(asset_cfg);
 const AssetRegistry = engine.Asset.Registry;
 
-const RuntimeContext = engine.Application.RuntimeContext(capabilities);
+const RuntimeContext = engine.Application.RuntimeContext(config);
 
 allocator: std.mem.Allocator,
 runtime_ctx: RuntimeContext,

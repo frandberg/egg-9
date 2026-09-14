@@ -6,6 +6,8 @@ pub const Renderer = @import("renderer/Renderer.zig");
 pub const Presentation = @import("presentation/Presentation.zig");
 
 pub const Application = application;
-pub const PlatformCapabilities = application.PlatformCapabilities;
+pub const Config = application.Config;
+pub const GraphicsApi = application.GraphicsApi;
+pub const WindowSystemApi = application.WindowSystemApi;
 pub const RuntimeContext = application.RuntimeContext;
 pub const RuntimeControls = application.RuntimeControls;

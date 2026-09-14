@@ -2,6 +2,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const vk = @import("vulkan");
 const wsi = @import("window_system_integration.zig");
+const config = @import("config");
 
 const bare_lib_filename = switch (builtin.os.tag) {
     .macos => "libvulkan.1.dylib",
@@ -31,7 +32,7 @@ pub const InstallMode = struct {
     dist: bool,
 };
 
-pub fn init(comptime wsi_api: ?wsi.Api, mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !Loader {
+pub fn init(wsi_api: ?config.WindowSystemApi, mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !Loader {
     var lib = try openVulkanLibrary(mode, allocator, sdk_root);
     errdefer lib.close();
 

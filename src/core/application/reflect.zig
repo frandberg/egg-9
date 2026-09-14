@@ -4,29 +4,29 @@ const Renderer = @import("../renderer/Renderer.zig");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
 const interface = @import("interface.zig");
 
-pub fn applicationFor(comptime caps: interface.PlatformCapabilities, comptime App: type) interface.Application(caps) {
-    const Thunks = GenThunks(caps, App);
+pub fn applicationFor(comptime config: interface.Config, comptime App: type) interface.Application(config) {
+    const Thunks = GenThunks(config, App);
 
     return .{
         .create = &Thunks.create,
         .destroy = &Thunks.destroy,
         .update = &Thunks.update,
-        .on_event = if (caps.window_system)
+        .on_event = if (config.window_system != null)
             if (@hasDecl(App, "onEvent")) &Thunks.onEvent else null
         else {},
-        .on_render = if (caps.renderer)
-            if (@hasDecl(App, "onRender")) &Thunks.onRender else null
+        .on_render = if (config.graphics != null and comptime config.graphics.?.enableRenderer())
+            (if (@hasDecl(App, "onRender")) &Thunks.onRender else null)
         else {},
     };
 }
 
-fn GenThunks(comptime caps: interface.PlatformCapabilities, comptime App: type) type {
+fn GenThunks(comptime config: interface.Config, comptime App: type) type {
     return struct {
         fn app(state: *anyopaque) *App {
             return @ptrCast(@alignCast(state));
         }
 
-        fn create(ctx: *interface.RuntimeContext(caps)) anyerror!*anyopaque {
+        fn create(ctx: *interface.RuntimeContext(config)) anyerror!*anyopaque {
             if (!@hasDecl(App, "onInit")) {
                 @compileError("Application must declare onInit");
             }

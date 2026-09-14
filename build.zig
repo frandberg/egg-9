@@ -36,6 +36,13 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     });
     const utils_import = std.Build.Module.Import{ .name = "utils", .module = utils };
 
+    const config = b.addModule("config", .{
+        .root_source_file = b.path("src/config/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const config_import = std.Build.Module.Import{ .name = "config", .module = config };
+
     const zigimg_dep = b.dependency("zigimg", .{
         .target = target,
         .optimize = optimize,
@@ -45,7 +52,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
     const core = b.addModule("core", .{
         .root_source_file = b.path("src/core/root.zig"),
         .target = target,
-        .imports = &.{ math_import, utils_import },
+        .imports = &.{ math_import, utils_import, config_import },
     });
     const core_import = std.Build.Module.Import{ .name = "core", .module = core };
 
@@ -85,7 +92,7 @@ fn createEngineModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .root_source_file = b.path("src/vulkan/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ vk_import, zglfw_import, core_import, math_import, utils_import },
+        .imports = &.{ vk_import, zglfw_import, core_import, math_import, utils_import, config_import },
     });
     const glfw_api = b.addModule("glfw_api", .{
         .root_source_file = b.path("src/glfw/root.zig"),

@@ -2,19 +2,14 @@ const std = @import("std");
 const core = @import("core");
 const Graphics = core.Graphics;
 const vulkan = @import("vulkan_api");
-const window_system_backend = @import("window_system_backend.zig");
 const install_options = @import("install_options");
 
-pub const Api = enum {
-    vulkan,
-};
-
-pub const Bootstrap = union(Api) {
+pub const Bootstrap = union(core.GraphicsApi) {
     vulkan: vulkan.Loader,
 
     pub fn init(
-        api: Api,
-        comptime window_system_api: ?window_system_backend.Api,
+        api: core.GraphicsApi,
+        window_system_api: ?core.WindowSystemApi,
         allocator: std.mem.Allocator,
         environ: *std.process.Environ.Map,
     ) !Bootstrap {
@@ -25,7 +20,7 @@ pub const Bootstrap = union(Api) {
         const sdk_root = environ.get("VULKAN_SDK");
 
         return switch (api) {
-            .vulkan => .{ .vulkan = try vulkan.Loader.init(comptime vulkanWsiApi(window_system_api), install_mode, allocator, sdk_root) },
+            .vulkan => .{ .vulkan = try vulkan.Loader.init(window_system_api, install_mode, allocator, sdk_root) },
         };
     }
 
@@ -39,19 +34,21 @@ pub const Bootstrap = union(Api) {
 pub fn GraphicsBackend(
     comptime config: Graphics.Config,
 ) type {
-    return union(Api) {
-        const VulkanBackend = vulkan.Backend(config);
+    return union(core.GraphicsApi) {
+        const VulkanBackend = switch (config) {
+            .vulkan => |vulkan_config| vulkan.Backend(vulkan_config),
+        };
         vulkan: VulkanBackend,
 
         const Self = @This();
 
         pub fn init(
-            comptime window_system_api: ?window_system_backend.Api,
+            comptime window_system_api: ?core.WindowSystemApi,
             allocator: std.mem.Allocator,
             bootstrap: Bootstrap,
         ) !Self {
             return switch (bootstrap) {
-                .vulkan => |loader| .{ .vulkan = try VulkanBackend.init(vulkanWsiApi(window_system_api), allocator, loader) },
+                .vulkan => |loader| .{ .vulkan = try VulkanBackend.init(window_system_api, allocator, loader) },
             };
         }
 
@@ -96,12 +93,5 @@ pub fn GraphicsBackend(
                 .vulkan => |*vulkan_backend| vulkan_backend.graphicsContext(),
             };
         }
-    };
-}
-
-fn vulkanWsiApi(comptime window_system_api: ?window_system_backend.Api) ?vulkan.wsi.Api {
-    const api = window_system_api orelse return null;
-    return switch (api) {
-        .glfw => .glfw,
     };
 }

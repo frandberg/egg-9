@@ -4,70 +4,38 @@ const Renderer = @import("../renderer/Renderer.zig");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
 const Graphics = @import("../graphics/Graphics.zig");
 const Presentation = @import("../presentation/Presentation.zig");
+const config = @import("config");
 
-pub const PlatformCapabilities = struct {
-    graphics: bool,
-    window_system: bool,
-    renderer: bool,
-    present: bool,
-
-    pub fn validate(comptime caps: PlatformCapabilities) void {
-        if (!caps.graphics and caps.renderer) {
-            @compileError("Graphics must be enabled to render");
-        }
-        if (caps.present and (!caps.graphics or !caps.window_system)) {
-            @compileError("Graphics and WindowSystem must be enabled to present");
-        }
-    }
-
-    pub fn gfxConfig(self: PlatformCapabilities) Graphics.Config {
-        return .{
-            .renderer = self.renderer,
-            .present = self.present,
-        };
-    }
-};
+pub const Config = config.Config;
 
 pub const RuntimeControls = struct {
     quit_requested: bool = false,
 };
 
-pub fn CreateFn(comptime caps: PlatformCapabilities) type {
-    return fn (*RuntimeContext(caps)) anyerror!*anyopaque;
+pub fn CreateFn(comptime config_value: Config) type {
+    return fn (*RuntimeContext(config_value)) anyerror!*anyopaque;
 }
-pub fn DestroyFn(comptime caps: PlatformCapabilities) type {
-    _ = caps;
-    return fn (*anyopaque, std.mem.Allocator) void;
-}
-pub fn UpdateFn(comptime caps: PlatformCapabilities) type {
-    _ = caps;
-    return fn (*anyopaque, std.Io.Duration) anyerror!void;
-}
-pub fn RenderFn(comptime caps: PlatformCapabilities) type {
-    _ = caps;
-    return fn (*anyopaque, Renderer) anyerror!void;
-}
-pub fn EventFn(comptime caps: PlatformCapabilities) type {
-    _ = caps;
-    return fn (*anyopaque, WindowSystem.Event) anyerror!bool;
-}
+pub const DestroyFn = fn (*anyopaque, std.mem.Allocator) void;
+pub const UpdateFn = fn (*anyopaque, std.Io.Duration) anyerror!void;
+pub const RenderFn = fn (*anyopaque, Renderer) anyerror!void;
+pub const EventFn = fn (*anyopaque, WindowSystem.Event) anyerror!bool;
 
-pub fn Application(comptime caps: PlatformCapabilities) type {
+pub fn Application(comptime cfg: Config) type {
     return struct {
-        create: *const CreateFn(caps),
-        destroy: *const DestroyFn(caps),
-        update: *const UpdateFn(caps),
-        on_event: if (caps.window_system) ?*const EventFn(caps) else void,
-        on_render: if (caps.renderer) ?*const RenderFn(caps) else void,
+        create: *const CreateFn(cfg),
+        destroy: *const DestroyFn,
+        update: *const UpdateFn,
+        on_event: if (cfg.window_system != null) ?*const EventFn else void,
+        on_render: if (cfg.enableRenderer()) ?*const RenderFn else void,
     };
 }
 
-pub fn RuntimeContext(comptime caps: PlatformCapabilities) type {
+pub fn RuntimeContext(comptime config_value: Config) type {
     return struct {
         io: std.Io,
         allocator: std.mem.Allocator,
         controls: *RuntimeControls,
-        services: RuntimeServices(caps),
+        services: RuntimeServices(config_value),
 
         const Self = @This();
 
@@ -76,32 +44,32 @@ pub fn RuntimeContext(comptime caps: PlatformCapabilities) type {
         }
 
         pub fn windowSystem(self: *const Self) WindowSystem.Context {
-            if (!caps.window_system) {
-                @compileError("Window system context is not enabled in the platform capabilities.");
+            if (config_value.window_system == null) {
+                @compileError("Window system context is not enabled in the configuration.");
             }
             return self.services.window_system;
         }
 
         pub fn graphics(self: *Self) Graphics.Context {
-            if (!caps.graphics) {
-                @compileError("Graphics context is not enabled in the platform capabilities.");
+            if (config_value.graphics == null) {
+                @compileError("Graphics context is not enabled in the configuration.");
             }
             return self.services.graphics;
         }
 
         pub fn present(self: *Self) Presentation {
-            if (!caps.present) {
-                @compileError("Presentation context is not enabled in the platform capabilities.");
+            if (config_value.graphics == null or comptime !config_value.graphics.?.enablePresentation()) {
+                @compileError("Presentation context is not enabled in the configuration.");
             }
             return self.services.present;
         }
     };
 }
 
-fn RuntimeServices(comptime caps: PlatformCapabilities) type {
+fn RuntimeServices(comptime cfg: Config) type {
     return struct {
-        window_system: if (caps.window_system) WindowSystem.Context else void,
-        graphics: if (caps.graphics) Graphics.Context else void,
-        present: if (caps.present) Presentation else void,
+        window_system: if (cfg.window_system != null) WindowSystem.Context else void,
+        graphics: if (cfg.graphics != null) Graphics.Context else void,
+        present: if (cfg.enablePresentation()) Presentation else void,
     };
 }

@@ -6,17 +6,13 @@ const Loader = @import("Loader.zig");
 const wsi = @import("window_system_integration.zig");
 const utils = @import("utils");
 const engine_core = @import("core");
+const config = @import("config");
+const VulkanConfig = config.VulkanConfig;
 
 const Queue = @import("Queue.zig");
 const Limits = engine_core.Graphics.Limits;
 
 const assert = utils.assert;
-
-pub const Config = struct {
-    enable_validation_layers: bool,
-    enable_rendering: bool,
-    enable_presentation: bool,
-};
 
 pub const Handles = struct {
     vk_allocator: ?*const vk.AllocationCallbacks,
@@ -41,7 +37,7 @@ const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
 const log = std.log.scoped(.vulkan_context);
 
-pub fn Core(comptime config: Config) type {
+pub fn Core(comptime cfg: VulkanConfig) type {
     return struct {
         vk_allocator: ?*const vk.AllocationCallbacks,
         vkb: vk.BaseWrapper,
@@ -51,15 +47,15 @@ pub fn Core(comptime config: Config) type {
         debug_messenger: ?vk.DebugUtilsMessengerEXT,
         physical_device: vk.PhysicalDevice,
         device: Device,
-        queues: Queue.Queues(queueConfig(config)),
+        queues: Queue.Queues(queueConfig(cfg)),
 
         const VulkanCore = @This();
 
         pub fn init(
-            comptime wsi_api: ?wsi.Api,
+            comptime wsi_api: ?config.WindowSystemApi,
             loader: Loader,
         ) !VulkanCore {
-            if (config.enable_presentation and wsi_api == null) {
+            if (cfg.enable_presentation and wsi_api == null) {
                 @compileError("Vulkan presentation requires a concrete window-system integration.");
             }
             var arena_buffer: [40000]u8 = undefined;
@@ -70,9 +66,9 @@ pub fn Core(comptime config: Config) type {
 
             var vki: vk.InstanceWrapper = undefined;
             const vk_allocator: ?*const vk.AllocationCallbacks = null;
-            const requirements = requirementsFromConfig(config);
+            const requirements = requirementsFromConfig(cfg);
 
-            const enable_debug_messenger = config.enable_validation_layers;
+            const enable_debug_messenger = cfg.enable_validation_layers;
             const instance = try createInstance(
                 wsi_api,
                 vkb,
@@ -116,7 +112,7 @@ pub fn Core(comptime config: Config) type {
             errdefer device.destroyDevice(vk_allocator);
             log.info("Logical device created", .{});
 
-            var queues = try Queue.getQueueHandles(queueConfig(config), device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
+            var queues = try Queue.getQueueHandles(queueConfig(cfg), device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
             errdefer queues.deinit(device, vk_allocator);
 
             return .{
@@ -153,7 +149,7 @@ pub fn Core(comptime config: Config) type {
                 .physical_device = self.physical_device,
                 .device = self.device,
                 .graphics_queue = self.queues.graphicsRef(),
-                .present_queue = if (config.enable_presentation) self.queues.presentRef() else null,
+                .present_queue = if (cfg.enable_presentation) self.queues.presentRef() else null,
             };
         }
 
@@ -162,7 +158,7 @@ pub fn Core(comptime config: Config) type {
         }
 
         pub fn presentQueue(self: *VulkanCore) ?*Queue {
-            if (!config.enable_presentation) return null;
+            if (!cfg.enable_presentation) return null;
             return self.queues.present();
         }
 
@@ -243,15 +239,15 @@ fn min2(a: u32, b: u32) u32 {
     return @min(a, b);
 }
 
-fn queueConfig(comptime config: Config) Queue.Config {
+fn queueConfig(comptime cfg: VulkanConfig) Queue.Config {
     return .{
         .graphics = true,
-        .present = config.enable_presentation,
+        .present = cfg.enable_presentation,
     };
 }
 
 fn createInstance(
-    comptime wsi_api: ?wsi.Api,
+    comptime wsi_api: ?config.WindowSystemApi,
     vkb: vk.BaseWrapper,
     vki: *vk.InstanceWrapper,
     app_name: [*:0]const u8,
@@ -301,14 +297,14 @@ fn createInstance(
     return vk.InstanceProxy.init(instance_raw, vki);
 }
 
-fn requirementsFromConfig(config: Config) DeviceRequirements {
+fn requirementsFromConfig(cfg: VulkanConfig) DeviceRequirements {
     return .{
         .queue_roles = .{
             .graphics = true,
-            .present = config.enable_presentation,
+            .present = cfg.enable_presentation,
         },
         .features = .{
-            .dynamic_rendering = config.enable_rendering,
+            .dynamic_rendering = cfg.enable_rendering,
             .synchronization_2 = true,
             .timeline_semaphore = true,
         },
@@ -365,7 +361,7 @@ fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, m
 }
 
 fn pickPhysicalDevice(
-    comptime wsi_api: ?wsi.Api,
+    comptime wsi_api: ?config.WindowSystemApi,
     arena: std.mem.Allocator,
     instance: Instance,
     requirements: DeviceRequirements,
@@ -525,7 +521,7 @@ pub const PhysicalDeviceInfo = struct {
     properties: vk.PhysicalDeviceProperties,
     memory_props: vk.PhysicalDeviceMemoryProperties,
 
-    fn get(comptime wsi_api: ?wsi.Api, allocator: std.mem.Allocator, instance: Instance, physical_device: vk.PhysicalDevice) !PhysicalDeviceInfo {
+    fn get(comptime wsi_api: ?config.WindowSystemApi, allocator: std.mem.Allocator, instance: Instance, physical_device: vk.PhysicalDevice) !PhysicalDeviceInfo {
         return .{
             .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_api),
             .features = try Features.getSupported(instance, physical_device),

@@ -1,28 +1,25 @@
 const vk = @import("vulkan");
 const math = @import("math");
 const glfw = @import("glfw");
+const config = @import("config");
 
 pub const GlfwWindow = glfw.Window;
 
 pub const Loader = vk.PfnGetInstanceProcAddr;
 
-pub const Api = enum {
-    glfw,
-};
-
-pub fn init(comptime api: Api, loader: Loader) void {
+pub fn init(api: config.WindowSystemApi, loader: Loader) void {
     switch (api) {
         .glfw => glfw.initVulkanLoader(loader),
     }
 }
 
-pub fn requiredInstanceExtensions(comptime api: Api) []const [*:0]const u8 {
+pub fn requiredInstanceExtensions(api: config.WindowSystemApi) []const [*:0]const u8 {
     return switch (api) {
         .glfw => glfw.getRequiredInstanceExtensions() catch @panic("Failed to get required instance extensions from GLFW"),
     };
 }
 
-pub fn checkPhysicalDevicePresentationSupport(comptime api: Api, instance: vk.Instance, physical_device: vk.PhysicalDevice, queue_family_index: u32) bool {
+pub fn checkPhysicalDevicePresentationSupport(api: config.WindowSystemApi, instance: vk.Instance, physical_device: vk.PhysicalDevice, queue_family_index: u32) bool {
     return switch (api) {
         .glfw => glfw.getPhysicalDevicePresentationSupport(instance, physical_device, queue_family_index) catch false,
     };

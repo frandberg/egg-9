@@ -7,7 +7,6 @@ const engine_core = @import("core");
 const math = @import("math");
 const Queue = @import("Queue.zig");
 const utils = @import("utils");
-const builtin = @import("builtin");
 const Loader = @import("Loader.zig");
 
 const assert = utils.assert;
@@ -15,17 +14,14 @@ const Renderer = engine_core.Renderer;
 
 const wsi = @import("window_system_integration.zig");
 const Graphics = engine_core.Graphics;
+const config = @import("config");
+const VulkanConfig = config.VulkanConfig;
 
-pub fn Backend(comptime config: Graphics.Config) type {
-    if (!config.renderer and config.present) {
-        @compileError("Vulkan presentation requires rendering to be enabled. Set config.renderer = true.");
+pub fn Backend(comptime cfg: VulkanConfig) type {
+    if (!cfg.enable_rendering and cfg.enable_presentation) {
+        @compileError("Vulkan presentation requires rendering to be enabled. Set config.enable_rendering = true.");
     }
-    const core_config = core.Config{
-        .enable_validation_layers = builtin.mode == .Debug or builtin.mode == .ReleaseSafe,
-        .enable_rendering = config.renderer,
-        .enable_presentation = config.present,
-    };
-    const VulkanCore = core.Core(core_config);
+    const VulkanCore = core.Core(cfg);
 
     return struct {
         allocator: std.mem.Allocator,
@@ -33,11 +29,11 @@ pub fn Backend(comptime config: Graphics.Config) type {
         transfer_ctx: TransferContext,
         resource_manager: ResourceManager,
         upload_lock: std.atomic.Mutex,
-        render_ctx: if (config.renderer) RenderContext else void,
+        render_ctx: if (cfg.enable_rendering) RenderContext else void,
 
         const VulkanBackend = @This();
 
-        pub fn init(comptime wsi_api: ?wsi.Api, allocator: std.mem.Allocator, loader: Loader) !VulkanBackend {
+        pub fn init(comptime wsi_api: ?config.WindowSystemApi, allocator: std.mem.Allocator, loader: Loader) !VulkanBackend {
             var vulkan_core = try VulkanCore.init(wsi_api, loader);
             errdefer vulkan_core.deinit();
 
@@ -49,10 +45,10 @@ pub fn Backend(comptime config: Graphics.Config) type {
             var resource_manager = ResourceManager.init(allocator, core_handles);
             errdefer resource_manager.deinit();
 
-            var render_ctx: if (config.renderer) RenderContext else void = if (config.renderer)
+            var render_ctx: if (cfg.enable_rendering) RenderContext else void = if (cfg.enable_rendering)
                 try RenderContext.init(allocator, core_handles)
             else {};
-            errdefer if (config.renderer) render_ctx.deinit();
+            errdefer if (cfg.enable_rendering) render_ctx.deinit();
 
             return VulkanBackend{
                 .allocator = allocator,
@@ -68,7 +64,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
             self.waitIdle() catch {};
             self.lockUploads();
             defer self.unlockUploads();
-            if (config.renderer) {
+            if (cfg.enable_rendering) {
                 self.render_ctx.deinit();
             }
             self.resource_manager.deinit();
@@ -81,7 +77,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
         }
 
         pub fn createSurfaceForGlfwWindow(self: *VulkanBackend, window: *wsi.GlfwWindow, surface_handle: Graphics.SurfaceHandle) anyerror!void {
-            if (!config.present) {
+            if (!cfg.enable_presentation) {
                 @compileError("Surface creation requires presentation to be enabled in the graphics config.");
             }
             const surface = try wsi.createSurfaceForGlfwWindow(window, self.core.instance.handle);
@@ -91,7 +87,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
         }
 
         pub fn submit(self: *VulkanBackend) !void {
-            errdefer if (config.renderer) self.renderContext().cancelFrame();
+            errdefer if (cfg.enable_rendering) self.renderContext().cancelFrame();
 
             var builder = Queue.SubmissionBuilder.init(self.allocator);
             defer builder.deinit();
@@ -102,11 +98,11 @@ pub fn Backend(comptime config: Graphics.Config) type {
                 try self.transfer_ctx.flush(&builder);
             }
 
-            if (config.renderer) {
+            if (cfg.enable_rendering) {
                 //const frame_index = self.renderContext().frame_index;
                 try self.renderContext().submit(&builder);
 
-                if (config.present) {
+                if (cfg.enable_presentation) {
                     try self.resource_manager.addActiveSwapchainSync(&builder);
                 }
             }
@@ -127,7 +123,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
         }
 
         pub fn present(self: *VulkanBackend) !void {
-            if (!config.present) {
+            if (!cfg.enable_presentation) {
                 @compileError("Presentation is not enabled in the graphics config.");
             }
             try self.resource_manager.presentSurfaces();
@@ -141,7 +137,7 @@ pub fn Backend(comptime config: Graphics.Config) type {
         }
 
         fn renderContext(self: *VulkanBackend) *RenderContext {
-            if (!config.renderer) {
+            if (!cfg.enable_rendering) {
                 @compileError("RenderContext is not available because rendering is disabled in the configuration.");
             }
             return &self.render_ctx;

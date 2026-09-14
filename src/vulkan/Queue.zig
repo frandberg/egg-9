@@ -2,6 +2,7 @@ const std = @import("std");
 const vk = @import("vulkan");
 
 const wsi = @import("window_system_integration.zig");
+const config = @import("config");
 
 handle: vk.QueueProxy,
 family_index: u32,
@@ -256,35 +257,35 @@ pub const Config = struct {
     present: bool,
 };
 
-pub fn Queues(comptime config: Config) type {
-    const max_queue_count = @as(usize, @intFromBool(config.graphics)) + @as(usize, @intFromBool(config.present));
+pub fn Queues(comptime cfg: Config) type {
+    const max_queue_count = @as(usize, @intFromBool(cfg.graphics)) + @as(usize, @intFromBool(cfg.present));
 
     return struct {
         count: usize = 0,
         queues: [max_queue_count]Queue = undefined,
 
-        graphics_index: if (config.graphics) u1 else void = if (config.graphics) 0 else {},
-        present_index: if (config.present) u1 else void = if (config.present) 0 else {},
+        graphics_index: if (cfg.graphics) u1 else void = if (cfg.graphics) 0 else {},
+        present_index: if (cfg.present) u1 else void = if (cfg.present) 0 else {},
 
         const Self = @This();
 
         pub fn graphics(self: *Self) *Queue {
-            if (!config.graphics) @compileError("graphics queue role is not enabled");
+            if (!cfg.graphics) @compileError("graphics queue role is not enabled");
             return &self.queues[self.graphics_index];
         }
 
         pub fn graphicsRef(self: *const Self) Ref {
-            if (!config.graphics) @compileError("graphics queue role is not enabled");
+            if (!cfg.graphics) @compileError("graphics queue role is not enabled");
             return self.queues[self.graphics_index].ref();
         }
 
         pub fn present(self: *Self) *Queue {
-            if (!config.present) @compileError("present queue role is not enabled");
+            if (!cfg.present) @compileError("present queue role is not enabled");
             return &self.queues[self.present_index];
         }
 
         pub fn presentRef(self: *const Self) Ref {
-            if (!config.present) @compileError("present queue role is not enabled");
+            if (!cfg.present) @compileError("present queue role is not enabled");
             return self.queues[self.present_index].ref();
         }
 
@@ -296,12 +297,12 @@ pub fn Queues(comptime config: Config) type {
         }
 
         fn addGraphics(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !void {
-            if (!config.graphics) @compileError("graphics queue role is not enabled");
+            if (!cfg.graphics) @compileError("graphics queue role is not enabled");
             self.graphics_index = try self.queueIndex(device, vk_allocator, family_index);
         }
 
         fn addPresent(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !void {
-            if (!config.present) @compileError("present queue role is not enabled");
+            if (!cfg.present) @compileError("present queue role is not enabled");
             self.present_index = try self.queueIndex(device, vk_allocator, family_index);
         }
 
@@ -365,20 +366,20 @@ pub fn uniqueFamilyIndices(indices: FamilyIndices, required: Roles, allocator: s
 }
 
 pub fn getQueueHandles(
-    comptime config: Config,
+    comptime cfg: Config,
     device: Device,
     vk_allocator: ?*const vk.AllocationCallbacks,
     family_indices: FamilyIndices,
     queue_roles: Roles,
-) !Queues(config) {
-    var queues: Queues(config) = .{};
+) !Queues(cfg) {
+    var queues: Queues(cfg) = .{};
     errdefer queues.deinit(device, vk_allocator);
 
-    if (config.graphics and queue_roles.graphics) {
+    if (cfg.graphics and queue_roles.graphics) {
         try queues.addGraphics(device, vk_allocator, family_indices.graphics.?);
     }
 
-    if (config.present and queue_roles.present) {
+    if (cfg.present and queue_roles.present) {
         try queues.addPresent(device, vk_allocator, family_indices.present.?);
     }
     return queues;
@@ -503,7 +504,7 @@ pub fn findFamilyIndices(
     allocator: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
-    comptime wsi_api: ?wsi.Api,
+    comptime wsi_api: ?config.WindowSystemApi,
 ) !FamilyIndices {
     const family_queue_roles = try getQueueFamilyRoles(
         allocator,
@@ -541,7 +542,7 @@ fn getQueueFamilyRoles(
     allocator: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
-    comptime wsi_api: ?wsi.Api,
+    comptime wsi_api: ?config.WindowSystemApi,
 ) ![]const Roles {
     var family_roles: std.ArrayList(Roles) = .empty;
 
