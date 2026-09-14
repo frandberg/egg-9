@@ -46,17 +46,22 @@ pub fn Runtime(comptime config: Config) type {
             const runtime = try allocator.create(Self);
             errdefer allocator.destroy(runtime);
 
-            var gfx_bootstrap = try graphics_backend.Bootstrap.init(.vulkan, .glfw, allocator, environ);
-            errdefer gfx_bootstrap.deinit();
+            const window_system_api: ?core.WindowSystemApi = if (config.window_system) |ws| std.meta.activeTag(ws) else null;
+            const graphics_api: ?core.GraphicsApi = if (config.graphics) |gfx| std.meta.activeTag(gfx) else null;
 
-            var window_system: if (config.window_system != null) WindowSystemBackend else void = if (config.window_system != null)
-                try WindowSystemBackend.init(.glfw, allocator)
-            else {};
+            var gfx_bootstrap = if (graphics_api) |gfx_api| try graphics_backend.Bootstrap.init(gfx_api, window_system_api, allocator, environ) else void{};
+            errdefer if (config.graphics != null) gfx_bootstrap.deinit();
+
+            var window_system = if (window_system_api) |ws_api|
+                try WindowSystemBackend.init(ws_api, allocator)
+            else
+                void{};
             errdefer if (config.window_system != null) window_system.deinit();
 
-            var graphics: if (config.graphics != null) GfxBackend else void = if (config.graphics != null)
-                try GfxBackend.init(.glfw, allocator, gfx_bootstrap)
-            else {};
+            var graphics = if (config.graphics != null)
+                try GfxBackend.init(allocator, gfx_bootstrap, window_system_api)
+            else
+                void{};
             errdefer if (config.graphics != null) graphics.deinit();
 
             var frame_arena = std.heap.ArenaAllocator.init(allocator);

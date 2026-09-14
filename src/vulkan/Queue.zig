@@ -504,7 +504,7 @@ pub fn findFamilyIndices(
     allocator: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
-    comptime wsi_api: ?config.WindowSystemApi,
+    wsi_api: ?config.WindowSystemApi,
 ) !FamilyIndices {
     const family_queue_roles = try getQueueFamilyRoles(
         allocator,
@@ -542,7 +542,7 @@ fn getQueueFamilyRoles(
     allocator: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
-    comptime wsi_api: ?config.WindowSystemApi,
+    wsi_api: ?config.WindowSystemApi,
 ) ![]const Roles {
     var family_roles: std.ArrayList(Roles) = .empty;
 

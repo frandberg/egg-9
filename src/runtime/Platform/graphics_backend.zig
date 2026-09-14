@@ -43,12 +43,12 @@ pub fn GraphicsBackend(
         const Self = @This();
 
         pub fn init(
-            comptime window_system_api: ?core.WindowSystemApi,
             allocator: std.mem.Allocator,
             bootstrap: Bootstrap,
+            window_system_api: ?core.WindowSystemApi,
         ) !Self {
             return switch (bootstrap) {
-                .vulkan => |loader| .{ .vulkan = try VulkanBackend.init(window_system_api, allocator, loader) },
+                .vulkan => |loader| .{ .vulkan = try VulkanBackend.init(allocator, loader, window_system_api) },
             };
         }
 

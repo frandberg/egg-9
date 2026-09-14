@@ -33,8 +33,8 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
 
         const VulkanBackend = @This();
 
-        pub fn init(comptime wsi_api: ?config.WindowSystemApi, allocator: std.mem.Allocator, loader: Loader) !VulkanBackend {
-            var vulkan_core = try VulkanCore.init(wsi_api, loader);
+        pub fn init(allocator: std.mem.Allocator, loader: Loader, wsi_api: ?config.WindowSystemApi) !VulkanBackend {
+            var vulkan_core = try VulkanCore.init(loader, wsi_api);
             errdefer vulkan_core.deinit();
 
             const core_handles = vulkan_core.handles();

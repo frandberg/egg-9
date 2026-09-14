@@ -52,11 +52,11 @@ pub fn Core(comptime cfg: VulkanConfig) type {
         const VulkanCore = @This();
 
         pub fn init(
-            comptime wsi_api: ?config.WindowSystemApi,
             loader: Loader,
+            wsi_api: ?config.WindowSystemApi,
         ) !VulkanCore {
             if (cfg.enable_presentation and wsi_api == null) {
-                @compileError("Vulkan presentation requires a concrete window-system integration.");
+                return error.PresentationRequiresWindowSystemIntegration;
             }
             var arena_buffer: [40000]u8 = undefined;
             var fba = std.heap.FixedBufferAllocator.init(&arena_buffer);
@@ -247,7 +247,7 @@ fn queueConfig(comptime cfg: VulkanConfig) Queue.Config {
 }
 
 fn createInstance(
-    comptime wsi_api: ?config.WindowSystemApi,
+    wsi_api: ?config.WindowSystemApi,
     vkb: vk.BaseWrapper,
     vki: *vk.InstanceWrapper,
     app_name: [*:0]const u8,
@@ -361,7 +361,7 @@ fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, m
 }
 
 fn pickPhysicalDevice(
-    comptime wsi_api: ?config.WindowSystemApi,
+    wsi_api: ?config.WindowSystemApi,
     arena: std.mem.Allocator,
     instance: Instance,
     requirements: DeviceRequirements,
@@ -521,7 +521,7 @@ pub const PhysicalDeviceInfo = struct {
     properties: vk.PhysicalDeviceProperties,
     memory_props: vk.PhysicalDeviceMemoryProperties,
 
-    fn get(comptime wsi_api: ?config.WindowSystemApi, allocator: std.mem.Allocator, instance: Instance, physical_device: vk.PhysicalDevice) !PhysicalDeviceInfo {
+    fn get(wsi_api: ?config.WindowSystemApi, allocator: std.mem.Allocator, instance: Instance, physical_device: vk.PhysicalDevice) !PhysicalDeviceInfo {
         return .{
             .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_api),
             .features = try Features.getSupported(instance, physical_device),
