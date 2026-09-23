@@ -40,12 +40,23 @@ pub const Quad = struct {
     transform: math.Mat4f,
     /// A texture, or an offscreen target rendered by an earlier pass.
     texture: Graphics.ShaderData.TextureSource,
+    /// Which part of the texture to draw, in 0..1 texture space with the origin at its top-left.
+    /// `null` draws all of it.
+    ///
+    /// Normalised rather than pixels because `texture` may name an offscreen target, whose size this
+    /// renderer would have to query per quad. Whatever knows the pixel dimensions — an atlas — can
+    /// convert once.
+    source: ?math.Rectf = null,
+    /// Multiplied with the sampled texel. White leaves the texture as it is; alpha scales the whole
+    /// sprite's opacity.
+    tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
 };
 
 const Vertex = struct {
     position: math.Vec3f,
     texcoord: math.Vec2f,
     texture_index: u32,
+    color: math.Vec4f,
 };
 
 const Batch = struct {
@@ -235,7 +246,7 @@ fn createBatch(self: *BatchRenderer, start_index: usize) !Batch {
             break;
 
         // A slot within this batch's mapped range; `vertex_byte_offset` places it absolutely.
-        writeQuadVertices(buffer_write, batch.length * 4, quad.transform, texture_index);
+        writeQuadVertices(buffer_write, batch.length * 4, quad, texture_index);
         batch.length += 1;
     }
 
@@ -294,7 +305,8 @@ fn uploadTextures(self: *BatchRenderer, cmd_buffer: CommandBuffer, batch: Batch)
     return shader_data_set;
 }
 
-fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize, transform: math.Mat4f, texture_index: u32) void {
+fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize, quad: Quad, texture_index: u32) void {
+    const transform = quad.transform;
     const vertex_positions: [4]math.Vec3f = .{
         .{ .x = -0.5, .y = -0.5, .z = 0.0 },
         .{ .x = 0.5, .y = -0.5, .z = 0.0 },
@@ -302,13 +314,25 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize
         .{ .x = -0.5, .y = 0.5, .z = 0.0 },
     };
 
-    // V runs opposite to the vertex Y: texel (0,0) is the image's top-left, and with +y up on
-    // screen the quad's top corners are the ones at +0.5. Without this the texture renders mirrored.
+    // The sub-rect, or the whole texture.
+    const source = quad.source orelse math.Rectf{
+        .origin = .{ .x = 0, .y = 0 },
+        .size = .{ .width = 1, .height = 1 },
+    };
+    const u_left = source.origin.x;
+    const u_right = source.origin.x + source.size.width;
+    // V runs opposite to the vertex Y: texel (0,0) is the image's top-left, and with +y up on screen
+    // the quad's top corners are the ones at +0.5. So the rect's *top* edge (smaller v) belongs to
+    // those corners. Assign these the other way round and every sprite renders vertically mirrored —
+    // which a symmetric texture would hide.
+    const v_top = source.origin.y;
+    const v_bottom = source.origin.y + source.size.height;
+
     const texcoords: [4]math.Vec2f = .{
-        .{ .x = 0.0, .y = 1.0 },
-        .{ .x = 1.0, .y = 1.0 },
-        .{ .x = 1.0, .y = 0.0 },
-        .{ .x = 0.0, .y = 0.0 },
+        .{ .x = u_left, .y = v_bottom },
+        .{ .x = u_right, .y = v_bottom },
+        .{ .x = u_right, .y = v_top },
+        .{ .x = u_left, .y = v_top },
     };
 
     inline for (0..4) |i| {
@@ -316,7 +340,12 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize
         const offset = vertex_index * @sizeOf(Vertex);
 
         const vertex_position = math.Matrix.mulVecAffine(transform, vertex_positions[i]);
-        const vertex = Vertex{ .position = vertex_position, .texcoord = texcoords[i], .texture_index = texture_index };
+        const vertex = Vertex{
+            .position = vertex_position,
+            .texcoord = texcoords[i],
+            .texture_index = texture_index,
+            .color = quad.tint,
+        };
 
         @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(Vertex)], std.mem.asBytes(&vertex));
     }
@@ -403,10 +432,11 @@ fn createPipeline(
     depth_target: ?Graphics.OffscreenTarget.Handle,
     pipeline_layout: Graphics.PipelineLayout.Handle,
 ) !Graphics.Pipeline.Handle {
-    const vertex_attributrs: [3]Graphics.Pipeline.VertexAttribute = .{
+    const vertex_attributrs: [4]Graphics.Pipeline.VertexAttribute = .{
         .{ .location = 0, .data_type = .float3, .offset = 0 },
         .{ .location = 1, .data_type = .float2, .offset = @sizeOf(math.Vec3f) },
         .{ .location = 2, .data_type = .uint, .offset = @sizeOf(math.Vec3f) + @sizeOf(math.Vec2f) },
+        .{ .location = 3, .data_type = .float4, .offset = @sizeOf(math.Vec3f) + @sizeOf(math.Vec2f) + @sizeOf(u32) },
     };
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_frag_shader")));

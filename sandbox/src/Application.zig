@@ -148,6 +148,13 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     try scene_renderer.addQuad(.{
         .transform = far_quad.mat4(),
         .texture = .{ .texture = texture },
+        // The test texture's top-left quadrant is red-dominant in every texel while its bottom-left
+        // is white/black/cyan/grey, so this reads unmistakably red when the sub-rect lands right and
+        // unmistakably wrong if the V inversion is missed.
+        .source = .{
+            .origin = .{ .x = 0.0, .y = 0.0 },
+            .size = .{ .width = 0.5, .height = 0.5 },
+        },
     });
 
     // 2. Nearest (z=0.0), centred, textured with the alpha ramp: opaque on its left, transparent on
@@ -174,6 +181,9 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     try scene_renderer.addQuad(.{
         .transform = farthest_quad.mat4(),
         .texture = .{ .texture = texture },
+        // Tinted green, and the whole texture rather than a sub-rect: the two features are visible
+        // independently rather than one masking the other.
+        .tint = .{ .x = 0.3, .y = 1.0, .z = 0.3, .w = 1.0 },
     });
 
     return Application{
@@ -245,7 +255,7 @@ pub fn onEvent(self: *Application, evt: Event) !bool {
         .key => |key_event| {
             if (key_event.key == .escape and key_event.action == .press) self.runtime_ctx.quit();
         },
-        .char_input, .mouse_button, .cursor_moved, .scrolled => {},
+        .char_input, .mouse_button, .cursor_moved, .scrolled, .window_focus_changed => {},
     }
     return true;
 }
