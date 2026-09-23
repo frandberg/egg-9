@@ -244,7 +244,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             self.lockUploads();
             defer self.unlockUploads();
 
-            return try self.resource_manager.beginBufferWrite(&self.transfer_ctx, buffer_handle, offset, size);
+            return try self.resource_manager.beginBufferWrite(&self.transfer_ctx, buffer_handle, offset, size, null);
         }
 
         fn endBufferWrite(ctx: *anyopaque, write: Graphics.Buffer.WriteDesc) anyerror!void {

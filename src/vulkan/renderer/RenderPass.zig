@@ -20,6 +20,9 @@ pub const AcquiredAttachment = struct {
 
 cmd_buffer: vk.CommandBufferProxy,
 resources: *const ResourceManager,
+/// Which frame slot is recording. A dynamic buffer is one allocation per slot, so binding one has
+/// to name the same slot the write went to.
+frame_index: usize,
 
 pub fn begin(
     resource_manager: *ResourceManager,
@@ -143,6 +146,7 @@ pub fn begin(
     return RenderPass{
         .cmd_buffer = cmd_buffer,
         .resources = resource_manager,
+        .frame_index = frame_index,
     };
 }
 
@@ -181,7 +185,8 @@ pub fn setShaderConstants(self: *const RenderPass, layout_handle: Gfx.PipelineLa
 }
 
 pub fn bindVertexBuffer(self: *const RenderPass, buffer_handle: Gfx.Buffer.Handle, offset: u64) void {
-    const buffer = self.resources.getBuffer(buffer_handle) orelse
+    const buffer = (self.resources.getBuffer(buffer_handle, self.frame_index) catch |err|
+        std.debug.panic("Vertex buffer {f} not bindable: {}", .{ buffer_handle, err })) orelse
         std.debug.panic("Vertex buffer not found: {f}", .{buffer_handle});
 
     const buffers = [_]vk.Buffer{buffer.handle};
@@ -190,8 +195,9 @@ pub fn bindVertexBuffer(self: *const RenderPass, buffer_handle: Gfx.Buffer.Handl
 }
 
 pub fn bindIndexBuffer(self: *const RenderPass, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: rendering.IndexType) void {
-    const buffer = self.resources.getBuffer(buffer_handle) orelse
-        std.debug.panic("Inddex buffer not found: {f}", .{buffer_handle});
+    const buffer = (self.resources.getBuffer(buffer_handle, self.frame_index) catch |err|
+        std.debug.panic("Index buffer {f} not bindable: {}", .{ buffer_handle, err })) orelse
+        std.debug.panic("Index buffer not found: {f}", .{buffer_handle});
 
     self.cmd_buffer.bindIndexBuffer(buffer.handle, offset, indexTypeToVk(index_type));
 }

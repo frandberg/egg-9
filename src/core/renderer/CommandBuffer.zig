@@ -53,6 +53,27 @@ pub fn writeShaderData(self: CommandBuffer, set: ShaderData.SetHandle, writes: [
     try self.vtab.writeShaderData(self.ctx, set, writes);
 }
 
+/// Begin writing a dynamic buffer for this frame.
+///
+/// Lives here rather than on `Context` for the same reason `writeShaderData` does: a dynamic buffer
+/// is one allocation per frame slot, and only the recorder knows which slot is recording. Writing
+/// one through `Context` would land in a slot an earlier frame may still be reading, which is the
+/// race this exists to prevent — so `Context` rejects it.
+///
+/// Static buffers go the other way: they are written through `Context.uploadBufferSlice`, on the
+/// transfer queue, deliberately not tied to a frame at all.
+pub fn beginBufferWrite(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, size: usize) !Buffer.WriteDesc {
+    return try self.vtab.beginBufferWrite(self.ctx, buffer, offset, size);
+}
+
+pub fn endBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) !void {
+    try self.vtab.endBufferWrite(self.ctx, write);
+}
+
+pub fn cancelBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) void {
+    self.vtab.cancelBufferWrite(self.ctx, write);
+}
+
 pub fn setShaderConstants(self: CommandBuffer, layout: PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
     try self.vtab.setShaderConstants(self.ctx, layout, offset, bytes);
 }
@@ -74,6 +95,9 @@ pub const VTab = struct {
     bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) anyerror!void,
     allocateTransientShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!bool,
     writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
+    beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
+    endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
+    cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
     setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) anyerror!void,
     draw: *const fn (*anyopaque, u32, u32, u32, u32) anyerror!void,
     drawIndexed: *const fn (*anyopaque, u32, u32, u32, i32, u32) anyerror!void,

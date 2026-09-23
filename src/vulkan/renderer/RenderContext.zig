@@ -230,6 +230,19 @@ fn writeShaderData(ctx: *anyopaque, set_handle: Gfx.ShaderData.SetHandle, writes
     try recorder.resource_manager.writeShaderData(set_handle, writes, recorder.frame_index);
 }
 
+fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64, size: usize) anyerror!Gfx.Buffer.WriteDesc {
+    const recorder = recorderFrom(ctx);
+    return try recorder.resource_manager.beginFrameBufferWrite(buffer_handle, offset, size, recorder.frame_index);
+}
+
+fn endBufferWrite(ctx: *anyopaque, write: Gfx.Buffer.WriteDesc) anyerror!void {
+    try recorderFrom(ctx).resource_manager.endFrameBufferWrite(write);
+}
+
+fn cancelBufferWrite(ctx: *anyopaque, write: Gfx.Buffer.WriteDesc) void {
+    recorderFrom(ctx).resource_manager.cancelFrameBufferWrite(write);
+}
+
 fn setShaderConstants(ctx: *anyopaque, layout_handle: Gfx.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
     try recorderFrom(ctx).activeRenderPass().setShaderConstants(layout_handle, offset, bytes);
 }
@@ -251,6 +264,9 @@ const command_buffer_vtab = rendering.CommandBuffer.VTab{
     .bindShaderData = &bindShaderData,
     .allocateTransientShaderDataSet = &allocateTransientShaderDataSet,
     .writeShaderData = &writeShaderData,
+    .beginBufferWrite = &beginBufferWrite,
+    .endBufferWrite = &endBufferWrite,
+    .cancelBufferWrite = &cancelBufferWrite,
     .setShaderConstants = &setShaderConstants,
     .draw = &draw,
     .drawIndexed = &drawIndexed,

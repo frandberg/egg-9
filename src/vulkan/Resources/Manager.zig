@@ -22,7 +22,7 @@ const utils = @import("utils");
 
 const assert = utils.assert;
 const log = std.log.scoped(.vulkan_resource_manager);
-const BufferMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, Buffer);
+const BufferMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, Buffer.Slots);
 const PipelineLayoutMap = std.AutoHashMapUnmanaged(Gfx.PipelineLayout.Handle, PipelineLayout);
 const PipelineMap = std.AutoHashMapUnmanaged(Gfx.Pipeline.Handle, Pipeline);
 const TextureMap = std.AutoHashMapUnmanaged(Gfx.Texture.Handle, Texture);
@@ -128,22 +128,26 @@ pub fn deinit(self: *ResourceManager) void {
     self.active_writes.deinit(self.allocator);
 }
 
+/// One allocation, written through the transfer queue and shared by every frame. Nothing rewrites
+/// it per frame, so there is nothing to double-buffer.
 pub fn createStaticBuffer(self: *ResourceManager, buffer_handle: BufferHandle, binding: Gfx.Buffer.Binding, size: usize) !void {
     return try self.createBuffer(buffer_handle, &.{
         .size = @intCast(size),
         .usage_set = .{ .binding = binding, .transfer_dst = true },
         .memory_kind = .device_local,
         .initial_usage = .transfer_dst,
-    });
+    }, 1);
 }
 
+/// One allocation **per frame slot**. "Dynamic" means the CPU rewrites it every frame, so a single
+/// allocation would be overwritten while earlier frames still read it — see `Buffer.Slots`.
 pub fn createDynamicBuffer(self: *ResourceManager, buffer_handle: BufferHandle, binding: Gfx.Buffer.Binding, size: usize) !void {
     try self.createBuffer(buffer_handle, &.{
         .size = @intCast(size),
         .usage_set = .{ .binding = binding },
         .memory_kind = .host_visible,
         .initial_usage = .{ .binding = binding },
-    });
+    }, self.core_handles.max_frames_in_flight);
 }
 
 pub fn destroyBuffer(self: *ResourceManager, buffer_handle: BufferHandle) void {
@@ -159,23 +163,23 @@ pub fn destroyBuffer(self: *ResourceManager, buffer_handle: BufferHandle) void {
     buffer.destroy(&self.core_handles);
 }
 
-pub fn getBuffer(self: *const ResourceManager, buffer_handle: BufferHandle) ?*Buffer {
-    return self.buffers.getPtr(buffer_handle);
+/// The buffer backing `buffer_handle` for a given frame. A static buffer has one slot and ignores
+/// the index; a dynamic one requires it.
+pub fn getBuffer(self: *const ResourceManager, buffer_handle: BufferHandle, frame_index: ?usize) !?*Buffer {
+    const slots = self.buffers.getPtr(buffer_handle) orelse return null;
+    return try slots.forFrame(frame_index);
 }
 
-pub fn mappedBufferMemory(self: *const ResourceManager, buffer_handle: BufferHandle) ?[]u8 {
-    const buffer = self.buffers.getPtr(buffer_handle) orelse return null;
-    return buffer.mapped_data;
-}
-
-pub fn beginBufferWrite(self: *ResourceManager, transfer_ctx: *TransferContext, buffer_handle: BufferHandle, offset: u64, size: usize) !Gfx.Buffer.WriteDesc {
+/// `frame_index` names the slot to write. Null means "not inside a frame", which is legal only for
+/// a buffer with a single slot — a per-frame buffer rejects it rather than defaulting to slot 0.
+pub fn beginBufferWrite(self: *ResourceManager, transfer_ctx: *TransferContext, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: ?usize) !Gfx.Buffer.WriteDesc {
     if (size == 0) return error.EmptyUpload;
 
-    const buffer = self.getBuffer(buffer_handle) orelse return error.BufferNotFound;
+    const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
     const offset_usize: usize = @intCast(offset);
     if (offset_usize > buffer.size or size > buffer.size - offset_usize) return error.UploadOutOfBounds;
 
-    if (self.mappedBufferMemory(buffer_handle)) |mapped_memory| {
+    if (buffer.mapped_data) |mapped_memory| {
         const handle = try self.active_writes.add(self.allocator, .{ .mapped_buffer = .{
             .buffer_handle = buffer_handle,
             .offset = offset,
@@ -209,7 +213,9 @@ pub fn endBufferWrite(self: *ResourceManager, transfer_ctx: *TransferContext, wr
     switch (active_write) {
         .mapped_buffer => {},
         .staged_buffer => |staged| {
-            const buffer = self.getBuffer(staged.buffer_handle) orelse return error.BufferNotFound;
+            // Staged writes only ever target static buffers: staging means device-local, and a
+            // dynamic buffer is host-visible by construction. So there is no slot to resolve.
+            const buffer = (try self.getBuffer(staged.buffer_handle, null)) orelse return error.BufferNotFound;
             try transfer_ctx.endBufferWrite(buffer, staged.offset, staged.allocation);
         },
         .staged_texture => return error.InvalidWriteKind,
@@ -228,6 +234,47 @@ pub fn cancelBufferWrite(self: *ResourceManager, transfer_ctx: *TransferContext,
         .staged_buffer => |staged| transfer_ctx.cancelWrite(staged.allocation),
         .staged_texture => assert(false, "texture write passed to cancelBufferWrite", .{}),
     }
+}
+
+/// Begin a frame-scoped write into a dynamic buffer's slot for `frame_index`.
+///
+/// Dynamic buffers are host-visible and VMA keeps them mapped, so this is a plain memcpy target:
+/// no staging, no transfer queue, and hence no `TransferContext` and no upload lock. A buffer that
+/// would need staging is device-local, which makes it static — those go through `beginBufferWrite`.
+pub fn beginFrameBufferWrite(self: *ResourceManager, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: usize) !Gfx.Buffer.WriteDesc {
+    if (size == 0) return error.EmptyUpload;
+
+    const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
+    const offset_usize: usize = @intCast(offset);
+    if (offset_usize > buffer.size or size > buffer.size - offset_usize) return error.UploadOutOfBounds;
+
+    const mapped_memory = buffer.mapped_data orelse return error.BufferIsNotHostVisible;
+
+    const handle = try self.active_writes.add(self.allocator, .{ .mapped_buffer = .{
+        .buffer_handle = buffer_handle,
+        .offset = offset,
+        .size = size,
+    } });
+
+    return .{
+        .handle = handle,
+        .bytes = mapped_memory[offset_usize..][0..size],
+    };
+}
+
+pub fn endFrameBufferWrite(self: *ResourceManager, write: Gfx.Buffer.WriteDesc) !void {
+    switch (try self.active_writes.get(write.handle)) {
+        .mapped_buffer => {},
+        .staged_buffer, .staged_texture => return error.InvalidWriteKind,
+    }
+    _ = try self.active_writes.take(write.handle);
+}
+
+pub fn cancelFrameBufferWrite(self: *ResourceManager, write: Gfx.Buffer.WriteDesc) void {
+    _ = self.active_writes.take(write.handle) catch |err| {
+        assert(false, "invalid frame buffer write cancel: {}", .{err});
+        return;
+    };
 }
 
 pub fn createTexture(self: *ResourceManager, texture_handle: Gfx.Texture.Handle, desc: Gfx.Texture.Desc) !void {
@@ -471,7 +518,9 @@ fn resolveTextureSourceView(self: *ResourceManager, source: Gfx.ShaderData.Textu
 fn resolveShaderDataValue(self: *ResourceManager, value: Gfx.ShaderData.Value, frame_index: ?usize) !ShaderData.ResolvedValue {
     return switch (value) {
         .uniform_buffer => |range| blk: {
-            const buffer = self.buffers.getPtr(range.buffer) orelse return error.BufferNotFound;
+            // Same rule as an offscreen target below: a dynamic buffer is one allocation per frame
+            // slot, so a descriptor naming one has to be written inside the frame that reads it.
+            const buffer = (try self.getBuffer(range.buffer, frame_index)) orelse return error.BufferNotFound;
             break :blk .{ .uniform_buffer = .{
                 .buffer = buffer.handle,
                 .offset = range.offset,
@@ -479,7 +528,9 @@ fn resolveShaderDataValue(self: *ResourceManager, value: Gfx.ShaderData.Value, f
             } };
         },
         .storage_buffer => |range| blk: {
-            const buffer = self.buffers.getPtr(range.buffer) orelse return error.BufferNotFound;
+            // Same rule as an offscreen target below: a dynamic buffer is one allocation per frame
+            // slot, so a descriptor naming one has to be written inside the frame that reads it.
+            const buffer = (try self.getBuffer(range.buffer, frame_index)) orelse return error.BufferNotFound;
             break :blk .{ .storage_buffer = .{
                 .buffer = buffer.handle,
                 .offset = range.offset,
@@ -668,24 +719,14 @@ pub fn destroyPipelineLayout(self: *ResourceManager, layout_handle: Gfx.Pipeline
     layout.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
 }
 
-fn createBuffer(self: *ResourceManager, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo) !void {
+fn createBuffer(self: *ResourceManager, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo, slot_count: u32) !void {
     if (self.buffers.contains(buffer_handle)) return error.BufferAlreadyExists;
 
     // Host-visible buffers come back from VMA already mapped, so there is nothing to map here.
-    const buffer = try Buffer.create(&self.core_handles, create_info);
-    errdefer buffer.destroy(&self.core_handles);
+    const slots = try Buffer.Slots.create(&self.core_handles, create_info, slot_count);
+    errdefer slots.destroy(&self.core_handles);
 
-    try self.buffers.put(self.allocator, buffer_handle, buffer);
-}
-
-pub fn uploadHostVisibleBuffer(self: *ResourceManager, buffer_handle: BufferHandle, offset: u64, size: usize, reader: *std.Io.Reader) !void {
-    const buffer = self.buffers.getPtr(buffer_handle) orelse return error.BufferNotFound;
-    const mapped_memory = buffer.mapped_data orelse return error.BufferIsNotHostVisible;
-
-    const offset_usize: usize = @intCast(offset);
-    if (offset_usize + size > mapped_memory.len) return error.UploadOutOfBounds;
-
-    try reader.readSliceAll(mapped_memory[offset_usize..][0..size]);
+    try self.buffers.put(self.allocator, buffer_handle, slots);
 }
 
 pub fn createSurface(self: *ResourceManager, surface_handle: Gfx.Surface.Handle, surface: vk.SurfaceKHR, size: math.Size2Du) !void {

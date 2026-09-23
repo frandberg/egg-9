@@ -20,7 +20,15 @@ const std = @import("std");
 ///     anything that grows with content).
 ///
 /// Per-frame render targets are fine on both counts: a slot is a 32-byte `Image` struct, and only
-/// `slot_count` images are actually created, so VRAM never multiplies.
+/// `slot_count` images are actually created.
+///
+/// **Dynamic buffers are the exception**, and deliberately so. `Buffer.Slots` creates one whole
+/// allocation per slot, so their GPU memory multiplies by `slot_count` — `BatchRenderer`'s vertex
+/// buffer is 160 KB per slot, 480 KB at the default depth of 3. That is the cost of not having
+/// frame N overwrite bytes frames N-1 and N-2 are still reading, and there is no cheaper fix: the
+/// CPU writes them directly through a persistent mapping, so there is no copy to order against.
+/// It does mean dynamic buffers are the one per-frame resource whose count *and* size both matter
+/// — sizing one for the worst-case batch pays that price three times over.
 ///
 /// Raising this ceiling scales the waste directly, so it is a deliberate cap — and depths above 4
 /// are already pathological for input latency.

@@ -205,7 +205,7 @@ pub fn onRender(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCa
     var batch_start_index: usize = 0;
 
     while (batch_start_index < self.quads.items.len) {
-        const batch = try self.createBatch(batch_start_index);
+        const batch = try self.createBatch(cmd_buffer, batch_start_index);
         // A batch that placed nothing cannot be followed by one that does, and advancing by zero
         // would spin forever.
         if (batch.length == 0) break;
@@ -214,7 +214,7 @@ pub fn onRender(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCa
         batch_start_index += batch.length;
     }
 }
-fn createBatch(self: *BatchRenderer, start_index: usize) !Batch {
+fn createBatch(self: *BatchRenderer, cmd_buffer: CommandBuffer, start_index: usize) !Batch {
     const end_index = @min(start_index + max_batch_size, self.quads.items.len);
     const max_length = end_index - start_index;
 
@@ -228,12 +228,15 @@ fn createBatch(self: *BatchRenderer, start_index: usize) !Batch {
     // Mapped at this batch's own offset rather than at 0: every batch draws out of the same buffer,
     // and the static index buffer addresses quad k's vertices at absolute slots k*4..k*4+3.
     const vertex_byte_offset = start_index * 4 * @sizeOf(Vertex);
-    const buffer_write = try self.graphics.beginBufferWrite(
+    // Through the command buffer, not the context: the vertex buffer is dynamic, so it is one
+    // allocation per frame slot and only the recorder knows which slot is recording. The context
+    // path would write a slot an earlier frame may still be reading.
+    const buffer_write = try cmd_buffer.beginBufferWrite(
         self.vertex_buffer,
         vertex_byte_offset,
         max_length * 4 * @sizeOf(Vertex),
     );
-    errdefer self.graphics.cancelBufferWrite(buffer_write);
+    errdefer cmd_buffer.cancelBufferWrite(buffer_write);
 
     for (self.quads.items[start_index..end_index]) |quad| {
         const texture_index: u32 = if (batch.getTextureIndex(quad.texture)) |index|
@@ -250,7 +253,7 @@ fn createBatch(self: *BatchRenderer, start_index: usize) !Batch {
         batch.length += 1;
     }
 
-    try self.graphics.endBufferWrite(buffer_write);
+    try cmd_buffer.endBufferWrite(buffer_write);
     return batch;
 }
 
