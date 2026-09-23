@@ -35,6 +35,9 @@ scene_target: engine.Graphics.OffscreenTarget.Handle,
 camera: engine.camera.Orthographic,
 /// Kept alongside the camera because `Orthographic` stores derived matrices, not the transform.
 camera_transform: math.Transform2D,
+/// The composite pass is a blit, so it gets its own camera. Sharing the scene camera would make the
+/// full-screen quad shrink whenever the scene zoomed out.
+composite_camera: engine.camera.Orthographic,
 scene_renderer: engine.BatchRenderer,
 composite_renderer: engine.BatchRenderer,
 texture_handle: engine.Asset.TextureHandle,
@@ -123,13 +126,14 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     );
     errdefer composite_renderer.deinit();
 
-    const fullscreen = math.Transform2D{
-        .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0 },
-        .rotation = 0,
-        .scale = math.Vec2f{ .x = 2.0, .y = 2.0 },
-    };
+    const composite_camera = engine.camera.Orthographic.init(.{
+        .height = composite_camera_height,
+        .near = 0.0,
+        .far = 1.0,
+        .transform = .identity,
+    });
     try composite_renderer.addQuad(.{
-        .transform = fullscreen.mat4(),
+        .transform = fullscreenTransform(window_spec.size).mat4(),
         .texture = .{ .offscreen = scene_target },
     });
 
@@ -195,6 +199,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .window_handle = window_handle,
         .camera = camera,
         .camera_transform = camera_transform,
+        .composite_camera = composite_camera,
         .scene_renderer = scene_renderer,
         .composite_renderer = composite_renderer,
         .texture_handle = texture_handle,
@@ -212,6 +217,29 @@ pub fn onDeinit(self: *Application) void {
     runtime_ctx.assets().unload(.{ .texture = self.texture_handle });
     runtime_ctx.present().destroySurface(self.surface_handle);
     runtime_ctx.windowSystem().destroyWindow(self.window_handle);
+}
+
+const composite_camera_height: f32 = 2.0;
+
+/// The transform that makes a quad exactly fill the composite camera's view.
+///
+/// A constant scale will not do. `Orthographic` widens its visible world extent with the aspect
+/// ratio, so a fixed-size quad covers a smaller and smaller fraction of a widening window — it stays
+/// a constant number of pixels wide while the window grows, and the scene sampled onto it is
+/// squeezed horizontally. The quad has to span the *visible extent*, which depends on the surface.
+fn fullscreenTransform(size: math.Size2Du) math.Transform2D {
+    const width: f32 = @floatFromInt(size.width);
+    const height: f32 = @floatFromInt(size.height);
+    const aspect = width / height;
+
+    return .{
+        .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0 },
+        .rotation = 0,
+        .scale = math.Vec2f{
+            .x = composite_camera_height * aspect,
+            .y = composite_camera_height,
+        },
+    };
 }
 
 const camera_pan_speed: f32 = 2.0;
@@ -288,10 +316,12 @@ fn resizeTargets(self: *Application, size: math.Size2Du) !void {
     self.scene_renderer.depth_target = new_depth;
     self.scene_renderer.output_target = .{ .offscreen = new_scene };
     self.composite_renderer.quads.items[0].texture = .{ .offscreen = new_scene };
+    // The visible extent changed with the aspect ratio, so the quad that fills it has to change too.
+    self.composite_renderer.quads.items[0].transform = fullscreenTransform(size).mat4();
 }
 
 pub fn onRender(self: *Application, frame: Frame) !void {
     // Order matters: the composite pass samples what the scene pass just wrote.
     try self.scene_renderer.onRender(frame, self.camera);
-    try self.composite_renderer.onRender(frame, self.camera);
+    try self.composite_renderer.onRender(frame, self.composite_camera);
 }
