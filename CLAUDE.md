@@ -159,6 +159,19 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   loader. `engine/root.zig`'s `Asset` facade re-exports the vocabulary and both file formats, and
   deliberately has no `Manager`/`Config`: the loader is a runtime service reached via
   `ctx.assets()`, not something an app constructs.
+  - **`Orthographic.Projection` is a union, not a height plus a mode flag**, so each convention
+    carries only the parameter it needs and no field is ever meaningless. `fixed_scale` (pixels per
+    world unit) keeps things the same size on screen and reveals more or less world on
+    *both* axes; `fit_height`/`fit_width` pin one axis's world extent, which fixes the field of view
+    in that axis at the cost of rescaling content when the window changes in it. This is a visible
+    gameplay decision — a fitted axis means a player can widen the window to see further — so the
+    camera makes the app choose rather than assuming, which is why `Desc.projection` has no
+    default. `zoomBy` exists because the scalars move in opposite directions: zooming in *raises*
+    pixels-per-unit but *lowers* a fitted extent.
+  - A blit pass wants `fit_height` and a full-screen quad scaled to the visible extent, not a
+    constant-size quad — see `fullscreenTransform` in the sandbox. Under any projection the visible
+    extent tracks the surface, so a fixed quad covers a shrinking fraction of a widening window and
+    the scene sampled onto it is squeezed.
 - **`src/vulkan/`** and **`src/glfw/`** — concrete backend implementations. `vulkan/backend.zig`
   exposes `Backend(config: Graphics.Config)`, which implements `core.Graphics.Context` and owns real
   GPU resources; `vulkan/Resources/` owns lifetime/tracking for buffers, images, pipelines,

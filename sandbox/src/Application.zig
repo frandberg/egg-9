@@ -66,8 +66,10 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .rotation = 0,
         .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
     };
+    // `fixed_scale`, so resizing the window reveals more or less of the scene and never changes how
+    // large a quad appears. The composite camera below deliberately uses the other convention.
     const camera = engine.camera.Orthographic.init(engine.camera.Orthographic.Desc{
-        .height = 2.0,
+        .projection = .{ .fixed_scale = default_pixels_per_unit },
         .near = 0.0,
         .far = 1.0,
         .transform = camera_transform,
@@ -126,8 +128,10 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     );
     errdefer composite_renderer.deinit();
 
+    // `fit_height` is what a blit wants: the quad below is sized to the visible extent, and pinning
+    // that extent vertically keeps the one constant `fullscreenTransform` has to match.
     const composite_camera = engine.camera.Orthographic.init(.{
-        .height = composite_camera_height,
+        .projection = .{ .fit_height = composite_camera_height },
         .near = 0.0,
         .far = 1.0,
         .transform = .identity,
@@ -244,8 +248,11 @@ fn fullscreenTransform(size: math.Size2Du) math.Transform2D {
 
 const camera_pan_speed: f32 = 2.0;
 const camera_zoom_speed: f32 = 0.25;
-const min_camera_height: f32 = 0.25;
-const max_camera_height: f32 = 20.0;
+/// Chosen so the scene starts out framed as it would under `.fit_height = 2.0` at the initial
+/// window height, which is what this used to be.
+const default_pixels_per_unit: f32 = 300.0;
+const min_pixels_per_unit: f32 = 30.0;
+const max_pixels_per_unit: f32 = 2400.0;
 
 pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     const input = self.runtime_ctx.input();
@@ -269,8 +276,14 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     // Scroll is a per-frame delta, so it is read rather than accumulated here.
     const scroll = input.scrollDelta();
     if (scroll.y != 0) {
-        const zoomed = self.camera.height * (1.0 - scroll.y * camera_zoom_speed);
-        self.camera.height = std.math.clamp(zoomed, min_camera_height, max_camera_height);
+        // Scrolling up zooms in. `zoomBy` knows which way each projection's scalar has to move for
+        // that; the clamp has to name the scalar, and this camera is `fixed_scale`.
+        self.camera.zoomBy(1.0 + scroll.y * camera_zoom_speed);
+        self.camera.projection = .{ .fixed_scale = std.math.clamp(
+            self.camera.projection.fixed_scale,
+            min_pixels_per_unit,
+            max_pixels_per_unit,
+        ) };
     }
 }
 
