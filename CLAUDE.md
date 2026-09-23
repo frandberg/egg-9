@@ -128,7 +128,29 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       transition at `bindShaderData` time cannot work.
     - `RenderTarget` is the attachment *reference* (`.surface` or `.offscreen`), not a resource. A
       surface is as much a target as an offscreen image, which is why neither variant is `.target`.
-  - `window_system/` — `WindowSystem.Context`, windows/events/surface creation, backend-agnostic.
+  - `window_system/` — `WindowSystem.Context`, windows/events/surface creation, and the input
+    vocabulary in `input.zig`, all backend-agnostic.
+    - **`Key` is positional, `char_input` is layout-resolved.** `Key` names US-layout *positions*, so
+      a WASD binding keeps its shape under the fingers on any layout — which makes it the wrong
+      thing to build text from, since on AZERTY that `a` is the key labelled Q. Text comes from
+      `char_input`. Both exist for that reason; do not collapse them.
+    - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honour it
+      while a one-shot game action ignores it.
+    - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are generated from the binding's own
+      enum, and the mapping switch has no `else`, so Zig rejects it if the two fall out of step.
+    - Losing focus releases everything held: no window system reports a key coming up while
+      unfocused, so without `window_focus_changed` a key held at that moment stays down forever.
+  - `input/` — `Input`, the polled state an app reads through `ctx.input()`.
+    - It is a **fold over the event stream**, not a query: the zglfw binding exposes no `getKey` or
+      `getMouseButton`, so held state cannot be asked for, only accumulated. `runtime/InputState.zig`
+      does the accumulating.
+    - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
+      since a jump should fire once rather than every frame the key is held.
+    - **`processEvents` clears the per-frame state before draining events, never after.** Inverted,
+      every edge query and delta describes the previous frame, which presents as input lag and is
+      near-impossible to trace back here.
+    - `cursorDelta` suppresses its first value, or the initial delta spans from the origin to
+      wherever the pointer happens to be — as a mouse-look input, a violent snap.
   - `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.
 - **`src/engine/`** (module name `egg-9`) — higher-level engine features built purely on `core`
   interfaces: `camera/`, `batch_renderer/` (`BatchRenderer`), and `world/` (`TransformStore`). The
@@ -407,6 +429,9 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   (`modules.zig`, `install.zig`, `assets.zig`, `shaders.zig`). A quick check: if the file has
   top-level fields, it is a type.
 - Avoid scene-graph complexity in the core for now.
+- `Runtime.fixed_time_step` must be built with `fromNanoseconds`, not `fromSeconds(1 / 60)`: both
+  operands there are comptime integers, so that expression is `0`. It was, for a while — `onUpdate`
+  saw a zero delta and the loop never limited its rate.
 
 Architecture decisions worth preserving across refactors go in `docs/adr/` (context/decision/
 consequences/alternatives format) — check there for prior rationale before changing renderer/graphics
