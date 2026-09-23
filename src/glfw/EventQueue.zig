@@ -19,7 +19,7 @@ pub fn deinit(self: *EventQueue) void {
 }
 
 pub fn push(self: *EventQueue, event: Event) void {
-    self.events.append(self.allocator, event) catch unreachable;
+    self.events.append(self.allocator, event) catch @panic("OOM queueing a window system event");
 }
 
 pub fn getEvents(self: *EventQueue, allocator: std.mem.Allocator) []const Event {

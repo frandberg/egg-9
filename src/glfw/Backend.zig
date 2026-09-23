@@ -42,6 +42,7 @@ pub fn windowSystemContext(self: *Backend) WindowSystem.Context {
         .vtab = &.{
             .create_window = &createWindow,
             .destroy_window = &destroyWindow,
+            .set_cursor_mode = &setCursorMode,
         },
     };
 }
@@ -69,10 +70,79 @@ fn destroyWindow(ctx: *anyopaque, handle: WindowHandle) void {
     self.window_manager.destroyWindow(handle);
 }
 
+fn setCursorMode(ctx: *anyopaque, handle: WindowHandle, mode: WindowSystem.CursorMode) anyerror!void {
+    const self: *Backend = @ptrCast(@alignCast(ctx));
+    const window = self.window_manager.getWindow(handle) orelse return error.WindowNotFound;
+
+    // GLFW's `disabled` is the one that hides the cursor *and* frees it from the window edges,
+    // which is what mouse-look needs. Its `captured` merely confines a visible cursor.
+    try glfw.setInputMode(window, .cursor, switch (mode) {
+        .normal => glfw.Cursor.Mode.normal,
+        .hidden => glfw.Cursor.Mode.hidden,
+        .captured => glfw.Cursor.Mode.disabled,
+    });
+}
+
 const EventCallbacks = struct {
     fn setUp(window: *glfw.Window) void {
         _ = window.setCloseCallback(&onQuit);
         _ = window.setFramebufferSizeCallback(&onFramebufferResize);
+        _ = window.setKeyCallback(&onKey);
+        _ = window.setCharCallback(&onChar);
+        _ = window.setMouseButtonCallback(&onMouseButton);
+        _ = window.setCursorPosCallback(&onCursorPos);
+        _ = window.setScrollCallback(&onScroll);
+    }
+
+    fn onKey(window: *glfw.Window, key: glfw.Key, scancode: c_int, action: glfw.Action, mods: glfw.Mods) callconv(.c) void {
+        // The scancode is the raw platform code; `key` is already the portable position, which is
+        // what this engine exposes.
+        _ = scancode;
+        const self: *Backend = window.getUserPointer(Backend).?;
+        const handle = self.window_manager.handleForWindow(window) orelse return;
+        self.event_queue.push(Event{ .key = .{
+            .window = handle,
+            .key = keyFromGlfw(key),
+            .action = actionFromGlfw(action),
+            .mods = modsFromGlfw(mods),
+        } });
+    }
+
+    fn onChar(window: *glfw.Window, codepoint: u32) callconv(.c) void {
+        const self: *Backend = window.getUserPointer(Backend).?;
+        const handle = self.window_manager.handleForWindow(window) orelse return;
+        // GLFW only ever reports scalar values, but the cast has to be total.
+        const scalar = std.math.cast(u21, codepoint) orelse return;
+        self.event_queue.push(Event{ .char_input = .{ .window = handle, .codepoint = scalar } });
+    }
+
+    fn onMouseButton(window: *glfw.Window, button: glfw.MouseButton, action: glfw.Action, mods: glfw.Mods) callconv(.c) void {
+        const self: *Backend = window.getUserPointer(Backend).?;
+        const handle = self.window_manager.handleForWindow(window) orelse return;
+        self.event_queue.push(Event{ .mouse_button = .{
+            .window = handle,
+            .button = buttonFromGlfw(button),
+            .action = actionFromGlfw(action),
+            .mods = modsFromGlfw(mods),
+        } });
+    }
+
+    fn onCursorPos(window: *glfw.Window, x: f64, y: f64) callconv(.c) void {
+        const self: *Backend = window.getUserPointer(Backend).?;
+        const handle = self.window_manager.handleForWindow(window) orelse return;
+        self.event_queue.push(Event{ .cursor_moved = .{
+            .window = handle,
+            .position = .{ .x = @floatCast(x), .y = @floatCast(y) },
+        } });
+    }
+
+    fn onScroll(window: *glfw.Window, x: f64, y: f64) callconv(.c) void {
+        const self: *Backend = window.getUserPointer(Backend).?;
+        const handle = self.window_manager.handleForWindow(window) orelse return;
+        self.event_queue.push(Event{ .scrolled = .{
+            .window = handle,
+            .delta = .{ .x = @floatCast(x), .y = @floatCast(y) },
+        } });
     }
 
     fn onQuit(window: *glfw.Window) callconv(.c) void {
@@ -92,3 +162,161 @@ const EventCallbacks = struct {
         } });
     }
 };
+
+fn keyFromGlfw(key: glfw.Key) WindowSystem.Key {
+    return switch (key) {
+            .unknown => .unknown,
+            .space => .space,
+            .apostrophe => .apostrophe,
+            .comma => .comma,
+            .minus => .minus,
+            .period => .period,
+            .slash => .slash,
+            .zero => .zero,
+            .one => .one,
+            .two => .two,
+            .three => .three,
+            .four => .four,
+            .five => .five,
+            .six => .six,
+            .seven => .seven,
+            .eight => .eight,
+            .nine => .nine,
+            .semicolon => .semicolon,
+            .equal => .equal,
+            .a => .a,
+            .b => .b,
+            .c => .c,
+            .d => .d,
+            .e => .e,
+            .f => .f,
+            .g => .g,
+            .h => .h,
+            .i => .i,
+            .j => .j,
+            .k => .k,
+            .l => .l,
+            .m => .m,
+            .n => .n,
+            .o => .o,
+            .p => .p,
+            .q => .q,
+            .r => .r,
+            .s => .s,
+            .t => .t,
+            .u => .u,
+            .v => .v,
+            .w => .w,
+            .x => .x,
+            .y => .y,
+            .z => .z,
+            .left_bracket => .left_bracket,
+            .backslash => .backslash,
+            .right_bracket => .right_bracket,
+            .grave_accent => .grave_accent,
+            .world_1 => .world_1,
+            .world_2 => .world_2,
+            .escape => .escape,
+            .enter => .enter,
+            .tab => .tab,
+            .backspace => .backspace,
+            .insert => .insert,
+            .delete => .delete,
+            .right => .right,
+            .left => .left,
+            .down => .down,
+            .up => .up,
+            .page_up => .page_up,
+            .page_down => .page_down,
+            .home => .home,
+            .end => .end,
+            .caps_lock => .caps_lock,
+            .scroll_lock => .scroll_lock,
+            .num_lock => .num_lock,
+            .print_screen => .print_screen,
+            .pause => .pause,
+            .F1 => .f1,
+            .F2 => .f2,
+            .F3 => .f3,
+            .F4 => .f4,
+            .F5 => .f5,
+            .F6 => .f6,
+            .F7 => .f7,
+            .F8 => .f8,
+            .F9 => .f9,
+            .F10 => .f10,
+            .F11 => .f11,
+            .F12 => .f12,
+            .F13 => .f13,
+            .F14 => .f14,
+            .F15 => .f15,
+            .F16 => .f16,
+            .F17 => .f17,
+            .F18 => .f18,
+            .F19 => .f19,
+            .F20 => .f20,
+            .F21 => .f21,
+            .F22 => .f22,
+            .F23 => .f23,
+            .F24 => .f24,
+            .F25 => .f25,
+            .kp_0 => .kp_0,
+            .kp_1 => .kp_1,
+            .kp_2 => .kp_2,
+            .kp_3 => .kp_3,
+            .kp_4 => .kp_4,
+            .kp_5 => .kp_5,
+            .kp_6 => .kp_6,
+            .kp_7 => .kp_7,
+            .kp_8 => .kp_8,
+            .kp_9 => .kp_9,
+            .kp_decimal => .kp_decimal,
+            .kp_divide => .kp_divide,
+            .kp_multiply => .kp_multiply,
+            .kp_subtract => .kp_subtract,
+            .kp_add => .kp_add,
+            .kp_enter => .kp_enter,
+            .kp_equal => .kp_equal,
+            .left_shift => .left_shift,
+            .left_control => .left_control,
+            .left_alt => .left_alt,
+            .left_super => .left_super,
+            .right_shift => .right_shift,
+            .right_control => .right_control,
+            .right_alt => .right_alt,
+            .right_super => .right_super,
+            .menu => .menu,
+    };
+}
+
+fn actionFromGlfw(action: glfw.Action) WindowSystem.KeyAction {
+    return switch (action) {
+        .press => .press,
+        .release => .release,
+        .repeat => .repeat,
+    };
+}
+
+fn buttonFromGlfw(button: glfw.MouseButton) WindowSystem.MouseButton {
+    return switch (button) {
+        .left => .left,
+        .right => .right,
+        .middle => .middle,
+        .four => .four,
+        .five => .five,
+        .six => .six,
+        .seven => .seven,
+        .eight => .eight,
+    };
+}
+
+fn modsFromGlfw(mods: glfw.Mods) WindowSystem.Modifiers {
+    return .{
+        .shift = mods.shift,
+        .control = mods.control,
+        .alt = mods.alt,
+        .super = mods.super,
+        .caps_lock = mods.caps_lock,
+        .num_lock = mods.num_lock,
+    };
+}
