@@ -92,6 +92,16 @@ const EventCallbacks = struct {
         _ = window.setMouseButtonCallback(&onMouseButton);
         _ = window.setCursorPosCallback(&onCursorPos);
         _ = window.setScrollCallback(&onScroll);
+        _ = window.setFocusCallback(&onFocus);
+    }
+
+    fn onFocus(window: *glfw.Window, focused: glfw.Bool) callconv(.c) void {
+        const self: *Backend = window.getUserPointer(Backend).?;
+        const handle = self.window_manager.handleForWindow(window) orelse return;
+        self.event_queue.push(Event{ .window_focus_changed = .{
+            .window = handle,
+            .focused = focused == glfw.TRUE,
+        } });
     }
 
     fn onKey(window: *glfw.Window, key: glfw.Key, scancode: c_int, action: glfw.Action, mods: glfw.Mods) callconv(.c) void {

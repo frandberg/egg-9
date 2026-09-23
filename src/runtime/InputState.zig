@@ -86,8 +86,22 @@ pub fn apply(self: *InputState, event: Event) void {
             self.scroll_delta.x += scroll.delta.x;
             self.scroll_delta.y += scroll.delta.y;
         },
+        .window_focus_changed => |focus| {
+            // Nothing reports a key coming up while the window is unfocused, so without this a key
+            // held at the moment focus is lost stays down forever. Released rather than merely
+            // cleared, so an edge query sees it come up exactly once.
+            if (!focus.focused) self.releaseEverythingHeld();
+        },
         .window_quit, .window_resized, .char_input => {},
     }
+}
+
+fn releaseEverythingHeld(self: *InputState) void {
+    for (&self.keys_down, &self.keys_released) |*down, *released| {
+        if (down.*) released.* = true;
+        down.* = false;
+    }
+    self.buttons_down = @splat(false);
 }
 
 pub fn isKeyDown(self: *const InputState, key: Key) bool {

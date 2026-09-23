@@ -41,6 +41,16 @@ pub const Event = union(enum) {
         position: math.Vec2f,
     },
 
+    /// The window gained or lost keyboard focus.
+    ///
+    /// Matters for correctness, not just presentation: no window system reports a key released while
+    /// the window is unfocused, so anything tracking held keys has to treat losing focus as
+    /// everything coming up.
+    window_focus_changed: struct {
+        window: WindowHandle,
+        focused: bool,
+    },
+
     /// Scroll offset for this event, not an absolute position. `y` is the usual wheel axis.
     scrolled: struct {
         window: WindowHandle,
