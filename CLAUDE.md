@@ -88,7 +88,13 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     function-pointer interface. **`onInit` is the only place an app receives services** — everything
     else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.
   - `graphics/` — `Graphics.Context` (the backend-agnostic GPU abstraction: buffers, textures,
-    pipelines, samplers, shader data, render targets/passes).
+    pipelines, samplers, shader data, command pools, offscreen render targets).
+    - `CommandPool` is a **handle** and `CommandBuffer` an **interface**, deliberately: draws are the
+      highest-frequency calls in the API, and a handle would put a hash-map lookup on every one.
+      Handles are for things the backend owns across frames; interfaces are for scoped recorders.
+    - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
+      pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
+      right one, so two frames never write the same image. `Desc.format` decides depth vs colour.
   - `assets/` — `Assets(config)`, the asset service an app sees. A fat-pointer interface whose only
     implementation lives in `src/runtime/` — `core` cannot import `runtime`, so the interface has to
     live here. Same shape as `Presentation`.
@@ -108,8 +114,20 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       (`DistinctInt.next()` is monotonic), so a stale handle misses rather than aliasing a different
       resource. There is no refcount and no generation, so holding one across an unload is the
       caller's problem — another reason to hold the asset handle instead.
-  - `renderer/` — `Renderer`, the frame-scoped API passed to `on_render`. Records rendering work;
-    does not own backend resources.
+  - `renderer/` — the frame-scoped recording API. `rendering.zig` is the namespace; `Renderer` is
+    **gone**, replaced by two types:
+    - `Frame` is what `on_render` receives. Its only job is `commandBuffer(pool)`, which vends a
+      buffer that is already recording. **The app never submits** — the runtime submits every buffer
+      vended in a frame, in the order they were vended.
+    - `CommandBuffer` records the work: render passes, binds, draws, and
+      `allocateTransientShaderDataSet`/`writeShaderData`. Those last two live here rather than on
+      `Context` because they need the frame's slot, which only the recorder knows.
+    - `RenderPass.Desc.sampled_targets` names the offscreen targets a pass reads. They are
+      transitioned to `shader_read` *before* `beginRendering`, which is the only legal point —
+      dynamic rendering forbids layout transitions between begin and end, so inferring the
+      transition at `bindShaderData` time cannot work.
+    - `RenderTarget` is the attachment *reference* (`.surface` or `.offscreen`), not a resource. A
+      surface is as much a target as an offscreen image, which is why neither variant is `.target`.
   - `window_system/` — `WindowSystem.Context`, windows/events/surface creation, backend-agnostic.
   - `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.
 - **`src/engine/`** (module name `egg-9`) — higher-level engine features built purely on `core`
@@ -150,6 +168,23 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     per-frame resource (a per-frame uniform buffer per entity), or one with a large per-slot struct,
     breaks that bound. Today the reservation costs ~10 KB in a threaded game; see the comment on
     `max_supported_frames_in_flight` in `vulkan/common.zig` for the arithmetic.
+  - **Memory goes through VMA** (`zigsel/vma`, which compiles VulkanMemoryAllocator and links
+    libc++ inside its own static library). The allocator is created in `VulkanCore.init` after the
+    device, destroyed before it, and carried on `core.Handles`, so `createBuffer`/`createImage`
+    allocate and bind in one call. `Resources/Memory.zig` is gone — `findMemoryTypeIndex` was
+    exactly the heuristic VMA replaces. `Resources/memory_usage.zig` holds the only remaining
+    decision: `.device_local` → `usage = .auto`, `.host_visible` → `.auto` plus `mapped` and
+    `host_access_sequential_write`. That last flag permits write-combined memory, so **host-visible
+    mappings are write-only — never read back through one**.
+  - **Loader resolution is platform-shaped, and the shape is not obvious.** macOS is the only
+    platform that resolves the library from `$VULKAN_SDK` or an app bundle, because it is the only
+    one with no system Vulkan. On Windows `vulkan-1.dll` lives in System32 courtesy of the driver's
+    Vulkan Runtime, and on Linux `libvulkan.so.1` comes from the distro — both are opened by bare
+    name and `VULKAN_SDK` is deliberately ignored. The SDK ships no loader on Windows (only the
+    `vulkan-1.lib` import library), so there is nothing to point at. Layers are unaffected: the
+    loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowLinux`,
+    which bundles no Vulkan library at all. `DynamicLibrary.zig` exists because Zig 0.16 dropped
+    Windows from `std.DynLib`; it delegates to std everywhere else.
   - The app never learns how many frames are in flight: a per-frame resource is **one handle whose
     N-fold multiplication is backend-internal** (one `CommandPool` handle → N `VkCommandPool`s, one
     transient `SetPool` handle → N `VkDescriptorPool`s). Keeping that line is what would make a live
@@ -332,7 +367,8 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
 - Subsystems may keep their own subsystem-local data stores instead of a central ECS.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
-- Naming: `Graphics` for backend-neutral concepts, `Renderer` for frame-scoped engine behavior,
+- Naming: `Graphics` for backend-neutral concepts, `Frame`/`CommandBuffer` for frame-scoped
+  recording (the old `Renderer` is retired),
   concrete backend names only where a concept is genuinely backend-specific, `*_integration` for
   modules bridging two concrete implementations. `root.zig` is reserved for the root of an actual
   build module, not just a directory's re-export file.
@@ -354,6 +390,11 @@ Two defects that are understood and deliberately unfixed — neither bites today
   rebinds a module `modules.zig` creates once, so a second app in one graph would silently get the
   first one's binding clobbered. Harmless with a single app; the fix is for `App.create` to
   instantiate its own runtime module, contained entirely within `App.zig`.
+- **Build tools must be host-targeted.** `mr_glsl` and vulkan-zig's generator are built with
+  `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's
+  platform makes every cross-compile fail with "unable to execute binaries from the target" before
+  any of your own code is compiled. This is easy to reintroduce by copying the surrounding
+  `.target = target` lines.
 - **Building without installing doesn't compile.** `addInstallApp` is the only thing that provides
   the `install_options` module, and `src/runtime/assets.zig` imports it for `assets_subpath`. An
   exe built without an install step therefore fails from inside the engine, and nothing in the type
@@ -373,6 +414,14 @@ Two defects that are understood and deliberately unfixed — neither bites today
    the `Application`/`RuntimeContext` interface is the obvious next candidate. Moving it would let
    `RuntimeContext` hold concrete runtime types directly, so services like `Assets` would no longer
    need a `core`-level vtable for the sake of one implementation.
-4. Make the graphics API more explicit by surfacing things that are currently implicit, such as
-   command buffers. Revisit how queue submission works in the Vulkan backend, and consider adopting
-   VMA (Vulkan Memory Allocator) for GPU memory allocation.
+4. ~~Surface command buffers explicitly~~ — done: `CommandPool`/`Frame`/`CommandBuffer` replaced
+   `Renderer`, and render targets beyond the surface (depth, offscreen colour) followed.
+   ~~Adopt VMA~~ — done, see `src/vulkan/` above.
+   **Still open: revisit how queue submission works in the Vulkan backend.** Today everything lands
+   in a single `vkQueueSubmit2` per frame. The transfer→render dependency is real but *emergent* —
+   it rests on `Backend.submit` calling `transfer_ctx.flush` before `renderContext().submit`, plus
+   the barriers `TransferContext` records at the end of its command buffer, which cover the render
+   pass's reads by submission order. Reordering those two calls would break synchronisation silently.
+   `SubmissionBuilder.addTimelineWait` exists with no caller, and there is no transfer or compute
+   queue: `queueConfig` requests only graphics and present, which usually resolve to the same
+   `Queue` and timeline.
