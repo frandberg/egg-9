@@ -26,6 +26,13 @@ const Loader = @This();
 
 lib: std.DynLib,
 getInstanceProcAddr: vk.PfnGetInstanceProcAddr,
+/// Whether a Khronos loader sits between us and the driver, rather than us having opened an ICD
+/// directly.
+///
+/// Load-bearing, not informational: layers and `VK_KHR_portability_enumeration` are *loader*
+/// features, so requesting either against a bare ICD fails instance creation outright. A dist
+/// build on macOS bundles only MoltenVK, so it is exactly that case — see `openVulkanLibrary`.
+has_loader: bool,
 
 pub const InstallMode = struct {
     portable: bool,
@@ -33,27 +40,33 @@ pub const InstallMode = struct {
 };
 
 pub fn init(wsi_api: ?config.WindowSystemApi, mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !Loader {
-    var lib = try openVulkanLibrary(mode, allocator, sdk_root);
-    errdefer lib.close();
+    var opened = try openVulkanLibrary(mode, allocator, sdk_root);
+    errdefer opened.lib.close();
 
-    const getInstanceProcAddr = lib.lookup(vk.PfnGetInstanceProcAddr, "vkGetInstanceProcAddr") orelse return error.LoaderFnNotFound;
+    const getInstanceProcAddr = opened.lib.lookup(vk.PfnGetInstanceProcAddr, "vkGetInstanceProcAddr") orelse return error.LoaderFnNotFound;
 
     if (wsi_api) |api| {
         wsi.init(api, getInstanceProcAddr);
     }
 
     return .{
-        .lib = lib,
+        .lib = opened.lib,
         .getInstanceProcAddr = getInstanceProcAddr,
+        .has_loader = opened.has_loader,
     };
 }
 
-fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !std.DynLib {
+const OpenedLibrary = struct {
+    lib: std.DynLib,
+    has_loader: bool,
+};
+
+fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !OpenedLibrary {
     if (!mode.portable) {
         const root = sdk_root orelse return error.VulkanSdkNotSet;
         const path = try std.fs.path.join(allocator, &.{ root, sdk_subdir, bare_lib_filename });
         defer allocator.free(path);
-        return std.DynLib.open(path);
+        return .{ .lib = try std.DynLib.open(path), .has_loader = true };
     }
 
     if (builtin.os.tag == .macos) {
@@ -62,12 +75,13 @@ fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: 
         // for dist builds - pick the one that's actually there directly
         // instead of probing.
         if (mode.dist) {
-            return std.DynLib.open("@rpath/" ++ moltenvk_filename);
+            // MoltenVK is an ICD, not a loader: no layers, no portability enumeration.
+            return .{ .lib = try std.DynLib.open("@rpath/" ++ moltenvk_filename), .has_loader = false };
         }
-        return std.DynLib.open("@rpath/" ++ bare_lib_filename);
+        return .{ .lib = try std.DynLib.open("@rpath/" ++ bare_lib_filename), .has_loader = true };
     }
 
-    return std.DynLib.open(bare_lib_filename);
+    return .{ .lib = try std.DynLib.open(bare_lib_filename), .has_loader = true };
 }
 
 pub fn deinit(self: *Loader) void {

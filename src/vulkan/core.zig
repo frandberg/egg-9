@@ -39,10 +39,16 @@ const log = std.log.scoped(.vulkan_context);
 
 pub fn Core(comptime cfg: VulkanConfig) type {
     return struct {
+        gpa: std.mem.Allocator,
         vk_allocator: ?*const vk.AllocationCallbacks,
         vkb: vk.BaseWrapper,
-        vki: vk.InstanceWrapper,
-        vkd: vk.DeviceWrapper,
+        /// Heap-allocated, not inline, because `instance`/`device` are proxies that hold a pointer
+        /// to their dispatch table. This struct is returned by value and copied again into
+        /// `VulkanBackend` and then `Runtime.graphics`, so an inline table would leave those
+        /// proxies pointing at a dead stack slot — which Debug survives on stale memory and
+        /// Release does not. The heap address is stable across every one of those moves.
+        vki: *vk.InstanceWrapper,
+        vkd: *vk.DeviceWrapper,
         instance: Instance,
         debug_messenger: ?vk.DebugUtilsMessengerEXT,
         physical_device: vk.PhysicalDevice,
@@ -52,6 +58,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
         const VulkanCore = @This();
 
         pub fn init(
+            gpa: std.mem.Allocator,
             loader: Loader,
             wsi_api: ?config.WindowSystemApi,
         ) !VulkanCore {
@@ -64,17 +71,26 @@ pub fn Core(comptime cfg: VulkanConfig) type {
 
             const vkb = vk.BaseWrapper.load(loader.getInstanceProcAddr);
 
-            var vki: vk.InstanceWrapper = undefined;
+            const vki = try gpa.create(vk.InstanceWrapper);
+            errdefer gpa.destroy(vki);
             const vk_allocator: ?*const vk.AllocationCallbacks = null;
             const requirements = requirementsFromConfig(cfg);
 
-            const enable_debug_messenger = cfg.enable_validation_layers;
+            // Validation layers are loaded by the Khronos loader; a dist build talks to MoltenVK
+            // directly, so requesting them there fails instance creation with `LayerNotPresent`
+            // rather than degrading. Drop them instead of shipping the layer.
+            const enable_debug_messenger = cfg.enable_validation_layers and loader.has_loader;
+            if (cfg.enable_validation_layers and !loader.has_loader) {
+                log.warn("validation layers requested but no Vulkan loader is present; continuing without them", .{});
+            }
+
             const instance = try createInstance(
                 wsi_api,
                 vkb,
-                &vki,
+                vki,
                 "egg-9",
                 enable_debug_messenger,
+                loader.has_loader,
                 vk_allocator,
             );
             errdefer instance.destroyInstance(vk_allocator);
@@ -98,12 +114,13 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             const physical_device = selected_device.physical_device;
             const device_info = selected_device.device_info;
 
-            var vkd: vk.DeviceWrapper = undefined;
+            const vkd = try gpa.create(vk.DeviceWrapper);
+            errdefer gpa.destroy(vkd);
 
             const device = try createLogicalDevice(
                 allocator,
                 instance,
-                &vkd,
+                vkd,
                 physical_device,
                 device_info,
                 requirements,
@@ -116,6 +133,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             errdefer queues.deinit(device, vk_allocator);
 
             return .{
+                .gpa = gpa,
                 .vk_allocator = vk_allocator,
                 .vkb = vkb,
                 .vki = vki,
@@ -140,6 +158,9 @@ pub fn Core(comptime cfg: VulkanConfig) type {
 
             self.instance.destroyInstance(self.vk_allocator);
             log.info("Vulkan instance destroyed", .{});
+
+            self.gpa.destroy(self.vkd);
+            self.gpa.destroy(self.vki);
         }
 
         pub fn handles(self: *const VulkanCore) Handles {
@@ -252,6 +273,7 @@ fn createInstance(
     vki: *vk.InstanceWrapper,
     app_name: [*:0]const u8,
     enable_debug_messenger: bool,
+    has_loader: bool,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) !Instance {
     var extensions_buffer: [16][*:0]const u8 = undefined;
@@ -263,7 +285,12 @@ fn createInstance(
     if (enable_debug_messenger) {
         try extensions.appendBounded(vk.extensions.ext_debug_utils.name);
     }
-    if (builtin.os.tag == .macos) {
+    // Portability *enumeration* is how the loader is told to report non-conformant drivers. With
+    // MoltenVK opened directly there is no enumeration step and the extension does not exist, so
+    // asking for it fails with `ExtensionNotPresent`. (Portability *subset*, the device extension
+    // enabled further down, is MoltenVK's own and is unaffected.)
+    const enumerate_portability = builtin.os.tag == .macos and has_loader;
+    if (enumerate_portability) {
         try extensions.appendBounded(vk.extensions.khr_portability_enumeration.name);
     }
 
@@ -274,7 +301,7 @@ fn createInstance(
         .engine_version = @bitCast(vk.makeApiVersion(0, 0, 0, 0)),
         .api_version = @bitCast(vk.API_VERSION_1_3),
     };
-    const instance_flags: vk.InstanceCreateFlags = if (builtin.os.tag == .macos)
+    const instance_flags: vk.InstanceCreateFlags = if (enumerate_portability)
         vk.InstanceCreateFlags{ .enumerate_portability_bit_khr = true }
     else
         .{};

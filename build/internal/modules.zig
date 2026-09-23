@@ -1,0 +1,148 @@
+const std = @import("std");
+const shaders = @import("shaders.zig");
+
+/// The engine's build products: the modules an app links against, plus the shader compiler that
+/// both the engine's own shaders and an app's asset pipeline go through.
+///
+/// Only what has a reader — add a module back here when something needs it.
+pub const Modules = struct {
+    engine: *std.Build.Module,
+    asset: *std.Build.Module,
+    runtime: *std.Build.Module,
+    shader_compiler: *std.Build.Step.Compile,
+};
+
+pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Modules {
+    const math = b.addModule("math", .{
+        .root_source_file = b.path("src/math/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+
+    const math_import = std.Build.Module.Import{ .name = "math", .module = math };
+
+    const utils = b.addModule("utils", .{
+        .root_source_file = b.path("src/utils/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const utils_import = std.Build.Module.Import{ .name = "utils", .module = utils };
+
+    const config = b.addModule("config", .{
+        .root_source_file = b.path("src/config/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const config_import = std.Build.Module.Import{ .name = "config", .module = config };
+
+    const zigimg_dep = b.dependency("zigimg", .{
+        .target = target,
+        .optimize = optimize,
+    });
+    const zigimg_import = std.Build.Module.Import{ .name = "zigimg", .module = zigimg_dep.module("zigimg") };
+
+    // No imports, deliberately. `asset` is pure `std`, which is what lets `build/assets.zig`
+    // `@import` it by relative path and share the registry/manifest code with the build graph
+    // instead of re-implementing it. Adding an import here breaks that — code needing an external
+    // compiler spawns it as a subprocess instead (see `build/shaders.zig`).
+    const assets = b.addModule("asset", .{
+        .root_source_file = b.path("src/assets/root.zig"),
+        .target = target,
+    });
+    const asset_import = std.Build.Module.Import{ .name = "asset", .module = assets };
+
+    // `core` needs `asset` only for the handle types on the `Assets` interface.
+    const core = b.addModule("core", .{
+        .root_source_file = b.path("src/core/root.zig"),
+        .target = target,
+        .imports = &.{ math_import, utils_import, config_import, asset_import },
+    });
+    const core_import = std.Build.Module.Import{ .name = "core", .module = core };
+
+    // The one GLSL compiler: the engine's internal shaders below, and an app's registry assets via
+    // `Modules.shader_compiler`.
+    const shader_compiler = b.dependency("mr_glsl", .{
+        .target = target,
+        .optimize = optimize,
+    }).artifact("mr_glsl");
+    // Installed so downstream consumers can reach it: `std.Build.Dependency.artifact` only searches
+    // a dependency's *install* steps, so an artifact that is never installed is invisible to them.
+    // That is what lets `assets.Tools.get(dep)` work. It has no runtime role otherwise.
+    b.installArtifact(shader_compiler);
+
+    const engine = b.addModule("egg-9", .{
+        .root_source_file = b.path("src/engine/root.zig"),
+        .target = target,
+        .imports = &.{ asset_import, core_import, math_import, utils_import },
+    });
+    // Attached here, not by the caller: `egg-9` does not compile without them, so handing it out
+    // before they exist would hand out a broken module.
+    attachInternalShaders(b, engine, shader_compiler, optimize);
+    const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
+
+    //vulkan
+    const vk_registry = b.dependency("vulkan_headers", .{}).path("registry/vk.xml");
+    const vk_dep = b.dependency("vulkan", .{
+        .target = target,
+        .optimize = optimize,
+        .registry = vk_registry,
+    });
+    const vk_import = std.Build.Module.Import{ .name = "vulkan", .module = vk_dep.module("vulkan-zig") };
+
+    //glfw
+    const zglfw_dep = b.dependency("zglfw", .{
+        .target = target,
+        .optimize = optimize,
+        .import_vulkan = true,
+    });
+    const zglfw_import = std.Build.Module.Import{ .name = "glfw", .module = zglfw_dep.module("root") };
+    zglfw_import.module.addImport(vk_import.name, vk_import.module);
+
+    const vulkan_api = b.addModule("vulkan_api", .{
+        .root_source_file = b.path("src/vulkan/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ vk_import, zglfw_import, core_import, math_import, utils_import, config_import },
+    });
+    const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
+
+    const glfw_api = b.addModule("glfw_api", .{
+        .root_source_file = b.path("src/glfw/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ zglfw_import, utils_import, math_import, core_import },
+    });
+    glfw_api.linkLibrary(zglfw_dep.artifact("glfw"));
+    const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
+
+    // `asset` for the manifest/handle types, `zigimg` for `AssetManager/ImageLoader.zig`.
+    const runtime = b.addModule("runtime", .{
+        .root_source_file = b.path("src/runtime/main.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ engine_import, vulkan_api_import, glfw_api_import, core_import, math_import, utils_import, asset_import, zigimg_import },
+    });
+
+    return .{
+        .engine = engine,
+        .asset = assets,
+        .runtime = runtime,
+        .shader_compiler = shader_compiler,
+    };
+}
+
+/// `BatchRenderer` `@embedFile`s these, so they are part of the `egg-9` module rather than an
+/// app-level concern.
+fn attachInternalShaders(
+    b: *std.Build,
+    engine: *std.Build.Module,
+    shader_compiler: *std.Build.Step.Compile,
+    optimize: std.builtin.OptimizeMode,
+) void {
+    engine.addAnonymousImport("batch_vert_shader", .{
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/batch_renderer/shaders/batch.vert"), .vertex, "batch.vert.spv"),
+    });
+    engine.addAnonymousImport("batch_frag_shader", .{
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/batch_renderer/shaders/batch.frag"), .fragment, "batch.frag.spv"),
+    });
+}

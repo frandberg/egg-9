@@ -77,6 +77,36 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
             var buffer: [36]u8 = undefined;
             try writer.writeAll(self.toString(&buffer));
         }
+
+        pub fn jsonStringify(self: Self, jws: anytype) !void {
+            var buffer: [36]u8 = undefined;
+            try jws.write(self.toString(&buffer));
+        }
+
+        /// `parse`'s own errors aren't members of `std.json.ParseFromValueError`, so a malformed
+        /// uuid surfaces as `error.InvalidCharacter` — the closest member, via `ParseIntError`.
+        pub fn jsonParse(allocator: std.mem.Allocator, source: anytype, options: std.json.ParseOptions) !Self {
+            const token = try source.nextAllocMax(allocator, .alloc_if_needed, options.max_value_len.?);
+            defer switch (token) {
+                .allocated_string => |slice| allocator.free(slice),
+                else => {},
+            };
+
+            const slice = switch (token) {
+                inline .string, .allocated_string => |slice| slice,
+                else => return error.UnexpectedToken,
+            };
+            return Self.parse(slice) catch error.InvalidCharacter;
+        }
+
+        pub fn jsonParseFromValue(allocator: std.mem.Allocator, source: std.json.Value, options: std.json.ParseOptions) !Self {
+            _ = allocator;
+            _ = options;
+            return switch (source) {
+                .string => |slice| Self.parse(slice) catch error.InvalidCharacter,
+                else => error.UnexpectedToken,
+            };
+        }
     };
 }
 
@@ -109,6 +139,43 @@ test "uuid parses and formats canonical v4 values" {
 
     var buffer: [36]u8 = undefined;
     try std.testing.expectEqualStrings("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61c", id.toString(&buffer));
+}
+
+test "uuid round-trips through json as a canonical string" {
+    const TestId = Uuid(.uuid_test);
+    const text =
+        \\"8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61c"
+    ;
+
+    const parsed = try std.json.parseFromSlice(TestId, std.testing.allocator, text, .{});
+    defer parsed.deinit();
+
+    var buffer: [36]u8 = undefined;
+    try std.testing.expectEqualStrings("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61c", parsed.value.toString(&buffer));
+
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try std.json.Stringify.value(parsed.value, .{}, &out.writer);
+    try std.testing.expectEqualStrings(text, out.written());
+}
+
+test "uuid json parse rejects malformed strings and non-strings" {
+    const TestId = Uuid(.uuid_test);
+
+    try std.testing.expectError(error.InvalidCharacter, std.json.parseFromSlice(
+        TestId,
+        std.testing.allocator,
+        \\"not-a-uuid"
+    ,
+        .{},
+    ));
+
+    try std.testing.expectError(error.UnexpectedToken, std.json.parseFromSlice(
+        TestId,
+        std.testing.allocator,
+        "42",
+        .{},
+    ));
 }
 
 test "uuid generation sets v4 version and rfc variant bits" {

@@ -3,6 +3,8 @@ const core = @import("core");
 const window_system_backend = @import("Platform/window_system_backend.zig");
 const graphics_backend = @import("Platform/graphics_backend.zig");
 const presentation = @import("presentation.zig");
+const assets = @import("assets.zig");
+const AssetManager = @import("AssetManager/Manager.zig");
 const shutdown = @import("shutdown.zig");
 
 pub const Config = core.Config;
@@ -32,6 +34,7 @@ pub fn Runtime(comptime config: Config) type {
 
         window_system: if (config.window_system != null) WindowSystemBackend else void,
         graphics: if (config.graphics != null) GfxBackend else void,
+        asset_manager: if (config.assets) AssetManager else void,
 
         pub const Application = core.Application.Application(config);
         pub const RuntimeContext = core.RuntimeContext(config);
@@ -53,7 +56,7 @@ pub fn Runtime(comptime config: Config) type {
             errdefer if (config.graphics != null) gfx_bootstrap.deinit();
 
             var window_system = if (window_system_api) |ws_api|
-                try WindowSystemBackend.init(ws_api, allocator)
+                try WindowSystemBackend.init(allocator, ws_api)
             else
                 void{};
             errdefer if (config.window_system != null) window_system.deinit();
@@ -79,8 +82,18 @@ pub fn Runtime(comptime config: Config) type {
                 .controls = .{},
                 .window_system = window_system,
                 .graphics = graphics,
+                .asset_manager = undefined,
                 .shutdown = sd,
             };
+
+            // After the struct is in place: `graphicsContext()` is a fat pointer into `runtime.graphics`,
+            // so taking it from the local above would leave the manager pointing at a moved-from backend.
+            if (config.assets) {
+                const asset_root = try assets.rootPath(allocator, io);
+                defer allocator.free(asset_root);
+                runtime.asset_manager = try AssetManager.init(allocator, io, runtime.graphics.graphicsContext(), asset_root);
+            }
+            errdefer if (config.assets) runtime.asset_manager.deinit();
 
             try runtime.initApplication();
 
@@ -94,6 +107,9 @@ pub fn Runtime(comptime config: Config) type {
                 };
             }
             self.deinitApplication();
+            if (config.assets) {
+                self.asset_manager.deinit();
+            }
             shutdown.uninstall(&self.shutdown, &self.is_running);
             self.frame_arena.deinit();
             if (config.graphics != null) {
@@ -201,6 +217,9 @@ pub fn Runtime(comptime config: Config) type {
             }
             if (config.graphics != null and comptime config.graphics.?.enablePresentation()) {
                 ctx.services.present = presentation.create(Self, config, self);
+            }
+            if (config.assets) {
+                ctx.services.assets = assets.create(Self, config, self);
             }
             return ctx;
         }

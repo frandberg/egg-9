@@ -3,18 +3,24 @@ const asset = @import("asset");
 
 const transform_store = @import("world/transform_store.zig");
 
+pub const math = @import("math");
 pub const WindowSystem = Core.WindowSystem;
 pub const Graphics = Core.Graphics;
 pub const Renderer = Core.Renderer;
 pub const Presentation = Core.Presentation;
+/// Asset vocabulary and file formats. `Config`/`Manager` are deliberately absent: the runtime
+/// asset *loader* was part of the deleted `src/engine/asset/` and hasn't been rebuilt yet — see
+/// `src/runtime/AssetManager/`, which is still orphaned. Add them back here only once that loader
+/// exists again.
 pub const Asset = struct {
-    pub const Config = asset.Config;
-    pub const Manager = asset.Manager;
-    pub const Registry = asset.Registry;
-
     pub const Kind = asset.Kind;
+    pub const Uuid = asset.Uuid;
+    pub const Handle = asset.Handle;
     pub const TextureHandle = asset.TextureHandle;
     pub const ShaderHandle = asset.ShaderHandle;
+    pub const MetaData = asset.MetaData;
+    pub const Registry = asset.Registry;
+    pub const Manifest = asset.Manifest;
 };
 pub const camera = @import("camera/camera.zig");
 pub const TransformStore = transform_store.Store;

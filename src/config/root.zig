@@ -34,12 +34,17 @@ pub const WindowSystemConfig = union(WindowSystemApi) {
 pub const Config = struct {
     window_system: ?WindowSystemConfig = null,
     graphics: ?GraphicsConfig = null,
+    /// Enables the runtime asset manager and `RuntimeContext.assets()`.
+    assets: bool = false,
 
     pub fn validate(comptime self: Config) void {
         if (self.graphics) |gfx| {
             if (comptime gfx.enablePresentation() and self.window_system == null) {
                 @compileError("Presentation requires a window system to be configured.");
             }
+        }
+        if (self.assets and self.graphics == null) {
+            @compileError("Assets require graphics to be configured; the asset manager uploads textures.");
         }
     }
 

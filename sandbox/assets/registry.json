@@ -1,0 +1,35 @@
+[
+  {
+    "name": "test_texture",
+    "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
+    "source_path": "textures/test_texture.png",
+    "metadata": {
+      "texture": {
+        "color_space": "linear",
+        "usage": "color"
+      }
+    }
+  },
+  {
+    "name": "triangle_vert",
+    "uuid": "5c2744fa-966e-4b3f-8b59-897b7f30f16c",
+    "source_path": "shaders/triangle.vert",
+    "metadata": {
+      "shader": {
+        "stage": "vertex",
+        "entry_point": "main"
+      }
+    }
+  },
+  {
+    "name": "triangle_frag",
+    "uuid": "5d603c79-2c04-448b-b7c8-bc2d449a6d18",
+    "source_path": "shaders/triangle.frag",
+    "metadata": {
+      "shader": {
+        "stage": "fragment",
+        "entry_point": "main"
+      }
+    }
+  }
+]

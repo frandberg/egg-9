@@ -1,0 +1,16 @@
+.{
+    .name = .sandbox,
+    .version = "0.0.0",
+    .fingerprint = 0xe6eaf167cef2f8ea,
+    .minimum_zig_version = "0.16.0",
+    .dependencies = .{
+        // The engine, consumed exactly as any downstream project would consume it.
+        .egg_9 = .{ .path = ".." },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+        "assets",
+    },
+}

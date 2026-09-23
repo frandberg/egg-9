@@ -6,7 +6,7 @@ const WindowSystem = core.WindowSystem;
 pub const WindowSystemBackend = union(core.WindowSystemApi) {
     glfw: glfw.Backend,
 
-    pub fn init(api: core.WindowSystemApi, allocator: std.mem.Allocator) !WindowSystemBackend {
+    pub fn init(allocator: std.mem.Allocator, api: core.WindowSystemApi) !WindowSystemBackend {
         return switch (api) {
             .glfw => .{ .glfw = try glfw.Backend.init(allocator) },
         };
