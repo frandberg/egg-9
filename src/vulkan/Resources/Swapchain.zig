@@ -92,9 +92,18 @@ pub fn getAttachment(self: *Swapchain, core_handles: *const core.Handles) !?*Ima
         std.math.maxInt(u64),
         self.semaphores.image_available[self.frame_slot],
         .null_handle,
-    ) catch {
-        self.dirty = true;
-        return null;
+    ) catch |err| switch (err) {
+        // The resize signal again, and expected. Anything else is not, so it gets logged rather than
+        // being swallowed along with it — a lost device presented as a silently skipped frame.
+        error.OutOfDateKHR => {
+            self.dirty = true;
+            return null;
+        },
+        else => {
+            log.err("failed to acquire swapchain image: {}", .{err});
+            self.dirty = true;
+            return null;
+        },
     };
 
     switch (result.result) {
@@ -164,10 +173,20 @@ pub fn present(self: *Swapchain, present_queue: Queue.Ref) !void {
         self.frame_slot = (self.frame_slot + 1) % self.slot_count;
     }
 
-    const result = present_queue.handle.presentKHR(&present_info) catch |err| {
-        log.err("failed to present swapchain image: {}", .{err});
-        self.dirty = true;
-        return;
+    const result = present_queue.handle.presentKHR(&present_info) catch |err| switch (err) {
+        // Not a failure: this is how the driver asks for the swapchain to be rebuilt, and it is the
+        // ordinary path while a window is being resized. `dirty` already schedules that, so logging
+        // it as an error only produces noise during every drag. Windows reports it promptly here
+        // where MoltenVK tends to report `suboptimal_khr` below instead.
+        error.OutOfDateKHR => {
+            self.dirty = true;
+            return;
+        },
+        else => {
+            log.err("failed to present swapchain image: {}", .{err});
+            self.dirty = true;
+            return;
+        },
     };
 
     switch (result) {
