@@ -73,9 +73,18 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             if (cfg.enable_presentation and wsi_api == null) {
                 return error.PresentationRequiresWindowSystemIntegration;
             }
-            var arena_buffer: [40000]u8 = undefined;
-            var fba = std.heap.FixedBufferAllocator.init(&arena_buffer);
-            const allocator = fba.allocator();
+            // Scratch for device enumeration and creation, all released when this returns. Nothing
+            // allocated from it escapes — `PhysicalDeviceInfo` is value types only.
+            //
+            // Deliberately not a fixed buffer. `vk.ExtensionProperties` is 260 bytes and a real
+            // driver reports 200+ device extensions, so a single device's list runs to ~50 KB, and
+            // `scorePhysicalDevice` builds one per candidate device. A `FixedBufferAllocator` also
+            // only reclaims its most recent allocation, so the per-device lists accumulate rather
+            // than being freed between iterations. MoltenVK's much shorter list is the only reason
+            // a fixed 40 KB buffer survived on macOS while failing on Windows.
+            var arena_state = std.heap.ArenaAllocator.init(gpa);
+            defer arena_state.deinit();
+            const allocator = arena_state.allocator();
 
             const vkb = vk.BaseWrapper.load(loader.getInstanceProcAddr);
 
