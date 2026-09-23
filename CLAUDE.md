@@ -48,7 +48,7 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
 There is no lint command configured in `build.zig`, and test coverage is limited to `test-assets`
 above; correctness is otherwise verified by building and smoke-testing the sandbox (see below).
 
-### Verifying changes (from `docs/current-priorities.md`)
+### Verifying changes
 
 - For changes that affect engine runtime behavior, prefer `zig build` plus a short sandbox smoke test
   over trusting the build alone.
@@ -460,7 +460,7 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     file** and never touched. The reconciliation itself lives in `Registry.ensureEntry` so it is
     unit-testable without a build graph; the step is a thin wrapper.
 
-### Design principles (from `docs/engine-charter.md` / `docs/module-boundaries.md`)
+### Design principles
 
 - Ownership stays explicit; no hidden global state, no engine-wide scene graph.
 - `Runtime` owns the main loop and layer orchestration only; scene/game data belongs to the
@@ -482,9 +482,15 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   operands there are comptime integers, so that expression is `0`. It was, for a while — `onUpdate`
   saw a zero delta and the loop never limited its rate.
 
-Architecture decisions worth preserving across refactors go in `docs/adr/` (context/decision/
-consequences/alternatives format) — check there for prior rationale before changing renderer/graphics
-boundaries, resource ownership, or the app loop/threading model.
+Architecture decisions worth preserving across refactors are recorded **in this file**, beside the
+thing they constrain — the rationale bullets under each module above are that record. Read them
+before changing renderer/graphics boundaries, resource ownership, or the app loop/threading model,
+and add to them when a decision is made rather than leaving the reasoning in a commit message.
+
+The pattern those bullets follow, and the reason they are worth the words: state what the code does,
+then what the obvious alternative was and why it loses. A rule without its rationale gets
+"simplified" away by the next person who cannot see what it was protecting against — which is how
+`BatchRenderer`'s caller-owned depth target survived as long as it did.
 
 ### Known build-system hazards
 
@@ -506,27 +512,44 @@ Two defects that are understood and deliberately unfixed — neither bites today
 
 ## Next priorities
 
-1. ~~Fix asset tooling so the registry and manifest are separate concerns~~ — done.
-   ~~Make `asset` self-contained so the build graph and runtime share one implementation~~ — done:
-   `asset` is pure std (registry, manifest *and* artifact creation), `build/assets/` imports the
-   real thing instead of mirroring it, and one external `mr_glsl` serves both shader paths.
-2. ~~Rebuild the runtime asset loader~~ — done. `src/runtime/AssetManager/` loads textures and
-   SPIR-V against `asset.Manifest`, owned by the `Runtime` and reached through `ctx.assets()`.
-   Assets are installed by every install kind and located at runtime by
-   `install_options.assets_subpath` joined against the executable's directory.
-3. Move remaining code out of `engine`/`core` that belongs in `runtime` — the asset manager is done;
-   the `Application`/`RuntimeContext` interface is the obvious next candidate. Moving it would let
-   `RuntimeContext` hold concrete runtime types directly, so services like `Assets` would no longer
-   need a `core`-level vtable for the sake of one implementation.
-4. ~~Make the graphics API more explicit~~ — done. `CommandPool`/`Frame`/`CommandBuffer` replaced
-   `Renderer`; render targets beyond the surface (depth, offscreen colour) followed; VMA replaced the
-   hand-rolled allocator; and queue submission was rebuilt around a transfer queue with per-resource
-   residency, which let the submission builder and tracker state machine go entirely. See
-   `src/vulkan/` above for all four.
-5. Move `on_render` to its own thread. The upload path is already independent of frames, which was
-   the groundwork: a loading thread submits to the transfer queue without touching the render
+Done, kept for the rationale: asset tooling split into registry/manifest with `asset` pure-std and
+shared by the build graph (`build/assets/` imports the real thing); the runtime asset loader
+(`src/runtime/AssetManager/`, reached via `ctx.assets()`); and the explicit graphics API —
+`CommandPool`/`Frame`/`CommandBuffer` replacing `Renderer`, offscreen and depth targets, VMA,
+a transfer queue with per-resource residency, `SceneTarget`/`FullscreenPass` ownership, and
+per-frame dynamic buffers.
+
+Undone, roughly in the order they unblock each other:
+
+1. **Sprite atlases**, and the draw-order policy that comes with them. `Quad.source` exists for this
+   and has no real consumer yet. The wall is `max_batch_textures = 16`: seventeen distinct sprites
+   is a second draw call and a second descriptor set however small they are. The deeper reason is
+   that alpha blending needs back-to-front order while batching wants to group by texture, and those
+   two pull against each other — a depth-sorted scene shatters into batches. One atlas dissolves the
+   conflict, so sorting can be purely by depth and still emit one draw. `BatchRenderer` draws in
+   insertion order today, which is why the sandbox hand-orders three quads with a comment explaining
+   the constraint; that does not scale past a handful.
+2. **Text**, which is an atlas plus glyph metrics plus a layout pass, so it waits on (1).
+3. **Mipmaps.** Every image is created with `mip_levels = 1`, so a minified sprite aliases — visible
+   in the sandbox already, which zooms. `src/assets/texture.zig` has the `generate_mipmaps` field
+   commented out, so the shape is anticipated but the generation (a blit chain on the transfer
+   queue) is not written.
+4. **`BatchRenderer` capacity.** `max_batch_size = 1024` is compile-time and overflow is a hard
+   `error.TooManyQuads`. Should be a `Desc` and should grow, not fail. Note the interaction with
+   per-frame dynamic buffers above: the vertex buffer is sized `max_batch_size` and now costs that
+   `slot_count` times over, so a generous default is no longer free.
+5. **Move `on_render` to its own thread.** The upload path is already independent of frames, which
+   was the groundwork: a loading thread submits to the transfer queue without touching the render
    thread. What remains is per-thread transfer command pools (pools are externally synchronised, and
    `TransferContext` still has one), turning `upload_lock` from a `tryLock` spin into a real mutex,
    and deciding how the app's update and render work hand off.
-6. Streaming and eviction: nothing yet decides *when* to load or unload, and `texture()` returning
-   `null` is currently only a startup transient rather than a steady-state signal.
+6. **Move `Application`/`RuntimeContext` out of `core` into `runtime`.** The asset manager already
+   went; this is the obvious next one. It would let `RuntimeContext` hold concrete runtime types
+   directly, so `Assets` would no longer need a `core`-level vtable for the sake of one
+   implementation. Pure cleanup — nothing is blocked on it.
+7. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
+   `null` is only a startup transient rather than a steady-state signal.
+
+Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload, and a picture-in-picture
+or second-target case to re-cover `Quad.texture = .offscreen`, which lost its only user when
+`FullscreenPass` replaced the composite `BatchRenderer`.
