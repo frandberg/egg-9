@@ -4,6 +4,7 @@ const Frame = @import("../renderer/Frame.zig");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
 const Graphics = @import("../graphics/Graphics.zig");
 const Presentation = @import("../presentation/Presentation.zig");
+const Input = @import("../input/Input.zig");
 const Assets = @import("../assets/Assets.zig").Assets;
 const config = @import("config");
 
@@ -67,6 +68,14 @@ pub fn RuntimeContext(comptime config_value: Config) type {
 
         /// Always available — see `core.Assets`. Individual operations are gated instead:
         /// `texture` is a compile error in a build without graphics.
+        /// Polled input state. Requires a window system — there is nothing to read without one.
+        pub fn input(self: *const Self) Input {
+            if (config_value.window_system == null) {
+                @compileError("Input requires a window system to be enabled in the configuration.");
+            }
+            return self.services.input;
+        }
+
         pub fn assets(self: *Self) Assets(config_value) {
             return self.services.assets;
         }
@@ -76,6 +85,7 @@ pub fn RuntimeContext(comptime config_value: Config) type {
 fn RuntimeServices(comptime cfg: Config) type {
     return struct {
         window_system: if (cfg.window_system != null) WindowSystem.Context else void,
+        input: if (cfg.window_system != null) Input else void,
         graphics: if (cfg.graphics != null) Graphics.Context else void,
         present: if (cfg.enablePresentation()) Presentation else void,
         assets: Assets(cfg),
