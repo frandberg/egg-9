@@ -142,8 +142,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     };
 }
 
-/// `BatchRenderer` `@embedFile`s these, so they are part of the `egg-9` module rather than an
-/// app-level concern.
+/// `BatchRenderer` and `FullscreenPass` `@embedFile` these, so they are part of the `egg-9` module
+/// rather than an app-level concern.
 fn attachInternalShaders(
     b: *std.Build,
     engine: *std.Build.Module,
@@ -155,5 +155,11 @@ fn attachInternalShaders(
     });
     engine.addAnonymousImport("batch_frag_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/batch_renderer/shaders/batch.frag"), .fragment, "batch.frag.spv"),
+    });
+    engine.addAnonymousImport("fullscreen_vert_shader", .{
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/fullscreen_pass/shaders/fullscreen.vert"), .vertex, "fullscreen.vert.spv"),
+    });
+    engine.addAnonymousImport("fullscreen_frag_shader", .{
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/fullscreen_pass/shaders/fullscreen.frag"), .fragment, "fullscreen.frag.spv"),
     });
 }

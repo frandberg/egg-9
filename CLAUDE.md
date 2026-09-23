@@ -153,7 +153,8 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       wherever the pointer happens to be — as a mouse-look input, a violent snap.
   - `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.
 - **`src/engine/`** (module name `egg-9`) — higher-level engine features built purely on `core`
-  interfaces: `camera/`, `batch_renderer/` (`BatchRenderer`), and `world/` (`TransformStore`). The
+  interfaces: `camera/`, `batch_renderer/` (`BatchRenderer`), `scene_target/` (`SceneTarget`),
+  `fullscreen_pass/` (`FullscreenPass`), and `world/` (`TransformStore`). The
   engine re-exports `core`'s interfaces alongside its own. Asset loading no longer lives under
   `src/engine/` — see `src/assets/` above for the formats and `src/runtime/AssetManager/` for the
   loader. `engine/root.zig`'s `Asset` facade re-exports the vocabulary and both file formats, and
@@ -168,10 +169,31 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     camera makes the app choose rather than assuming, which is why `Desc.projection` has no
     default. `zoomBy` exists because the scalars move in opposite directions: zooming in *raises*
     pixels-per-unit but *lowers* a fitted extent.
-  - A blit pass wants `fit_height` and a full-screen quad scaled to the visible extent, not a
-    constant-size quad — see `fullscreenTransform` in the sandbox. Under any projection the visible
-    extent tracks the surface, so a fixed quad covers a shrinking fraction of a widening window and
-    the scene sampled onto it is squeezed.
+  - **`SceneTarget` owns the colour and depth images; renderers borrow them.** Format, size and
+    recreation always travel together — a target cannot be resized without knowing its format, and a
+    pipeline built against it is valid only while that format holds — so one type owns all three and
+    `resize` is one call. `BatchRenderer` holds a `*const SceneTarget`, which is what makes a resize
+    invisible to it: the handles change, the formats do not.
+    - The owner sits *above* the things that submit draws, which is where every engine puts it
+      (URP's `UniversalRenderer`, Godot's `RenderSceneBuffersRD`, Unreal's `FSceneTextures`). Pushing
+      ownership down into a renderer instead would mean two renderers cannot share a depth buffer,
+      two renderers each blit and the second clobbers the first, post-processing has no seam to live
+      in, and format becomes a renderer property when renderers sharing a scene must agree on it.
+    - The surface is deliberately not a `SceneTarget` variant: a swapchain image resizes itself and
+      belongs to the presentation path, so there is nothing to manage. `BatchRenderer` therefore has
+      no direct-to-surface path — that is a type error, not a silent gap, and `FullscreenPass` is
+      what writes to a surface.
+  - **`FullscreenPass` is a blit, not a quad**, which is why it is not a `BatchRenderer` holding one.
+    It has no camera, no transform, no batching, no depth and no blending, and the standard
+    full-screen *triangle* is generated from `gl_VertexIndex`, so it binds no vertex or index buffer
+    at all. Routing it through a quad renderer meant computing aspect → world extent → quad scale →
+    view-projection only to arrive back at the identity, and re-deriving that scale on every resize.
+    It is also where post-processing goes: a straight copy is the degenerate case of a pass that
+    tonemaps or grades.
+    - Orientation is an identity copy without a flip, unlike `writeQuadVertices`: `uv.y = 0` maps to
+      NDC `y = -1`, which is the top in Vulkan, and samples texel row 0, which is also the top. The
+      quad path needs its V inversion because `orthographic` negates Y so world +y is up; the
+      triangle writes NDC directly and needs none.
 - **`src/vulkan/`** and **`src/glfw/`** — concrete backend implementations. `vulkan/backend.zig`
   exposes `Backend(config: Graphics.Config)`, which implements `core.Graphics.Context` and owns real
   GPU resources; `vulkan/Resources/` owns lifetime/tracking for buffers, images, pipelines,
@@ -203,6 +225,20 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     per-frame resource (a per-frame uniform buffer per entity), or one with a large per-slot struct,
     breaks that bound. Today the reservation costs ~10 KB in a threaded game; see the comment on
     `max_supported_frames_in_flight` in `vulkan/common.zig` for the arithmetic.
+  - **Dynamic buffers are the deliberate exception to that rule.** `Buffer.Slots` gives one
+    `createDynamicBuffer` handle `slot_count` whole `VkBuffer`s, because "dynamic" means the CPU
+    rewrites it every frame through a persistent mapping — a single allocation has frame N
+    overwriting bytes frames N-1 and N-2 are still reading, with no copy to order against. So their
+    GPU memory multiplies by `slot_count` (`BatchRenderer`'s vertex buffer: 160 KB → 480 KB at the
+    default depth), which makes them the one per-frame resource whose per-slot payload is not
+    handle-sized. Sizing one for a worst-case batch pays that price `slot_count` times over.
+    Static buffers keep a single allocation — nothing rewrites them per frame.
+    - Writing one needs the frame's slot, so `beginBufferWrite`/`endBufferWrite`/`cancelBufferWrite`
+      exist on **`CommandBuffer`**, for exactly the reason `writeShaderData` does. The `Context`
+      forms remain because `uploadBufferSlice` is built on them for static buffers, but they reject a
+      per-frame buffer with `error.DynamicBufferNeedsFrameScopedWrite` rather than silently writing
+      slot 0. Descriptor writes naming a dynamic uniform or storage buffer are frame-scoped for the
+      same reason, mirroring offscreen targets.
   - **Uploads are not tied to frames.** Staged copies go to a *transfer queue* on their own
     timeline, submitted by `TransferContext.submit` whenever a batch is ready — never as part of a
     frame. `Backend.submit` is therefore just render work plus presentation sync. This is the

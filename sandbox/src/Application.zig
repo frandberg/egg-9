@@ -28,18 +28,20 @@ allocator: std.mem.Allocator,
 runtime_ctx: RuntimeContext,
 window_handle: WindowHandle,
 surface_handle: SurfaceHandle,
-depth_target: engine.Graphics.OffscreenTarget.Handle,
-/// The scene is drawn here, then sampled by `composite_renderer` onto the surface.
-scene_target: engine.Graphics.OffscreenTarget.Handle,
+/// Colour and depth, owned together. The scene is drawn here and then blitted to the surface, so
+/// a resize is one call rather than two recreations plus re-pointing whatever held the handles.
+///
+/// Boxed because `scene_renderer` holds a pointer to it, and this struct is returned by value from
+/// `onInit` — a pointer into the temporary would dangle the moment it was copied into place.
+scene: *engine.SceneTarget,
 
 camera: engine.camera.Orthographic,
 /// Kept alongside the camera because `Orthographic` stores derived matrices, not the transform.
 camera_transform: math.Transform2D,
-/// The composite pass is a blit, so it gets its own camera. Sharing the scene camera would make the
-/// full-screen quad shrink whenever the scene zoomed out.
-composite_camera: engine.camera.Orthographic,
 scene_renderer: engine.BatchRenderer,
-composite_renderer: engine.BatchRenderer,
+blit: engine.FullscreenPass,
+/// Accumulated rotation of the spinning quad, in radians.
+spin: f32,
 texture_handle: engine.Asset.TextureHandle,
 alpha_texture_handle: engine.Asset.TextureHandle,
 
@@ -96,50 +98,24 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     const texture = runtime_ctx.assets().texture(texture_handle) orelse return error.AssetNotLoaded;
     const alpha_texture = runtime_ctx.assets().texture(alpha_texture_handle) orelse return error.AssetNotLoaded;
 
-    const depth_target = try runtime_ctx.graphics().createOffscreenTarget(.{
-        .size = window_spec.size,
-        .format = .{ .depth = .d32_sfloat },
-    });
-    errdefer runtime_ctx.graphics().destroyOffscreenTarget(depth_target);
-
+    // Colour matches the surface so the blit is a straight copy rather than a format conversion.
     const surface_format = try runtime_ctx.graphics().surfaceFormat(surface_handle);
-    const scene_target = try runtime_ctx.graphics().createOffscreenTarget(.{
+    const scene = try ctx.allocator.create(engine.SceneTarget);
+    errdefer ctx.allocator.destroy(scene);
+    scene.* = try engine.SceneTarget.init(ctx.graphics(), .{
         .size = window_spec.size,
-        .format = .{ .color = surface_format },
-        .sampled = true,
+        .color_format = surface_format,
+        .depth_format = .d32_sfloat,
     });
-    errdefer runtime_ctx.graphics().destroyOffscreenTarget(scene_target);
+    errdefer scene.deinit();
 
-    // Pass 1: quads into the offscreen target, depth tested.
-    var scene_renderer = try engine.BatchRenderer.init(
-        ctx.allocator,
-        ctx.graphics(),
-        .{ .offscreen = scene_target },
-        depth_target,
-    );
+    // Pass 1: quads into the scene target, depth tested.
+    var scene_renderer = try engine.BatchRenderer.init(ctx.allocator, ctx.graphics(), scene);
     errdefer scene_renderer.deinit();
 
-    // Pass 2: one full-screen quad textured with pass 1's output, onto the surface.
-    var composite_renderer = try engine.BatchRenderer.init(
-        ctx.allocator,
-        ctx.graphics(),
-        .{ .surface = surface_handle },
-        null,
-    );
-    errdefer composite_renderer.deinit();
-
-    // `fit_height` is what a blit wants: the quad below is sized to the visible extent, and pinning
-    // that extent vertically keeps the one constant `fullscreenTransform` has to match.
-    const composite_camera = engine.camera.Orthographic.init(.{
-        .projection = .{ .fit_height = composite_camera_height },
-        .near = 0.0,
-        .far = 1.0,
-        .transform = .identity,
-    });
-    try composite_renderer.addQuad(.{
-        .transform = fullscreenTransform(window_spec.size).mat4(),
-        .texture = .{ .offscreen = scene_target },
-    });
+    // Pass 2: the scene copied onto the surface. No camera and no quad — see `FullscreenPass`.
+    var blit = try engine.FullscreenPass.init(ctx.graphics(), .{ .surface = surface_handle });
+    errdefer blit.deinit();
 
     // Three quads, ordered back to front. Blending needs that order: a transparent fragment still
     // writes depth, so a nearer transparent quad drawn *first* would reject whatever is behind it
@@ -181,13 +157,11 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 
     // 3. Farthest (z=0.9), down and to the left, drawn *last*. Draw order alone would put it on top;
     //    it staying behind the other two is the depth test beating draw order.
-    const farthest_quad = math.Transform2D{
-        .translation = math.Vec3f{ .x = -0.4, .y = -0.4, .z = 0.9 },
-        .rotation = 0,
-        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
-    };
+    //
+    //    It also spins — see `onUpdate`. Without something animated the vertex buffer receives
+    //    identical bytes every frame, which is what made the single-buffered write race invisible.
     try scene_renderer.addQuad(.{
-        .transform = farthest_quad.mat4(),
+        .transform = spinningQuadTransform(0).mat4(),
         .texture = .{ .texture = texture },
         // Tinted green, and the whole texture rather than a sub-rect: the two features are visible
         // independently rather than one masking the other.
@@ -198,14 +172,13 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .allocator = ctx.allocator,
         .runtime_ctx = runtime_ctx,
         .surface_handle = surface_handle,
-        .depth_target = depth_target,
-        .scene_target = scene_target,
+        .scene = scene,
         .window_handle = window_handle,
         .camera = camera,
         .camera_transform = camera_transform,
-        .composite_camera = composite_camera,
         .scene_renderer = scene_renderer,
-        .composite_renderer = composite_renderer,
+        .blit = blit,
+        .spin = 0,
         .texture_handle = texture_handle,
         .alpha_texture_handle = alpha_texture_handle,
     };
@@ -213,36 +186,25 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 
 pub fn onDeinit(self: *Application) void {
     var runtime_ctx = self.runtime_ctx;
-    self.composite_renderer.deinit();
+    self.blit.deinit();
     self.scene_renderer.deinit();
-    runtime_ctx.graphics().destroyOffscreenTarget(self.scene_target);
-    runtime_ctx.graphics().destroyOffscreenTarget(self.depth_target);
+    self.scene.deinit();
+    self.allocator.destroy(self.scene);
     runtime_ctx.assets().unload(.{ .texture = self.alpha_texture_handle });
     runtime_ctx.assets().unload(.{ .texture = self.texture_handle });
     runtime_ctx.present().destroySurface(self.surface_handle);
     runtime_ctx.windowSystem().destroyWindow(self.window_handle);
 }
 
-const composite_camera_height: f32 = 2.0;
+/// Index of the spinning quad in `scene_renderer.quads`, in the order they are added above.
+const spinning_quad_index = 2;
+const spin_speed: f32 = 0.6;
 
-/// The transform that makes a quad exactly fill the composite camera's view.
-///
-/// A constant scale will not do. `Orthographic` widens its visible world extent with the aspect
-/// ratio, so a fixed-size quad covers a smaller and smaller fraction of a widening window — it stays
-/// a constant number of pixels wide while the window grows, and the scene sampled onto it is
-/// squeezed horizontally. The quad has to span the *visible extent*, which depends on the surface.
-fn fullscreenTransform(size: math.Size2Du) math.Transform2D {
-    const width: f32 = @floatFromInt(size.width);
-    const height: f32 = @floatFromInt(size.height);
-    const aspect = width / height;
-
+fn spinningQuadTransform(rotation: f32) math.Transform2D {
     return .{
-        .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0 },
-        .rotation = 0,
-        .scale = math.Vec2f{
-            .x = composite_camera_height * aspect,
-            .y = composite_camera_height,
-        },
+        .translation = math.Vec3f{ .x = -0.4, .y = -0.4, .z = 0.9 },
+        .rotation = rotation,
+        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
     };
 }
 
@@ -273,6 +235,13 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
         self.camera.setTransform(self.camera_transform);
     }
 
+    // Rewriting a quad's transform every frame is what exercises the dynamic vertex buffer's
+    // per-frame slots: the bytes actually differ from frame to frame, so a write landing in a slot
+    // an earlier frame still reads would show up as a torn or stuttering quad rather than nothing.
+    self.spin = @mod(self.spin + spin_speed * dt, std.math.tau);
+    self.scene_renderer.quads.items[spinning_quad_index].transform =
+        spinningQuadTransform(self.spin).mat4();
+
     // Scroll is a per-frame delta, so it is read rather than accumulated here.
     const scroll = input.scrollDelta();
     if (scroll.y != 0) {
@@ -301,40 +270,14 @@ pub fn onEvent(self: *Application, evt: Event) !bool {
     return true;
 }
 
-/// An offscreen target is fixed-size by design, so a resize means destroy and recreate. The pass
-/// validates attachment size against the surface, so a stale target would fail the frame.
+/// One call: `SceneTarget` recreates colour and depth together and keeps their formats, so neither
+/// the renderer drawing into it nor the pass sampling it needs re-pointing.
 fn resizeTargets(self: *Application, size: math.Size2Du) !void {
-    if (size.width == 0 or size.height == 0) return;
-
-    var graphics = self.runtime_ctx.graphics();
-
-    const new_depth = try graphics.createOffscreenTarget(.{
-        .size = size,
-        .format = .{ .depth = .d32_sfloat },
-    });
-    errdefer graphics.destroyOffscreenTarget(new_depth);
-
-    const surface_format = try graphics.surfaceFormat(self.surface_handle);
-    const new_scene = try graphics.createOffscreenTarget(.{
-        .size = size,
-        .format = .{ .color = surface_format },
-        .sampled = true,
-    });
-
-    graphics.destroyOffscreenTarget(self.depth_target);
-    graphics.destroyOffscreenTarget(self.scene_target);
-
-    self.depth_target = new_depth;
-    self.scene_target = new_scene;
-    self.scene_renderer.depth_target = new_depth;
-    self.scene_renderer.output_target = .{ .offscreen = new_scene };
-    self.composite_renderer.quads.items[0].texture = .{ .offscreen = new_scene };
-    // The visible extent changed with the aspect ratio, so the quad that fills it has to change too.
-    self.composite_renderer.quads.items[0].transform = fullscreenTransform(size).mat4();
+    try self.scene.resize(size);
 }
 
 pub fn onRender(self: *Application, frame: Frame) !void {
     // Order matters: the composite pass samples what the scene pass just wrote.
     try self.scene_renderer.onRender(frame, self.camera);
-    try self.composite_renderer.onRender(frame, self.composite_camera);
+    try self.blit.onRender(frame, self.scene);
 }

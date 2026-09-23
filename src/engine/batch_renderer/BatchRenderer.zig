@@ -8,6 +8,7 @@ const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const camera = @import("../camera/camera.zig");
 const OrthographicCamera = camera.Orthographic;
+const SceneTarget = @import("../scene_target/SceneTarget.zig");
 
 const max_batch_textures = 16;
 const max_batch_size = 1024;
@@ -15,10 +16,11 @@ const max_batch_size = 1024;
 const BatchRenderer = @This();
 
 allocator: std.mem.Allocator,
-output_target: rendering.RenderTarget,
-/// Optional depth attachment for the pass. Owned by the caller, not by this renderer:
-/// it has to be recreated on resize, which is the app's business.
-depth_target: ?Graphics.OffscreenTarget.Handle,
+/// Where this renderer draws. Borrowed, never owned — several renderers share one scene and one
+/// depth buffer, and a pass that reads the result samples the same colour image. Held by pointer so
+/// a resize is invisible here: `SceneTarget` swaps its handles in place and keeps its formats, which
+/// is what keeps `pipeline` valid across one.
+target: *const SceneTarget,
 graphics: Graphics.Context,
 
 vertex_buffer: Graphics.Buffer.Handle,
@@ -80,8 +82,7 @@ const Batch = struct {
 pub fn init(
     allocator: std.mem.Allocator,
     graphics: Graphics.Context,
-    output_target: rendering.RenderTarget,
-    depth_target: ?Graphics.OffscreenTarget.Handle,
+    target: *const SceneTarget,
 ) !BatchRenderer {
     const vertex_buffer = try graphics.createDynamicBuffer(
         .vertex,
@@ -114,7 +115,7 @@ pub fn init(
     });
     errdefer graphics.destroyPipelineLayout(pipeline_layout);
 
-    const pipeline = try createPipeline(graphics, output_target, depth_target, pipeline_layout);
+    const pipeline = try createPipeline(graphics, target, pipeline_layout);
     errdefer graphics.destroyPipeline(pipeline);
 
     // `clamp_to_edge`, not the `.repeat` default: repeat is for tiling, and with linear filtering
@@ -153,8 +154,7 @@ pub fn init(
     return BatchRenderer{
         .allocator = allocator,
         .graphics = graphics,
-        .output_target = output_target,
-        .depth_target = depth_target,
+        .target = target,
         .vertex_buffer = vertex_buffer,
         .index_buffer = index_buffer,
         .shader_data_layout = shader_data_layout,
@@ -198,8 +198,7 @@ pub fn onRender(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCa
     try cmd_buffer.bindVertexBuffer(self.vertex_buffer, 0);
     try cmd_buffer.bindIndexBuffer(self.index_buffer, 0, .u16);
 
-    const render_target_size = try self.output_target.getSize(self.graphics);
-    const view_projection = ortho_camera.viewProjectionMatrix(render_target_size);
+    const view_projection = ortho_camera.viewProjectionMatrix(self.target.size());
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&view_projection));
 
     var batch_start_index: usize = 0;
@@ -355,25 +354,23 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize
 }
 
 fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
-    const size = try self.output_target.getSize(self.graphics);
-
     // Any offscreen target a quad samples has to be declared on the pass so the backend can move it
     // to `shader_read` before rendering opens — inside the pass it is too late.
     var sampled_buffer: [max_batch_textures]Graphics.OffscreenTarget.Handle = undefined;
     const sampled_targets = try self.collectSampledTargets(&sampled_buffer);
 
     const color_attachment = rendering.RenderPass.ColorAttachment{
-        .target = self.output_target,
+        .target = self.target.colorTarget(),
         .clear_value = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
     };
 
     const desc = rendering.RenderPass.Desc{
         .color_attachments = &.{color_attachment},
-        .depth_stencil_attachment = if (self.depth_target) |handle| .{
+        .depth_stencil_attachment = if (self.target.depth) |handle| .{
             .target = .{ .offscreen = handle },
         } else null,
         .sampled_targets = sampled_targets,
-        .size = size,
+        .size = self.target.size(),
     };
     try cmd_buffer.beginRenderPass(desc);
 }
@@ -431,8 +428,7 @@ fn uplaodIndexData(graphics: Graphics.Context, index_buffer: Graphics.Buffer.Han
 
 fn createPipeline(
     graphics: Graphics.Context,
-    target: rendering.RenderTarget,
-    depth_target: ?Graphics.OffscreenTarget.Handle,
+    target: *const SceneTarget,
     pipeline_layout: Graphics.PipelineLayout.Handle,
 ) !Graphics.Pipeline.Handle {
     const vertex_attributrs: [4]Graphics.Pipeline.VertexAttribute = .{
@@ -453,21 +449,11 @@ fn createPipeline(
         .entry_point = "main",
     };
 
-    const format: Graphics.Format = try target.getFormat(graphics);
-
-    const color_format = switch (format) {
-        .color => |color| color,
-        else => return error.UnsupportedRenderTargetFormat,
-    };
-    // The pipeline's depth format has to match the pass's depth attachment, so it comes from the
-    // target the caller handed us rather than being assumed.
-    const depth_format: ?Graphics.Format.Depth = if (depth_target) |handle| blk: {
-        const target_format = try graphics.offscreenTargetFormat(handle);
-        break :blk switch (target_format) {
-            .depth => |depth| depth,
-            else => return error.UnsupportedDepthTargetFormat,
-        };
-    } else null;
+    // Both formats come from the target rather than being assumed: the pipeline's colour and depth
+    // formats have to match the pass's attachments, and `SceneTarget` is the one place they are
+    // decided. `resize` preserves them, which is what keeps this pipeline valid across one.
+    const color_format = target.desc.color_format;
+    const depth_format = target.desc.depth_format;
 
     const desc = Graphics.Pipeline.GraphicsDesc{
         .layout = pipeline_layout,
