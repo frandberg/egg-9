@@ -16,7 +16,7 @@ pub fn Runtime(comptime config: Config) type {
     config.validate();
 
     const GfxBackend = GraphicsBackend(config.graphics orelse core.Graphics.Config{
-        .vulkan = .{ .enable_renderer = false, .enable_presentation = false },
+        .vulkan = .{ .enable_rendering = false, .enable_presentation = false },
     });
 
     return struct {
@@ -239,4 +239,16 @@ pub fn Runtime(comptime config: Config) type {
             return &self.graphics;
         }
     };
+}
+
+comptime {
+    // A headless build must still instantiate the runtime. `GfxBackend` is resolved from
+    // `config.graphics orelse <fallback>`, and that fallback literal is only ever type-checked when
+    // `config.graphics` is null — which no app in this tree does, so it silently rotted (it named
+    // `enable_renderer` for a field called `enable_rendering`). Instantiating `Runtime` here
+    // evaluates the generic's body, so this is a real check rather than a comment.
+    //
+    // Same purpose as the guard in `AssetManager/Manager.zig`, which force-analyses its own
+    // headless paths.
+    _ = Runtime(.{});
 }
