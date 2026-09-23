@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 const vk = @import("vulkan");
 const wsi = @import("window_system_integration.zig");
 const config = @import("config");
+const DynamicLibrary = @import("DynamicLibrary.zig");
 
 const bare_lib_filename = switch (builtin.os.tag) {
     .macos => "libvulkan.1.dylib",
@@ -24,7 +25,7 @@ const moltenvk_filename = "libMoltenVK.dylib";
 
 const Loader = @This();
 
-lib: std.DynLib,
+lib: DynamicLibrary,
 getInstanceProcAddr: vk.PfnGetInstanceProcAddr,
 /// Whether a Khronos loader sits between us and the driver, rather than us having opened an ICD
 /// directly.
@@ -57,7 +58,7 @@ pub fn init(wsi_api: ?config.WindowSystemApi, mode: InstallMode, allocator: std.
 }
 
 const OpenedLibrary = struct {
-    lib: std.DynLib,
+    lib: DynamicLibrary,
     has_loader: bool,
 };
 
@@ -66,7 +67,7 @@ fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: 
         const root = sdk_root orelse return error.VulkanSdkNotSet;
         const path = try std.fs.path.join(allocator, &.{ root, sdk_subdir, bare_lib_filename });
         defer allocator.free(path);
-        return .{ .lib = try std.DynLib.open(path), .has_loader = true };
+        return .{ .lib = try DynamicLibrary.open(allocator, path), .has_loader = true };
     }
 
     if (builtin.os.tag == .macos) {
@@ -76,12 +77,12 @@ fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: 
         // instead of probing.
         if (mode.dist) {
             // MoltenVK is an ICD, not a loader: no layers, no portability enumeration.
-            return .{ .lib = try std.DynLib.open("@rpath/" ++ moltenvk_filename), .has_loader = false };
+            return .{ .lib = try DynamicLibrary.open(allocator, "@rpath/" ++ moltenvk_filename), .has_loader = false };
         }
-        return .{ .lib = try std.DynLib.open("@rpath/" ++ bare_lib_filename), .has_loader = true };
+        return .{ .lib = try DynamicLibrary.open(allocator, "@rpath/" ++ bare_lib_filename), .has_loader = true };
     }
 
-    return .{ .lib = try std.DynLib.open(bare_lib_filename), .has_loader = true };
+    return .{ .lib = try DynamicLibrary.open(allocator, bare_lib_filename), .has_loader = true };
 }
 
 pub fn deinit(self: *Loader) void {

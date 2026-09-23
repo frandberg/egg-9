@@ -61,8 +61,10 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 
     // The one GLSL compiler: the engine's internal shaders below, and an app's registry assets via
     // `Modules.shader_compiler`.
+    // Host-targeted, not `target`: this runs *during* the build, so it has to be a binary the
+    // build machine can execute. Building it for the app's target breaks every cross-compile.
     const shader_compiler = b.dependency("mr_glsl", .{
-        .target = target,
+        .target = b.graph.host,
         .optimize = optimize,
     }).artifact("mr_glsl");
     // Installed so downstream consumers can reach it: `std.Build.Dependency.artifact` only searches
@@ -82,8 +84,10 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 
     //vulkan
     const vk_registry = b.dependency("vulkan_headers", .{}).path("registry/vk.xml");
+    // Host-targeted for the same reason: what this dependency contributes is a *generator* that is
+    // run to emit `vk.zig`. The module it produces is source, so the app's target is irrelevant here.
     const vk_dep = b.dependency("vulkan", .{
-        .target = target,
+        .target = b.graph.host,
         .optimize = optimize,
         .registry = vk_registry,
     });
