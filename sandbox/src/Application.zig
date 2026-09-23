@@ -33,6 +33,8 @@ depth_target: engine.Graphics.OffscreenTarget.Handle,
 scene_target: engine.Graphics.OffscreenTarget.Handle,
 
 camera: engine.camera.Orthographic,
+/// Kept alongside the camera because `Orthographic` stores derived matrices, not the transform.
+camera_transform: math.Transform2D,
 scene_renderer: engine.BatchRenderer,
 composite_renderer: engine.BatchRenderer,
 texture_handle: engine.Asset.TextureHandle,
@@ -56,15 +58,16 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     const surface_handle = try runtime_ctx.present().createSurfaceForWindow(window_handle);
     errdefer runtime_ctx.present().destroySurface(surface_handle);
 
+    const camera_transform = math.Transform.Transform2D{
+        .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0 },
+        .rotation = 0,
+        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
+    };
     const camera = engine.camera.Orthographic.init(engine.camera.Orthographic.Desc{
         .height = 2.0,
         .near = 0.0,
         .far = 1.0,
-        .transform = math.Transform.Transform2D{
-            .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0 },
-            .rotation = 0,
-            .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
-        },
+        .transform = camera_transform,
     });
 
     // The asset manager belongs to the runtime; the app only names what it wants. The name comes
@@ -181,6 +184,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .scene_target = scene_target,
         .window_handle = window_handle,
         .camera = camera,
+        .camera_transform = camera_transform,
         .scene_renderer = scene_renderer,
         .composite_renderer = composite_renderer,
         .texture_handle = texture_handle,
@@ -200,12 +204,48 @@ pub fn onDeinit(self: *Application) void {
     runtime_ctx.windowSystem().destroyWindow(self.window_handle);
 }
 
-pub fn onUpdate(_: *Application, _: std.Io.Duration) !void {}
+const camera_pan_speed: f32 = 2.0;
+const camera_zoom_speed: f32 = 0.25;
+const min_camera_height: f32 = 0.25;
+const max_camera_height: f32 = 20.0;
+
+pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
+    const input = self.runtime_ctx.input();
+    const nanoseconds: f64 = @floatFromInt(time_step.toNanoseconds());
+    const dt: f32 = @floatCast(nanoseconds / std.time.ns_per_s);
+
+    // Held keys, not key events: panning has to continue for as long as the key is down, which is
+    // exactly what the polled state is for.
+    var pan = math.Vec2f{ .x = 0, .y = 0 };
+    if (input.isKeyDown(.a)) pan.x -= 1;
+    if (input.isKeyDown(.d)) pan.x += 1;
+    if (input.isKeyDown(.s)) pan.y -= 1;
+    if (input.isKeyDown(.w)) pan.y += 1;
+
+    if (pan.x != 0 or pan.y != 0) {
+        self.camera_transform.translation.x += pan.x * camera_pan_speed * dt;
+        self.camera_transform.translation.y += pan.y * camera_pan_speed * dt;
+        self.camera.setTransform(self.camera_transform);
+    }
+
+    // Scroll is a per-frame delta, so it is read rather than accumulated here.
+    const scroll = input.scrollDelta();
+    if (scroll.y != 0) {
+        const zoomed = self.camera.height * (1.0 - scroll.y * camera_zoom_speed);
+        self.camera.height = std.math.clamp(zoomed, min_camera_height, max_camera_height);
+    }
+}
 
 pub fn onEvent(self: *Application, evt: Event) !bool {
     switch (evt) {
         .window_quit => self.runtime_ctx.quit(),
         .window_resized => |resized| try self.resizeTargets(resized.size),
+        // A discrete action, so it reads the event rather than the held state — otherwise it would
+        // fire on every frame the key is down.
+        .key => |key_event| {
+            if (key_event.key == .escape and key_event.action == .press) self.runtime_ctx.quit();
+        },
+        .char_input, .mouse_button, .cursor_moved, .scrolled => {},
     }
     return true;
 }
