@@ -168,6 +168,36 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     per-frame resource (a per-frame uniform buffer per entity), or one with a large per-slot struct,
     breaks that bound. Today the reservation costs ~10 KB in a threaded game; see the comment on
     `max_supported_frames_in_flight` in `vulkan/common.zig` for the arithmetic.
+  - **Uploads are not tied to frames.** Staged copies go to a *transfer queue* on their own
+    timeline, submitted by `TransferContext.submit` whenever a batch is ready — never as part of a
+    frame. `Backend.submit` is therefore just render work plus presentation sync. This is the
+    documented pattern for streaming engines, not an invention; see Khronos's "Non-Blocking Data
+    Uploads" and "Synchronization and Streaming" tutorial chapters.
+    - **Residency is per-resource, not per-frame.** `AssetManager` records the upload ticket on each
+      entry, and `Assets.texture()` returns `null` until the transfer queue has passed it. *Resident*
+      means "the GPU finished the copy", not "`loadTexture` returned". Callers substitute a
+      placeholder (`BatchRenderer` keeps a 1x1 white texture); `Assets.waitUntilResident` blocks, and
+      is for startup paths only.
+    - The frame submission still carries a timeline wait on the transfer queue's **already
+      completed** value. That is for *memory visibility* — a semaphore signal alone does not make
+      another queue's writes visible — and it costs nothing, because the residency gate guarantees a
+      frame only touches resources whose transfers already finished. Do not mistake it for a
+      scheduling dependency and do not remove it.
+    - `Queue` is deliberately thin: `submit(allocator, SubmitDesc) !SubmissionTicket`. There is no
+      submission builder and no tracker state machine — those existed to let transfer, render and
+      swapchain feed one submission, and the two-phase registration is what forced the
+      `recording/queued/cancelled` states. Each system now composes its own `SubmitDesc` and stores a
+      plain `?SubmissionTicket`, so a failed submit simply leaves every slot untouched.
+    - `EGG9_TRANSFER_QUEUE=dedicated|graphics` (default `dedicated`) picks the family. A
+      transfer-only family is separate DMA hardware; the graphics family always *supports* transfer,
+      so capability is never the question. Forcing `graphics` on hardware that has a dedicated family
+      is the only way to exercise the shared path there — and conversely, a machine with no dedicated
+      family (MoltenVK, most integrated GPUs) never exercises concurrent sharing at all.
+    - Resources written on transfer and read on graphics use **concurrent sharing** when the families
+      differ (`core.Handles.sharingWithTransfer`), not ownership transfers. An acquire barrier would
+      have to be recorded into a *graphics* command buffer, coupling uploads back into the frame they
+      were separated from. The cost is possibly losing image compression; `Swapchain` already makes
+      the same trade for graphics/present.
   - **Memory goes through VMA** (`zigsel/vma`, which compiles VulkanMemoryAllocator and links
     libc++ inside its own static library). The allocator is created in `VulkanCore.init` after the
     device, destroyed before it, and carried on `core.Handles`, so `createBuffer`/`createImage`
@@ -414,14 +444,15 @@ Two defects that are understood and deliberately unfixed — neither bites today
    the `Application`/`RuntimeContext` interface is the obvious next candidate. Moving it would let
    `RuntimeContext` hold concrete runtime types directly, so services like `Assets` would no longer
    need a `core`-level vtable for the sake of one implementation.
-4. ~~Surface command buffers explicitly~~ — done: `CommandPool`/`Frame`/`CommandBuffer` replaced
-   `Renderer`, and render targets beyond the surface (depth, offscreen colour) followed.
-   ~~Adopt VMA~~ — done, see `src/vulkan/` above.
-   **Still open: revisit how queue submission works in the Vulkan backend.** Today everything lands
-   in a single `vkQueueSubmit2` per frame. The transfer→render dependency is real but *emergent* —
-   it rests on `Backend.submit` calling `transfer_ctx.flush` before `renderContext().submit`, plus
-   the barriers `TransferContext` records at the end of its command buffer, which cover the render
-   pass's reads by submission order. Reordering those two calls would break synchronisation silently.
-   `SubmissionBuilder.addTimelineWait` exists with no caller, and there is no transfer or compute
-   queue: `queueConfig` requests only graphics and present, which usually resolve to the same
-   `Queue` and timeline.
+4. ~~Make the graphics API more explicit~~ — done. `CommandPool`/`Frame`/`CommandBuffer` replaced
+   `Renderer`; render targets beyond the surface (depth, offscreen colour) followed; VMA replaced the
+   hand-rolled allocator; and queue submission was rebuilt around a transfer queue with per-resource
+   residency, which let the submission builder and tracker state machine go entirely. See
+   `src/vulkan/` above for all four.
+5. Move `on_render` to its own thread. The upload path is already independent of frames, which was
+   the groundwork: a loading thread submits to the transfer queue without touching the render
+   thread. What remains is per-thread transfer command pools (pools are externally synchronised, and
+   `TransferContext` still has one), turning `upload_lock` from a `tryLock` spin into a real mutex,
+   and deciding how the app's update and render work hand off.
+6. Streaming and eviction: nothing yet decides *when* to load or unload, and `texture()` returning
+   `null` is currently only a startup transient rather than a steady-state signal.
