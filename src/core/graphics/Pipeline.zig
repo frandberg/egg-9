@@ -11,6 +11,29 @@ pub const GraphicsDesc = struct {
     fragment_shader: ShaderCode,
     vertex_layout: VertexLayout,
     color_formats: []const Format.Color,
+    /// Must match the depth attachment of every pass this pipeline is used in; `null` means the
+    /// pipeline renders without one.
+    depth_format: ?Format.Depth = null,
+    /// Depth test/write behaviour. `null` disables both, even when `depth_format` is set — that is
+    /// how you attach a depth buffer a pipeline writes but does not test against, or vice versa.
+    depth_state: ?DepthState = null,
+};
+
+pub const DepthState = struct {
+    test_enable: bool = true,
+    write_enable: bool = true,
+    compare_op: CompareOp = .less,
+};
+
+pub const CompareOp = enum {
+    never,
+    less,
+    equal,
+    less_or_equal,
+    greater,
+    not_equal,
+    greater_or_equal,
+    always,
 };
 
 pub const ShaderCode = struct {

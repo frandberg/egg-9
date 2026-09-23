@@ -17,6 +17,8 @@ pub const GraphicsDesc = struct {
     fragment_shader: Gfx.Pipeline.ShaderCode,
     vertex_layout: Gfx.Pipeline.VertexLayout,
     color_formats: []const Gfx.Format.Color,
+    depth_format: ?Gfx.Format.Depth = null,
+    depth_state: ?Gfx.Pipeline.DepthState = null,
 
     pub fn fromGraphicsDesc(desc: Gfx.Pipeline.GraphicsDesc) GraphicsDesc {
         return .{
@@ -25,6 +27,8 @@ pub const GraphicsDesc = struct {
             .fragment_shader = desc.fragment_shader,
             .vertex_layout = desc.vertex_layout,
             .color_formats = desc.color_formats,
+            .depth_format = desc.depth_format,
+            .depth_state = desc.depth_state,
         };
     }
 };
@@ -144,9 +148,21 @@ pub fn createGraphics(
         .view_mask = 0,
         .color_attachment_count = @intCast(color_formats.len),
         .p_color_attachment_formats = color_formats.ptr,
-        .depth_attachment_format = .undefined,
+        .depth_attachment_format = if (desc.depth_format) |depth| vk_format.toVulkanDepth(depth) else .undefined,
         .stencil_attachment_format = .undefined,
     };
+
+    const depth_stencil_state: ?vk.PipelineDepthStencilStateCreateInfo = if (desc.depth_state) |state| .{
+        .depth_test_enable = if (state.test_enable) .true else .false,
+        .depth_write_enable = if (state.write_enable) .true else .false,
+        .depth_compare_op = compareOpToVk(state.compare_op),
+        .depth_bounds_test_enable = .false,
+        .stencil_test_enable = .false,
+        .front = std.mem.zeroes(vk.StencilOpState),
+        .back = std.mem.zeroes(vk.StencilOpState),
+        .min_depth_bounds = 0,
+        .max_depth_bounds = 1,
+    } else null;
 
     const shader_stages = [_]vk.PipelineShaderStageCreateInfo{
         .{
@@ -170,7 +186,7 @@ pub fn createGraphics(
         .p_viewport_state = &viewport_state,
         .p_rasterization_state = &rasterization_state,
         .p_multisample_state = &multisample_state,
-        .p_depth_stencil_state = null,
+        .p_depth_stencil_state = if (depth_stencil_state) |*state| state else null,
         .p_color_blend_state = &color_blend_state,
         .p_dynamic_state = &dynamic_state,
         .layout = vk_layout,
@@ -201,4 +217,17 @@ fn createShaderModule(device: vk.DeviceProxy, shader: Gfx.Pipeline.ShaderCode, v
         .p_code = shader.code.ptr,
     };
     return try device.createShaderModule(&create_info, vk_allocator);
+}
+
+fn compareOpToVk(op: Gfx.Pipeline.CompareOp) vk.CompareOp {
+    return switch (op) {
+        .never => .never,
+        .less => .less,
+        .equal => .equal,
+        .less_or_equal => .less_or_equal,
+        .greater => .greater,
+        .not_equal => .not_equal,
+        .greater_or_equal => .greater_or_equal,
+        .always => .always,
+    };
 }

@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const Renderer = @import("../renderer/Renderer.zig");
+const Frame = @import("../renderer/Frame.zig");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
 const Graphics = @import("../graphics/Graphics.zig");
 const Presentation = @import("../presentation/Presentation.zig");
@@ -18,7 +18,7 @@ pub fn CreateFn(comptime config_value: Config) type {
 }
 pub const DestroyFn = fn (*anyopaque, std.mem.Allocator) void;
 pub const UpdateFn = fn (*anyopaque, std.Io.Duration) anyerror!void;
-pub const RenderFn = fn (*anyopaque, Renderer) anyerror!void;
+pub const RenderFn = fn (*anyopaque, Frame) anyerror!void;
 pub const EventFn = fn (*anyopaque, WindowSystem.Event) anyerror!bool;
 
 pub fn Application(comptime cfg: Config) type {

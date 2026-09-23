@@ -57,6 +57,10 @@
             .hash = "N-V-__8AAE_YiwPIE_JJGNssqD-hldlwyTTI7tQDZMXFtb9m",
             .lazy = true,
         },
+        .vma = .{
+            .url = "git+https://github.com/zigsel/vma#349442fafde88d9c4f822f32c89deb890c88151f",
+            .hash = "vma-0.0.0-Mdy0h6_nAACOZEyuUrs2TSjMTVhuGMy-4M8gbubYFzcF",
+        },
     },
     .paths = .{
         "build.zig",

@@ -1,6 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const vk = @import("vulkan");
+const vma = @import("vma");
 const Loader = @import("Loader.zig");
 
 const wsi = @import("window_system_integration.zig");
@@ -21,6 +22,12 @@ pub const Handles = struct {
     device: vk.DeviceProxy,
     graphics_queue: Queue.Ref,
     present_queue: ?Queue.Ref,
+    /// Sub-allocates all device memory. Buffers and images are created through it rather than with
+    /// one `vkAllocateMemory` each, which is what `maxMemoryAllocationCount` would otherwise cap.
+    memory_allocator: vma.Allocator,
+    /// How many frames the CPU may run ahead before waiting on the GPU. Every per-frame resource
+    /// creates this many slots; see `common.max_supported_frames_in_flight` for the ceiling.
+    max_frames_in_flight: u32,
 };
 
 const DeviceRequirements = struct {
@@ -53,6 +60,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
         debug_messenger: ?vk.DebugUtilsMessengerEXT,
         physical_device: vk.PhysicalDevice,
         device: Device,
+        memory_allocator: vma.Allocator,
         queues: Queue.Queues(queueConfig(cfg)),
 
         const VulkanCore = @This();
@@ -132,6 +140,20 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             var queues = try Queue.getQueueHandles(queueConfig(cfg), device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
             errdefer queues.deinit(device, vk_allocator);
 
+            // After the device, destroyed before it. VMA resolves its own entry points from these
+            // two, so nothing has to be linked statically — which is the whole reason this works
+            // against a dlopened loader or a bare MoltenVK.
+            const memory_allocator = try vma.Allocator.create(.{
+                .instance = instance.handle,
+                .physical_device = physical_device,
+                .device = device.handle,
+                .api_version = vk.API_VERSION_1_3,
+                .get_instance_proc_addr = vkb.dispatch.vkGetInstanceProcAddr.?,
+                .get_device_proc_addr = vki.dispatch.vkGetDeviceProcAddr.?,
+                .allocation_callbacks = vk_allocator,
+            });
+            errdefer memory_allocator.destroy();
+
             return .{
                 .gpa = gpa,
                 .vk_allocator = vk_allocator,
@@ -143,11 +165,15 @@ pub fn Core(comptime cfg: VulkanConfig) type {
                 .physical_device = physical_device,
                 .device = device,
                 .queues = queues,
+                .memory_allocator = memory_allocator,
             };
         }
 
         pub fn deinit(self: *VulkanCore) void {
             self.queues.deinit(self.device, self.vk_allocator);
+
+            // Before the device it was created from.
+            self.memory_allocator.destroy();
 
             self.device.destroyDevice(self.vk_allocator);
             log.info("Logical device destroyed", .{});
@@ -163,12 +189,14 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             self.gpa.destroy(self.vki);
         }
 
-        pub fn handles(self: *const VulkanCore) Handles {
+        pub fn handles(self: *const VulkanCore, max_frames_in_flight: u32) Handles {
             return .{
+                .max_frames_in_flight = max_frames_in_flight,
                 .vk_allocator = self.vk_allocator,
                 .instance = self.instance,
                 .physical_device = self.physical_device,
                 .device = self.device,
+                .memory_allocator = self.memory_allocator,
                 .graphics_queue = self.queues.graphicsRef(),
                 .present_queue = if (cfg.enable_presentation) self.queues.presentRef() else null,
             };

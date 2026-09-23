@@ -8,9 +8,10 @@ const math = @import("math");
 const Queue = @import("Queue.zig");
 const utils = @import("utils");
 const Loader = @import("Loader.zig");
+const common = @import("common.zig");
 
 const assert = utils.assert;
-const Renderer = engine_core.Renderer;
+const rendering = engine_core.rendering;
 
 const wsi = @import("window_system_integration.zig");
 const Graphics = engine_core.Graphics;
@@ -33,11 +34,17 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
 
         const VulkanBackend = @This();
 
-        pub fn init(allocator: std.mem.Allocator, loader: Loader, wsi_api: ?config.WindowSystemApi) !VulkanBackend {
+        pub fn init(
+            allocator: std.mem.Allocator,
+            loader: Loader,
+            wsi_api: ?config.WindowSystemApi,
+            environ: *std.process.Environ.Map,
+        ) !VulkanBackend {
             var vulkan_core = try VulkanCore.init(allocator, loader, wsi_api);
             errdefer vulkan_core.deinit();
 
-            const core_handles = vulkan_core.handles();
+            const max_frames_in_flight = try common.readMaxFramesInFlight(environ);
+            const core_handles = vulkan_core.handles(max_frames_in_flight);
 
             var transfer_ctx = try TransferContext.init(allocator, core_handles, .{});
             errdefer transfer_ctx.deinit();
@@ -46,7 +53,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             errdefer resource_manager.deinit();
 
             var render_ctx: if (cfg.enable_rendering) RenderContext else void = if (cfg.enable_rendering)
-                try RenderContext.init(allocator, core_handles)
+                RenderContext.init(allocator, core_handles)
             else {};
             errdefer if (cfg.enable_rendering) render_ctx.deinit();
 
@@ -99,7 +106,6 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             }
 
             if (cfg.enable_rendering) {
-                //const frame_index = self.renderContext().frame_index;
                 try self.renderContext().submit(&builder);
 
                 if (cfg.enable_presentation) {
@@ -110,11 +116,11 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             try self.core.graphicsQueue().submit(&builder);
         }
 
-        pub fn beginRendering(self: *VulkanBackend) !Renderer {
+        pub fn beginRendering(self: *VulkanBackend) !rendering.Frame {
             try self.renderContext().begin(&self.resource_manager);
             return .{
                 .ctx = self,
-                .vtab = &renderer_vtab,
+                .vtab = &frame_vtab,
             };
         }
 
@@ -297,7 +303,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
 
         fn writeShaderData(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, writes: []const Graphics.ShaderData.Write) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.writeShaderData(set_handle, writes);
+            try self.resource_manager.writeShaderData(set_handle, writes, null);
         }
 
         fn freeShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle) void {
@@ -325,62 +331,43 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             self.resource_manager.destroyPipeline(pipeline_handle);
         }
 
-        //############################### Renderer Interface #########################################################
-
-        fn beginRenderPass(ctx: *anyopaque, desc: Renderer.RenderPass.Desc) anyerror!void {
+        fn createCommandPool(ctx: *anyopaque, pool_handle: Graphics.CommandPool.Handle) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.renderContext().beginRenderPass(&self.resource_manager, desc);
+            try self.resource_manager.createCommandPool(pool_handle);
         }
 
-        fn endRenderPass(ctx: *anyopaque) void {
+        fn destroyCommandPool(ctx: *anyopaque, pool_handle: Graphics.CommandPool.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.renderContext().endRenderPass();
+            self.resource_manager.destroyCommandPool(pool_handle);
         }
 
-        fn bindPipeline(ctx: *anyopaque, pipeline_handle: Graphics.Pipeline.Handle) anyerror!void {
+        fn createOffscreenTarget(ctx: *anyopaque, target_handle: Graphics.OffscreenTarget.Handle, desc: Graphics.OffscreenTarget.Desc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.renderContext().bindPipeline(pipeline_handle);
+            try self.resource_manager.createOffscreenTarget(target_handle, desc);
         }
 
-        fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, offset: u64) anyerror!void {
+        fn destroyOffscreenTarget(ctx: *anyopaque, target_handle: Graphics.OffscreenTarget.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.renderContext().bindVertexBuffer(buffer_handle, offset);
+            self.resource_manager.destroyOffscreenTarget(target_handle);
         }
 
-        fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, offset: u64, index_type: Renderer.IndexType) anyerror!void {
+        fn offscreenTargetSize(ctx: *anyopaque, target_handle: Graphics.OffscreenTarget.Handle) anyerror!math.Size2Du {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.renderContext().bindIndexBuffer(buffer_handle, offset, index_type);
+            const target = self.resource_manager.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
+            return target.size;
         }
 
-        fn bindShaderData(ctx: *anyopaque, layout_handle: Graphics.PipelineLayout.Handle, slot: u32, set_handle: Graphics.ShaderData.SetHandle) anyerror!void {
+        fn offscreenTargetFormat(ctx: *anyopaque, target_handle: Graphics.OffscreenTarget.Handle) anyerror!Graphics.Format {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.renderContext().bindShaderData(layout_handle, set_handle, slot);
+            const target = self.resource_manager.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
+            return target.format;
         }
 
-        fn allocateTransientShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, pool_handle: Graphics.ShaderData.SetPoolHandle, layout_handle: Graphics.ShaderData.LayoutHandle) anyerror!bool {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            const frame_ctx_idx = self.renderContext().frame_ctx_idx orelse return error.NoActiveFrame;
-            return try self.resource_manager.allocateTransientShaderDataSet(set_handle, pool_handle, layout_handle, frame_ctx_idx);
-        }
+        //############################### Frame Interface ############################################################
 
-        fn writeRendererShaderData(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, writes: []const Graphics.ShaderData.Write) anyerror!void {
+        fn frameCommandBuffer(ctx: *anyopaque, pool_handle: Graphics.CommandPool.Handle) anyerror!rendering.CommandBuffer {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.writeShaderData(set_handle, writes);
-        }
-
-        fn setShaderConstants(ctx: *anyopaque, layout_handle: Graphics.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.renderContext().setShaderConstants(layout_handle, offset, bytes);
-        }
-
-        fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) anyerror!void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.renderContext().draw(vertex_count, instance_count, first_vertex, first_instance);
-        }
-
-        fn drawIndexed(ctx: *anyopaque, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) anyerror!void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.renderContext().drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
+            return try self.renderContext().commandBuffer(&self.resource_manager, pool_handle);
         }
 
         //##########################################################################################################
@@ -411,24 +398,20 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             .allocateShaderDataSet = &allocateShaderDataSet,
             .writeShaderData = &writeShaderData,
             .freeShaderDataSet = &freeShaderDataSet,
-            .createPipelineLayout = createPipelineLayout,
-            .destroyPipelineLayout = destroyPipelineLayout,
-            .createGraphicsPipeline = createGraphicsPipeline,
-            .destroyPipeline = destroyPipeline,
+            .createPipelineLayout = &createPipelineLayout,
+            .destroyPipelineLayout = &destroyPipelineLayout,
+            .createGraphicsPipeline = &createGraphicsPipeline,
+            .destroyPipeline = &destroyPipeline,
+            .createCommandPool = &createCommandPool,
+            .destroyCommandPool = &destroyCommandPool,
+            .createOffscreenTarget = &createOffscreenTarget,
+            .destroyOffscreenTarget = &destroyOffscreenTarget,
+            .offscreenTargetSize = &offscreenTargetSize,
+            .offscreenTargetFormat = &offscreenTargetFormat,
         };
 
-        const renderer_vtab = Renderer.VTab{
-            .beginRenderPass = &beginRenderPass,
-            .endRenderPass = &endRenderPass,
-            .bindPipeline = &bindPipeline,
-            .bindVertexBuffer = &bindVertexBuffer,
-            .bindIndexBuffer = &bindIndexBuffer,
-            .bindShaderData = &bindShaderData,
-            .allocateTransientShaderDataSet = &allocateTransientShaderDataSet,
-            .writeShaderData = &writeRendererShaderData,
-            .setShaderConstants = &setShaderConstants,
-            .draw = &draw,
-            .drawIndexed = &drawIndexed,
+        const frame_vtab = rendering.Frame.VTab{
+            .commandBuffer = &frameCommandBuffer,
         };
     };
 }

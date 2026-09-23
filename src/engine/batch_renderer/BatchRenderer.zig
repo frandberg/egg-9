@@ -3,7 +3,9 @@ const math = @import("math");
 const core = @import("core");
 
 const Graphics = core.Graphics;
-const Renderer = core.Renderer;
+const rendering = core.rendering;
+const Frame = rendering.Frame;
+const CommandBuffer = rendering.CommandBuffer;
 const camera = @import("../camera/camera.zig");
 const OrthographicCamera = camera.Orthographic;
 
@@ -13,7 +15,10 @@ const max_batch_size = 1024;
 const BatchRenderer = @This();
 
 allocator: std.mem.Allocator,
-output_target: Renderer.RenderTarget,
+output_target: rendering.RenderTarget,
+/// Optional depth attachment for the pass. Owned by the caller, not by this renderer:
+/// it has to be recreated on resize, which is the app's business.
+depth_target: ?Graphics.OffscreenTarget.Handle,
 graphics: Graphics.Context,
 
 vertex_buffer: Graphics.Buffer.Handle,
@@ -24,6 +29,7 @@ pipeline_layout: Graphics.PipelineLayout.Handle,
 pipeline: Graphics.Pipeline.Handle,
 
 shader_data_set_pool: Graphics.ShaderData.SetPoolHandle,
+command_pool: Graphics.CommandPool.Handle,
 sampler: Graphics.Sampler.Handle,
 
 white_texture: Graphics.Texture.Handle,
@@ -32,7 +38,8 @@ quads: std.ArrayList(Quad) = .empty,
 
 pub const Quad = struct {
     transform: math.Mat4f,
-    texture: Graphics.Texture.Handle,
+    /// A texture, or an offscreen target rendered by an earlier pass.
+    texture: Graphics.ShaderData.TextureSource,
 };
 
 const Vertex = struct {
@@ -44,14 +51,14 @@ const Vertex = struct {
 const Batch = struct {
     start_index: usize,
     length: usize,
-    bound_textures: [max_batch_textures]Graphics.Texture.Handle,
-    bound_texture_count: u4 = 0,
+    bound_textures: [max_batch_textures]Graphics.ShaderData.TextureSource,
+    bound_texture_count: u32 = 0,
 
-    fn addTexture(self: *Batch, texture: Graphics.Texture.Handle) void {
+    fn addTexture(self: *Batch, texture: Graphics.ShaderData.TextureSource) void {
         self.bound_textures[self.bound_texture_count] = texture;
         self.bound_texture_count += 1;
     }
-    fn getTextureIndex(self: Batch, texture: Graphics.Texture.Handle) ?u32 {
+    fn getTextureIndex(self: Batch, texture: Graphics.ShaderData.TextureSource) ?u32 {
         for (0..self.bound_texture_count) |i| {
             if (texture.eql(self.bound_textures[i])) return @intCast(i);
         }
@@ -59,7 +66,12 @@ const Batch = struct {
     }
 };
 
-pub fn init(allocator: std.mem.Allocator, graphics: Graphics.Context, output_target: Renderer.RenderTarget) !BatchRenderer {
+pub fn init(
+    allocator: std.mem.Allocator,
+    graphics: Graphics.Context,
+    output_target: rendering.RenderTarget,
+    depth_target: ?Graphics.OffscreenTarget.Handle,
+) !BatchRenderer {
     const vertex_buffer = try graphics.createDynamicBuffer(
         .vertex,
         max_batch_size * 4 * @sizeOf(Vertex),
@@ -91,7 +103,7 @@ pub fn init(allocator: std.mem.Allocator, graphics: Graphics.Context, output_tar
     });
     errdefer graphics.destroyPipelineLayout(pipeline_layout);
 
-    const pipeline = try createPipeline(graphics, output_target, pipeline_layout);
+    const pipeline = try createPipeline(graphics, output_target, depth_target, pipeline_layout);
     errdefer graphics.destroyPipeline(pipeline);
 
     const sampler = try graphics.createSampler(.{});
@@ -118,10 +130,14 @@ pub fn init(allocator: std.mem.Allocator, graphics: Graphics.Context, output_tar
     });
     errdefer graphics.destroyShaderDataSetPool(shader_data_set_pool);
 
+    const command_pool = try graphics.createCommandPool();
+    errdefer graphics.destroyCommandPool(command_pool);
+
     return BatchRenderer{
         .allocator = allocator,
         .graphics = graphics,
         .output_target = output_target,
+        .depth_target = depth_target,
         .vertex_buffer = vertex_buffer,
         .index_buffer = index_buffer,
         .shader_data_layout = shader_data_layout,
@@ -130,12 +146,14 @@ pub fn init(allocator: std.mem.Allocator, graphics: Graphics.Context, output_tar
         .sampler = sampler,
         .white_texture = white_texture,
         .shader_data_set_pool = shader_data_set_pool,
+        .command_pool = command_pool,
         .quads = .empty,
     };
 }
 
 pub fn deinit(self: *BatchRenderer) void {
     self.quads.deinit(self.allocator);
+    self.graphics.destroyCommandPool(self.command_pool);
     self.graphics.destroyShaderDataSetPool(self.shader_data_set_pool);
     self.graphics.destroySampler(self.sampler);
     self.graphics.destroyPipeline(self.pipeline);
@@ -149,24 +167,33 @@ pub fn addQuad(self: *BatchRenderer, quad: Quad) !void {
     try self.quads.append(self.allocator, quad);
 }
 
-pub fn onRender(self: *BatchRenderer, renderer: Renderer, ortho_camera: OrthographicCamera) !void {
-    self.beginRenderPass(renderer) catch return;
-    defer renderer.endRenderPass();
+pub fn onRender(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCamera) !void {
+    // Batches address one shared pair of buffers absolutely, so the total is capped by their
+    // capacity, not by how the quads split into batches.
+    if (self.quads.items.len > max_batch_size) return error.TooManyQuads;
 
-    try renderer.bindPipeline(self.pipeline);
-    try renderer.bindVertexBuffer(self.vertex_buffer, 0);
-    try renderer.bindIndexBuffer(self.index_buffer, 0, .u16);
+    const cmd_buffer = try frame.commandBuffer(self.command_pool);
+
+    self.beginRenderPass(cmd_buffer) catch return;
+    defer cmd_buffer.endRenderPass();
+
+    try cmd_buffer.bindPipeline(self.pipeline);
+    try cmd_buffer.bindVertexBuffer(self.vertex_buffer, 0);
+    try cmd_buffer.bindIndexBuffer(self.index_buffer, 0, .u16);
 
     const render_target_size = try self.output_target.getSize(self.graphics);
     const view_projection = ortho_camera.viewProjectionMatrix(render_target_size);
-    try renderer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&view_projection));
+    try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&view_projection));
 
     var batch_start_index: usize = 0;
 
     while (batch_start_index < self.quads.items.len) {
         const batch = try self.createBatch(batch_start_index);
+        // A batch that placed nothing cannot be followed by one that does, and advancing by zero
+        // would spin forever.
+        if (batch.length == 0) break;
 
-        try self.flushBatch(renderer, batch);
+        try self.flushBatch(cmd_buffer, batch);
         batch_start_index += batch.length;
     }
 }
@@ -181,16 +208,28 @@ fn createBatch(self: *BatchRenderer, start_index: usize) !Batch {
         .bound_texture_count = 0,
     };
 
-    const buffer_write = try self.graphics.beginBufferWrite(self.vertex_buffer, 0, max_length * 4 * @sizeOf(Vertex));
+    // Mapped at this batch's own offset rather than at 0: every batch draws out of the same buffer,
+    // and the static index buffer addresses quad k's vertices at absolute slots k*4..k*4+3.
+    const vertex_byte_offset = start_index * 4 * @sizeOf(Vertex);
+    const buffer_write = try self.graphics.beginBufferWrite(
+        self.vertex_buffer,
+        vertex_byte_offset,
+        max_length * 4 * @sizeOf(Vertex),
+    );
     errdefer self.graphics.cancelBufferWrite(buffer_write);
 
-    for (self.quads.items, start_index..end_index) |quad, i| loop: {
-        const texture_index: u32 = batch.getTextureIndex(quad.texture) orelse tex_index: {
-            if (batch.bound_texture_count >= max_batch_textures) break :loop;
+    for (self.quads.items[start_index..end_index]) |quad| {
+        const texture_index: u32 = if (batch.getTextureIndex(quad.texture)) |index|
+            index
+        else if (batch.bound_texture_count < max_batch_textures) new_texture: {
             batch.addTexture(quad.texture);
-            break :tex_index batch.bound_texture_count - 1;
-        };
-        writeQuadVertices(buffer_write, start_index + i, quad.transform, texture_index);
+            break :new_texture batch.bound_texture_count - 1;
+        } else
+            // Out of texture slots: close the batch here and leave the rest to the next one.
+            break;
+
+        // A slot within this batch's mapped range; `vertex_byte_offset` places it absolutely.
+        writeQuadVertices(buffer_write, batch.length * 4, quad.transform, texture_index);
         batch.length += 1;
     }
 
@@ -198,24 +237,25 @@ fn createBatch(self: *BatchRenderer, start_index: usize) !Batch {
     return batch;
 }
 
-fn flushBatch(self: *BatchRenderer, renderer: Renderer, batch: Batch) !void {
+fn flushBatch(self: *BatchRenderer, cmd_buffer: CommandBuffer, batch: Batch) !void {
     const index_count: u32 = @intCast(batch.length * 6);
-    const index_offset: u32 = @intCast(batch.start_index * 6 * @sizeOf(u16));
+    // An index *count*, not a byte offset: quad k's six indices start at k*6.
+    const first_index: u32 = @intCast(batch.start_index * 6);
 
-    const shader_data_set = self.uploadTextures(renderer, batch) catch return;
-    try renderer.bindShaderData(self.pipeline_layout, 0, shader_data_set);
+    const shader_data_set = self.uploadTextures(cmd_buffer, batch) catch return;
+    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, shader_data_set);
 
-    try renderer.drawIndexed(
+    try cmd_buffer.drawIndexed(
         index_count,
         1,
-        index_offset,
+        first_index,
         0,
         0,
     );
 }
 
-fn uploadTextures(self: *BatchRenderer, renderer: Renderer, batch: Batch) !Graphics.ShaderData.SetHandle {
-    const shader_data_set = (try renderer.allocateTransientShaderDataSet(self.shader_data_set_pool, self.shader_data_layout)) orelse return error.ShaderDataSetPoolFull;
+fn uploadTextures(self: *BatchRenderer, cmd_buffer: CommandBuffer, batch: Batch) !Graphics.ShaderData.SetHandle {
+    const shader_data_set = (try cmd_buffer.allocateTransientShaderDataSet(self.shader_data_set_pool, self.shader_data_layout)) orelse return error.ShaderDataSetPoolFull;
 
     var writes_buffer: [max_batch_textures + 1]Graphics.ShaderData.Write = undefined;
     var writes = std.ArrayList(Graphics.ShaderData.Write).initBuffer(&writes_buffer);
@@ -238,17 +278,17 @@ fn uploadTextures(self: *BatchRenderer, renderer: Renderer, batch: Batch) !Graph
     for (batch.bound_texture_count..max_batch_textures) |i| {
         const write = Graphics.ShaderData.Write{
             .binding = 1,
-            .value = .{ .texture = self.white_texture },
+            .value = .{ .texture = .{ .texture = self.white_texture } },
             .array_element = @intCast(i),
         };
         writes.appendBounded(write) catch unreachable;
     }
 
-    try self.graphics.writeShaderData(shader_data_set, writes.items);
+    try cmd_buffer.writeShaderData(shader_data_set, writes.items);
     return shader_data_set;
 }
 
-fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, start_index: usize, transform: math.Mat4f, texture_index: u32) void {
+fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize, transform: math.Mat4f, texture_index: u32) void {
     const vertex_positions: [4]math.Vec3f = .{
         .{ .x = -0.5, .y = -0.5, .z = 0.0 },
         .{ .x = 0.5, .y = -0.5, .z = 0.0 },
@@ -256,15 +296,17 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, start_index: usize
         .{ .x = -0.5, .y = 0.5, .z = 0.0 },
     };
 
+    // V runs opposite to the vertex Y: texel (0,0) is the image's top-left, and with +y up on
+    // screen the quad's top corners are the ones at +0.5. Without this the texture renders mirrored.
     const texcoords: [4]math.Vec2f = .{
-        .{ .x = 0.0, .y = 0.0 },
-        .{ .x = 1.0, .y = 0.0 },
-        .{ .x = 1.0, .y = 1.0 },
         .{ .x = 0.0, .y = 1.0 },
+        .{ .x = 1.0, .y = 1.0 },
+        .{ .x = 1.0, .y = 0.0 },
+        .{ .x = 0.0, .y = 0.0 },
     };
 
     inline for (0..4) |i| {
-        const vertex_index = start_index + i;
+        const vertex_index = vertex_slot + i;
         const offset = vertex_index * @sizeOf(Vertex);
 
         const vertex_position = math.Matrix.mulVecAffine(transform, vertex_positions[i]);
@@ -274,19 +316,56 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, start_index: usize
     }
 }
 
-fn beginRenderPass(self: *BatchRenderer, renderer: Renderer) !void {
+fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
     const size = try self.output_target.getSize(self.graphics);
-    const color_attachment = Renderer.RenderPass.ColorAttachment{
+
+    // Any offscreen target a quad samples has to be declared on the pass so the backend can move it
+    // to `shader_read` before rendering opens — inside the pass it is too late.
+    var sampled_buffer: [max_batch_textures]Graphics.OffscreenTarget.Handle = undefined;
+    const sampled_targets = try self.collectSampledTargets(&sampled_buffer);
+
+    const color_attachment = rendering.RenderPass.ColorAttachment{
         .target = self.output_target,
         .clear_value = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
     };
 
-    const desc = Renderer.RenderPass.Desc{
+    const desc = rendering.RenderPass.Desc{
         .color_attachments = &.{color_attachment},
-        .depth_stencil_attachment = null,
+        .depth_stencil_attachment = if (self.depth_target) |handle| .{
+            .target = .{ .offscreen = handle },
+        } else null,
+        .sampled_targets = sampled_targets,
         .size = size,
     };
-    try renderer.beginRenderPass(desc);
+    try cmd_buffer.beginRenderPass(desc);
+}
+
+/// The distinct offscreen targets this renderer's quads sample, written into `buffer`.
+fn collectSampledTargets(
+    self: *BatchRenderer,
+    buffer: []Graphics.OffscreenTarget.Handle,
+) ![]const Graphics.OffscreenTarget.Handle {
+    var count: usize = 0;
+    for (self.quads.items) |quad| {
+        const target = switch (quad.texture) {
+            .offscreen => |handle| handle,
+            .texture => continue,
+        };
+
+        var already_listed = false;
+        for (buffer[0..count]) |listed| {
+            if (listed.eql(target)) {
+                already_listed = true;
+                break;
+            }
+        }
+        if (already_listed) continue;
+
+        if (count == buffer.len) return error.TooManySampledTargets;
+        buffer[count] = target;
+        count += 1;
+    }
+    return buffer[0..count];
 }
 
 fn uplaodIndexData(graphics: Graphics.Context, index_buffer: Graphics.Buffer.Handle) !void {
@@ -312,7 +391,12 @@ fn uplaodIndexData(graphics: Graphics.Context, index_buffer: Graphics.Buffer.Han
     );
 }
 
-fn createPipeline(graphics: Graphics.Context, target: Renderer.RenderTarget, pipeline_layout: Graphics.PipelineLayout.Handle) !Graphics.Pipeline.Handle {
+fn createPipeline(
+    graphics: Graphics.Context,
+    target: rendering.RenderTarget,
+    depth_target: ?Graphics.OffscreenTarget.Handle,
+    pipeline_layout: Graphics.PipelineLayout.Handle,
+) !Graphics.Pipeline.Handle {
     const vertex_attributrs: [3]Graphics.Pipeline.VertexAttribute = .{
         .{ .location = 0, .data_type = .float3, .offset = 0 },
         .{ .location = 1, .data_type = .float2, .offset = @sizeOf(math.Vec3f) },
@@ -336,9 +420,21 @@ fn createPipeline(graphics: Graphics.Context, target: Renderer.RenderTarget, pip
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,
     };
+    // The pipeline's depth format has to match the pass's depth attachment, so it comes from the
+    // target the caller handed us rather than being assumed.
+    const depth_format: ?Graphics.Format.Depth = if (depth_target) |handle| blk: {
+        const target_format = try graphics.offscreenTargetFormat(handle);
+        break :blk switch (target_format) {
+            .depth => |depth| depth,
+            else => return error.UnsupportedDepthTargetFormat,
+        };
+    } else null;
+
     const desc = Graphics.Pipeline.GraphicsDesc{
         .layout = pipeline_layout,
         .color_formats = &.{color_format},
+        .depth_format = depth_format,
+        .depth_state = if (depth_format != null) .{} else null,
         .vertex_shader = vertext_shader,
         .fragment_shader = fragment_shader,
         .vertex_layout = .{

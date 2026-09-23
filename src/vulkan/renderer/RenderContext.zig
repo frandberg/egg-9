@@ -1,4 +1,5 @@
 const std = @import("std");
+const vk = @import("vulkan");
 const engine_core = @import("core");
 const utils = @import("utils");
 
@@ -10,29 +11,49 @@ const Queue = @import("../Queue.zig");
 const common = @import("../common.zig");
 
 const Gfx = engine_core.Graphics;
-const Renderer = engine_core.Renderer;
-const max_frames_in_flight = common.max_frames_in_flight;
+const rendering = engine_core.rendering;
+const max_supported_frames_in_flight = common.max_supported_frames_in_flight;
 const assert = utils.assert;
 const RenderContext = @This();
 
 core_handles: core.Handles,
-frame_ctxs: [max_frames_in_flight]FrameContext,
+frame_ctxs: [max_supported_frames_in_flight]FrameContext,
 frame_ctx_idx: ?usize = null,
-render_pass: ?RenderPass = null,
+recorders: std.ArrayList(*Recorder) = .empty,
 frame_index: usize = 0,
 
-pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) !RenderContext {
-    var frames: [max_frames_in_flight]FrameContext = undefined;
-    var initialized: usize = 0;
-    errdefer {
-        for (frames[0..initialized]) |*frame| {
-            frame.deinit();
-        }
+/// What a `core.rendering.CommandBuffer` fat pointer points at.
+///
+/// One per vended command buffer, allocated from the frame arena so it stays put for the frame.
+/// Holding `render_pass` here rather than on `RenderContext` is what makes "one render pass at a
+/// time" a property of each command buffer instead of the whole frame, and `frame_index` is what
+/// lets a transient shader data set find its slot without asking whether a frame is active.
+pub const Recorder = struct {
+    cmd_buffer: vk.CommandBufferProxy,
+    resource_manager: *ResourceManager,
+    frame_ctx: *FrameContext,
+    frame_index: usize,
+    render_pass: ?RenderPass = null,
+
+    pub fn beginRenderPass(self: *Recorder, desc: rendering.RenderPass.Desc) !void {
+        assert(self.render_pass == null, "Render pass already active", .{});
+        self.render_pass = try RenderPass.begin(self.resource_manager, self.frame_ctx, self.cmd_buffer, self.frame_index, desc);
     }
 
-    for (&frames) |*frame| {
-        frame.* = try .init(allocator, core_handles, core_handles.graphics_queue.family_index);
-        initialized += 1;
+    pub fn endRenderPass(self: *Recorder) void {
+        self.activeRenderPass().end();
+        self.render_pass = null;
+    }
+
+    pub fn activeRenderPass(self: *Recorder) *RenderPass {
+        return if (self.render_pass) |*render_pass| render_pass else @panic("No active render pass");
+    }
+};
+
+pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) RenderContext {
+    var frames: [max_supported_frames_in_flight]FrameContext = undefined;
+    for (frames[0..core_handles.max_frames_in_flight]) |*frame| {
+        frame.* = .init(allocator);
     }
     return .{
         .core_handles = core_handles,
@@ -41,7 +62,7 @@ pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) !RenderCon
 }
 
 pub fn deinit(self: *RenderContext) void {
-    for (&self.frame_ctxs) |*frame| {
+    for (self.frame_ctxs[0..self.core_handles.max_frames_in_flight]) |*frame| {
         frame.submission_tracker.cancel();
         frame.submission_tracker.waitAndReset(self.core_handles.device, std.math.maxInt(u64)) catch {};
         frame.deinit();
@@ -51,15 +72,19 @@ pub fn deinit(self: *RenderContext) void {
 pub fn begin(self: *RenderContext, resource_manager: *ResourceManager) !void {
     if (self.frame_ctx_idx != null) return error.FrameAlreadyActive;
 
-    const frame_ctx_idx = self.frame_index % max_frames_in_flight;
+    const frame_ctx_idx = self.frame_index % self.core_handles.max_frames_in_flight;
 
     const frame_ctx = &self.frame_ctxs[frame_ctx_idx];
 
+    // Everything below recycles this slot's per-frame state, so it has to come after the wait.
     try frame_ctx.submission_tracker.waitAndReset(self.core_handles.device, std.math.maxInt(u64));
     try resource_manager.resetTransientShaderDataSetPools(frame_ctx_idx);
+    try resource_manager.resetCommandPools(frame_ctx_idx);
 
     try frame_ctx.begin();
 
+    // Lives in the frame arena, which `frame_ctx.begin` just reset.
+    self.recorders = .empty;
     self.frame_ctx_idx = frame_ctx_idx;
 }
 
@@ -68,18 +93,66 @@ pub fn currentFrameContext(self: *RenderContext) ?*FrameContext {
     return &self.frame_ctxs[frame_ctx_index];
 }
 
+/// Vend a command buffer from `pool_handle` for the active frame and start recording into it.
+pub fn commandBuffer(
+    self: *RenderContext,
+    resource_manager: *ResourceManager,
+    pool_handle: Gfx.CommandPool.Handle,
+) !rendering.CommandBuffer {
+    const frame_ctx_idx = self.frame_ctx_idx orelse return error.NoActiveFrame;
+    const frame_ctx = &self.frame_ctxs[frame_ctx_idx];
+
+    const cmd_buffer = try resource_manager.acquireCommandBuffer(pool_handle, frame_ctx_idx);
+    try cmd_buffer.beginCommandBuffer(&.{});
+
+    const allocator = frame_ctx.allocator();
+    const recorder = try allocator.create(Recorder);
+    recorder.* = .{
+        .cmd_buffer = cmd_buffer,
+        .resource_manager = resource_manager,
+        .frame_ctx = frame_ctx,
+        .frame_index = frame_ctx_idx,
+    };
+    try self.recorders.append(allocator, recorder);
+
+    return .{ .ctx = recorder, .vtab = &command_buffer_vtab };
+}
+
 pub fn end(self: *RenderContext) !void {
     const frame_context = self.currentFrameContext() orelse @panic("No active frame when ending");
 
-    assert(self.render_pass == null, "Render pass still active", .{});
-    try frame_context.end();
+    for (self.recorders.items) |recorder| {
+        assert(recorder.render_pass == null, "Render pass still active", .{});
+    }
+
+    // Targets must be restored after all the work that used them, so they go into the last
+    // command buffer recorded this frame. A frame that acquired a target always has one.
+    if (self.recorders.items.len > 0) {
+        frame_context.end(self.recorders.items[self.recorders.items.len - 1].cmd_buffer);
+    } else {
+        assert(
+            frame_context.acquired_targets.items.len == 0,
+            "Frame acquired targets without vending a command buffer",
+            .{},
+        );
+    }
+
+    for (self.recorders.items) |recorder| {
+        try recorder.cmd_buffer.endCommandBuffer();
+    }
 }
 
 pub fn submit(self: *RenderContext, builder: *Queue.SubmissionBuilder) !void {
     const frame_context = self.currentFrameContext() orelse return error.NoActiveFrame;
-    try frame_context.submit(builder);
+
+    try builder.trackSubmission(&frame_context.submission_tracker);
+    for (self.recorders.items) |recorder| {
+        try builder.addCommandBuffer(recorder.cmd_buffer.handle);
+    }
+
     self.frame_index += 1;
     self.frame_ctx_idx = null;
+    self.recorders = .empty;
 }
 
 pub fn cancelFrame(self: *RenderContext) void {
@@ -87,55 +160,81 @@ pub fn cancelFrame(self: *RenderContext) void {
         frame.submission_tracker.cancel();
     }
     self.frame_ctx_idx = null;
+    self.recorders = .empty;
 }
 
-pub fn beginRenderPass(self: *RenderContext, resource_manager: *ResourceManager, desc: Renderer.RenderPass.Desc) !void {
-    assert(self.render_pass == null, "Render pass already active", .{});
-    const frame_ctx = self.currentFrameContext() orelse @panic("No active frame");
-    self.render_pass = try RenderPass.begin(resource_manager, frame_ctx, desc);
+//############ CommandBuffer interface ##########################################
+
+fn recorderFrom(ctx: *anyopaque) *Recorder {
+    return @ptrCast(@alignCast(ctx));
 }
 
-pub fn endRenderPass(self: *RenderContext) void {
-    const render_pass = self.activeRenderPass();
-    render_pass.end();
-    self.render_pass = null;
+fn beginRenderPass(ctx: *anyopaque, desc: rendering.RenderPass.Desc) anyerror!void {
+    try recorderFrom(ctx).beginRenderPass(desc);
 }
 
-pub fn bindPipeline(self: *RenderContext, pipeline_handle: Gfx.Pipeline.Handle) void {
-    const render_pass = self.activeRenderPass();
-    render_pass.bindPipeline(pipeline_handle);
+fn endRenderPass(ctx: *anyopaque) void {
+    recorderFrom(ctx).endRenderPass();
 }
 
-pub fn bindVertexBuffer(self: *RenderContext, buffer_handle: Gfx.Buffer.Handle, offset: u64) void {
-    const render_pass = self.activeRenderPass();
-    render_pass.bindVertexBuffer(buffer_handle, offset);
+fn bindPipeline(ctx: *anyopaque, pipeline_handle: Gfx.Pipeline.Handle) anyerror!void {
+    recorderFrom(ctx).activeRenderPass().bindPipeline(pipeline_handle);
 }
 
-pub fn bindIndexBuffer(self: *RenderContext, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: Renderer.IndexType) void {
-    const render_pass = self.activeRenderPass();
-    render_pass.bindIndexBuffer(buffer_handle, offset, index_type);
+fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64) anyerror!void {
+    recorderFrom(ctx).activeRenderPass().bindVertexBuffer(buffer_handle, offset);
 }
 
-pub fn bindShaderData(self: *RenderContext, layout_handle: Gfx.PipelineLayout.Handle, set_handle: Gfx.ShaderData.SetHandle, slot: u32) void {
-    const render_pass = self.activeRenderPass();
-    render_pass.bindShaderData(layout_handle, set_handle, slot);
+fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: rendering.IndexType) anyerror!void {
+    recorderFrom(ctx).activeRenderPass().bindIndexBuffer(buffer_handle, offset, index_type);
 }
 
-pub fn setShaderConstants(self: *RenderContext, layout_handle: Gfx.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
-    const render_pass = self.activeRenderPass();
-    try render_pass.setShaderConstants(layout_handle, offset, bytes);
+fn bindShaderData(ctx: *anyopaque, layout_handle: Gfx.PipelineLayout.Handle, slot: u32, set_handle: Gfx.ShaderData.SetHandle) anyerror!void {
+    recorderFrom(ctx).activeRenderPass().bindShaderData(layout_handle, set_handle, slot);
 }
 
-pub fn draw(self: *RenderContext, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) void {
-    const render_pass = self.activeRenderPass();
-    render_pass.draw(vertex_count, instance_count, first_vertex, first_instance);
+fn allocateTransientShaderDataSet(
+    ctx: *anyopaque,
+    set_handle: Gfx.ShaderData.SetHandle,
+    pool_handle: Gfx.ShaderData.SetPoolHandle,
+    layout_handle: Gfx.ShaderData.LayoutHandle,
+) anyerror!bool {
+    const recorder = recorderFrom(ctx);
+    return try recorder.resource_manager.allocateTransientShaderDataSet(
+        set_handle,
+        pool_handle,
+        layout_handle,
+        recorder.frame_index,
+    );
 }
 
-pub fn drawIndexed(self: *RenderContext, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) void {
-    const render_pass = self.activeRenderPass();
-    render_pass.drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
+fn writeShaderData(ctx: *anyopaque, set_handle: Gfx.ShaderData.SetHandle, writes: []const Gfx.ShaderData.Write) anyerror!void {
+    const recorder = recorderFrom(ctx);
+    try recorder.resource_manager.writeShaderData(set_handle, writes, recorder.frame_index);
 }
 
-fn activeRenderPass(self: *RenderContext) *RenderPass {
-    return if (self.render_pass) |*render_pass| render_pass else @panic("No active render pass");
+fn setShaderConstants(ctx: *anyopaque, layout_handle: Gfx.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
+    try recorderFrom(ctx).activeRenderPass().setShaderConstants(layout_handle, offset, bytes);
 }
+
+fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) anyerror!void {
+    recorderFrom(ctx).activeRenderPass().draw(vertex_count, instance_count, first_vertex, first_instance);
+}
+
+fn drawIndexed(ctx: *anyopaque, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) anyerror!void {
+    recorderFrom(ctx).activeRenderPass().drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
+}
+
+const command_buffer_vtab = rendering.CommandBuffer.VTab{
+    .beginRenderPass = &beginRenderPass,
+    .endRenderPass = &endRenderPass,
+    .bindPipeline = &bindPipeline,
+    .bindVertexBuffer = &bindVertexBuffer,
+    .bindIndexBuffer = &bindIndexBuffer,
+    .bindShaderData = &bindShaderData,
+    .allocateTransientShaderDataSet = &allocateTransientShaderDataSet,
+    .writeShaderData = &writeShaderData,
+    .setShaderConstants = &setShaderConstants,
+    .draw = &draw,
+    .drawIndexed = &drawIndexed,
+};

@@ -22,6 +22,7 @@ pub const ColorAttachment = struct {
 
 pub const DepthStencilAttachment = struct {
     target: RenderTarget,
+    clear_value: ClearValue = .{ .depth_stencil = .{ .depth = 1.0, .stencil = 0 } },
 };
 
 pub const DepthStencilUsage = enum {
@@ -44,6 +45,10 @@ pub const DepthStencilClearValue = struct {
 pub const Desc = struct {
     color_attachments: []const ColorAttachment,
     depth_stencil_attachment: ?DepthStencilAttachment,
+    /// Offscreen targets this pass reads as shader data. They are transitioned to `shader_read`
+    /// *before* rendering starts, which is the only legal point — dynamic rendering forbids layout
+    /// transitions between begin and end. A target listed here must not also be an attachment.
+    sampled_targets: []const Gfx.OffscreenTarget.Handle = &.{},
     viewport: ?math.Viewport = null,
     size: math.Size2Du,
 };

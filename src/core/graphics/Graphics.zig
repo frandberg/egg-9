@@ -11,6 +11,8 @@ pub const ShaderData = @import("ShaderData.zig");
 pub const ShaderConstants = @import("ShaderConstants.zig");
 pub const Limits = @import("Limits.zig");
 pub const Write = @import("Write.zig");
+pub const CommandPool = @import("CommandPool.zig");
+pub const OffscreenTarget = @import("OffscreenTarget.zig");
 
 pub const PipelineLayout = @import("PipelineLayout.zig");
 pub const Pipeline = @import("Pipeline.zig");

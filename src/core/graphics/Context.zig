@@ -3,6 +3,8 @@ const math = @import("math");
 const Surface = @import("Surface.zig");
 const Buffer = @import("Buffer.zig");
 const PipelineLayout = @import("PipelineLayout.zig");
+const CommandPool = @import("CommandPool.zig");
+const OffscreenTarget = @import("OffscreenTarget.zig");
 const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
@@ -175,6 +177,34 @@ pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
     self.vtab.destroyPipeline(self.ctx, pipeline_handle);
 }
 
+pub fn createCommandPool(self: Context) !CommandPool.Handle {
+    const pool_handle = CommandPool.Handle.next();
+    try self.vtab.createCommandPool(self.ctx, pool_handle);
+    return pool_handle;
+}
+
+pub fn destroyCommandPool(self: Context, pool_handle: CommandPool.Handle) void {
+    self.vtab.destroyCommandPool(self.ctx, pool_handle);
+}
+
+pub fn createOffscreenTarget(self: Context, desc: OffscreenTarget.Desc) !OffscreenTarget.Handle {
+    const target_handle = OffscreenTarget.Handle.next();
+    try self.vtab.createOffscreenTarget(self.ctx, target_handle, desc);
+    return target_handle;
+}
+
+pub fn destroyOffscreenTarget(self: Context, target_handle: OffscreenTarget.Handle) void {
+    self.vtab.destroyOffscreenTarget(self.ctx, target_handle);
+}
+
+pub fn offscreenTargetSize(self: Context, target_handle: OffscreenTarget.Handle) !math.Size2Du {
+    return try self.vtab.offscreenTargetSize(self.ctx, target_handle);
+}
+
+pub fn offscreenTargetFormat(self: Context, target_handle: OffscreenTarget.Handle) !Format {
+    return try self.vtab.offscreenTargetFormat(self.ctx, target_handle);
+}
+
 pub const VTab = struct {
     limits: *const fn (*anyopaque) Limits,
     destroySurface: *const fn (*anyopaque, Surface.Handle) void,
@@ -205,4 +235,10 @@ pub const VTab = struct {
     destroyPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle) void,
     createGraphicsPipeline: *const fn (*anyopaque, Pipeline.Handle, Pipeline.GraphicsDesc) anyerror!void,
     destroyPipeline: *const fn (*anyopaque, Pipeline.Handle) void,
+    createCommandPool: *const fn (*anyopaque, CommandPool.Handle) anyerror!void,
+    destroyCommandPool: *const fn (*anyopaque, CommandPool.Handle) void,
+    createOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Handle, OffscreenTarget.Desc) anyerror!void,
+    destroyOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Handle) void,
+    offscreenTargetSize: *const fn (*anyopaque, OffscreenTarget.Handle) anyerror!math.Size2Du,
+    offscreenTargetFormat: *const fn (*anyopaque, OffscreenTarget.Handle) anyerror!Format,
 };

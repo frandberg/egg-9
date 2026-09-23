@@ -2,6 +2,7 @@ const utils = @import("utils");
 const Buffer = @import("Buffer.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
+const OffscreenTarget = @import("OffscreenTarget.zig");
 
 pub const LayoutHandle = utils.DistinctInt(.shader_data_layout, u32);
 pub const SetPoolHandle = utils.DistinctInt(.shader_data_set_pool, u32);
@@ -83,15 +84,36 @@ pub const BufferRange = struct {
     size: u64,
 };
 
-pub const TextureSampler = struct {
+/// What a sampled-image binding reads.
+///
+/// An offscreen target resolves to *this frame's* image, so a write naming one only makes sense in a
+/// transient set — a persistent set would pin one frame's image forever. `Context.writeShaderData`
+/// rejects it for that reason; use `CommandBuffer.writeShaderData`, which knows the frame.
+pub const TextureSource = union(enum) {
     texture: Texture.Handle,
+    offscreen: OffscreenTarget.Handle,
+
+    pub fn eql(lhs: TextureSource, rhs: TextureSource) bool {
+        return switch (lhs) {
+            .texture => |handle| rhs == .texture and handle.eql(rhs.texture),
+            .offscreen => |handle| rhs == .offscreen and handle.eql(rhs.offscreen),
+        };
+    }
+
+    pub fn isOffscreen(self: TextureSource) bool {
+        return self == .offscreen;
+    }
+};
+
+pub const TextureSampler = struct {
+    texture: TextureSource,
     sampler: Sampler.Handle,
 };
 
 pub const Value = union(BindingKind) {
     uniform_buffer: BufferRange,
     storage_buffer: BufferRange,
-    texture: Texture.Handle,
+    texture: TextureSource,
     sampler: Sampler.Handle,
     texture_sampler: TextureSampler,
 };
@@ -100,4 +122,20 @@ pub const Write = struct {
     binding: u32,
     array_element: u32 = 0,
     value: Value,
+
+    /// True when this write names an offscreen target, and so needs the frame's slot to resolve.
+    pub fn needsFrame(self: Write) bool {
+        return switch (self.value) {
+            .texture => |source| source.isOffscreen(),
+            .texture_sampler => |pair| pair.texture.isOffscreen(),
+            .uniform_buffer, .storage_buffer, .sampler => false,
+        };
+    }
 };
+
+pub fn writesNeedFrame(writes: []const Write) bool {
+    for (writes) |write| {
+        if (write.needsFrame()) return true;
+    }
+    return false;
+}

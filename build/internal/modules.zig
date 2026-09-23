@@ -89,6 +89,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const vk_import = std.Build.Module.Import{ .name = "vulkan", .module = vk_dep.module("vulkan-zig") };
 
+    // VMA compiles VulkanMemoryAllocator (and links libc++) inside its own static library. It is
+    // handed *this* vulkan module rather than one of its own, so `vk.Buffer` and friends are the
+    // same types on both sides of the boundary.
+    const vma_dep = b.dependency("vma", .{ .target = target, .optimize = optimize });
+    const vma_import = std.Build.Module.Import{ .name = "vma", .module = vma_dep.module("vma") };
+    vma_import.module.addImport(vk_import.name, vk_import.module);
+
     //glfw
     const zglfw_dep = b.dependency("zglfw", .{
         .target = target,
@@ -102,7 +109,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/vulkan/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ vk_import, zglfw_import, core_import, math_import, utils_import, config_import },
+        .imports = &.{ vk_import, vma_import, zglfw_import, core_import, math_import, utils_import, config_import },
     });
     const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
 

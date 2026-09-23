@@ -6,7 +6,9 @@ const transform_store = @import("world/transform_store.zig");
 pub const math = @import("math");
 pub const WindowSystem = Core.WindowSystem;
 pub const Graphics = Core.Graphics;
-pub const Renderer = Core.Renderer;
+pub const rendering = Core.rendering;
+pub const Frame = Core.rendering.Frame;
+pub const CommandBuffer = Core.rendering.CommandBuffer;
 pub const Presentation = Core.Presentation;
 /// Asset vocabulary and file formats. `Config`/`Manager` are deliberately absent: the runtime
 /// asset *loader* was part of the deleted `src/engine/asset/` and hasn't been rebuilt yet — see

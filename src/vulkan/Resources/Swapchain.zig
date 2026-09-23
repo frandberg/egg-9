@@ -12,7 +12,8 @@ const vulkan_common = @import("../common.zig");
 
 const Image = @import("Image.zig");
 
-const max_frames_in_flight = vulkan_common.max_frames_in_flight;
+const max_supported_frames_in_flight = vulkan_common.max_supported_frames_in_flight;
+const max_swapchain_images = vulkan_common.max_swapchain_images;
 const Swapchain = @This();
 
 const Instance = vk.InstanceProxy;
@@ -32,9 +33,12 @@ format: vk.Format,
 present_mode: vk.PresentModeKHR,
 size: math.Size2Du,
 
-attachments: [max_frames_in_flight]Image,
+attachments: [max_swapchain_images]Image,
 ticket: ?u32 = null,
-submission_trackers: [max_frames_in_flight]Queue.SubmissionTracker = .{Queue.SubmissionTracker{}} ** max_frames_in_flight,
+submission_trackers: [max_supported_frames_in_flight]Queue.SubmissionTracker = @splat(.{}),
+/// How many frame slots this swapchain paces against. Distinct from `image_count`, which the
+/// driver chooses.
+slot_count: u32,
 
 frame_slot: usize = 0,
 
@@ -123,7 +127,7 @@ pub fn addSync(self: *Swapchain, core_handles: *const core.Handles, builder: *Qu
         .semaphore = self.semaphores.image_available[self.frame_slot],
         .stage = .{ .color_attachment_output_bit = true },
     });
-    try builder.addBinarySignal(self.semaphores.render_finished[self.frame_slot]);
+    try builder.addBinarySignal(self.semaphores.render_finished[self.ticket.?]);
     try builder.trackSubmission(tracker);
 }
 
@@ -135,7 +139,7 @@ pub fn present(self: *Swapchain, present_queue: Queue.Ref) !void {
 
     const present_info = vk.PresentInfoKHR{
         .wait_semaphore_count = 1,
-        .p_wait_semaphores = @ptrCast(&self.semaphores.render_finished[self.frame_slot]),
+        .p_wait_semaphores = @ptrCast(&self.semaphores.render_finished[ticket]),
         .swapchain_count = 1,
         .p_swapchains = @ptrCast(&self.swapchain),
         .p_image_indices = @ptrCast(&ticket),
@@ -143,7 +147,7 @@ pub fn present(self: *Swapchain, present_queue: Queue.Ref) !void {
 
     defer {
         self.ticket = null;
-        self.frame_slot = (self.frame_slot + 1) % max_frames_in_flight;
+        self.frame_slot = (self.frame_slot + 1) % self.slot_count;
     }
 
     const result = present_queue.handle.presentKHR(&present_info) catch |err| {
@@ -252,7 +256,9 @@ fn create(
     const surface_format = support_info.selectSurfaceFormat(&preferred_formats);
     const present_mode = support_info.selectPresentMode();
 
-    const max_image_count: u32 = if (present_mode == .mailbox_khr) max_frames_in_flight else 2;
+    // The swapchain's own policy, independent of frame pacing: mailbox needs a third image to
+    // have something to replace, fifo does not.
+    const max_image_count: u32 = if (present_mode == .mailbox_khr) 3 else 2;
     var image_count = support_info.capabilities.min_image_count + 1;
 
     if (support_info.capabilities.max_image_count != 0 and
@@ -300,12 +306,16 @@ fn create(
 
     const swapchain = try core_handles.device.createSwapchainKHR(&create_info, core_handles.vk_allocator);
 
-    var images: [max_frames_in_flight]vk.Image = undefined;
-    const result = try core_handles.device.getSwapchainImagesKHR(swapchain, &image_count, &images);
+    // `min_image_count` above is a *minimum*: the driver is free to create more. Ask for the real
+    // count against the full buffer rather than against what we requested, or a driver that gives us
+    // extra images returns `.incomplete` and we never see them.
+    var images: [max_swapchain_images]vk.Image = undefined;
+    var actual_image_count: u32 = max_swapchain_images;
+    const result = try core_handles.device.getSwapchainImagesKHR(swapchain, &actual_image_count, &images);
     assert(result == .success, "failed to acquire swapchain image: {s}\n", .{@tagName(result)});
 
-    var attachments: [max_frames_in_flight]Image = undefined;
-    for (images[0..image_count], 0..) |image, i| {
+    var attachments: [max_swapchain_images]Image = undefined;
+    for (images[0..actual_image_count], 0..) |image, i| {
         const view_create_info: vk.ImageViewCreateInfo = .{
             .image = image,
             .view_type = .@"2d",
@@ -341,29 +351,41 @@ fn create(
 
     log.info("created swapchain", .{});
     return .{
+        .slot_count = core_handles.max_frames_in_flight,
         .present_mode = present_mode,
         .swapchain = swapchain,
         .semaphores = semaphores,
         .surface = surface,
         .attachments = attachments,
-        .image_count = image_count,
+        .image_count = actual_image_count,
         .format = surface_format.format,
         .size = size,
     };
 }
 
 const Semaphores = struct {
-    image_available: [max_frames_in_flight]vk.Semaphore,
-    render_finished: [max_frames_in_flight]vk.Semaphore,
+    /// One per frame slot: signalled by `acquireNextImageKHR`, waited by that frame's submission.
+    image_available: [max_supported_frames_in_flight]vk.Semaphore,
+    /// One per swapchain *image*, not per frame slot: a `render_finished` semaphore must not be
+    /// re-signalled while a present still waiting on it is pending, and presents are keyed by image
+    /// index.
+    render_finished: [max_swapchain_images]vk.Semaphore,
 
+    /// Both arrays are filled to their ceiling rather than to the live counts. Semaphores are
+    /// trivial objects, and a swapchain carries its semaphores across recreation (where the driver
+    /// may hand back a different image count) — creating them all up front keeps every index valid
+    /// for the swapchain's whole life instead of needing to grow the set mid-flight, which would
+    /// reintroduce the destroy-while-pending hazard the carry-over exists to avoid.
     fn init(device: Device, vk_allocator: ?*const vk.AllocationCallbacks) !Semaphores {
         const create_info: vk.SemaphoreCreateInfo = .{};
 
-        var image_available: [max_frames_in_flight]vk.Semaphore = undefined;
-        var render_finished: [max_frames_in_flight]vk.Semaphore = undefined;
-        for (0..max_frames_in_flight) |i| {
-            image_available[i] = try device.createSemaphore(&create_info, vk_allocator);
-            render_finished[i] = try device.createSemaphore(&create_info, vk_allocator);
+        var image_available: [max_supported_frames_in_flight]vk.Semaphore = undefined;
+        var render_finished: [max_swapchain_images]vk.Semaphore = undefined;
+        for (&image_available) |*semaphore| {
+            semaphore.* = try device.createSemaphore(&create_info, vk_allocator);
+        }
+        for (&render_finished) |*semaphore| {
+            semaphore.* = try device.createSemaphore(&create_info, vk_allocator);
         }
 
         return .{
@@ -373,9 +395,11 @@ const Semaphores = struct {
     }
 
     fn deinit(self: Semaphores, device: Device, vk_allocator: ?*const vk.AllocationCallbacks) void {
-        for (&self.image_available, &self.render_finished) |image_available, render_finished| {
-            device.destroySemaphore(image_available, vk_allocator);
-            device.destroySemaphore(render_finished, vk_allocator);
+        for (&self.image_available) |semaphore| {
+            device.destroySemaphore(semaphore, vk_allocator);
+        }
+        for (&self.render_finished) |semaphore| {
+            device.destroySemaphore(semaphore, vk_allocator);
         }
     }
 };

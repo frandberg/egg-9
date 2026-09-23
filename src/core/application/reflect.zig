@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const Renderer = @import("../renderer/Renderer.zig");
+const Frame = @import("../renderer/Frame.zig");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
 const interface = @import("interface.zig");
 
@@ -53,8 +53,8 @@ fn GenThunks(comptime config: interface.Config, comptime App: type) type {
             try app(state).onUpdate(time_step);
         }
 
-        fn onRender(state: *anyopaque, renderer: Renderer) anyerror!void {
-            try app(state).onRender(renderer);
+        fn onRender(state: *anyopaque, frame: Frame) anyerror!void {
+            try app(state).onRender(frame);
         }
 
         fn onEvent(state: *anyopaque, event: WindowSystem.Event) anyerror!bool {

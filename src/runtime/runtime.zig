@@ -62,7 +62,7 @@ pub fn Runtime(comptime config: Config) type {
             errdefer if (config.window_system != null) window_system.deinit();
 
             var graphics = if (config.graphics != null)
-                try GfxBackend.init(allocator, gfx_bootstrap, window_system_api)
+                try GfxBackend.init(allocator, gfx_bootstrap, window_system_api, environ)
             else
                 void{};
             errdefer if (config.graphics != null) graphics.deinit();
@@ -185,9 +185,9 @@ pub fn Runtime(comptime config: Config) type {
                 @compileError("Application rendering is not enabled in the configuration.");
             }
             const state = self.application_state orelse return;
-            const renderer = try self.graphicsBackend().beginRendering();
+            const frame = try self.graphicsBackend().beginRendering();
             if (self.application.on_render) |on_render| {
-                on_render(state, renderer) catch |err| {
+                on_render(state, frame) catch |err| {
                     std.log.err("application render failed: {}", .{err});
                 };
             }

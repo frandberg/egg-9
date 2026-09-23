@@ -7,7 +7,7 @@ const Event = engine.WindowSystem.Event;
 
 const WindowHandle = engine.WindowSystem.WindowHandle;
 const SurfaceHandle = engine.Graphics.SurfaceHandle;
-const Renderer = engine.Renderer;
+const Frame = engine.Frame;
 const BufferHandle = engine.Graphics.Buffer.Handle;
 const PipelineLayoutHandle = engine.Graphics.PipelineLayout.Handle;
 const PipelineHandle = engine.Graphics.Pipeline.Handle;
@@ -28,9 +28,13 @@ allocator: std.mem.Allocator,
 runtime_ctx: RuntimeContext,
 window_handle: WindowHandle,
 surface_handle: SurfaceHandle,
+depth_target: engine.Graphics.OffscreenTarget.Handle,
+/// The scene is drawn here, then sampled by `composite_renderer` onto the surface.
+scene_target: engine.Graphics.OffscreenTarget.Handle,
 
 camera: engine.camera.Orthographic,
-batch_renderer: engine.BatchRenderer,
+scene_renderer: engine.BatchRenderer,
+composite_renderer: engine.BatchRenderer,
 texture_handle: engine.Asset.TextureHandle,
 
 const log = std.log.scoped(.sandbox);
@@ -73,34 +77,92 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     // up front. Systems that want to stay unloadable hold the asset handle and resolve per use.
     const texture = runtime_ctx.assets().texture(texture_handle) orelse return error.AssetNotLoaded;
 
-    var batch_renderer = try engine.BatchRenderer.init(ctx.allocator, ctx.graphics(), .{ .surface = surface_handle });
-    errdefer batch_renderer.deinit();
+    const depth_target = try runtime_ctx.graphics().createOffscreenTarget(.{
+        .size = window_spec.size,
+        .format = .{ .depth = .d32_sfloat },
+    });
+    errdefer runtime_ctx.graphics().destroyOffscreenTarget(depth_target);
+
+    const surface_format = try runtime_ctx.graphics().surfaceFormat(surface_handle);
+    const scene_target = try runtime_ctx.graphics().createOffscreenTarget(.{
+        .size = window_spec.size,
+        .format = .{ .color = surface_format },
+        .sampled = true,
+    });
+    errdefer runtime_ctx.graphics().destroyOffscreenTarget(scene_target);
+
+    // Pass 1: quads into the offscreen target, depth tested.
+    var scene_renderer = try engine.BatchRenderer.init(
+        ctx.allocator,
+        ctx.graphics(),
+        .{ .offscreen = scene_target },
+        depth_target,
+    );
+    errdefer scene_renderer.deinit();
+
+    // Pass 2: one full-screen quad textured with pass 1's output, onto the surface.
+    var composite_renderer = try engine.BatchRenderer.init(
+        ctx.allocator,
+        ctx.graphics(),
+        .{ .surface = surface_handle },
+        null,
+    );
+    errdefer composite_renderer.deinit();
+
+    const fullscreen = math.Transform2D{
+        .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0 },
+        .rotation = 0,
+        .scale = math.Vec2f{ .x = 2.0, .y = 2.0 },
+    };
+    try composite_renderer.addQuad(.{
+        .transform = fullscreen.mat4(),
+        .texture = .{ .offscreen = scene_target },
+    });
 
     const quad_transform = math.Transform2D{
         .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0 },
         .rotation = 0,
         .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
     };
-    const quad = engine.BatchRenderer.Quad{
+    try scene_renderer.addQuad(.{
         .transform = quad_transform.mat4(),
-        .texture = texture,
+        .texture = .{ .texture = texture },
+    });
+
+    // Overlapping, and *farther* away: with near=0/far=1 the projection gives z_ndc = z, so z=0.5
+    // sits behind the first quad's z=0. It is added second, so draw order alone would put it on top
+    // — it staying behind is the depth test beating draw order. Reversing the two would prove
+    // nothing, since a nearer quad drawn later wins either way.
+    const near_quad_transform = math.Transform2D{
+        .translation = math.Vec3f{ .x = 0.4, .y = 0.4, .z = 0.5 },
+        .rotation = 0,
+        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
     };
-    try batch_renderer.addQuad(quad);
+    try scene_renderer.addQuad(.{
+        .transform = near_quad_transform.mat4(),
+        .texture = .{ .texture = texture },
+    });
 
     return Application{
         .allocator = ctx.allocator,
         .runtime_ctx = runtime_ctx,
         .surface_handle = surface_handle,
+        .depth_target = depth_target,
+        .scene_target = scene_target,
         .window_handle = window_handle,
         .camera = camera,
-        .batch_renderer = batch_renderer,
+        .scene_renderer = scene_renderer,
+        .composite_renderer = composite_renderer,
         .texture_handle = texture_handle,
     };
 }
 
 pub fn onDeinit(self: *Application) void {
     var runtime_ctx = self.runtime_ctx;
-    self.batch_renderer.deinit();
+    self.composite_renderer.deinit();
+    self.scene_renderer.deinit();
+    runtime_ctx.graphics().destroyOffscreenTarget(self.scene_target);
+    runtime_ctx.graphics().destroyOffscreenTarget(self.depth_target);
     runtime_ctx.assets().unload(.{ .texture = self.texture_handle });
     runtime_ctx.present().destroySurface(self.surface_handle);
     runtime_ctx.windowSystem().destroyWindow(self.window_handle);
@@ -109,12 +171,45 @@ pub fn onDeinit(self: *Application) void {
 pub fn onUpdate(_: *Application, _: std.Io.Duration) !void {}
 
 pub fn onEvent(self: *Application, evt: Event) !bool {
-    if (evt == .window_quit) {
-        self.runtime_ctx.quit();
+    switch (evt) {
+        .window_quit => self.runtime_ctx.quit(),
+        .window_resized => |resized| try self.resizeTargets(resized.size),
     }
     return true;
 }
 
-pub fn onRender(self: *Application, renderer: Renderer) !void {
-    try self.batch_renderer.onRender(renderer, self.camera);
+/// An offscreen target is fixed-size by design, so a resize means destroy and recreate. The pass
+/// validates attachment size against the surface, so a stale target would fail the frame.
+fn resizeTargets(self: *Application, size: math.Size2Du) !void {
+    if (size.width == 0 or size.height == 0) return;
+
+    var graphics = self.runtime_ctx.graphics();
+
+    const new_depth = try graphics.createOffscreenTarget(.{
+        .size = size,
+        .format = .{ .depth = .d32_sfloat },
+    });
+    errdefer graphics.destroyOffscreenTarget(new_depth);
+
+    const surface_format = try graphics.surfaceFormat(self.surface_handle);
+    const new_scene = try graphics.createOffscreenTarget(.{
+        .size = size,
+        .format = .{ .color = surface_format },
+        .sampled = true,
+    });
+
+    graphics.destroyOffscreenTarget(self.depth_target);
+    graphics.destroyOffscreenTarget(self.scene_target);
+
+    self.depth_target = new_depth;
+    self.scene_target = new_scene;
+    self.scene_renderer.depth_target = new_depth;
+    self.scene_renderer.output_target = .{ .offscreen = new_scene };
+    self.composite_renderer.quads.items[0].texture = .{ .offscreen = new_scene };
+}
+
+pub fn onRender(self: *Application, frame: Frame) !void {
+    // Order matters: the composite pass samples what the scene pass just wrote.
+    try self.scene_renderer.onRender(frame, self.camera);
+    try self.composite_renderer.onRender(frame, self.camera);
 }

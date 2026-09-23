@@ -137,6 +137,24 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   `glfw/` implements the window-system side the same way. Modules named
   `*_integration` (e.g. `vulkan/window_system_integration.zig`) intentionally bridge two concrete
   backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be a subsystem boundary.
+  - **Frame pacing.** `max_frames_in_flight` is a *runtime* value on `core.Handles`, read once in
+    `Backend.init` from `EGG9_MAX_FRAMES_IN_FLIGHT` (default 3, range checked). Per-frame resources
+    hold arrays sized to the comptime ceiling `common.max_supported_frames_in_flight` plus a
+    `slot_count` recording how many are live — the array is capacity, only `slot_count` GPU objects
+    are ever created, and each resource stores the count it was *built* with so teardown cannot use
+    a stale policy value. `max_swapchain_images` is a separate ceiling: the driver chooses the image
+    count, and it is unrelated to pacing depth (`render_finished` semaphores are per swapchain
+    *image*, `image_available` and submission trackers are per frame slot).
+  - **Per-frame resources must stay pool-like** — few instances, handle-sized slots — because each
+    reserves `max_supported_frames_in_flight` slots whether or not they are used. A per-*object*
+    per-frame resource (a per-frame uniform buffer per entity), or one with a large per-slot struct,
+    breaks that bound. Today the reservation costs ~10 KB in a threaded game; see the comment on
+    `max_supported_frames_in_flight` in `vulkan/common.zig` for the arithmetic.
+  - The app never learns how many frames are in flight: a per-frame resource is **one handle whose
+    N-fold multiplication is backend-internal** (one `CommandPool` handle → N `VkCommandPool`s, one
+    transient `SetPool` handle → N `VkDescriptorPool`s). Keeping that line is what would make a live
+    `setMaxFramesInFlight` a localized change — walk the resource manager's maps and rebuild — with
+    no interface impact.
 - **`src/runtime/`** — the executable's entry point and main loop.
   - `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc.config)` from the
     `app` module's `app_desc` (an `Application.Desc { application, config }`) and runs it.

@@ -4,7 +4,8 @@ const vk = @import("vulkan");
 const utils = @import("utils");
 const engine_core = @import("core");
 const core = @import("../core.zig");
-const Memory = @import("Memory.zig");
+const vma = @import("vma");
+const memory_usage = @import("memory_usage.zig");
 
 const Gfx = engine_core.Graphics;
 const Buffer = @This();
@@ -13,9 +14,11 @@ const assert = utils.assert;
 const log = std.log.scoped(.vk_buffer);
 
 handle: vk.Buffer,
-memory: Memory,
+allocation: vma.Allocation,
+/// Non-null only for `.host_visible` buffers, which VMA keeps mapped for their whole lifetime.
+mapped_data: ?[]u8,
 size: u64,
-memory_kind: Memory.Kind,
+memory_kind: memory_usage.Kind,
 usage_set: UsageSet,
 current_usage: Usage,
 
@@ -40,7 +43,7 @@ pub const Usage = union(UsageKind) {
 pub const CreateInfo = struct {
     size: u64,
     usage_set: UsageSet,
-    memory_kind: Memory.Kind,
+    memory_kind: memory_usage.Kind,
 
     initial_usage: Usage,
 };
@@ -71,19 +74,22 @@ pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo)
         .p_queue_family_indices = null,
     };
 
-    const buffer = try core_handles.device.createBuffer(&vk_create_info, core_handles.vk_allocator);
-    errdefer core_handles.device.destroyBuffer(buffer, core_handles.vk_allocator);
+    // Allocates and binds in one call; VMA sub-allocates out of larger blocks.
+    const result = try core_handles.memory_allocator.createBuffer(
+        &vk_create_info,
+        memory_usage.allocationInfo(create_info.memory_kind),
+    );
+    errdefer core_handles.memory_allocator.destroyBuffer(result.buffer, result.allocation);
 
-    const mem_req = core_handles.device.getBufferMemoryRequirements(buffer);
-
-    const memory = try Memory.alloc(core_handles, mem_req, create_info.memory_kind);
-    errdefer memory.free(core_handles);
-
-    try core_handles.device.bindBufferMemory(buffer, memory.handle, 0);
+    const mapped_data: ?[]u8 = if (result.info.mapped_data) |ptr|
+        @as([*]u8, @ptrCast(ptr))[0..create_info.size]
+    else
+        null;
 
     return .{
-        .handle = buffer,
-        .memory = memory,
+        .handle = result.buffer,
+        .allocation = result.allocation,
+        .mapped_data = mapped_data,
         .size = create_info.size,
         .memory_kind = create_info.memory_kind,
         .usage_set = create_info.usage_set,
@@ -92,8 +98,7 @@ pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo)
 }
 
 pub fn destroy(self: *const Buffer, core_handles: *const core.Handles) void {
-    core_handles.device.destroyBuffer(self.handle, core_handles.vk_allocator);
-    self.memory.free(core_handles);
+    core_handles.memory_allocator.destroyBuffer(self.handle, self.allocation);
 }
 
 pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: Usage) !void {

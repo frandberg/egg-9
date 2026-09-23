@@ -501,8 +501,8 @@ const StagingPage = struct {
         });
         errdefer buffer.destroy(core_handles);
 
-        const mapped_memory = try buffer.memory.map(core_handles.device, 0, @intCast(size));
-        errdefer buffer.memory.unmap(core_handles.device);
+        // `.host_visible` buffers come back already mapped for their lifetime.
+        const mapped_memory = buffer.mapped_data orelse return error.StagingBufferNotMapped;
 
         return .{
             .buffer = buffer,
@@ -515,7 +515,6 @@ const StagingPage = struct {
     }
 
     fn deinit(self: *StagingPage, core_handles: *const core.Handles) void {
-        self.buffer.memory.unmap(core_handles.device);
         self.buffer.destroy(core_handles);
     }
 

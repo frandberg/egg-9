@@ -4,13 +4,14 @@ const engine_core = @import("core");
 const core = @import("../core.zig");
 const vk_format = @import("../format.zig");
 const Image = @import("Image.zig");
-const Memory = @import("Memory.zig");
+const vma = @import("vma");
+const memory_usage = @import("memory_usage.zig");
 
 const Graphics = engine_core.Graphics;
 const Texture = @This();
 
 image: Image,
-memory: Memory,
+allocation: vma.Allocation,
 format: Graphics.Format.Color,
 
 pub fn create(core_handles: *const core.Handles, desc: Graphics.Texture.Desc) !Texture {
@@ -34,14 +35,12 @@ pub fn create(core_handles: *const core.Handles, desc: Graphics.Texture.Desc) !T
         .initial_layout = .undefined,
     };
 
-    const handle = try core_handles.device.createImage(&create_info, core_handles.vk_allocator);
-    errdefer core_handles.device.destroyImage(handle, core_handles.vk_allocator);
-
-    const mem_req = core_handles.device.getImageMemoryRequirements(handle);
-    const memory = try Memory.alloc(core_handles, mem_req, .device_local);
-    errdefer memory.free(core_handles);
-
-    try core_handles.device.bindImageMemory(handle, memory.handle, 0);
+    const result = try core_handles.memory_allocator.createImage(
+        &create_info,
+        memory_usage.allocationInfo(.device_local),
+    );
+    errdefer core_handles.memory_allocator.destroyImage(result.image, result.allocation);
+    const handle = result.image;
 
     const view_create_info = vk.ImageViewCreateInfo{
         .image = handle,
@@ -73,15 +72,14 @@ pub fn create(core_handles: *const core.Handles, desc: Graphics.Texture.Desc) !T
             .size = desc.size,
             .last_usage = .undefined,
         },
-        .memory = memory,
+        .allocation = result.allocation,
         .format = desc.format,
     };
 }
 
 pub fn destroy(self: *const Texture, core_handles: *const core.Handles) void {
     core_handles.device.destroyImageView(self.image.view, core_handles.vk_allocator);
-    core_handles.device.destroyImage(self.image.handle, core_handles.vk_allocator);
-    self.memory.free(core_handles);
+    core_handles.memory_allocator.destroyImage(self.image.handle, self.allocation);
 }
 
 pub fn texelSize(format: Graphics.Format.Color) !usize {

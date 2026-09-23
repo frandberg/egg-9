@@ -12,6 +12,8 @@ const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
 const ShaderData = @import("ShaderData.zig");
+const CommandPool = @import("CommandPool.zig");
+const Target = @import("Target.zig");
 const Queue = @import("../Queue.zig");
 const TransferContext = @import("../TransferContext.zig");
 const Swapchain = @import("Swapchain.zig");
@@ -21,7 +23,6 @@ const utils = @import("utils");
 const assert = utils.assert;
 const log = std.log.scoped(.vulkan_resource_manager);
 const BufferMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, Buffer);
-const HostVisibleMemoryMap = std.AutoHashMapUnmanaged(Gfx.Buffer.Handle, []u8);
 const PipelineLayoutMap = std.AutoHashMapUnmanaged(Gfx.PipelineLayout.Handle, PipelineLayout);
 const PipelineMap = std.AutoHashMapUnmanaged(Gfx.Pipeline.Handle, Pipeline);
 const TextureMap = std.AutoHashMapUnmanaged(Gfx.Texture.Handle, Texture);
@@ -30,6 +31,8 @@ const ShaderDataLayoutMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.LayoutHandle
 const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetPoolHandle, ShaderData.SetPool);
 const ShaderDataSetMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetHandle, ShaderData.Set);
 const SwapchainMap = std.AutoHashMapUnmanaged(Gfx.Surface.Handle, Swapchain);
+const CommandPoolMap = std.AutoHashMapUnmanaged(Gfx.CommandPool.Handle, CommandPool.PerFrameCommandPool);
+const OffscreenTargetMap = std.AutoHashMapUnmanaged(Gfx.OffscreenTarget.Handle, Target.OffscreenTarget);
 
 const ResourceManager = @This();
 
@@ -39,7 +42,6 @@ allocator: std.mem.Allocator,
 core_handles: core.Handles,
 
 buffers: BufferMap = .empty,
-host_visible_buffer_memory: HostVisibleMemoryMap = .empty,
 textures: TextureMap = .empty,
 samplers: SamplerMap = .empty,
 shader_data_layouts: ShaderDataLayoutMap = .empty,
@@ -49,6 +51,8 @@ swapchains: SwapchainMap = .empty,
 active_writes: ActiveWriteStore = .{},
 pipeline_layouts: PipelineLayoutMap = .empty,
 pipelines: PipelineMap = .empty,
+command_pools: CommandPoolMap = .empty,
+offscreen_targets: OffscreenTargetMap = .empty,
 
 pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) ResourceManager {
     return .{
@@ -59,6 +63,18 @@ pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) ResourceMa
 
 pub fn deinit(self: *ResourceManager) void {
     assert(self.active_writes.count() == 0, "Cannot deinit Vulkan resources with active graphics writes", .{});
+
+    var offscreen_target_it = self.offscreen_targets.iterator();
+    while (offscreen_target_it.next()) |kv| {
+        kv.value_ptr.destroy(&self.core_handles);
+    }
+    self.offscreen_targets.deinit(self.allocator);
+
+    var command_pool_it = self.command_pools.iterator();
+    while (command_pool_it.next()) |kv| {
+        kv.value_ptr.destroy(self.allocator, &self.core_handles);
+    }
+    self.command_pools.deinit(self.allocator);
 
     var swapchain_it = self.swapchains.iterator();
     while (swapchain_it.next()) |kv| {
@@ -106,12 +122,8 @@ pub fn deinit(self: *ResourceManager) void {
 
     var buffer_it = self.buffers.iterator();
     while (buffer_it.next()) |kv| {
-        if (self.host_visible_buffer_memory.remove(kv.key_ptr.*)) {
-            kv.value_ptr.memory.unmap(self.core_handles.device);
-        }
         kv.value_ptr.destroy(&self.core_handles);
     }
-    self.host_visible_buffer_memory.deinit(self.allocator);
     self.buffers.deinit(self.allocator);
     self.active_writes.deinit(self.allocator);
 }
@@ -144,9 +156,6 @@ pub fn destroyBuffer(self: *ResourceManager, buffer_handle: BufferHandle) void {
         return;
     };
 
-    if (self.host_visible_buffer_memory.remove(buffer_handle)) {
-        buffer.memory.unmap(self.core_handles.device);
-    }
     buffer.destroy(&self.core_handles);
 }
 
@@ -155,7 +164,8 @@ pub fn getBuffer(self: *const ResourceManager, buffer_handle: BufferHandle) ?*Bu
 }
 
 pub fn mappedBufferMemory(self: *const ResourceManager, buffer_handle: BufferHandle) ?[]u8 {
-    return self.host_visible_buffer_memory.get(buffer_handle);
+    const buffer = self.buffers.getPtr(buffer_handle) orelse return null;
+    return buffer.mapped_data;
 }
 
 pub fn beginBufferWrite(self: *ResourceManager, transfer_ctx: *TransferContext, buffer_handle: BufferHandle, offset: u64, size: usize) !Gfx.Buffer.WriteDesc {
@@ -411,7 +421,18 @@ pub fn getShaderDataSet(self: *const ResourceManager, set_handle: Gfx.ShaderData
     return self.shader_data_sets.getPtr(set_handle);
 }
 
-pub fn writeShaderData(self: *ResourceManager, set_handle: Gfx.ShaderData.SetHandle, writes: []const Gfx.ShaderData.Write) !void {
+/// `frame_index` is `null` when the caller has no frame (the `Context` path). Writes naming an
+/// offscreen target are rejected there rather than silently resolving to slot 0.
+pub fn writeShaderData(
+    self: *ResourceManager,
+    set_handle: Gfx.ShaderData.SetHandle,
+    writes: []const Gfx.ShaderData.Write,
+    frame_index: ?usize,
+) !void {
+    if (frame_index == null and Gfx.ShaderData.writesNeedFrame(writes)) {
+        return error.OffscreenTargetNeedsFrameScopedWrite;
+    }
+
     const set = self.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
     const layout = self.getShaderDataLayout(set.layout_handle) orelse return error.ShaderDataLayoutNotFound;
 
@@ -424,14 +445,30 @@ pub fn writeShaderData(self: *ResourceManager, set_handle: Gfx.ShaderData.SetHan
         resolved_write.* = .{
             .binding = write.binding,
             .array_element = write.array_element,
-            .value = try self.resolveShaderDataValue(write.value),
+            .value = try self.resolveShaderDataValue(write.value, frame_index),
         };
     }
 
     try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved_writes);
 }
 
-fn resolveShaderDataValue(self: *const ResourceManager, value: Gfx.ShaderData.Value) !ShaderData.ResolvedValue {
+/// The one place a sampled-image binding becomes a view, so the only place a target's per-frame
+/// image has to be chosen.
+fn resolveTextureSourceView(self: *ResourceManager, source: Gfx.ShaderData.TextureSource, frame_index: ?usize) !vk.ImageView {
+    return switch (source) {
+        .texture => |texture_handle| blk: {
+            const texture = self.textures.getPtr(texture_handle) orelse return error.TextureNotFound;
+            break :blk texture.image.view;
+        },
+        .offscreen => |target_handle| blk: {
+            const slot = frame_index orelse return error.OffscreenTargetNeedsFrameScopedWrite;
+            const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
+            break :blk target.imageForFrame(slot).view;
+        },
+    };
+}
+
+fn resolveShaderDataValue(self: *ResourceManager, value: Gfx.ShaderData.Value, frame_index: ?usize) !ShaderData.ResolvedValue {
     return switch (value) {
         .uniform_buffer => |range| blk: {
             const buffer = self.buffers.getPtr(range.buffer) orelse return error.BufferNotFound;
@@ -449,10 +486,9 @@ fn resolveShaderDataValue(self: *const ResourceManager, value: Gfx.ShaderData.Va
                 .size = range.size,
             } };
         },
-        .texture => |texture_handle| blk: {
-            const texture = self.textures.getPtr(texture_handle) orelse return error.TextureNotFound;
+        .texture => |source| blk: {
             break :blk .{ .texture = .{
-                .image_view = texture.image.view,
+                .image_view = try self.resolveTextureSourceView(source, frame_index),
             } };
         },
         .sampler => |sampler_handle| blk: {
@@ -460,10 +496,9 @@ fn resolveShaderDataValue(self: *const ResourceManager, value: Gfx.ShaderData.Va
             break :blk .{ .sampler = sampler.handle };
         },
         .texture_sampler => |pair| blk: {
-            const texture = self.textures.getPtr(pair.texture) orelse return error.TextureNotFound;
             const sampler = self.samplers.getPtr(pair.sampler) orelse return error.SamplerNotFound;
             break :blk .{ .texture_sampler = .{
-                .image_view = texture.image.view,
+                .image_view = try self.resolveTextureSourceView(pair.texture, frame_index),
                 .sampler = sampler.handle,
             } };
         },
@@ -489,6 +524,67 @@ pub fn freeShaderDataSet(self: *ResourceManager, set_handle: Gfx.ShaderData.SetH
     switch (pool_union.*) {
         .persistent => |*pool| pool.free(&self.core_handles, set.handle, set.cost),
         .transient => log.err("Trying to free persistent shader data set {f} from transient pool: {f}", .{ set_handle, set.pool_handle }),
+    }
+}
+
+pub fn createOffscreenTarget(self: *ResourceManager, target_handle: Gfx.OffscreenTarget.Handle, desc: Gfx.OffscreenTarget.Desc) !void {
+    if (self.offscreen_targets.contains(target_handle)) return error.OffscreenTargetAlreadyExists;
+
+    const target = try Target.OffscreenTarget.create(&self.core_handles, desc);
+    errdefer target.destroy(&self.core_handles);
+
+    try self.offscreen_targets.put(self.allocator, target_handle, target);
+}
+
+pub fn destroyOffscreenTarget(self: *ResourceManager, target_handle: Gfx.OffscreenTarget.Handle) void {
+    const target = if (self.offscreen_targets.fetchRemove(target_handle)) |kv| kv.value else {
+        log.err("Trying to destroy non-existent offscreen target: {f}", .{target_handle});
+        return;
+    };
+
+    // Its images may still be in flight, and there is no deferred-destruction queue. Same blunt
+    // instrument `destroySurface` uses for swapchain images, and for the same reason: this happens
+    // on resize and teardown, not per frame.
+    self.core_handles.device.deviceWaitIdle() catch |err| {
+        log.err("failed to wait for device idle before destroying offscreen target: {}", .{err});
+    };
+
+    target.destroy(&self.core_handles);
+}
+
+pub fn getOffscreenTarget(self: *ResourceManager, target_handle: Gfx.OffscreenTarget.Handle) ?*Target.OffscreenTarget {
+    return self.offscreen_targets.getPtr(target_handle);
+}
+
+pub fn createCommandPool(self: *ResourceManager, pool_handle: Gfx.CommandPool.Handle) !void {
+    if (self.command_pools.contains(pool_handle)) return error.CommandPoolAlreadyExists;
+
+    var pool = try CommandPool.PerFrameCommandPool.create(&self.core_handles, self.core_handles.graphics_queue.family_index);
+    errdefer pool.destroy(self.allocator, &self.core_handles);
+
+    try self.command_pools.put(self.allocator, pool_handle, pool);
+}
+
+pub fn destroyCommandPool(self: *ResourceManager, pool_handle: Gfx.CommandPool.Handle) void {
+    var pool = if (self.command_pools.fetchRemove(pool_handle)) |kv| kv.value else {
+        log.err("Trying to destroy non-existent command pool: {f}", .{pool_handle});
+        return;
+    };
+
+    pool.destroy(self.allocator, &self.core_handles);
+}
+
+pub fn acquireCommandBuffer(self: *ResourceManager, pool_handle: Gfx.CommandPool.Handle, frame_index: usize) !vk.CommandBufferProxy {
+    const pool = self.command_pools.getPtr(pool_handle) orelse return error.CommandPoolNotFound;
+    return try pool.acquire(self.allocator, &self.core_handles, frame_index);
+}
+
+/// Recycle every command pool's slot for `frame_index`. Only safe once that frame slot's previous
+/// submission has retired — see `RenderContext.begin`.
+pub fn resetCommandPools(self: *ResourceManager, frame_index: usize) !void {
+    var it = self.command_pools.iterator();
+    while (it.next()) |kv| {
+        try kv.value_ptr.reset(&self.core_handles, frame_index);
     }
 }
 
@@ -575,23 +671,16 @@ pub fn destroyPipelineLayout(self: *ResourceManager, layout_handle: Gfx.Pipeline
 fn createBuffer(self: *ResourceManager, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo) !void {
     if (self.buffers.contains(buffer_handle)) return error.BufferAlreadyExists;
 
-    var buffer = try Buffer.create(&self.core_handles, create_info);
+    // Host-visible buffers come back from VMA already mapped, so there is nothing to map here.
+    const buffer = try Buffer.create(&self.core_handles, create_info);
     errdefer buffer.destroy(&self.core_handles);
-
-    if (create_info.memory_kind == .host_visible) {
-        const mapped_memory = try buffer.memory.map(self.core_handles.device, 0, buffer.size);
-        errdefer buffer.memory.unmap(self.core_handles.device);
-        try self.host_visible_buffer_memory.put(self.allocator, buffer_handle, mapped_memory);
-    }
 
     try self.buffers.put(self.allocator, buffer_handle, buffer);
 }
 
 pub fn uploadHostVisibleBuffer(self: *ResourceManager, buffer_handle: BufferHandle, offset: u64, size: usize, reader: *std.Io.Reader) !void {
     const buffer = self.buffers.getPtr(buffer_handle) orelse return error.BufferNotFound;
-    const mapped_memory = self.host_visible_buffer_memory.get(buffer_handle) orelse return error.BufferIsNotHostVisible;
-
-    if (buffer.memory.kind != .host_visible) return error.BufferIsNotHostVisible;
+    const mapped_memory = buffer.mapped_data orelse return error.BufferIsNotHostVisible;
 
     const offset_usize: usize = @intCast(offset);
     if (offset_usize + size > mapped_memory.len) return error.UploadOutOfBounds;

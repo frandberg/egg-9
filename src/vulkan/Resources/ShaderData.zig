@@ -6,7 +6,7 @@ const core = @import("../core.zig");
 const common = @import("../common.zig");
 
 const Gfx = engine_core.Graphics;
-const max_frames_in_flight = common.max_frames_in_flight;
+const max_supported_frames_in_flight = common.max_supported_frames_in_flight;
 
 pub const Layout = struct {
     handle: vk.DescriptorSetLayout,
@@ -115,18 +115,22 @@ pub const PersistentSetPool = struct {
 };
 
 pub const TransientSetPool = struct {
-    pools: [max_frames_in_flight]vk.DescriptorPool,
+    pools: [max_supported_frames_in_flight]vk.DescriptorPool,
     capacity: Gfx.ShaderData.SetPoolCapacity,
-    used: [max_frames_in_flight]Gfx.ShaderData.SetPoolCapacity,
+    used: [max_supported_frames_in_flight]Gfx.ShaderData.SetPoolCapacity,
+    /// How many of `pools` are live. Recorded at creation so teardown uses the count this pool was
+    /// built with, not whatever the current policy happens to be.
+    slot_count: u32,
 
     pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity) !TransientSetPool {
-        var pools: [max_frames_in_flight]vk.DescriptorPool = undefined;
+        const slot_count = core_handles.max_frames_in_flight;
+        var pools: [max_supported_frames_in_flight]vk.DescriptorPool = undefined;
         var initialized: usize = 0;
         errdefer for (pools[0..initialized]) |pool| {
             core_handles.device.destroyDescriptorPool(pool, core_handles.vk_allocator);
         };
 
-        for (&pools) |*pool| {
+        for (pools[0..slot_count]) |*pool| {
             pool.* = try createDescriptorPool(allocator, core_handles, capacity, .{});
             initialized += 1;
         }
@@ -134,12 +138,13 @@ pub const TransientSetPool = struct {
         return .{
             .pools = pools,
             .capacity = capacity,
-            .used = [_]Gfx.ShaderData.SetPoolCapacity{.{ .sets = 0 }} ** max_frames_in_flight,
+            .used = @splat(.{ .sets = 0 }),
+            .slot_count = slot_count,
         };
     }
 
     pub fn destroy(self: TransientSetPool, core_handles: *const core.Handles) void {
-        for (self.pools) |pool| {
+        for (self.pools[0..self.slot_count]) |pool| {
             core_handles.device.destroyDescriptorPool(pool, core_handles.vk_allocator);
         }
     }

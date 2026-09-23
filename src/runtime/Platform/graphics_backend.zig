@@ -46,9 +46,10 @@ pub fn GraphicsBackend(
             allocator: std.mem.Allocator,
             bootstrap: Bootstrap,
             window_system_api: ?core.WindowSystemApi,
+            environ: *std.process.Environ.Map,
         ) !Self {
             return switch (bootstrap) {
-                .vulkan => |loader| .{ .vulkan = try VulkanBackend.init(allocator, loader, window_system_api) },
+                .vulkan => |loader| .{ .vulkan = try VulkanBackend.init(allocator, loader, window_system_api, environ) },
             };
         }
 
@@ -64,7 +65,7 @@ pub fn GraphicsBackend(
             };
         }
 
-        pub fn beginRendering(self: *Self) !core.Renderer {
+        pub fn beginRendering(self: *Self) !core.rendering.Frame {
             return switch (self.*) {
                 .vulkan => |*vulkan_backend| vulkan_backend.beginRendering(),
             };

@@ -67,10 +67,12 @@ fn orthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f3
     const height = top - bottom;
     const depth = far - near;
 
+    // Y is negated so world +y is *up* on screen, which is what `bottom`/`top` imply. Vulkan's NDC
+    // has +y pointing down, so passing y through unchanged would render the axis inverted.
     return .{
         .{ 2.0 / width, 0.0, 0.0, 0.0 },
-        .{ 0.0, 2.0 / height, 0.0, 0.0 },
+        .{ 0.0, -2.0 / height, 0.0, 0.0 },
         .{ 0.0, 0.0, 1.0 / depth, 0.0 },
-        .{ -(right + left) / width, -(top + bottom) / height, -near / depth, 1.0 },
+        .{ -(right + left) / width, (top + bottom) / height, -near / depth, 1.0 },
     };
 }
