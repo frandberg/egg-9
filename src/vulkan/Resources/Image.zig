@@ -44,11 +44,32 @@ pub const Usage = enum {
 };
 
 pub fn transition(self: *Image, cmd_buffer: CommandBuffer, new_usage: Usage) void {
+    self.transitionInner(cmd_buffer, new_usage, .consumed_here);
+}
+
+/// Transition the layout on a queue that will *not* be the one consuming the result — an upload on
+/// the transfer queue handing an image to the graphics queue.
+///
+/// The destination stage and access are `NONE`, matching the release half of the canonical
+/// release/acquire pattern: the consuming stage belongs to the other queue, so it cannot be named
+/// here. A transfer-only family has no `vertex_shader`/`fragment_shader` stage at all, and naming
+/// one is a validation error.
+///
+/// There are no queue family indices because staged resources use *concurrent* sharing, so there is
+/// no ownership to transfer — the semaphore between the two submissions carries the dependency. The
+/// layout change itself still happens, which is the only reason this barrier exists.
+pub fn release(self: *Image, cmd_buffer: CommandBuffer, new_usage: Usage) void {
+    self.transitionInner(cmd_buffer, new_usage, .consumed_elsewhere);
+}
+
+const Consumer = enum { consumed_here, consumed_elsewhere };
+
+fn transitionInner(self: *Image, cmd_buffer: CommandBuffer, new_usage: Usage, consumer: Consumer) void {
     const old_usage = self.last_usage;
 
     if (old_usage == new_usage) return;
 
-    const pipeline_barrier = self.barrier(self.last_usage, new_usage);
+    const pipeline_barrier = self.barrier(old_usage, new_usage, consumer);
 
     const dep_info = vk.DependencyInfo{
         .image_memory_barrier_count = 1,
@@ -70,6 +91,7 @@ fn barrier(
     self: *const Image,
     old_usage: Usage,
     new_usage: Usage,
+    consumer: Consumer,
 ) vk.ImageMemoryBarrier2 {
     const old_state = stateFromUsage(old_usage);
     const new_state = stateFromUsage(new_usage);
@@ -78,8 +100,15 @@ fn barrier(
         .src_stage_mask = old_state.stage,
         .src_access_mask = old_state.access,
 
-        .dst_stage_mask = new_state.stage,
-        .dst_access_mask = new_state.access,
+        // `NONE` when the consumer is on another queue: its stage does not exist here.
+        .dst_stage_mask = switch (consumer) {
+            .consumed_here => new_state.stage,
+            .consumed_elsewhere => .{},
+        },
+        .dst_access_mask = switch (consumer) {
+            .consumed_here => new_state.access,
+            .consumed_elsewhere => .{},
+        },
 
         .old_layout = old_state.layout,
         .new_layout = new_state.layout,

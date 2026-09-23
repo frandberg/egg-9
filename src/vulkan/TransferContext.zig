@@ -120,11 +120,25 @@ pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: St
     };
 
     const page = self.staging_pool.pagePtr(allocation.page_index);
-    try dst.transition(slot.cmd_buffer, .transfer_dst);
-    slot.cmd_buffer.copyBuffer(page.buffer.handle, dst.handle, &.{copy});
-    if (dst.usage_set.binding) |binding| {
-        try dst.transition(slot.cmd_buffer, .{ .binding = binding });
+
+    // Already staged into once: `transition` would no-op, so order this copy after the last one
+    // explicitly. Without it two writes to the same buffer in one batch would race.
+    if (dst.currentUsageIsTransferDst()) {
+        dst.barrierBetweenTransfers(slot.cmd_buffer);
+    } else {
+        try dst.transition(slot.cmd_buffer, .transfer_dst);
     }
+
+    slot.cmd_buffer.copyBuffer(page.buffer.handle, dst.handle, &.{copy});
+
+    // No transition back to the binding usage. A buffer has no layout, so the only thing such a
+    // barrier could do is make the write available — which the timeline signal on this submission
+    // already does, and which the frame's wait makes visible. Naming the binding stage here was an
+    // artifact of copies and draws sharing one submission: `index_input`/`vertex_attribute_input`
+    // do not exist on a transfer-only queue at all.
+    //
+    // `current_usage` deliberately stays `.transfer_dst`, which keeps the *source* side of any
+    // later transfer-queue barrier legal too.
     try self.commitStaging(slot_index, allocation);
     slot.has_commands = true;
 }
@@ -192,7 +206,9 @@ pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) !void {
     const page = self.staging_pool.pagePtr(allocation.page_index);
     dst.image.transition(slot.cmd_buffer, .transfer_dst);
     slot.cmd_buffer.copyBufferToImage(page.buffer.handle, dst.image.handle, .transfer_dst_optimal, &.{region});
-    dst.image.transition(slot.cmd_buffer, .shader_read);
+    // Release-shaped: the layout must change, but `shader_read`'s stage belongs to the graphics
+    // queue and cannot be named on this one.
+    dst.image.release(slot.cmd_buffer, .shader_read);
     try self.commitStaging(slot_index, allocation);
     slot.has_commands = true;
 }

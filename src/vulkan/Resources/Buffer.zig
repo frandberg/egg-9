@@ -127,6 +127,26 @@ pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: U
     self.current_usage = new_usage;
 }
 
+/// Order a copy into this buffer after a previous copy into it.
+///
+/// `transition` cannot do this: it no-ops when the usage is unchanged, and consecutive copies in one
+/// command buffer have no implicit memory dependency. Both sides are transfer stages, so this is
+/// legal on a transfer-only queue — unlike naming the buffer's binding usage.
+pub fn currentUsageIsTransferDst(self: *const Buffer) bool {
+    return self.current_usage == .transfer_dst;
+}
+
+pub fn barrierBetweenTransfers(self: *const Buffer, cmd_buffer: vk.CommandBufferProxy) void {
+    const pipeline_barrier = self.pipelineBarrier(0, self.size, State.transfer_dst);
+
+    const dep_info = vk.DependencyInfo{
+        .buffer_memory_barrier_count = 1,
+        .p_buffer_memory_barriers = @ptrCast(&pipeline_barrier),
+    };
+
+    cmd_buffer.pipelineBarrier2(&dep_info);
+}
+
 fn pipelineBarrier(
     self: *const Buffer,
     offset: u64,
