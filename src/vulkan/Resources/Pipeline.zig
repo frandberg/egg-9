@@ -19,6 +19,7 @@ pub const GraphicsDesc = struct {
     color_formats: []const Gfx.Format.Color,
     depth_format: ?Gfx.Format.Depth = null,
     depth_state: ?Gfx.Pipeline.DepthState = null,
+    blend: ?Gfx.Pipeline.BlendState = null,
 
     pub fn fromGraphicsDesc(desc: Gfx.Pipeline.GraphicsDesc) GraphicsDesc {
         return .{
@@ -29,6 +30,7 @@ pub const GraphicsDesc = struct {
             .color_formats = desc.color_formats,
             .depth_format = desc.depth_format,
             .depth_state = desc.depth_state,
+            .blend = desc.blend,
         };
     }
 };
@@ -117,8 +119,20 @@ pub fn createGraphics(
 
     const color_blend_attachments = try allocator.alloc(vk.PipelineColorBlendAttachmentState, desc.color_formats.len);
     defer allocator.free(color_blend_attachments);
+    // One blend state covers every colour attachment. Vulkan allows per-attachment blending, but
+    // nothing renders to multiple colour targets yet, and a slice would have to be kept in step with
+    // `color_formats` for no benefit today.
     for (color_blend_attachments) |*attachment| {
-        attachment.* = .{
+        attachment.* = if (desc.blend) |blend| .{
+            .blend_enable = .true,
+            .src_color_blend_factor = blendFactorToVk(blend.src_color),
+            .dst_color_blend_factor = blendFactorToVk(blend.dst_color),
+            .color_blend_op = blendOpToVk(blend.color_op),
+            .src_alpha_blend_factor = blendFactorToVk(blend.src_alpha),
+            .dst_alpha_blend_factor = blendFactorToVk(blend.dst_alpha),
+            .alpha_blend_op = blendOpToVk(blend.alpha_op),
+            .color_write_mask = .{ .r_bit = true, .g_bit = true, .b_bit = true, .a_bit = true },
+        } else .{
             .blend_enable = .false,
             .src_color_blend_factor = .one,
             .dst_color_blend_factor = .zero,
@@ -229,5 +243,31 @@ fn compareOpToVk(op: Gfx.Pipeline.CompareOp) vk.CompareOp {
         .not_equal => .not_equal,
         .greater_or_equal => .greater_or_equal,
         .always => .always,
+    };
+}
+
+fn blendFactorToVk(factor: Gfx.Pipeline.BlendFactor) vk.BlendFactor {
+    return switch (factor) {
+        .zero => .zero,
+        .one => .one,
+        .src_color => .src_color,
+        .one_minus_src_color => .one_minus_src_color,
+        .dst_color => .dst_color,
+        .one_minus_dst_color => .one_minus_dst_color,
+        .src_alpha => .src_alpha,
+        .one_minus_src_alpha => .one_minus_src_alpha,
+        .dst_alpha => .dst_alpha,
+        .one_minus_dst_alpha => .one_minus_dst_alpha,
+        .src_alpha_saturate => .src_alpha_saturate,
+    };
+}
+
+fn blendOpToVk(op: Gfx.Pipeline.BlendOp) vk.BlendOp {
+    return switch (op) {
+        .add => .add,
+        .subtract => .subtract,
+        .reverse_subtract => .reverse_subtract,
+        .min => .min,
+        .max => .max,
     };
 }
