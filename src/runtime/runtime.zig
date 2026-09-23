@@ -6,6 +6,8 @@ const presentation = @import("presentation.zig");
 const assets = @import("assets.zig");
 const AssetManager = @import("AssetManager/Manager.zig").Manager;
 const shutdown = @import("shutdown.zig");
+const input = @import("input.zig");
+const InputState = @import("InputState.zig");
 
 pub const Config = core.Config;
 
@@ -27,9 +29,10 @@ pub fn Runtime(comptime config: Config) type {
         application_state: ?*anyopaque = null,
         frame_arena: std.heap.ArenaAllocator,
 
-        fixed_time_step: std.Io.Duration = .fromSeconds(1 / 60),
+        fixed_time_step: std.Io.Duration = .fromNanoseconds(@divTrunc(std.time.ns_per_s, 60)),
         is_running: std.atomic.Value(bool) = .init(true),
         controls: core.RuntimeControls,
+        input_state: InputState = .{},
         shutdown: shutdown.State = .{},
 
         window_system: if (config.hasWindowSystem()) WindowSystemBackend else void,
@@ -40,7 +43,7 @@ pub fn Runtime(comptime config: Config) type {
         pub const RuntimeContext = core.RuntimeContext(config);
 
         pub const Desc = struct {
-            fixed_time_step: std.Io.Duration = .fromSeconds(1 / 60),
+            fixed_time_step: std.Io.Duration = .fromNanoseconds(@divTrunc(std.time.ns_per_s, 60)),
         };
 
         const Self = @This();
@@ -159,9 +162,16 @@ pub fn Runtime(comptime config: Config) type {
         }
 
         fn processEvents(self: *Self) void {
-            const events = self.windowSystemBackend().pollEvents(self.allocator);
-            defer self.allocator.free(events);
+            // Before draining, not after: the per-frame parts of the input state have to describe
+            // the frame the app is about to run. Clearing afterwards makes every edge query and
+            // delta read a frame late, which presents as input lag.
+            self.input_state.beginFrame();
+
+            // From the frame arena, which was just reset — input makes this path busy enough that
+            // a per-frame alloc/free through the general allocator is not worth it.
+            const events = self.windowSystemBackend().pollEvents(self.frame_arena.allocator());
             for (events) |event| {
+                self.input_state.apply(event);
                 self.dispatchEvent(event);
             }
         }
@@ -218,6 +228,7 @@ pub fn Runtime(comptime config: Config) type {
             ctx.controls = &self.controls;
             if (config.window_system != null) {
                 ctx.services.window_system = self.window_system.context();
+                ctx.services.input = input.create(Self, config, self);
             }
             if (config.graphics != null) {
                 ctx.services.graphics = self.graphics.graphicsContext();
