@@ -18,6 +18,7 @@ pub fn create(core_handles: *const core.Handles, desc: Graphics.Texture.Desc) !T
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;
 
     const format = vk_format.toVulkanColor(desc.format);
+    const sharing = core_handles.sharingWithTransfer();
     const create_info = vk.ImageCreateInfo{
         .image_type = .@"2d",
         .format = format,
@@ -31,7 +32,10 @@ pub fn create(core_handles: *const core.Handles, desc: Graphics.Texture.Desc) !T
         .samples = .{ .@"1_bit" = true },
         .tiling = .optimal,
         .usage = .{ .transfer_dst_bit = true, .sampled_bit = true },
-        .sharing_mode = .exclusive,
+        // Written on the transfer queue, sampled on graphics.
+        .sharing_mode = sharing.mode,
+        .queue_family_index_count = sharing.family_count,
+        .p_queue_family_indices = sharing.indices(),
         .initial_layout = .undefined,
     };
 

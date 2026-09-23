@@ -7,7 +7,9 @@ const FrameContext = @This();
 
 arena: std.heap.ArenaAllocator,
 acquired_targets: std.ArrayList(AcquiredTarget),
-submission_tracker: Queue.SubmissionTracker = .{},
+/// Set when this slot's frame is submitted, cleared once the GPU has finished it. Waiting on it is
+/// what paces the CPU against the GPU.
+ticket: ?Queue.SubmissionTicket = null,
 
 const AcquiredTarget = struct {
     image: *Image,
@@ -25,10 +27,8 @@ pub fn deinit(self: *FrameContext) void {
     self.arena.deinit();
 }
 
-pub fn begin(self: *FrameContext) !void {
+pub fn begin(self: *FrameContext) void {
     self.reset();
-
-    try self.submission_tracker.beginRecording();
 }
 
 /// Restore every target acquired this frame to the usage it was registered with.

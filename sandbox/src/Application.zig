@@ -73,6 +73,10 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     const texture_handle = asset_names.test_texture;
     try runtime_ctx.assets().loadTexture(texture_handle);
     errdefer runtime_ctx.assets().unload(.{ .texture = texture_handle });
+    // The copy runs on the transfer queue, so the texture is not resident the moment `loadTexture`
+    // returns. Blocking is fine here — this is startup, not a frame. A system that loads while
+    // rendering should poll `texture()` and draw a placeholder instead.
+    try runtime_ctx.assets().waitUntilResident(texture_handle);
     // Resolved once here because `BatchRenderer.Quad` holds a *resource* handle and quads are added
     // up front. Systems that want to stay unloadable hold the asset handle and resolve per use.
     const texture = runtime_ctx.assets().texture(texture_handle) orelse return error.AssetNotLoaded;

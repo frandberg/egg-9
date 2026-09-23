@@ -36,13 +36,28 @@ pub fn Assets(comptime config: Config) type {
 
         /// Decodes and uploads a texture. Idempotent, so callers needn't track what they loaded.
         ///
-        /// The upload is staged, not immediate: it becomes resident at the next frame's submit.
-        /// Sampling it in that frame is fine — the barrier is recorded in the same command stream.
+        /// Staging only: the copy runs on the transfer queue, independently of frames, and the
+        /// texture is **not** resident when this returns. `texture` keeps returning `null` until the
+        /// GPU finishes the copy, which is what callers substitute a placeholder for.
+        ///
+        /// Use `waitUntilResident` where blocking is acceptable (startup), or poll `texture` every
+        /// frame where it is not.
         pub fn loadTexture(self: Self, handle: TextureHandle) !void {
             if (comptime !config.hasGraphics()) {
                 @compileError("Texture assets require graphics to be configured.");
             }
             return self.vtab.loadTexture(self.ctx, handle);
+        }
+
+        /// Submit staged uploads and block until `handle`'s copy has completed.
+        ///
+        /// For load-time paths only. A system that runs every frame should poll `texture` and draw
+        /// a placeholder while it is `null`, rather than stalling on the GPU.
+        pub fn waitUntilResident(self: Self, handle: TextureHandle) !void {
+            if (comptime !config.hasGraphics()) {
+                @compileError("Texture assets require graphics to be configured.");
+            }
+            return self.vtab.waitUntilResident(self.ctx, handle);
         }
 
         /// Reads a shader's SPIR-V. Idempotent. Works without graphics — it touches no GPU.
@@ -82,6 +97,10 @@ pub fn Assets(comptime config: Config) type {
                 void,
             texture: if (config.hasGraphics())
                 *const fn (*anyopaque, TextureHandle) ?Graphics.Texture.Handle
+            else
+                void,
+            waitUntilResident: if (config.hasGraphics())
+                *const fn (*anyopaque, TextureHandle) anyerror!void
             else
                 void,
             loadShader: *const fn (*anyopaque, ShaderHandle) anyerror!void,

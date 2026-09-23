@@ -140,6 +140,10 @@ pub fn Runtime(comptime config: Config) type {
                     try self.renderApplication();
                 }
                 if (config.graphics != null) {
+                    // Backstop, not a dependency: uploads submit on their own schedule, but without
+                    // this a staged upload with no explicit flush would sit unsubmitted forever.
+                    // It bounds latency; it does not make the frame wait for anything.
+                    try self.graphicsBackend().flushUploads();
                     try self.graphicsBackend().submit();
                 }
                 if (config.graphics != null and comptime config.graphics.?.enablePresentation()) {

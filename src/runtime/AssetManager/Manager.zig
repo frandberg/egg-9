@@ -20,8 +20,15 @@ pub const Config = core.Config;
 /// Whatever a loaded asset became. Sized to the largest payload, which is fine at two variants.
 /// The resource an asset became. Access returns these directly, so nothing on the read path has to
 /// consult the manifest.
+const LoadedTexture = struct {
+    handle: Graphics.Texture.Handle,
+    /// The upload ticket covering this texture's copy. It is only resident once the transfer queue
+    /// has passed this value — see `Manager.texture`.
+    upload_ticket: u64,
+};
+
 const Loaded = union(asset.Kind) {
-    texture: Graphics.Texture.Handle,
+    texture: LoadedTexture,
     /// Kept resident so a pipeline can be rebuilt without re-reading the file. `entry_point` is
     /// borrowed from the manifest metadata, which lives as long as the manager's arena.
     shader: Graphics.Pipeline.ShaderCode,
@@ -83,7 +90,7 @@ pub fn deinit(self: *Self) void {
     var it = self.loaded.iterator();
     while (it.next()) |kv| {
         switch (kv.value_ptr.*) {
-            .texture => |handle| if (comptime config.hasGraphics()) self.graphics.destroyTexture(handle),
+            .texture => |loaded_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_texture.handle),
             .shader => |shader| self.allocator.free(shader.code),
         }
     }
@@ -128,17 +135,48 @@ pub fn loadTexture(self: *Self, handle: asset.TextureHandle) !void {
     errdefer self.graphics.destroyTexture(gpu_texture);
 
     try self.upload(gpu_texture, image);
-    try self.loaded.put(self.allocator, asset_handle, .{ .texture = gpu_texture });
+
+    // Staged, not yet copied. The ticket names the batch this upload rides in, so `texture` can
+    // tell whether the GPU has actually finished with it.
+    const upload_ticket = self.graphics.pendingUploadTicket();
+    try self.loaded.put(self.allocator, asset_handle, .{ .texture = .{
+        .handle = gpu_texture,
+        .upload_ticket = upload_ticket,
+    } });
 }
 
 /// The loaded texture, or null if it has not been loaded. Never loads and never fails: a renderer
 /// can resolve per frame and fall back to a placeholder without an error path or a hidden decode.
+/// The GPU texture, or `null` while it is not yet resident.
+///
+/// "Resident" means the upload has *completed on the GPU*, not merely that `loadTexture` returned.
+/// Uploads run on the transfer queue independently of frames, so a texture loaded now typically
+/// becomes available a short time later. Callers substitute a placeholder until then — see
+/// `core.Assets`.
 pub fn texture(self: *const Self, handle: asset.TextureHandle) ?Graphics.Texture.Handle {
     if (comptime !config.hasGraphics()) {
         @compileError("Texture assets require graphics to be configured.");
     }
     const loaded = self.loaded.get(.{ .texture = handle }) orelse return null;
-    return loaded.texture;
+    const completed = self.graphics.completedUploads() catch return null;
+    if (loaded.texture.upload_ticket > completed) return null;
+    return loaded.texture.handle;
+}
+
+/// Block until `handle`'s upload has completed. Intended for load-time paths where blocking is
+/// appropriate; anything rendering every frame should poll `texture` and use a placeholder instead.
+pub fn waitUntilResident(self: *Self, handle: asset.TextureHandle) !void {
+    if (comptime !config.hasGraphics()) {
+        @compileError("Texture assets require graphics to be configured.");
+    }
+    const loaded = self.loaded.get(.{ .texture = handle }) orelse return error.AssetNotLoaded;
+
+    // Nothing will complete if the batch is still sitting unsubmitted.
+    try self.graphics.flushUploads();
+
+    while (loaded.texture.upload_ticket > try self.graphics.completedUploads()) {
+        std.atomic.spinLoopHint();
+    }
 }
 
 /// Copies row by row using the pitch the backend actually handed back. A flat `@memcpy` only works
@@ -210,7 +248,7 @@ fn readSpirv(self: *Self, path: []const u8) ![]const u32 {
 pub fn unload(self: *Self, handle: asset.Handle) void {
     const kv = self.loaded.fetchRemove(handle) orelse return;
     switch (kv.value) {
-        .texture => |gpu_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(gpu_texture),
+        .texture => |loaded_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_texture.handle),
         .shader => |shader| self.allocator.free(shader.code),
     }
 }

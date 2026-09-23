@@ -63,8 +63,10 @@ pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) RenderCont
 
 pub fn deinit(self: *RenderContext) void {
     for (self.frame_ctxs[0..self.core_handles.max_frames_in_flight]) |*frame| {
-        frame.submission_tracker.cancel();
-        frame.submission_tracker.waitAndReset(self.core_handles.device, std.math.maxInt(u64)) catch {};
+        if (frame.ticket) |ticket| {
+            ticket.wait(self.core_handles.device, std.math.maxInt(u64)) catch {};
+            frame.ticket = null;
+        }
         frame.deinit();
     }
 }
@@ -77,11 +79,14 @@ pub fn begin(self: *RenderContext, resource_manager: *ResourceManager) !void {
     const frame_ctx = &self.frame_ctxs[frame_ctx_idx];
 
     // Everything below recycles this slot's per-frame state, so it has to come after the wait.
-    try frame_ctx.submission_tracker.waitAndReset(self.core_handles.device, std.math.maxInt(u64));
+    if (frame_ctx.ticket) |ticket| {
+        try ticket.wait(self.core_handles.device, std.math.maxInt(u64));
+        frame_ctx.ticket = null;
+    }
     try resource_manager.resetTransientShaderDataSetPools(frame_ctx_idx);
     try resource_manager.resetCommandPools(frame_ctx_idx);
 
-    try frame_ctx.begin();
+    frame_ctx.begin();
 
     // Lives in the frame arena, which `frame_ctx.begin` just reset.
     self.recorders = .empty;
@@ -142,22 +147,34 @@ pub fn end(self: *RenderContext) !void {
     }
 }
 
-pub fn submit(self: *RenderContext, builder: *Queue.SubmissionBuilder) !void {
-    const frame_context = self.currentFrameContext() orelse return error.NoActiveFrame;
-
-    try builder.trackSubmission(&frame_context.submission_tracker);
+/// The command buffers recorded this frame, in the order they were vended. Valid until the frame
+/// ends; the caller composes them into a submission rather than this pushing into a shared builder.
+pub fn commandBuffers(self: *RenderContext, out: *std.ArrayList(vk.CommandBuffer), allocator: std.mem.Allocator) !void {
     for (self.recorders.items) |recorder| {
-        try builder.addCommandBuffer(recorder.cmd_buffer.handle);
+        try out.append(allocator, recorder.cmd_buffer.handle);
     }
+}
 
+/// Hand the frame its ticket and close it. Called after the submission actually succeeded, so a
+/// failed submit simply leaves the frame without one.
+pub fn finishFrame(self: *RenderContext, ticket: Queue.SubmissionTicket) void {
+    if (self.currentFrameContext()) |frame_context| {
+        frame_context.ticket = ticket;
+    }
     self.frame_index += 1;
     self.frame_ctx_idx = null;
     self.recorders = .empty;
 }
 
+/// The arena backing this frame's scratch, for callers composing its submission.
+pub fn frameAllocator(self: *RenderContext) ?std.mem.Allocator {
+    const frame_context = self.currentFrameContext() orelse return null;
+    return frame_context.allocator();
+}
+
 pub fn cancelFrame(self: *RenderContext) void {
     if (self.currentFrameContext()) |frame| {
-        frame.submission_tracker.cancel();
+        frame.ticket = null;
     }
     self.frame_ctx_idx = null;
     self.recorders = .empty;

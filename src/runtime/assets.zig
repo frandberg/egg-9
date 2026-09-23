@@ -20,6 +20,7 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
             // compile errors there, so their addresses cannot be taken either.
             .loadTexture = if (config.hasGraphics()) &loadTexture else {},
             .texture = if (config.hasGraphics()) &texture else {},
+            .waitUntilResident = if (config.hasGraphics()) &waitUntilResident else {},
             .loadShader = &loadShader,
             .shaderCode = &shaderCode,
             .unload = &unload,
@@ -33,6 +34,11 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
         fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?core.Graphics.Texture.Handle {
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
             return runtime.asset_manager.texture(handle);
+        }
+
+        fn waitUntilResident(ctx: *anyopaque, handle: asset.TextureHandle) anyerror!void {
+            const runtime: *Runtime = @ptrCast(@alignCast(ctx));
+            return runtime.asset_manager.waitUntilResident(handle);
         }
 
         fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) anyerror!void {

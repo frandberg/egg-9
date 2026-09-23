@@ -1,4 +1,5 @@
 const std = @import("std");
+const vk = @import("vulkan");
 const RenderContext = @import("renderer/RenderContext.zig");
 const TransferContext = @import("TransferContext.zig");
 const core = @import("core.zig");
@@ -40,7 +41,8 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             wsi_api: ?config.WindowSystemApi,
             environ: *std.process.Environ.Map,
         ) !VulkanBackend {
-            var vulkan_core = try VulkanCore.init(allocator, loader, wsi_api);
+            const transfer_preference = try common.readTransferQueuePreference(environ);
+            var vulkan_core = try VulkanCore.init(allocator, loader, wsi_api, transfer_preference);
             errdefer vulkan_core.deinit();
 
             const max_frames_in_flight = try common.readMaxFramesInFlight(environ);
@@ -93,27 +95,69 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             try self.resource_manager.createSurface(surface_handle, surface, size);
         }
 
+        /// The frame submission: render work plus presentation sync. Uploads are deliberately not
+        /// part of it — they go to the transfer queue on their own schedule (`flushUploads`).
         pub fn submit(self: *VulkanBackend) !void {
             errdefer if (cfg.enable_rendering) self.renderContext().cancelFrame();
 
-            var builder = Queue.SubmissionBuilder.init(self.allocator);
-            defer builder.deinit();
+            if (!cfg.enable_rendering) return;
 
-            {
-                self.lockUploads();
-                defer self.unlockUploads();
-                try self.transfer_ctx.flush(&builder);
+            // Composed here rather than accumulated by a shared builder: the frame submission has a
+            // fixed shape — the command buffers recorded this frame, one wait/signal pair per
+            // swapchain being presented, and the upload dependency below.
+            const arena = self.renderContext().frameAllocator() orelse return error.NoActiveFrame;
+
+            var command_buffers: std.ArrayList(vk.CommandBuffer) = .empty;
+            var wait_binary: std.ArrayList(Queue.BinaryWait) = .empty;
+            var signal_binary: std.ArrayList(vk.Semaphore) = .empty;
+
+            try self.renderContext().commandBuffers(&command_buffers, arena);
+
+            if (cfg.enable_presentation) {
+                try self.resource_manager.collectSwapchainSync(arena, &wait_binary, &signal_binary);
             }
 
-            if (cfg.enable_rendering) {
-                try self.renderContext().submit(&builder);
-
-                if (cfg.enable_presentation) {
-                    try self.resource_manager.addActiveSwapchainSync(&builder);
-                }
+            // Uploads are gated per-resource: a frame only ever references resources whose transfers
+            // have already completed. But "already completed" is not by itself a dependency the
+            // device knows about — a semaphore signal makes writes available, and only a matching
+            // wait makes them visible to another queue. So the frame waits on the transfer
+            // timeline's completed value.
+            //
+            // It costs nothing: that value is signalled before the wait is even submitted, so the
+            // wait is satisfied immediately. This is the correctness half of the residency gate,
+            // not a scheduling dependency.
+            const transfer_queue = self.core.transferQueue();
+            const completed = try transfer_queue.completedValue(self.core.device);
+            var wait_timeline: [1]Queue.TimelineWait = undefined;
+            var timeline_waits: []const Queue.TimelineWait = &.{};
+            if (completed > 0) {
+                wait_timeline[0] = .{
+                    .ticket = .{ .semaphore = transfer_queue.timelineSemaphore(), .value = completed },
+                    .stage = .{ .all_commands_bit = true },
+                };
+                timeline_waits = wait_timeline[0..1];
             }
 
-            try self.core.graphicsQueue().submit(&builder);
+            const ticket = try self.core.graphicsQueue().submit(self.allocator, .{
+                .command_buffers = command_buffers.items,
+                .wait_binary = wait_binary.items,
+                .wait_timeline = timeline_waits,
+                .signal_binary = signal_binary.items,
+            });
+
+            // Only after the submit succeeded does anything get a ticket; a failed submit leaves
+            // every slot as it was, with nothing to un-cancel.
+            self.renderContext().finishFrame(ticket);
+            if (cfg.enable_presentation) {
+                self.resource_manager.setSwapchainSubmissionTicket(ticket);
+            }
+        }
+
+        /// Submit any staged uploads to the transfer queue now. Independent of frames.
+        pub fn flushUploads(self: *VulkanBackend) !void {
+            self.lockUploads();
+            defer self.unlockUploads();
+            try self.transfer_ctx.submit(self.core.transferQueue());
         }
 
         pub fn beginRendering(self: *VulkanBackend) !rendering.Frame {
@@ -357,6 +401,21 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             return target.size;
         }
 
+        fn flushUploadsFn(ctx: *anyopaque) anyerror!void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            try self.flushUploads();
+        }
+
+        fn pendingUploadTicket(ctx: *anyopaque) u64 {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            return self.core.transferQueue().pendingValue();
+        }
+
+        fn completedUploads(ctx: *anyopaque) anyerror!u64 {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            return try self.core.transferQueue().completedValue(self.core.device);
+        }
+
         fn offscreenTargetFormat(ctx: *anyopaque, target_handle: Graphics.OffscreenTarget.Handle) anyerror!Graphics.Format {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             const target = self.resource_manager.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
@@ -408,6 +467,9 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             .destroyOffscreenTarget = &destroyOffscreenTarget,
             .offscreenTargetSize = &offscreenTargetSize,
             .offscreenTargetFormat = &offscreenTargetFormat,
+            .flushUploads = &flushUploadsFn,
+            .pendingUploadTicket = &pendingUploadTicket,
+            .completedUploads = &completedUploads,
         };
 
         const frame_vtab = rendering.Frame.VTab{

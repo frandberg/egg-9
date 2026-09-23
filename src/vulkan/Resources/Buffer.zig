@@ -66,12 +66,19 @@ const State = struct {
 pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo) !Buffer {
     assert(create_info.usage_set.binding != null or create_info.usage_set.transfer_src or create_info.usage_set.transfer_dst, "No usage selected for buffer", .{});
 
+    // Only buffers the transfer queue writes into need sharing; a host-visible buffer the CPU maps
+    // is never touched by it.
+    const sharing = if (create_info.usage_set.transfer_dst)
+        core_handles.sharingWithTransfer()
+    else
+        core.Sharing{};
+
     const vk_create_info = vk.BufferCreateInfo{
         .size = create_info.size,
-        .sharing_mode = .exclusive,
+        .sharing_mode = sharing.mode,
         .usage = flagsFromUsageSet(create_info.usage_set),
-        .queue_family_index_count = 0,
-        .p_queue_family_indices = null,
+        .queue_family_index_count = sharing.family_count,
+        .p_queue_family_indices = sharing.indices(),
     };
 
     // Allocates and binds in one call; VMA sub-allocates out of larger blocks.

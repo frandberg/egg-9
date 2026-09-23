@@ -193,6 +193,29 @@ pub fn createOffscreenTarget(self: Context, desc: OffscreenTarget.Desc) !Offscre
     return target_handle;
 }
 
+/// Submit everything staged so far to the transfer queue.
+///
+/// Uploads are not tied to frames: this is what actually sends them, and it can be called whenever
+/// a group of loads is done. The runtime also calls it once per frame as a backstop so a staged
+/// upload can never sit unsubmitted indefinitely — that is a deadline, not a dependency.
+pub fn flushUploads(self: Context) !void {
+    try self.vtab.flushUploads(self.ctx);
+}
+
+/// The upload ticket covering everything staged up to now, including work not yet submitted.
+///
+/// Record it against a resource, then compare with `completedUploads` to know when the GPU has
+/// actually finished the copy. Monotonic.
+pub fn pendingUploadTicket(self: Context) u64 {
+    return self.vtab.pendingUploadTicket(self.ctx);
+}
+
+/// The highest upload ticket the GPU has finished. A resource whose ticket is at or below this is
+/// resident and safe to use.
+pub fn completedUploads(self: Context) !u64 {
+    return try self.vtab.completedUploads(self.ctx);
+}
+
 pub fn destroyOffscreenTarget(self: Context, target_handle: OffscreenTarget.Handle) void {
     self.vtab.destroyOffscreenTarget(self.ctx, target_handle);
 }
@@ -241,4 +264,7 @@ pub const VTab = struct {
     destroyOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Handle) void,
     offscreenTargetSize: *const fn (*anyopaque, OffscreenTarget.Handle) anyerror!math.Size2Du,
     offscreenTargetFormat: *const fn (*anyopaque, OffscreenTarget.Handle) anyerror!Format,
+    flushUploads: *const fn (*anyopaque) anyerror!void,
+    pendingUploadTicket: *const fn (*anyopaque) u64,
+    completedUploads: *const fn (*anyopaque) anyerror!u64,
 };

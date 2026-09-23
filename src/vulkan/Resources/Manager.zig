@@ -734,12 +734,26 @@ pub fn acquireSurfaceImage(self: *ResourceManager, surface_handle: Gfx.Surface.H
     return try swapchain.getAttachment(&self.core_handles);
 }
 
-pub fn addActiveSwapchainSync(self: *ResourceManager, builder: *Queue.SubmissionBuilder) !void {
+/// Gather presentation sync for every swapchain with an acquired image. Paired with
+/// `setSwapchainSubmissionTicket`, which hands the resulting ticket back once the submit succeeded.
+pub fn collectSwapchainSync(
+    self: *ResourceManager,
+    allocator: std.mem.Allocator,
+    waits: *std.ArrayList(Queue.BinaryWait),
+    signals: *std.ArrayList(vk.Semaphore),
+) !void {
     var swapchain_it = self.swapchains.iterator();
     while (swapchain_it.next()) |kv| {
         if (kv.value_ptr.hasAcquiredImage()) {
-            try kv.value_ptr.addSync(&self.core_handles, builder);
+            try kv.value_ptr.collectSync(&self.core_handles, allocator, waits, signals);
         }
+    }
+}
+
+pub fn setSwapchainSubmissionTicket(self: *ResourceManager, ticket: Queue.SubmissionTicket) void {
+    var swapchain_it = self.swapchains.iterator();
+    while (swapchain_it.next()) |kv| {
+        kv.value_ptr.setSubmissionTicket(ticket);
     }
 }
 

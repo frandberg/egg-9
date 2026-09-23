@@ -77,6 +77,12 @@ pub fn GraphicsBackend(
             };
         }
 
+        pub fn flushUploads(self: *Self) !void {
+            return switch (self.*) {
+                .vulkan => |*vulkan_backend| try vulkan_backend.flushUploads(),
+            };
+        }
+
         pub fn submit(self: *Self) !void {
             switch (self.*) {
                 .vulkan => |*vulkan_backend| try vulkan_backend.submit(),

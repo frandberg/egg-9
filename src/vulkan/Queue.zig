@@ -3,6 +3,7 @@ const vk = @import("vulkan");
 
 const wsi = @import("window_system_integration.zig");
 const config = @import("config");
+const common = @import("common.zig");
 
 handle: vk.QueueProxy,
 family_index: u32,
@@ -32,6 +33,8 @@ pub const Timeline = struct {
         device.destroySemaphore(self.semaphore, vk_allocator);
     }
 };
+
+pub const SubmissionState = enum { in_flight, completed };
 
 pub const SubmissionTicket = struct {
     semaphore: vk.Semaphore,
@@ -74,96 +77,6 @@ pub const SubmissionTicket = struct {
     }
 };
 
-pub const SubmissionState = enum {
-    in_flight,
-    completed,
-};
-
-pub const SubmissionTracker = struct {
-    state: State = .idle,
-    ticket: ?SubmissionTicket = null,
-
-    pub const State = enum {
-        idle,
-        recording,
-        queued,
-        submitted,
-        cancelled,
-    };
-
-    pub fn beginRecording(self: *SubmissionTracker) !void {
-        switch (self.state) {
-            .idle, .cancelled => {
-                self.ticket = null;
-                self.state = .recording;
-            },
-            .submitted => return error.SubmissionTrackerStillSubmitted,
-            .recording => return error.SubmissionTrackerAlreadyRecording,
-            .queued => return error.SubmissionTrackerQueued,
-        }
-    }
-
-    pub fn queueAssumeRecording(self: *SubmissionTracker) void {
-        std.debug.assert(self.state == .recording);
-        self.state = .queued;
-    }
-
-    fn submit(self: *SubmissionTracker, ticket: SubmissionTicket) !void {
-        if (self.state != .queued) return error.SubmissionTrackerNotQueued;
-        self.ticket = ticket;
-        self.state = .submitted;
-    }
-
-    pub fn cancel(self: *SubmissionTracker) void {
-        switch (self.state) {
-            .recording, .queued => {
-                self.ticket = null;
-                self.state = .cancelled;
-            },
-            else => {},
-        }
-    }
-
-    pub fn resetIdle(self: *SubmissionTracker) void {
-        self.ticket = null;
-        self.state = .idle;
-    }
-
-    pub fn isIdle(self: *const SubmissionTracker) bool {
-        return self.state == .idle;
-    }
-
-    pub fn waitAndReset(self: *SubmissionTracker, device: Device, timeout_ns: u64) !void {
-        switch (self.state) {
-            .idle => {},
-            .cancelled => self.resetIdle(),
-            .submitted => {
-                const ticket = self.ticket orelse return error.SubmittedTrackerMissingTicket;
-                try ticket.wait(device, timeout_ns);
-                self.resetIdle();
-            },
-            .recording, .queued => return error.SubmissionTrackerPending,
-        }
-    }
-
-    pub fn retireIfComplete(self: *SubmissionTracker, device: Device) !bool {
-        switch (self.state) {
-            .idle => return true,
-            .cancelled => {
-                self.resetIdle();
-                return true;
-            },
-            .submitted => {
-                const ticket = self.ticket orelse return error.SubmittedTrackerMissingTicket;
-                if (try ticket.isBlocking(device)) return false;
-                self.resetIdle();
-                return true;
-            },
-            .recording, .queued => return error.SubmissionTrackerPending,
-        }
-    }
-};
-
 pub const BinaryWait = struct {
     semaphore: vk.Semaphore,
     stage: vk.PipelineStageFlags2,
@@ -179,93 +92,39 @@ pub const Ref = struct {
     family_index: u32,
 };
 
-const SubmitDesc = struct {
+/// One submission, composed by whichever system owns the work.
+///
+/// Deliberately a plain description rather than a builder: the systems that submit — render frames,
+/// upload batches — use their queues differently enough that a shared accumulator only obscured
+/// what each was doing. Each composes this itself and gets a ticket back.
+pub const SubmitDesc = struct {
     command_buffers: []const vk.CommandBuffer,
     wait_binary: []const BinaryWait = &.{},
     wait_timeline: []const TimelineWait = &.{},
     signal_binary: []const vk.Semaphore = &.{},
 };
 
-pub const SubmissionBuilder = struct {
-    allocator: std.mem.Allocator,
-    trackers: std.ArrayList(*SubmissionTracker) = .empty,
-    command_buffers: std.ArrayList(vk.CommandBuffer) = .empty,
-    wait_binary: std.ArrayList(BinaryWait) = .empty,
-    wait_timeline: std.ArrayList(TimelineWait) = .empty,
-    signal_binary: std.ArrayList(vk.Semaphore) = .empty,
-    submitted: bool = false,
-
-    pub fn init(allocator: std.mem.Allocator) SubmissionBuilder {
-        return .{
-            .allocator = allocator,
-        };
-    }
-
-    pub fn deinit(self: *SubmissionBuilder) void {
-        if (!self.submitted) self.cancelQueuedTrackers();
-        self.trackers.deinit(self.allocator);
-        self.command_buffers.deinit(self.allocator);
-        self.wait_binary.deinit(self.allocator);
-        self.wait_timeline.deinit(self.allocator);
-        self.signal_binary.deinit(self.allocator);
-    }
-
-    pub fn trackSubmission(self: *SubmissionBuilder, tracker: *SubmissionTracker) !void {
-        if (self.hasTracker(tracker)) {
-            if (tracker.state != .queued) return error.SubmissionTrackerStateMismatch;
-            return;
-        }
-
-        if (tracker.state != .recording) return error.SubmissionTrackerNotRecording;
-
-        try self.trackers.append(self.allocator, tracker);
-        tracker.queueAssumeRecording();
-    }
-
-    pub fn addCommandBuffer(self: *SubmissionBuilder, command_buffer: vk.CommandBuffer) !void {
-        try self.command_buffers.append(self.allocator, command_buffer);
-    }
-
-    pub fn addBinaryWait(self: *SubmissionBuilder, wait: BinaryWait) !void {
-        try self.wait_binary.append(self.allocator, wait);
-    }
-
-    pub fn addTimelineWait(self: *SubmissionBuilder, wait: TimelineWait) !void {
-        try self.wait_timeline.append(self.allocator, wait);
-    }
-
-    pub fn addBinarySignal(self: *SubmissionBuilder, semaphore: vk.Semaphore) !void {
-        try self.signal_binary.append(self.allocator, semaphore);
-    }
-
-    fn hasTracker(self: *const SubmissionBuilder, tracker: *const SubmissionTracker) bool {
-        for (self.trackers.items) |tracked| {
-            if (tracked == tracker) return true;
-        }
-        return false;
-    }
-
-    fn cancelQueuedTrackers(self: *SubmissionBuilder) void {
-        for (self.trackers.items) |tracker| {
-            tracker.cancel();
-        }
-    }
-};
-
 pub const Config = struct {
     graphics: bool,
     present: bool,
+    transfer: bool,
 };
 
 pub fn Queues(comptime cfg: Config) type {
-    const max_queue_count = @as(usize, @intFromBool(cfg.graphics)) + @as(usize, @intFromBool(cfg.present));
+    const max_queue_count = @as(usize, @intFromBool(cfg.graphics)) +
+        @as(usize, @intFromBool(cfg.present)) +
+        @as(usize, @intFromBool(cfg.transfer));
+
+    // Roles that land on the same family share one `Queue`, so this indexes the deduplicated set.
+    const Index = std.math.IntFittingRange(0, if (max_queue_count == 0) 0 else max_queue_count - 1);
 
     return struct {
         count: usize = 0,
         queues: [max_queue_count]Queue = undefined,
 
-        graphics_index: if (cfg.graphics) u1 else void = if (cfg.graphics) 0 else {},
-        present_index: if (cfg.present) u1 else void = if (cfg.present) 0 else {},
+        graphics_index: if (cfg.graphics) Index else void = if (cfg.graphics) 0 else {},
+        present_index: if (cfg.present) Index else void = if (cfg.present) 0 else {},
+        transfer_index: if (cfg.transfer) Index else void = if (cfg.transfer) 0 else {},
 
         const Self = @This();
 
@@ -289,6 +148,23 @@ pub fn Queues(comptime cfg: Config) type {
             return self.queues[self.present_index].ref();
         }
 
+        pub fn transfer(self: *Self) *Queue {
+            if (!cfg.transfer) @compileError("transfer queue role is not enabled");
+            return &self.queues[self.transfer_index];
+        }
+
+        pub fn transferRef(self: *const Self) Ref {
+            if (!cfg.transfer) @compileError("transfer queue role is not enabled");
+            return self.queues[self.transfer_index].ref();
+        }
+
+        /// Whether transfers land on a different family than graphics. Decides whether staged
+        /// resources need concurrent sharing, and whether a cross-queue dependency is real.
+        pub fn transferIsDedicated(self: *const Self) bool {
+            if (!cfg.transfer or !cfg.graphics) return false;
+            return self.queues[self.transfer_index].family_index != self.queues[self.graphics_index].family_index;
+        }
+
         pub fn deinit(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks) void {
             for (self.queues[0..self.count]) |queue| {
                 queue.deinit(device, vk_allocator);
@@ -306,18 +182,23 @@ pub fn Queues(comptime cfg: Config) type {
             self.present_index = try self.queueIndex(device, vk_allocator, family_index);
         }
 
-        fn queueIndex(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !u1 {
+        fn addTransfer(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !void {
+            if (!cfg.transfer) @compileError("transfer queue role is not enabled");
+            self.transfer_index = try self.queueIndex(device, vk_allocator, family_index);
+        }
+
+        fn queueIndex(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !Index {
             if (self.findFamily(family_index)) |index| return index;
 
             if (self.count >= max_queue_count) return error.TooManyQueues;
 
-            const index: u1 = @intCast(self.count);
+            const index: Index = @intCast(self.count);
             self.queues[index] = try Queue.init(device, vk_allocator, family_index);
             self.count += 1;
             return index;
         }
 
-        fn findFamily(self: *const Self, family_index: u32) ?u1 {
+        fn findFamily(self: *const Self, family_index: u32) ?Index {
             for (self.queues[0..self.count], 0..) |queue, index| {
                 if (queue.family_index == family_index) return @intCast(index);
             }
@@ -333,6 +214,7 @@ fn RoleStruct(comptime T: type) type {
     return struct {
         graphics: T,
         present: T,
+        transfer: T,
     };
 }
 
@@ -382,6 +264,10 @@ pub fn getQueueHandles(
     if (cfg.present and queue_roles.present) {
         try queues.addPresent(device, vk_allocator, family_indices.present.?);
     }
+
+    if (cfg.transfer and queue_roles.transfer) {
+        try queues.addTransfer(device, vk_allocator, family_indices.transfer.?);
+    }
     return queues;
 }
 
@@ -405,30 +291,28 @@ pub fn ref(self: *const Queue) Ref {
     };
 }
 
-pub fn submit(self: *Queue, builder: *SubmissionBuilder) !void {
-    if (builder.submitted) return error.SubmissionAlreadySubmitted;
-
-    for (builder.trackers.items) |tracker| {
-        if (tracker.state != .queued) return error.SubmissionTrackerNotQueued;
-    }
-
+pub fn submit(self: *Queue, allocator: std.mem.Allocator, desc: SubmitDesc) !SubmissionTicket {
     const signal_value = self.timeline.next_signal_value;
-    try self.submitRecorded(builder.allocator, SubmitDesc{
-        .command_buffers = builder.command_buffers.items,
-        .wait_binary = builder.wait_binary.items,
-        .wait_timeline = builder.wait_timeline.items,
-        .signal_binary = builder.signal_binary.items,
-    }, signal_value);
+    try self.submitRecorded(allocator, desc, signal_value);
     self.timeline.next_signal_value += 1;
 
-    const submission_ticket = SubmissionTicket{
-        .semaphore = self.timeline.semaphore,
-        .value = signal_value,
-    };
-    for (builder.trackers.items) |tracker| {
-        try tracker.submit(submission_ticket);
-    }
-    builder.submitted = true;
+    return .{ .semaphore = self.timeline.semaphore, .value = signal_value };
+}
+
+/// The value this queue's timeline has reached. Everything submitted with a value at or below this
+/// has finished on the GPU.
+pub fn completedValue(self: *const Queue, device: Device) !u64 {
+    return try device.getSemaphoreCounterValue(self.timeline.semaphore);
+}
+
+/// The value the *next* submission on this queue will signal. Work recorded now is covered by it,
+/// which is how a caller can name an upload before it has been submitted.
+pub fn pendingValue(self: *const Queue) u64 {
+    return self.timeline.next_signal_value;
+}
+
+pub fn timelineSemaphore(self: *const Queue) vk.Semaphore {
+    return self.timeline.semaphore;
 }
 
 fn submitRecorded(self: *Queue, allocator: std.mem.Allocator, desc: SubmitDesc, signal_value: u64) !void {
@@ -505,6 +389,7 @@ pub fn findFamilyIndices(
     instance: Instance,
     physical_device: vk.PhysicalDevice,
     wsi_api: ?config.WindowSystemApi,
+    transfer_preference: common.TransferQueuePreference,
 ) !FamilyIndices {
     const family_queue_roles = try getQueueFamilyRoles(
         allocator,
@@ -517,14 +402,16 @@ pub fn findFamilyIndices(
     var best_indices: FamilyIndices = .{
         .graphics = null,
         .present = null,
+        .transfer = null,
     };
     var best_score: FamilyScore = .{
         .graphics = 0,
         .present = 0,
+        .transfer = 0,
     };
 
     for (family_queue_roles, 0..) |queue_roles, i| {
-        const score = calculateQueueFamilyScore(queue_roles);
+        const score = calculateQueueFamilyScore(queue_roles, transfer_preference);
         const index: u32 = @intCast(i);
         if (score.graphics > best_score.graphics) {
             best_score.graphics = score.graphics;
@@ -533,6 +420,10 @@ pub fn findFamilyIndices(
         if (score.present > best_score.present) {
             best_score.present = score.present;
             best_indices.present = index;
+        }
+        if (score.transfer > best_score.transfer) {
+            best_score.transfer = score.transfer;
+            best_indices.transfer = index;
         }
     }
     return best_indices;
@@ -554,9 +445,17 @@ fn getQueueFamilyRoles(
         var roles: Roles = .{
             .graphics = false,
             .present = false,
+            .transfer = false,
         };
         if (properties.queue_flags.graphics_bit) {
             roles.graphics = true;
+        }
+        // Graphics and compute families implicitly support transfer even without the bit set.
+        if (properties.queue_flags.transfer_bit or
+            properties.queue_flags.graphics_bit or
+            properties.queue_flags.compute_bit)
+        {
+            roles.transfer = true;
         }
         if (wsi_api) |api| {
             if (wsi.checkPhysicalDevicePresentationSupport(api, instance.handle, physical_device, @intCast(index))) {
@@ -568,10 +467,11 @@ fn getQueueFamilyRoles(
     return family_roles.toOwnedSlice(allocator);
 }
 
-fn calculateQueueFamilyScore(capabilities: Roles) FamilyScore {
+fn calculateQueueFamilyScore(capabilities: Roles, transfer_preference: common.TransferQueuePreference) FamilyScore {
     var score = FamilyScore{
         .graphics = 0,
         .present = 0,
+        .transfer = 0,
     };
     if (capabilities.graphics) {
         score.graphics += 1;
@@ -582,6 +482,17 @@ fn calculateQueueFamilyScore(capabilities: Roles) FamilyScore {
     }
     if (capabilities.present) {
         score.present += 1;
+    }
+    if (capabilities.transfer) {
+        score.transfer += 1;
+        // A family that transfers but does not render is the dedicated DMA engine: it copies in
+        // parallel with rendering instead of contending for it. Withholding this bonus is all it
+        // takes to prefer the graphics family instead — a transfer-only family then scores below one
+        // that also renders. Where no dedicated family exists at all (MoltenVK, many integrated
+        // GPUs) both settings land on graphics anyway.
+        if (!capabilities.graphics and transfer_preference == .dedicated) {
+            score.transfer += 2;
+        }
     }
     return score;
 }

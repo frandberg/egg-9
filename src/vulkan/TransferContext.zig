@@ -32,7 +32,7 @@ pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles, config: Co
     errdefer staging_pool.deinit(allocator, &core_handles);
 
     const cmd_pool = try core_handles.device.createCommandPool(&.{
-        .queue_family_index = core_handles.graphics_queue.family_index,
+        .queue_family_index = core_handles.transfer_queue.family_index,
         .flags = .{
             .transient_bit = true,
             .reset_command_buffer_bit = true,
@@ -73,8 +73,10 @@ pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles, config: Co
 
 pub fn deinit(self: *Self) void {
     for (&self.batch_slots) |*slot| {
-        slot.submission_tracker.cancel();
-        slot.submission_tracker.waitAndReset(self.core_handles.device, std.math.maxInt(u64)) catch {};
+        if (slot.ticket) |ticket| {
+            ticket.wait(self.core_handles.device, std.math.maxInt(u64)) catch {};
+            slot.ticket = null;
+        }
         slot.submitted_pages.deinit(self.allocator);
     }
 
@@ -200,24 +202,47 @@ pub fn cancelWrite(self: *Self, allocation: StagingAllocation) void {
     self.staging_pool.trimIdlePages(self.allocator, &self.core_handles);
 }
 
-pub fn flush(self: *Self, builder: *Queue.SubmissionBuilder) !void {
+/// Submit the open batch to the transfer queue, if there is one with work in it.
+///
+/// Uploads are *not* scheduled by frames: this goes straight to the transfer queue on its own
+/// timeline, so a load never waits for a frame and a frame never waits for a load. What ties the
+/// two together is `Queue.completedValue` — see `pendingTicket`.
+pub fn submit(self: *Self, queue: *Queue) !void {
     const slot_index = self.current_batch_slot_index orelse return;
     const slot = &self.batch_slots[slot_index];
 
     if (slot.submitted_pages.items.len == 0 or !slot.has_commands) {
         self.current_batch_slot_index = null;
         self.releaseBatchPages(slot_index);
-        slot.submission_tracker.resetIdle();
+        slot.ticket = null;
         try slot.cmd_buffer.resetCommandBuffer(.{});
         return;
     }
 
     try slot.cmd_buffer.endCommandBuffer();
-    errdefer slot.submission_tracker.cancel();
-    try builder.trackSubmission(&slot.submission_tracker);
-    try builder.addCommandBuffer(slot.cmd_buffer.handle);
+
+    // One command buffer, nothing to wait on: an upload batch depends on no other GPU work.
+    slot.ticket = try queue.submit(self.allocator, .{
+        .command_buffers = &.{slot.cmd_buffer.handle},
+    });
 
     self.current_batch_slot_index = null;
+}
+
+/// The timeline value that will cover everything staged so far.
+///
+/// Callers record this against a resource at upload time and later compare it with the transfer
+/// queue's completed value to decide whether the resource is resident. It is the next value the
+/// queue will signal, so it names a batch before that batch has been submitted.
+pub fn pendingTicket(self: *const Self, queue: *const Queue) u64 {
+    _ = self;
+    return queue.pendingValue();
+}
+
+/// True when the open batch has work waiting to be submitted.
+pub fn hasPendingWork(self: *const Self) bool {
+    const slot_index = self.current_batch_slot_index orelse return false;
+    return self.batch_slots[slot_index].has_commands;
 }
 
 pub fn hasPendingBatch(self: *const Self) bool {
@@ -228,9 +253,10 @@ fn retireCompleted(self: *Self) !void {
     var retired_any = false;
     for (&self.batch_slots, 0..) |*slot, i| {
         if (self.current_batch_slot_index == i) continue;
-        if (slot.submission_tracker.isIdle()) continue;
+        const ticket = slot.ticket orelse continue;
 
-        if (!(try slot.submission_tracker.retireIfComplete(self.core_handles.device))) continue;
+        if (try ticket.isBlocking(self.core_handles.device)) continue;
+        slot.ticket = null;
 
         try slot.cmd_buffer.resetCommandBuffer(.{});
         self.releaseBatchPages(i);
@@ -255,8 +281,7 @@ fn beginBatch(self: *Self) !usize {
     const slot = &self.batch_slots[slot_index];
 
     try slot.cmd_buffer.resetCommandBuffer(.{});
-    try slot.submission_tracker.beginRecording();
-    errdefer slot.submission_tracker.cancel();
+    slot.ticket = null;
     slot.has_commands = false;
 
     try slot.cmd_buffer.beginCommandBuffer(&.{});
@@ -268,8 +293,7 @@ fn discardCurrentBatch(self: *Self) !void {
     const slot_index = self.current_batch_slot_index orelse return;
     self.current_batch_slot_index = null;
     const slot = &self.batch_slots[slot_index];
-    slot.submission_tracker.cancel();
-    try slot.submission_tracker.waitAndReset(self.core_handles.device, 0);
+    slot.ticket = null;
     try slot.cmd_buffer.resetCommandBuffer(.{});
     self.releaseBatchPages(slot_index);
     self.staging_pool.trimIdlePages(self.allocator, &self.core_handles);
@@ -278,7 +302,7 @@ fn discardCurrentBatch(self: *Self) !void {
 fn findAvailableBatchSlot(self: *const Self) ?usize {
     for (self.batch_slots, 0..) |slot, i| {
         if (self.current_batch_slot_index == i) continue;
-        if (!slot.submission_tracker.isIdle()) continue;
+        if (slot.ticket != null) continue;
         if (slot.submitted_pages.items.len != 0) continue;
         return i;
     }
@@ -313,7 +337,9 @@ fn releaseBatchPages(self: *Self, slot_index: usize) void {
 
 const BatchSlot = struct {
     cmd_buffer: vk.CommandBufferProxy,
-    submission_tracker: Queue.SubmissionTracker = .{},
+    /// Set once the batch is submitted; cleared when the GPU has finished with it. `null` means the
+    /// slot is free.
+    ticket: ?Queue.SubmissionTicket = null,
     submitted_pages: std.ArrayList(u32) = .empty,
     has_commands: bool = false,
 };

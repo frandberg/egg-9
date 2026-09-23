@@ -34,8 +34,8 @@ present_mode: vk.PresentModeKHR,
 size: math.Size2Du,
 
 attachments: [max_swapchain_images]Image,
-ticket: ?u32 = null,
-submission_trackers: [max_supported_frames_in_flight]Queue.SubmissionTracker = @splat(.{}),
+acquired_image: ?u32 = null,
+submission_tickets: [max_supported_frames_in_flight]?Queue.SubmissionTicket = @splat(null),
 /// How many frame slots this swapchain paces against. Distinct from `image_count`, which the
 /// driver chooses.
 slot_count: u32,
@@ -79,11 +79,14 @@ pub fn getAttachment(self: *Swapchain, core_handles: *const core.Handles) !?*Ima
         return null;
     }
 
-    if (self.ticket) |ticket| {
+    if (self.acquired_image) |ticket| {
         return self.attachment(ticket);
     }
 
-    try self.submission_trackers[self.frame_slot].waitAndReset(core_handles.device, std.math.maxInt(u64));
+    if (self.submission_tickets[self.frame_slot]) |ticket| {
+        try ticket.wait(core_handles.device, std.math.maxInt(u64));
+        self.submission_tickets[self.frame_slot] = null;
+    }
     const result = core_handles.device.acquireNextImageKHR(
         self.swapchain,
         std.math.maxInt(u64),
@@ -102,51 +105,62 @@ pub fn getAttachment(self: *Swapchain, core_handles: *const core.Handles) !?*Ima
             return null;
         },
     }
-    self.ticket = result.image_index;
+    self.acquired_image = result.image_index;
 
     return self.attachment(result.image_index);
 }
 
 pub fn hasAcquiredImage(self: *Swapchain) bool {
-    return self.ticket != null;
+    return self.acquired_image != null;
 }
 
-pub fn addSync(self: *Swapchain, core_handles: *const core.Handles, builder: *Queue.SubmissionBuilder) !void {
-    if (self.ticket == null) return;
+/// Contribute this swapchain's presentation sync to the frame's submission: wait until its image is
+/// available, and signal when rendering to it has finished.
+pub fn collectSync(
+    self: *Swapchain,
+    core_handles: *const core.Handles,
+    allocator: std.mem.Allocator,
+    waits: *std.ArrayList(Queue.BinaryWait),
+    signals: *std.ArrayList(vk.Semaphore),
+) !void {
+    const image_index = self.acquired_image orelse return;
 
-    const tracker = &self.submission_trackers[self.frame_slot];
-    const is_complete = try tracker.retireIfComplete(core_handles.device);
-    if (!is_complete) {
-        log.err("frame still in flight, waiting for completion", .{});
-        try tracker.waitAndReset(core_handles.device, std.math.maxInt(u64));
+    if (self.submission_tickets[self.frame_slot]) |ticket| {
+        if (try ticket.isBlocking(core_handles.device)) {
+            log.err("frame still in flight, waiting for completion", .{});
+            try ticket.wait(core_handles.device, std.math.maxInt(u64));
+        }
+        self.submission_tickets[self.frame_slot] = null;
     }
-    try tracker.beginRecording();
-    errdefer tracker.cancel();
 
-    try builder.addBinaryWait(.{
+    try waits.append(allocator, .{
         .semaphore = self.semaphores.image_available[self.frame_slot],
         .stage = .{ .color_attachment_output_bit = true },
     });
-    try builder.addBinarySignal(self.semaphores.render_finished[self.ticket.?]);
-    try builder.trackSubmission(tracker);
+    try signals.append(allocator, self.semaphores.render_finished[image_index]);
+}
+
+/// Record the ticket of the submission that rendered into this swapchain's acquired image.
+pub fn setSubmissionTicket(self: *Swapchain, ticket: Queue.SubmissionTicket) void {
+    if (self.acquired_image == null) return;
+    self.submission_tickets[self.frame_slot] = ticket;
 }
 
 pub fn present(self: *Swapchain, present_queue: Queue.Ref) !void {
-    const ticket = self.ticket orelse return;
+    const image_index = self.acquired_image orelse return;
 
-    const tracker = &self.submission_trackers[self.frame_slot];
-    if (tracker.state != .submitted) return error.SwapchainImageNotSubmitted;
+    if (self.submission_tickets[self.frame_slot] == null) return error.SwapchainImageNotSubmitted;
 
     const present_info = vk.PresentInfoKHR{
         .wait_semaphore_count = 1,
-        .p_wait_semaphores = @ptrCast(&self.semaphores.render_finished[ticket]),
+        .p_wait_semaphores = @ptrCast(&self.semaphores.render_finished[image_index]),
         .swapchain_count = 1,
         .p_swapchains = @ptrCast(&self.swapchain),
-        .p_image_indices = @ptrCast(&ticket),
+        .p_image_indices = @ptrCast(&image_index),
     };
 
     defer {
-        self.ticket = null;
+        self.acquired_image = null;
         self.frame_slot = (self.frame_slot + 1) % self.slot_count;
     }
 

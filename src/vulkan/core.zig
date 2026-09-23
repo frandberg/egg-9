@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 const vk = @import("vulkan");
 const vma = @import("vma");
 const Loader = @import("Loader.zig");
+const common = @import("common.zig");
 
 const wsi = @import("window_system_integration.zig");
 const utils = @import("utils");
@@ -22,12 +23,45 @@ pub const Handles = struct {
     device: vk.DeviceProxy,
     graphics_queue: Queue.Ref,
     present_queue: ?Queue.Ref,
+    /// Where uploads are submitted. Falls back to the graphics family where no dedicated transfer
+    /// family exists, in which case `transfer_is_dedicated` is false and staged resources need no
+    /// concurrent sharing.
+    transfer_queue: Queue.Ref,
+    transfer_is_dedicated: bool,
     /// Sub-allocates all device memory. Buffers and images are created through it rather than with
     /// one `vkAllocateMemory` each, which is what `maxMemoryAllocationCount` would otherwise cap.
     memory_allocator: vma.Allocator,
     /// How many frames the CPU may run ahead before waiting on the GPU. Every per-frame resource
     /// creates this many slots; see `common.max_supported_frames_in_flight` for the ceiling.
     max_frames_in_flight: u32,
+
+    /// How a resource written on the transfer queue and read on the graphics queue must be shared.
+    ///
+    /// Concurrent rather than a queue-family ownership transfer: ownership needs a release barrier
+    /// on the transfer queue and a matching *acquire* recorded into a graphics command buffer, which
+    /// would couple uploads back into the render frame they were deliberately separated from. The
+    /// cost is possibly losing image compression on some hardware. `Swapchain` already makes the
+    /// same trade for graphics/present.
+    ///
+    /// Where transfers share the graphics family there is nothing to share, so this stays exclusive.
+    pub fn sharingWithTransfer(self: *const Handles) Sharing {
+        if (!self.transfer_is_dedicated) return .{};
+        return .{
+            .mode = .concurrent,
+            .family_count = 2,
+            .families = .{ self.graphics_queue.family_index, self.transfer_queue.family_index },
+        };
+    }
+};
+
+pub const Sharing = struct {
+    mode: vk.SharingMode = .exclusive,
+    family_count: u32 = 0,
+    families: [2]u32 = .{ 0, 0 },
+
+    pub fn indices(self: *const Sharing) ?[*]const u32 {
+        return if (self.family_count == 0) null else &self.families;
+    }
 };
 
 const DeviceRequirements = struct {
@@ -69,6 +103,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             gpa: std.mem.Allocator,
             loader: Loader,
             wsi_api: ?config.WindowSystemApi,
+            transfer_preference: common.TransferQueuePreference,
         ) !VulkanCore {
             if (cfg.enable_presentation and wsi_api == null) {
                 return error.PresentationRequiresWindowSystemIntegration;
@@ -127,6 +162,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
                 allocator,
                 instance,
                 requirements,
+                transfer_preference,
             );
             const physical_device = selected_device.physical_device;
             const device_info = selected_device.device_info;
@@ -148,6 +184,12 @@ pub fn Core(comptime cfg: VulkanConfig) type {
 
             var queues = try Queue.getQueueHandles(queueConfig(cfg), device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
             errdefer queues.deinit(device, vk_allocator);
+
+            log.info("queue families: graphics={}, transfer={} ({s})", .{
+                queues.graphicsRef().family_index,
+                queues.transferRef().family_index,
+                if (queues.transferIsDedicated()) "dedicated" else "shared with graphics",
+            });
 
             // After the device, destroyed before it. VMA resolves its own entry points from these
             // two, so nothing has to be linked statically — which is the whole reason this works
@@ -207,6 +249,8 @@ pub fn Core(comptime cfg: VulkanConfig) type {
                 .device = self.device,
                 .memory_allocator = self.memory_allocator,
                 .graphics_queue = self.queues.graphicsRef(),
+                .transfer_queue = self.queues.transferRef(),
+                .transfer_is_dedicated = self.queues.transferIsDedicated(),
                 .present_queue = if (cfg.enable_presentation) self.queues.presentRef() else null,
             };
         }
@@ -218,6 +262,10 @@ pub fn Core(comptime cfg: VulkanConfig) type {
         pub fn presentQueue(self: *VulkanCore) ?*Queue {
             if (!cfg.enable_presentation) return null;
             return self.queues.present();
+        }
+
+        pub fn transferQueue(self: *VulkanCore) *Queue {
+            return self.queues.transfer();
         }
 
         pub fn limits(self: *const VulkanCore) Limits {
@@ -301,6 +349,9 @@ fn queueConfig(comptime cfg: VulkanConfig) Queue.Config {
     return .{
         .graphics = true,
         .present = cfg.enable_presentation,
+        // Always requested. Where no dedicated family exists it resolves to the graphics family,
+        // and uploads still submit on their own schedule — just without the parallelism.
+        .transfer = true,
     };
 }
 
@@ -366,6 +417,9 @@ fn requirementsFromConfig(cfg: VulkanConfig) DeviceRequirements {
         .queue_roles = .{
             .graphics = true,
             .present = cfg.enable_presentation,
+            // Every Vulkan device has at least one transfer-capable family, so this never rules a
+            // device out; it decides which family uploads land on.
+            .transfer = true,
         },
         .features = .{
             .dynamic_rendering = cfg.enable_rendering,
@@ -429,6 +483,7 @@ fn pickPhysicalDevice(
     arena: std.mem.Allocator,
     instance: Instance,
     requirements: DeviceRequirements,
+    transfer_preference: common.TransferQueuePreference,
 ) !SelectedPhysicalDevice {
     const devices = try instance.enumeratePhysicalDevicesAlloc(arena);
     defer arena.free(devices);
@@ -442,6 +497,7 @@ fn pickPhysicalDevice(
             arena,
             instance,
             device,
+            transfer_preference,
         );
         const score = try scorePhysicalDevice(arena, instance, device, candidate, requirements);
         if (score > best_score) {
@@ -585,9 +641,15 @@ pub const PhysicalDeviceInfo = struct {
     properties: vk.PhysicalDeviceProperties,
     memory_props: vk.PhysicalDeviceMemoryProperties,
 
-    fn get(wsi_api: ?config.WindowSystemApi, allocator: std.mem.Allocator, instance: Instance, physical_device: vk.PhysicalDevice) !PhysicalDeviceInfo {
+    fn get(
+        wsi_api: ?config.WindowSystemApi,
+        allocator: std.mem.Allocator,
+        instance: Instance,
+        physical_device: vk.PhysicalDevice,
+        transfer_preference: common.TransferQueuePreference,
+    ) !PhysicalDeviceInfo {
         return .{
-            .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_api),
+            .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_api, transfer_preference),
             .features = try Features.getSupported(instance, physical_device),
             .properties = instance.getPhysicalDeviceProperties(physical_device),
             .memory_props = instance.getPhysicalDeviceMemoryProperties(physical_device),
