@@ -1,11 +1,17 @@
-//! The generated, runtime-loadable index: which artifact file backs which asset uuid.
+//! The generated, runtime-loadable index: which artifact file backs which asset handle.
 //!
 //! Derived entirely from a `Registry` — never hand-authored. Where `registry.json` describes
 //! *source* assets, `manifest.json` describes the *artifacts* built from them, and is the only
 //! asset file a shipped build needs.
 //!
-//! Same derive-everything contract as `registry.zig`: field names are the JSON keys, `std.json`
-//! reflects over the struct in both directions, and there is no hand-written serialization.
+//! It holds exactly what the runtime consumes and nothing else. `name` and `source_path` are
+//! authoring concepts — a name exists so developers can write `asset_names.test_texture` instead of
+//! a uuid, and that file is generated from the *registry* — so neither appears here, in Zig or on
+//! disk.
+//!
+//! `Entry` is still fully derived by `std.json`: field names are the JSON keys in both directions.
+//! Only the *container* hand-writes anything, to carry the uuid as a map key rather than a field —
+//! and it does so reflectively over `Entry`'s fields, so adding one needs no serialization change.
 
 const std = @import("std");
 const types = @import("types.zig");
@@ -13,73 +19,97 @@ const Registry = @import("registry.zig");
 
 const Manifest = @This();
 
-/// One resolved asset. `source_path` is optional because a stripped manifest (for a shipped build
-/// that doesn't install the source tree) omits it entirely rather than emitting `null` — see
-/// `write`.
+/// One resolved asset. No `uuid`: it is the key. See the module comment for why there is no `name`
+/// or `source_path` either.
 pub const Entry = struct {
-    name: []const u8,
-    uuid: types.Uuid,
-    source_path: ?[]const u8 = null,
     artifact_path: []const u8,
     metadata: types.MetaData,
 
     pub fn kind(self: Entry) types.Kind {
         return std.meta.activeTag(self.metadata);
     }
-
-    pub fn handle(self: Entry) types.Handle {
-        return types.Handle.fromUuid(self.kind(), self.uuid);
-    }
 };
 
-pub const Options = struct {
-    /// Omit `source_path` from every entry — for builds that ship artifacts without their sources.
-    strip_source: bool = false,
-};
+/// Keyed by the kind-tagged `Handle`, not a bare uuid: a hit on `.{ .texture = h }` can then only
+/// be an entry whose metadata tag is `.texture`, because the key is derived *from* that tag when
+/// the manifest is built. Wrong-kind lookups miss instead of needing a runtime check.
+///
+/// `AutoArrayHashMap` rather than `AutoHashMap` — insertion order is preserved, so `write` stays
+/// deterministic.
+entries: std.AutoArrayHashMapUnmanaged(types.Handle, Entry) = .empty,
 
-entries: std.ArrayList(Entry) = .empty,
-
-/// Artifact paths are allocated with `allocator`; every other string is borrowed from `registry`,
-/// so the manifest must not outlive it. Pass an arena.
-pub fn fromRegistry(allocator: std.mem.Allocator, registry: Registry, options: Options) !Manifest {
-    var entries: std.ArrayList(Entry) = .empty;
+/// Artifact paths are allocated with `allocator`; everything else is borrowed from `registry`, so
+/// the manifest must not outlive it. Pass an arena.
+pub fn fromRegistry(allocator: std.mem.Allocator, registry: Registry) !Manifest {
+    var entries: std.AutoArrayHashMapUnmanaged(types.Handle, Entry) = .empty;
     errdefer entries.deinit(allocator);
-    try entries.ensureTotalCapacityPrecise(allocator, registry.entries.items.len);
+    try entries.ensureTotalCapacity(allocator, @intCast(registry.entries.items.len));
 
     for (registry.entries.items) |entry| {
-        entries.appendAssumeCapacity(.{
-            .name = entry.name,
-            .uuid = entry.uuid,
-            .source_path = if (options.strip_source) null else entry.source_path,
+        entries.putAssumeCapacity(entry.handle(), .{
             .artifact_path = try artifactPath(allocator, entry.kind(), entry.source_path),
             .metadata = entry.metadata,
         });
     }
 
     // Stable output regardless of registry order, so a manifest only changes when its content does.
-    std.mem.sort(Entry, entries.items, {}, lessThanArtifactPath);
+    const Sort = struct {
+        entries: *std.AutoArrayHashMapUnmanaged(types.Handle, Entry),
+        pub fn lessThan(self: @This(), a: usize, b: usize) bool {
+            const values = self.entries.values();
+            return std.mem.order(u8, values[a].artifact_path, values[b].artifact_path) == .lt;
+        }
+    };
+    entries.sort(Sort{ .entries = &entries });
 
     return .{ .entries = entries };
 }
 
-fn lessThanArtifactPath(_: void, lhs: Entry, rhs: Entry) bool {
-    return std.mem.order(u8, lhs.artifact_path, rhs.artifact_path) == .lt;
-}
-
 /// Every string in the returned manifest is owned by `allocator` — pass an arena.
+///
+/// `ignore_unknown_fields` is what lets each element carry the `uuid` key that `Entry` does not
+/// have; it also means a stale manifest with `name`/`source_path` still parses.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Manifest {
-    const parsed = try std.json.parseFromSliceLeaky([]Entry, allocator, bytes, .{});
-    return .{ .entries = .fromOwnedSlice(parsed) };
+    const values = try std.json.parseFromSliceLeaky([]std.json.Value, allocator, bytes, .{});
+
+    var entries: std.AutoArrayHashMapUnmanaged(types.Handle, Entry) = .empty;
+    errdefer entries.deinit(allocator);
+    try entries.ensureTotalCapacity(allocator, @intCast(values.len));
+
+    for (values) |value| {
+        const object = switch (value) {
+            .object => |object| object,
+            else => return error.InvalidManifestEntry,
+        };
+        const uuid_value = object.get("uuid") orelse return error.InvalidManifestEntry;
+        const uuid = try types.Uuid.jsonParseFromValue(allocator, uuid_value, .{});
+
+        const entry = try std.json.parseFromValueLeaky(Entry, allocator, value, .{
+            .ignore_unknown_fields = true,
+        });
+        entries.putAssumeCapacity(types.Handle.fromUuid(entry.kind(), uuid), entry);
+    }
+
+    return .{ .entries = entries };
 }
 
-/// `emit_null_optional_fields = false` is what makes a stripped manifest omit `source_path`
-/// entirely instead of writing `"source_path": null`.
+/// Writes the uuid from the key, then every `Entry` field by reflection — so the on-disk shape
+/// tracks the struct automatically and the two cannot disagree.
 pub fn write(self: Manifest, writer: *std.Io.Writer) !void {
-    try std.json.Stringify.value(
-        self.entries.items,
-        .{ .whitespace = .indent_2, .emit_null_optional_fields = false },
-        writer,
-    );
+    var stringify: std.json.Stringify = .{ .writer = writer, .options = .{ .whitespace = .indent_2 } };
+
+    try stringify.beginArray();
+    for (self.entries.keys(), self.entries.values()) |handle, entry| {
+        try stringify.beginObject();
+        try stringify.objectField("uuid");
+        try stringify.write(handle.uuid());
+        inline for (@typeInfo(Entry).@"struct".fields) |field| {
+            try stringify.objectField(field.name);
+            try stringify.write(@field(entry, field.name));
+        }
+        try stringify.endObject();
+    }
+    try stringify.endArray();
 }
 
 pub fn deinit(self: *Manifest, allocator: std.mem.Allocator) void {
@@ -87,18 +117,8 @@ pub fn deinit(self: *Manifest, allocator: std.mem.Allocator) void {
     self.* = undefined;
 }
 
-pub fn find(self: *const Manifest, uuid: types.Uuid) ?*Entry {
-    for (self.entries.items) |*entry| {
-        if (entry.uuid.eql(uuid)) return entry;
-    }
-    return null;
-}
-
-pub fn findByName(self: *const Manifest, name: []const u8) ?*Entry {
-    for (self.entries.items) |*entry| {
-        if (std.mem.eql(u8, entry.name, name)) return entry;
-    }
-    return null;
+pub fn get(self: *const Manifest, handle: types.Handle) ?*Entry {
+    return self.entries.getPtr(handle);
 }
 
 /// Where a source asset's built artifact lives, relative to the artifact root.
@@ -174,19 +194,18 @@ test "manifest round-trips through json byte-for-byte" {
     defer arena.deinit();
 
     const registry = try Registry.parse(arena.allocator(), test_registry_json);
-    const manifest = try Manifest.fromRegistry(arena.allocator(), registry, .{});
+    const manifest = try Manifest.fromRegistry(arena.allocator(), registry);
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     try manifest.write(&out.writer);
 
-    // Sorted by artifact_path, so shaders/ precedes textures/ regardless of registry order.
+    // uuid first (it is the key), then Entry's fields in declaration order. Sorted by
+    // artifact_path, so shaders/ precedes textures/ regardless of registry order.
     try std.testing.expectEqualStrings(
         \\[
         \\  {
-        \\    "name": "triangle_vert",
         \\    "uuid": "5c2744fa-966e-4b3f-8b59-897b7f30f16c",
-        \\    "source_path": "shaders/triangle.vert",
         \\    "artifact_path": "shaders/triangle.vert.spv",
         \\    "metadata": {
         \\      "shader": {
@@ -196,9 +215,7 @@ test "manifest round-trips through json byte-for-byte" {
         \\    }
         \\  },
         \\  {
-        \\    "name": "test_texture",
         \\    "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
-        \\    "source_path": "textures/test_texture.png",
         \\    "artifact_path": "textures/test_texture.png",
         \\    "metadata": {
         \\      "texture": {
@@ -210,44 +227,47 @@ test "manifest round-trips through json byte-for-byte" {
         \\]
     , out.written());
 
+    // And back again, byte for byte.
     const reparsed = try Manifest.parse(arena.allocator(), out.written());
-    try std.testing.expectEqual(@as(usize, 2), reparsed.entries.items.len);
-    try std.testing.expectEqualStrings("shaders/triangle.vert", reparsed.entries.items[0].source_path.?);
+    var again: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer again.deinit();
+    try reparsed.write(&again.writer);
+    try std.testing.expectEqualStrings(out.written(), again.written());
 }
 
-test "stripped manifest omits source_path entirely" {
+test "the manifest carries nothing the runtime does not read" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
 
     const registry = try Registry.parse(arena.allocator(), test_registry_json);
-    const manifest = try Manifest.fromRegistry(arena.allocator(), registry, .{ .strip_source = true });
+    const manifest = try Manifest.fromRegistry(arena.allocator(), registry);
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     try manifest.write(&out.writer);
 
-    // Omitted, not emitted as null — that's what emit_null_optional_fields = false buys.
+    // `name` and `source_path` are registry concepts; the registry above has both, and neither may
+    // reach the manifest — in Zig or on disk.
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), "name") == null);
     try std.testing.expect(std.mem.indexOf(u8, out.written(), "source_path") == null);
-    try std.testing.expect(std.mem.indexOf(u8, out.written(), "artifact_path") != null);
-
-    const reparsed = try Manifest.parse(arena.allocator(), out.written());
-    try std.testing.expect(reparsed.entries.items[0].source_path == null);
+    try std.testing.expect(!@hasField(Entry, "name"));
+    try std.testing.expect(!@hasField(Entry, "source_path"));
+    try std.testing.expect(!@hasField(Entry, "uuid"));
 }
 
-test "manifest lookups resolve by uuid and name" {
+test "the key carries the kind, so a wrong-kind lookup misses" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
 
     const registry = try Registry.parse(arena.allocator(), test_registry_json);
-    const manifest = try Manifest.fromRegistry(arena.allocator(), registry, .{});
+    const manifest = try Manifest.fromRegistry(arena.allocator(), registry);
 
-    const uuid = try types.Uuid.parse("5c2744fa-966e-4b3f-8b59-897b7f30f16c");
-    const entry = manifest.find(uuid) orelse return error.AssetNotFound;
-    try std.testing.expectEqualStrings("triangle_vert", entry.name);
-    try std.testing.expectEqualStrings("shaders/triangle.vert.spv", entry.artifact_path);
-    try std.testing.expectEqual(types.Kind.shader, entry.kind());
-    try std.testing.expectEqual(types.Kind.shader, entry.handle().kind());
+    const texture_uuid = try types.Uuid.parse("59872d1c-8aad-4abd-8757-748038857e51");
 
-    try std.testing.expect(manifest.findByName("test_texture") != null);
-    try std.testing.expect(manifest.findByName("nope") == null);
+    const hit = manifest.get(.{ .texture = .fromInt(texture_uuid.value) }) orelse return error.AssetNotFound;
+    try std.testing.expectEqualStrings("textures/test_texture.png", hit.artifact_path);
+    try std.testing.expectEqual(types.Kind.texture, hit.kind());
+
+    // Same uuid, wrong kind: a miss rather than a hit needing a runtime check.
+    try std.testing.expect(manifest.get(.{ .shader = .fromInt(texture_uuid.value) }) == null);
 }

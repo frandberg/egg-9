@@ -6,30 +6,41 @@ const asset = @import("asset");
 /// Erases the concrete `AssetManager` behind `core.Assets`, exactly as `presentation.zig` does for
 /// `core.Presentation`. The `Runtime` itself is the erased context, so the adapter can reach the
 /// manager wherever the runtime chooses to keep it.
-pub fn create(comptime Runtime: type, comptime config: core.Config, runtime: *Runtime) core.Assets {
-    if (!config.assets) {
-        @compileError("Assets are not enabled in the configuration.");
-    }
+pub fn create(comptime Runtime: type, comptime config: core.Config, runtime: *Runtime) core.Assets(config) {
     return .{
         .ctx = runtime,
-        .vtab = &Adapter(Runtime).vtab,
+        .vtab = &Adapter(Runtime, config).vtab,
     };
 }
 
-fn Adapter(comptime Runtime: type) type {
+fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
     return struct {
-        const vtab = core.Assets.VTab{
-            .texture = &texture,
+        const vtab = core.Assets(config).VTab{
+            // Without graphics there are no texture entries to fill — the manager's own are
+            // compile errors there, so their addresses cannot be taken either.
+            .loadTexture = if (config.hasGraphics()) &loadTexture else {},
+            .texture = if (config.hasGraphics()) &texture else {},
+            .loadShader = &loadShader,
             .shaderCode = &shaderCode,
             .unload = &unload,
         };
 
-        fn texture(ctx: *anyopaque, handle: asset.TextureHandle) anyerror!core.Graphics.Texture.Handle {
+        fn loadTexture(ctx: *anyopaque, handle: asset.TextureHandle) anyerror!void {
+            const runtime: *Runtime = @ptrCast(@alignCast(ctx));
+            return runtime.asset_manager.loadTexture(handle);
+        }
+
+        fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?core.Graphics.Texture.Handle {
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
             return runtime.asset_manager.texture(handle);
         }
 
-        fn shaderCode(ctx: *anyopaque, handle: asset.ShaderHandle) anyerror!core.Graphics.Pipeline.ShaderCode {
+        fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) anyerror!void {
+            const runtime: *Runtime = @ptrCast(@alignCast(ctx));
+            return runtime.asset_manager.loadShader(handle);
+        }
+
+        fn shaderCode(ctx: *anyopaque, handle: asset.ShaderHandle) ?core.Graphics.Pipeline.ShaderCode {
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
             return runtime.asset_manager.shaderCode(handle);
         }

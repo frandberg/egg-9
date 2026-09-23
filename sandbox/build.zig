@@ -1,17 +1,24 @@
 //! The sandbox example's build.
 //!
-//! A standalone package depending on the engine through `build.zig.zon`, so it takes the same path
-//! a downstream project takes: it reaches the engine only through what the engine's `build.zig`
-//! exposes and what `b.dependency` publishes — never by importing engine files. (Zig enforces the
-//! second half: a file outside the package root is an "import of file outside module path" error.)
-//! If something needed here isn't reachable that way, the engine's public surface has a gap.
+//! Built by the engine's own `build.zig` so that engine and example move together — one `zig build`
+//! rebuilds both. That is a convenience of living in this repo, **not** the intended shape for a
+//! real project: a downstream consumer declares egg-9 in its `build.zig.zon` and reaches it via
+//! `@import("egg_9")` plus `b.dependency`. That path is real and has been exercised; see the note
+//! in CLAUDE.md.
+//!
+//! To keep the two honest, this file still goes only through the engine's **public** build API —
+//! the same `App` and `assets` a consumer sees — rather than reaching into `build/` internals. The
+//! single difference is how it gets a handle on the engine: `Modules` passed in directly, where a
+//! consumer would call `b.dependency(...)`.
 
 const std = @import("std");
 
-/// The engine's `build.zig` namespace: its build-time API.
-const egg9 = @import("egg_9");
+/// The engine's `build.zig` namespace: its build-time API. A consumer writes `@import("egg_9")`
+/// for the same thing.
+const egg9 = @import("../build.zig");
 const App = egg9.App;
 const assets = egg9.assets;
+const modules = @import("../build/internal/modules.zig");
 
 const mac_os_bundle_config = App.MacOSBundleConfig{
     .bundle_identifier = "dev.frandberg.egg-9.sandbox",
@@ -40,30 +47,29 @@ const sandbox_assets = [_]assets.AssetSpec{
     },
 };
 
-const registry_path_str = "assets/registry.json";
-const asset_source_root = "assets/src";
+const registry_path_str = "sandbox/assets/registry.json";
+const asset_source_root = "sandbox/assets/src";
 
-pub fn build(b: *std.Build) void {
-    const target = b.standardTargetOptions(.{});
-    const optimize = b.standardOptimizeOption(.{});
-
-    // Builds the engine's graph in a child builder and publishes its modules and artifacts.
-    const engine = b.dependency("egg_9", .{ .target = target, .optimize = optimize });
-
+pub fn add(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    engine_modules: modules.Modules,
+) void {
     const installation_kind = b.option(App.InstallationKind, "SBInstallKind", "How to install the Sandbox app") orelse .default;
 
     const sandbox_module = b.createModule(.{
-        .root_source_file = b.path("src/root.zig"),
+        .root_source_file = b.path("sandbox/src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{.{ .name = "egg-9", .module = engine.module("egg-9") }},
+        .imports = &.{.{ .name = "egg-9", .module = engine_modules.engine }},
     });
 
     // Names every registry asset as a typed handle, so `asset_names.test_texture` is a compile
     // error if the asset is renamed or removed — rather than an `AssetNotFound` at run time.
     sandbox_module.addAnonymousImport("asset_names", .{
         .root_source_file = assets.assetNames(b, registry_path_str),
-        .imports = &.{.{ .name = "asset", .module = engine.module("asset") }},
+        .imports = &.{.{ .name = "asset", .module = engine_modules.asset }},
     });
 
     // Opt-in, never part of the default graph: it writes a committed source file, and the artifact
@@ -76,12 +82,13 @@ pub fn build(b: *std.Build) void {
 
     // Artifacts and the manifest are produced and installed by `addInstallApp` below, for every
     // install kind — there is no separate asset step to keep in step with it.
-    const tools = assets.Tools.get(engine);
+    // A consumer would write `assets.Tools.get(dep)`; in-tree the artifact is already to hand.
+    const tools: assets.Tools = .{ .shader_compiler = engine_modules.shader_compiler };
 
     const app = App.create(b, .{
         .name = "Sandbox",
         .target = target,
-        .engine = engine,
+        .engine_builder = b,
         .app_module = sandbox_module,
         .assets = .{
             .tools = tools,

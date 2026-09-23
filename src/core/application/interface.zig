@@ -4,7 +4,7 @@ const Renderer = @import("../renderer/Renderer.zig");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
 const Graphics = @import("../graphics/Graphics.zig");
 const Presentation = @import("../presentation/Presentation.zig");
-const Assets = @import("../assets/Assets.zig");
+const Assets = @import("../assets/Assets.zig").Assets;
 const config = @import("config");
 
 pub const Config = config.Config;
@@ -65,10 +65,9 @@ pub fn RuntimeContext(comptime config_value: Config) type {
             return self.services.present;
         }
 
-        pub fn assets(self: *Self) Assets {
-            if (!config_value.assets) {
-                @compileError("Assets are not enabled in the configuration.");
-            }
+        /// Always available — see `core.Assets`. Individual operations are gated instead:
+        /// `texture` is a compile error in a build without graphics.
+        pub fn assets(self: *Self) Assets(config_value) {
             return self.services.assets;
         }
     };
@@ -79,6 +78,6 @@ fn RuntimeServices(comptime cfg: Config) type {
         window_system: if (cfg.window_system != null) WindowSystem.Context else void,
         graphics: if (cfg.graphics != null) Graphics.Context else void,
         present: if (cfg.enablePresentation()) Presentation else void,
-        assets: if (cfg.assets) Assets else void,
+        assets: Assets(cfg),
     };
 }

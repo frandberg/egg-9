@@ -20,7 +20,6 @@ const Application = @This();
 pub const config = engine.Application.Config{
     .window_system = .{ .glfw = .{} },
     .graphics = .{ .vulkan = .{ .enable_rendering = true, .enable_presentation = true } },
-    .assets = true,
 };
 
 const RuntimeContext = engine.Application.RuntimeContext(config);
@@ -68,8 +67,11 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     // the build instead of failing at run time. Loading happens on first use, so this one call
     // reads the manifest entry, decodes the PNG and uploads it.
     const texture_handle = asset_names.test_texture;
-    const texture = try runtime_ctx.assets().texture(texture_handle);
+    try runtime_ctx.assets().loadTexture(texture_handle);
     errdefer runtime_ctx.assets().unload(.{ .texture = texture_handle });
+    // Resolved once here because `BatchRenderer.Quad` holds a *resource* handle and quads are added
+    // up front. Systems that want to stay unloadable hold the asset handle and resolve per use.
+    const texture = runtime_ctx.assets().texture(texture_handle) orelse return error.AssetNotLoaded;
 
     var batch_renderer = try engine.BatchRenderer.init(ctx.allocator, ctx.graphics(), .{ .surface = surface_handle });
     errdefer batch_renderer.deinit();

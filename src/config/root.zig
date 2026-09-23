@@ -31,11 +31,14 @@ pub const WindowSystemConfig = union(WindowSystemApi) {
     glfw: GlfwConfig,
 };
 
+/// What the engine builds in. A field is optional here only when a *platform* may not provide it —
+/// a headless build has no window system and no GPU. Subsystems with no such constraint (the asset
+/// manager, for one) are always present; where they depend on an optional system, the individual
+/// *operation* is gated instead. See `core.Assets`, whose `texture` is a compile error without
+/// graphics while `shaderCode` is always available.
 pub const Config = struct {
     window_system: ?WindowSystemConfig = null,
     graphics: ?GraphicsConfig = null,
-    /// Enables the runtime asset manager and `RuntimeContext.assets()`.
-    assets: bool = false,
 
     pub fn validate(comptime self: Config) void {
         if (self.graphics) |gfx| {
@@ -43,9 +46,15 @@ pub const Config = struct {
                 @compileError("Presentation requires a window system to be configured.");
             }
         }
-        if (self.assets and self.graphics == null) {
-            @compileError("Assets require graphics to be configured; the asset manager uploads textures.");
-        }
+    }
+
+    /// Named so call sites read as one condition rather than re-deriving `!= null` each time.
+    pub fn hasGraphics(comptime self: Config) bool {
+        return self.graphics != null;
+    }
+
+    pub fn hasWindowSystem(comptime self: Config) bool {
+        return self.window_system != null;
     }
 
     pub fn enableRenderer(comptime self: Config) bool {

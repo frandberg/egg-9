@@ -37,9 +37,10 @@ pub const InstallationKind = enum {
 
 pub const InstallInfo = struct {
     b: *std.Build,
-    /// The egg-9 dependency. Engine-owned packages (MoltenVK) must be resolved against *its*
-    /// builder: `b` here is the consumer's, and their `build.zig.zon` knows nothing about them.
-    engine: *std.Build.Dependency,
+    /// The builder that owns the engine's own dependencies. Engine-owned packages (MoltenVK) must
+    /// be resolved against it rather than `b`: when a consumer builds, `b` is *theirs* and their
+    /// `build.zig.zon` knows nothing about them.
+    engine_builder: *std.Build,
     target: std.Build.ResolvedTarget,
     exe: *std.Build.Step.Compile,
     app_name: ?[]const u8 = null,
@@ -137,7 +138,7 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, is_dist: bool
 
     if (info.gfx_backend == .vulkan) {
         if (is_dist) {
-            installMoltenVkMacOS(step, b, info.engine, install_root);
+            installMoltenVkMacOS(step, b, info.engine_builder, install_root);
         } else {
             info.exe.root_module.addRPathSpecial("@executable_path/../lib");
             installVulkanSdkMacOS(step, b, install_root);
@@ -179,10 +180,10 @@ fn installPortableAppWindowLinux(step: *std.Build.Step, info: InstallInfo, is_di
     installAssets(step, info.b, install_root, info.assets, is_dist);
 }
 
-fn installMoltenVkMacOS(step: *std.Build.Step, b: *std.Build, engine: *std.Build.Dependency, install_root: std.Build.InstallDir) void {
+fn installMoltenVkMacOS(step: *std.Build.Step, b: *std.Build, engine_builder: *std.Build, install_root: std.Build.InstallDir) void {
     // Resolved against the engine's builder, not `b` — `moltenvk` is declared in egg-9's
     // build.zig.zon, and a consumer's has no reason to know it exists.
-    if (engine.builder.lazyDependency("moltenvk", .{})) |moltenvk| {
+    if (engine_builder.lazyDependency("moltenvk", .{})) |moltenvk| {
         const dylib = moltenvk.path("MoltenVK/dylib/macOS/libMoltenVK.dylib");
         const install_dylib = b.addInstallFileWithDir(
             dylib,
@@ -286,7 +287,6 @@ fn installAssets(step: *std.Build.Step, b: *std.Build, install_root: std.Build.I
         asset_info.source_root_path,
         asset_info.tools,
         asset_info.optimize,
-        strip_source,
     );
 
     const artifact_step = b.addInstallDirectory(.{

@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const modules = @import("build/internal/modules.zig");
+const sandbox = @import("sandbox/build.zig");
 
 /// An application built on the engine, and how it is installed.
 pub const App = @import("build/app/App.zig");
@@ -19,6 +20,10 @@ pub fn build(b: *std.Build) void {
     const engine_modules = modules.createModules(b, target, optimize);
 
     addAssetTests(b, engine_modules);
+
+    // The example, built from this same script so engine and app move together. A real project
+    // consumes egg-9 as a package instead — see `sandbox/build.zig`'s header.
+    sandbox.add(b, target, optimize, engine_modules);
 }
 
 /// Only the modules that actually have tests today — the rest of the tree is mid-refactor, and a

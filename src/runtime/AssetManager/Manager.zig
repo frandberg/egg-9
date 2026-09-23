@@ -15,38 +15,44 @@ const asset = @import("asset");
 const Graphics = core.Graphics;
 const ImageLoader = @import("ImageLoader.zig");
 
-const Manager = @This();
+pub const Config = core.Config;
 
 /// Whatever a loaded asset became. Sized to the largest payload, which is fine at two variants.
+/// The resource an asset became. Access returns these directly, so nothing on the read path has to
+/// consult the manifest.
 const Loaded = union(asset.Kind) {
     texture: Graphics.Texture.Handle,
-    /// Kept resident so a pipeline can be rebuilt without re-reading the file.
-    shader: []const u32,
+    /// Kept resident so a pipeline can be rebuilt without re-reading the file. `entry_point` is
+    /// borrowed from the manifest metadata, which lives as long as the manager's arena.
+    shader: Graphics.Pipeline.ShaderCode,
 };
-
-allocator: std.mem.Allocator,
-io: std.Io,
-graphics: Graphics.Context,
-/// Everything `manifest` borrows lives in this arena, including the JSON-parsed strings.
-arena: std.heap.ArenaAllocator,
-manifest: asset.Manifest,
-/// `asset.Manifest.find` is a linear scan — fine for the build graph, not for per-lookup at
-/// runtime. This indexes the same entries by uuid.
-by_uuid: std.AutoHashMapUnmanaged(u128, *const asset.Manifest.Entry) = .empty,
-artifact_root: []const u8,
-loaded: std.AutoHashMapUnmanaged(asset.Handle, Loaded) = .empty,
 
 const max_manifest_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
 const max_shader_bytes: usize = 16 * 1024 * 1024;
+
+pub fn Manager(comptime config: Config) type {
+    return struct {
+const Self = @This();
+
+allocator: std.mem.Allocator,
+io: std.Io,
+/// Present only when the platform has a GPU. `texture` is a compile error otherwise; everything
+/// else here works headless.
+graphics: if (config.hasGraphics()) Graphics.Context else void,
+/// Everything `manifest` borrows lives in this arena, including the JSON-parsed strings.
+arena: std.heap.ArenaAllocator,
+manifest: asset.Manifest,
+artifact_root: []const u8,
+loaded: std.AutoHashMapUnmanaged(asset.Handle, Loaded) = .empty,
 
 /// `artifact_root` is the directory holding `manifest.json` and the artifacts it names. Both it and
 /// the manifest's contents are copied, so the caller's strings need not outlive this call.
 pub fn init(
     allocator: std.mem.Allocator,
     io: std.Io,
-    graphics: Graphics.Context,
+    graphics: if (config.hasGraphics()) Graphics.Context else void,
     artifact_root: []const u8,
-) !Manager {
+) !Self {
     var arena: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena.deinit();
 
@@ -63,7 +69,7 @@ pub fn init(
         return error.AssetManifestInvalid;
     };
 
-    var manager: Manager = .{
+    return .{
         .allocator = allocator,
         .io = io,
         .graphics = graphics,
@@ -71,37 +77,39 @@ pub fn init(
         .manifest = manifest,
         .artifact_root = owned_root,
     };
-
-    try manager.by_uuid.ensureTotalCapacity(allocator, @intCast(manager.manifest.entries.items.len));
-    for (manager.manifest.entries.items) |*entry| {
-        manager.by_uuid.putAssumeCapacity(entry.uuid.value, entry);
-    }
-
-    return manager;
 }
 
-pub fn deinit(self: *Manager) void {
+pub fn deinit(self: *Self) void {
     var it = self.loaded.iterator();
     while (it.next()) |kv| {
         switch (kv.value_ptr.*) {
-            .texture => |handle| self.graphics.destroyTexture(handle),
-            .shader => |code| self.allocator.free(code),
+            .texture => |handle| if (comptime config.hasGraphics()) self.graphics.destroyTexture(handle),
+            .shader => |shader| self.allocator.free(shader.code),
         }
     }
     self.loaded.deinit(self.allocator);
-    self.by_uuid.deinit(self.allocator);
     self.arena.deinit();
     self.* = undefined;
 }
 
-pub fn texture(self: *Manager, handle: asset.TextureHandle) !Graphics.Texture.Handle {
+/// Decodes and uploads the texture. Idempotent: already-resident assets return immediately, so a
+/// caller doesn't have to track what it has loaded.
+///
+/// This is where the cost lives — a PNG decode plus a staging upload — which is exactly why it is
+/// separate from `texture`. Call it off the hot path.
+pub fn loadTexture(self: *Self, handle: asset.TextureHandle) !void {
+    if (comptime !config.hasGraphics()) {
+        @compileError("Texture assets require graphics to be configured.");
+    }
     const asset_handle: asset.Handle = .{ .texture = handle };
-    if (self.loaded.get(asset_handle)) |already| return already.texture;
+    if (self.loaded.contains(asset_handle)) return;
 
     const entry = try self.entryFor(asset_handle);
     const metadata = switch (entry.metadata) {
         .texture => |texture_metadata| texture_metadata,
-        else => return error.AssetKindMismatch,
+        // The key carries the kind, and was derived *from* this tag when the manifest was built,
+        // so a `.texture` lookup cannot return anything else.
+        else => unreachable,
     };
 
     const path = try self.resolve(entry.artifact_path);
@@ -121,12 +129,21 @@ pub fn texture(self: *Manager, handle: asset.TextureHandle) !Graphics.Texture.Ha
 
     try self.upload(gpu_texture, image);
     try self.loaded.put(self.allocator, asset_handle, .{ .texture = gpu_texture });
-    return gpu_texture;
+}
+
+/// The loaded texture, or null if it has not been loaded. Never loads and never fails: a renderer
+/// can resolve per frame and fall back to a placeholder without an error path or a hidden decode.
+pub fn texture(self: *const Self, handle: asset.TextureHandle) ?Graphics.Texture.Handle {
+    if (comptime !config.hasGraphics()) {
+        @compileError("Texture assets require graphics to be configured.");
+    }
+    const loaded = self.loaded.get(.{ .texture = handle }) orelse return null;
+    return loaded.texture;
 }
 
 /// Copies row by row using the pitch the backend actually handed back. A flat `@memcpy` only works
 /// while the staging pitch happens to be tight.
-fn upload(self: *Manager, gpu_texture: Graphics.Texture.Handle, image: ImageLoader.DecodedImage) !void {
+fn upload(self: *Self, gpu_texture: Graphics.Texture.Handle, image: ImageLoader.DecodedImage) !void {
     const size = image.size();
     const write = try self.graphics.beginTextureWrite(gpu_texture, .{ .size = size });
     errdefer self.graphics.cancelTextureWrite(write);
@@ -141,17 +158,18 @@ fn upload(self: *Manager, gpu_texture: Graphics.Texture.Handle, image: ImageLoad
     try self.graphics.endTextureWrite(write);
 }
 
-pub fn shaderCode(self: *Manager, handle: asset.ShaderHandle) !Graphics.Pipeline.ShaderCode {
+/// Reads the SPIR-V. Idempotent, like `loadTexture`, and works without graphics — this touches no
+/// GPU, it just reads bytes.
+pub fn loadShader(self: *Self, handle: asset.ShaderHandle) !void {
     const asset_handle: asset.Handle = .{ .shader = handle };
+    if (self.loaded.contains(asset_handle)) return;
+
     const entry = try self.entryFor(asset_handle);
     const metadata = switch (entry.metadata) {
         .shader => |shader_metadata| shader_metadata,
-        else => return error.AssetKindMismatch,
+        // As above: the key guarantees the tag.
+        else => unreachable,
     };
-
-    if (self.loaded.get(asset_handle)) |already| {
-        return .{ .code = already.shader, .entry_point = metadata.entry_point };
-    }
 
     const path = try self.resolve(entry.artifact_path);
     defer self.allocator.free(path);
@@ -159,13 +177,20 @@ pub fn shaderCode(self: *Manager, handle: asset.ShaderHandle) !Graphics.Pipeline
     const code = try self.readSpirv(path);
     errdefer self.allocator.free(code);
 
-    try self.loaded.put(self.allocator, asset_handle, .{ .shader = code });
-    return .{ .code = code, .entry_point = metadata.entry_point };
+    try self.loaded.put(self.allocator, asset_handle, .{
+        .shader = .{ .code = code, .entry_point = metadata.entry_point },
+    });
+}
+
+/// The loaded SPIR-V, or null if it has not been loaded. Never loads and never fails.
+pub fn shaderCode(self: *const Self, handle: asset.ShaderHandle) ?Graphics.Pipeline.ShaderCode {
+    const loaded = self.loaded.get(.{ .shader = handle }) orelse return null;
+    return loaded.shader;
 }
 
 /// SPIR-V is consumed as `[]const u32`, and `readFileAlloc` gives back unaligned `[]u8` — so
 /// allocate the words and read into their bytes rather than casting afterwards.
-fn readSpirv(self: *Manager, path: []const u8) ![]const u32 {
+fn readSpirv(self: *Self, path: []const u8) ![]const u32 {
     const file = try std.Io.Dir.cwd().openFile(self.io, path, .{});
     defer file.close(self.io);
 
@@ -182,19 +207,36 @@ fn readSpirv(self: *Manager, path: []const u8) ![]const u32 {
     return code;
 }
 
-pub fn unload(self: *Manager, handle: asset.Handle) void {
+pub fn unload(self: *Self, handle: asset.Handle) void {
     const kv = self.loaded.fetchRemove(handle) orelse return;
     switch (kv.value) {
-        .texture => |gpu_texture| self.graphics.destroyTexture(gpu_texture),
-        .shader => |code| self.allocator.free(code),
+        .texture => |gpu_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(gpu_texture),
+        .shader => |shader| self.allocator.free(shader.code),
     }
 }
 
-fn entryFor(self: *const Manager, handle: asset.Handle) !*const asset.Manifest.Entry {
-    return self.by_uuid.get(handle.uuid().value) orelse error.AssetNotFound;
+/// The manifest is keyed by the same kind-tagged handle the caller passes, so this is a direct
+/// lookup — no index of our own.
+fn entryFor(self: *const Self, handle: asset.Handle) !*const asset.Manifest.Entry {
+    return self.manifest.get(handle) orelse error.AssetNotFound;
 }
 
-fn resolve(self: *const Manager, artifact_path: []const u8) ![]u8 {
+fn resolve(self: *const Self, artifact_path: []const u8) ![]u8 {
     if (std.fs.path.isAbsolute(artifact_path)) return self.allocator.dupe(u8, artifact_path);
     return std.fs.path.join(self.allocator, &.{ self.artifact_root, artifact_path });
+}
+    };
+}
+
+comptime {
+    // A build with no GPU must still instantiate the manager: `texture` is the only gated
+    // operation, and the paths that merely *mention* textures (`deinit`, `unload`) have to compile
+    // with `graphics` erased to `void`. Referencing them forces analysis, so this is a real check
+    // rather than a comment — it runs on every build.
+    const Headless = Manager(.{});
+    _ = &Headless.init;
+    _ = &Headless.deinit;
+    _ = &Headless.loadShader;
+    _ = &Headless.shaderCode;
+    _ = &Headless.unload;
 }

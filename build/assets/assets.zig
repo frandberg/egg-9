@@ -105,8 +105,11 @@ fn addArtifacts(
 /// Renders `manifest.json`'s bytes. No subprocess and no build step: the content is fully
 /// determined by `registry.json` plus the artifact-path scheme, both of which are available right
 /// here at configure time.
-fn renderManifest(b: *std.Build, registry: asset.Registry, strip_source: bool) []const u8 {
-    const manifest = asset.Manifest.fromRegistry(b.allocator, registry, .{ .strip_source = strip_source }) catch @panic("OOM");
+///
+/// The same bytes for every install kind — the manifest holds only what the runtime reads, so
+/// there is nothing in it for a dist build to strip.
+fn renderManifest(b: *std.Build, registry: asset.Registry) []const u8 {
+    const manifest = asset.Manifest.fromRegistry(b.allocator, registry) catch @panic("OOM");
 
     var out: std.Io.Writer.Allocating = .init(b.allocator);
     manifest.write(&out.writer) catch @panic("OOM");
@@ -182,21 +185,21 @@ fn writeIdentifier(writer: *std.Io.Writer, name: []const u8) !void {
 /// `textures/<name>`) plus `manifest.json`, for `install.zig`'s `addInstallDirectory`-based
 /// packaging.
 ///
-/// Exactly one manifest is produced; `strip_source` decides whether its entries carry
-/// `source_path`, not which of two files gets written.
+/// The same directory for every install kind. Whether the asset *sources* are installed beside it
+/// is `installAssets`' decision, not this one — `manifest.json` holds only what the runtime reads,
+/// so there is nothing here for a dist build to strip.
 pub fn createArtifacts(
     b: *std.Build,
     registry_path: []const u8,
     source_root: []const u8,
     tools: Tools,
     optimize: std.builtin.OptimizeMode,
-    strip_source: bool,
 ) std.Build.LazyPath {
     const registry = readRegistry(b, registry_path);
 
     const merged = b.addWriteFiles();
     addArtifacts(b, merged, tools, registry, source_root, optimize);
-    _ = merged.add("manifest.json", renderManifest(b, registry, strip_source));
+    _ = merged.add("manifest.json", renderManifest(b, registry));
 
     return merged.getDirectory();
 }

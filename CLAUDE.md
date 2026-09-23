@@ -10,33 +10,37 @@ exercise engine features. Zig `0.16.0` is required (see `build.zig.zon`).
 
 ## Build & run
 
-**Two packages.** The engine is the root package; `sandbox/` is a *separate* package that depends on
-it through `sandbox/build.zig.zon` (`.egg_9 = .{ .path = ".." }`). So the sandbox exercises the same
-path any downstream project would, and a gap in the engine's build-time API shows up as a build
-failure rather than going unnoticed. Zig enforces the boundary: a package importing a file outside
-its own root is an "import of file outside module path" error.
+**One build script, two intended shapes.** `zig build` at the repo root builds the engine *and*
+the sandbox, so working on both together is a single command. That is a convenience of living in
+this repo — **not** how a real project consumes egg-9. A downstream project declares egg-9 in its
+`build.zig.zon` and reaches it with `@import("egg_9")` plus `b.dependency(...)`; that path is real
+and has been exercised end to end (the sandbox was briefly built that way, all install kinds
+included).
 
-Run engine commands from the repo root, app commands from `sandbox/`.
+To keep the in-repo shortcut honest, `sandbox/build.zig` still goes only through the engine's
+**public** build API — the same `App` and `assets` a consumer sees — never into `build/` internals.
+The only difference is how it gets hold of the engine: `Modules` passed in directly where a
+consumer would call `b.dependency`. If something the sandbox needs isn't reachable through
+`build.zig`'s `pub` declarations, that's a gap in the public surface.
 
-- `zig build` (root) — build the engine's modules and register them. Builds no executable; this is
-  a library package.
-- `cd sandbox && zig build` — build the sandbox app.
-- `cd sandbox && zig build sandbox` — build and run it.
-- `zig build test-assets` (root) — run the `asset` module tests (registry/manifest JSON round-trips, uuid
+- `zig build` — build the engine and the sandbox app.
+- `zig build sandbox` — build and run the sandbox app.
+- `zig build test-assets` — run the `asset` module tests (registry/manifest JSON round-trips, uuid
   parsing, `ensureEntry` reconciliation). Scoped to that module on purpose: it stays runnable while
   the rest of the tree is mid-refactor. Add modules to `addAssetTests` in `build.zig` as they gain
   tests.
-- `cd sandbox && zig build update-registry` — reconcile `sandbox/build.zig`'s `sandbox_assets` into
+- `zig build update-registry` — reconcile `sandbox/build.zig`'s `sandbox_assets` into
   `sandbox/assets/registry.json`. **Opt-in and never part of the default build**, because it writes
   a committed source file and because the artifact graph is built from `registry.json` at
   *configure* time — so a newly declared asset needs this run once before an ordinary `zig build`
   can see it. Reports `cached` and leaves the file byte-identical when nothing changed.
-- `cd sandbox && zig build install` — builds and installs the app **and its assets**: artifacts plus the
+- `zig build install` — builds and installs the app **and its assets**: artifacts plus the
   generated `manifest.json` land in `<install-root>/Resources/Assets/artifacts/`, asset sources
-  alongside them in `src/` for everything but a dist build. There is deliberately no separate
+  alongside them in `src/` for everything but a dist build (the manifest itself is identical for
+  every kind). There is deliberately no separate
   "build the assets" step — installing is what produces them, so there is only ever one copy and
   one location to inspect.
-- `cd sandbox && zig build -DSBInstallKind=portable|dist` — build the sandbox for portable/dist installation
+- `zig build -DSBInstallKind=portable|dist` — build the sandbox for portable/dist installation
   (bundles MoltenVK on macOS instead of linking against a local Vulkan SDK install). `dist` also
   omits the asset sources.
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
@@ -51,7 +55,7 @@ above; correctness is otherwise verified by building and smoke-testing the sandb
 - Run the *installed* binary directly so an interrupt signal targets the actual process, not the
   build runner:
   ```sh
-  cd sandbox && zig build install && ./zig-out/bin/Sandbox & pid=$!; sleep 3; kill -INT "$pid"; wait "$pid"
+  zig build install && ./zig-out/bin/Sandbox & pid=$!; sleep 3; kill -INT "$pid"; wait "$pid"
   ```
 - Do not rely on interrupting `zig build sandbox` — that can signal the build runner instead of the
   spawned app and leave the window open.
@@ -85,9 +89,25 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.
   - `graphics/` — `Graphics.Context` (the backend-agnostic GPU abstraction: buffers, textures,
     pipelines, samplers, shader data, render targets/passes).
-  - `assets/` — `Assets`, the asset service an app sees: `texture`/`shaderCode`/`unload`, loading on
-    demand. A fat-pointer interface whose only implementation lives in `src/runtime/` — `core`
-    cannot import `runtime`, so the interface has to live here. Same shape as `Presentation`.
+  - `assets/` — `Assets(config)`, the asset service an app sees. A fat-pointer interface whose only
+    implementation lives in `src/runtime/` — `core` cannot import `runtime`, so the interface has to
+    live here. Same shape as `Presentation`.
+    - **Loading and access are separate, deliberately.** `loadTexture`/`loadShader` carry the cost
+      and the failure (decode, GPU upload, missing file) and are idempotent.
+      `texture`/`shaderCode` never load and never fail — they return `null` when the asset isn't
+      resident. Don't "helpfully" make access lazy again: that is what forces callers to resolve
+      once and hold the *resource* handle, which in turn makes an asset impossible to unload or
+      hot-reload without finding every holder. Per-use resolution keeps the manager the single
+      point of indirection, and is only safe because resolving can't trigger a mid-frame decode.
+      Callers substitute a placeholder on `null` — `BatchRenderer` keeps a 1x1 white texture for
+      exactly that.
+    - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`) so the graphics gate stays a
+      `@compileError`; a union-taking `load` would carry the kind as a runtime value and a headless
+      build could only reject `.texture` at runtime.
+    - Resource handles are stable from load until unload and are **never reused**
+      (`DistinctInt.next()` is monotonic), so a stale handle misses rather than aliasing a different
+      resource. There is no refcount and no generation, so holding one across an unload is the
+      caller's problem — another reason to hold the asset handle instead.
   - `renderer/` — `Renderer`, the frame-scoped API passed to `on_render`. Records rendering work;
     does not own backend resources.
   - `window_system/` — `WindowSystem.Context`, windows/events/surface creation, backend-agnostic.
@@ -128,7 +148,7 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   - `AssetManager/` + `assets.zig` — the runtime asset loader and its `core.Assets` adapter. The
     runtime owns it because *where assets live on disk* is a packaging concern: `assets.rootPath`
     resolves `install_options.assets_subpath` against the executable's own directory, so an install
-    keeps working after it's copied. Loading is on demand and cached; texture format comes from
+    keeps working after it's copied. Loading is explicit and cached; texture format comes from
     `texture.MetaData.color_space`. Note the manager must be constructed **after** `runtime.* = …`,
     since `graphicsContext()` is a fat pointer into `runtime.graphics`.
   - `Platform/graphics_backend.zig` and `Platform/window_system_backend.zig` select and wrap the
@@ -153,7 +173,10 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   - **The `b` you are handed is the caller's.** An exported function that does `b.path("src/…")` or
     `b.dependency("…")` resolves against the *consumer's* tree and `build.zig.zon`. Engine-owned
     packages must be resolved through the engine's own builder instead — which is why `App` carries
-    the `*Dependency` and `installMoltenVkMacOS` uses `engine.builder.lazyDependency`. This is also
+    an `engine_builder: *std.Build` (just `b` in-tree, `dep.builder` for a consumer) and
+    `installMoltenVkMacOS` resolves MoltenVK against it. This was found the hard way: while the
+    sandbox was a separate package, a dist build panicked with *"no dependency named 'moltenvk' in
+    sandbox/build.zig.zon"*. This is also
     why `createModules` stays in `internal/`: its `b.path("src/…")` calls make it uncallable
     cross-package by construction.
 - **`build/`** — build-graph helpers, not runtime code, and **engine-only**: anything specific to an
@@ -215,12 +238,28 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   - `registry.json` is the **source of truth**: hand-authorable and committed. `Registry.AssetSpec`
     + `Registry.ensureEntry` let a build declare entries it requires — see `UpdateRegistry` below.
   - `manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
-    and never hand-authored. Same derive-everything contract as the registry. Carries the
-    `shaders/<name>.spv` / `textures/<name>` artifact-path scheme (`artifactPath`) — **the single
-    definition**, called both when writing `manifest.json` and when deciding where the build writes
-    artifacts, so the two cannot drift. `source_path` is optional: `strip_source` omits it entirely
-    (via `emit_null_optional_fields = false`) rather than emitting `null`. Exactly one
-    `manifest.json` is ever produced; the flag changes its contents, not which file is written.
+    and never hand-authored. Carries the `shaders/<name>.spv` / `textures/<name>` artifact-path
+    scheme (`artifactPath`) — **the single definition**, called both when writing `manifest.json`
+    and when deciding where the build writes artifacts, so the two cannot drift.
+  - **The manifest holds only what the runtime reads.** `Entry` is `{ artifact_path, metadata }` —
+    no `uuid` (that is the map key), and no `name` or `source_path`. Those are *authoring*
+    concepts: a name exists so developers can write `asset_names.test_texture` instead of a uuid,
+    and that file is generated from the **registry**. Neither appears in the JSON either. Don't
+    reintroduce them without a runtime consumer; `test "the manifest carries nothing the runtime
+    does not read"` fails if you do.
+  - `entries` is an `AutoArrayHashMapUnmanaged(Handle, Entry)` keyed by the **kind-tagged**
+    handle, so a hit on `.{ .texture = h }` can only be an entry whose metadata tag is `.texture` —
+    the key is derived *from* that tag when the manifest is built. Wrong-kind lookups miss instead
+    of needing a runtime check, which is why the asset manager has no `AssetKindMismatch` error and
+    no index of its own. `ArrayHashMap` (not `AutoHashMap`) because insertion order keeps `write`
+    deterministic.
+  - Serialization: `Entry` is still fully derived in both directions. Only the **container**
+    hand-writes anything — the uuid-as-key — and it does so *reflectively* over `Entry`'s fields
+    (`inline for (@typeInfo(Entry).@"struct".fields)`), so adding a field still needs no
+    serialization change and there is no second shape to drift. `parse` uses
+    `ignore_unknown_fields` so an element may carry the `uuid` key `Entry` lacks.
+  - One `manifest.json` for every install kind — there is nothing in it to strip. `strip_source`
+    survives only in `installAssets`, deciding whether `Assets/src/` is installed.
 - **Shader compilation** — `mr_glsl` (a pinned URL dep) is the one GLSL→SPIR-V compiler, used by
   both the asset pipeline and the engine's internal `batch.vert`/`batch.frag`. It builds glslang and
   SPIRV-Tools from source, so `zig build` needs no Vulkan SDK installed. It has no runtime role,
