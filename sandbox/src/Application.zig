@@ -36,6 +36,7 @@ camera: engine.camera.Orthographic,
 scene_renderer: engine.BatchRenderer,
 composite_renderer: engine.BatchRenderer,
 texture_handle: engine.Asset.TextureHandle,
+alpha_texture_handle: engine.Asset.TextureHandle,
 
 const log = std.log.scoped(.sandbox);
 
@@ -73,13 +74,19 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     const texture_handle = asset_names.test_texture;
     try runtime_ctx.assets().loadTexture(texture_handle);
     errdefer runtime_ctx.assets().unload(.{ .texture = texture_handle });
+
+    const alpha_texture_handle = asset_names.test_alpha_texture;
+    try runtime_ctx.assets().loadTexture(alpha_texture_handle);
+    errdefer runtime_ctx.assets().unload(.{ .texture = alpha_texture_handle });
     // The copy runs on the transfer queue, so the texture is not resident the moment `loadTexture`
     // returns. Blocking is fine here — this is startup, not a frame. A system that loads while
     // rendering should poll `texture()` and draw a placeholder instead.
     try runtime_ctx.assets().waitUntilResident(texture_handle);
+    try runtime_ctx.assets().waitUntilResident(alpha_texture_handle);
     // Resolved once here because `BatchRenderer.Quad` holds a *resource* handle and quads are added
     // up front. Systems that want to stay unloadable hold the asset handle and resolve per use.
     const texture = runtime_ctx.assets().texture(texture_handle) orelse return error.AssetNotLoaded;
+    const alpha_texture = runtime_ctx.assets().texture(alpha_texture_handle) orelse return error.AssetNotLoaded;
 
     const depth_target = try runtime_ctx.graphics().createOffscreenTarget(.{
         .size = window_spec.size,
@@ -123,27 +130,46 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .texture = .{ .offscreen = scene_target },
     });
 
-    const quad_transform = math.Transform2D{
-        .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0 },
-        .rotation = 0,
-        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
-    };
-    try scene_renderer.addQuad(.{
-        .transform = quad_transform.mat4(),
-        .texture = .{ .texture = texture },
-    });
+    // Three quads, ordered back to front. Blending needs that order: a transparent fragment still
+    // writes depth, so a nearer transparent quad drawn *first* would reject whatever is behind it
+    // and composite against the clear colour instead. The third quad is what still proves the depth
+    // test, since with back-to-front order alone a later draw would win regardless.
 
-    // Overlapping, and *farther* away: with near=0/far=1 the projection gives z_ndc = z, so z=0.5
-    // sits behind the first quad's z=0. It is added second, so draw order alone would put it on top
-    // — it staying behind is the depth test beating draw order. Reversing the two would prove
-    // nothing, since a nearer quad drawn later wins either way.
-    const near_quad_transform = math.Transform2D{
+    // 1. Farther (z=0.5), opaque, up and to the right. Drawn first so the transparent quad has
+    //    something behind it to show through to.
+    const far_quad = math.Transform2D{
         .translation = math.Vec3f{ .x = 0.4, .y = 0.4, .z = 0.5 },
         .rotation = 0,
         .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
     };
     try scene_renderer.addQuad(.{
-        .transform = near_quad_transform.mat4(),
+        .transform = far_quad.mat4(),
+        .texture = .{ .texture = texture },
+    });
+
+    // 2. Nearest (z=0.0), centred, textured with the alpha ramp: opaque on its left, transparent on
+    //    its right, which is exactly where the far quad sits behind it. Seeing the far quad fade in
+    //    across that overlap is the evidence that blending reaches the pipeline — a hard edge there
+    //    would mean it does not.
+    const near_quad = math.Transform2D{
+        .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0.0 },
+        .rotation = 0,
+        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
+    };
+    try scene_renderer.addQuad(.{
+        .transform = near_quad.mat4(),
+        .texture = .{ .texture = alpha_texture },
+    });
+
+    // 3. Farthest (z=0.9), down and to the left, drawn *last*. Draw order alone would put it on top;
+    //    it staying behind the other two is the depth test beating draw order.
+    const farthest_quad = math.Transform2D{
+        .translation = math.Vec3f{ .x = -0.4, .y = -0.4, .z = 0.9 },
+        .rotation = 0,
+        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
+    };
+    try scene_renderer.addQuad(.{
+        .transform = farthest_quad.mat4(),
         .texture = .{ .texture = texture },
     });
 
@@ -158,6 +184,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .scene_renderer = scene_renderer,
         .composite_renderer = composite_renderer,
         .texture_handle = texture_handle,
+        .alpha_texture_handle = alpha_texture_handle,
     };
 }
 
@@ -167,6 +194,7 @@ pub fn onDeinit(self: *Application) void {
     self.scene_renderer.deinit();
     runtime_ctx.graphics().destroyOffscreenTarget(self.scene_target);
     runtime_ctx.graphics().destroyOffscreenTarget(self.depth_target);
+    runtime_ctx.assets().unload(.{ .texture = self.alpha_texture_handle });
     runtime_ctx.assets().unload(.{ .texture = self.texture_handle });
     runtime_ctx.present().destroySurface(self.surface_handle);
     runtime_ctx.windowSystem().destroyWindow(self.window_handle);

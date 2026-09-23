@@ -35,6 +35,13 @@ const sandbox_assets = [_]assets.AssetSpec{
         .source_path = "textures/test_texture.png",
         .metadata = .{ .texture = .{ .color_space = .linear, .usage = .color } },
     },
+    // RGBA with a left-to-right alpha ramp. Exists so blending is observable: the other texture is
+    // opaque RGB, against which blended and unblended output are identical.
+    .{
+        .name = "test_alpha_texture",
+        .source_path = "textures/test_alpha.png",
+        .metadata = .{ .texture = .{ .color_space = .linear, .usage = .color } },
+    },
     .{
         .name = "triangle_vert",
         .source_path = "shaders/triangle.vert",

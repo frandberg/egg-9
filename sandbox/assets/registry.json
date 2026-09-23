@@ -31,5 +31,16 @@
         "entry_point": "main"
       }
     }
+  },
+  {
+    "name": "test_alpha_texture",
+    "uuid": "2368d1dd-526b-4953-9f0a-0bc78472091e",
+    "source_path": "textures/test_alpha.png",
+    "metadata": {
+      "texture": {
+        "color_space": "linear",
+        "usage": "color"
+      }
+    }
   }
 ]
