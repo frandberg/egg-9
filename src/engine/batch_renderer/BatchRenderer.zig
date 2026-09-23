@@ -106,7 +106,13 @@ pub fn init(
     const pipeline = try createPipeline(graphics, output_target, depth_target, pipeline_layout);
     errdefer graphics.destroyPipeline(pipeline);
 
-    const sampler = try graphics.createSampler(.{});
+    // `clamp_to_edge`, not the `.repeat` default: repeat is for tiling, and with linear filtering
+    // it wraps each edge into the opposite one — a sprite's left edge blends with its right. On a
+    // texture with an alpha ramp that shows up as the transparent edge never quite disappearing.
+    const sampler = try graphics.createSampler(.{
+        .address_u = .clamp_to_edge,
+        .address_v = .clamp_to_edge,
+    });
     errdefer graphics.destroySampler(sampler);
 
     const white_texture = try graphics.createTexture(.{
@@ -435,6 +441,8 @@ fn createPipeline(
         .color_formats = &.{color_format},
         .depth_format = depth_format,
         .depth_state = if (depth_format != null) .{} else null,
+        // A sprite renderer: transparent texels have to composite against what is behind them.
+        .blend = .alpha,
         .vertex_shader = vertext_shader,
         .fragment_shader = fragment_shader,
         .vertex_layout = .{
