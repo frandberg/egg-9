@@ -421,10 +421,34 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       checked to fail when inverted, not merely to pass.
   - `registry.json` is the **source of truth**: hand-authorable and committed. `Registry.AssetSpec`
     + `Registry.ensureEntry` let a build declare entries it requires — see `UpdateRegistry` below.
+  - **Cross-asset references: the format already allows them; `source_path` must not become a
+    union.** `Uuid` carries `jsonStringify`/`jsonParse` hooks and `MetaData` is a `union(Kind)` that
+    `std.json` derives, so any kind can declare a reference field with no change to `Entry`,
+    `Registry` or `Manifest`. That is why deferring this is not a one-way door.
+    - A reference is **additive to** `source_path`, never an alternative: every plausible case keeps
+      a file of its own — an atlas referencing a texture still has its layout, a material still has a
+      material file — so a `union { path, uuid }` would force one out. Godot stores both, keeping the
+      path alongside the UID as a fallback.
+    - **Registry uuids are authoring identity; manifest paths are what ships.** Godot reached the
+      same split independently: its UIDs "only support in-editor referencing… when a game is
+      exported, UID paths become invalid, meaning the only out of the box option is file paths."
+      A reference therefore belongs on the registry side.
+    - **Prefer ownership to reference.** An atlas owns its page; a font should own its page for the
+      same reasons (see `atlas.zig` above for the four). A reference is right only when two entries
+      genuinely *share* a third — several materials and one normal map is the canonical case, and
+      nothing on the priority list is one.
+    - What is missing is **validation, not expressiveness**: `validate` checks only duplicate names
+      and uuids. When the first reference arrives, declare it with the **kind-typed handles that
+      already exist** (`TextureHandle` is `Uuid(.texture_asset)`, hooks included) rather than a bare
+      `Uuid`, so validation derives the expected kind from the field's type instead of being told —
+      then extend `validate` to check it resolves, is the right kind, and forms no cycle.
   - `manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
-    and never hand-authored. Carries the `shaders/<name>.spv` / `textures/<name>` artifact-path
-    scheme (`artifactPath`) — **the single definition**, called both when writing `manifest.json`
-    and when deciding where the build writes artifacts, so the two cannot drift.
+    and never hand-authored. Carries the `shaders/<name>.spv` / `textures/<name>` /
+    `atlases/<name>` artifact-path scheme (`artifactPath`) — **the single definition**, called both
+    when writing `manifest.json` and when deciding where the build writes artifacts, so the two
+    cannot drift. An atlas is the one entry that installs a *second* artifact, its page image, and
+    that one is named by `meta.image` inside the layout rather than derived here — so there is still
+    only one scheme.
   - **The manifest holds only what the runtime reads.** `Entry` is `{ artifact_path, metadata }` —
     no `uuid` (that is the map key), and no `name` or `source_path`. Those are *authoring*
     concepts: a name exists so developers can write `asset_names.test_texture` instead of a uuid,
