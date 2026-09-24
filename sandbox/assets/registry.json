@@ -42,5 +42,15 @@
         "usage": "color"
       }
     }
+  },
+  {
+    "name": "test_atlas",
+    "uuid": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+    "source_path": "atlases/test_atlas.json",
+    "metadata": {
+      "atlas": {
+        "color_space": "linear"
+      }
+    }
   }
 ]

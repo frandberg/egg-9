@@ -44,6 +44,7 @@ blit: engine.FullscreenPass,
 spin: f32,
 texture_handle: engine.Asset.TextureHandle,
 alpha_texture_handle: engine.Asset.TextureHandle,
+atlas_handle: engine.Asset.AtlasHandle,
 
 const log = std.log.scoped(.sandbox);
 
@@ -88,15 +89,22 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     const alpha_texture_handle = asset_names.test_alpha_texture;
     try runtime_ctx.assets().loadTexture(alpha_texture_handle);
     errdefer runtime_ctx.assets().unload(.{ .texture = alpha_texture_handle });
+
+    // One call, not two: an atlas owns its page image, so loading the layout uploads the pixels too.
+    const atlas_handle = asset_names.test_atlas;
+    try runtime_ctx.assets().loadAtlas(atlas_handle);
+    errdefer runtime_ctx.assets().unload(.{ .atlas = atlas_handle });
     // The copy runs on the transfer queue, so the texture is not resident the moment `loadTexture`
     // returns. Blocking is fine here — this is startup, not a frame. A system that loads while
     // rendering should poll `texture()` and draw a placeholder instead.
-    try runtime_ctx.assets().waitUntilResident(texture_handle);
-    try runtime_ctx.assets().waitUntilResident(alpha_texture_handle);
+    try runtime_ctx.assets().waitUntilResident(.{ .texture = texture_handle });
+    try runtime_ctx.assets().waitUntilResident(.{ .texture = alpha_texture_handle });
+    try runtime_ctx.assets().waitUntilResident(.{ .atlas = atlas_handle });
     // Resolved once here because `BatchRenderer.Quad` holds a *resource* handle and quads are added
     // up front. Systems that want to stay unloadable hold the asset handle and resolve per use.
     const texture = runtime_ctx.assets().texture(texture_handle) orelse return error.AssetNotLoaded;
     const alpha_texture = runtime_ctx.assets().texture(alpha_texture_handle) orelse return error.AssetNotLoaded;
+    const atlas = runtime_ctx.assets().atlas(atlas_handle) orelse return error.AssetNotLoaded;
 
     // Colour matches the surface so the blit is a straight copy rather than a format conversion.
     const surface_format = try runtime_ctx.graphics().surfaceFormat(surface_handle);
@@ -168,6 +176,41 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .tint = .{ .x = 0.3, .y = 1.0, .z = 0.3, .w = 1.0 },
     });
 
+    // Four sprites, one page, one bound texture — which is the whole point of an atlas. Without one
+    // these would be four textures, and seventeen such sprites would not fit in a batch at all.
+    //
+    // Sized from each sprite's *untrimmed* bounds, so `plain` and `trimmed` occupy identical
+    // on-screen rectangles even though the second stores far fewer pixels. That equality is the
+    // trim test: the trimmed sprite's content must sit offset inside those bounds, not stretched to
+    // fill them.
+    for ([_]u32{
+        asset_names.test_atlas_sprites.plain,
+        asset_names.test_atlas_sprites.trimmed,
+        asset_names.test_atlas_sprites.rotated,
+        asset_names.test_atlas_sprites.rotated_trimmed,
+    }, 0..) |sprite_index, column| {
+        const sprite = atlas.sprite(sprite_index) orelse return error.AtlasSpriteMissing;
+        const offset: f32 = @floatFromInt(column);
+
+        const bounds = math.Transform2D{
+            .translation = math.Vec3f{ .x = -0.6 + offset * 0.4, .y = 0.75, .z = 0.05 },
+            .rotation = 0,
+            .scale = math.Vec2f{
+                .x = @as(f32, @floatFromInt(sprite.size.width)) * atlas_world_per_pixel,
+                .y = @as(f32, @floatFromInt(sprite.size.height)) * atlas_world_per_pixel,
+            },
+        };
+
+        try scene_renderer.addQuad(.{
+            // `transform` applies the trim offset, including the flip between image y-down and
+            // world y-up. Doing it by hand is where that flip gets lost.
+            .transform = sprite.transform(bounds).mat4(),
+            .texture = .{ .texture = atlas.page },
+            .source = sprite.uv,
+            .source_rotated = sprite.rotated,
+        });
+    }
+
     return Application{
         .allocator = ctx.allocator,
         .runtime_ctx = runtime_ctx,
@@ -181,6 +224,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .spin = 0,
         .texture_handle = texture_handle,
         .alpha_texture_handle = alpha_texture_handle,
+        .atlas_handle = atlas_handle,
     };
 }
 
@@ -190,6 +234,7 @@ pub fn onDeinit(self: *Application) void {
     self.scene_renderer.deinit();
     self.scene.deinit();
     self.allocator.destroy(self.scene);
+    runtime_ctx.assets().unload(.{ .atlas = self.atlas_handle });
     runtime_ctx.assets().unload(.{ .texture = self.alpha_texture_handle });
     runtime_ctx.assets().unload(.{ .texture = self.texture_handle });
     runtime_ctx.present().destroySurface(self.surface_handle);
@@ -207,6 +252,10 @@ fn spinningQuadTransform(rotation: f32) math.Transform2D {
         .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
     };
 }
+
+/// World units per atlas pixel. At the camera's starting 300 px/unit a 30px sprite draws 90px wide,
+/// which is large enough to read the orientation marker on.
+const atlas_world_per_pixel: f32 = 1.0 / 100.0;
 
 const camera_pan_speed: f32 = 2.0;
 const camera_zoom_speed: f32 = 0.25;

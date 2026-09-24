@@ -20,6 +20,9 @@ pub const Asset = struct {
     pub const Handle = asset.Handle;
     pub const TextureHandle = asset.TextureHandle;
     pub const ShaderHandle = asset.ShaderHandle;
+    pub const AtlasHandle = asset.AtlasHandle;
+    /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
+    pub const atlas = asset.atlas;
     pub const MetaData = asset.MetaData;
     pub const Registry = asset.Registry;
     pub const Manifest = asset.Manifest;
@@ -32,6 +35,10 @@ pub const Config = Core.Config;
 pub const GraphicsApi = Core.GraphicsApi;
 pub const WindowSystemApi = Core.WindowSystemApi;
 pub const RuntimeContext = Core.RuntimeContext;
+
+/// A loaded sprite atlas: page texture plus normalised sprite rects. Reached through
+/// `ctx.assets().atlas(handle)`.
+pub const Atlas = Core.Atlas;
 
 pub const BatchRenderer = @import("batch_renderer/BatchRenderer.zig");
 /// The colour and depth images a scene is rendered into, owned together and resized together.

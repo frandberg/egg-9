@@ -49,6 +49,12 @@ pub const Quad = struct {
     /// renderer would have to query per quad. Whatever knows the pixel dimensions — an atlas — can
     /// convert once.
     source: ?math.Rectf = null,
+    /// The source rect holds this sprite turned 90° **clockwise**, as atlas packers do to fit
+    /// sprites together more tightly. Set it and the texcoords are turned back; `source` must then
+    /// be the rect the pixels actually occupy, which is the sprite's rect transposed.
+    ///
+    /// `core.Atlas.Sprite` reports both, so an atlas sprite passes them straight through.
+    source_rotated: bool = false,
     /// Multiplied with the sampled texel. White leaves the texture as it is; alpha scales the whole
     /// sprite's opacity.
     tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
@@ -330,12 +336,26 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize
     const v_top = source.origin.y;
     const v_bottom = source.origin.y + source.size.height;
 
-    const texcoords: [4]math.Vec2f = .{
+    // The source rect's corners, in the same order as `vertex_positions`.
+    const corners: [4]math.Vec2f = .{
         .{ .x = u_left, .y = v_bottom },
         .{ .x = u_right, .y = v_bottom },
         .{ .x = u_right, .y = v_top },
         .{ .x = u_left, .y = v_top },
     };
+
+    // Undoing a clockwise rotation is a shift of the corner assignment, not a change to the rect.
+    //
+    // A sprite turned 90° clockwise into the page puts its top-left corner at the page rect's
+    // *top-right*, its top-right at the bottom-right, and so on — each sprite corner lands one
+    // position clockwise from where it started. Sampling therefore reads the corner one position
+    // anticlockwise, which is `corners[(i + 3) % 4]`.
+    //
+    // The direction is a convention this engine picks: the format records *that* a frame is rotated
+    // but never which way. See `asset.atlas.Frame.rotated`.
+    const texcoords: [4]math.Vec2f = if (quad.source_rotated) .{
+        corners[3], corners[0], corners[1], corners[2],
+    } else corners;
 
     inline for (0..4) |i| {
         const vertex_index = vertex_slot + i;

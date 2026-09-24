@@ -18,6 +18,8 @@ const types = @import("types.zig");
 
 pub const shader = @import("shader.zig");
 pub const texture = @import("texture.zig");
+/// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
+pub const atlas = @import("atlas.zig");
 
 pub const Kind = types.Kind;
 pub const MetaData = types.MetaData;
@@ -25,6 +27,7 @@ pub const Uuid = types.Uuid;
 pub const Handle = types.Handle;
 pub const TextureHandle = types.TextureHandle;
 pub const ShaderHandle = types.ShaderHandle;
+pub const AtlasHandle = types.AtlasHandle;
 
 /// Hand-authored, committed: the source assets a project has.
 pub const Registry = @import("registry.zig");
@@ -35,4 +38,5 @@ test {
     _ = @import("uuid.zig");
     _ = @import("registry.zig");
     _ = @import("manifest.zig");
+    _ = @import("atlas.zig");
 }

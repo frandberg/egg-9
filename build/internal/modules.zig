@@ -8,6 +8,7 @@ const shaders = @import("shaders.zig");
 pub const Modules = struct {
     engine: *std.Build.Module,
     asset: *std.Build.Module,
+    core: *std.Build.Module,
     runtime: *std.Build.Module,
     shader_compiler: *std.Build.Step.Compile,
 };
@@ -79,6 +80,12 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     // Attached here, not by the caller: `egg-9` does not compile without them, so handing it out
     // before they exist would hand out a broken module.
+    // `core/assets/Atlas.zig`'s tests assert against the sandbox's real layout rather than a copy,
+    // so the expectations and what actually renders cannot drift apart.
+    core.addAnonymousImport("atlas_test_layout", .{
+        .root_source_file = b.path("sandbox/assets/src/atlases/test_atlas.json"),
+    });
+
     attachInternalShaders(b, engine, shader_compiler, optimize);
     const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
 
@@ -138,6 +145,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .engine = engine,
         .asset = assets,
         .runtime = runtime,
+        .core = core,
         .shader_compiler = shader_compiler,
     };
 }

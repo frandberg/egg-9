@@ -26,6 +26,8 @@ pub const Config = config_mod.Config;
 pub const Handle = asset.Handle;
 pub const TextureHandle = asset.TextureHandle;
 pub const ShaderHandle = asset.ShaderHandle;
+pub const AtlasHandle = asset.AtlasHandle;
+pub const Atlas = @import("Atlas.zig");
 
 pub fn Assets(comptime config: Config) type {
     return struct {
@@ -49,15 +51,40 @@ pub fn Assets(comptime config: Config) type {
             return self.vtab.loadTexture(self.ctx, handle);
         }
 
-        /// Submit staged uploads and block until `handle`'s copy has completed.
+        /// Submit staged uploads and block until `handle`'s copy has completed. Takes the kind-tagged
+        /// handle because an atlas has a page to wait on too, and a shader has nothing to wait on.
         ///
         /// For load-time paths only. A system that runs every frame should poll `texture` and draw
         /// a placeholder while it is `null`, rather than stalling on the GPU.
-        pub fn waitUntilResident(self: Self, handle: TextureHandle) !void {
+        pub fn waitUntilResident(self: Self, handle: Handle) !void {
             if (comptime !config.hasGraphics()) {
                 @compileError("Texture assets require graphics to be configured.");
             }
             return self.vtab.waitUntilResident(self.ctx, handle);
+        }
+
+        /// Reads an atlas's layout and uploads its page image. Idempotent.
+        ///
+        /// An atlas owns its page rather than referencing a separate texture asset, so this is the
+        /// only call needed — and the page is subject to the same residency rule as any texture:
+        /// `atlas` keeps returning `null` until the transfer queue has finished the copy.
+        pub fn loadAtlas(self: Self, handle: AtlasHandle) !void {
+            if (comptime !config.hasGraphics()) {
+                @compileError("Atlas assets require graphics to be configured.");
+            }
+            return self.vtab.loadAtlas(self.ctx, handle);
+        }
+
+        /// The loaded atlas, or `null` until its page is resident. Never loads, never fails.
+        ///
+        /// The returned view borrows the manager's layout, so it stays valid until the atlas is
+        /// unloaded. Resolve it per frame rather than holding it, for the reason in the module
+        /// comment above.
+        pub fn atlas(self: Self, handle: AtlasHandle) ?Atlas {
+            if (comptime !config.hasGraphics()) {
+                @compileError("Atlas assets require graphics to be configured.");
+            }
+            return self.vtab.atlas(self.ctx, handle);
         }
 
         /// Reads a shader's SPIR-V. Idempotent. Works without graphics — it touches no GPU.
@@ -100,7 +127,15 @@ pub fn Assets(comptime config: Config) type {
             else
                 void,
             waitUntilResident: if (config.hasGraphics())
-                *const fn (*anyopaque, TextureHandle) anyerror!void
+                *const fn (*anyopaque, Handle) anyerror!void
+            else
+                void,
+            loadAtlas: if (config.hasGraphics())
+                *const fn (*anyopaque, AtlasHandle) anyerror!void
+            else
+                void,
+            atlas: if (config.hasGraphics())
+                *const fn (*anyopaque, AtlasHandle) ?Atlas
             else
                 void,
             loadShader: *const fn (*anyopaque, ShaderHandle) anyerror!void,

@@ -131,6 +131,7 @@ pub fn artifactPath(allocator: std.mem.Allocator, kind: types.Kind, source_path:
     return switch (kind) {
         .shader => shaderArtifactPath(allocator, basename),
         .texture => textureArtifactPath(allocator, basename),
+        .atlas => atlasArtifactPath(allocator, basename),
     };
 }
 
@@ -146,6 +147,13 @@ pub fn shaderArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![
 
 pub fn textureArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ "textures", basename });
+}
+
+/// The *layout* file. An atlas installs a second artifact — its page image — but that one is named
+/// by `meta.image` inside the layout rather than derived here, so there is no second path scheme to
+/// keep in step. The page sits beside the layout, which is where the loader looks for it.
+pub fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+    return std.fs.path.join(allocator, &.{ "atlases", basename });
 }
 
 const test_registry_json =

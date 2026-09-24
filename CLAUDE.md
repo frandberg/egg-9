@@ -25,10 +25,12 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
 
 - `zig build` — build the engine and the sandbox app.
 - `zig build sandbox` — build and run the sandbox app.
-- `zig build test-assets` — run the `asset` module tests (registry/manifest JSON round-trips, uuid
-  parsing, `ensureEntry` reconciliation). Scoped to that module on purpose: it stays runnable while
-  the rest of the tree is mid-refactor. Add modules to `addAssetTests` in `build.zig` as they gain
-  tests.
+- `zig build test-assets` — run the `asset` and `core` tests (registry/manifest/atlas JSON
+  round-trips, uuid parsing, `ensureEntry` reconciliation, and the atlas pixels-to-texcoords
+  conversion). Scoped to those on purpose: it stays runnable while the rest of the tree is
+  mid-refactor. Add modules to `addAssetTests` in `build.zig` as they gain tests. **A module needs a
+  `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
+  the test binary builds, reports success and runs nothing.
 - `zig build update-registry` — reconcile `sandbox/build.zig`'s `sandbox_assets` into
   `sandbox/assets/registry.json`. **Opt-in and never part of the default build**, because it writes
   a committed source file and because the artifact graph is built from `registry.json` at
@@ -151,6 +153,13 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       near-impossible to trace back here.
     - `cursorDelta` suppresses its first value, or the initial delta spans from the origin to
       wherever the pointer happens to be — as a mouse-look input, a violent snap.
+  - `assets/Atlas.zig` — a loaded atlas: the page texture plus its layout resolved into normalised
+    rects. **This is where the format's pixels become texture coordinates**, because `src/assets/` is
+    pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:
+    `spriteSourceSize.y` counts down from the sprite's top while world +y is up, so placing trimmed
+    content needs a flip, and it lives in one method rather than at every call site. Sizing a quad
+    from `Sprite.size` (the *untrimmed* bounds) is what makes a trimmed and an untrimmed export of
+    the same art render identically.
   - `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.
 - **`src/engine/`** (module name `egg-9`) — higher-level engine features built purely on `core`
   interfaces: `camera/`, `batch_renderer/` (`BatchRenderer`), `scene_target/` (`SceneTarget`),
@@ -389,6 +398,27 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   - Compiler inputs that aren't authored in the registry (the target environment, the optimize
     mode) are decided by `build/internal/shaders.zig`, deliberately *not* `MetaData` fields, so they can't
     leak into `registry.json`.
+  - `atlas.zig` — the sprite-atlas layout format, which is **Aseprite/TexturePacker JSON, adopted
+    rather than invented**. Aseprite, TexturePacker, Free Texture Packer, Phaser and PixiJS all
+    speak it, so an artist's export drops in with no translation layer, and it is JSON so `std.json`
+    derives it like everything else here. Field names are the format's spelling — `spriteSourceSize`,
+    `sourceSize` — which is why they are camelCase in Zig; renaming one would rename a key we do not
+    own. `ignore_unknown_fields` carries `meta.frameTags` and per-frame `duration` over: animation
+    metadata already in the files, waiting for a consumer.
+    - **An atlas is one asset that owns its page**, not a texture plus a layout referencing it.
+      `meta.image` names the page relative to the layout's own directory (the rule Spine documents),
+      so one registry entry installs two artifacts and `Manifest.Entry` still carries one
+      `artifact_path`. The alternative has no referential integrity — a bare uuid the registry never
+      validates — leaves the page separately addressable as a sprite, needs two names and two loads
+      for one lifetime, and breaks under a future packer where the page is a build *output*.
+      Godot's `AtlasTexture` and Unity's Sprite sub-assets do model each region as its own asset, but
+      they generate those from an editor; a hand-authored central registry cannot.
+    - **`rotated` does not record its direction.** Clockwise versus counter-clockwise is an exporter
+      setting with no JSON field, so clockwise is a convention *we pick*. `frame.w/h` are the
+      **unrotated** dimensions, so a rotated frame occupies `h × w` in the page — that much follows
+      from TexturePacker's own example, where a rotated frame's `frame` matches its
+      `spriteSourceSize` rather than being transposed. Both halves are pinned by tests that were
+      checked to fail when inverted, not merely to pass.
   - `registry.json` is the **source of truth**: hand-authorable and committed. `Registry.AssetSpec`
     + `Registry.ensureEntry` let a build declare entries it requires — see `UpdateRegistry` below.
   - `manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
@@ -521,15 +551,12 @@ per-frame dynamic buffers.
 
 Undone, roughly in the order they unblock each other:
 
-1. **Sprite atlases**, and the draw-order policy that comes with them. `Quad.source` exists for this
-   and has no real consumer yet. The wall is `max_batch_textures = 16`: seventeen distinct sprites
-   is a second draw call and a second descriptor set however small they are. The deeper reason is
-   that alpha blending needs back-to-front order while batching wants to group by texture, and those
-   two pull against each other — a depth-sorted scene shatters into batches. One atlas dissolves the
-   conflict, so sorting can be purely by depth and still emit one draw. `BatchRenderer` draws in
-   insertion order today, which is why the sandbox hand-orders three quads with a comment explaining
-   the constraint; that does not scale past a handful.
-2. **Text**, which is an atlas plus glyph metrics plus a layout pass, so it waits on (1).
+1. **Depth sorting in `BatchRenderer`.** Atlases landed, which was the enabling half: alpha blending
+   needs back-to-front order while batching wants to group by texture, and one atlas dissolves that
+   conflict so sorting can be purely by depth and still emit one draw. `BatchRenderer` still draws
+   in insertion order, which is why the sandbox hand-orders its quads with a comment explaining the
+   constraint. Needs a policy decision — always sort, on what key, stable or not.
+2. **Text**, which is an atlas plus glyph metrics plus a layout pass. The atlas half now exists.
 3. **Mipmaps.** Every image is created with `mip_levels = 1`, so a minified sprite aliases — visible
    in the sandbox already, which zooms. `src/assets/texture.zig` has the `generate_mipmaps` field
    commented out, so the shape is anticipated but the generation (a blit chain on the transfer

@@ -42,6 +42,14 @@ const sandbox_assets = [_]assets.AssetSpec{
         .source_path = "textures/test_alpha.png",
         .metadata = .{ .texture = .{ .color_space = .linear, .usage = .color } },
     },
+    // A sprite sheet: one page image plus named regions, in Aseprite/TexturePacker JSON. One entry,
+    // not two — the layout names its own page, so the pair is a single asset. Covers all four frame
+    // shapes on purpose: plain, trimmed, rotated, and rotated-and-trimmed.
+    .{
+        .name = "test_atlas",
+        .source_path = "atlases/test_atlas.json",
+        .metadata = .{ .atlas = .{ .color_space = .linear } },
+    },
     .{
         .name = "triangle_vert",
         .source_path = "shaders/triangle.vert",
@@ -75,7 +83,7 @@ pub fn add(
     // Names every registry asset as a typed handle, so `asset_names.test_texture` is a compile
     // error if the asset is renamed or removed — rather than an `AssetNotFound` at run time.
     sandbox_module.addAnonymousImport("asset_names", .{
-        .root_source_file = assets.assetNames(b, registry_path_str),
+        .root_source_file = assets.assetNames(b, registry_path_str, asset_source_root),
         .imports = &.{.{ .name = "asset", .module = engine_modules.asset }},
     });
 

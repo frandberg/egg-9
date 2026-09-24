@@ -133,6 +133,7 @@ fn metaDataEql(lhs: types.MetaData, rhs: types.MetaData) bool {
         .shader => |left| rhs == .shader and
             left.stage == rhs.shader.stage and
             std.mem.eql(u8, left.entry_point, rhs.shader.entry_point),
+        .atlas => |left| rhs == .atlas and std.meta.eql(left, rhs.atlas),
     };
 }
 

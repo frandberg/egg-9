@@ -1,0 +1,283 @@
+//! The sprite-atlas layout format: **Aseprite / TexturePacker JSON**, adopted rather than invented.
+//!
+//! Aseprite, TexturePacker, Free Texture Packer, Phaser and PixiJS all speak this shape, so an
+//! artist's export drops in with no translation layer — and `meta.image` naming the page is what
+//! makes an atlas a single asset rather than a layout plus a separate texture entry.
+//!
+//! Field names are the JSON keys verbatim, which is why `spriteSourceSize` and `sourceSize` are
+//! camelCase in Zig code. That is the format's spelling, not a style lapse: `std.json` derives both
+//! directions from these declarations, exactly as `registry.zig` and `manifest.zig` do, so renaming
+//! a field would silently rename a key we do not own.
+//!
+//! Only the subset the engine consumes is declared. `app`, `version`, `format`, `scale`, `layers`,
+//! `slices` and `meta.frameTags` are parsed over by `ignore_unknown_fields` — `frameTags` and the
+//! per-frame `duration` are animation metadata this format already carries, waiting for whatever
+//! consumes them later.
+
+const std = @import("std");
+const texture = @import("texture.zig");
+
+/// What `registry.json` stores for an atlas entry. The regions live in the layout file the entry's
+/// `source_path` names, not here — a central registry is the wrong home for bulk per-asset data,
+/// and no engine puts it there.
+///
+/// No `usage` field, unlike `texture.MetaData`: an atlas page is colour by definition.
+pub const MetaData = struct {
+    color_space: texture.ColorSpace = .linear,
+};
+
+pub const Rect = struct { x: u32, y: u32, w: u32, h: u32 };
+pub const Size = struct { w: u32, h: u32 };
+
+/// One packed sprite.
+pub const Frame = struct {
+    /// The sprite's name, and the identifier generated for it. Exporters often write a path with an
+    /// extension here ("player 0.png"); that is fine, `writeIdentifier` quotes whatever it gets.
+    filename: []const u8,
+    /// Where the sprite sits in the page.
+    ///
+    /// `w`/`h` are the **unrotated** dimensions, so a rotated frame occupies `h × w` pixels in the
+    /// page. See `rotated`.
+    frame: Rect,
+    /// The sprite is stored turned 90° clockwise to pack tighter.
+    ///
+    /// **The format does not record the direction** — clockwise versus counter-clockwise is an
+    /// exporter setting with no corresponding JSON field — so clockwise is a convention this engine
+    /// picks, not one it reads. Aseprite never sets this; it comes from TexturePacker.
+    rotated: bool = false,
+    /// Transparent borders were stripped. `spriteSourceSize` and `sourceSize` say what was removed.
+    trimmed: bool = false,
+    /// Where the surviving content sits inside the original sprite. Absent means untrimmed, which
+    /// is why this is optional rather than defaulted — the default depends on `frame`.
+    ///
+    /// **`y` counts down from the sprite's top**, while world +y is up. Converting this into a
+    /// transform needs a flip.
+    spriteSourceSize: ?Rect = null,
+    /// The sprite's size before trimming — the bounds it should still occupy on screen.
+    sourceSize: ?Size = null,
+
+    /// The content rect within the untrimmed sprite, defaulting to the whole of it.
+    pub fn contentRect(self: Frame) Rect {
+        return self.spriteSourceSize orelse .{ .x = 0, .y = 0, .w = self.frame.w, .h = self.frame.h };
+    }
+
+    /// The untrimmed size, defaulting to the packed size.
+    pub fn untrimmedSize(self: Frame) Size {
+        return self.sourceSize orelse .{ .w = self.frame.w, .h = self.frame.h };
+    }
+
+    /// How many pixels this frame actually occupies in the page, which is `frame` transposed when
+    /// the exporter rotated it.
+    pub fn pageFootprint(self: Frame) Size {
+        return if (self.rotated)
+            .{ .w = self.frame.h, .h = self.frame.w }
+        else
+            .{ .w = self.frame.w, .h = self.frame.h };
+    }
+};
+
+pub const Meta = struct {
+    /// The page image, resolved relative to the directory holding this file — the rule Spine
+    /// documents and every consumer of this family follows.
+    image: []const u8,
+    /// The page's pixel dimensions. Declared here rather than read from the image, so regions
+    /// resolve without decoding anything; `validate` cannot catch a file that disagrees with its
+    /// PNG, only one that is internally inconsistent.
+    size: Size,
+};
+
+const Layout = @This();
+
+frames: []const Frame,
+meta: Meta,
+
+/// Every string is owned by `allocator` and lives exactly as long as it does — pass an arena.
+///
+/// Parsed via `std.json.Value` first so that `frames` being an object rather than an array — the
+/// `json-hash` export that Aseprite also offers — produces a message naming the fix instead of a
+/// generic type error. `manifest.zig` parses the same way, for the same kind of reason.
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Layout {
+    const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
+    const object = switch (root) {
+        .object => |object| object,
+        else => return error.InvalidAtlasLayout,
+    };
+
+    switch (object.get("frames") orelse return error.InvalidAtlasLayout) {
+        .array => {},
+        // Aseprite's "hash" export keys frames by filename instead of listing them. Both are valid
+        // exports, but only the array form preserves the order the generated indices depend on.
+        .object => return error.AtlasFramesMustBeArray,
+        else => return error.InvalidAtlasLayout,
+    }
+
+    const layout = try std.json.parseFromValueLeaky(Layout, allocator, root, .{
+        .ignore_unknown_fields = true,
+    });
+    try layout.validate();
+    return layout;
+}
+
+fn validate(self: Layout) !void {
+    if (self.meta.image.len == 0) return error.AtlasMissingImage;
+    if (self.meta.size.w == 0 or self.meta.size.h == 0) return error.AtlasEmptyPage;
+
+    for (self.frames, 0..) |frame, index| {
+        const footprint = frame.pageFootprint();
+        if (footprint.w == 0 or footprint.h == 0) return error.AtlasEmptyFrame;
+        if (frame.frame.x + footprint.w > self.meta.size.w) return error.AtlasFrameOutOfBounds;
+        if (frame.frame.y + footprint.h > self.meta.size.h) return error.AtlasFrameOutOfBounds;
+
+        const content = frame.contentRect();
+        const untrimmed = frame.untrimmedSize();
+        if (content.x + content.w > untrimmed.w) return error.AtlasFrameOutOfBounds;
+        if (content.y + content.h > untrimmed.h) return error.AtlasFrameOutOfBounds;
+
+        // Duplicates would collide as generated constants, where the second silently shadows
+        // nothing and just produces a compile error far from the cause.
+        for (self.frames[0..index]) |earlier| {
+            if (std.mem.eql(u8, earlier.filename, frame.filename)) return error.AtlasDuplicateFrame;
+        }
+    }
+}
+
+/// The index of the frame with this name, for callers choosing sprites from data rather than by a
+/// generated constant. A linear scan — atlases are small, and the generated indices exist precisely
+/// so the hot path never comes here.
+pub fn find(self: Layout, name: []const u8) ?u32 {
+    for (self.frames, 0..) |frame, index| {
+        if (std.mem.eql(u8, frame.filename, name)) return @intCast(index);
+    }
+    return null;
+}
+
+/// An abridged but otherwise genuine Aseprite export: array frames, a trimmed frame, and the `meta`
+/// fields the engine ignores.
+const test_layout_json =
+    \\{
+    \\  "frames": [
+    \\    {
+    \\      "filename": "red",
+    \\      "frame": { "x": 0, "y": 0, "w": 30, "h": 30 },
+    \\      "rotated": false,
+    \\      "trimmed": false,
+    \\      "spriteSourceSize": { "x": 0, "y": 0, "w": 30, "h": 30 },
+    \\      "sourceSize": { "w": 30, "h": 30 },
+    \\      "duration": 100
+    \\    },
+    \\    {
+    \\      "filename": "green",
+    \\      "frame": { "x": 34, "y": 0, "w": 10, "h": 20 },
+    \\      "rotated": true,
+    \\      "trimmed": true,
+    \\      "spriteSourceSize": { "x": 4, "y": 6, "w": 10, "h": 20 },
+    \\      "sourceSize": { "w": 30, "h": 30 },
+    \\      "duration": 100
+    \\    }
+    \\  ],
+    \\  "meta": {
+    \\    "app": "http://www.aseprite.org/",
+    \\    "version": "1.3.1",
+    \\    "image": "test_atlas.png",
+    \\    "format": "RGBA8888",
+    \\    "size": { "w": 64, "h": 64 },
+    \\    "scale": "1",
+    \\    "frameTags": [ { "name": "idle", "from": 0, "to": 1, "direction": "forward" } ],
+    \\    "layers": [],
+    \\    "slices": []
+    \\  }
+    \\}
+;
+
+test "a real aseprite export parses, ignoring what the runtime does not read" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    const layout = try parse(arena.allocator(), test_layout_json);
+
+    try std.testing.expectEqualStrings("test_atlas.png", layout.meta.image);
+    try std.testing.expectEqual(@as(u32, 64), layout.meta.size.w);
+    try std.testing.expectEqual(@as(usize, 2), layout.frames.len);
+    try std.testing.expectEqualStrings("red", layout.frames[0].filename);
+}
+
+test "a rotated frame's footprint is its frame transposed" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    const layout = try parse(arena.allocator(), test_layout_json);
+
+    // The convention this engine picks: `frame.w/h` are the *unrotated* dimensions, so the pixels
+    // occupy h x w in the page. Swapping these is the failure the sandbox's asymmetric rotated
+    // sprite is shaped to make visible.
+    try std.testing.expectEqual(Size{ .w = 30, .h = 30 }, layout.frames[0].pageFootprint());
+    try std.testing.expectEqual(Size{ .w = 20, .h = 10 }, layout.frames[1].pageFootprint());
+}
+
+test "trim falls back to the packed rect when the exporter omitted it" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    const minimal =
+        \\{ "frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 8, "h": 4 } } ],
+        \\  "meta": { "image": "p.png", "size": { "w": 8, "h": 4 } } }
+    ;
+    const layout = try parse(arena.allocator(), minimal);
+
+    try std.testing.expectEqual(Rect{ .x = 0, .y = 0, .w = 8, .h = 4 }, layout.frames[0].contentRect());
+    try std.testing.expectEqual(Size{ .w = 8, .h = 4 }, layout.frames[0].untrimmedSize());
+    try std.testing.expect(!layout.frames[0].trimmed);
+}
+
+test "the hash export is rejected by name rather than as a type error" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    const hashed =
+        \\{ "frames": { "a": { "frame": { "x": 0, "y": 0, "w": 1, "h": 1 } } },
+        \\  "meta": { "image": "p.png", "size": { "w": 1, "h": 1 } } }
+    ;
+    try std.testing.expectError(error.AtlasFramesMustBeArray, parse(arena.allocator(), hashed));
+}
+
+test "layouts that are internally inconsistent are rejected" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    const out_of_bounds =
+        \\{ "frames": [ { "filename": "a", "frame": { "x": 60, "y": 0, "w": 8, "h": 4 } } ],
+        \\  "meta": { "image": "p.png", "size": { "w": 64, "h": 64 } } }
+    ;
+    try std.testing.expectError(error.AtlasFrameOutOfBounds, parse(arena.allocator(), out_of_bounds));
+
+    // The rotated footprint is what must fit, not the frame as written: 8 wide fits at x=60 in a
+    // 64-wide page, but rotated it is 4 wide and 8 tall, which fits — while this one does not.
+    const rotated_out_of_bounds =
+        \\{ "frames": [ { "filename": "a", "frame": { "x": 0, "y": 58, "w": 8, "h": 4 }, "rotated": true } ],
+        \\  "meta": { "image": "p.png", "size": { "w": 64, "h": 64 } } }
+    ;
+    try std.testing.expectError(error.AtlasFrameOutOfBounds, parse(arena.allocator(), rotated_out_of_bounds));
+
+    const duplicate =
+        \\{ "frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 1, "h": 1 } },
+        \\              { "filename": "a", "frame": { "x": 2, "y": 0, "w": 1, "h": 1 } } ],
+        \\  "meta": { "image": "p.png", "size": { "w": 64, "h": 64 } } }
+    ;
+    try std.testing.expectError(error.AtlasDuplicateFrame, parse(arena.allocator(), duplicate));
+
+    const no_image =
+        \\{ "frames": [], "meta": { "image": "", "size": { "w": 1, "h": 1 } } }
+    ;
+    try std.testing.expectError(error.AtlasMissingImage, parse(arena.allocator(), no_image));
+}
+
+test "find locates a frame by name for data-driven callers" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    const layout = try parse(arena.allocator(), test_layout_json);
+
+    try std.testing.expectEqual(@as(?u32, 0), layout.find("red"));
+    try std.testing.expectEqual(@as(?u32, 1), layout.find("green"));
+    try std.testing.expectEqual(@as(?u32, null), layout.find("absent"));
+}

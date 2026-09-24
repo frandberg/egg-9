@@ -30,6 +30,9 @@ pub fn build(b: *std.Build) void {
 /// step that can't build is worse than one with narrow coverage. Add modules here as they gain
 /// tests.
 fn addAssetTests(b: *std.Build, engine_modules: modules.Modules) void {
-    const test_step = b.step("test-assets", "Run asset module tests (registry/manifest json round-trips)");
+    const test_step = b.step("test-assets", "Run asset module tests (registry/manifest/atlas json, atlas rect conversion)");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
+    // `core` for `assets/Atlas.zig`: the pixels-to-texcoords conversion, where the atlas rotation
+    // and trim conventions actually live. Everything else in `core` is interface declarations.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.core })).step);
 }

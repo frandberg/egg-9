@@ -21,6 +21,8 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
             .loadTexture = if (config.hasGraphics()) &loadTexture else {},
             .texture = if (config.hasGraphics()) &texture else {},
             .waitUntilResident = if (config.hasGraphics()) &waitUntilResident else {},
+            .loadAtlas = if (config.hasGraphics()) &loadAtlas else {},
+            .atlas = if (config.hasGraphics()) &atlas else {},
             .loadShader = &loadShader,
             .shaderCode = &shaderCode,
             .unload = &unload,
@@ -36,9 +38,19 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
             return runtime.asset_manager.texture(handle);
         }
 
-        fn waitUntilResident(ctx: *anyopaque, handle: asset.TextureHandle) anyerror!void {
+        fn waitUntilResident(ctx: *anyopaque, handle: asset.Handle) anyerror!void {
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
             return runtime.asset_manager.waitUntilResident(handle);
+        }
+
+        fn loadAtlas(ctx: *anyopaque, handle: asset.AtlasHandle) anyerror!void {
+            const runtime: *Runtime = @ptrCast(@alignCast(ctx));
+            return runtime.asset_manager.loadAtlas(handle);
+        }
+
+        fn atlas(ctx: *anyopaque, handle: asset.AtlasHandle) ?core.Atlas {
+            const runtime: *Runtime = @ptrCast(@alignCast(ctx));
+            return runtime.asset_manager.atlas(handle);
         }
 
         fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) anyerror!void {

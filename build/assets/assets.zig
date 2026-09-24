@@ -64,6 +64,37 @@ fn readRegistry(b: *std.Build, registry_path: []const u8) asset.Registry {
     };
 }
 
+/// Reads an atlas entry's layout file at configure time.
+///
+/// Needed twice over: the layout names the page image, which is a second artifact to install, and
+/// it lists the frames the generated sprite constants come from. Same rationale as `readRegistry` —
+/// a real checked-in source file, read directly, panicking because a malformed one is a build-script
+/// error rather than a recoverable condition.
+fn readAtlasLayout(b: *std.Build, source_root: []const u8, source_path: []const u8) asset.atlas {
+    const path = b.pathJoin(&.{ source_root, source_path });
+    const io = b.graph.io;
+    const bytes = b.build_root.handle.readFileAlloc(io, path, b.allocator, .limited(max_registry_bytes)) catch |err| {
+        std.debug.panic("failed to read atlas layout '{s}': {t}", .{ path, err });
+    };
+    return asset.atlas.parse(b.allocator, bytes) catch |err| {
+        std.debug.panic("failed to parse atlas layout '{s}': {t}", .{ path, err });
+    };
+}
+
+/// Where an atlas's page image sits, as a source path and as an artifact path.
+///
+/// `meta.image` is relative to the directory holding the layout — the rule Spine documents and this
+/// family of formats follows — so the page keeps that relationship on both sides and the loader can
+/// resolve it the same way at runtime without a second path scheme.
+fn atlasPagePaths(b: *std.Build, entry: asset.Registry.Entry, layout_artifact_path: []const u8, image: []const u8) struct { source: []const u8, artifact: []const u8 } {
+    const source_dir = std.fs.path.dirname(entry.source_path) orelse "";
+    const artifact_dir = std.fs.path.dirname(layout_artifact_path) orelse "";
+    return .{
+        .source = b.pathJoin(&.{ source_dir, image }),
+        .artifact = b.pathJoin(&.{ artifact_dir, image }),
+    };
+}
+
 /// Adds every registry entry's artifact to `merged`, at the path `manifest.json` will name it.
 ///
 /// Deliberately plain build primitives, one per entry: a shader is an `addRunArtifact` of the
@@ -98,6 +129,15 @@ fn addArtifacts(
             // No processing yet, so the artifact is the source. When there is, it becomes another
             // tool invocation here.
             .texture => _ = merged.addCopyFile(source, artifact_path),
+            // The one entry that installs *two* artifacts: its layout, and the page image the
+            // layout names. Still one `addCopyFile` each, still cached per-artifact.
+            .atlas => {
+                _ = merged.addCopyFile(source, artifact_path);
+
+                const layout = readAtlasLayout(b, source_root, entry.source_path);
+                const page = atlasPagePaths(b, entry, artifact_path, layout.meta.image);
+                _ = merged.addCopyFile(b.path(b.pathJoin(&.{ source_root, page.source })), page.artifact);
+            },
         }
     }
 }
@@ -138,16 +178,16 @@ fn renderManifest(b: *std.Build, registry: asset.Registry) []const u8 {
 /// ```
 /// The generated file does `@import("asset")`, so that import must be supplied — it is not
 /// inherited from the importing module.
-pub fn assetNames(b: *std.Build, registry_path: []const u8) std.Build.LazyPath {
+pub fn assetNames(b: *std.Build, registry_path: []const u8, source_root: []const u8) std.Build.LazyPath {
     const registry = readRegistry(b, registry_path);
 
     var out: std.Io.Writer.Allocating = .init(b.allocator);
-    renderAssetNames(&out.writer, registry) catch @panic("OOM");
+    renderAssetNames(b, &out.writer, registry, source_root) catch @panic("OOM");
 
     return b.addWriteFiles().add("asset_names.zig", out.written());
 }
 
-fn renderAssetNames(writer: *std.Io.Writer, registry: asset.Registry) !void {
+fn renderAssetNames(b: *std.Build, writer: *std.Io.Writer, registry: asset.Registry, source_root: []const u8) !void {
     try writer.writeAll(
         \\//! Generated from registry.json — do not edit.
         \\
@@ -160,13 +200,38 @@ fn renderAssetNames(writer: *std.Io.Writer, registry: asset.Registry) !void {
         const type_name = switch (entry.kind()) {
             .texture => "TextureHandle",
             .shader => "ShaderHandle",
+            .atlas => "AtlasHandle",
         };
         try writer.writeAll("pub const ");
         try writeIdentifier(writer, entry.name);
         // `fromInt` asserts the v4 bits, and these are comptime-evaluated container-level consts,
         // so a malformed uuid in the registry becomes a compile error rather than a bad handle.
         try writer.print(": asset.{s} = .fromInt(0x{x:0>32});\n", .{ type_name, entry.uuid.value });
+
+        if (entry.kind() == .atlas) try renderAtlasSprites(b, writer, entry, source_root);
     }
+}
+
+/// A namespace of sprite indices per atlas, so an app names a sprite the way it names an asset and
+/// renaming one in the layout breaks the build rather than silently drawing the wrong thing.
+///
+/// Indices rather than names: the value goes straight into `Atlas.sprite`, so the per-quad cost is
+/// an array index instead of a string compare.
+fn renderAtlasSprites(b: *std.Build, writer: *std.Io.Writer, entry: asset.Registry.Entry, source_root: []const u8) !void {
+    const layout = readAtlasLayout(b, source_root, entry.source_path);
+
+    try writer.print("/// Sprite indices for `{s}`, in the order its layout lists them.\n", .{entry.name});
+    try writer.writeAll("pub const ");
+    try writeIdentifier(writer, b.fmt("{s}_sprites", .{entry.name}));
+    try writer.writeAll(" = struct {\n");
+    for (layout.frames, 0..) |frame, index| {
+        try writer.writeAll("    pub const ");
+        // Exporters commonly write a filename with an extension here ("player 0.png"), which is not
+        // a bare identifier — `writeIdentifier` quotes it rather than mangling it.
+        try writeIdentifier(writer, frame.filename);
+        try writer.print(": u32 = {d};\n", .{index});
+    }
+    try writer.writeAll("};\n");
 }
 
 /// Asset names are free-form in the registry, so anything that isn't already a legal bare
