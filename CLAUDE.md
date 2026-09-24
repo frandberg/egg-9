@@ -25,10 +25,11 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
 
 - `zig build` — build the engine and the sandbox app.
 - `zig build sandbox` — build and run the sandbox app.
-- `zig build test-assets` — run the `asset` and `core` tests (registry/manifest/atlas JSON
+- `zig build test` — run the `asset`, `core` and `engine` tests (registry/manifest/atlas JSON
   round-trips, uuid parsing, `ensureEntry` reconciliation, and the atlas pixels-to-texcoords
-  conversion). Scoped to those on purpose: it stays runnable while the rest of the tree is
-  mid-refactor. Add modules to `addAssetTests` in `build.zig` as they gain tests. **A module needs a
+  conversion, quad identity and draw order). Scoped to those on purpose: it stays runnable while the
+  rest of the tree is mid-refactor. Add modules to `addAssetTests` in `build.zig` as they gain
+  tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
 - `zig build update-registry` — reconcile `sandbox/build.zig`'s `sandbox_assets` into
@@ -47,7 +48,7 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
   omits the asset sources.
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
 
-There is no lint command configured in `build.zig`, and test coverage is limited to `test-assets`
+There is no lint command configured in `build.zig`, and test coverage is limited to `zig build test`
 above; correctness is otherwise verified by building and smoke-testing the sandbox (see below).
 
 ### Verifying changes
@@ -178,6 +179,33 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     camera makes the app choose rather than assuming, which is why `Desc.projection` has no
     default. `zoomBy` exists because the scalars move in opposite directions: zooming in *raises*
     pixels-per-unit but *lowers* a fitted extent.
+  - **Quads are addressed by `BatchRenderer.QuadId`, never by position.** The id is an index plus a
+    generation packed into a `u64`, so a lookup is a direct array index — no map — while a stale id
+    still *misses* rather than aliasing whatever later took its slot. That is the guarantee
+    `DistinctInt`'s monotonic handles give resources, bought here with slot reuse instead of an
+    ever-growing counter and a hash of it. Slots are never moved or compacted, because a slot's index
+    *is* half its identity; `QuadStore.free_slots` recycles them.
+    - `clearQuads` must bump the generation of every **occupied** slot, or an id surviving the clear
+      aliases whatever `addQuad` puts in its slot next. It bumps free slots too, but only to save a
+      branch — a free slot's generation is already ahead of every id issued for it, since `remove`
+      bumped it on the way out. (The reverse was claimed while planning this and disproved by
+      mutating the code to check the test could fail; the test now pins the rule that is real.)
+    - `quad(id)` returns a pointer into the slot array, valid **only until the next `addQuad`**,
+      which may grow it. Sorting never invalidates it: the draw order is a separate array.
+  - **Quads are drawn farthest first, by a stable sort, with no knob.** The key is
+    `transform[3][2]` — derived, not stored beside the transform, because the two must agree and it
+    is what the depth test uses. `Transform2D.mat4` puts translation in row 3 and every local vertex
+    has `z = 0`, so a quad's vertices all land on exactly that z.
+    - **Stability is load-bearing.** Everything at one z is the common 2D case, and an unstable sort
+      would let tied quads swap between frames — flicker that is near-impossible to trace back here.
+      `std.mem.sort` (block sort), never `std.mem.sortUnstable` (pdq).
+    - No `front_to_back`/`none` modes: the first is for an opaque pass and blending is always on
+      here, the second only helps a caller who sorted by something better. Add them with a second
+      kind of pass. Stability means a pass that leaves everything at z=0 already gets insertion
+      order.
+    - The pipeline names `.less_or_equal` rather than taking `DepthState`'s `.less` default.
+      Farthest-first order means a later quad at the *same* depth must paint over the earlier one;
+      under `.less` it is rejected, which silently occludes co-planar sprites — the common 2D case.
   - **`SceneTarget` owns the colour and depth images; renderers borrow them.** Format, size and
     recreation always travel together — a target cannot be resized without knowing its format, and a
     pipeline built against it is valid only while that format holds — so one type owns all three and

@@ -47,3 +47,9 @@ pub const SceneTarget = @import("scene_target/SceneTarget.zig");
 /// Draws a `SceneTarget` over the whole of another target — the scene-to-screen blit, and where
 /// post-processing belongs.
 pub const FullscreenPass = @import("fullscreen_pass/FullscreenPass.zig");
+
+test {
+    // Zig collects tests only from files the root pulls in — without this the binary builds,
+    // reports success and runs nothing. See `src/assets/root.zig`, which carries the same block.
+    _ = @import("batch_renderer/BatchRenderer.zig");
+}

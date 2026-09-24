@@ -42,6 +42,9 @@ scene_renderer: engine.BatchRenderer,
 blit: engine.FullscreenPass,
 /// Accumulated rotation of the spinning quad, in radians.
 spin: f32,
+/// Addressed by id, not by position: the renderer sorts its quads by depth every frame, and its
+/// storage is its own business.
+spinning_quad: engine.BatchRenderer.QuadId,
 texture_handle: engine.Asset.TextureHandle,
 alpha_texture_handle: engine.Asset.TextureHandle,
 atlas_handle: engine.Asset.AtlasHandle,
@@ -137,7 +140,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .rotation = 0,
         .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
     };
-    try scene_renderer.addQuad(.{
+    _ = try scene_renderer.addQuad(.{
         .transform = far_quad.mat4(),
         .texture = .{ .texture = texture },
         // The test texture's top-left quadrant is red-dominant in every texel while its bottom-left
@@ -158,17 +161,21 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .rotation = 0,
         .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
     };
-    try scene_renderer.addQuad(.{
+    _ = try scene_renderer.addQuad(.{
         .transform = near_quad.mat4(),
         .texture = .{ .texture = alpha_texture },
     });
 
-    // 3. Farthest (z=0.9), down and to the left, drawn *last*. Draw order alone would put it on top;
-    //    it staying behind the other two is the depth test beating draw order.
+    // 3. Farthest (z=0.9), drawn *last* and deliberately out of order: insertion order alone would
+    //    put it in front of both. It sits behind the alpha quad's transparent right half, so with
+    //    back-to-front sorting it shows *through* that half — and without sorting it is drawn last,
+    //    fails the depth test there, and that region shows the clear colour instead. That
+    //    difference is the only thing in this scene that distinguishes sorted from unsorted, since
+    //    the depth test already produces correct occlusion for everything opaque.
     //
     //    It also spins — see `onUpdate`. Without something animated the vertex buffer receives
     //    identical bytes every frame, which is what made the single-buffered write race invisible.
-    try scene_renderer.addQuad(.{
+    const spinning_quad = try scene_renderer.addQuad(.{
         .transform = spinningQuadTransform(0).mat4(),
         .texture = .{ .texture = texture },
         // Tinted green, and the whole texture rather than a sub-rect: the two features are visible
@@ -183,17 +190,20 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     // on-screen rectangles even though the second stores far fewer pixels. That equality is the
     // trim test: the trimmed sprite's content must sit offset inside those bounds, not stretched to
     // fill them.
-    for ([_]u32{
-        asset_names.test_atlas_sprites.plain,
-        asset_names.test_atlas_sprites.trimmed,
-        asset_names.test_atlas_sprites.rotated,
-        asset_names.test_atlas_sprites.rotated_trimmed,
-    }, 0..) |sprite_index, column| {
-        const sprite = atlas.sprite(sprite_index) orelse return error.AtlasSpriteMissing;
-        const offset: f32 = @floatFromInt(column);
+    // Positions are explicit rather than evenly stepped so the first two *overlap* on purpose. They
+    // sit at equal z, where the `.less` depth compare would reject the second and make it vanish in
+    // the overlap; `.less_or_equal` lets it paint over, which is what back-to-front order means for
+    // co-planar sprites. The last two are spaced clear so their own features stay readable.
+    for ([_]struct { sprite: u32, x: f32 }{
+        .{ .sprite = asset_names.test_atlas_sprites.plain, .x = -0.6 },
+        .{ .sprite = asset_names.test_atlas_sprites.trimmed, .x = -0.5 },
+        .{ .sprite = asset_names.test_atlas_sprites.rotated, .x = 0.1 },
+        .{ .sprite = asset_names.test_atlas_sprites.rotated_trimmed, .x = 0.6 },
+    }) |placement| {
+        const sprite = atlas.sprite(placement.sprite) orelse return error.AtlasSpriteMissing;
 
         const bounds = math.Transform2D{
-            .translation = math.Vec3f{ .x = -0.6 + offset * 0.4, .y = 0.75, .z = 0.05 },
+            .translation = math.Vec3f{ .x = placement.x, .y = 0.75, .z = 0.05 },
             .rotation = 0,
             .scale = math.Vec2f{
                 .x = @as(f32, @floatFromInt(sprite.size.width)) * atlas_world_per_pixel,
@@ -201,7 +211,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
             },
         };
 
-        try scene_renderer.addQuad(.{
+        _ = try scene_renderer.addQuad(.{
             // `transform` applies the trim offset, including the flip between image y-down and
             // world y-up. Doing it by hand is where that flip gets lost.
             .transform = sprite.transform(bounds).mat4(),
@@ -222,6 +232,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .scene_renderer = scene_renderer,
         .blit = blit,
         .spin = 0,
+        .spinning_quad = spinning_quad,
         .texture_handle = texture_handle,
         .alpha_texture_handle = alpha_texture_handle,
         .atlas_handle = atlas_handle,
@@ -241,13 +252,12 @@ pub fn onDeinit(self: *Application) void {
     runtime_ctx.windowSystem().destroyWindow(self.window_handle);
 }
 
-/// Index of the spinning quad in `scene_renderer.quads`, in the order they are added above.
-const spinning_quad_index = 2;
 const spin_speed: f32 = 0.6;
 
 fn spinningQuadTransform(rotation: f32) math.Transform2D {
     return .{
-        .translation = math.Vec3f{ .x = -0.4, .y = -0.4, .z = 0.9 },
+        // Positioned to sit behind the alpha quad's transparent right half — see where it is added.
+        .translation = math.Vec3f{ .x = 0.3, .y = -0.3, .z = 0.9 },
         .rotation = rotation,
         .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
     };
@@ -288,8 +298,9 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     // per-frame slots: the bytes actually differ from frame to frame, so a write landing in a slot
     // an earlier frame still reads would show up as a torn or stuttering quad rather than nothing.
     self.spin = @mod(self.spin + spin_speed * dt, std.math.tau);
-    self.scene_renderer.quads.items[spinning_quad_index].transform =
-        spinningQuadTransform(self.spin).mat4();
+    if (self.scene_renderer.quad(self.spinning_quad)) |spinning| {
+        spinning.transform = spinningQuadTransform(self.spin).mat4();
+    }
 
     // Scroll is a per-frame delta, so it is read rather than accumulated here.
     const scroll = input.scrollDelta();
