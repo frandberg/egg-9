@@ -5,7 +5,6 @@ const utils = @import("utils");
 const engine_core = @import("core");
 const core = @import("../core.zig");
 const vma = @import("vma");
-const common = @import("../common.zig");
 const memory_usage = @import("memory_usage.zig");
 
 const Gfx = engine_core.Graphics;
@@ -67,56 +66,80 @@ const State = struct {
 /// A buffer handle's storage: one `Buffer` for a static buffer, one *per frame slot* for a dynamic
 /// one.
 ///
-/// A dynamic buffer is rewritten every frame through a mapping the CPU holds, so a single
-/// allocation would have frame N overwriting bytes that frames N-1 and N-2 are still reading. One
-/// buffer per slot is the same multiplication `PerFrameCommandPool` and `TransientSetPool` already
-/// do, for the same reason, and it keeps the multiplication backend-internal — the app still never
-/// learns how many frames are in flight.
+/// A buffer's allocations: one, or one per frame slot.
 ///
-/// Unlike those two, a slot here is **not** handle-sized: it is the whole buffer, so a dynamic
-/// buffer's GPU memory multiplies by `slot_count`. That is inherent to fixing the race rather than
-/// incidental; see the note on `max_supported_frames_in_flight` in `common.zig`.
-pub const Slots = struct {
-    buffers: [common.max_supported_frames_in_flight]Buffer,
-    /// How many of `buffers` exist — 1 for a static buffer. Recorded at creation so teardown uses
-    /// the count this buffer was built with, not whatever the current policy happens to be.
-    slot_count: u32,
+/// A union rather than an array plus a live count, so "a static buffer keeps a single allocation" is
+/// a property of the type instead of a `slot_count == 1` check, and `forFrame`'s error falls out of
+/// the tag. `frames` comes from `VulkanConfig.max_frames_in_flight` — see `Slots` in
+/// `Resources/Manager.zig`.
+pub fn Slots(comptime frames: u32) type {
+    return union(enum) {
+        /// Nothing rewrites a static buffer per frame, so there is no race to fix and no reason to
+        /// pay for copies of it.
+        static: Buffer,
+        /// A dynamic buffer is rewritten every frame through a mapping the CPU holds, so a single
+        /// allocation would have frame N overwriting bytes that frames N-1 and N-2 are still
+        /// reading. One buffer per slot is the same multiplication `PerFrameCommandPool` and
+        /// `TransientSetPool` do, for the same reason, and it keeps the multiplication
+        /// backend-internal — the app still never learns how many frames are in flight.
+        ///
+        /// Unlike those two, a slot here is **not** handle-sized: it is the whole buffer, so a
+        /// dynamic buffer's GPU memory multiplies by `frames` (`BatchRenderer`'s vertex buffer:
+        /// 160 KB becomes 480 KB at the default depth of 3). That is inherent to fixing the race
+        /// rather than incidental, and it is the reason sizing one for a worst-case batch is not
+        /// free. This is the per-frame resource whose count *and* per-slot size both matter.
+        dynamic: [frames]Buffer,
 
-    pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo, slot_count: u32) !Slots {
-        assert(
-            slot_count >= 1 and slot_count <= common.max_supported_frames_in_flight,
-            "buffer slot count {} out of range",
-            .{slot_count},
-        );
+        const Self = @This();
 
-        var buffers: [common.max_supported_frames_in_flight]Buffer = undefined;
-        var initialized: usize = 0;
-        errdefer for (buffers[0..initialized]) |*buffer| buffer.destroy(core_handles);
+        pub const Kind = enum { static, dynamic };
 
-        for (buffers[0..slot_count]) |*buffer| {
-            buffer.* = try Buffer.create(core_handles, create_info);
-            initialized += 1;
+        pub fn create(
+            core_handles: *const core.Handles,
+            create_info: *const CreateInfo,
+            kind: Kind,
+        ) !Self {
+            switch (kind) {
+                .static => return .{ .static = try Buffer.create(core_handles, create_info) },
+                .dynamic => {
+                    var buffers: [frames]Buffer = undefined;
+                    var initialized: usize = 0;
+                    errdefer for (buffers[0..initialized]) |*buffer| buffer.destroy(core_handles);
+
+                    for (&buffers) |*buffer| {
+                        buffer.* = try Buffer.create(core_handles, create_info);
+                        initialized += 1;
+                    }
+
+                    return .{ .dynamic = buffers };
+                },
+            }
         }
 
-        return .{ .buffers = buffers, .slot_count = slot_count };
-    }
+        pub fn destroy(self: *const Self, core_handles: *const core.Handles) void {
+            switch (self.*) {
+                .static => |*buffer| buffer.destroy(core_handles),
+                .dynamic => |*buffers| for (buffers) |*buffer| buffer.destroy(core_handles),
+            }
+        }
 
-    pub fn destroy(self: *const Slots, core_handles: *const core.Handles) void {
-        for (self.buffers[0..self.slot_count]) |*buffer| buffer.destroy(core_handles);
-    }
-
-    /// The buffer a given frame uses.
-    ///
-    /// `frame_index` is required once there is more than one slot, and ignored for a static buffer,
-    /// where every frame shares the single allocation. A null index against a per-frame buffer is
-    /// the error rather than a silent slot 0, because writing slot 0 from outside a frame is exactly
-    /// the race this type exists to prevent.
-    pub fn forFrame(self: *Slots, frame_index: ?usize) !*Buffer {
-        if (self.slot_count == 1) return &self.buffers[0];
-        const index = frame_index orelse return error.DynamicBufferNeedsFrameScopedWrite;
-        return &self.buffers[index % self.slot_count];
-    }
-};
+        /// The buffer a given frame uses.
+        ///
+        /// `frame_index` is ignored for a static buffer, where every frame shares the single
+        /// allocation, and required for a dynamic one. A null index against a per-frame buffer is
+        /// the error rather than a silent slot 0, because writing slot 0 from outside a frame is
+        /// exactly the race this type exists to prevent.
+        pub fn forFrame(self: *Self, frame_index: ?usize) !*Buffer {
+            switch (self.*) {
+                .static => |*buffer| return buffer,
+                .dynamic => |*buffers| {
+                    const index = frame_index orelse return error.DynamicBufferNeedsFrameScopedWrite;
+                    return &buffers[index % frames];
+                },
+            }
+        }
+    };
+}
 
 pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo) !Buffer {
     assert(create_info.usage_set.binding != null or create_info.usage_set.transfer_src or create_info.usage_set.transfer_dst, "No usage selected for buffer", .{});

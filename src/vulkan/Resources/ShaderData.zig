@@ -3,10 +3,8 @@ const vk = @import("vulkan");
 const engine_core = @import("core");
 
 const core = @import("../core.zig");
-const common = @import("../common.zig");
 
 const Gfx = engine_core.Graphics;
-const max_supported_frames_in_flight = common.max_supported_frames_in_flight;
 
 pub const Layout = struct {
     handle: vk.DescriptorSetLayout,
@@ -64,25 +62,30 @@ pub const Set = struct {
     cost: Gfx.ShaderData.SetPoolCapacity,
 };
 
-pub const SetPool = union(Gfx.ShaderData.SetPoolUsage) {
-    persistent: PersistentSetPool,
-    transient: TransientSetPool,
+/// Generic only because `transient` is: a persistent pool has no per-frame arrays.
+pub fn SetPool(comptime frames: u32) type {
+    return union(Gfx.ShaderData.SetPoolUsage) {
+        persistent: PersistentSetPool,
+        transient: TransientSetPool(frames),
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, desc: Gfx.ShaderData.SetPoolDesc) !SetPool {
-        if (desc.capacity.sets == 0) return error.EmptyShaderDataSetPool;
-        return switch (desc.usage) {
-            .persistent => .{ .persistent = try PersistentSetPool.create(allocator, core_handles, desc.capacity) },
-            .transient => .{ .transient = try TransientSetPool.create(allocator, core_handles, desc.capacity) },
-        };
-    }
+        const Self = @This();
 
-    pub fn destroy(self: SetPool, core_handles: *const core.Handles) void {
-        switch (self) {
-            .persistent => |pool| pool.destroy(core_handles),
-            .transient => |pool| pool.destroy(core_handles),
+        pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, desc: Gfx.ShaderData.SetPoolDesc) !Self {
+            if (desc.capacity.sets == 0) return error.EmptyShaderDataSetPool;
+            return switch (desc.usage) {
+                .persistent => .{ .persistent = try PersistentSetPool.create(allocator, core_handles, desc.capacity) },
+                .transient => .{ .transient = try TransientSetPool(frames).create(allocator, core_handles, desc.capacity) },
+            };
         }
-    }
-};
+
+        pub fn destroy(self: Self, core_handles: *const core.Handles) void {
+            switch (self) {
+                .persistent => |pool| pool.destroy(core_handles),
+                .transient => |pool| pool.destroy(core_handles),
+            }
+        }
+    };
+}
 
 pub const PersistentSetPool = struct {
     pool: vk.DescriptorPool,
@@ -114,53 +117,53 @@ pub const PersistentSetPool = struct {
     }
 };
 
-pub const TransientSetPool = struct {
-    pools: [max_supported_frames_in_flight]vk.DescriptorPool,
-    capacity: Gfx.ShaderData.SetPoolCapacity,
-    used: [max_supported_frames_in_flight]Gfx.ShaderData.SetPoolCapacity,
-    /// How many of `pools` are live. Recorded at creation so teardown uses the count this pool was
-    /// built with, not whatever the current policy happens to be.
-    slot_count: u32,
+/// One descriptor pool per frame slot, exactly `VulkanConfig.max_frames_in_flight` of them.
+pub fn TransientSetPool(comptime frames: u32) type {
+    return struct {
+        pools: [frames]vk.DescriptorPool,
+        capacity: Gfx.ShaderData.SetPoolCapacity,
+        used: [frames]Gfx.ShaderData.SetPoolCapacity,
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity) !TransientSetPool {
-        const slot_count = core_handles.max_frames_in_flight;
-        var pools: [max_supported_frames_in_flight]vk.DescriptorPool = undefined;
-        var initialized: usize = 0;
-        errdefer for (pools[0..initialized]) |pool| {
-            core_handles.device.destroyDescriptorPool(pool, core_handles.vk_allocator);
-        };
+        const Self = @This();
 
-        for (pools[0..slot_count]) |*pool| {
-            pool.* = try createDescriptorPool(allocator, core_handles, capacity, .{});
-            initialized += 1;
+        pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity) !Self {
+            var pools: [frames]vk.DescriptorPool = undefined;
+            var initialized: usize = 0;
+            errdefer for (pools[0..initialized]) |pool| {
+                core_handles.device.destroyDescriptorPool(pool, core_handles.vk_allocator);
+            };
+
+            for (&pools) |*pool| {
+                pool.* = try createDescriptorPool(allocator, core_handles, capacity, .{});
+                initialized += 1;
+            }
+
+            return .{
+                .pools = pools,
+                .capacity = capacity,
+                .used = @splat(.{ .sets = 0 }),
+            };
         }
 
-        return .{
-            .pools = pools,
-            .capacity = capacity,
-            .used = @splat(.{ .sets = 0 }),
-            .slot_count = slot_count,
-        };
-    }
-
-    pub fn destroy(self: TransientSetPool, core_handles: *const core.Handles) void {
-        for (self.pools[0..self.slot_count]) |pool| {
-            core_handles.device.destroyDescriptorPool(pool, core_handles.vk_allocator);
+        pub fn destroy(self: Self, core_handles: *const core.Handles) void {
+            for (self.pools) |pool| {
+                core_handles.device.destroyDescriptorPool(pool, core_handles.vk_allocator);
+            }
         }
-    }
 
-    pub fn allocate(self: *TransientSetPool, core_handles: *const core.Handles, frame_index: usize, layout: *const Layout, cost: Gfx.ShaderData.SetPoolCapacity) !?vk.DescriptorSet {
-        if (!hasCapacity(self.capacity, self.used[frame_index], cost)) return null;
-        const set = try allocateDescriptorSet(core_handles, self.pools[frame_index], layout.handle);
-        self.used[frame_index].add(cost);
-        return set;
-    }
+        pub fn allocate(self: *Self, core_handles: *const core.Handles, frame_index: usize, layout: *const Layout, cost: Gfx.ShaderData.SetPoolCapacity) !?vk.DescriptorSet {
+            if (!hasCapacity(self.capacity, self.used[frame_index], cost)) return null;
+            const set = try allocateDescriptorSet(core_handles, self.pools[frame_index], layout.handle);
+            self.used[frame_index].add(cost);
+            return set;
+        }
 
-    pub fn reset(self: *TransientSetPool, core_handles: *const core.Handles, frame_index: usize) !void {
-        try core_handles.device.resetDescriptorPool(self.pools[frame_index], .{});
-        self.used[frame_index] = .{ .sets = 0 };
-    }
-};
+        pub fn reset(self: *Self, core_handles: *const core.Handles, frame_index: usize) !void {
+            try core_handles.device.resetDescriptorPool(self.pools[frame_index], .{});
+            self.used[frame_index] = .{ .sets = 0 };
+        }
+    };
+}
 
 pub fn layoutCost(layout: *const Layout) Gfx.ShaderData.SetPoolCapacity {
     var cost = Gfx.ShaderData.SetPoolCapacity{ .sets = 1 };

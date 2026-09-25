@@ -197,8 +197,8 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     It held a generational slot map of quads addressed by `QuadId`, and that was deleted. A retained
     store earns its keep by skipping vertex rewrites for unchanged quads, holding persistent GPU-side
     data, or amortising a culling structure — and it collected none of them, because `createBatch`
-    rewrites every vertex every frame and must, the vertex buffer being `slot_count` separate
-    allocations. What it cost was a second copy of data the entity already owns, a `QuadId` the
+    rewrites every vertex every frame and must, the vertex buffer being `max_frames_in_flight`
+    separate allocations. What it cost was a second copy of data the entity already owns, a `QuadId` the
     entity had to carry, and a mirroring discipline where an entity mutation that forgot to write
     through left two sources of truth disagreeing. Scene data belongs to whoever owns the entities;
     see `sandbox/src/Application.zig`, whose flat `Sprite` array is the shape entity storage is
@@ -313,27 +313,45 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   `glfw/` implements the window-system side the same way. Modules named
   `*_integration` (e.g. `vulkan/window_system_integration.zig`) intentionally bridge two concrete
   backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be a subsystem boundary.
-  - **Frame pacing.** `max_frames_in_flight` is a *runtime* value on `core.Handles`, read once in
-    `Backend.init` from `EGG9_MAX_FRAMES_IN_FLIGHT` (default 3, range checked). Per-frame resources
-    hold arrays sized to the comptime ceiling `common.max_supported_frames_in_flight` plus a
-    `slot_count` recording how many are live — the array is capacity, only `slot_count` GPU objects
-    are ever created, and each resource stores the count it was *built* with so teardown cannot use
-    a stale policy value. `max_swapchain_images` is a separate ceiling: the driver chooses the image
-    count, and it is unrelated to pacing depth (`render_finished` semaphores are per swapchain
-    *image*, `image_available` and submission trackers are per frame slot).
-  - **Per-frame resources must stay pool-like** — few instances, handle-sized slots — because each
-    reserves `max_supported_frames_in_flight` slots whether or not they are used. A per-*object*
-    per-frame resource (a per-frame uniform buffer per entity), or one with a large per-slot struct,
-    breaks that bound. Today the reservation costs ~10 KB in a threaded game; see the comment on
-    `max_supported_frames_in_flight` in `vulkan/common.zig` for the arithmetic.
-  - **Dynamic buffers are the deliberate exception to that rule.** `Buffer.Slots` gives one
-    `createDynamicBuffer` handle `slot_count` whole `VkBuffer`s, because "dynamic" means the CPU
-    rewrites it every frame through a persistent mapping — a single allocation has frame N
+  - **Frame pacing is `VulkanConfig.max_frames_in_flight`, comptime, default 3.** The app declares it
+    beside `enable_rendering`, `Backend(cfg)` binds `const frames = cfg.max_frames_in_flight`, and
+    every per-frame type takes it as `comptime frames: u32` and sizes its arrays `[frames]` exactly.
+    There is **no ceiling and no `slot_count`** — both are gone, along with the
+    `EGG9_MAX_FRAMES_IN_FLIGHT` reader and `core.Handles.max_frames_in_flight`. `Handles` carries no
+    pacing policy at all now; a resource that needs the depth is parameterized on it.
+    - **It is a plain field, not a `comptime` field.** The value is comptime-*known* because
+      `Backend` takes `comptime cfg: VulkanConfig` — that is what lets it be an array length.
+      Writing `comptime max_frames_in_flight: u32 = 3` would pin it to the default and no app could
+      choose 1, 2 or 4, which is the whole point of the field. Do not "tidy" the keyword in.
+    - Parameterized on `comptime frames: u32`, not on `VulkanConfig`: one number is all any of them
+      needs, and it matches `Queue.Queues(comptime cfg: Queue.Config)` taking a subsystem-local
+      config translated by `queueConfig`. Eight types carry it —
+      `Buffer.Slots`, `CommandPool.PerFrameCommandPool`, `ShaderData.TransientSetPool` and
+      `ShaderData.SetPool`, `Target.OffscreenTarget`, `Swapchain`, `ResourceManager` and
+      `RenderContext`. The last three are generic only because they *hold* the others;
+      `RenderPass` likewise, purely for its `*const ResourceManager` field. `FrameContext` is not
+      generic — it has no per-frame arrays.
+    - **An out-of-range depth is a `@compileError`** in `Backend(cfg)`, range 1..8. The bound is no
+      longer about array waste (there is none): the arrays are exact, so a typo'd `30` creates 30
+      `VkCommandPool`s, 30 images per offscreen target and 30 whole allocations per dynamic buffer.
+      Depths above 4 are also already pathological for input latency.
+    - `max_swapchain_images` is a **separate ceiling and deliberately stays** — the driver chooses the
+      image count, so `attachments` and `render_finished` semaphores are per swapchain *image* with a
+      live `image_count` behind them, while `image_available` and submission trackers are per frame
+      slot. That asymmetry is why `Swapchain` keeps one of each.
+  - **`Buffer.Slots` is a union, not an array plus a count.** `static: Buffer` versus
+    `dynamic: [frames]Buffer`, so "a static buffer keeps a single allocation" is a property of the
+    type rather than a `slot_count == 1` check, and `forFrame`'s
+    `error.DynamicBufferNeedsFrameScopedWrite` falls out of the tag instead of being a guard. The old
+    shape sized *every* buffer to the ceiling and distinguished the two at runtime.
+  - **Dynamic buffers are the one per-frame resource whose per-slot payload is not handle-sized**,
+    which is why the depth has an upper bound at all. `Buffer.Slots.dynamic` gives one
+    `createDynamicBuffer` handle `max_frames_in_flight` whole `VkBuffer`s, because "dynamic" means the
+    CPU rewrites it every frame through a persistent mapping — a single allocation has frame N
     overwriting bytes frames N-1 and N-2 are still reading, with no copy to order against. So their
-    GPU memory multiplies by `slot_count` (`BatchRenderer`'s vertex buffer: 160 KB → 480 KB at the
-    default depth), which makes them the one per-frame resource whose per-slot payload is not
-    handle-sized. Sizing one for a worst-case batch pays that price `slot_count` times over.
-    Static buffers keep a single allocation — nothing rewrites them per frame.
+    GPU memory multiplies by the depth (`BatchRenderer`'s vertex buffer: 160 KB → 480 KB at the
+    default 3). Sizing one for a worst-case batch pays that price once per frame slot.
+    `Buffer.Slots.static` keeps a single allocation — nothing rewrites it per frame.
     - Writing one needs the frame's slot, so `beginBufferWrite`/`endBufferWrite`/`cancelBufferWrite`
       exist on **`CommandBuffer`**, for exactly the reason `writeShaderData` does. The `Context`
       forms remain because `uploadBufferSlice` is built on them for static buffers, but they reject a
@@ -387,11 +405,14 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowLinux`,
     which bundles no Vulkan library at all. `DynamicLibrary.zig` exists because Zig 0.16 dropped
     Windows from `std.DynLib`; it delegates to std everywhere else.
-  - The app never learns how many frames are in flight: a per-frame resource is **one object whose
-    N-fold multiplication is backend-internal** (one transient `SetPool` handle → N
-    `VkDescriptorPool`s; `RenderContext`'s one `PerFrameCommandPool` → N `VkCommandPool`s). Keeping
-    that line is what would make a live `setMaxFramesInFlight` a localized change — walk the resource
-    manager's maps and rebuild — with no interface impact.
+  - The app never learns how many frames are in flight *at runtime*: a per-frame resource is **one
+    object whose N-fold multiplication is backend-internal** (one transient `SetPool` handle → N
+    `VkDescriptorPool`s; `RenderContext`'s one `PerFrameCommandPool` → N `VkCommandPool`s). The app
+    declares the depth in its config and never indexes a slot; the backend picks.
+    - A live `setMaxFramesInFlight` is now **impossible by construction**, and that is the trade the
+      comptime field makes: the depth is part of every per-frame type, so changing it means different
+      types. Changing it back would mean reintroducing a ceiling and runtime slot counts — see the
+      frame-pacing bullet for why that machinery was not worth keeping for a build-time decision.
 - **`src/runtime/`** — the executable's entry point and main loop.
   - `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc.config)` from the
     `app` module's `app_desc` (an `Application.Desc { application, config }`) and runs it.
@@ -689,7 +710,7 @@ Undone, roughly in the order they unblock each other:
 3. **`BatchRenderer` capacity.** `max_batch_size = 1024` is compile-time and overflow is a hard
    `error.TooManyQuads`. Should be a `Desc` and should grow, not fail. Note the interaction with
    per-frame dynamic buffers above: the vertex buffer is sized `max_batch_size` and now costs that
-   `slot_count` times over, so a generous default is no longer free. Immediate submission makes the
+   `max_frames_in_flight` times over, so a generous default is no longer free. Immediate submission makes the
    growth story natural — `draw` already grows its columns, so the cap is purely about the GPU
    buffer and the honest fix is flushing mid-frame rather than erroring.
 4. **Move `on_render` to its own thread.** The upload path is already independent of frames, which

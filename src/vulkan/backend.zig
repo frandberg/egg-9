@@ -1,9 +1,9 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const RenderContext = @import("renderer/RenderContext.zig");
+const RenderContext = @import("renderer/RenderContext.zig").RenderContext;
 const TransferContext = @import("TransferContext.zig");
 const core = @import("core.zig");
-const ResourceManager = @import("Resources/Manager.zig");
+const ResourceManager = @import("Resources/Manager.zig").ResourceManager;
 const engine_core = @import("core");
 const math = @import("math");
 const Queue = @import("Queue.zig");
@@ -23,15 +23,24 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
     if (!cfg.enable_rendering and cfg.enable_presentation) {
         @compileError("Vulkan presentation requires rendering to be enabled. Set config.enable_rendering = true.");
     }
+    // The depth is a real resource multiplier now that per-frame arrays are sized exactly to it —
+    // `n` command pools, `n` images per offscreen target, `n` whole allocations per dynamic buffer —
+    // so the old runtime range check becomes a compile error. The upper bound is not about array
+    // waste any more (there is none); it is about a typo costing real GPU memory, and about depths
+    // above 4 already being pathological for input latency.
+    if (cfg.max_frames_in_flight < 1 or cfg.max_frames_in_flight > 8) {
+        @compileError("VulkanConfig.max_frames_in_flight must be between 1 and 8.");
+    }
+    const frames = cfg.max_frames_in_flight;
     const VulkanCore = core.Core(cfg);
 
     return struct {
         allocator: std.mem.Allocator,
         core: VulkanCore,
         transfer_ctx: TransferContext,
-        resource_manager: ResourceManager,
+        resource_manager: ResourceManager(frames),
         upload_lock: std.atomic.Mutex,
-        render_ctx: if (cfg.enable_rendering) RenderContext else void,
+        render_ctx: if (cfg.enable_rendering) RenderContext(frames) else void,
 
         const VulkanBackend = @This();
 
@@ -45,17 +54,16 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             var vulkan_core = try VulkanCore.init(allocator, loader, wsi_api, transfer_preference);
             errdefer vulkan_core.deinit();
 
-            const max_frames_in_flight = try common.readMaxFramesInFlight(environ);
-            const core_handles = vulkan_core.handles(max_frames_in_flight);
+            const core_handles = vulkan_core.handles();
 
             var transfer_ctx = try TransferContext.init(allocator, core_handles, .{});
             errdefer transfer_ctx.deinit();
 
-            var resource_manager = ResourceManager.init(allocator, core_handles);
+            var resource_manager = ResourceManager(frames).init(allocator, core_handles);
             errdefer resource_manager.deinit();
 
-            var render_ctx: if (cfg.enable_rendering) RenderContext else void = if (cfg.enable_rendering)
-                try RenderContext.init(allocator, core_handles)
+            var render_ctx: if (cfg.enable_rendering) RenderContext(frames) else void = if (cfg.enable_rendering)
+                try RenderContext(frames).init(allocator, core_handles)
             else {};
             errdefer if (cfg.enable_rendering) render_ctx.deinit();
 
@@ -186,7 +194,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             };
         }
 
-        fn renderContext(self: *VulkanBackend) *RenderContext {
+        fn renderContext(self: *VulkanBackend) *RenderContext(frames) {
             if (!cfg.enable_rendering) {
                 @compileError("RenderContext is not available because rendering is disabled in the configuration.");
             }

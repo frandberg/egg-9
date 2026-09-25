@@ -7,269 +7,277 @@ const utils = @import("utils");
 const Gfx = engine_core.Graphics;
 const rendering = engine_core.rendering;
 const FrameContext = @import("FrameContext.zig");
-const ResourceManager = @import("../Resources/Manager.zig");
+const ResourceManager = @import("../Resources/Manager.zig").ResourceManager;
 const Image = @import("../Resources/Image.zig");
 
 const assert = utils.assert;
-const RenderPass = @This();
 
 pub const AcquiredAttachment = struct {
     image: *Image,
     final_usage: Image.Usage,
 };
 
-cmd_buffer: vk.CommandBufferProxy,
-resources: *const ResourceManager,
-/// Which frame slot is recording. A dynamic buffer is one allocation per slot, so binding one has
-/// to name the same slot the write went to.
-frame_index: usize,
+/// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) solely because it holds a
+/// `*const ResourceManager`, which is itself generic. Nothing here indexes a frame slot by that
+/// bound — `frame_index` is passed in.
+pub fn RenderPass(comptime frames: u32) type {
+    return struct {
+        const Self = @This();
 
-pub fn begin(
-    resource_manager: *ResourceManager,
-    frame: *FrameContext,
-    cmd_buffer: vk.CommandBufferProxy,
-    frame_index: usize,
-    desc: rendering.RenderPass.Desc,
-) !RenderPass {
-    const allocator = frame.allocator();
-    const color_attachments = try allocator.alloc(vk.RenderingAttachmentInfo, desc.color_attachments.len);
+        cmd_buffer: vk.CommandBufferProxy,
+        resources: *const ResourceManager(frames),
+        /// Which frame slot is recording. A dynamic buffer is one allocation per slot, so binding one has
+        /// to name the same slot the write went to.
+        frame_index: usize,
 
-    // Targets this pass samples must reach `shader_read` before rendering opens: dynamic rendering
-    // forbids layout transitions between `beginRendering` and `endRendering`.
-    for (desc.sampled_targets) |target_handle| {
-        if (attachmentUsesTarget(desc, target_handle)) return error.TargetIsBothAttachmentAndSampled;
-        const target = resource_manager.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
-        target.imageForFrame(frame_index).transition(cmd_buffer, .shader_read);
-    }
+        pub fn begin(
+            resource_manager: *ResourceManager(frames),
+            frame: *FrameContext,
+            cmd_buffer: vk.CommandBufferProxy,
+            frame_index: usize,
+            desc: rendering.RenderPass.Desc,
+        ) !Self {
+            const allocator = frame.allocator();
+            const color_attachments = try allocator.alloc(vk.RenderingAttachmentInfo, desc.color_attachments.len);
 
-    for (desc.color_attachments, 0..) |attachment, i| {
-        const acquired_attachment = (try acquireAttachment(
-            resource_manager,
-            attachment.target,
-            frame_index,
-        )) orelse return error.FailedToAcquireAttachment;
+            // Targets this pass samples must reach `shader_read` before rendering opens: dynamic rendering
+            // forbids layout transitions between `beginRendering` and `endRendering`.
+            for (desc.sampled_targets) |target_handle| {
+                if (attachmentUsesTarget(desc, target_handle)) return error.TargetIsBothAttachmentAndSampled;
+                const target = resource_manager.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
+                target.imageForFrame(frame_index).transition(cmd_buffer, .shader_read);
+            }
 
-        if (acquired_attachment.image.size.width != desc.size.width or acquired_attachment.image.size.height != desc.size.height) {
-            return error.InvalidRenderPassSize;
-        }
+            for (desc.color_attachments, 0..) |attachment, i| {
+                const acquired_attachment = (try acquireAttachment(
+                    resource_manager,
+                    attachment.target,
+                    frame_index,
+                )) orelse return error.FailedToAcquireAttachment;
 
-        // Only swapchain images need restoring at frame end; an offscreen image keeps its layout and
-        // the next pass that touches it emits the barrier from `last_usage`.
-        if (acquired_attachment.final_usage != .undefined) {
-            try frame.addTarget(acquired_attachment.image, acquired_attachment.final_usage);
-        }
-        acquired_attachment.image.transition(cmd_buffer, .color_attachment);
+                if (acquired_attachment.image.size.width != desc.size.width or acquired_attachment.image.size.height != desc.size.height) {
+                    return error.InvalidRenderPassSize;
+                }
 
-        color_attachments[i] = vk.RenderingAttachmentInfo{
-            .image_view = acquired_attachment.image.view,
-            .image_layout = .color_attachment_optimal,
-            .resolve_mode = .{},
-            .resolve_image_layout = .undefined,
-            .load_op = loadOpFor(.{ .color = attachment.clear_value }),
-            .store_op = .store,
-            .clear_value = clearValueToVk(.{ .color = attachment.clear_value }),
-        };
-    }
+                // Only swapchain images need restoring at frame end; an offscreen image keeps its layout and
+                // the next pass that touches it emits the barrier from `last_usage`.
+                if (acquired_attachment.final_usage != .undefined) {
+                    try frame.addTarget(acquired_attachment.image, acquired_attachment.final_usage);
+                }
+                acquired_attachment.image.transition(cmd_buffer, .color_attachment);
 
-    const depth_attachment: ?vk.RenderingAttachmentInfo = if (desc.depth_stencil_attachment) |attachment| blk: {
-        const acquired = (try acquireAttachment(
-            resource_manager,
-            attachment.target,
-            frame_index,
-        )) orelse return error.FailedToAcquireAttachment;
+                color_attachments[i] = vk.RenderingAttachmentInfo{
+                    .image_view = acquired_attachment.image.view,
+                    .image_layout = .color_attachment_optimal,
+                    .resolve_mode = .{},
+                    .resolve_image_layout = .undefined,
+                    .load_op = loadOpFor(.{ .color = attachment.clear_value }),
+                    .store_op = .store,
+                    .clear_value = clearValueToVk(.{ .color = attachment.clear_value }),
+                };
+            }
 
-        if (acquired.image.size.width != desc.size.width or acquired.image.size.height != desc.size.height) {
-            return error.InvalidRenderPassSize;
-        }
+            const depth_attachment: ?vk.RenderingAttachmentInfo = if (desc.depth_stencil_attachment) |attachment| blk: {
+                const acquired = (try acquireAttachment(
+                    resource_manager,
+                    attachment.target,
+                    frame_index,
+                )) orelse return error.FailedToAcquireAttachment;
 
-        acquired.image.transition(cmd_buffer, .depth_attachment);
+                if (acquired.image.size.width != desc.size.width or acquired.image.size.height != desc.size.height) {
+                    return error.InvalidRenderPassSize;
+                }
 
-        break :blk vk.RenderingAttachmentInfo{
-            .image_view = acquired.image.view,
-            .image_layout = .depth_stencil_attachment_optimal,
-            .resolve_mode = .{},
-            .resolve_image_layout = .undefined,
-            .load_op = loadOpFor(attachment.clear_value),
-            .store_op = .store,
-            .clear_value = clearValueToVk(attachment.clear_value),
-        };
-    } else null;
+                acquired.image.transition(cmd_buffer, .depth_attachment);
 
-    const render_area = vk.Rect2D{ .offset = vk.Offset2D{
-        .x = 0,
-        .y = 0,
-    }, .extent = vk.Extent2D{
-        .width = desc.size.width,
-        .height = desc.size.height,
-    } };
+                break :blk vk.RenderingAttachmentInfo{
+                    .image_view = acquired.image.view,
+                    .image_layout = .depth_stencil_attachment_optimal,
+                    .resolve_mode = .{},
+                    .resolve_image_layout = .undefined,
+                    .load_op = loadOpFor(attachment.clear_value),
+                    .store_op = .store,
+                    .clear_value = clearValueToVk(attachment.clear_value),
+                };
+            } else null;
 
-    const rendering_info = vk.RenderingInfo{
-        .render_area = render_area,
-        .layer_count = 1,
-        .view_mask = 0,
-        .color_attachment_count = @intCast(color_attachments.len),
-        .p_color_attachments = if (color_attachments.len == 0) null else @ptrCast(color_attachments.ptr),
-        .p_depth_attachment = if (depth_attachment) |*attachment| attachment else null,
-        .p_stencil_attachment = null,
-    };
+            const render_area = vk.Rect2D{ .offset = vk.Offset2D{
+                .x = 0,
+                .y = 0,
+            }, .extent = vk.Extent2D{
+                .width = desc.size.width,
+                .height = desc.size.height,
+            } };
 
-    cmd_buffer.beginRendering(&rendering_info);
-
-    const viewport: math.Viewport = desc.viewport orelse @as(math.Viewport, .{
-        .area = .{
-            .origin = .{ .x = 0, .y = 0 },
-            .size = .{
-                .width = @as(f32, @floatFromInt(desc.size.width)),
-                .height = @as(f32, @floatFromInt(desc.size.height)),
-            },
-        },
-        .depth = .{ .min = 0, .max = 1 },
-    });
-
-    const vk_viewport = vk.Viewport{
-        .x = viewport.area.origin.x,
-        .y = viewport.area.origin.y,
-        .width = viewport.area.size.width,
-        .height = viewport.area.size.height,
-        .min_depth = viewport.depth.min,
-        .max_depth = viewport.depth.max,
-    };
-    cmd_buffer.setViewport(0, &.{vk_viewport});
-    cmd_buffer.setScissor(0, &.{vk.Rect2D{
-        .offset = .{ .x = @intFromFloat(viewport.area.origin.x), .y = @intFromFloat(viewport.area.origin.y) },
-        .extent = .{
-            .width = @intFromFloat(viewport.area.size.width),
-            .height = @intFromFloat(viewport.area.size.height),
-        },
-    }});
-
-    return RenderPass{
-        .cmd_buffer = cmd_buffer,
-        .resources = resource_manager,
-        .frame_index = frame_index,
-    };
-}
-
-pub fn end(self: *const RenderPass) void {
-    self.cmd_buffer.endRendering();
-}
-
-pub fn bindPipeline(self: *const RenderPass, pipeline_handle: Gfx.Pipeline.Handle) void {
-    const pipeline = self.resources.getPipeline(pipeline_handle) orelse {
-        assert(false, "Pipeline not found: {f}", .{pipeline_handle});
-        return;
-    };
-
-    self.cmd_buffer.bindPipeline(.graphics, pipeline.handle);
-}
-
-pub fn bindShaderData(self: *const RenderPass, layout_handle: Gfx.PipelineLayout.Handle, set_handle: Gfx.ShaderData.SetHandle, slot: u32) void {
-    const layout = self.resources.getPipelineLayout(layout_handle) orelse {
-        assert(false, "Pipeline layout not found: {f}", .{layout_handle});
-        return;
-    };
-    const set = self.resources.getShaderDataSet(set_handle) orelse {
-        assert(false, "Shader data set not found: {f}", .{set_handle});
-        return;
-    };
-
-    self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, slot, &.{set.handle}, &.{});
-}
-
-pub fn setShaderConstants(self: *const RenderPass, layout_handle: Gfx.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
-    if (bytes.len == 0) return;
-    const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;
-    const size: u32 = @intCast(bytes.len);
-    const stages = try layout.shaderConstantStages(offset, size);
-    self.cmd_buffer.pushConstants(layout.handle, stages, offset, size, bytes.ptr);
-}
-
-pub fn bindVertexBuffer(self: *const RenderPass, buffer_handle: Gfx.Buffer.Handle, offset: u64) void {
-    const buffer = (self.resources.getBuffer(buffer_handle, self.frame_index) catch |err|
-        std.debug.panic("Vertex buffer {f} not bindable: {}", .{ buffer_handle, err })) orelse
-        std.debug.panic("Vertex buffer not found: {f}", .{buffer_handle});
-
-    const buffers = [_]vk.Buffer{buffer.handle};
-    const offsets = [_]vk.DeviceSize{offset};
-    self.cmd_buffer.bindVertexBuffers(0, &buffers, &offsets);
-}
-
-pub fn bindIndexBuffer(self: *const RenderPass, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: rendering.IndexType) void {
-    const buffer = (self.resources.getBuffer(buffer_handle, self.frame_index) catch |err|
-        std.debug.panic("Index buffer {f} not bindable: {}", .{ buffer_handle, err })) orelse
-        std.debug.panic("Index buffer not found: {f}", .{buffer_handle});
-
-    self.cmd_buffer.bindIndexBuffer(buffer.handle, offset, indexTypeToVk(index_type));
-}
-
-pub fn draw(self: *const RenderPass, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) void {
-    self.cmd_buffer.draw(vertex_count, instance_count, first_vertex, first_instance);
-}
-
-pub fn drawIndexed(self: *const RenderPass, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) void {
-    self.cmd_buffer.drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
-}
-
-fn acquireAttachment(
-    resource_manager: *ResourceManager,
-    target: rendering.RenderTarget,
-    frame_index: usize,
-) !?AcquiredAttachment {
-    return switch (target) {
-        .surface => |surface| acquireSurfaceAttachment(resource_manager, surface),
-        .offscreen => |target_handle| blk: {
-            const offscreen = resource_manager.getOffscreenTarget(target_handle) orelse
-                return error.OffscreenTargetNotFound;
-            // `.undefined` means "nothing to restore at frame end" — unlike a swapchain image, an
-            // offscreen image is not owed back to anyone in a particular layout.
-            break :blk AcquiredAttachment{
-                .image = offscreen.imageForFrame(frame_index),
-                .final_usage = .undefined,
+            const rendering_info = vk.RenderingInfo{
+                .render_area = render_area,
+                .layer_count = 1,
+                .view_mask = 0,
+                .color_attachment_count = @intCast(color_attachments.len),
+                .p_color_attachments = if (color_attachments.len == 0) null else @ptrCast(color_attachments.ptr),
+                .p_depth_attachment = if (depth_attachment) |*attachment| attachment else null,
+                .p_stencil_attachment = null,
             };
-        },
-    };
-}
 
-fn attachmentUsesTarget(desc: rendering.RenderPass.Desc, target_handle: Gfx.OffscreenTarget.Handle) bool {
-    for (desc.color_attachments) |attachment| {
-        if (attachment.target == .offscreen and attachment.target.offscreen.eql(target_handle)) return true;
-    }
-    if (desc.depth_stencil_attachment) |attachment| {
-        if (attachment.target == .offscreen and attachment.target.offscreen.eql(target_handle)) return true;
-    }
-    return false;
-}
+            cmd_buffer.beginRendering(&rendering_info);
 
-fn acquireSurfaceAttachment(
-    resource_manager: *ResourceManager,
-    surface_handle: Gfx.SurfaceHandle,
-) anyerror!?AcquiredAttachment {
-    const image = try resource_manager.acquireSurfaceImage(surface_handle) orelse return null;
-    return .{ .image = image, .final_usage = .present };
-}
+            const viewport: math.Viewport = desc.viewport orelse @as(math.Viewport, .{
+                .area = .{
+                    .origin = .{ .x = 0, .y = 0 },
+                    .size = .{
+                        .width = @as(f32, @floatFromInt(desc.size.width)),
+                        .height = @as(f32, @floatFromInt(desc.size.height)),
+                    },
+                },
+                .depth = .{ .min = 0, .max = 1 },
+            });
 
-fn loadOpFor(clear_value: rendering.RenderPass.ClearValue) vk.AttachmentLoadOp {
-    return switch (clear_value) {
-        .none => .load,
-        .color, .depth_stencil => .clear,
-    };
-}
+            const vk_viewport = vk.Viewport{
+                .x = viewport.area.origin.x,
+                .y = viewport.area.origin.y,
+                .width = viewport.area.size.width,
+                .height = viewport.area.size.height,
+                .min_depth = viewport.depth.min,
+                .max_depth = viewport.depth.max,
+            };
+            cmd_buffer.setViewport(0, &.{vk_viewport});
+            cmd_buffer.setScissor(0, &.{vk.Rect2D{
+                .offset = .{ .x = @intFromFloat(viewport.area.origin.x), .y = @intFromFloat(viewport.area.origin.y) },
+                .extent = .{
+                    .width = @intFromFloat(viewport.area.size.width),
+                    .height = @intFromFloat(viewport.area.size.height),
+                },
+            }});
 
-fn clearValueToVk(clear_value: rendering.RenderPass.ClearValue) vk.ClearValue {
-    return switch (clear_value) {
-        .none => .{ .color = .{ .float_32 = .{ 0, 0, 0, 0 } } },
-        .color => |color| .{ .color = switch (color) {
-            .float => |f| .{ .float_32 = f },
-            .int => |i| .{ .int_32 = i },
-            .uint => |u| .{ .uint_32 = u },
-        } },
-        .depth_stencil => |value| .{ .depth_stencil = .{ .depth = value.depth, .stencil = value.stencil } },
-    };
-}
+            return Self{
+                .cmd_buffer = cmd_buffer,
+                .resources = resource_manager,
+                .frame_index = frame_index,
+            };
+        }
 
-fn indexTypeToVk(index_type: rendering.IndexType) vk.IndexType {
-    return switch (index_type) {
-        .u16 => .uint16,
-        .u32 => .uint32,
+        pub fn end(self: *const Self) void {
+            self.cmd_buffer.endRendering();
+        }
+
+        pub fn bindPipeline(self: *const Self, pipeline_handle: Gfx.Pipeline.Handle) void {
+            const pipeline = self.resources.getPipeline(pipeline_handle) orelse {
+                assert(false, "Pipeline not found: {f}", .{pipeline_handle});
+                return;
+            };
+
+            self.cmd_buffer.bindPipeline(.graphics, pipeline.handle);
+        }
+
+        pub fn bindShaderData(self: *const Self, layout_handle: Gfx.PipelineLayout.Handle, set_handle: Gfx.ShaderData.SetHandle, slot: u32) void {
+            const layout = self.resources.getPipelineLayout(layout_handle) orelse {
+                assert(false, "Pipeline layout not found: {f}", .{layout_handle});
+                return;
+            };
+            const set = self.resources.getShaderDataSet(set_handle) orelse {
+                assert(false, "Shader data set not found: {f}", .{set_handle});
+                return;
+            };
+
+            self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, slot, &.{set.handle}, &.{});
+        }
+
+        pub fn setShaderConstants(self: *const Self, layout_handle: Gfx.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
+            if (bytes.len == 0) return;
+            const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;
+            const size: u32 = @intCast(bytes.len);
+            const stages = try layout.shaderConstantStages(offset, size);
+            self.cmd_buffer.pushConstants(layout.handle, stages, offset, size, bytes.ptr);
+        }
+
+        pub fn bindVertexBuffer(self: *const Self, buffer_handle: Gfx.Buffer.Handle, offset: u64) void {
+            const buffer = (self.resources.getBuffer(buffer_handle, self.frame_index) catch |err|
+                std.debug.panic("Vertex buffer {f} not bindable: {}", .{ buffer_handle, err })) orelse
+                std.debug.panic("Vertex buffer not found: {f}", .{buffer_handle});
+
+            const buffers = [_]vk.Buffer{buffer.handle};
+            const offsets = [_]vk.DeviceSize{offset};
+            self.cmd_buffer.bindVertexBuffers(0, &buffers, &offsets);
+        }
+
+        pub fn bindIndexBuffer(self: *const Self, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: rendering.IndexType) void {
+            const buffer = (self.resources.getBuffer(buffer_handle, self.frame_index) catch |err|
+                std.debug.panic("Index buffer {f} not bindable: {}", .{ buffer_handle, err })) orelse
+                std.debug.panic("Index buffer not found: {f}", .{buffer_handle});
+
+            self.cmd_buffer.bindIndexBuffer(buffer.handle, offset, indexTypeToVk(index_type));
+        }
+
+        pub fn draw(self: *const Self, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) void {
+            self.cmd_buffer.draw(vertex_count, instance_count, first_vertex, first_instance);
+        }
+
+        pub fn drawIndexed(self: *const Self, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) void {
+            self.cmd_buffer.drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
+        }
+
+        fn acquireAttachment(
+            resource_manager: *ResourceManager(frames),
+            target: rendering.RenderTarget,
+            frame_index: usize,
+        ) !?AcquiredAttachment {
+            return switch (target) {
+                .surface => |surface| acquireSurfaceAttachment(resource_manager, surface),
+                .offscreen => |target_handle| blk: {
+                    const offscreen = resource_manager.getOffscreenTarget(target_handle) orelse
+                        return error.OffscreenTargetNotFound;
+                    // `.undefined` means "nothing to restore at frame end" — unlike a swapchain image, an
+                    // offscreen image is not owed back to anyone in a particular layout.
+                    break :blk AcquiredAttachment{
+                        .image = offscreen.imageForFrame(frame_index),
+                        .final_usage = .undefined,
+                    };
+                },
+            };
+        }
+
+        fn attachmentUsesTarget(desc: rendering.RenderPass.Desc, target_handle: Gfx.OffscreenTarget.Handle) bool {
+            for (desc.color_attachments) |attachment| {
+                if (attachment.target == .offscreen and attachment.target.offscreen.eql(target_handle)) return true;
+            }
+            if (desc.depth_stencil_attachment) |attachment| {
+                if (attachment.target == .offscreen and attachment.target.offscreen.eql(target_handle)) return true;
+            }
+            return false;
+        }
+
+        fn acquireSurfaceAttachment(
+            resource_manager: *ResourceManager(frames),
+            surface_handle: Gfx.SurfaceHandle,
+        ) anyerror!?AcquiredAttachment {
+            const image = try resource_manager.acquireSurfaceImage(surface_handle) orelse return null;
+            return .{ .image = image, .final_usage = .present };
+        }
+
+        fn loadOpFor(clear_value: rendering.RenderPass.ClearValue) vk.AttachmentLoadOp {
+            return switch (clear_value) {
+                .none => .load,
+                .color, .depth_stencil => .clear,
+            };
+        }
+
+        fn clearValueToVk(clear_value: rendering.RenderPass.ClearValue) vk.ClearValue {
+            return switch (clear_value) {
+                .none => .{ .color = .{ .float_32 = .{ 0, 0, 0, 0 } } },
+                .color => |color| .{ .color = switch (color) {
+                    .float => |f| .{ .float_32 = f },
+                    .int => |i| .{ .int_32 = i },
+                    .uint => |u| .{ .uint_32 = u },
+                } },
+                .depth_stencil => |value| .{ .depth_stencil = .{ .depth = value.depth, .stencil = value.stencil } },
+            };
+        }
+
+        fn indexTypeToVk(index_type: rendering.IndexType) vk.IndexType {
+            return switch (index_type) {
+                .u16 => .uint16,
+                .u32 => .uint32,
+            };
+        }
     };
 }

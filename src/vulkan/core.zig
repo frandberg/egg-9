@@ -31,9 +31,6 @@ pub const Handles = struct {
     /// Sub-allocates all device memory. Buffers and images are created through it rather than with
     /// one `vkAllocateMemory` each, which is what `maxMemoryAllocationCount` would otherwise cap.
     memory_allocator: vma.Allocator,
-    /// How many frames the CPU may run ahead before waiting on the GPU. Every per-frame resource
-    /// creates this many slots; see `common.max_supported_frames_in_flight` for the ceiling.
-    max_frames_in_flight: u32,
 
     /// How a resource written on the transfer queue and read on the graphics queue must be shared.
     ///
@@ -240,9 +237,10 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             self.gpa.destroy(self.vki);
         }
 
-        pub fn handles(self: *const VulkanCore, max_frames_in_flight: u32) Handles {
+        /// `Handles` deliberately carries no frame-pacing depth: that is comptime policy from
+        /// `VulkanConfig`, and every per-frame type takes it as a comptime parameter instead.
+        pub fn handles(self: *const VulkanCore) Handles {
             return .{
-                .max_frames_in_flight = max_frames_in_flight,
                 .vk_allocator = self.vk_allocator,
                 .instance = self.instance,
                 .physical_device = self.physical_device,

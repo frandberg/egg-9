@@ -7,6 +7,17 @@ pub const VulkanConfig = struct {
     enable_rendering: bool,
     enable_presentation: bool,
     enable_validation_layers: bool = builtin.mode == .Debug or builtin.mode == .ReleaseSafe,
+    /// How many frames the CPU may run ahead before waiting on the GPU. Every per-frame resource
+    /// creates exactly this many slots, so this is a real resource multiplier and not a capacity
+    /// hint: `n` command pools, `n` images per offscreen target, and `n` whole allocations for every
+    /// dynamic buffer (see `vulkan/Resources/Buffer.zig`). Depths above 4 are also already
+    /// pathological for input latency, which is why `Backend` rejects them at compile time.
+    ///
+    /// **Not a `comptime` field**, deliberately. The value is already comptime-*known* because
+    /// `Backend` takes `comptime cfg: VulkanConfig`, which is what lets it be an array length.
+    /// Marking the field `comptime` would pin it to this default and no app could pick 1, 2 or 4 —
+    /// the opposite of the point.
+    max_frames_in_flight: u32 = 3,
 };
 
 pub const GlfwConfig = struct {};
