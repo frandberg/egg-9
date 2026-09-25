@@ -29,8 +29,18 @@ depth: ?Graphics.OffscreenTarget.Handle,
 
 pub const Desc = struct {
     size: math.Size2Du,
-    /// Match the surface this is eventually composited onto, or the blit pays a format conversion.
-    color_format: Graphics.Format.Color,
+    /// **Engine-chosen, not the surface's.** Every pipeline that draws into a scene is built against
+    /// this format, so inheriting the swapchain's would make each of them depend on whatever the
+    /// driver happened to offer — `Swapchain.selectSurfaceFormat` even falls back to `formats[0]`
+    /// when neither preferred format exists. Pinning it here leaves exactly one pipeline,
+    /// `FullscreenPass`, having to cope with the device's choice, which is that pass's job.
+    ///
+    /// The default is **linear 16-bit float**, not an 8-bit display format. A scene is
+    /// *scene-referred*: blending belongs in linear space, values above 1.0 have to survive for
+    /// exposure and bloom to be possible later, and tonemapping needs somewhere to tonemap *from*.
+    /// An 8-bit surface format has already thrown all three away. The cost is 8 bytes per pixel
+    /// instead of 4, which scales with resolution rather than with scene complexity.
+    color_format: Graphics.Format.Color = .r16g16b16a16_sfloat,
     /// `null` for a scene that does not depth test.
     depth_format: ?Graphics.Format.Depth = null,
 };

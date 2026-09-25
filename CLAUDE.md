@@ -321,6 +321,19 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       belongs to the presentation path, so there is nothing to manage. `BatchRenderer` therefore has
       no direct-to-surface path — that is a type error, not a silent gap, and `FullscreenPass` is
       what writes to a surface.
+    - **The scene format is the engine's choice, never the surface's**, and defaults to
+      `r16g16b16a16_sfloat` — linear, 16-bit float. Every pipeline that draws into a scene is built
+      against this format (`BatchRenderer.createPipeline` takes `target.desc.color_format`), so
+      inheriting the swapchain's would make all of them depend on whatever the driver offered;
+      `Swapchain.selectSurfaceFormat` even falls back to `formats[0]` when neither preferred format
+      exists. Pinning it leaves exactly one pipeline — `FullscreenPass` — coping with the device's
+      choice, which is that pass's job.
+    - Linear float rather than an 8-bit display format because a scene is **scene-referred**:
+      blending belongs in linear space, values above 1.0 have to survive for exposure and bloom to be
+      possible, and tonemapping needs something to tonemap *from*. An 8-bit surface format has
+      already discarded all three. The cost is 8 bytes per pixel instead of 4, which scales with
+      resolution rather than with scene complexity. The `Desc` field still exists, so an app that
+      wants LDR can say so.
   - **`FullscreenPass` is a blit, not a quad**, which is why it is not a `BatchRenderer` holding one.
     It has no camera, no transform, no batching, no depth and no blending, and the standard
     full-screen *triangle* is generated from `gl_VertexIndex`, so it binds no vertex or index buffer
@@ -328,6 +341,20 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     view-projection only to arrive back at the identity, and re-deriving that scale on every resize.
     It is also where post-processing goes: a straight copy is the degenerate case of a pass that
     tonemaps or grades.
+    - **It converts scene-referred to display-referred, which is the reason the scene format can be
+      pinned.** The scene is linear fp16; the output is whatever the device gave us. Against an sRGB
+      attachment the hardware encodes on write and the shader must *not*, or the curve is applied
+      twice; against any other format the shader must. `FullscreenPass` decides once at `init` from
+      the output's format (`isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling and the
+      backend maps it by reflection, so an enumerated list would be a second thing to keep in step)
+      and passes the answer as a push constant.
+    - The non-sRGB branch is **explicit rather than implicit** precisely because it would otherwise
+      rot: `Swapchain` prefers sRGB and virtually every device offers it, so that path would never
+      run here. It was verified by temporarily making `selectSurfaceFormat` prefer `b8g8r8a8_unorm`
+      and confirming `encode_srgb` flipped to true and the frame still rendered clean.
+    - The encode is the exact sRGB transfer function, not a 2.2 gamma approximation — the linear toe
+      below 0.0031308 is what keeps darks from crushing, and it is what the hardware path does, so
+      the two agree.
     - Orientation is an identity copy without a flip, unlike `writeQuadVertices`: `uv.y = 0` maps to
       NDC `y = -1`, which is the top in Vulkan, and samples texel row 0, which is also the top. The
       quad path needs its V inversion because `orthographic` negates Y so world +y is up; the

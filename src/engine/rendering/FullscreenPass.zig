@@ -25,6 +25,12 @@ graphics: Graphics.Context,
 /// Where the result lands — a surface, typically. A plain reference rather than something owned:
 /// a swapchain image resizes itself, so there is nothing here to recreate.
 output: rendering.RenderTarget,
+/// Whether this pass must encode sRGB itself, decided once from the output's format.
+///
+/// An sRGB attachment encodes on write, so the shader must not; any other format does not, so the
+/// shader must. `Swapchain` prefers an sRGB surface and virtually every device offers one, which is
+/// exactly why the other branch would rot untested if it were implicit — so it is explicit.
+encode_srgb: bool,
 
 shader_data_layout: Graphics.ShaderData.LayoutHandle,
 pipeline_layout: Graphics.PipelineLayout.Handle,
@@ -38,9 +44,15 @@ pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !Fullscr
     const shader_data_layout = try graphics.createShaderDataLayout(.{ .bindings = &bindings });
     errdefer graphics.destroyShaderDataLayout(shader_data_layout);
 
+    const encode_srgb = !isSrgb(try outputColorFormat(graphics, output));
+
     const pipeline_layout = try graphics.createPipelineLayout(.{
         .shader_data_layouts = &.{shader_data_layout},
-        .shader_constants = &.{},
+        .shader_constants = &.{.{
+            .offset = 0,
+            .size = @sizeOf(u32),
+            .visibility = .{ .fragment = true },
+        }},
     });
     errdefer graphics.destroyPipelineLayout(pipeline_layout);
 
@@ -67,6 +79,7 @@ pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !Fullscr
     return .{
         .graphics = graphics,
         .output = output,
+        .encode_srgb = encode_srgb,
         .shader_data_layout = shader_data_layout,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
@@ -110,6 +123,9 @@ pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !
     });
     try cmd_buffer.bindShaderData(self.pipeline_layout, 0, shader_data_set);
 
+    const encode: u32 = @intFromBool(self.encode_srgb);
+    try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&encode));
+
     // Three vertices, no buffers bound: `fullscreen.vert` builds the triangle from gl_VertexIndex.
     try cmd_buffer.draw(3, 1, 0, 0);
 }
@@ -142,11 +158,7 @@ fn createPipeline(
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_frag_shader")));
 
-    const format = try output.getFormat(graphics);
-    const color_format = switch (format) {
-        .color => |color| color,
-        else => return error.UnsupportedRenderTargetFormat,
-    };
+    const color_format = try outputColorFormat(graphics, output);
 
     return graphics.createGraphicsPipeline(.{
         .layout = pipeline_layout,
@@ -162,6 +174,24 @@ fn createPipeline(
         // Empty: the vertex shader generates its own positions, so there is no vertex input at all.
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });
+}
+
+fn outputColorFormat(
+    graphics: Graphics.Context,
+    output: rendering.RenderTarget,
+) !Graphics.Format.Color {
+    return switch (try output.getFormat(graphics)) {
+        .color => |color| color,
+        else => error.UnsupportedRenderTargetFormat,
+    };
+}
+
+/// Whether writing to this format applies the sRGB encode in hardware.
+///
+/// By name rather than by an enumerated list: `Format.Color` mirrors Vulkan's naming and the backend
+/// maps it by reflection, so a list here would be a second thing to keep in step.
+fn isSrgb(format: Graphics.Format.Color) bool {
+    return std.mem.endsWith(u8, @tagName(format), "_srgb");
 }
 
 fn shaderDataBindings() [2]Graphics.ShaderData.Binding {

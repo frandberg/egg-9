@@ -122,13 +122,12 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     // unloadable hold the asset handle instead and resolve per frame, at submission time.
     const atlas = runtime_ctx.assets().atlas(atlas_handle) orelse return error.AssetNotLoaded;
 
-    // Colour matches the surface so the blit is a straight copy rather than a format conversion.
-    const surface_format = try runtime_ctx.graphics().surfaceFormat(surface_handle);
+    // No colour format: the scene is linear fp16 by default, deliberately independent of whatever
+    // surface format this machine's driver offers. `FullscreenPass` converts on the way out.
     const scene = try ctx.allocator.create(engine.SceneTarget);
     errdefer ctx.allocator.destroy(scene);
     scene.* = try engine.SceneTarget.init(ctx.graphics(), .{
         .size = window_spec.size,
-        .color_format = surface_format,
         .depth_format = .d32_sfloat,
     });
     errdefer scene.deinit();
