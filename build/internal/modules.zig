@@ -80,10 +80,15 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     // Attached here, not by the caller: `egg-9` does not compile without them, so handing it out
     // before they exist would hand out a broken module.
-    // `core/assets/Atlas.zig`'s tests assert against the sandbox's real layout rather than a copy,
-    // so the expectations and what actually renders cannot drift apart.
+    // A fixture beside the tests that read it, covering all four frame shapes: plain, trimmed,
+    // rotated, and rotated-and-trimmed. It used to be the sandbox's own atlas, so expectations and
+    // what rendered could not drift apart — but the sandbox atlas is now a legible set of shapes with
+    // nothing rotated or trimmed, which would have left the rotation and trim conventions untested.
+    // Coverage of those wins, since they are the conventions this engine *picks* rather than reads.
+    // Only the layout is needed: the tests parse it and synthesise a page handle, never loading
+    // pixels, so there is no PNG beside it and no registry entry.
     core.addAnonymousImport("atlas_test_layout", .{
-        .root_source_file = b.path("sandbox/assets/src/atlases/test_atlas.json"),
+        .root_source_file = b.path("src/core/assets/frame_shapes_test_atlas.json"),
     });
 
     attachInternalShaders(b, engine, shader_compiler, optimize);

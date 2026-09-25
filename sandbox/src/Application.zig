@@ -56,8 +56,6 @@ sprites: std.ArrayList(Sprite),
 /// Index into `sprites`, not a renderer handle — there is no such thing any more. Stable because
 /// nothing here removes sprites; a scene that did would want a generational id of its own.
 spinning_sprite: usize,
-texture_handle: engine.Asset.TextureHandle,
-alpha_texture_handle: engine.Asset.TextureHandle,
 atlas_handle: engine.Asset.AtlasHandle,
 
 /// One thing in the scene. Deliberately a flat struct in a flat array: walking it linearly once a
@@ -112,14 +110,6 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     // from `asset_names`, generated from registry.json, so renaming or removing the asset breaks
     // the build instead of failing at run time. Loading happens on first use, so this one call
     // reads the manifest entry, decodes the PNG and uploads it.
-    const texture_handle = asset_names.test_texture;
-    try runtime_ctx.assets().loadTexture(texture_handle);
-    errdefer runtime_ctx.assets().unload(.{ .texture = texture_handle });
-
-    const alpha_texture_handle = asset_names.test_alpha_texture;
-    try runtime_ctx.assets().loadTexture(alpha_texture_handle);
-    errdefer runtime_ctx.assets().unload(.{ .texture = alpha_texture_handle });
-
     // One call, not two: an atlas owns its page image, so loading the layout uploads the pixels too.
     const atlas_handle = asset_names.test_atlas;
     try runtime_ctx.assets().loadAtlas(atlas_handle);
@@ -127,13 +117,9 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     // The copy runs on the transfer queue, so the texture is not resident the moment `loadTexture`
     // returns. Blocking is fine here — this is startup, not a frame. A system that loads while
     // rendering should poll `texture()` and draw a placeholder instead.
-    try runtime_ctx.assets().waitUntilResident(.{ .texture = texture_handle });
-    try runtime_ctx.assets().waitUntilResident(.{ .texture = alpha_texture_handle });
     try runtime_ctx.assets().waitUntilResident(.{ .atlas = atlas_handle });
     // Resolved once here because `Sprite` holds a *resource* handle. Systems that want to stay
     // unloadable hold the asset handle instead and resolve per frame, at submission time.
-    const texture = runtime_ctx.assets().texture(texture_handle) orelse return error.AssetNotLoaded;
-    const alpha_texture = runtime_ctx.assets().texture(alpha_texture_handle) orelse return error.AssetNotLoaded;
     const atlas = runtime_ctx.assets().atlas(atlas_handle) orelse return error.AssetNotLoaded;
 
     // Colour matches the surface so the blit is a straight copy rather than a format conversion.
@@ -158,97 +144,80 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var sprites: std.ArrayList(Sprite) = .empty;
     errdefer sprites.deinit(ctx.allocator);
 
-    // Three sprites, submitted back to front. Blending needs that order: a transparent fragment
-    // still writes depth, so a nearer transparent quad drawn *first* would reject whatever is behind
-    // it and composite against the clear colour instead. The third is what still proves the depth
-    // test, since with back-to-front order alone a later draw would win regardless.
-
-    // 1. Farther (z=0.5), opaque, up and to the right. Submitted first so the transparent quad has
-    //    something behind it to show through to.
-    try sprites.append(ctx.allocator, .{
-        .transform = .{
-            .translation = math.Vec3f{ .x = 0.4, .y = 0.4, .z = 0.5 },
-            .rotation = 0,
-            .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
-        },
-        .texture = .{ .texture = texture },
-        // The test texture's top-left quadrant is red-dominant in every texel while its bottom-left
-        // is white/black/cyan/grey, so this reads unmistakably red when the sub-rect lands right and
-        // unmistakably wrong if the V inversion is missed.
-        .source = .{
-            .origin = .{ .x = 0.0, .y = 0.0 },
-            .size = .{ .width = 0.5, .height = 0.5 },
-        },
-    });
-
-    // 2. Nearest (z=0.0), centred, textured with the alpha ramp: opaque on its left, transparent on
-    //    its right, which is exactly where the far quad sits behind it. Seeing the far quad fade in
-    //    across that overlap is the evidence that blending reaches the pipeline — a hard edge there
-    //    would mean it does not.
-    try sprites.append(ctx.allocator, .{
-        .transform = .{
-            .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0.0 },
-            .rotation = 0,
-            .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
-        },
-        .texture = .{ .texture = alpha_texture },
-    });
-
-    // 3. Farthest (z=0.9), submitted *last* and deliberately out of order: submission order alone
-    //    would put it in front of both. It sits behind the alpha quad's transparent right half, so
-    //    with back-to-front sorting it shows *through* that half — and without sorting it is drawn
-    //    last, fails the depth test there, and that region shows the clear colour instead. That
-    //    difference is the only thing in this scene that distinguishes sorted from unsorted, since
-    //    the depth test already produces correct occlusion for everything opaque.
+    // Every sprite below comes from one atlas page, so the whole scene is one bound texture and
+    // one draw — which is the point of an atlas. The raw `test_texture`/`test_alpha_texture` assets
+    // still exist in the registry; nothing here uses them any more.
     //
-    //    It also spins — see `onUpdate`. Without something animated the vertex buffer receives
-    //    identical bytes every frame, which is what made the single-buffered write race invisible.
-    const spinning_sprite = sprites.items.len;
-    try sprites.append(ctx.allocator, .{
-        .transform = spinningQuadTransform(0),
-        .texture = .{ .texture = texture },
-        // Tinted green, and the whole texture rather than a sub-rect: the two features are visible
-        // independently rather than one masking the other.
-        .tint = .{ .x = 0.3, .y = 1.0, .z = 0.3, .w = 1.0 },
-    });
+    // Sized from each sprite's *untrimmed* bounds via `sprite.transform`, which also applies the trim
+    // offset and the flip between image y-down and world y-up. Doing that by hand is where the flip
+    // gets lost.
+    const placeSprite = struct {
+        fn f(
+            list: *std.ArrayList(Sprite),
+            allocator: std.mem.Allocator,
+            atlas_ref: engine.Atlas,
+            index: u32,
+            x: f32,
+            y: f32,
+            z: f32,
+            tint: math.Vec4f,
+        ) !void {
+            const sprite = atlas_ref.sprite(index) orelse return error.AtlasSpriteMissing;
+            const bounds = math.Transform2D{
+                .translation = math.Vec3f{ .x = x, .y = y, .z = z },
+                .rotation = 0,
+                .scale = math.Vec2f{
+                    .x = @as(f32, @floatFromInt(sprite.size.width)) * atlas_world_per_pixel,
+                    .y = @as(f32, @floatFromInt(sprite.size.height)) * atlas_world_per_pixel,
+                },
+            };
+            try list.append(allocator, .{
+                .transform = sprite.transform(bounds),
+                .texture = .{ .texture = atlas_ref.page },
+                .source = sprite.uv,
+                .source_rotated = sprite.rotated,
+                .tint = tint,
+            });
+        }
+    }.f;
 
-    // Four atlas sprites, one page, one bound texture — which is the whole point of an atlas. Without
-    // one these would be four textures, and seventeen such sprites would not fit in a batch at all.
-    //
-    // Sized from each sprite's *untrimmed* bounds, so `plain` and `trimmed` occupy identical
-    // on-screen rectangles even though the second stores far fewer pixels. That equality is the
-    // trim test: the trimmed sprite's content must sit offset inside those bounds, not stretched to
-    // fill them.
-    // Positions are explicit rather than evenly stepped so the first two *overlap* on purpose. They
-    // sit at equal z, where the `.less` depth compare would reject the second and make it vanish in
-    // the overlap; `.less_or_equal` lets it paint over, which is what back-to-front order means for
-    // co-planar sprites. The last two are spaced clear so their own features stay readable.
-    for ([_]struct { sprite: u32, x: f32 }{
-        .{ .sprite = asset_names.test_atlas_sprites.plain, .x = -0.6 },
-        .{ .sprite = asset_names.test_atlas_sprites.trimmed, .x = -0.5 },
-        .{ .sprite = asset_names.test_atlas_sprites.rotated, .x = 0.1 },
-        .{ .sprite = asset_names.test_atlas_sprites.rotated_trimmed, .x = 0.6 },
-    }) |placement| {
-        const sprite = atlas.sprite(placement.sprite) orelse return error.AtlasSpriteMissing;
+    const white = math.Vec4f{ .x = 1, .y = 1, .z = 1, .w = 1 };
+    const sprites_of = asset_names.test_atlas_sprites;
 
-        const bounds = math.Transform2D{
-            .translation = math.Vec3f{ .x = placement.x, .y = 0.75, .z = 0.05 },
-            .rotation = 0,
-            .scale = math.Vec2f{
-                .x = @as(f32, @floatFromInt(sprite.size.width)) * atlas_world_per_pixel,
-                .y = @as(f32, @floatFromInt(sprite.size.height)) * atlas_world_per_pixel,
-            },
-        };
-
-        try sprites.append(ctx.allocator, .{
-            // `transform` applies the trim offset, including the flip between image y-down and
-            // world y-up. Doing it by hand is where that flip gets lost.
-            .transform = sprite.transform(bounds),
-            .texture = .{ .texture = atlas.page },
-            .source = sprite.uv,
-            .source_rotated = sprite.rotated,
-        });
+    // A row across the top, purely to show the page reads correctly: eight distinct shapes, all from
+    // one texture.
+    for ([_]u32{
+        sprites_of.circle, sprites_of.square, sprites_of.triangle, sprites_of.diamond,
+        sprites_of.cross,  sprites_of.ring,   sprites_of.arrow,    sprites_of.star,
+    }, 0..) |sprite_index, column| {
+        const x = -0.7 + @as(f32, @floatFromInt(column)) * 0.2;
+        try placeSprite(&sprites, ctx.allocator, atlas, sprite_index, x, 0.75, 0.5, white);
     }
+
+    // Two at *equal* z, overlapping on purpose. `.less` would reject the second and make it vanish
+    // in the overlap; `.less_or_equal` lets it paint over, which is what back-to-front order means
+    // for co-planar sprites. Submission order is the only tie-break, and the sort is stable.
+    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.checker, -0.32, 0.1, 0.4, white);
+    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.bars, -0.24, 0.1, 0.4, white);
+
+    // Blending: `ring` and `target` are mostly transparent, so whatever sits behind them shows
+    // through their holes. A hard-edged rectangle there instead would mean blending never reached
+    // the pipeline.
+    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.heart, 0.28, 0.1, 0.8, white);
+    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.ring, 0.28, 0.1, 0.2, white);
+
+    // Tinted, so the multiply against the sampled texel is visible independently of everything else.
+    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.gear, -0.6, -0.45, 0.3, .{ .x = 0.3, .y = 1.0, .z = 0.3, .w = 1.0 });
+
+    // Submitted *last* and deliberately farthest, so submission order alone would put it in front of
+    // everything. With back-to-front sorting it goes behind `moon` instead. That difference is what
+    // distinguishes sorted from unsorted here, since the depth test already handles opaque occlusion.
+    //
+    // It also spins — see `onUpdate`. Without something animated the vertex buffer receives identical
+    // bytes every frame, which is what made the single-buffered write race invisible.
+    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.moon, 0.45, -0.45, 0.2, white);
+    const spinning_sprite = sprites.items.len;
+    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.bolt, 0.45, -0.45, 0.95, white);
 
     return Application{
         .allocator = ctx.allocator,
@@ -264,8 +233,6 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .frame_count = 0,
         .sprites = sprites,
         .spinning_sprite = spinning_sprite,
-        .texture_handle = texture_handle,
-        .alpha_texture_handle = alpha_texture_handle,
         .atlas_handle = atlas_handle,
     };
 }
@@ -278,26 +245,16 @@ pub fn onDeinit(self: *Application) void {
     self.scene.deinit();
     self.allocator.destroy(self.scene);
     runtime_ctx.assets().unload(.{ .atlas = self.atlas_handle });
-    runtime_ctx.assets().unload(.{ .texture = self.alpha_texture_handle });
-    runtime_ctx.assets().unload(.{ .texture = self.texture_handle });
     runtime_ctx.present().destroySurface(self.surface_handle);
     runtime_ctx.windowSystem().destroyWindow(self.window_handle);
 }
 
 const spin_speed: f32 = 0.6;
 
-fn spinningQuadTransform(rotation: f32) math.Transform2D {
-    return .{
-        // Positioned to sit behind the alpha quad's transparent right half — see where it is added.
-        .translation = math.Vec3f{ .x = 0.3, .y = -0.3, .z = 0.9 },
-        .rotation = rotation,
-        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
-    };
-}
-
-/// World units per atlas pixel. At the camera's starting 300 px/unit a 30px sprite draws 90px wide,
-/// which is large enough to read the orientation marker on.
-const atlas_world_per_pixel: f32 = 1.0 / 100.0;
+/// World units per atlas pixel. The page's sprites are 48px, so at 1/300 each draws 0.16 world units
+/// — about 48 screen pixels at the camera's starting 300 px/unit, and small enough that eight fit
+/// across the view with gaps.
+const atlas_world_per_pixel: f32 = 1.0 / 300.0;
 
 const camera_pan_speed: f32 = 2.0;
 const camera_zoom_speed: f32 = 0.25;
@@ -333,7 +290,9 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     // Written straight into the app's own array. There is no renderer-side copy to keep in step —
     // `onRender` reads whatever is here at the moment it submits.
     self.spin = @mod(self.spin + spin_speed * dt, std.math.tau);
-    self.sprites.items[self.spinning_sprite].transform = spinningQuadTransform(self.spin);
+    // Only the rotation: translation and scale came from `sprite.transform`, which sized the quad
+    // from the sprite's untrimmed bounds. Rebuilding the whole transform here would discard that.
+    self.sprites.items[self.spinning_sprite].transform.rotation = self.spin;
 
     // Scroll is a per-frame delta, so it is read rather than accumulated here.
     const scroll = input.scrollDelta();
@@ -401,7 +360,8 @@ fn drawStressQuads(self: *Application) !void {
     const extent: f32 = 2.0;
     const step: f32 = extent / @as(f32, @floatFromInt(side));
 
-    const texture = self.runtime_ctx.assets().texture(self.texture_handle) orelse return;
+    const atlas = self.runtime_ctx.assets().atlas(self.atlas_handle) orelse return;
+    const sprite = atlas.sprite(asset_names.test_atlas_sprites.square) orelse return;
 
     for (0..stress_quads) |i| {
         const col: f32 = @floatFromInt(i % side);
@@ -418,7 +378,8 @@ fn drawStressQuads(self: *Application) !void {
                 .rotation = 0,
                 .scale = .{ .x = step, .y = step },
             },
-            .texture = .{ .texture = texture },
+            .texture = .{ .texture = atlas.page },
+            .source = sprite.uv,
         });
     }
 }
