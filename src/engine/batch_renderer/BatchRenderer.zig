@@ -79,7 +79,8 @@ pub const Quad = struct {
 /// `MultiArrayList` rather than three `ArrayList`s for the correctness first and the layout second:
 /// one `len` and one allocation mean the columns cannot disagree in length, where three independent
 /// lists could have an append succeed on some and fail on others — and every index below reads all
-/// three at one position. It is also the pattern `utils.GenerationalStore` already uses.
+/// three at one position. The three-list version needed an `ensureUnusedCapacity` on each before
+/// appending to any, plus a test pinning their lengths; this makes that state unrepresentable.
 ///
 /// Three fields rather than five because the access patterns differ by an order: `depth` is read
 /// `O(n log n)` times by the sort and by nothing else, `texture` once per quad by the batcher, and
@@ -854,4 +855,3 @@ test "draws do not survive the frame that recorded them" {
 
     try std.testing.expectEqual(@as(usize, 0), renderer.draws.len);
 }
-

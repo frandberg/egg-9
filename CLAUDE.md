@@ -177,8 +177,8 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     the same art render identically.
   - `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.
 - **`src/engine/`** (module name `egg-9`) — higher-level engine features built purely on `core`
-  interfaces: `camera/`, `batch_renderer/` (`BatchRenderer`), `scene_target/` (`SceneTarget`),
-  `fullscreen_pass/` (`FullscreenPass`), and `world/` (`TransformStore`). The
+  interfaces: `camera/`, `batch_renderer/` (`BatchRenderer`), `scene_target/` (`SceneTarget`) and
+  `fullscreen_pass/` (`FullscreenPass`). The
   engine re-exports `core`'s interfaces alongside its own. Asset loading no longer lives under
   `src/engine/` — see `src/assets/` above for the formats and `src/runtime/AssetManager/` for the
   loader. `engine/root.zig`'s `Asset` facade re-exports the vocabulary and both file formats, and
@@ -215,7 +215,7 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       lists could have an append succeed on some and fail on others, and every index in `render`
       reads all three at one position. The three-list version needed an `ensureUnusedCapacity` on
       each before appending to any, plus a test pinning their lengths; `MultiArrayList` makes that
-      state unrepresentable instead of tested. Same pattern as `utils.GenerationalStore`.
+      state unrepresentable instead of tested.
     - **Three fields, split by access pattern, not by field.** `depth` is read `O(n log n)` times by
       the sort and by nothing else; `texture` once per quad by the batcher; `quad_data` once per
       quad by the vertex write. Splitting `quad_data`'s four fields into columns as well would turn

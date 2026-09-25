@@ -1,8 +1,6 @@
 pub const Core = @import("core");
 const asset = @import("asset");
 
-const transform_store = @import("world/transform_store.zig");
-
 pub const math = @import("math");
 pub const WindowSystem = Core.WindowSystem;
 pub const Graphics = Core.Graphics;
@@ -28,7 +26,6 @@ pub const Asset = struct {
     pub const Manifest = asset.Manifest;
 };
 pub const camera = @import("camera/camera.zig");
-pub const TransformStore = transform_store.Store;
 
 pub const Application = Core.Application;
 pub const Config = Core.Config;
