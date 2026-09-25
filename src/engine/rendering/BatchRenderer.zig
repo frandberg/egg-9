@@ -8,7 +8,7 @@ const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const camera = @import("../camera/camera.zig");
 const OrthographicCamera = camera.Orthographic;
-const SceneTarget = @import("../scene_target/SceneTarget.zig");
+const SceneTarget = @import("SceneTarget.zig");
 
 const max_batch_textures = 16;
 const max_batch_size = 1024;

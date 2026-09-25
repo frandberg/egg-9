@@ -6,7 +6,7 @@ const Graphics = core.Graphics;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
-const SceneTarget = @import("../scene_target/SceneTarget.zig");
+const SceneTarget = @import("SceneTarget.zig");
 
 const FullscreenPass = @This();
 

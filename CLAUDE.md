@@ -74,7 +74,7 @@ layers depend on interfaces, not concrete backend types.
 ```
 math, utils                     leaf modules — no engine dependencies
   └─ core                       backend-agnostic interfaces (src/core/)
-       └─ engine ("egg-9")      asset/camera/batch_renderer/world, built on core interfaces
+       └─ engine ("egg-9")      camera/rendering, built on core interfaces
             └─ sandbox          sample Application implementing the core.Application interface
 
 glfw_api, vulkan_api            concrete backend implementations of core interfaces
@@ -177,9 +177,23 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     the same art render identically.
   - `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.
 - **`src/engine/`** (module name `egg-9`) — higher-level engine features built purely on `core`
-  interfaces: `camera/`, `batch_renderer/` (`BatchRenderer`), `scene_target/` (`SceneTarget`) and
-  `fullscreen_pass/` (`FullscreenPass`). The
-  engine re-exports `core`'s interfaces alongside its own. Asset loading no longer lives under
+  interfaces, in two directories: `camera/`, and `rendering/` holding `BatchRenderer`,
+  `FullscreenPass` and `SceneTarget` flat beside a shared `rendering/shaders/`. The
+  engine re-exports `core`'s interfaces alongside its own.
+  - **`camera/` sits outside `rendering/` deliberately.** A camera is a *view*, consumed by whatever
+    draws (`BatchRenderer.render(frame, camera)`) — not a thing that records draw work, which is what
+    `rendering/` means. It also has no shaders and no GPU resources.
+  - **There is no `pub const rendering` for that directory, and there must not be.** `root.zig`
+    already exports `rendering = Core.rendering`, the frame-scoped recording namespace
+    (`Frame`/`CommandBuffer`/`RenderPass`). The directory and that namespace would collide, so the
+    three types stay exported flat as `engine.BatchRenderer`/`FullscreenPass`/`SceneTarget` — which
+    is also why grouping them on disk needed no change in `sandbox/`. Adding the namespace export is
+    the tidy-up to resist.
+  - The GLSL is pooled in `rendering/shaders/` rather than sitting beside each pass, because
+    `batch_renderer/` and `fullscreen_pass/` existed only to hold one `.zig` plus a `shaders/` folder.
+    The `.zig` files reach the compiled SPIR-V through anonymous *module* imports
+    (`@embedFile("batch_vert_shader")`) attached in `build/internal/modules.zig`, never by path, so
+    moving the sources touched only that file's four `b.path(...)` calls. Asset loading no longer lives under
   `src/engine/` — see `src/assets/` above for the formats and `src/runtime/AssetManager/` for the
   loader. `engine/root.zig`'s `Asset` facade re-exports the vocabulary and both file formats, and
   deliberately has no `Manager`/`Config`: the loader is a runtime service reached via

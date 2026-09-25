@@ -37,17 +37,17 @@ pub const RuntimeContext = Core.RuntimeContext;
 /// `ctx.assets().atlas(handle)`.
 pub const Atlas = Core.Atlas;
 
-pub const BatchRenderer = @import("batch_renderer/BatchRenderer.zig");
+pub const BatchRenderer = @import("rendering/BatchRenderer.zig");
 /// The colour and depth images a scene is rendered into, owned together and resized together.
 /// Renderers are handed one; they do not own render targets.
-pub const SceneTarget = @import("scene_target/SceneTarget.zig");
+pub const SceneTarget = @import("rendering/SceneTarget.zig");
 /// Draws a `SceneTarget` over the whole of another target — the scene-to-screen blit, and where
 /// post-processing belongs.
-pub const FullscreenPass = @import("fullscreen_pass/FullscreenPass.zig");
+pub const FullscreenPass = @import("rendering/FullscreenPass.zig");
 
 test {
     // Zig collects tests only from files the root pulls in — without this the binary builds,
     // reports success and runs nothing. See `src/assets/root.zig`, which carries the same block.
-    _ = @import("batch_renderer/BatchRenderer.zig");
+    _ = @import("rendering/BatchRenderer.zig");
     _ = @import("camera/orthographic.zig");
 }

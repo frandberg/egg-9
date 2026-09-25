@@ -159,15 +159,15 @@ fn attachInternalShaders(
     optimize: std.builtin.OptimizeMode,
 ) void {
     engine.addAnonymousImport("batch_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/batch_renderer/shaders/batch.vert"), .vertex, "batch.vert.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/batch.vert"), .vertex, "batch.vert.spv"),
     });
     engine.addAnonymousImport("batch_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/batch_renderer/shaders/batch.frag"), .fragment, "batch.frag.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/batch.frag"), .fragment, "batch.frag.spv"),
     });
     engine.addAnonymousImport("fullscreen_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/fullscreen_pass/shaders/fullscreen.vert"), .vertex, "fullscreen.vert.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/fullscreen.vert"), .vertex, "fullscreen.vert.spv"),
     });
     engine.addAnonymousImport("fullscreen_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/fullscreen_pass/shaders/fullscreen.frag"), .fragment, "fullscreen.frag.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/fullscreen.frag"), .fragment, "fullscreen.frag.spv"),
     });
 }
