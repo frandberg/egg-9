@@ -29,18 +29,22 @@ const mac_os_bundle_config = App.MacOSBundleConfig{
 // hand-authorable and committed — so this is not a mirror of it: `zig build update-registry`
 // reconciles these entries into the file (updating source_path/metadata, preserving uuids) and
 // leaves every entry not named here alone.
+// `color_space = .srgb` on every one of these, not `.linear`: the swapchain picks an sRGB format and
+// `SceneTarget` inherits it, so a texture declared linear is sampled without decode and then encoded
+// again on write — the whole scene comes out washed out. `.linear` is for data that is not colour:
+// normal maps, masks, roughness.
 const sandbox_assets = [_]assets.AssetSpec{
     .{
         .name = "test_texture",
         .source_path = "textures/test_texture.png",
-        .metadata = .{ .texture = .{ .color_space = .linear, .usage = .color } },
+        .metadata = .{ .texture = .{ .color_space = .srgb, .usage = .color } },
     },
     // RGBA with a left-to-right alpha ramp. Exists so blending is observable: the other texture is
     // opaque RGB, against which blended and unblended output are identical.
     .{
         .name = "test_alpha_texture",
         .source_path = "textures/test_alpha.png",
-        .metadata = .{ .texture = .{ .color_space = .linear, .usage = .color } },
+        .metadata = .{ .texture = .{ .color_space = .srgb, .usage = .color } },
     },
     // A sprite sheet: one page image plus named regions, in Aseprite/TexturePacker JSON. One entry,
     // not two — the layout names its own page, so the pair is a single asset. Covers all four frame
@@ -48,7 +52,7 @@ const sandbox_assets = [_]assets.AssetSpec{
     .{
         .name = "test_atlas",
         .source_path = "atlases/test_atlas.json",
-        .metadata = .{ .atlas = .{ .color_space = .linear } },
+        .metadata = .{ .atlas = .{ .color_space = .srgb } },
     },
     .{
         .name = "triangle_vert",

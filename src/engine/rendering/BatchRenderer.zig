@@ -188,10 +188,13 @@ pub fn init(
     });
     errdefer graphics.destroyTexture(white_texture);
 
+    // 255, not 1: this is a multiply identity, so it has to sample as 1.0. `1` is 1/255 — near-black
+    // and near-transparent — which would have made anything using it as a placeholder disappear
+    // rather than show through.
     graphics.uploadTextureSlice(white_texture, .{
         .size = .{ .width = 1, .height = 1 },
         .bytes_per_row = 4,
-    }, &.{ 1, 1, 1, 1 }) catch return error.TextureUploadFailed;
+    }, &.{ 255, 255, 255, 255 }) catch return error.TextureUploadFailed;
 
     const shader_data_set_pool = try graphics.createShaderDataSetPool(.{
         .capacity = .{

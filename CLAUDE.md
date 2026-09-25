@@ -464,6 +464,19 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     keeps working after it's copied. Loading is explicit and cached; texture format comes from
     `texture.MetaData.color_space`. Note the manager must be constructed **after** `runtime.* = …`,
     since `graphicsContext()` is a fat pointer into `runtime.graphics`.
+    - **Colour textures must declare `color_space: srgb`, not `linear`.** `Swapchain` prefers
+      `b8g8r8a8_srgb` and `SceneTarget` inherits the surface format, so both render targets are sRGB.
+      A texture declared `linear` loads as `r8g8b8a8_unorm`, which means its sRGB-authored bytes are
+      sampled *without* decode and then encoded again on write — every colour is sRGB-encoded twice
+      and the image comes out washed out, bright and flat. Declaring `srgb` loads
+      `r8g8b8a8_srgb`, so the hardware decodes on sample and re-encodes on write: the round trip is
+      exact and blending happens in linear space, which is where it belongs.
+    - `linear` is for data that is not colour — normal maps, masks, roughness — where the bytes mean
+      what they say and a gamma curve would corrupt them.
+    - This is invisible from either side alone: the registry looks reasonable, the swapchain looks
+      reasonable, and the result is a plausible image that is merely *wrong*. The sandbox shipped
+      every texture as `linear` from the start and nobody noticed until artwork with real mid-tones
+      arrived.
   - `Platform/graphics_backend.zig` and `Platform/window_system_backend.zig` select and wrap the
     concrete backend (currently Vulkan / GLFW) behind the same shape the runtime expects.
   - `shutdown.zig` installs a signal handler so `SIGINT` cleanly flips `is_running` and lets `run()`
