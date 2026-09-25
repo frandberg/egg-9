@@ -42,6 +42,10 @@ scene_renderer: engine.BatchRenderer,
 blit: engine.FullscreenPass,
 /// Accumulated rotation of the spinning sprite, in radians.
 spin: f32,
+/// TEMPORARY: frames rendered, for the stress path. Counted rather than timed because the
+/// timestamp API needs an `Io` the app has no handle on; the run's wall time is known externally,
+/// so frames/second falls out of the count.
+frame_count: u64,
 /// The scene, owned here and nowhere else.
 ///
 /// `BatchRenderer` is immediate: it keeps no scene state between frames, so this array is the single
@@ -67,6 +71,12 @@ const Sprite = struct {
 };
 
 const log = std.log.scoped(.sandbox);
+
+/// TEMPORARY: quads emitted per frame by the stress path, on top of the real scene. 0 disables it.
+///
+/// They are generated in `onRender` rather than stored, which is what immediate submission makes
+/// possible — the renderer keeps no scene state, so a stress path needs no storage of its own.
+const stress_quads: u32 = 0;
 
 const window_spec = engine.WindowSystem.WindowSpec{
     .size = .{
@@ -138,7 +148,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     errdefer scene.deinit();
 
     // Pass 1: quads into the scene target, depth tested.
-    var scene_renderer = try engine.BatchRenderer.init(ctx.allocator, ctx.graphics(), scene);
+    var scene_renderer = try engine.BatchRenderer.init(ctx.allocator, ctx.graphics(), scene, .{});
     errdefer scene_renderer.deinit();
 
     // Pass 2: the scene copied onto the surface. No camera and no quad — see `FullscreenPass`.
@@ -251,6 +261,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .scene_renderer = scene_renderer,
         .blit = blit,
         .spin = 0,
+        .frame_count = 0,
         .sprites = sprites,
         .spinning_sprite = spinning_sprite,
         .texture_handle = texture_handle,
@@ -372,7 +383,48 @@ pub fn onRender(self: *Application, frame: Frame) !void {
         });
     }
 
+    if (stress_quads > 0) try self.drawStressQuads();
+
     // Order matters: the composite pass samples what the scene pass just wrote.
     try self.scene_renderer.render(frame, self.camera);
     try self.blit.render(frame, self.scene);
+
+    if (stress_quads > 0) self.reportFrameTime();
+}
+
+/// TEMPORARY: a grid of `stress_quads` quads filling the view, to measure the batch renderer.
+///
+/// Sized and placed to stay *inside* the camera's world bounds so none of them are culled — the
+/// point is to push the sort, the vertex write and the draw, not to measure culling.
+fn drawStressQuads(self: *Application) !void {
+    const side: u32 = std.math.sqrt(stress_quads);
+    const extent: f32 = 2.0;
+    const step: f32 = extent / @as(f32, @floatFromInt(side));
+
+    const texture = self.runtime_ctx.assets().texture(self.texture_handle) orelse return;
+
+    for (0..stress_quads) |i| {
+        const col: f32 = @floatFromInt(i % side);
+        const row: f32 = @floatFromInt(i / side);
+
+        try self.scene_renderer.draw(.{
+            .transform = .{
+                .translation = .{
+                    .x = -extent * 0.5 + col * step,
+                    .y = -extent * 0.5 + row * step,
+                    // Spread across depth so the sort has real work rather than one tied run.
+                    .z = @as(f32, @floatFromInt(i % 97)) / 97.0,
+                },
+                .rotation = 0,
+                .scale = .{ .x = step, .y = step },
+            },
+            .texture = .{ .texture = texture },
+        });
+    }
+}
+
+fn reportFrameTime(self: *Application) void {
+    self.frame_count += 1;
+    if (self.frame_count % 60 != 0) return;
+    log.info("stress: {} quads, {} frames rendered", .{ stress_quads, self.frame_count });
 }

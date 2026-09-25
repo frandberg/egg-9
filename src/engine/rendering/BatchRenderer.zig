@@ -11,11 +11,24 @@ const OrthographicCamera = camera.Orthographic;
 const SceneTarget = @import("SceneTarget.zig");
 
 const max_batch_textures = 16;
-const max_batch_size = 1024;
 
 const BatchRenderer = @This();
 
+pub const Desc = struct {
+    /// How many quads one frame may draw. Sizes the vertex and index buffers, and grows on demand
+    /// rather than capping — see `grow`.
+    ///
+    /// A quad costs 160 B of vertex data (`@sizeOf(Vertex) * 4`), and the vertex buffer is *dynamic*,
+    /// so that multiplies by `VulkanConfig.max_frames_in_flight`: 1024 quads is 480 KB at the default
+    /// depth of 3, 100k quads is 48 MB. The index buffer is static and costs 24 B per quad. Growth is
+    /// amortised doubling, so this is a starting point rather than a limit.
+    max_quads: u32 = 1024,
+};
+
 allocator: std.mem.Allocator,
+/// How many quads the buffers currently hold. Raised by `grow`, never lowered — a scene that peaked
+/// once will peak again, and shrinking would mean another device stall.
+max_quads: u32,
 /// Where this renderer draws. Borrowed, never owned — several renderers share one scene and one
 /// depth buffer, and a pass that reads the result samples the same colour image. Held by pointer so
 /// a resize is invisible here: `SceneTarget` swaps its handles in place and keeps its formats, which
@@ -131,20 +144,14 @@ pub fn init(
     allocator: std.mem.Allocator,
     graphics: Graphics.Context,
     target: *const SceneTarget,
+    desc: Desc,
 ) !BatchRenderer {
-    const vertex_buffer = try graphics.createDynamicBuffer(
-        .vertex,
-        max_batch_size * 4 * @sizeOf(Vertex),
-    );
-    errdefer graphics.destroyBuffer(vertex_buffer);
+    if (desc.max_quads == 0) return error.EmptyBatchCapacity;
 
-    const index_buffer = try graphics.createStaticBuffer(
-        .index,
-        max_batch_size * 6 * @sizeOf(u16),
-    );
-    errdefer graphics.destroyBuffer(index_buffer);
-
-    try uplaodIndexData(graphics, index_buffer);
+    const buffers = try createQuadBuffers(allocator, graphics, desc.max_quads);
+    errdefer destroyQuadBuffers(graphics, buffers);
+    const vertex_buffer = buffers.vertex;
+    const index_buffer = buffers.index;
 
     const shader_data_bindings = shaderDataBindings();
     const shader_data_layout = try graphics.createShaderDataLayout(.{
@@ -198,6 +205,7 @@ pub fn init(
 
     return BatchRenderer{
         .allocator = allocator,
+        .max_quads = desc.max_quads,
         .graphics = graphics,
         .target = target,
         .vertex_buffer = vertex_buffer,
@@ -327,7 +335,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     // Batches address one shared pair of buffers absolutely, so the total is capped by their
     // capacity, not by how the quads split into batches. Counted after culling, so what is offscreen
     // does not count against it.
-    if (self.order.items.len > max_batch_size) return error.TooManyQuads;
+    if (self.order.items.len > self.max_quads) try self.grow(@intCast(self.order.items.len));
 
     const cmd_buffer = try frame.commandBuffer();
 
@@ -336,7 +344,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
 
     try cmd_buffer.bindPipeline(self.pipeline);
     try cmd_buffer.bindVertexBuffer(self.vertex_buffer, 0);
-    try cmd_buffer.bindIndexBuffer(self.index_buffer, 0, .u16);
+    try cmd_buffer.bindIndexBuffer(self.index_buffer, 0, .u32);
 
     const view_projection = ortho_camera.viewProjectionMatrix(self.target.size());
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&view_projection));
@@ -354,7 +362,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     }
 }
 fn createBatch(self: *BatchRenderer, cmd_buffer: CommandBuffer, start_index: usize) !Batch {
-    const end_index = @min(start_index + max_batch_size, self.order.items.len);
+    const end_index = @min(start_index + self.max_quads, self.order.items.len);
     const max_length = end_index - start_index;
 
     var batch = Batch{
@@ -570,12 +578,27 @@ fn collectSampledTargets(
     return buffer[0..count];
 }
 
-fn uplaodIndexData(graphics: Graphics.Context, index_buffer: Graphics.Buffer.Handle) !void {
-    var index_data: [max_batch_size * 6]u16 = undefined;
+/// The quad index pattern for `max_quads` quads: six indices per quad over four vertices.
+///
+/// **`u32`, not `u16`.** `base_vertex` is `quad * 4`, so `u16` silently capped this renderer at 16383
+/// quads — the 16384th quad's base vertex is 65536, which is a `@intCast` panic in Debug and a
+/// truncation that draws garbage in Release. The cap was invisible because `max_batch_size` was 1024.
+/// The cost is 24 B of index data per quad instead of 12.
+///
+/// Heap-allocated rather than a stack array: at 100k quads this is 2.4 MB, which a stack array does
+/// not survive.
+fn uploadIndexData(
+    allocator: std.mem.Allocator,
+    graphics: Graphics.Context,
+    index_buffer: Graphics.Buffer.Handle,
+    max_quads: u32,
+) !void {
+    const index_data = try allocator.alloc(u32, @as(usize, max_quads) * 6);
+    defer allocator.free(index_data);
 
-    for (0..max_batch_size) |i| {
+    for (0..max_quads) |i| {
         const base_index: usize = i * 6;
-        const base_vertex: u16 = @intCast(i * 4);
+        const base_vertex: u32 = @intCast(i * 4);
 
         index_data[base_index + 0] = base_vertex + 0;
         index_data[base_index + 1] = base_vertex + 1;
@@ -585,12 +608,72 @@ fn uplaodIndexData(graphics: Graphics.Context, index_buffer: Graphics.Buffer.Han
         index_data[base_index + 5] = base_vertex + 0;
     }
 
-    try graphics.uploadBufferSlice(
-        u16,
-        index_buffer,
-        0,
-        &index_data,
+    try graphics.uploadBufferSlice(u32, index_buffer, 0, index_data);
+}
+
+const QuadBuffers = struct {
+    vertex: Graphics.Buffer.Handle,
+    index: Graphics.Buffer.Handle,
+};
+
+/// The vertex and index buffer pair for `max_quads` quads, with the index pattern already uploaded.
+///
+/// One function so `init` and `grow` cannot size them differently — the static index buffer addresses
+/// quad k's vertices at absolute slots k*4, so a pair that disagrees draws from the wrong vertices.
+fn createQuadBuffers(
+    allocator: std.mem.Allocator,
+    graphics: Graphics.Context,
+    max_quads: u32,
+) !QuadBuffers {
+    const vertex_buffer = try graphics.createDynamicBuffer(
+        .vertex,
+        @as(usize, max_quads) * 4 * @sizeOf(Vertex),
     );
+    errdefer graphics.destroyBuffer(vertex_buffer);
+
+    const index_buffer = try graphics.createStaticBuffer(
+        .index,
+        @as(usize, max_quads) * 6 * @sizeOf(u32),
+    );
+    errdefer graphics.destroyBuffer(index_buffer);
+
+    try uploadIndexData(allocator, graphics, index_buffer, max_quads);
+
+    return .{ .vertex = vertex_buffer, .index = index_buffer };
+}
+
+fn destroyQuadBuffers(graphics: Graphics.Context, buffers: QuadBuffers) void {
+    graphics.destroyBuffer(buffers.index);
+    graphics.destroyBuffer(buffers.vertex);
+}
+
+/// Resize the buffers to hold at least `needed` quads.
+///
+/// Doubling rather than exact, so a scene that creeps upward does not stall on every frame. The new
+/// pair is built before the old one is destroyed, the same shape `SceneTarget.resize` uses, so a
+/// failure here leaves the renderer able to draw at its previous capacity.
+///
+/// Destroying the old vertex buffer is only safe because `destroyBuffer` waits for the device — a
+/// dynamic buffer is one allocation per frame slot and frames may still be reading them. See the note
+/// on `ResourceManager.destroyBuffer`.
+fn grow(self: *BatchRenderer, needed: u32) !void {
+    var next = self.max_quads;
+    while (next < needed) next = next * 2;
+
+    const buffers = try createQuadBuffers(self.allocator, self.graphics, next);
+    errdefer destroyQuadBuffers(self.graphics, buffers);
+
+    // `createQuadBuffers` *stages* the new index data, and `destroyBuffer` refuses to run while any
+    // transfer batch is pending — it cannot tell our upload from an asset load that is mid-flight.
+    // Flushing here submits the batch so the wait inside `destroyBuffer` actually covers it. Without
+    // this the very first growth panics with "Cannot destroy buffer while transfer uploads are
+    // pending", which is how this was found.
+    try self.graphics.flushUploads();
+
+    destroyQuadBuffers(self.graphics, .{ .vertex = self.vertex_buffer, .index = self.index_buffer });
+    self.vertex_buffer = buffers.vertex;
+    self.index_buffer = buffers.index;
+    self.max_quads = next;
 }
 
 fn createPipeline(

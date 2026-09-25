@@ -263,9 +263,32 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     - The pipeline names `.less_or_equal` rather than taking `DepthState`'s `.less` default.
       Farthest-first order means a later quad at the *same* depth must paint over the earlier one;
       under `.less` it is rejected, which silently occludes co-planar sprites — the common 2D case.
+  - **Capacity grows; it is not a cap.** `Desc.max_quads` (default 1024) sizes the vertex and index
+    buffers, and `render` doubles them when a frame submits more rather than returning
+    `error.TooManyQuads`. `draw` already grows its own columns, so the cap was only ever about the GPU
+    buffers. Measured: 100k quads renders from the 1024 default via growth, with no validation
+    complaints. Budget it — a quad is 160 B of vertex data and the vertex buffer is *dynamic*, so
+    100k quads is 48 MB at a frame depth of 3.
+    - **Indices are `u32`, and that is load-bearing.** They were `u16`, which silently capped the
+      renderer at **16383 quads** — `base_vertex` is `quad * 4`, so quad 16384 needs vertex 65536,
+      which is a `@intCast` panic in Debug and a truncation that draws garbage in Release. The
+      ceiling was invisible because `max_batch_size` was 1024, a sixteenth of it. Confirmed by
+      putting `u16` back and watching 20k quads abort with "integer does not fit in destination
+      type". The cost is 24 B of index data per quad instead of 12.
+    - `uploadIndexData` heap-allocates its staging array. At 100k quads it is 2.4 MB, which no stack
+      survives; it was a stack array when the count was fixed at 1024.
+    - **`grow` must `flushUploads` before destroying the old buffers.** `createQuadBuffers` *stages*
+      the new index data, and `destroyBuffer` refuses to run while any transfer batch is pending —
+      it cannot tell our upload from an asset load mid-flight. Without the flush the first growth
+      panics with "Cannot destroy buffer while transfer uploads are pending", which is how this was
+      found. The flush also covers the unrelated-pending-upload case.
+    - `ResourceManager.destroyBuffer` now waits for device idle, matching `destroyOffscreenTarget`
+      and `destroySurface`. A dynamic buffer is one allocation per frame slot and frames may still be
+      reading them, and there is no deferred-destruction queue. Buffers are destroyed on teardown and
+      on growth, never per frame, so the stall is affordable.
   - **View culling lives in `render`, is unconditional, and is narrow-phase.** It runs in the same
     walk that builds `order`, before the sort, so what is offscreen costs nothing to order either —
-    and before the `max_batch_size` check, so offscreen quads do not count against capacity.
+    and before the capacity check, so offscreen quads never force a grow.
     - **Not in `draw`**, which has no camera. Hoisting the camera to a field set before the draw loop
       to make it possible would put back exactly the begin/draw/end sequencing the submission API
       exists without.
@@ -712,7 +735,9 @@ shared by the build graph (`build/assets/` imports the real thing); the runtime 
 a transfer queue with per-resource residency, `SceneTarget`/`FullscreenPass` ownership, and
 per-frame dynamic buffers. Also done: depth sorting in `BatchRenderer` (always, stable, farthest
 first, no knob) and the immediate-mode submission API that replaced its retained quad store, with
-narrow-phase view culling — see the `BatchRenderer` bullets above for all three rationales.
+narrow-phase view culling — see the `BatchRenderer` bullets above for all three rationales. Also
+done: `BatchRenderer` capacity, now `Desc.max_quads` with amortised doubling instead of a hard
+`error.TooManyQuads`.
 
 Undone, roughly in the order they unblock each other:
 
@@ -721,24 +746,18 @@ Undone, roughly in the order they unblock each other:
    in the sandbox already, which zooms. `src/assets/texture.zig` has the `generate_mipmaps` field
    commented out, so the shape is anticipated but the generation (a blit chain on the transfer
    queue) is not written.
-3. **`BatchRenderer` capacity.** `max_batch_size = 1024` is compile-time and overflow is a hard
-   `error.TooManyQuads`. Should be a `Desc` and should grow, not fail. Note the interaction with
-   per-frame dynamic buffers above: the vertex buffer is sized `max_batch_size` and now costs that
-   `max_frames_in_flight` times over, so a generous default is no longer free. Immediate submission makes the
-   growth story natural — `draw` already grows its columns, so the cap is purely about the GPU
-   buffer and the honest fix is flushing mid-frame rather than erroring.
-4. **Move `on_render` to its own thread.** The upload path is already independent of frames, which
+3. **Move `on_render` to its own thread.** The upload path is already independent of frames, which
    was the groundwork: a loading thread submits to the transfer queue without touching the render
    thread. What remains is per-thread transfer command pools (pools are externally synchronised, and
    `TransferContext` still has one), turning `upload_lock` from a `tryLock` spin into a real mutex,
    and deciding how the app's update and render work hand off. The *render* side of that is now
    localized: `RenderContext.command_pool` is the one place a per-thread pool has to appear, rather
    than every render system's `init`.
-5. **Move `Application`/`RuntimeContext` out of `core` into `runtime`.** The asset manager already
+4. **Move `Application`/`RuntimeContext` out of `core` into `runtime`.** The asset manager already
    went; this is the obvious next one. It would let `RuntimeContext` hold concrete runtime types
    directly, so `Assets` would no longer need a `core`-level vtable for the sake of one
    implementation. Pure cleanup — nothing is blocked on it.
-6. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
+5. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is only a startup transient rather than a steady-state signal.
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload, and a picture-in-picture

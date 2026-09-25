@@ -158,6 +158,14 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
+            // A dynamic buffer is one allocation per frame slot, and up to `frames` submissions may
+            // still be reading them. There is no deferred-destruction queue, so this is the same blunt
+            // instrument `destroyOffscreenTarget` and `destroySurface` use, for the same reason: buffers
+            // are destroyed on teardown and on `BatchRenderer.grow`, never per frame.
+            self.core_handles.device.deviceWaitIdle() catch |err| {
+                log.err("failed to wait for device idle before destroying buffer: {}", .{err});
+            };
+
             buffer.destroy(&self.core_handles);
         }
 
