@@ -30,12 +30,13 @@ pub fn build(b: *std.Build) void {
 /// step that can't build is worse than one with narrow coverage. Add modules here as they gain
 /// tests.
 fn addAssetTests(b: *std.Build, engine_modules: modules.Modules) void {
-    const test_step = b.step("test", "Run unit tests (asset json formats, atlas rect conversion, quad identity and draw order)");
+    const test_step = b.step("test", "Run unit tests (asset json formats, atlas rect conversion, draw order, view culling)");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
     // `core` for `assets/Atlas.zig`: the pixels-to-texcoords conversion, where the atlas rotation
     // and trim conventions actually live. Everything else in `core` is interface declarations.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.core })).step);
-    // `engine` for `BatchRenderer`'s quad identity and draw order — both pure enough to test
-    // without a GPU, which is otherwise the only way to construct a renderer.
+    // `engine` for `BatchRenderer`'s draw order and view culling, and `Orthographic`'s world
+    // bounds — all pure enough to test without a GPU, which is otherwise the only way to construct
+    // a renderer.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.engine })).step);
 }

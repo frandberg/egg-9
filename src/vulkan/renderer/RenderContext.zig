@@ -7,6 +7,7 @@ const core = @import("../core.zig");
 const RenderPass = @import("RenderPass.zig");
 const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../Resources/Manager.zig");
+const CommandPool = @import("../Resources/CommandPool.zig");
 const Queue = @import("../Queue.zig");
 const common = @import("../common.zig");
 
@@ -16,11 +17,24 @@ const max_supported_frames_in_flight = common.max_supported_frames_in_flight;
 const assert = utils.assert;
 const RenderContext = @This();
 
+allocator: std.mem.Allocator,
 core_handles: core.Handles,
 frame_ctxs: [max_supported_frames_in_flight]FrameContext,
 frame_ctx_idx: ?usize = null,
 recorders: std.ArrayList(*Recorder) = .empty,
 frame_index: usize = 0,
+/// The pool every command buffer this frame is vended from.
+///
+/// Owned here rather than by the systems that record — a command pool has no configuration to
+/// differ by (one queue family, one set of flags), so there is nothing for a caller to own. What it
+/// does have is a frame slot, which only this type knows, and eventually a recording *thread*:
+/// Vulkan command pools are externally synchronised, so the granularity that matters is one pool per
+/// (thread × frame slot), never one per render system. Per-system pools cost a `vkResetCommandPool`
+/// each per frame and still would not make concurrent recording safe.
+///
+/// One pool vends as many buffers as a frame asks for — `acquire` grows lazily and `reset` rewinds —
+/// so sharing costs no capacity and shares one free list instead of fragmenting it per system.
+command_pool: CommandPool.PerFrameCommandPool,
 
 /// What a `core.rendering.CommandBuffer` fat pointer points at.
 ///
@@ -50,14 +64,22 @@ pub const Recorder = struct {
     }
 };
 
-pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) RenderContext {
+pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) !RenderContext {
     var frames: [max_supported_frames_in_flight]FrameContext = undefined;
     for (frames[0..core_handles.max_frames_in_flight]) |*frame| {
         frame.* = .init(allocator);
     }
+
+    const command_pool = try CommandPool.PerFrameCommandPool.create(
+        &core_handles,
+        core_handles.graphics_queue.family_index,
+    );
+
     return .{
+        .allocator = allocator,
         .core_handles = core_handles,
         .frame_ctxs = frames,
+        .command_pool = command_pool,
     };
 }
 
@@ -69,6 +91,10 @@ pub fn deinit(self: *RenderContext) void {
         }
         frame.deinit();
     }
+
+    // After the waits above: freeing a pool's buffers while a submission still references them is
+    // use-after-free.
+    self.command_pool.destroy(self.allocator, &self.core_handles);
 }
 
 pub fn begin(self: *RenderContext, resource_manager: *ResourceManager) !void {
@@ -84,7 +110,7 @@ pub fn begin(self: *RenderContext, resource_manager: *ResourceManager) !void {
         frame_ctx.ticket = null;
     }
     try resource_manager.resetTransientShaderDataSetPools(frame_ctx_idx);
-    try resource_manager.resetCommandPools(frame_ctx_idx);
+    try self.command_pool.reset(&self.core_handles, frame_ctx_idx);
 
     frame_ctx.begin();
 
@@ -98,16 +124,15 @@ pub fn currentFrameContext(self: *RenderContext) ?*FrameContext {
     return &self.frame_ctxs[frame_ctx_index];
 }
 
-/// Vend a command buffer from `pool_handle` for the active frame and start recording into it.
+/// Vend a command buffer for the active frame and start recording into it.
 pub fn commandBuffer(
     self: *RenderContext,
     resource_manager: *ResourceManager,
-    pool_handle: Gfx.CommandPool.Handle,
 ) !rendering.CommandBuffer {
     const frame_ctx_idx = self.frame_ctx_idx orelse return error.NoActiveFrame;
     const frame_ctx = &self.frame_ctxs[frame_ctx_idx];
 
-    const cmd_buffer = try resource_manager.acquireCommandBuffer(pool_handle, frame_ctx_idx);
+    const cmd_buffer = try self.command_pool.acquire(self.allocator, &self.core_handles, frame_ctx_idx);
     try cmd_buffer.beginCommandBuffer(&.{});
 
     const allocator = frame_ctx.allocator();

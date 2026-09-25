@@ -106,6 +106,33 @@ pub fn projectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4
     );
 }
 
+/// The world-space bounds of everything this camera can see on a target of this size.
+///
+/// Derived from `world_matrix` rather than from `visibleExtent` alone, because the camera's own
+/// scale lives in the transform and `visibleExtent` knows nothing about it. The linear part maps the
+/// view-space box to world, so taking its absolute value gives the world half-extents.
+///
+/// **Conservative under rotation**: a rotated camera sees a rotated rectangle and this is its
+/// axis-aligned bound, so it reports more than is visible. That is the only safe direction for the
+/// caller this exists for — culling may never drop something visible, while keeping something
+/// invisible costs one quad's vertex write.
+pub fn worldBounds(self: Orthographic, target_size: math.Size2Du) math.AABB2f {
+    const extent = self.visibleExtent(target_size);
+    const half_width = extent.width * 0.5;
+    const half_height = extent.height * 0.5;
+
+    const half_x = @abs(self.world_matrix[0][0]) * half_width + @abs(self.world_matrix[1][0]) * half_height;
+    const half_y = @abs(self.world_matrix[0][1]) * half_width + @abs(self.world_matrix[1][1]) * half_height;
+
+    const center_x = self.world_matrix[3][0];
+    const center_y = self.world_matrix[3][1];
+
+    return .{
+        .min = .{ .x = center_x - half_x, .y = center_y - half_y },
+        .max = .{ .x = center_x + half_x, .y = center_y + half_y },
+    };
+}
+
 pub fn viewProjectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4f {
     return math.Matrix.mulMat(self.projectionMatrix(target_size), self.view_matrix);
 }
@@ -123,4 +150,134 @@ fn orthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f3
         .{ 0.0, 0.0, 1.0 / depth, 0.0 },
         .{ -(right + left) / width, (top + bottom) / height, -near / depth, 1.0 },
     };
+}
+
+const std = @import("std");
+
+test "world bounds follow the camera's position" {
+    const camera = Orthographic.init(.{
+        .projection = .{ .fit_height = 2.0 },
+        .transform = .{
+            .translation = .{ .x = 10.0, .y = -4.0, .z = 0.0 },
+            .scale = .{ .x = 1.0, .y = 1.0 },
+            .rotation = 0.0,
+        },
+    });
+
+    // A square target, so `fit_height = 2` gives a 2x2 world extent centred on the camera.
+    const bounds = camera.worldBounds(.{ .width = 100, .height = 100 });
+
+    try std.testing.expectApproxEqAbs(@as(f32, 9.0), bounds.min.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 11.0), bounds.max.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, -5.0), bounds.min.y, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, -3.0), bounds.max.y, 1e-5);
+}
+
+test "world bounds grow to contain a rotated view" {
+    const camera = Orthographic.init(.{
+        .projection = .{ .fit_height = 2.0 },
+        .transform = .{
+            .translation = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
+            .scale = .{ .x = 1.0, .y = 1.0 },
+            // 45 degrees, where a 2x2 square's axis-aligned bound is widest.
+            .rotation = std.math.pi / 4.0,
+        },
+    });
+
+    const bounds = camera.worldBounds(.{ .width = 100, .height = 100 });
+
+    // The rotated square's diagonal is 2*sqrt(2), so each half-extent is sqrt(2). Conservative by
+    // construction: the corners of this box are outside what the camera actually shows.
+    try std.testing.expectApproxEqAbs(@as(f32, std.math.sqrt2), bounds.max.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, std.math.sqrt2), bounds.max.y, 1e-5);
+}
+
+test "world bounds include the camera's own scale" {
+    // Scaling the camera up is zooming out: the same view box covers twice the world.
+    const camera = Orthographic.init(.{
+        .projection = .{ .fit_height = 2.0 },
+        .transform = .{
+            .translation = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
+            .scale = .{ .x = 2.0, .y = 2.0 },
+            .rotation = 0.0,
+        },
+    });
+
+    const bounds = camera.worldBounds(.{ .width = 100, .height = 100 });
+
+    try std.testing.expectApproxEqAbs(@as(f32, 2.0), bounds.max.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.0), bounds.max.y, 1e-5);
+}
+
+/// The NDC position of a world point under this camera — what the vertex shader computes.
+fn testProject(camera: Orthographic, target_size: math.Size2Du, x: f32, y: f32) math.Vec3f {
+    const view_projection = camera.viewProjectionMatrix(target_size);
+    return math.Matrix.mulVecAffine(view_projection, math.Vec3f{ .x = x, .y = y, .z = 0.0 });
+}
+
+test "world bounds reach exactly the view edges when unrotated" {
+    const camera = Orthographic.init(.{
+        .projection = .{ .fixed_scale = 300.0 },
+        .transform = .{
+            .translation = .{ .x = 1.5, .y = -0.25, .z = 0.0 },
+            .scale = .{ .x = 1.0, .y = 1.0 },
+            .rotation = 0.0,
+        },
+    });
+    const size = math.Size2Du{ .width = 600, .height = 400 };
+    const bounds = camera.worldBounds(size);
+
+    // The bound is only useful if it agrees with the matrix the shader actually uses. With no
+    // rotation the two must agree exactly: each corner of the bound lands on an NDC corner. A
+    // `worldBounds` that disagreed here would cull quads that are on screen.
+    const min_corner = testProject(camera, size, bounds.min.x, bounds.min.y);
+    const max_corner = testProject(camera, size, bounds.max.x, bounds.max.y);
+
+    try std.testing.expectApproxEqAbs(@as(f32, -1.0), min_corner.x, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 1.0), max_corner.x, 1e-4);
+    // Y is negated by the projection so world +y is up, which puts max.y at NDC -1.
+    try std.testing.expectApproxEqAbs(@as(f32, 1.0), min_corner.y, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, -1.0), max_corner.y, 1e-4);
+}
+
+test "world bounds contain the whole view when rotated" {
+    const camera = Orthographic.init(.{
+        .projection = .{ .fit_width = 3.0 },
+        .transform = .{
+            .translation = .{ .x = -2.0, .y = 1.0, .z = 0.0 },
+            .scale = .{ .x = 1.0, .y = 1.0 },
+            .rotation = 0.9,
+        },
+    });
+    const size = math.Size2Du{ .width = 800, .height = 600 };
+    const bounds = camera.worldBounds(size);
+
+    // Rotated, the bound is larger than the view, so its corners project *outside* NDC. What must
+    // never happen is the reverse — a corner landing inside would mean part of the view is outside
+    // the bound, and whatever sits there would be culled while visible.
+    for ([_][2]f32{
+        .{ bounds.min.x, bounds.min.y },
+        .{ bounds.max.x, bounds.min.y },
+        .{ bounds.max.x, bounds.max.y },
+        .{ bounds.min.x, bounds.max.y },
+    }) |corner| {
+        const ndc = testProject(camera, size, corner[0], corner[1]);
+        try std.testing.expect(@abs(ndc.x) >= 1.0 - 1e-4 or @abs(ndc.y) >= 1.0 - 1e-4);
+    }
+
+    // And the bound really does contain the view: every NDC corner, mapped back to world, is inside.
+    const inverse_view = camera.worldMatrix();
+    const extent = camera.visibleExtent(size);
+    for ([_][2]f32{
+        .{ -extent.width * 0.5, -extent.height * 0.5 },
+        .{ extent.width * 0.5, -extent.height * 0.5 },
+        .{ extent.width * 0.5, extent.height * 0.5 },
+        .{ -extent.width * 0.5, extent.height * 0.5 },
+    }) |view_corner| {
+        const world = math.Matrix.mulVecAffine(inverse_view, math.Vec3f{ .x = view_corner[0], .y = view_corner[1], .z = 0.0 });
+        try std.testing.expect(world.x >= bounds.min.x - 1e-4);
+        try std.testing.expect(world.x <= bounds.max.x + 1e-4);
+        try std.testing.expect(world.y >= bounds.min.y - 1e-4);
+        try std.testing.expect(world.y <= bounds.max.y + 1e-4);
+    }
 }

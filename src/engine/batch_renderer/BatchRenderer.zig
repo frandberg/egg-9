@@ -31,95 +31,29 @@ pipeline_layout: Graphics.PipelineLayout.Handle,
 pipeline: Graphics.Pipeline.Handle,
 
 shader_data_set_pool: Graphics.ShaderData.SetPoolHandle,
-command_pool: Graphics.CommandPool.Handle,
 sampler: Graphics.Sampler.Handle,
 
 white_texture: Graphics.Texture.Handle,
 
-/// Quads by id. A slot's index *is* part of its identity, so slots are never moved or compacted.
-store: QuadStore = .{},
-/// Live slot indices, farthest first. Rebuilt every frame in `onRender`.
+/// This frame's recorded draws.
+///
+/// Nothing here outlives a frame: `draw` appends and `render` consumes and clears. That is what
+/// separates this from the retained store it replaced — there are no ids into it, nothing to go
+/// stale, and no second copy of data an entity already owns. The renderer holds it only to keep its
+/// capacity across frames, exactly as it holds `order`.
+draws: std.MultiArrayList(Draw) = .empty,
+/// Indices into `draws` that survived culling, farthest first. Rebuilt by every `render`.
+///
+/// Not a column of `draws`: it is a *filtered* subset, so its length is its own.
 order: std.ArrayList(u32) = .empty,
 
-/// Identifies a quad.
-///
-/// An index plus a generation, so a lookup is a direct array index rather than a hash of a monotonic
-/// id — while a stale id still **misses** rather than aliasing whatever later took its slot. That is
-/// the same guarantee `DistinctInt`'s monotonic handles give resources, bought here with slot reuse
-/// instead of an ever-growing counter.
-pub const QuadId = packed struct(u64) {
-    index: u32,
-    generation: u32,
-};
-
-/// Quads addressed by `QuadId`, over a slot array with a free list.
-///
-/// Its own type so the identity rules — generations, slot reuse, exactly what makes an id stale —
-/// are testable without a GPU, which is otherwise the only way to get a `BatchRenderer`. It is also
-/// the thing the id exists to hide: callers hold ids, so this can change shape freely.
-const QuadStore = struct {
-    slots: std.ArrayList(Slot) = .empty,
-    free_slots: std.ArrayList(u32) = .empty,
-
-    const Slot = struct {
-        quad: Quad,
-        /// Bumped whenever the slot is freed, which is what makes every id issued for it stale.
-        generation: u32,
-        occupied: bool,
-    };
-
-    fn deinit(self: *QuadStore, allocator: std.mem.Allocator) void {
-        self.free_slots.deinit(allocator);
-        self.slots.deinit(allocator);
-    }
-
-    /// Reuses a freed slot when there is one, otherwise appends.
-    fn add(self: *QuadStore, allocator: std.mem.Allocator, new_quad: Quad) !QuadId {
-        if (self.free_slots.pop()) |index| {
-            const slot = &self.slots.items[index];
-            slot.* = .{ .quad = new_quad, .generation = slot.generation, .occupied = true };
-            return .{ .index = index, .generation = slot.generation };
-        }
-
-        const index: u32 = @intCast(self.slots.items.len);
-        try self.slots.append(allocator, .{ .quad = new_quad, .generation = 0, .occupied = true });
-        return .{ .index = index, .generation = 0 };
-    }
-
-    fn get(self: *QuadStore, id: QuadId) ?*Quad {
-        if (id.index >= self.slots.items.len) return null;
-        const slot = &self.slots.items[id.index];
-        if (!slot.occupied or slot.generation != id.generation) return null;
-        return &slot.quad;
-    }
-
-    fn remove(self: *QuadStore, allocator: std.mem.Allocator, id: QuadId) void {
-        if (self.get(id) == null) return;
-
-        const slot = &self.slots.items[id.index];
-        slot.occupied = false;
-        slot.generation +%= 1;
-        // A slot that cannot be recorded as free is simply never reused — a bounded waste, where
-        // propagating the error would make removal fallible for no caller's benefit.
-        self.free_slots.append(allocator, id.index) catch {};
-    }
-
-    fn clear(self: *QuadStore, allocator: std.mem.Allocator) void {
-        self.free_slots.clearRetainingCapacity();
-        for (self.slots.items, 0..) |*slot, index| {
-            // What is required is bumping the *occupied* slots: without that, an id surviving the
-            // clear would alias whatever `add` puts in its slot next. Free slots are bumped too only
-            // because it is one fewer branch — their generation is already ahead of every id ever
-            // issued for them, since `remove` bumped it on the way out.
-            slot.occupied = false;
-            slot.generation +%= 1;
-            self.free_slots.append(allocator, @intCast(index)) catch {};
-        }
-    }
-};
-
+/// One quad to draw this frame. Submitted by value to `draw` and copied into the columns above,
+/// so the caller keeps no relationship to the renderer once the call returns.
 pub const Quad = struct {
-    transform: math.Mat4f,
+    /// A `Transform2D` rather than the `Mat4f` it becomes: 24 bytes against 64, it is what every
+    /// caller already has (`Atlas.Sprite.transform` returns one), and the matrix is needed exactly
+    /// once per quad in `writeQuadVertices`, amortised over its four vertices.
+    transform: math.Transform2D,
     /// A texture, or an offscreen target rendered by an earlier pass.
     texture: Graphics.ShaderData.TextureSource,
     /// Which part of the texture to draw, in 0..1 texture space with the origin at its top-left.
@@ -138,6 +72,33 @@ pub const Quad = struct {
     /// Multiplied with the sampled texel. White leaves the texture as it is; alpha scales the whole
     /// sprite's opacity.
     tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+};
+
+/// One submitted quad, stored column-wise.
+///
+/// `MultiArrayList` rather than three `ArrayList`s for the correctness first and the layout second:
+/// one `len` and one allocation mean the columns cannot disagree in length, where three independent
+/// lists could have an append succeed on some and fail on others — and every index below reads all
+/// three at one position. It is also the pattern `utils.GenerationalStore` already uses.
+///
+/// Three fields rather than five because the access patterns differ by an order: `depth` is read
+/// `O(n log n)` times by the sort and by nothing else, `texture` once per quad by the batcher, and
+/// `quad_data` once per quad by the vertex write. Splitting `quad_data` apart as well would turn
+/// that one random access into three, since the draw order is sorted and the columns are not walked
+/// in step.
+const Draw = struct {
+    depth: f32,
+    texture: Graphics.ShaderData.TextureSource,
+    quad_data: QuadData,
+};
+
+/// Everything `writeQuadVertices` reads, and nothing the sort or the batcher does. Kept together so
+/// the vertex write is one access into one column rather than three.
+const QuadData = struct {
+    transform: math.Transform2D,
+    source: ?math.Rectf,
+    source_rotated: bool,
+    tint: math.Vec4f,
 };
 
 const Vertex = struct {
@@ -234,9 +195,6 @@ pub fn init(
     });
     errdefer graphics.destroyShaderDataSetPool(shader_data_set_pool);
 
-    const command_pool = try graphics.createCommandPool();
-    errdefer graphics.destroyCommandPool(command_pool);
-
     return BatchRenderer{
         .allocator = allocator,
         .graphics = graphics,
@@ -249,14 +207,12 @@ pub fn init(
         .sampler = sampler,
         .white_texture = white_texture,
         .shader_data_set_pool = shader_data_set_pool,
-        .command_pool = command_pool,
     };
 }
 
 pub fn deinit(self: *BatchRenderer) void {
     self.order.deinit(self.allocator);
-    self.store.deinit(self.allocator);
-    self.graphics.destroyCommandPool(self.command_pool);
+    self.draws.deinit(self.allocator);
     self.graphics.destroyShaderDataSetPool(self.shader_data_set_pool);
     self.graphics.destroySampler(self.sampler);
     self.graphics.destroyPipeline(self.pipeline);
@@ -266,73 +222,113 @@ pub fn deinit(self: *BatchRenderer) void {
     self.graphics.destroyBuffer(self.vertex_buffer);
 }
 
-/// Adds a quad and returns the id that addresses it from now on.
+/// Records a quad to be drawn by the next `render`.
 ///
-/// Reuses a freed slot when there is one. The returned id is stable for the quad's whole life: the
-/// renderer reorders quads for drawing every frame, but reorders the *draw order*, never the slots.
-pub fn addQuad(self: *BatchRenderer, new_quad: Quad) !QuadId {
-    return self.store.add(self.allocator, new_quad);
+/// Immediate, not retained: the quad is copied into this frame's columns and the caller keeps no
+/// handle into the renderer. Scene data lives with whatever owns the entities, and every frame walks
+/// it and submits — which is why there is no `removeQuad` and nothing to keep in sync.
+pub fn draw(self: *BatchRenderer, new_quad: Quad) !void {
+    try self.draws.append(self.allocator, .{
+        // The sort key, extracted once here rather than gathered from the transform during the sort.
+        // Still *derived* rather than supplied, which is what keeps it in agreement with what the
+        // depth test sees: `writeQuadVertices` gives every local vertex z = 0 and `Transform2D.mat4`
+        // puts translation in row 3, so every vertex of this quad lands on exactly this z.
+        .depth = new_quad.transform.translation.z,
+        .texture = new_quad.texture,
+        .quad_data = .{
+            .transform = new_quad.transform,
+            .source = new_quad.source,
+            .source_rotated = new_quad.source_rotated,
+            .tint = new_quad.tint,
+        },
+    });
 }
 
-/// The quad `id` addresses, or `null` if the id is stale — freed, cleared, or never issued here.
+/// Drops this frame's draws. Called by `render` on every path, including its early returns.
+fn reset(self: *BatchRenderer) void {
+    self.draws.clearRetainingCapacity();
+}
+
+/// The world-space bounds of the unit quad under `transform`.
 ///
-/// **Valid only until the next `addQuad`**, which may grow the slot array and move it. Sorting never
-/// invalidates it: the draw order is a separate array.
-pub fn quad(self: *BatchRenderer, id: QuadId) ?*Quad {
-    return self.store.get(id);
-}
-
-/// Frees `id`'s slot for reuse. A no-op if the id is already stale, so double-removal is harmless.
-pub fn removeQuad(self: *BatchRenderer, id: QuadId) void {
-    self.store.remove(self.allocator, id);
-}
-
-/// Removes every quad, invalidating every outstanding id.
-pub fn clearQuads(self: *BatchRenderer) void {
-    self.store.clear(self.allocator);
-}
-
-/// A quad's depth: the z its vertices land on.
+/// `writeQuadVertices` places the local corners at ±0.5, so the half-extents are the absolute linear
+/// part of the transform applied to that — exact for an unrotated quad, conservative for a rotated
+/// one. Conservative is the only safe direction: keeping an offscreen quad costs one vertex write,
+/// dropping a visible one leaves a hole.
 ///
-/// Derived from the transform rather than stored beside it, because the two must agree — this is the
-/// value the depth test uses. `writeQuadVertices` gives every local vertex `z = 0` and
-/// `Transform2D.mat4` puts translation in row 3, so every vertex of a quad lands on exactly this z.
-fn quadDepth(quad_value: Quad) f32 {
-    return quad_value.transform[3][2];
+/// `source` is deliberately not consulted. It moves texture coordinates, never geometry, so a
+/// sub-rect draws over the same rectangle as the whole texture would.
+fn quadBounds(transform: math.Transform2D) math.AABB2f {
+    const cos_abs = @abs(@cos(transform.rotation));
+    const sin_abs = @abs(@sin(transform.rotation));
+    const scale_x = @abs(transform.scale.x);
+    const scale_y = @abs(transform.scale.y);
+
+    const half_x = (cos_abs * scale_x + sin_abs * scale_y) * 0.5;
+    const half_y = (sin_abs * scale_x + cos_abs * scale_y) * 0.5;
+
+    return .{
+        .min = .{ .x = transform.translation.x - half_x, .y = transform.translation.y - half_y },
+        .max = .{ .x = transform.translation.x + half_x, .y = transform.translation.y + half_y },
+    };
 }
 
-fn farthestFirst(slots: []const QuadStore.Slot, lhs: u32, rhs: u32) bool {
-    return quadDepth(slots[lhs].quad) > quadDepth(slots[rhs].quad);
+fn farthestFirst(depths: []const f32, lhs: u32, rhs: u32) bool {
+    return depths[lhs] > depths[rhs];
 }
 
-/// Fills `order` with the live slot indices, farthest first.
+/// Fills `order` with the draws that overlap `view_bounds`, farthest first.
+///
+/// Culling happens here rather than in `draw` because that is where the camera is — hoisting it to a
+/// field set before the draw loop would put back the begin/draw/end sequencing this API exists
+/// without. It runs before the sort, so offscreen quads cost nothing to order either.
+///
+/// This is a *narrow-phase* cull: by the time a quad is here its entity has already been walked and
+/// its quad_data copied. Skipping entities wholesale needs a spatial structure, and that belongs to
+/// whoever owns them — the renderer has no idea how the world is laid out.
 ///
 /// `std.mem.sort` is a **stable** block sort, and that is load-bearing rather than incidental: equal
 /// z is the common case in 2D (everything at 0), and an unstable sort would let those quads swap
 /// between frames, which presents as flicker and is miserable to trace back here. Never
 /// `sortUnstable`.
 fn computeDrawOrder(
-    slots: []const QuadStore.Slot,
+    quad_data: []const QuadData,
+    depths: []const f32,
+    view_bounds: math.AABB2f,
     order: *std.ArrayList(u32),
     allocator: std.mem.Allocator,
 ) !void {
     order.clearRetainingCapacity();
-    for (slots, 0..) |slot, index| {
-        if (slot.occupied) try order.append(allocator, @intCast(index));
+    for (quad_data, 0..) |quad, index| {
+        if (!view_bounds.overlaps(quadBounds(quad.transform))) continue;
+        try order.append(allocator, @intCast(index));
     }
-    std.mem.sort(u32, order.items, slots, farthestFirst);
+    std.mem.sort(u32, order.items, depths, farthestFirst);
 }
 
-pub fn onRender(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCamera) !void {
-    // Farthest first, so a transparent quad composites against whatever is behind it. Freed slots
-    // are skipped here, which is why the cap below counts live quads rather than slots.
-    try computeDrawOrder(self.store.slots.items, &self.order, self.allocator);
+pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCamera) !void {
+    // Every path, including the early returns below. Recorded draws are frame-scoped, and one that
+    // survived into the next frame would draw twice and then keep accumulating — a slow leak, and a
+    // scene that never clears.
+    defer self.reset();
+
+    // Farthest first, so a transparent quad composites against whatever is behind it, and only what
+    // the camera can actually see.
+    const view_bounds = ortho_camera.worldBounds(self.target.size());
+    try computeDrawOrder(
+        self.draws.items(.quad_data),
+        self.draws.items(.depth),
+        view_bounds,
+        &self.order,
+        self.allocator,
+    );
 
     // Batches address one shared pair of buffers absolutely, so the total is capped by their
-    // capacity, not by how the quads split into batches.
+    // capacity, not by how the quads split into batches. Counted after culling, so what is offscreen
+    // does not count against it.
     if (self.order.items.len > max_batch_size) return error.TooManyQuads;
 
-    const cmd_buffer = try frame.commandBuffer(self.command_pool);
+    const cmd_buffer = try frame.commandBuffer();
 
     self.beginRenderPass(cmd_buffer) catch return;
     defer cmd_buffer.endRenderPass();
@@ -380,21 +376,25 @@ fn createBatch(self: *BatchRenderer, cmd_buffer: CommandBuffer, start_index: usi
     );
     errdefer cmd_buffer.cancelBufferWrite(buffer_write);
 
-    // Indices into `order`, not into `slots`: `start_index` is a position in *draw* order, which is
-    // also what the vertex and index offsets above and in `flushBatch` are keyed to.
-    for (self.order.items[start_index..end_index]) |slot_index| {
-        const slot_quad = self.store.slots.items[slot_index].quad;
-        const texture_index: u32 = if (batch.getTextureIndex(slot_quad.texture)) |index|
+    // Hoisted: `items` recomputes a column's slice from the shared allocation on every call.
+    const textures = self.draws.items(.texture);
+    const quad_data = self.draws.items(.quad_data);
+
+    // Indices into `order`, not into `draws`: `start_index` is a position in *draw*
+    // order, which is also what the vertex and index offsets above and in `flushBatch` are keyed to.
+    for (self.order.items[start_index..end_index]) |draw_index| {
+        const texture = textures[draw_index];
+        const texture_index: u32 = if (batch.getTextureIndex(texture)) |index|
             index
         else if (batch.bound_texture_count < max_batch_textures) new_texture: {
-            batch.addTexture(slot_quad.texture);
+            batch.addTexture(texture);
             break :new_texture batch.bound_texture_count - 1;
         } else
             // Out of texture slots: close the batch here and leave the rest to the next one.
             break;
 
         // A slot within this batch's mapped range; `vertex_byte_offset` places it absolutely.
-        writeQuadVertices(buffer_write, batch.length * 4, slot_quad, texture_index);
+        writeQuadVertices(buffer_write, batch.length * 4, quad_data[draw_index], texture_index);
         batch.length += 1;
     }
 
@@ -453,8 +453,10 @@ fn uploadTextures(self: *BatchRenderer, cmd_buffer: CommandBuffer, batch: Batch)
     return shader_data_set;
 }
 
-fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize, quad_value: Quad, texture_index: u32) void {
-    const transform = quad_value.transform;
+fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize, quad_data: QuadData, texture_index: u32) void {
+    // Built here rather than stored: the column holds a 24-byte `Transform2D`, and the matrix is
+    // wanted exactly once per quad, amortised over the four vertices below.
+    const transform = quad_data.transform.mat4();
     const vertex_positions: [4]math.Vec3f = .{
         .{ .x = -0.5, .y = -0.5, .z = 0.0 },
         .{ .x = 0.5, .y = -0.5, .z = 0.0 },
@@ -463,7 +465,7 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize
     };
 
     // The sub-rect, or the whole texture.
-    const source = quad_value.source orelse math.Rectf{
+    const source = quad_data.source orelse math.Rectf{
         .origin = .{ .x = 0, .y = 0 },
         .size = .{ .width = 1, .height = 1 },
     };
@@ -493,7 +495,7 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize
     //
     // The direction is a convention this engine picks: the format records *that* a frame is rotated
     // but never which way. See `asset.atlas.Frame.rotated`.
-    const texcoords: [4]math.Vec2f = if (quad_value.source_rotated) .{
+    const texcoords: [4]math.Vec2f = if (quad_data.source_rotated) .{
         corners[3], corners[0], corners[1], corners[2],
     } else corners;
 
@@ -506,7 +508,7 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize
             .position = vertex_position,
             .texcoord = texcoords[i],
             .texture_index = texture_index,
-            .color = quad_value.tint,
+            .color = quad_data.tint,
         };
 
         @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(Vertex)], std.mem.asBytes(&vertex));
@@ -535,15 +537,18 @@ fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
     try cmd_buffer.beginRenderPass(desc);
 }
 
-/// The distinct offscreen targets this renderer's quads sample, written into `buffer`.
+/// The distinct offscreen targets this frame's *drawn* quads sample, written into `buffer`.
+///
+/// The culled set, not every recorded draw: declaring a target a pass no longer samples would transition
+/// it to `shader_read` for nothing.
 fn collectSampledTargets(
     self: *BatchRenderer,
     buffer: []Graphics.OffscreenTarget.Handle,
 ) ![]const Graphics.OffscreenTarget.Handle {
     var count: usize = 0;
-    for (self.store.slots.items) |slot| {
-        if (!slot.occupied) continue;
-        const target = switch (slot.quad.texture) {
+    const textures = self.draws.items(.texture);
+    for (self.order.items) |draw_index| {
+        const target = switch (textures[draw_index]) {
             .offscreen => |handle| handle,
             .texture => continue,
         };
@@ -657,124 +662,196 @@ fn shaderDataBindings() [2]Graphics.ShaderData.Binding {
     return bindings;
 }
 
+/// A renderer with no GPU behind it.
+///
+/// `draw`, `reset`, `quadBounds` and `computeDrawOrder` touch only the allocator and the recorded
+/// columns, so the whole ordering and culling policy is testable this way — `init` needs a device,
+/// which is otherwise the only way to get a `BatchRenderer`. Teardown is local for the same reason:
+/// `deinit` would try to destroy handles that were never created.
+fn testRenderer(allocator: std.mem.Allocator) BatchRenderer {
+    var renderer: BatchRenderer = undefined;
+    renderer.allocator = allocator;
+    renderer.draws = .empty;
+    renderer.order = .empty;
+    return renderer;
+}
+
+fn testRendererDeinit(renderer: *BatchRenderer) void {
+    renderer.order.deinit(renderer.allocator);
+    renderer.draws.deinit(renderer.allocator);
+}
+
+/// Wide enough that nothing in a test is culled unless the test means it to be.
+const everything_visible = math.AABB2f{
+    .min = .{ .x = -1000.0, .y = -1000.0 },
+    .max = .{ .x = 1000.0, .y = 1000.0 },
+};
+
 fn testQuad(depth: f32) Quad {
-    var transform = math.Matrix.identity(4, f32);
-    transform[3][2] = depth;
-    return .{ .transform = transform, .texture = .{ .texture = .next() } };
+    return testQuadAt(0.0, 0.0, depth);
+}
+
+fn testQuadAt(x: f32, y: f32, depth: f32) Quad {
+    return .{
+        .transform = .{
+            .translation = .{ .x = x, .y = y, .z = depth },
+            .scale = .{ .x = 1.0, .y = 1.0 },
+            .rotation = 0.0,
+        },
+        .texture = .{ .texture = .next() },
+    };
+}
+
+fn testDrawOrder(renderer: *BatchRenderer, view_bounds: math.AABB2f) !void {
+    try computeDrawOrder(
+        renderer.draws.items(.quad_data),
+        renderer.draws.items(.depth),
+        view_bounds,
+        &renderer.order,
+        renderer.allocator,
+    );
 }
 
 test "draw order is farthest first" {
-    const allocator = std.testing.allocator;
-    var store: QuadStore = .{};
-    defer store.deinit(allocator);
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
 
-    _ = try store.add(allocator, testQuad(0.0));
-    _ = try store.add(allocator, testQuad(0.9));
-    _ = try store.add(allocator, testQuad(0.5));
+    try renderer.draw(testQuad(0.0));
+    try renderer.draw(testQuad(0.9));
+    try renderer.draw(testQuad(0.5));
 
-    var order: std.ArrayList(u32) = .empty;
-    defer order.deinit(allocator);
-    try computeDrawOrder(store.slots.items, &order, allocator);
+    try testDrawOrder(&renderer, everything_visible);
 
     // Descending z: a transparent quad has to composite against what is behind it, and larger z is
     // farther under this camera's `near = 0, far = 1`.
-    try std.testing.expectEqualSlices(u32, &.{ 1, 2, 0 }, order.items);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 2, 0 }, renderer.order.items);
 }
 
 test "equal depths keep insertion order" {
-    const allocator = std.testing.allocator;
-    var store: QuadStore = .{};
-    defer store.deinit(allocator);
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
 
     // Enough elements, and ties interleaved with genuinely different depths, that an unstable sort
     // actually reorders them — a handful of all-equal keys would be left alone by `pdq`'s insertion
     // sort and prove nothing.
     const count = 96;
     for (0..count) |i| {
-        _ = try store.add(allocator, testQuad(if (i % 2 == 0) @as(f32, 0.5) else @as(f32, 0.1)));
+        try renderer.draw(testQuad(if (i % 2 == 0) @as(f32, 0.5) else @as(f32, 0.1)));
     }
 
-    var order: std.ArrayList(u32) = .empty;
-    defer order.deinit(allocator);
-    try computeDrawOrder(store.slots.items, &order, allocator);
+    try testDrawOrder(&renderer, everything_visible);
 
     // Stability is load-bearing, not incidental: everything at one z is the common 2D case, and an
     // unstable sort would let tied quads swap between frames — flicker that is miserable to trace.
-    // Within each depth group the original indices must still ascend.
+    // Within each depth group the original indices must still ascend, which is what makes the order
+    // quads were handed to `draw` in the tie-breaker.
     var previous: ?u32 = null;
-    for (order.items[0 .. count / 2]) |index| {
+    for (renderer.order.items[0 .. count / 2]) |index| {
         if (previous) |p| try std.testing.expect(index > p);
         previous = index;
     }
     previous = null;
-    for (order.items[count / 2 ..]) |index| {
+    for (renderer.order.items[count / 2 ..]) |index| {
         if (previous) |p| try std.testing.expect(index > p);
         previous = index;
     }
 }
 
-test "freed slots are skipped by the draw order" {
-    const allocator = std.testing.allocator;
-    var store: QuadStore = .{};
-    defer store.deinit(allocator);
+test "quads outside the view are culled" {
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
 
-    const first = try store.add(allocator, testQuad(0.1));
-    _ = try store.add(allocator, testQuad(0.2));
-    store.remove(allocator, first);
+    // A 2x2 view centred on the origin, against unit quads — so a quad is visible iff its centre is
+    // within 1.5 of the origin on both axes.
+    const view_bounds = math.AABB2f{
+        .min = .{ .x = -1.0, .y = -1.0 },
+        .max = .{ .x = 1.0, .y = 1.0 },
+    };
 
-    var order: std.ArrayList(u32) = .empty;
-    defer order.deinit(allocator);
-    try computeDrawOrder(store.slots.items, &order, allocator);
+    try renderer.draw(testQuadAt(0.0, 0.0, 0.0)); // 0: centred
+    try renderer.draw(testQuadAt(5.0, 0.0, 0.0)); // 1: far off to the right
+    try renderer.draw(testQuadAt(1.4, 0.0, 0.0)); // 2: straddling the right edge
+    try renderer.draw(testQuadAt(0.0, -9.0, 0.0)); // 3: far below
 
-    try std.testing.expectEqualSlices(u32, &.{1}, order.items);
+    try testDrawOrder(&renderer, view_bounds);
+
+    // The straddling quad is kept: culling may never drop something partly on screen, so the test
+    // is against the quad's *bounds*, not its centre.
+    try std.testing.expectEqualSlices(u32, &.{ 0, 2 }, renderer.order.items);
 }
 
-test "an id survives unrelated adds and removes" {
-    const allocator = std.testing.allocator;
-    var store: QuadStore = .{};
-    defer store.deinit(allocator);
+test "culling leaves the surviving quads in depth order" {
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
 
-    const kept = try store.add(allocator, testQuad(0.25));
-    const other = try store.add(allocator, testQuad(0.75));
-    store.remove(allocator, other);
-    _ = try store.add(allocator, testQuad(0.5));
+    const view_bounds = math.AABB2f{
+        .min = .{ .x = -1.0, .y = -1.0 },
+        .max = .{ .x = 1.0, .y = 1.0 },
+    };
 
-    // Slots are never compacted, so `kept` still names its own quad after its neighbour was recycled.
-    try std.testing.expect(store.get(kept) != null);
-    try std.testing.expectEqual(@as(f32, 0.25), quadDepth(store.get(kept).?.*));
+    try renderer.draw(testQuadAt(0.0, 0.0, 0.1)); // 0: visible, near
+    try renderer.draw(testQuadAt(8.0, 0.0, 0.9)); // 1: culled
+    try renderer.draw(testQuadAt(0.5, 0.0, 0.7)); // 2: visible, far
+
+    try testDrawOrder(&renderer, view_bounds);
+
+    // Culling runs before the sort, so it removes elements from the order rather than reordering it.
+    try std.testing.expectEqualSlices(u32, &.{ 2, 0 }, renderer.order.items);
 }
 
-test "a stale id misses rather than aliasing the quad that took its slot" {
-    const allocator = std.testing.allocator;
-    var store: QuadStore = .{};
-    defer store.deinit(allocator);
+test "a rotated quad's bounds contain its corners" {
+    const transform = math.Transform2D{
+        .translation = .{ .x = 3.0, .y = -2.0, .z = 0.0 },
+        .scale = .{ .x = 2.0, .y = 0.5 },
+        .rotation = 0.7,
+    };
 
-    const stale = try store.add(allocator, testQuad(0.25));
-    store.remove(allocator, stale);
-    try std.testing.expectEqual(@as(?*Quad, null), store.get(stale));
+    const bounds = quadBounds(transform);
+    const matrix = transform.mat4();
 
-    // The reused slot has the same index, so without the generation this would hand back the new
-    // quad — the aliasing that generations exist to prevent.
-    const reused = try store.add(allocator, testQuad(0.75));
-    try std.testing.expectEqual(stale.index, reused.index);
-    try std.testing.expectEqual(@as(?*Quad, null), store.get(stale));
-    try std.testing.expect(store.get(reused) != null);
+    // The same ±0.5 corners `writeQuadVertices` emits. Bounds failing to contain one of these would
+    // cull a quad that is partly on screen — the one direction culling is not allowed to be wrong in.
+    for ([_]math.Vec3f{
+        .{ .x = -0.5, .y = -0.5, .z = 0.0 },
+        .{ .x = 0.5, .y = -0.5, .z = 0.0 },
+        .{ .x = 0.5, .y = 0.5, .z = 0.0 },
+        .{ .x = -0.5, .y = 0.5, .z = 0.0 },
+    }) |corner| {
+        const world = math.Matrix.mulVecAffine(matrix, corner);
+        try std.testing.expect(world.x >= bounds.min.x - 1e-5);
+        try std.testing.expect(world.x <= bounds.max.x + 1e-5);
+        try std.testing.expect(world.y >= bounds.min.y - 1e-5);
+        try std.testing.expect(world.y <= bounds.max.y + 1e-5);
+    }
 }
 
-test "clear invalidates outstanding ids even once their slots are reused" {
-    const allocator = std.testing.allocator;
-    var store: QuadStore = .{};
-    defer store.deinit(allocator);
+test "a sub-rect does not shrink a quad's bounds" {
+    const transform = math.Transform2D{
+        .translation = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
+        .scale = .{ .x = 1.0, .y = 1.0 },
+        .rotation = 0.0,
+    };
 
-    const live = try store.add(allocator, testQuad(0.2));
-    store.clear(allocator);
-    try std.testing.expectEqual(@as(?*Quad, null), store.get(live));
-
-    // The part that actually bites: clear recycles every slot, so `live`'s slot comes straight back.
-    // Without the generation bump in `clear` this lookup would return the *new* quad rather than
-    // nothing, which is the aliasing the whole scheme exists to prevent.
-    const reused = try store.add(allocator, testQuad(0.7));
-    try std.testing.expectEqual(live.index, reused.index);
-    try std.testing.expectEqual(@as(?*Quad, null), store.get(live));
-    try std.testing.expect(store.get(reused) != null);
+    // `source` moves texture coordinates, never geometry: a quad drawing the top-left quarter of its
+    // texture still covers the same rectangle. Consulting it here would cull quads that are visible.
+    const whole = quadBounds(transform);
+    try std.testing.expectEqual(@as(f32, -0.5), whole.min.x);
+    try std.testing.expectEqual(@as(f32, 0.5), whole.max.x);
 }
+
+test "draws do not survive the frame that recorded them" {
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
+
+    try renderer.draw(testQuad(0.0));
+    try renderer.draw(testQuad(0.5));
+    try std.testing.expectEqual(@as(usize, 2), renderer.draws.len);
+
+    // `render` defers this on every path. Without it a draw would be replayed by the next
+    // frame and the columns would grow without bound — the failure the retained store could not have,
+    // and the one this design has to pin instead.
+    renderer.reset();
+
+    try std.testing.expectEqual(@as(usize, 0), renderer.draws.len);
+}
+

@@ -12,7 +12,6 @@ const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
 const ShaderData = @import("ShaderData.zig");
-const CommandPool = @import("CommandPool.zig");
 const Target = @import("Target.zig");
 const Queue = @import("../Queue.zig");
 const TransferContext = @import("../TransferContext.zig");
@@ -31,7 +30,6 @@ const ShaderDataLayoutMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.LayoutHandle
 const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetPoolHandle, ShaderData.SetPool);
 const ShaderDataSetMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetHandle, ShaderData.Set);
 const SwapchainMap = std.AutoHashMapUnmanaged(Gfx.Surface.Handle, Swapchain);
-const CommandPoolMap = std.AutoHashMapUnmanaged(Gfx.CommandPool.Handle, CommandPool.PerFrameCommandPool);
 const OffscreenTargetMap = std.AutoHashMapUnmanaged(Gfx.OffscreenTarget.Handle, Target.OffscreenTarget);
 
 const ResourceManager = @This();
@@ -51,7 +49,6 @@ swapchains: SwapchainMap = .empty,
 active_writes: ActiveWriteStore = .{},
 pipeline_layouts: PipelineLayoutMap = .empty,
 pipelines: PipelineMap = .empty,
-command_pools: CommandPoolMap = .empty,
 offscreen_targets: OffscreenTargetMap = .empty,
 
 pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) ResourceManager {
@@ -69,12 +66,6 @@ pub fn deinit(self: *ResourceManager) void {
         kv.value_ptr.destroy(&self.core_handles);
     }
     self.offscreen_targets.deinit(self.allocator);
-
-    var command_pool_it = self.command_pools.iterator();
-    while (command_pool_it.next()) |kv| {
-        kv.value_ptr.destroy(self.allocator, &self.core_handles);
-    }
-    self.command_pools.deinit(self.allocator);
 
     var swapchain_it = self.swapchains.iterator();
     while (swapchain_it.next()) |kv| {
@@ -605,38 +596,6 @@ pub fn destroyOffscreenTarget(self: *ResourceManager, target_handle: Gfx.Offscre
 
 pub fn getOffscreenTarget(self: *ResourceManager, target_handle: Gfx.OffscreenTarget.Handle) ?*Target.OffscreenTarget {
     return self.offscreen_targets.getPtr(target_handle);
-}
-
-pub fn createCommandPool(self: *ResourceManager, pool_handle: Gfx.CommandPool.Handle) !void {
-    if (self.command_pools.contains(pool_handle)) return error.CommandPoolAlreadyExists;
-
-    var pool = try CommandPool.PerFrameCommandPool.create(&self.core_handles, self.core_handles.graphics_queue.family_index);
-    errdefer pool.destroy(self.allocator, &self.core_handles);
-
-    try self.command_pools.put(self.allocator, pool_handle, pool);
-}
-
-pub fn destroyCommandPool(self: *ResourceManager, pool_handle: Gfx.CommandPool.Handle) void {
-    var pool = if (self.command_pools.fetchRemove(pool_handle)) |kv| kv.value else {
-        log.err("Trying to destroy non-existent command pool: {f}", .{pool_handle});
-        return;
-    };
-
-    pool.destroy(self.allocator, &self.core_handles);
-}
-
-pub fn acquireCommandBuffer(self: *ResourceManager, pool_handle: Gfx.CommandPool.Handle, frame_index: usize) !vk.CommandBufferProxy {
-    const pool = self.command_pools.getPtr(pool_handle) orelse return error.CommandPoolNotFound;
-    return try pool.acquire(self.allocator, &self.core_handles, frame_index);
-}
-
-/// Recycle every command pool's slot for `frame_index`. Only safe once that frame slot's previous
-/// submission has retired — see `RenderContext.begin`.
-pub fn resetCommandPools(self: *ResourceManager, frame_index: usize) !void {
-    var it = self.command_pools.iterator();
-    while (it.next()) |kv| {
-        try kv.value_ptr.reset(&self.core_handles, frame_index);
-    }
 }
 
 pub fn resetTransientShaderDataSetPools(self: *ResourceManager, frame_index: usize) !void {

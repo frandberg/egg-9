@@ -31,7 +31,6 @@ pipeline_layout: Graphics.PipelineLayout.Handle,
 pipeline: Graphics.Pipeline.Handle,
 
 shader_data_set_pool: Graphics.ShaderData.SetPoolHandle,
-command_pool: Graphics.CommandPool.Handle,
 sampler: Graphics.Sampler.Handle,
 
 pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !FullscreenPass {
@@ -65,9 +64,6 @@ pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !Fullscr
     });
     errdefer graphics.destroyShaderDataSetPool(shader_data_set_pool);
 
-    const command_pool = try graphics.createCommandPool();
-    errdefer graphics.destroyCommandPool(command_pool);
-
     return .{
         .graphics = graphics,
         .output = output,
@@ -75,13 +71,11 @@ pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !Fullscr
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
         .shader_data_set_pool = shader_data_set_pool,
-        .command_pool = command_pool,
         .sampler = sampler,
     };
 }
 
 pub fn deinit(self: *FullscreenPass) void {
-    self.graphics.destroyCommandPool(self.command_pool);
     self.graphics.destroyShaderDataSetPool(self.shader_data_set_pool);
     self.graphics.destroySampler(self.sampler);
     self.graphics.destroyPipeline(self.pipeline);
@@ -93,8 +87,8 @@ pub fn deinit(self: *FullscreenPass) void {
 ///
 /// Takes the target by pointer rather than by handle so a resize is invisible here: `SceneTarget`
 /// replaces its handles in place and this reads the current ones.
-pub fn onRender(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !void {
-    const cmd_buffer = try frame.commandBuffer(self.command_pool);
+pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !void {
+    const cmd_buffer = try frame.commandBuffer();
 
     // Acquiring the output can fail when a swapchain has gone out of date mid-resize. That is not a
     // frame-killing error — the swapchain rebuilds and the next frame draws.

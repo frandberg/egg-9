@@ -30,6 +30,16 @@ pub fn AABB2(comptime T: type) type {
     return struct {
         min: Vec2(T),
         max: Vec2(T),
+
+        /// Whether the two boxes share any area.
+        ///
+        /// Inclusive on the touching edge: boxes that only graze count as overlapping. The caller
+        /// this exists for is view culling, where being wrong in the generous direction costs one
+        /// quad's vertex write and being wrong in the other direction is a visible hole.
+        pub fn overlaps(self: @This(), other: @This()) bool {
+            return self.min.x <= other.max.x and self.max.x >= other.min.x and
+                self.min.y <= other.max.y and self.max.y >= other.min.y;
+        }
     };
 }
 

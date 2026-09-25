@@ -52,4 +52,5 @@ test {
     // Zig collects tests only from files the root pulls in — without this the binary builds,
     // reports success and runs nothing. See `src/assets/root.zig`, which carries the same block.
     _ = @import("batch_renderer/BatchRenderer.zig");
+    _ = @import("camera/orthographic.zig");
 }

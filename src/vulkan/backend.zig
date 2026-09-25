@@ -55,7 +55,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             errdefer resource_manager.deinit();
 
             var render_ctx: if (cfg.enable_rendering) RenderContext else void = if (cfg.enable_rendering)
-                RenderContext.init(allocator, core_handles)
+                try RenderContext.init(allocator, core_handles)
             else {};
             errdefer if (cfg.enable_rendering) render_ctx.deinit();
 
@@ -375,16 +375,6 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             self.resource_manager.destroyPipeline(pipeline_handle);
         }
 
-        fn createCommandPool(ctx: *anyopaque, pool_handle: Graphics.CommandPool.Handle) anyerror!void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.createCommandPool(pool_handle);
-        }
-
-        fn destroyCommandPool(ctx: *anyopaque, pool_handle: Graphics.CommandPool.Handle) void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroyCommandPool(pool_handle);
-        }
-
         fn createOffscreenTarget(ctx: *anyopaque, target_handle: Graphics.OffscreenTarget.Handle, desc: Graphics.OffscreenTarget.Desc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createOffscreenTarget(target_handle, desc);
@@ -424,9 +414,9 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
 
         //############################### Frame Interface ############################################################
 
-        fn frameCommandBuffer(ctx: *anyopaque, pool_handle: Graphics.CommandPool.Handle) anyerror!rendering.CommandBuffer {
+        fn frameCommandBuffer(ctx: *anyopaque) anyerror!rendering.CommandBuffer {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            return try self.renderContext().commandBuffer(&self.resource_manager, pool_handle);
+            return try self.renderContext().commandBuffer(&self.resource_manager);
         }
 
         //##########################################################################################################
@@ -461,8 +451,6 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             .destroyPipelineLayout = &destroyPipelineLayout,
             .createGraphicsPipeline = &createGraphicsPipeline,
             .destroyPipeline = &destroyPipeline,
-            .createCommandPool = &createCommandPool,
-            .destroyCommandPool = &destroyCommandPool,
             .createOffscreenTarget = &createOffscreenTarget,
             .destroyOffscreenTarget = &destroyOffscreenTarget,
             .offscreenTargetSize = &offscreenTargetSize,

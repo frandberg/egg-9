@@ -40,14 +40,31 @@ camera: engine.camera.Orthographic,
 camera_transform: math.Transform2D,
 scene_renderer: engine.BatchRenderer,
 blit: engine.FullscreenPass,
-/// Accumulated rotation of the spinning quad, in radians.
+/// Accumulated rotation of the spinning sprite, in radians.
 spin: f32,
-/// Addressed by id, not by position: the renderer sorts its quads by depth every frame, and its
-/// storage is its own business.
-spinning_quad: engine.BatchRenderer.QuadId,
+/// The scene, owned here and nowhere else.
+///
+/// `BatchRenderer` is immediate: it keeps no scene state between frames, so this array is the single
+/// source of truth and `onRender` walks it and submits. A real game's entity would carry health,
+/// velocity and the rest alongside these fields — the renderer never sees any of it, because `draw`
+/// takes a `Quad` copied out at submission time rather than a handle into this array.
+sprites: std.ArrayList(Sprite),
+/// Index into `sprites`, not a renderer handle — there is no such thing any more. Stable because
+/// nothing here removes sprites; a scene that did would want a generational id of its own.
+spinning_sprite: usize,
 texture_handle: engine.Asset.TextureHandle,
 alpha_texture_handle: engine.Asset.TextureHandle,
 atlas_handle: engine.Asset.AtlasHandle,
+
+/// One thing in the scene. Deliberately a flat struct in a flat array: walking it linearly once a
+/// frame to submit quads is the access pattern, and it is the shape entity storage is headed for.
+const Sprite = struct {
+    transform: math.Transform2D,
+    texture: engine.Graphics.ShaderData.TextureSource,
+    source: ?math.Rectf = null,
+    source_rotated: bool = false,
+    tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+};
 
 const log = std.log.scoped(.sandbox);
 
@@ -103,8 +120,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     try runtime_ctx.assets().waitUntilResident(.{ .texture = texture_handle });
     try runtime_ctx.assets().waitUntilResident(.{ .texture = alpha_texture_handle });
     try runtime_ctx.assets().waitUntilResident(.{ .atlas = atlas_handle });
-    // Resolved once here because `BatchRenderer.Quad` holds a *resource* handle and quads are added
-    // up front. Systems that want to stay unloadable hold the asset handle and resolve per use.
+    // Resolved once here because `Sprite` holds a *resource* handle. Systems that want to stay
+    // unloadable hold the asset handle instead and resolve per frame, at submission time.
     const texture = runtime_ctx.assets().texture(texture_handle) orelse return error.AssetNotLoaded;
     const alpha_texture = runtime_ctx.assets().texture(alpha_texture_handle) orelse return error.AssetNotLoaded;
     const atlas = runtime_ctx.assets().atlas(atlas_handle) orelse return error.AssetNotLoaded;
@@ -128,20 +145,22 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var blit = try engine.FullscreenPass.init(ctx.graphics(), .{ .surface = surface_handle });
     errdefer blit.deinit();
 
-    // Three quads, ordered back to front. Blending needs that order: a transparent fragment still
-    // writes depth, so a nearer transparent quad drawn *first* would reject whatever is behind it
-    // and composite against the clear colour instead. The third quad is what still proves the depth
+    var sprites: std.ArrayList(Sprite) = .empty;
+    errdefer sprites.deinit(ctx.allocator);
+
+    // Three sprites, submitted back to front. Blending needs that order: a transparent fragment
+    // still writes depth, so a nearer transparent quad drawn *first* would reject whatever is behind
+    // it and composite against the clear colour instead. The third is what still proves the depth
     // test, since with back-to-front order alone a later draw would win regardless.
 
-    // 1. Farther (z=0.5), opaque, up and to the right. Drawn first so the transparent quad has
+    // 1. Farther (z=0.5), opaque, up and to the right. Submitted first so the transparent quad has
     //    something behind it to show through to.
-    const far_quad = math.Transform2D{
-        .translation = math.Vec3f{ .x = 0.4, .y = 0.4, .z = 0.5 },
-        .rotation = 0,
-        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
-    };
-    _ = try scene_renderer.addQuad(.{
-        .transform = far_quad.mat4(),
+    try sprites.append(ctx.allocator, .{
+        .transform = .{
+            .translation = math.Vec3f{ .x = 0.4, .y = 0.4, .z = 0.5 },
+            .rotation = 0,
+            .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
+        },
         .texture = .{ .texture = texture },
         // The test texture's top-left quadrant is red-dominant in every texel while its bottom-left
         // is white/black/cyan/grey, so this reads unmistakably red when the sub-rect lands right and
@@ -156,35 +175,35 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     //    its right, which is exactly where the far quad sits behind it. Seeing the far quad fade in
     //    across that overlap is the evidence that blending reaches the pipeline — a hard edge there
     //    would mean it does not.
-    const near_quad = math.Transform2D{
-        .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0.0 },
-        .rotation = 0,
-        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
-    };
-    _ = try scene_renderer.addQuad(.{
-        .transform = near_quad.mat4(),
+    try sprites.append(ctx.allocator, .{
+        .transform = .{
+            .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0.0 },
+            .rotation = 0,
+            .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
+        },
         .texture = .{ .texture = alpha_texture },
     });
 
-    // 3. Farthest (z=0.9), drawn *last* and deliberately out of order: insertion order alone would
-    //    put it in front of both. It sits behind the alpha quad's transparent right half, so with
-    //    back-to-front sorting it shows *through* that half — and without sorting it is drawn last,
-    //    fails the depth test there, and that region shows the clear colour instead. That
+    // 3. Farthest (z=0.9), submitted *last* and deliberately out of order: submission order alone
+    //    would put it in front of both. It sits behind the alpha quad's transparent right half, so
+    //    with back-to-front sorting it shows *through* that half — and without sorting it is drawn
+    //    last, fails the depth test there, and that region shows the clear colour instead. That
     //    difference is the only thing in this scene that distinguishes sorted from unsorted, since
     //    the depth test already produces correct occlusion for everything opaque.
     //
     //    It also spins — see `onUpdate`. Without something animated the vertex buffer receives
     //    identical bytes every frame, which is what made the single-buffered write race invisible.
-    const spinning_quad = try scene_renderer.addQuad(.{
-        .transform = spinningQuadTransform(0).mat4(),
+    const spinning_sprite = sprites.items.len;
+    try sprites.append(ctx.allocator, .{
+        .transform = spinningQuadTransform(0),
         .texture = .{ .texture = texture },
         // Tinted green, and the whole texture rather than a sub-rect: the two features are visible
         // independently rather than one masking the other.
         .tint = .{ .x = 0.3, .y = 1.0, .z = 0.3, .w = 1.0 },
     });
 
-    // Four sprites, one page, one bound texture — which is the whole point of an atlas. Without one
-    // these would be four textures, and seventeen such sprites would not fit in a batch at all.
+    // Four atlas sprites, one page, one bound texture — which is the whole point of an atlas. Without
+    // one these would be four textures, and seventeen such sprites would not fit in a batch at all.
     //
     // Sized from each sprite's *untrimmed* bounds, so `plain` and `trimmed` occupy identical
     // on-screen rectangles even though the second stores far fewer pixels. That equality is the
@@ -211,10 +230,10 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
             },
         };
 
-        _ = try scene_renderer.addQuad(.{
+        try sprites.append(ctx.allocator, .{
             // `transform` applies the trim offset, including the flip between image y-down and
             // world y-up. Doing it by hand is where that flip gets lost.
-            .transform = sprite.transform(bounds).mat4(),
+            .transform = sprite.transform(bounds),
             .texture = .{ .texture = atlas.page },
             .source = sprite.uv,
             .source_rotated = sprite.rotated,
@@ -232,7 +251,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .scene_renderer = scene_renderer,
         .blit = blit,
         .spin = 0,
-        .spinning_quad = spinning_quad,
+        .sprites = sprites,
+        .spinning_sprite = spinning_sprite,
         .texture_handle = texture_handle,
         .alpha_texture_handle = alpha_texture_handle,
         .atlas_handle = atlas_handle,
@@ -241,6 +261,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 
 pub fn onDeinit(self: *Application) void {
     var runtime_ctx = self.runtime_ctx;
+    self.sprites.deinit(self.allocator);
     self.blit.deinit();
     self.scene_renderer.deinit();
     self.scene.deinit();
@@ -294,13 +315,14 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
         self.camera.setTransform(self.camera_transform);
     }
 
-    // Rewriting a quad's transform every frame is what exercises the dynamic vertex buffer's
+    // Rewriting a sprite's transform every frame is what exercises the dynamic vertex buffer's
     // per-frame slots: the bytes actually differ from frame to frame, so a write landing in a slot
     // an earlier frame still reads would show up as a torn or stuttering quad rather than nothing.
+    //
+    // Written straight into the app's own array. There is no renderer-side copy to keep in step —
+    // `onRender` reads whatever is here at the moment it submits.
     self.spin = @mod(self.spin + spin_speed * dt, std.math.tau);
-    if (self.scene_renderer.quad(self.spinning_quad)) |spinning| {
-        spinning.transform = spinningQuadTransform(self.spin).mat4();
-    }
+    self.sprites.items[self.spinning_sprite].transform = spinningQuadTransform(self.spin);
 
     // Scroll is a per-frame delta, so it is read rather than accumulated here.
     const scroll = input.scrollDelta();
@@ -337,7 +359,20 @@ fn resizeTargets(self: *Application, size: math.Size2Du) !void {
 }
 
 pub fn onRender(self: *Application, frame: Frame) !void {
+    // The whole scene, re-recorded. The order these are handed to `draw` is not the order they are
+    // drawn in — `render` sorts by depth and culls against the camera — so this loop is free to walk
+    // the array however it likes.
+    for (self.sprites.items) |sprite| {
+        try self.scene_renderer.draw(.{
+            .transform = sprite.transform,
+            .texture = sprite.texture,
+            .source = sprite.source,
+            .source_rotated = sprite.source_rotated,
+            .tint = sprite.tint,
+        });
+    }
+
     // Order matters: the composite pass samples what the scene pass just wrote.
-    try self.scene_renderer.onRender(frame, self.camera);
-    try self.blit.onRender(frame, self.scene);
+    try self.scene_renderer.render(frame, self.camera);
+    try self.blit.render(frame, self.scene);
 }

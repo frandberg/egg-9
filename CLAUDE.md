@@ -26,9 +26,9 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
 - `zig build` — build the engine and the sandbox app.
 - `zig build sandbox` — build and run the sandbox app.
 - `zig build test` — run the `asset`, `core` and `engine` tests (registry/manifest/atlas JSON
-  round-trips, uuid parsing, `ensureEntry` reconciliation, and the atlas pixels-to-texcoords
-  conversion, quad identity and draw order). Scoped to those on purpose: it stays runnable while the
-  rest of the tree is mid-refactor. Add modules to `addAssetTests` in `build.zig` as they gain
+  round-trips, uuid parsing, `ensureEntry` reconciliation, the atlas pixels-to-texcoords
+  conversion, and `BatchRenderer`'s draw order, view culling and camera bounds). Scoped to those on
+  purpose: it stays runnable while the rest of the tree is mid-refactor. Add modules to `addAssetTests` in `build.zig` as they gain
   tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
@@ -91,8 +91,20 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     function-pointer interface. **`onInit` is the only place an app receives services** — everything
     else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.
   - `graphics/` — `Graphics.Context` (the backend-agnostic GPU abstraction: buffers, textures,
-    pipelines, samplers, shader data, command pools, offscreen render targets).
-    - `CommandPool` is a **handle** and `CommandBuffer` an **interface**, deliberately: draws are the
+    pipelines, samplers, shader data, offscreen render targets).
+    - **There is no `CommandPool` handle, and that is the second answer to this question.** It was one
+      — every render system created its own and passed it to `Frame.commandBuffer` — and the giveaway
+      was that `createCommandPool` took **no parameters at all**: one queue family, one set of flags,
+      so no two pools in the engine could differ. A resource type with nothing to differ by, that
+      every consumer creates exactly one of, is a service wearing a handle. Contrast
+      `createShaderDataSetPool`, which takes capacities and a usage and so is genuinely owned.
+    - Per-system pools also bought nothing they appeared to. Vulkan pools are **externally
+      synchronised**, so the granularity that matters is one per (thread × frame slot) — two systems
+      on one thread wasted a pool, and one system recording from two threads would have raced.
+      `vulkan/common.zig` already said "one per recording *thread*, not one per draw"; the code just
+      did not follow it. The cost was a `vkResetCommandPool` per system per frame, since
+      `resetCommandPools` iterated the whole map. `RenderContext` now owns one directly.
+    - `CommandBuffer` is an **interface**, not a handle, deliberately: draws are the
       highest-frequency calls in the API, and a handle would put a hash-map lookup on every one.
       Handles are for things the backend owns across frames; interfaces are for scoped recorders.
     - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
@@ -119,9 +131,11 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       caller's problem — another reason to hold the asset handle instead.
   - `renderer/` — the frame-scoped recording API. `rendering.zig` is the namespace; `Renderer` is
     **gone**, replaced by two types:
-    - `Frame` is what `on_render` receives. Its only job is `commandBuffer(pool)`, which vends a
+    - `Frame` is what `on_render` receives. Its only job is `commandBuffer()`, which vends a
       buffer that is already recording. **The app never submits** — the runtime submits every buffer
-      vended in a frame, in the order they were vended.
+      vended in a frame, in the order they were vended. It takes **no pool** — see `graphics/` above;
+      a compute or transfer family would arrive as an explicit overload beside it rather than by
+      giving the default back a parameter.
     - `CommandBuffer` records the work: render passes, binds, draws, and
       `allocateTransientShaderDataSet`/`writeShaderData`. Those last two live here rather than on
       `Context` because they need the frame's slot, which only the recorder knows.
@@ -179,33 +193,83 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     camera makes the app choose rather than assuming, which is why `Desc.projection` has no
     default. `zoomBy` exists because the scalars move in opposite directions: zooming in *raises*
     pixels-per-unit but *lowers* a fitted extent.
-  - **Quads are addressed by `BatchRenderer.QuadId`, never by position.** The id is an index plus a
-    generation packed into a `u64`, so a lookup is a direct array index — no map — while a stale id
-    still *misses* rather than aliasing whatever later took its slot. That is the guarantee
-    `DistinctInt`'s monotonic handles give resources, bought here with slot reuse instead of an
-    ever-growing counter and a hash of it. Slots are never moved or compacted, because a slot's index
-    *is* half its identity; `QuadStore.free_slots` recycles them.
-    - `clearQuads` must bump the generation of every **occupied** slot, or an id surviving the clear
-      aliases whatever `addQuad` puts in its slot next. It bumps free slots too, but only to save a
-      branch — a free slot's generation is already ahead of every id issued for it, since `remove`
-      bumped it on the way out. (The reverse was claimed while planning this and disproved by
-      mutating the code to check the test could fail; the test now pins the rule that is real.)
-    - `quad(id)` returns a pointer into the slot array, valid **only until the next `addQuad`**,
-      which may grow it. Sorting never invalidates it: the draw order is a separate array.
+  - **`BatchRenderer` is immediate, not retained: `draw` records, `render` consumes and clears.**
+    It held a generational slot map of quads addressed by `QuadId`, and that was deleted. A retained
+    store earns its keep by skipping vertex rewrites for unchanged quads, holding persistent GPU-side
+    data, or amortising a culling structure — and it collected none of them, because `createBatch`
+    rewrites every vertex every frame and must, the vertex buffer being `slot_count` separate
+    allocations. What it cost was a second copy of data the entity already owns, a `QuadId` the
+    entity had to carry, and a mirroring discipline where an entity mutation that forgot to write
+    through left two sources of truth disagreeing. Scene data belongs to whoever owns the entities;
+    see `sandbox/src/Application.zig`, whose flat `Sprite` array is the shape entity storage is
+    headed for.
+    - **The draw buffer is scratch, not storage.** `draws` lives on the renderer only to
+      keep its capacity across frames, exactly as `order` does. Nothing holds an index into it past a
+      frame, which is the whole difference from the store it replaced — no generations, no free list,
+      no staleness rules.
+    - `render` **`defer`s the reset**, so every path clears including its early returns. A
+      recorded draw surviving into the next frame is replayed and then accumulates: a slow leak and a
+      scene that never clears. `test "draws do not survive the frame that recorded them"` pins it.
+    - **One `MultiArrayList(Draw)`, not three `ArrayList`s** — for the correctness first: one
+      `len` and one allocation mean the columns cannot disagree in length, where three independent
+      lists could have an append succeed on some and fail on others, and every index in `render`
+      reads all three at one position. The three-list version needed an `ensureUnusedCapacity` on
+      each before appending to any, plus a test pinning their lengths; `MultiArrayList` makes that
+      state unrepresentable instead of tested. Same pattern as `utils.GenerationalStore`.
+    - **Three fields, split by access pattern, not by field.** `depth` is read `O(n log n)` times by
+      the sort and by nothing else; `texture` once per quad by the batcher; `quad_data` once per
+      quad by the vertex write. Splitting `quad_data`'s four fields into columns as well would turn
+      one random access per quad into four, since the draw order is sorted and the columns are not
+      walked in step. `order` stays a separate `ArrayList` because it is a *filtered* subset — its
+      length is its own. `items(.field)` recomputes a slice per call, so hoist it out of loops.
+    - `Quad.transform` is a **`Transform2D`, not the `Mat4f` it becomes**: 24 bytes against 64, it is
+      what callers already hold (`Atlas.Sprite.transform` returns one), and the matrix is built once
+      per quad in `writeQuadVertices`, amortised over four vertices. The narrowing is deliberate —
+      an arbitrary or skewed matrix is not expressible, which is correct for a 2D quad renderer.
+    - `begin`/`draw`/`end` was rejected: three calls with an ordering requirement is a state machine,
+      and forgetting `begin` piles quads up across frames silently. A consumer that resets cannot be
+      mis-sequenced.
+    - What would push the buffer back out into a caller-owned `DrawList`: a second consumer of the
+      same draws (a glow or shadow pass reading what the main pass drew), or building the list
+      off the render thread. Neither is true today, and the extraction is mechanical — move two
+      fields and `draw` into a struct and have `render` take it.
   - **Quads are drawn farthest first, by a stable sort, with no knob.** The key is
-    `transform[3][2]` — derived, not stored beside the transform, because the two must agree and it
-    is what the depth test uses. `Transform2D.mat4` puts translation in row 3 and every local vertex
-    has `z = 0`, so a quad's vertices all land on exactly that z.
+    `transform.translation.z`, extracted by `draw` into the `depths` column — still *derived* rather
+    than supplied, because it must agree with what the depth test sees: `writeQuadVertices` gives
+    every local vertex `z = 0` and `Transform2D.mat4` puts translation in row 3, so a quad's vertices
+    all land on exactly that z. Extracting it at submission rather than gathering it during the sort
+    is what lets the comparator read a contiguous `[]const f32`.
     - **Stability is load-bearing.** Everything at one z is the common 2D case, and an unstable sort
       would let tied quads swap between frames — flicker that is near-impossible to trace back here.
       `std.mem.sort` (block sort), never `std.mem.sortUnstable` (pdq).
     - No `front_to_back`/`none` modes: the first is for an opaque pass and blending is always on
       here, the second only helps a caller who sorted by something better. Add them with a second
-      kind of pass. Stability means a pass that leaves everything at z=0 already gets insertion
-      order.
+      kind of pass. Stability means a pass that leaves everything at z=0 already gets the order its
+      quads were handed to `draw` in.
     - The pipeline names `.less_or_equal` rather than taking `DepthState`'s `.less` default.
       Farthest-first order means a later quad at the *same* depth must paint over the earlier one;
       under `.less` it is rejected, which silently occludes co-planar sprites — the common 2D case.
+  - **View culling lives in `render`, is unconditional, and is narrow-phase.** It runs in the same
+    walk that builds `order`, before the sort, so what is offscreen costs nothing to order either —
+    and before the `max_batch_size` check, so offscreen quads do not count against capacity.
+    - **Not in `draw`**, which has no camera. Hoisting the camera to a field set before the draw loop
+      to make it possible would put back exactly the begin/draw/end sequencing the submission API
+      exists without.
+    - **No knob.** There is no reason to want offscreen geometry drawn, unlike the sort-order
+      question where a future opaque pass genuinely wants the opposite. A pipeline that displaced
+      vertices would break the bound — the knob would belong to that pipeline, not to culling.
+    - `quadBounds` ignores `source`: it moves texture coordinates, never geometry. It is **exact
+      unrotated and conservative rotated**, which is the only safe direction — keeping an offscreen
+      quad costs one vertex write, dropping a visible one leaves a hole. `Orthographic.worldBounds`
+      makes the same trade and is derived from `world_matrix` rather than `visibleExtent` alone,
+      since the camera's own scale lives in the transform. Tests project the bound's corners through
+      the real `viewProjectionMatrix` rather than re-deriving the expected numbers, which is what
+      makes them catch a bound that disagrees with the matrix the shader uses.
+    - **This does not save walking your entities** — by the time a quad is here its entity has been
+      touched and its `QuadData` copied. Skipping entities wholesale is broad-phase, needs a spatial
+      structure, and belongs to whoever owns them: the renderer has no idea how the world is laid
+      out. Both are worth having; this one is nearly free and holds regardless of what the caller
+      submits.
   - **`SceneTarget` owns the colour and depth images; renderers borrow them.** Format, size and
     recreation always travel together — a target cannot be resized without knowing its format, and a
     pipeline built against it is valid only while that format holds — so one type owns all three and
@@ -323,11 +387,11 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowLinux`,
     which bundles no Vulkan library at all. `DynamicLibrary.zig` exists because Zig 0.16 dropped
     Windows from `std.DynLib`; it delegates to std everywhere else.
-  - The app never learns how many frames are in flight: a per-frame resource is **one handle whose
-    N-fold multiplication is backend-internal** (one `CommandPool` handle → N `VkCommandPool`s, one
-    transient `SetPool` handle → N `VkDescriptorPool`s). Keeping that line is what would make a live
-    `setMaxFramesInFlight` a localized change — walk the resource manager's maps and rebuild — with
-    no interface impact.
+  - The app never learns how many frames are in flight: a per-frame resource is **one object whose
+    N-fold multiplication is backend-internal** (one transient `SetPool` handle → N
+    `VkDescriptorPool`s; `RenderContext`'s one `PerFrameCommandPool` → N `VkCommandPool`s). Keeping
+    that line is what would make a live `setMaxFramesInFlight` a localized change — walk the resource
+    manager's maps and rebuild — with no interface impact.
 - **`src/runtime/`** — the executable's entry point and main loop.
   - `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc.config)` from the
     `app` module's `app_desc` (an `Application.Desc { application, config }`) and runs it.
@@ -555,6 +619,18 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   concrete backend names only where a concept is genuinely backend-specific, `*_integration` for
   modules bridging two concrete implementations. `root.zig` is reserved for the root of an actual
   build module, not just a directory's re-export file.
+- **`on*` is the callback convention, not a synonym for "render-ish".** It is reserved for the
+  methods `core/application/reflect.zig` invokes on an app — `onInit`/`onUpdate`/`onEvent`/`onRender`
+  — where the prefix is the signal that something *else* drives the call. A method the app calls
+  itself is named for what it does: `BatchRenderer.render`, `FullscreenPass.render`. Both were
+  `onRender` and neither was ever a callback, which made `onRender` mean two different things
+  depending on the receiver.
+- **Don't spend a word twice.** `submit`/`Submission` means *queue* submission in this engine
+  (`Queue.submit`, `SubmissionTicket`, `SubmissionState`), so `BatchRenderer`'s per-frame quad
+  records are `Draw`/`draws` and the verb is `draw` — which is also the established immediate-mode
+  verb (LÖVE, Raylib, Dear ImGui all defer rather than drawing at the call). The same rule retired
+  `Appearance` for the grouped per-quad payload: it holds `transform`, and "appearance" claims the
+  thing is only about looks. `QuadData` is duller and true.
 - File and struct casing: **PascalCase** for types and for files whose struct has fields/members
   (`App.zig`, `UpdateRegistry.zig`); **snake_case** for files and structs that act as namespaces
   (`modules.zig`, `install.zig`, `assets.zig`, `shaders.zig`). A quick check: if the file has
@@ -597,36 +673,37 @@ Two defects that are understood and deliberately unfixed — neither bites today
 Done, kept for the rationale: asset tooling split into registry/manifest with `asset` pure-std and
 shared by the build graph (`build/assets/` imports the real thing); the runtime asset loader
 (`src/runtime/AssetManager/`, reached via `ctx.assets()`); and the explicit graphics API —
-`CommandPool`/`Frame`/`CommandBuffer` replacing `Renderer`, offscreen and depth targets, VMA,
+`Frame`/`CommandBuffer` replacing `Renderer`, offscreen and depth targets, VMA,
 a transfer queue with per-resource residency, `SceneTarget`/`FullscreenPass` ownership, and
-per-frame dynamic buffers.
+per-frame dynamic buffers. Also done: depth sorting in `BatchRenderer` (always, stable, farthest
+first, no knob) and the immediate-mode submission API that replaced its retained quad store, with
+narrow-phase view culling — see the `BatchRenderer` bullets above for all three rationales.
 
 Undone, roughly in the order they unblock each other:
 
-1. **Depth sorting in `BatchRenderer`.** Atlases landed, which was the enabling half: alpha blending
-   needs back-to-front order while batching wants to group by texture, and one atlas dissolves that
-   conflict so sorting can be purely by depth and still emit one draw. `BatchRenderer` still draws
-   in insertion order, which is why the sandbox hand-orders its quads with a comment explaining the
-   constraint. Needs a policy decision — always sort, on what key, stable or not.
-2. **Text**, which is an atlas plus glyph metrics plus a layout pass. The atlas half now exists.
-3. **Mipmaps.** Every image is created with `mip_levels = 1`, so a minified sprite aliases — visible
+1. **Text**, which is an atlas plus glyph metrics plus a layout pass. The atlas half now exists.
+2. **Mipmaps.** Every image is created with `mip_levels = 1`, so a minified sprite aliases — visible
    in the sandbox already, which zooms. `src/assets/texture.zig` has the `generate_mipmaps` field
    commented out, so the shape is anticipated but the generation (a blit chain on the transfer
    queue) is not written.
-4. **`BatchRenderer` capacity.** `max_batch_size = 1024` is compile-time and overflow is a hard
+3. **`BatchRenderer` capacity.** `max_batch_size = 1024` is compile-time and overflow is a hard
    `error.TooManyQuads`. Should be a `Desc` and should grow, not fail. Note the interaction with
    per-frame dynamic buffers above: the vertex buffer is sized `max_batch_size` and now costs that
-   `slot_count` times over, so a generous default is no longer free.
-5. **Move `on_render` to its own thread.** The upload path is already independent of frames, which
+   `slot_count` times over, so a generous default is no longer free. Immediate submission makes the
+   growth story natural — `draw` already grows its columns, so the cap is purely about the GPU
+   buffer and the honest fix is flushing mid-frame rather than erroring.
+4. **Move `on_render` to its own thread.** The upload path is already independent of frames, which
    was the groundwork: a loading thread submits to the transfer queue without touching the render
    thread. What remains is per-thread transfer command pools (pools are externally synchronised, and
    `TransferContext` still has one), turning `upload_lock` from a `tryLock` spin into a real mutex,
-   and deciding how the app's update and render work hand off.
-6. **Move `Application`/`RuntimeContext` out of `core` into `runtime`.** The asset manager already
+   and deciding how the app's update and render work hand off. The *render* side of that is now
+   localized: `RenderContext.command_pool` is the one place a per-thread pool has to appear, rather
+   than every render system's `init`.
+5. **Move `Application`/`RuntimeContext` out of `core` into `runtime`.** The asset manager already
    went; this is the obvious next one. It would let `RuntimeContext` hold concrete runtime types
    directly, so `Assets` would no longer need a `core`-level vtable for the sake of one
    implementation. Pure cleanup — nothing is blocked on it.
-7. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
+6. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is only a startup transient rather than a steady-state signal.
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload, and a picture-in-picture

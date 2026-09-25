@@ -6,12 +6,18 @@ const common = @import("../common.zig");
 
 const max_supported_frames_in_flight = common.max_supported_frames_in_flight;
 
-/// A command pool per frame in flight, behind one engine-visible handle.
+/// A command pool per frame in flight, behind one object.
 ///
-/// Same shape as `ShaderData.TransientSetPool`, and for the same reason: the caller creates one
-/// pool and never learns how many frames are in flight. Slot `i` is reset at the start of every
+/// Same shape as `ShaderData.TransientSetPool`, and for the same reason: the owner holds one of
+/// these and never learns how many frames are in flight. Slot `i` is reset at the start of every
 /// frame that lands on it, which is safe only because `RenderContext.begin` has already waited on
 /// that slot's submission tracker.
+///
+/// `RenderContext` is the sole owner and there is no handle for one. It used to be an engine-visible
+/// resource that each render system created, which bought nothing — a pool has no configuration to
+/// differ by — and cost a `vkResetCommandPool` per system per frame. See `core/renderer/Frame.zig`.
+/// A second instance is warranted only per recording *thread*, since pools are externally
+/// synchronised.
 ///
 /// Command buffers are allocated lazily and kept across frames — `used[i]` rewinds on reset rather
 /// than freeing, so a steady-state frame allocates nothing.

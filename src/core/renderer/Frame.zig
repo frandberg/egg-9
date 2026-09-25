@@ -1,6 +1,3 @@
-const Gfx = @import("../graphics/Graphics.zig");
-const CommandPool = Gfx.CommandPool;
-
 pub const CommandBuffer = @import("CommandBuffer.zig");
 
 const Frame = @This();
@@ -8,15 +5,25 @@ const Frame = @This();
 ctx: *anyopaque,
 vtab: *const VTab,
 
-/// Vend a command buffer from `pool` for this frame.
+/// Vend a command buffer for this frame.
 ///
-/// The buffer is already recording and stays valid until the frame ends; it is submitted for you,
-/// in the order it was vended. There is no matching `release` — the pool's frame slot is recycled
-/// once the GPU is done with it, which is why `pool` must be a `.per_frame` pool.
-pub fn commandBuffer(self: Frame, pool: CommandPool.Handle) !CommandBuffer {
-    return try self.vtab.commandBuffer(self.ctx, pool);
+/// The buffer is already recording and stays valid until the frame ends; it is submitted for you, in
+/// the order it was vended. There is no matching `release` — the backing pool's frame slot is
+/// recycled once the GPU is done with it.
+///
+/// **No pool argument, deliberately.** A command pool has nothing to differ by — one queue family,
+/// one set of flags — so there was nothing for a caller to own, and every render system creating its
+/// own cost a `vkResetCommandPool` per frame while doing nothing for correctness. What a pool needs
+/// is the frame slot, and eventually the recording *thread*: pools are externally synchronised, so
+/// the granularity that matters is one per (thread × frame slot), which is the backend's business.
+/// Same reasoning as `CommandBuffer.allocateTransientShaderDataSet` living on the recorder.
+///
+/// If a compute or transfer family ever needs its own, that arrives as an explicit overload beside
+/// this one rather than by giving the default back a parameter.
+pub fn commandBuffer(self: Frame) !CommandBuffer {
+    return try self.vtab.commandBuffer(self.ctx);
 }
 
 pub const VTab = struct {
-    commandBuffer: *const fn (*anyopaque, CommandPool.Handle) anyerror!CommandBuffer,
+    commandBuffer: *const fn (*anyopaque) anyerror!CommandBuffer,
 };
