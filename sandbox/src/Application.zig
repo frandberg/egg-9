@@ -62,7 +62,7 @@ atlas_handle: engine.Asset.AtlasHandle,
 /// frame to submit quads is the access pattern, and it is the shape entity storage is headed for.
 const Sprite = struct {
     transform: math.Transform2D,
-    texture: engine.Graphics.ShaderData.TextureSource,
+    texture: engine.Graphics.Texture.Handle,
     source: ?math.Rectf = null,
     source_rotated: bool = false,
     tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
@@ -172,7 +172,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
             };
             try list.append(allocator, .{
                 .transform = sprite.transform(bounds),
-                .texture = .{ .texture = atlas_ref.page },
+                .texture = atlas_ref.page,
                 .source = sprite.uv,
                 .source_rotated = sprite.rotated,
                 .tint = tint,
@@ -377,7 +377,7 @@ fn drawStressQuads(self: *Application) !void {
                 .rotation = 0,
                 .scale = .{ .x = step, .y = step },
             },
-            .texture = .{ .texture = atlas.page },
+            .texture = atlas.page,
             .source = sprite.uv,
         });
     }

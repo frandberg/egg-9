@@ -26,6 +26,21 @@ pub const Binding = struct {
     kind: BindingKind,
     visibility: Visibility,
     count: u32 = 1,
+    /// This binding is a large array that is **sparsely populated and written independently of when
+    /// it is bound** — the shape a bindless texture table needs. It permits leaving entries unwritten,
+    /// writing an entry while the set is bound, and writing one while a command buffer using the set
+    /// is still pending.
+    ///
+    /// **Not a capability switch, and there is no non-bindless path.** Descriptor indexing is
+    /// required at device selection (`core.zig`'s `Features`), so a device lacking it is never
+    /// chosen. This is per-*binding* because one layout mixes kinds: `BatchRenderer`'s set has a
+    /// single sampler at binding 0 and a 4096-entry texture array at binding 1, and only the array
+    /// wants these semantics. Setting it on the sampler would buy nothing and would relax validation
+    /// that is worth keeping — "never written" becomes legal, which is exactly what you want flagged
+    /// on a sampler you forgot to write.
+    ///
+    /// A pool this is allocated from must set `SetPoolDesc.bindless` to match, or allocation fails.
+    bindless: bool = false,
 };
 
 pub const LayoutDesc = struct {
@@ -76,6 +91,14 @@ pub const SetPoolCapacity = struct {
 pub const SetPoolDesc = struct {
     usage: SetPoolUsage,
     capacity: SetPoolCapacity,
+    /// Sets allocated here may use layouts with a `bindless` binding. Must agree with the layout:
+    /// Vulkan wants the update-after-bind flag on **both** the pool and the layout, and allocation
+    /// fails validation if only one carries it.
+    ///
+    /// Off by default because it is not free to set needlessly — a transient pool whose sets are
+    /// rewritten every frame (`FullscreenPass`) gains nothing from update-after-bind allocation
+    /// behaviour.
+    bindless: bool = false,
 };
 
 pub const BufferRange = struct {

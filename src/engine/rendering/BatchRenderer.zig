@@ -10,8 +10,6 @@ const camera = @import("../camera/camera.zig");
 const OrthographicCamera = camera.Orthographic;
 const SceneTarget = @import("SceneTarget.zig");
 
-const max_batch_textures = 16;
-
 const BatchRenderer = @This();
 
 pub const Desc = struct {
@@ -23,6 +21,12 @@ pub const Desc = struct {
     /// depth of 3, 100k quads is 48 MB. The index buffer is static and costs 24 B per quad. Growth is
     /// amortised doubling, so this is a starting point rather than a limit.
     max_quads: u32 = 1024,
+    /// How many distinct textures this renderer can have in its bindless table at once.
+    ///
+    /// Roughly 100 KB of descriptors, and partially-bound means the unwritten ones cost nothing at
+    /// draw time — so this is sized generously rather than tuned. Exhausting it is
+    /// `error.TextureTableFull` rather than a silent cap.
+    max_textures: u32 = 4096,
 };
 
 allocator: std.mem.Allocator,
@@ -46,7 +50,17 @@ pipeline: Graphics.Pipeline.Handle,
 shader_data_set_pool: Graphics.ShaderData.SetPoolHandle,
 sampler: Graphics.Sampler.Handle,
 
-white_texture: Graphics.Texture.Handle,
+/// The bindless set: the sampler at binding 0, every texture this renderer has drawn at binding 1.
+///
+/// Allocated once and written once per *texture*, never per frame and never per batch. That is the
+/// whole difference from the 16-slot array it replaced, which rewrote 17 descriptors for every batch
+/// of every frame.
+texture_set: Graphics.ShaderData.SetHandle,
+/// Which table slot each texture occupies. Owned by this renderer rather than shared engine-wide:
+/// see the note in CLAUDE.md for what would force a global table.
+texture_indices: std.AutoHashMapUnmanaged(Graphics.Texture.Handle, u32) = .empty,
+next_texture_index: u32 = 0,
+max_textures: u32,
 
 /// This frame's recorded draws.
 ///
@@ -67,8 +81,12 @@ pub const Quad = struct {
     /// caller already has (`Atlas.Sprite.transform` returns one), and the matrix is needed exactly
     /// once per quad in `writeQuadVertices`, amortised over its four vertices.
     transform: math.Transform2D,
-    /// A texture, or an offscreen target rendered by an earlier pass.
-    texture: Graphics.ShaderData.TextureSource,
+    /// The texture to sample. Resolved to a bindless table index by `draw`.
+    ///
+    /// A plain texture handle, not a `ShaderData.TextureSource`: an offscreen target is one image
+    /// *per frame slot*, so a single persistent table index cannot name one. See CLAUDE.md for what
+    /// restoring offscreen sampling would take.
+    texture: Graphics.Texture.Handle,
     /// Which part of the texture to draw, in 0..1 texture space with the origin at its top-left.
     /// `null` draws all of it.
     ///
@@ -102,7 +120,9 @@ pub const Quad = struct {
 /// in step.
 const Draw = struct {
     depth: f32,
-    texture: Graphics.ShaderData.TextureSource,
+    /// Resolved to a table slot by `render`, not here: `draw` is a plain append with no device
+    /// interaction, which is also what keeps the ordering and culling logic testable without a GPU.
+    texture: Graphics.Texture.Handle,
     quad_data: QuadData,
 };
 
@@ -122,24 +142,6 @@ const Vertex = struct {
     color: math.Vec4f,
 };
 
-const Batch = struct {
-    start_index: usize,
-    length: usize,
-    bound_textures: [max_batch_textures]Graphics.ShaderData.TextureSource,
-    bound_texture_count: u32 = 0,
-
-    fn addTexture(self: *Batch, texture: Graphics.ShaderData.TextureSource) void {
-        self.bound_textures[self.bound_texture_count] = texture;
-        self.bound_texture_count += 1;
-    }
-    fn getTextureIndex(self: Batch, texture: Graphics.ShaderData.TextureSource) ?u32 {
-        for (0..self.bound_texture_count) |i| {
-            if (texture.eql(self.bound_textures[i])) return @intCast(i);
-        }
-        return null;
-    }
-};
-
 pub fn init(
     allocator: std.mem.Allocator,
     graphics: Graphics.Context,
@@ -153,7 +155,9 @@ pub fn init(
     const vertex_buffer = buffers.vertex;
     const index_buffer = buffers.index;
 
-    const shader_data_bindings = shaderDataBindings();
+    if (desc.max_textures == 0) return error.EmptyTextureTable;
+
+    const shader_data_bindings = shaderDataBindings(desc.max_textures);
     const shader_data_layout = try graphics.createShaderDataLayout(.{
         .bindings = &shader_data_bindings,
     });
@@ -182,33 +186,34 @@ pub fn init(
     });
     errdefer graphics.destroySampler(sampler);
 
-    const white_texture = try graphics.createTexture(.{
-        .size = .{ .width = 1, .height = 1 },
-        .format = .r8g8b8a8_unorm,
-    });
-    errdefer graphics.destroyTexture(white_texture);
-
-    // 255, not 1: this is a multiply identity, so it has to sample as 1.0. `1` is 1/255 — near-black
-    // and near-transparent — which would have made anything using it as a placeholder disappear
-    // rather than show through.
-    graphics.uploadTextureSlice(white_texture, .{
-        .size = .{ .width = 1, .height = 1 },
-        .bytes_per_row = 4,
-    }, &.{ 255, 255, 255, 255 }) catch return error.TextureUploadFailed;
-
+    // One set, for the renderer's whole life. `persistent` rather than `transient` because nothing
+    // here is rebuilt per frame any more: the sampler is written just below and each texture slot is
+    // written once, the first time a quad names it.
     const shader_data_set_pool = try graphics.createShaderDataSetPool(.{
         .capacity = .{
-            .sets = 256,
-            .samplers = 256,
-            .textures = 256 * 16,
+            .sets = 1,
+            .samplers = 1,
+            .textures = desc.max_textures,
         },
-        .usage = .transient,
+        .usage = .persistent,
+        .bindless = true,
     });
     errdefer graphics.destroyShaderDataSetPool(shader_data_set_pool);
+
+    const texture_set = (try graphics.allocateShaderDataSet(shader_data_set_pool, shader_data_layout)) orelse
+        return error.ShaderDataSetPoolFull;
+
+    try graphics.writeShaderData(texture_set, &.{.{
+        .binding = 0,
+        .value = .{ .sampler = sampler },
+        .array_element = 0,
+    }});
 
     return BatchRenderer{
         .allocator = allocator,
         .max_quads = desc.max_quads,
+        .max_textures = desc.max_textures,
+        .texture_set = texture_set,
         .graphics = graphics,
         .target = target,
         .vertex_buffer = vertex_buffer,
@@ -217,7 +222,6 @@ pub fn init(
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
         .sampler = sampler,
-        .white_texture = white_texture,
         .shader_data_set_pool = shader_data_set_pool,
     };
 }
@@ -225,6 +229,7 @@ pub fn init(
 pub fn deinit(self: *BatchRenderer) void {
     self.order.deinit(self.allocator);
     self.draws.deinit(self.allocator);
+    self.texture_indices.deinit(self.allocator);
     self.graphics.destroyShaderDataSetPool(self.shader_data_set_pool);
     self.graphics.destroySampler(self.sampler);
     self.graphics.destroyPipeline(self.pipeline);
@@ -239,6 +244,38 @@ pub fn deinit(self: *BatchRenderer) void {
 /// Immediate, not retained: the quad is copied into this frame's columns and the caller keeps no
 /// handle into the renderer. Scene data lives with whatever owns the entities, and every frame walks
 /// it and submits — which is why there is no `removeQuad` and nothing to keep in sync.
+/// This texture's slot in the bindless table, assigning and writing one if it has none yet.
+///
+/// Called once per drawn quad per frame. The common path is a hash hit and no device call at all;
+/// only a texture this renderer has never drawn costs a descriptor write.
+///
+/// The write is a single descriptor into a set that may already be bound and referenced by pending
+/// command buffers. That is legal only because the binding is `bindless` — update-after-bind plus
+/// update-unused-while-pending — and because a slot is only ever written while *unused*: indices are
+/// handed out monotonically and never reassigned, so no live entry is ever overwritten.
+///
+/// Slots are not reclaimed when a texture is unloaded. Nothing samples an index it was not handed,
+/// so a stale entry is harmless, but an app that churns through more than `max_textures` distinct
+/// textures will exhaust the table — that is eviction, and it belongs with streaming.
+fn textureIndex(self: *BatchRenderer, texture: Graphics.Texture.Handle) !u32 {
+    const entry = try self.texture_indices.getOrPut(self.allocator, texture);
+    if (entry.found_existing) return entry.value_ptr.*;
+    errdefer _ = self.texture_indices.remove(texture);
+
+    if (self.next_texture_index >= self.max_textures) return error.TextureTableFull;
+
+    const index = self.next_texture_index;
+    try self.graphics.writeShaderData(self.texture_set, &.{.{
+        .binding = 1,
+        .value = .{ .texture = .{ .texture = texture } },
+        .array_element = index,
+    }});
+
+    self.next_texture_index += 1;
+    entry.value_ptr.* = index;
+    return index;
+}
+
 pub fn draw(self: *BatchRenderer, new_quad: Quad) !void {
     try self.draws.append(self.allocator, .{
         // The sort key, extracted once here rather than gathered from the transform during the sort.
@@ -352,39 +389,18 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     const view_projection = ortho_camera.viewProjectionMatrix(self.target.size());
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&view_projection));
 
-    var batch_start_index: usize = 0;
+    // One draw. With no texture-count limit there is nothing to split a batch on any more — the
+    // only bound is buffer capacity, and `grow` above has already ensured it fits.
+    const quad_count = self.order.items.len;
+    if (quad_count == 0) return;
 
-    while (batch_start_index < self.order.items.len) {
-        const batch = try self.createBatch(cmd_buffer, batch_start_index);
-        // A batch that placed nothing cannot be followed by one that does, and advancing by zero
-        // would spin forever.
-        if (batch.length == 0) break;
-
-        try self.flushBatch(cmd_buffer, batch);
-        batch_start_index += batch.length;
-    }
-}
-fn createBatch(self: *BatchRenderer, cmd_buffer: CommandBuffer, start_index: usize) !Batch {
-    const end_index = @min(start_index + self.max_quads, self.order.items.len);
-    const max_length = end_index - start_index;
-
-    var batch = Batch{
-        .start_index = start_index,
-        .length = 0,
-        .bound_textures = undefined,
-        .bound_texture_count = 0,
-    };
-
-    // Mapped at this batch's own offset rather than at 0: every batch draws out of the same buffer,
-    // and the static index buffer addresses quad k's vertices at absolute slots k*4..k*4+3.
-    const vertex_byte_offset = start_index * 4 * @sizeOf(Vertex);
     // Through the command buffer, not the context: the vertex buffer is dynamic, so it is one
     // allocation per frame slot and only the recorder knows which slot is recording. The context
     // path would write a slot an earlier frame may still be reading.
     const buffer_write = try cmd_buffer.beginBufferWrite(
         self.vertex_buffer,
-        vertex_byte_offset,
-        max_length * 4 * @sizeOf(Vertex),
+        0,
+        quad_count * 4 * @sizeOf(Vertex),
     );
     errdefer cmd_buffer.cancelBufferWrite(buffer_write);
 
@@ -392,77 +408,18 @@ fn createBatch(self: *BatchRenderer, cmd_buffer: CommandBuffer, start_index: usi
     const textures = self.draws.items(.texture);
     const quad_data = self.draws.items(.quad_data);
 
-    // Indices into `order`, not into `draws`: `start_index` is a position in *draw*
-    // order, which is also what the vertex and index offsets above and in `flushBatch` are keyed to.
-    for (self.order.items[start_index..end_index]) |draw_index| {
-        const texture = textures[draw_index];
-        const texture_index: u32 = if (batch.getTextureIndex(texture)) |index|
-            index
-        else if (batch.bound_texture_count < max_batch_textures) new_texture: {
-            batch.addTexture(texture);
-            break :new_texture batch.bound_texture_count - 1;
-        } else
-            // Out of texture slots: close the batch here and leave the rest to the next one.
-            break;
-
-        // A slot within this batch's mapped range; `vertex_byte_offset` places it absolutely.
-        writeQuadVertices(buffer_write, batch.length * 4, quad_data[draw_index], texture_index);
-        batch.length += 1;
+    // Resolved here rather than in `draw`, so only the quads that survived culling cost a lookup —
+    // and so `draw` stays free of device calls.
+    for (self.order.items, 0..) |draw_index, slot| {
+        const texture_index = try self.textureIndex(textures[draw_index]);
+        writeQuadVertices(buffer_write, slot * 4, quad_data[draw_index], texture_index);
     }
 
     try cmd_buffer.endBufferWrite(buffer_write);
-    return batch;
-}
 
-fn flushBatch(self: *BatchRenderer, cmd_buffer: CommandBuffer, batch: Batch) !void {
-    const index_count: u32 = @intCast(batch.length * 6);
-    // An index *count*, not a byte offset: quad k's six indices start at k*6.
-    const first_index: u32 = @intCast(batch.start_index * 6);
-
-    const shader_data_set = self.uploadTextures(cmd_buffer, batch) catch return;
-    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, shader_data_set);
-
-    try cmd_buffer.drawIndexed(
-        index_count,
-        1,
-        first_index,
-        0,
-        0,
-    );
-}
-
-fn uploadTextures(self: *BatchRenderer, cmd_buffer: CommandBuffer, batch: Batch) !Graphics.ShaderData.SetHandle {
-    const shader_data_set = (try cmd_buffer.allocateTransientShaderDataSet(self.shader_data_set_pool, self.shader_data_layout)) orelse return error.ShaderDataSetPoolFull;
-
-    var writes_buffer: [max_batch_textures + 1]Graphics.ShaderData.Write = undefined;
-    var writes = std.ArrayList(Graphics.ShaderData.Write).initBuffer(&writes_buffer);
-
-    writes.appendBounded(Graphics.ShaderData.Write{
-        .binding = 0,
-        .value = .{ .sampler = self.sampler },
-        .array_element = 0,
-    }) catch unreachable;
-
-    for (0..batch.bound_texture_count) |i| {
-        const texture = batch.bound_textures[i];
-        const write = Graphics.ShaderData.Write{
-            .binding = 1,
-            .value = .{ .texture = texture },
-            .array_element = @intCast(i),
-        };
-        writes.appendBounded(write) catch unreachable;
-    }
-    for (batch.bound_texture_count..max_batch_textures) |i| {
-        const write = Graphics.ShaderData.Write{
-            .binding = 1,
-            .value = .{ .texture = .{ .texture = self.white_texture } },
-            .array_element = @intCast(i),
-        };
-        writes.appendBounded(write) catch unreachable;
-    }
-
-    try cmd_buffer.writeShaderData(shader_data_set, writes.items);
-    return shader_data_set;
+    // The set is already populated — written once per texture by `textureIndex`, never here.
+    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.texture_set);
+    try cmd_buffer.drawIndexed(@intCast(quad_count * 6), 1, 0, 0, 0);
 }
 
 fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize, quad_data: QuadData, texture_index: u32) void {
@@ -528,11 +485,6 @@ fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize
 }
 
 fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
-    // Any offscreen target a quad samples has to be declared on the pass so the backend can move it
-    // to `shader_read` before rendering opens — inside the pass it is too late.
-    var sampled_buffer: [max_batch_textures]Graphics.OffscreenTarget.Handle = undefined;
-    const sampled_targets = try self.collectSampledTargets(&sampled_buffer);
-
     const color_attachment = rendering.RenderPass.ColorAttachment{
         .target = self.target.colorTarget(),
         .clear_value = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
@@ -543,53 +495,14 @@ fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
         .depth_stencil_attachment = if (self.target.depth) |handle| .{
             .target = .{ .offscreen = handle },
         } else null,
-        .sampled_targets = sampled_targets,
+        // Nothing to declare: quads sample plain textures, never offscreen targets, so there is no
+        // layout transition for this pass to arrange.
+        .sampled_targets = &.{},
         .size = self.target.size(),
     };
     try cmd_buffer.beginRenderPass(desc);
 }
 
-/// The distinct offscreen targets this frame's *drawn* quads sample, written into `buffer`.
-///
-/// The culled set, not every recorded draw: declaring a target a pass no longer samples would transition
-/// it to `shader_read` for nothing.
-fn collectSampledTargets(
-    self: *BatchRenderer,
-    buffer: []Graphics.OffscreenTarget.Handle,
-) ![]const Graphics.OffscreenTarget.Handle {
-    var count: usize = 0;
-    const textures = self.draws.items(.texture);
-    for (self.order.items) |draw_index| {
-        const target = switch (textures[draw_index]) {
-            .offscreen => |handle| handle,
-            .texture => continue,
-        };
-
-        var already_listed = false;
-        for (buffer[0..count]) |listed| {
-            if (listed.eql(target)) {
-                already_listed = true;
-                break;
-            }
-        }
-        if (already_listed) continue;
-
-        if (count == buffer.len) return error.TooManySampledTargets;
-        buffer[count] = target;
-        count += 1;
-    }
-    return buffer[0..count];
-}
-
-/// The quad index pattern for `max_quads` quads: six indices per quad over four vertices.
-///
-/// **`u32`, not `u16`.** `base_vertex` is `quad * 4`, so `u16` silently capped this renderer at 16383
-/// quads — the 16384th quad's base vertex is 65536, which is a `@intCast` panic in Debug and a
-/// truncation that draws garbage in Release. The cap was invisible because `max_batch_size` was 1024.
-/// The cost is 24 B of index data per quad instead of 12.
-///
-/// Heap-allocated rather than a stack array: at 100k quads this is 2.4 MB, which a stack array does
-/// not survive.
 fn uploadIndexData(
     allocator: std.mem.Allocator,
     graphics: Graphics.Context,
@@ -729,7 +642,7 @@ fn createPipeline(
     return graphics.createGraphicsPipeline(desc);
 }
 
-fn shaderDataBindings() [2]Graphics.ShaderData.Binding {
+fn shaderDataBindings(max_textures: u32) [2]Graphics.ShaderData.Binding {
     var bindings: [2]Graphics.ShaderData.Binding = undefined;
 
     bindings[0] = Graphics.ShaderData.Binding{
@@ -739,11 +652,15 @@ fn shaderDataBindings() [2]Graphics.ShaderData.Binding {
         .count = 1,
     };
 
+    // The bindless table. `bindless` is what makes leaving most of it unwritten legal and lets a
+    // slot be filled while the set is bound — see `ShaderData.Binding`. The sampler above stays
+    // ordinary; mixing the two in one layout is exactly why the flag is per-binding.
     bindings[1] = Graphics.ShaderData.Binding{
         .index = 1,
         .kind = .texture,
         .visibility = .{ .fragment = true },
-        .count = max_batch_textures,
+        .count = max_textures,
+        .bindless = true,
     };
 
     return bindings;
@@ -785,7 +702,7 @@ fn testQuadAt(x: f32, y: f32, depth: f32) Quad {
             .scale = .{ .x = 1.0, .y = 1.0 },
             .rotation = 0.0,
         },
-        .texture = .{ .texture = .next() },
+        .texture = .next(),
     };
 }
 

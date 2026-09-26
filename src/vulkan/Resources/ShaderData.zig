@@ -17,7 +17,13 @@ pub const Layout = struct {
         const vk_bindings = try allocator.alloc(vk.DescriptorSetLayoutBinding, bindings.len);
         defer allocator.free(vk_bindings);
 
-        for (bindings, vk_bindings) |shader_binding, *out_binding| {
+        // One entry per binding, non-bindless ones left empty. Mixing is legal and is what lets a
+        // single sampler and a large texture array share one set.
+        const binding_flags = try allocator.alloc(vk.DescriptorBindingFlags, bindings.len);
+        defer allocator.free(binding_flags);
+
+        var any_bindless = false;
+        for (bindings, vk_bindings, binding_flags) |shader_binding, *out_binding, *out_flags| {
             if (!shader_binding.visibility.vertex and !shader_binding.visibility.fragment) return error.EmptyShaderDataVisibility;
             if (shader_binding.count == 0) return error.EmptyShaderDataBinding;
             out_binding.* = .{
@@ -27,11 +33,29 @@ pub const Layout = struct {
                 .stage_flags = shaderStages(shader_binding.visibility),
                 .p_immutable_samplers = null,
             };
+            out_flags.* = if (shader_binding.bindless) .{
+                // Entries may be left unwritten, written while the set is bound, and written while a
+                // command buffer using the set is still pending. The three always travel together —
+                // a large array is only useful if it can be sparse *and* filled as textures arrive.
+                .partially_bound_bit = true,
+                .update_after_bind_bit = true,
+                .update_unused_while_pending_bit = true,
+            } else .{};
+            any_bindless = any_bindless or shader_binding.bindless;
         }
+
+        const flags_info = vk.DescriptorSetLayoutBindingFlagsCreateInfo{
+            .binding_count = @intCast(binding_flags.len),
+            .p_binding_flags = binding_flags.ptr,
+        };
 
         const create_info = vk.DescriptorSetLayoutCreateInfo{
             .binding_count = @intCast(vk_bindings.len),
             .p_bindings = vk_bindings.ptr,
+            .p_next = if (any_bindless) &flags_info else null,
+            // Required on the layout whenever any binding is update-after-bind, and the pool it is
+            // allocated from must carry the matching flag or allocation fails validation.
+            .flags = if (any_bindless) .{ .update_after_bind_pool_bit = true } else .{},
         };
 
         return .{
@@ -73,8 +97,8 @@ pub fn SetPool(comptime frames: u32) type {
         pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, desc: Gfx.ShaderData.SetPoolDesc) !Self {
             if (desc.capacity.sets == 0) return error.EmptyShaderDataSetPool;
             return switch (desc.usage) {
-                .persistent => .{ .persistent = try PersistentSetPool.create(allocator, core_handles, desc.capacity) },
-                .transient => .{ .transient = try TransientSetPool(frames).create(allocator, core_handles, desc.capacity) },
+                .persistent => .{ .persistent = try PersistentSetPool.create(allocator, core_handles, desc.capacity, desc.bindless) },
+                .transient => .{ .transient = try TransientSetPool(frames).create(allocator, core_handles, desc.capacity, desc.bindless) },
             };
         }
 
@@ -92,9 +116,17 @@ pub const PersistentSetPool = struct {
     capacity: Gfx.ShaderData.SetPoolCapacity,
     used: Gfx.ShaderData.SetPoolCapacity = .{ .sets = 0 },
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity) !PersistentSetPool {
+    pub fn create(
+        allocator: std.mem.Allocator,
+        core_handles: *const core.Handles,
+        capacity: Gfx.ShaderData.SetPoolCapacity,
+        bindless: bool,
+    ) !PersistentSetPool {
         return .{
-            .pool = try createDescriptorPool(allocator, core_handles, capacity, .{ .free_descriptor_set_bit = true }),
+            .pool = try createDescriptorPool(allocator, core_handles, capacity, .{
+                .free_descriptor_set_bit = true,
+                .update_after_bind_bit = bindless,
+            }),
             .capacity = capacity,
         };
     }
@@ -126,7 +158,12 @@ pub fn TransientSetPool(comptime frames: u32) type {
 
         const Self = @This();
 
-        pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity) !Self {
+        pub fn create(
+            allocator: std.mem.Allocator,
+            core_handles: *const core.Handles,
+            capacity: Gfx.ShaderData.SetPoolCapacity,
+            bindless: bool,
+        ) !Self {
             var pools: [frames]vk.DescriptorPool = undefined;
             var initialized: usize = 0;
             errdefer for (pools[0..initialized]) |pool| {
@@ -134,7 +171,7 @@ pub fn TransientSetPool(comptime frames: u32) type {
             };
 
             for (&pools) |*pool| {
-                pool.* = try createDescriptorPool(allocator, core_handles, capacity, .{});
+                pool.* = try createDescriptorPool(allocator, core_handles, capacity, .{ .update_after_bind_bit = bindless });
                 initialized += 1;
             }
 

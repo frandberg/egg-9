@@ -120,8 +120,10 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       once and hold the *resource* handle, which in turn makes an asset impossible to unload or
       hot-reload without finding every holder. Per-use resolution keeps the manager the single
       point of indirection, and is only safe because resolving can't trigger a mid-frame decode.
-      Callers substitute a placeholder on `null` — `BatchRenderer` keeps a 1x1 white texture for
-      exactly that.
+      Callers are expected to substitute a placeholder on `null`. **There is no engine-provided one**
+      — `BatchRenderer` used to hold a 1x1 white texture, but it only ever padded unused descriptor
+      slots and was never reachable, and bindless removed the padding. A real placeholder would be a
+      deliberate addition with an accessor.
     - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`) so the graphics gate stays a
       `@compileError`; a union-taking `load` would carry the kind as a runtime value and a headless
       build could only reject `.texture` at runtime.
@@ -263,6 +265,37 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     - The pipeline names `.less_or_equal` rather than taking `DepthState`'s `.less` default.
       Farthest-first order means a later quad at the *same* depth must paint over the earlier one;
       under `.less` it is rejected, which silently occludes co-planar sprites — the common 2D case.
+  - **Textures are bindless, and the table belongs to the renderer.** `BatchRenderer` holds one
+    persistent descriptor set — sampler at binding 0, a `Desc.max_textures` array (default 4096) at
+    binding 1 — and `textureIndex` assigns a slot the first time a texture is drawn. It replaced a
+    16-slot array that closed a batch whenever a seventeenth texture appeared and rewrote **17
+    descriptors per batch every frame**. Now nothing is written per frame, and `render` issues
+    **one** `drawIndexed`. Measured: 41 distinct textures render in 1 draw where the old path needed 3.
+    - **The table is *not* on `Graphics.Context`.** A draft put `textureTableLayout()`/
+      `textureTableSet()` there; those are Vulkan descriptor concepts on the backend-*agnostic*
+      contract and do not survive translation to Metal argument buffers or D3D12 descriptor heaps.
+      The renderer already owns its layout, pool and sets, so owning the table is the existing model
+      rather than a new one, and there is no engine-wide singleton.
+    - **What would force a global table:** a second consumer of the same indices, or indirect draws
+      where a GPU buffer holds an index without knowing which renderer consumes it. Both need an
+      index that means the same thing everywhere. Until then the duplication is one ~100 KB
+      descriptor array per renderer.
+    - **`UPDATE_AFTER_BIND` is mandatory, not incidental.** Without it the array is bounded by
+      `maxPerStageDescriptorSampledImages` — **256** on an M4 Pro — instead of
+      `maxPerStageDescriptorUpdateAfterBindSampledImages`, which is **1,000,000** there. Both numbers
+      were measured before any of this was written. It is also what makes writing a slot legal while
+      the set is bound and command buffers referencing it are pending.
+    - `ShaderData.Binding.bindless` is **per-binding, not a capability switch** — there is no
+      non-bindless path, since `Features.descriptor_indexing` is required at device selection. The
+      flag exists because one layout mixes kinds: only the array wants partially-bound semantics, and
+      setting them on the sampler would relax validation worth keeping. `SetPoolDesc.bindless` must
+      agree with the layout or allocation fails.
+    - **Slots are assigned monotonically and never reassigned**, which is what makes a mid-frame write
+      safe: no live entry is ever overwritten. They are also never reclaimed — see the streaming note
+      under "Known gaps".
+    - Resolution happens in `render`, not `draw`. `draw` stays a plain append with no device call,
+      which is what keeps the ordering and culling logic testable without a GPU, and it means only
+      quads that survived culling cost a lookup.
   - **Capacity grows; it is not a cap.** `Desc.max_quads` (default 1024) sizes the vertex and index
     buffers, and `render` doubles them when a frame submits more rather than returning
     `error.TooManyQuads`. `draw` already grows its own columns, so the cap was only ever about the GPU
@@ -430,8 +463,8 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     - **Residency is per-resource, not per-frame.** `AssetManager` records the upload ticket on each
       entry, and `Assets.texture()` returns `null` until the transfer queue has passed it. *Resident*
       means "the GPU finished the copy", not "`loadTexture` returned". Callers substitute a
-      placeholder (`BatchRenderer` keeps a 1x1 white texture); `Assets.waitUntilResident` blocks, and
-      is for startup paths only.
+      placeholder of their own — see the note above, there is no engine-provided one;
+      `Assets.waitUntilResident` blocks, and is for startup paths only.
     - The frame submission still carries a timeline wait on the transfer queue's **already
       completed** value. That is for *memory visibility* — a semaphore signal alone does not make
       another queue's writes visible — and it costs nothing, because the residency gate guarantees a
@@ -800,6 +833,10 @@ Undone, roughly in the order they unblock each other:
 5. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is only a startup transient rather than a steady-state signal.
 
-Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload, and a picture-in-picture
-or second-target case to re-cover `Quad.texture = .offscreen`, which lost its only user when
-`FullscreenPass` replaced the composite `BatchRenderer`.
+Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload, and offscreen sampling
+from `BatchRenderer` — `Quad.texture` is now a plain `Texture.Handle`, because an offscreen target is
+one image *per frame slot* and a single bindless index cannot name one. Restoring it means reserving
+a per-frame range in the table. It has had no user since `FullscreenPass` replaced the composite
+`BatchRenderer`. Bindless table slots are also never reclaimed, so an app that churns through more
+than `max_textures` distinct textures exhausts the table — that is eviction, and it belongs with
+streaming above.

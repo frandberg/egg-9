@@ -423,6 +423,7 @@ fn requirementsFromConfig(cfg: VulkanConfig) DeviceRequirements {
             .dynamic_rendering = cfg.enable_rendering,
             .synchronization_2 = true,
             .timeline_semaphore = true,
+            .descriptor_indexing = cfg.enable_rendering,
         },
     };
 }
@@ -659,6 +660,15 @@ pub const Features = struct {
     dynamic_rendering: bool = true,
     synchronization_2: bool = true,
     timeline_semaphore: bool = true,
+    /// The descriptor-indexing bits a bindless texture table needs, as one requirement because they
+    /// are only ever wanted together. Without `descriptor_binding_sampled_image_update_after_bind`
+    /// the table is capped by `maxPerStageDescriptorSampledImages` — 256 on an M4 Pro — rather than
+    /// by `maxPerStageDescriptorUpdateAfterBindSampledImages`, which is 1,000,000 there.
+    ///
+    /// Required, not optional: a device without them is simply not selected. There is no
+    /// non-bindless drawing path to fall back to, and one would never run on a machine that offers
+    /// these, so it would rot.
+    descriptor_indexing: bool = true,
 
     fn getSupported(instance: Instance, physical_device: vk.PhysicalDevice) !Features {
         var features_12: vk.PhysicalDeviceVulkan12Features = .{};
@@ -690,6 +700,12 @@ pub const Features = struct {
         } else {
             supported_features.timeline_semaphore = false;
         }
+        supported_features.descriptor_indexing =
+            features_12.runtime_descriptor_array == .true and
+            features_12.descriptor_binding_partially_bound == .true and
+            features_12.shader_sampled_image_array_non_uniform_indexing == .true and
+            features_12.descriptor_binding_sampled_image_update_after_bind == .true and
+            features_12.descriptor_binding_update_unused_while_pending == .true;
         return supported_features;
     }
 
@@ -701,6 +717,9 @@ pub const Features = struct {
             return false;
         }
         if (required.timeline_semaphore and !self.timeline_semaphore) {
+            return false;
+        }
+        if (required.descriptor_indexing and !self.descriptor_indexing) {
             return false;
         }
         return true;
@@ -720,6 +739,13 @@ pub const Features = struct {
         } else {
             features12.timeline_semaphore = .false;
         }
+
+        const indexing: vk.Bool32 = if (self.descriptor_indexing) .true else .false;
+        features12.runtime_descriptor_array = indexing;
+        features12.descriptor_binding_partially_bound = indexing;
+        features12.shader_sampled_image_array_non_uniform_indexing = indexing;
+        features12.descriptor_binding_sampled_image_update_after_bind = indexing;
+        features12.descriptor_binding_update_unused_while_pending = indexing;
 
         if (self.dynamic_rendering) {
             features13.dynamic_rendering = .true;
