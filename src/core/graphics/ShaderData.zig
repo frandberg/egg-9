@@ -47,11 +47,6 @@ pub const LayoutDesc = struct {
     bindings: []const Binding,
 };
 
-pub const SetPoolUsage = enum {
-    persistent,
-    transient,
-};
-
 pub const SetPoolCapacity = struct {
     sets: u32,
     uniform_buffers: u32 = 0,
@@ -89,15 +84,13 @@ pub const SetPoolCapacity = struct {
 };
 
 pub const SetPoolDesc = struct {
-    usage: SetPoolUsage,
     capacity: SetPoolCapacity,
     /// Sets allocated here may use layouts with a `bindless` binding. Must agree with the layout:
     /// Vulkan wants the update-after-bind flag on **both** the pool and the layout, and allocation
     /// fails validation if only one carries it.
     ///
-    /// Off by default because it is not free to set needlessly — a transient pool whose sets are
-    /// rewritten every frame (`FullscreenPass`) gains nothing from update-after-bind allocation
-    /// behaviour.
+    /// Off by default because it is not free to set needlessly: it changes how the pool allocates,
+    /// and a pool holding only ordinary bindings gains nothing from it.
     bindless: bool = false,
 };
 
@@ -109,9 +102,10 @@ pub const BufferRange = struct {
 
 /// What a sampled-image binding reads.
 ///
-/// An offscreen target resolves to *this frame's* image, so a write naming one only makes sense in a
-/// transient set — a persistent set would pin one frame's image forever. `Context.writeShaderData`
-/// rejects it for that reason; use `CommandBuffer.writeShaderData`, which knows the frame.
+/// An offscreen target is one image *per frame slot*, so no single descriptor can name it.
+/// `writeShaderData` rejects the `.offscreen` variant; use `Context.writeOffscreenTarget`, which puts
+/// every frame's image into a bindless binding at once, and `CommandBuffer.offscreenTextureIndex` to
+/// pick the one the recording frame should sample.
 pub const TextureSource = union(enum) {
     texture: Texture.Handle,
     offscreen: OffscreenTarget.Handle,
@@ -145,20 +139,4 @@ pub const Write = struct {
     binding: u32,
     array_element: u32 = 0,
     value: Value,
-
-    /// True when this write names an offscreen target, and so needs the frame's slot to resolve.
-    pub fn needsFrame(self: Write) bool {
-        return switch (self.value) {
-            .texture => |source| source.isOffscreen(),
-            .texture_sampler => |pair| pair.texture.isOffscreen(),
-            .uniform_buffer, .storage_buffer, .sampler => false,
-        };
-    }
 };
-
-pub fn writesNeedFrame(writes: []const Write) bool {
-    for (writes) |write| {
-        if (write.needsFrame()) return true;
-    }
-    return false;
-}

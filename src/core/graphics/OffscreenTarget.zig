@@ -12,8 +12,11 @@ pub const Handle = utils.DistinctInt(.offscreen_target, u32);
 /// a depth-stencil attachment, a `.color` format gets a colour attachment.
 ///
 /// One handle stands for one image *per frame in flight*; the backend picks the right one for the
-/// frame recording into it. That is why a target must be sampled through a per-frame (transient)
-/// shader data set: a persistent set would pin one frame's image forever.
+/// frame recording into it. That is why one cannot be named by a single descriptor: sampling one
+/// means putting *every* frame's image into a bindless table with `Context.writeOffscreenTarget`,
+/// then asking `CommandBuffer.offscreenTextureIndex` which element the recording frame should read.
+/// A plain descriptor would pin one frame's image forever, which is what `writeShaderData` rejects
+/// the `.offscreen` variant to prevent.
 pub const Desc = struct {
     size: math.Size2Du,
     format: Format,

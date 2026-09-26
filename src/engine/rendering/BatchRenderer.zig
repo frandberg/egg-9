@@ -195,7 +195,6 @@ pub fn init(
             .samplers = 1,
             .textures = desc.max_textures,
         },
-        .usage = .persistent,
         .bindless = true,
     });
     errdefer graphics.destroyShaderDataSetPool(shader_data_set_pool);

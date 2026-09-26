@@ -152,6 +152,24 @@ pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: 
     try self.vtab.writeShaderData(self.ctx, set_handle, writes);
 }
 
+/// Put every one of `target`'s per-frame images into a bindless binding, as one run.
+///
+/// An offscreen target is one image per frame in flight, so a single descriptor cannot name it —
+/// which is why a plain `writeShaderData` rejects one. All of them go into the table instead, and
+/// `CommandBuffer.offscreenTextureIndex` says which element the recording frame should sample.
+///
+/// **The backend chooses where.** A caller naming an element would have to know how many the run
+/// consumes, and the frame depth is deliberately invisible up here. Idempotent, so this can be
+/// called every frame without tracking anything.
+pub fn writeOffscreenTarget(
+    self: Context,
+    set_handle: ShaderData.SetHandle,
+    binding: u32,
+    target: OffscreenTarget.Handle,
+) !void {
+    try self.vtab.writeOffscreenTarget(self.ctx, set_handle, binding, target);
+}
+
 pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
     self.vtab.freeShaderDataSet(self.ctx, set_handle);
 }
@@ -242,6 +260,7 @@ pub const VTab = struct {
     destroyShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle) void,
     allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!bool,
     writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
+    writeOffscreenTarget: *const fn (*anyopaque, ShaderData.SetHandle, u32, OffscreenTarget.Handle) anyerror!void,
     freeShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle) void,
     createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle, PipelineLayout.Desc) anyerror!void,
     destroyPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle) void,

@@ -169,7 +169,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         }
 
         pub fn beginRendering(self: *VulkanBackend) !rendering.Frame {
-            try self.renderContext().begin(&self.resource_manager);
+            try self.renderContext().begin();
             return .{
                 .ctx = self,
                 .vtab = &frame_vtab,
@@ -355,7 +355,12 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
 
         fn writeShaderData(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, writes: []const Graphics.ShaderData.Write) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.writeShaderData(set_handle, writes, null);
+            try self.resource_manager.writeShaderData(set_handle, writes);
+        }
+
+        fn writeOffscreenTarget(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, binding: u32, target: Graphics.OffscreenTarget.Handle) anyerror!void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            try self.resource_manager.writeOffscreenTarget(set_handle, binding, target);
         }
 
         fn freeShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle) void {
@@ -454,6 +459,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             .destroyShaderDataSetPool = &destroyShaderDataSetPool,
             .allocateShaderDataSet = &allocateShaderDataSet,
             .writeShaderData = &writeShaderData,
+            .writeOffscreenTarget = &writeOffscreenTarget,
             .freeShaderDataSet = &freeShaderDataSet,
             .createPipelineLayout = &createPipelineLayout,
             .destroyPipelineLayout = &destroyPipelineLayout,

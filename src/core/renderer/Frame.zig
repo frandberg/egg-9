@@ -16,7 +16,7 @@ vtab: *const VTab,
 /// own cost a `vkResetCommandPool` per frame while doing nothing for correctness. What a pool needs
 /// is the frame slot, and eventually the recording *thread*: pools are externally synchronised, so
 /// the granularity that matters is one per (thread × frame slot), which is the backend's business.
-/// Same reasoning as `CommandBuffer.allocateTransientShaderDataSet` living on the recorder.
+/// Same reasoning as `CommandBuffer.offscreenTextureIndex` living on the recorder.
 ///
 /// If a compute or transfer family ever needs its own, that arrives as an explicit overload beside
 /// this one rather than by giving the default back a parameter.

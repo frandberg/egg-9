@@ -35,26 +35,23 @@ pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: 
     try self.vtab.bindShaderData(self.ctx, layout, slot, set);
 }
 
-/// Allocate a shader data set that lives until the end of this frame.
+/// The bindless table element naming `target`'s image for the frame being recorded.
 ///
-/// `pool` must have been created with `.transient` usage. The set is recycled for you when the
-/// frame's slot comes back around — do not free it, and do not hold it past this frame.
-pub fn allocateTransientShaderDataSet(self: CommandBuffer, pool: ShaderData.SetPoolHandle, layout: ShaderData.LayoutHandle) !?ShaderData.SetHandle {
-    const set_handle = ShaderData.SetHandle.next();
-    if (!try self.vtab.allocateTransientShaderDataSet(self.ctx, set_handle, pool, layout)) return null;
-    return set_handle;
+/// An offscreen target is one image per frame slot, so sampling one means picking the right element
+/// of the table it was written into. `Context.writeOffscreenTarget` puts all of them there at once;
+/// this says which is current. Push the result as a shader constant and index the table with it.
+///
+/// Lives here rather than on `Context` because only the recorder knows the frame — the same reason
+/// `beginBufferWrite` does. The addition is done in the backend, so the caller never sees a slot
+/// number and the frame depth stays invisible.
+pub fn offscreenTextureIndex(
+    self: CommandBuffer,
+    set: ShaderData.SetHandle,
+    target: Gfx.OffscreenTarget.Handle,
+) !u32 {
+    return try self.vtab.offscreenTextureIndex(self.ctx, set, target);
 }
 
-/// Write shader data for a set used by this frame.
-///
-/// Unlike `Context.writeShaderData`, this knows which frame is recording, so it can resolve an
-/// offscreen target to that frame's image. Writes naming a target must come through here.
-pub fn writeShaderData(self: CommandBuffer, set: ShaderData.SetHandle, writes: []const ShaderData.Write) !void {
-    try self.vtab.writeShaderData(self.ctx, set, writes);
-}
-
-/// Begin writing a dynamic buffer for this frame.
-///
 /// Lives here rather than on `Context` for the same reason `writeShaderData` does: a dynamic buffer
 /// is one allocation per frame slot, and only the recorder knows which slot is recording. Writing
 /// one through `Context` would land in a slot an earlier frame may still be reading, which is the
@@ -93,8 +90,7 @@ pub const VTab = struct {
     bindVertexBuffer: *const fn (*anyopaque, Buffer.Handle, u64) anyerror!void,
     bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) anyerror!void,
     bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) anyerror!void,
-    allocateTransientShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!bool,
-    writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
+    offscreenTextureIndex: *const fn (*anyopaque, ShaderData.SetHandle, Gfx.OffscreenTarget.Handle) anyerror!u32,
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,

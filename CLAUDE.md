@@ -97,7 +97,7 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       was that `createCommandPool` took **no parameters at all**: one queue family, one set of flags,
       so no two pools in the engine could differ. A resource type with nothing to differ by, that
       every consumer creates exactly one of, is a service wearing a handle. Contrast
-      `createShaderDataSetPool`, which takes capacities and a usage and so is genuinely owned.
+      `createShaderDataSetPool`, which takes capacities and a bindless flag and so is genuinely owned.
     - Per-system pools also bought nothing they appeared to. Vulkan pools are **externally
       synchronised**, so the granularity that matters is one per (thread × frame slot) — two systems
       on one thread wasted a pool, and one system recording from two threads would have raced.
@@ -293,6 +293,34 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     - **Slots are assigned monotonically and never reassigned**, which is what makes a mid-frame write
       safe: no live entry is ever overwritten. They are also never reclaimed — see the streaming note
       under "Known gaps".
+    - **Transient descriptor sets are gone entirely, and bindless is what let them go.** They existed
+      for one case: an offscreen target is one image *per frame slot*, so a descriptor naming one had
+      to be written inside the frame that read it, which meant a set allocated and written every
+      frame. `FullscreenPass` was the only consumer — two descriptors a frame — and it kept alive a
+      per-frame walk of every descriptor pool, a second per-frame walk of every descriptor *set* that
+      restarted from the top for each one it removed, `TransientSetPool`, `Set.frame_index`, and
+      `CommandBuffer.allocateTransientShaderDataSet`/`writeShaderData`. Same shape as the command-pool
+      problem: a generalization with one consumer, carrying a per-frame loop.
+    - The replacement: `Context.writeOffscreenTarget` puts *every* frame's image into a bindless
+      binding as one run, and `CommandBuffer.offscreenTextureIndex` says which element the recording
+      frame should sample. The caller pushes that as a shader constant. `SetPoolUsage` collapsed to a
+      single kind and the enum went with it; `RenderContext.begin` no longer takes a `ResourceManager`,
+      because resetting those pools was its only use for one.
+    - **The backend chooses where a run goes, not the caller.** A caller naming a base element would
+      have to know how many elements the run consumes, and that is the frame depth. `writeOffscreenTarget`
+      is idempotent so callers need track nothing, which is why `FullscreenPass` holds no map.
+    - **Runs are reclaimed when a target is destroyed.** Found by testing: `SceneTarget.resize`
+      destroys and recreates its target, so without reclamation each resize leaked a run and ~10
+      resizes exhausted the binding. Verified at 20 consecutive resizes, where the indices stay at
+      0..N-1 rather than climbing.
+    - Verified that the index tracks the frame depth rather than sticking at slot 0 — a bug that
+      would render correctly at depth 1 and tear at 3. At depths 1/2/4 the observed indices are
+      exactly {0}, {0,1}, {0,1,2,3}.
+    - **Per-frame *buffer* descriptors are unsupported**, and deliberately so: a descriptor naming a
+      dynamic uniform or storage buffer is frame-scoped for the same reason an offscreen target is,
+      and frame-scoped writes are gone. Nothing needs it — `BatchRenderer`'s dynamic vertex buffer is
+      bound as a vertex buffer, not through a descriptor — and `getBuffer` rejects it explicitly.
+      Restoring it means a bindless *buffer* table, which is this same pattern again.
     - Resolution happens in `render`, not `draw`. `draw` stays a plain append with no device call,
       which is what keeps the ordering and culling logic testable without a GPU, and it means only
       quads that survived culling cost a lookup.
@@ -423,9 +451,8 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     - Parameterized on `comptime frames: u32`, not on `VulkanConfig`: one number is all any of them
       needs, and it matches `Queue.Queues(comptime cfg: Queue.Config)` taking a subsystem-local
       config translated by `queueConfig`. Eight types carry it —
-      `Buffer.Slots`, `CommandPool.PerFrameCommandPool`, `ShaderData.TransientSetPool` and
-      `ShaderData.SetPool`, `Target.OffscreenTarget`, `Swapchain`, `ResourceManager` and
-      `RenderContext`. The last three are generic only because they *hold* the others;
+      `Buffer.Slots`, `CommandPool.PerFrameCommandPool`, `Target.OffscreenTarget`, `Swapchain`,
+      `ResourceManager` and `RenderContext`. The last three are generic only because they *hold* the others;
       `RenderPass` likewise, purely for its `*const ResourceManager` field. `FrameContext` is not
       generic — it has no per-frame arrays.
     - **An out-of-range depth is a `@compileError`** in `Backend(cfg)`, range 1..8. The bound is no
@@ -503,9 +530,10 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     which bundles no Vulkan library at all. `DynamicLibrary.zig` exists because Zig 0.16 dropped
     Windows from `std.DynLib`; it delegates to std everywhere else.
   - The app never learns how many frames are in flight *at runtime*: a per-frame resource is **one
-    object whose N-fold multiplication is backend-internal** (one transient `SetPool` handle → N
-    `VkDescriptorPool`s; `RenderContext`'s one `PerFrameCommandPool` → N `VkCommandPool`s). The app
-    declares the depth in its config and never indexes a slot; the backend picks.
+    object whose N-fold multiplication is backend-internal** (`RenderContext`'s one
+    `PerFrameCommandPool` → N `VkCommandPool`s; one `createDynamicBuffer` handle → N `VkBuffer`s; one
+    `writeOffscreenTarget` call → N table elements). The app declares the depth in its config and
+    never indexes a slot; the backend picks.
     - A live `setMaxFramesInFlight` is now **impossible by construction**, and that is the trade the
       comptime field makes: the depth is part of every per-frame type, so changing it means different
       types. Changing it back would mean reintroducing a ceiling and runtime slot counts — see the

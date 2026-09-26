@@ -36,10 +36,31 @@ pub fn ResourceManager(comptime frames: u32) type {
         const TextureMap = std.AutoHashMapUnmanaged(Gfx.Texture.Handle, Texture);
         const SamplerMap = std.AutoHashMapUnmanaged(Gfx.Sampler.Handle, Sampler);
         const ShaderDataLayoutMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.LayoutHandle, ShaderData.Layout);
-        const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetPoolHandle, ShaderData.SetPool(frames));
+        const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetPoolHandle, ShaderData.PersistentSetPool);
         const ShaderDataSetMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetHandle, ShaderData.Set);
         const SwapchainMap = std.AutoHashMapUnmanaged(Gfx.Surface.Handle, Swapchain(frames));
         const OffscreenTargetMap = std.AutoHashMapUnmanaged(Gfx.OffscreenTarget.Handle, Target.OffscreenTarget(frames));
+/// Where an offscreen target's `frames` consecutive table elements begin, per set it was written to.
+const OffscreenPlacementKey = struct {
+    set: Gfx.ShaderData.SetHandle,
+    target: Gfx.OffscreenTarget.Handle,
+};
+/// Which binding the run is in, as well as where it starts — the binding is needed to give the run
+/// back when the target is destroyed.
+const OffscreenPlacement = struct {
+    base: u32,
+    binding: u32,
+};
+const OffscreenPlacementMap = std.AutoHashMapUnmanaged(OffscreenPlacementKey, OffscreenPlacement);
+/// Where the next run may start, per binding it is written into.
+const OffscreenRunKey = struct {
+    set: Gfx.ShaderData.SetHandle,
+    binding: u32,
+};
+const OffscreenRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, u32);
+/// Runs given back by destroyed targets, reused before `offscreen_next_slot` advances. Without this a
+/// window resize leaks a run per recreation and eventually exhausts the binding.
+const OffscreenFreeRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, std.ArrayListUnmanaged(u32));
 
         const BufferHandle = Gfx.Buffer.Handle;
 
@@ -57,6 +78,9 @@ pub fn ResourceManager(comptime frames: u32) type {
         pipeline_layouts: PipelineLayoutMap = .empty,
         pipelines: PipelineMap = .empty,
         offscreen_targets: OffscreenTargetMap = .empty,
+        offscreen_placements: OffscreenPlacementMap = .empty,
+        offscreen_next_slot: OffscreenRunMap = .empty,
+        offscreen_free_runs: OffscreenFreeRunMap = .empty,
 
         pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) Self {
             return .{
@@ -73,6 +97,11 @@ pub fn ResourceManager(comptime frames: u32) type {
                 kv.value_ptr.destroy(&self.core_handles);
             }
             self.offscreen_targets.deinit(self.allocator);
+            self.offscreen_placements.deinit(self.allocator);
+            self.offscreen_next_slot.deinit(self.allocator);
+            var free_run_it = self.offscreen_free_runs.iterator();
+            while (free_run_it.next()) |kv| kv.value_ptr.deinit(self.allocator);
+            self.offscreen_free_runs.deinit(self.allocator);
 
             var swapchain_it = self.swapchains.iterator();
             while (swapchain_it.next()) |kv| {
@@ -405,7 +434,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn createShaderDataSetPool(self: *Self, pool_handle: Gfx.ShaderData.SetPoolHandle, desc: Gfx.ShaderData.SetPoolDesc) !void {
             if (self.shader_data_set_pools.contains(pool_handle)) return error.ShaderDataSetPoolAlreadyExists;
 
-            const pool = try ShaderData.SetPool(frames).create(self.allocator, &self.core_handles, desc);
+            const pool = try ShaderData.PersistentSetPool.create(self.allocator, &self.core_handles, desc.capacity, desc.bindless);
             errdefer pool.destroy(&self.core_handles);
 
             try self.shader_data_set_pools.put(self.allocator, pool_handle, pool);
@@ -424,109 +453,139 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn allocateShaderDataSet(self: *Self, set_handle: Gfx.ShaderData.SetHandle, pool_handle: Gfx.ShaderData.SetPoolHandle, layout_handle: Gfx.ShaderData.LayoutHandle) !bool {
             if (self.shader_data_sets.contains(set_handle)) return error.ShaderDataSetAlreadyExists;
             const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
-            const pool_union = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
+            const pool = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
             const cost = ShaderData.layoutCost(layout);
 
-            return switch (pool_union.*) {
-                .persistent => |*pool| blk: {
-                    const descriptor_set = (try pool.allocate(&self.core_handles, layout, cost)) orelse break :blk false;
-                    errdefer pool.free(&self.core_handles, descriptor_set, cost);
+            const descriptor_set = (try pool.allocate(&self.core_handles, layout, cost)) orelse return false;
+            errdefer pool.free(&self.core_handles, descriptor_set, cost);
 
-                    try self.shader_data_sets.put(self.allocator, set_handle, .{
-                        .handle = descriptor_set,
-                        .layout_handle = layout_handle,
-                        .pool_handle = pool_handle,
-                        .usage = .persistent,
-                        .frame_index = null,
-                        .cost = cost,
-                    });
-                    break :blk true;
-                },
-                .transient => error.ShaderDataSetPoolUsageMismatch,
-            };
-        }
-
-        pub fn allocateTransientShaderDataSet(self: *Self, set_handle: Gfx.ShaderData.SetHandle, pool_handle: Gfx.ShaderData.SetPoolHandle, layout_handle: Gfx.ShaderData.LayoutHandle, frame_index: usize) !bool {
-            if (self.shader_data_sets.contains(set_handle)) return error.ShaderDataSetAlreadyExists;
-            const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
-            const pool_union = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
-            const cost = ShaderData.layoutCost(layout);
-
-            return switch (pool_union.*) {
-                .persistent => error.ShaderDataSetPoolUsageMismatch,
-                .transient => |*pool| blk: {
-                    const descriptor_set = (try pool.allocate(&self.core_handles, frame_index, layout, cost)) orelse break :blk false;
-
-                    try self.shader_data_sets.put(self.allocator, set_handle, .{
-                        .handle = descriptor_set,
-                        .layout_handle = layout_handle,
-                        .pool_handle = pool_handle,
-                        .usage = .transient,
-                        .frame_index = frame_index,
-                        .cost = cost,
-                    });
-                    break :blk true;
-                },
-            };
+            try self.shader_data_sets.put(self.allocator, set_handle, .{
+                .handle = descriptor_set,
+                .layout_handle = layout_handle,
+                .pool_handle = pool_handle,
+                .cost = cost,
+            });
+            return true;
         }
 
         pub fn getShaderDataSet(self: *const Self, set_handle: Gfx.ShaderData.SetHandle) ?*const ShaderData.Set {
             return self.shader_data_sets.getPtr(set_handle);
         }
 
-        /// `frame_index` is `null` when the caller has no frame (the `Context` path). Writes naming an
-        /// offscreen target are rejected there rather than silently resolving to slot 0.
+        /// Writes are frame-independent now: an offscreen target is written to *every* frame slot at
+        /// once, and the recorder picks which one to sample via `offscreenTextureIndex`.
         pub fn writeShaderData(
             self: *Self,
             set_handle: Gfx.ShaderData.SetHandle,
             writes: []const Gfx.ShaderData.Write,
-            frame_index: ?usize,
         ) !void {
-            if (frame_index == null and Gfx.ShaderData.writesNeedFrame(writes)) {
-                return error.OffscreenTargetNeedsFrameScopedWrite;
-            }
-
             const set = self.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
             const layout = self.getShaderDataLayout(set.layout_handle) orelse return error.ShaderDataLayoutNotFound;
 
             var arena_state = std.heap.ArenaAllocator.init(self.allocator);
             defer arena_state.deinit();
-
             const arena = arena_state.allocator();
-            const resolved_writes = try arena.alloc(ShaderData.ResolvedWrite, writes.len);
-            for (writes, resolved_writes) |write, *resolved_write| {
-                resolved_write.* = .{
+
+            var resolved: std.ArrayList(ShaderData.ResolvedWrite) = .empty;
+            try resolved.ensureUnusedCapacity(arena, writes.len);
+
+            for (writes) |write| {
+                try resolved.append(arena, .{
                     .binding = write.binding,
                     .array_element = write.array_element,
-                    .value = try self.resolveShaderDataValue(write.value, frame_index),
-                };
+                    .value = try self.resolveShaderDataValue(write.value),
+                });
             }
 
-            try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved_writes);
+            try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved.items);
+        }
+
+        /// Put every one of `target`'s per-frame images into a bindless binding, as one run.
+        ///
+        /// **The backend picks where.** The caller never names an element, which is what keeps the
+        /// frame depth invisible above this boundary — a caller choosing a base would have to know
+        /// how many elements the run consumes. Idempotent: a target already in this binding is left
+        /// where it is, so callers can call this every frame without tracking anything.
+        pub fn writeOffscreenTarget(
+            self: *Self,
+            set_handle: Gfx.ShaderData.SetHandle,
+            binding_index: u32,
+            target_handle: Gfx.OffscreenTarget.Handle,
+        ) !void {
+            const key = OffscreenPlacementKey{ .set = set_handle, .target = target_handle };
+            if (self.offscreen_placements.contains(key)) return;
+
+            const set = self.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
+            const layout = self.getShaderDataLayout(set.layout_handle) orelse return error.ShaderDataLayoutNotFound;
+            const binding = layout.binding(binding_index) orelse return error.ShaderDataBindingNotFound;
+            if (!binding.bindless) return error.OffscreenTargetNeedsBindlessBinding;
+
+            const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
+
+            const next_key = OffscreenRunKey{ .set = set_handle, .binding = binding_index };
+            // A run given back by a destroyed target first; only then fresh ground.
+            const reused: ?u32 = if (self.offscreen_free_runs.getPtr(next_key)) |free_runs| free_runs.pop() else null;
+            const base = reused orelse self.offscreen_next_slot.get(next_key) orelse 0;
+            if (base + frames > binding.count) return error.OffscreenTableFull;
+
+            var arena_state = std.heap.ArenaAllocator.init(self.allocator);
+            defer arena_state.deinit();
+            const arena = arena_state.allocator();
+
+            const resolved = try arena.alloc(ShaderData.ResolvedWrite, frames);
+            for (resolved, 0..) |*write, slot| {
+                write.* = .{
+                    .binding = binding_index,
+                    .array_element = base + @as(u32, @intCast(slot)),
+                    .value = .{ .texture = .{ .image_view = target.imageForFrame(slot).view } },
+                };
+            }
+            try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved);
+
+            try self.offscreen_placements.put(self.allocator, key, .{ .base = base, .binding = binding_index });
+            if (reused == null) try self.offscreen_next_slot.put(self.allocator, next_key, base + frames);
+        }
+
+        /// The table element naming `target`'s image for the frame currently recording.
+        ///
+        /// The base element came from the write; the backend adds the frame slot. Doing that addition
+        /// here rather than handing the caller a slot number is what keeps the app from ever learning
+        /// how many frames are in flight.
+        pub fn offscreenTextureIndex(
+            self: *const Self,
+            set_handle: Gfx.ShaderData.SetHandle,
+            target_handle: Gfx.OffscreenTarget.Handle,
+            frame_index: usize,
+        ) !u32 {
+            const placement = self.offscreen_placements.get(.{
+                .set = set_handle,
+                .target = target_handle,
+            }) orelse return error.OffscreenTargetNotInShaderData;
+            return placement.base + @as(u32, @intCast(frame_index));
         }
 
         /// The one place a sampled-image binding becomes a view, so the only place a target's per-frame
         /// image has to be chosen.
-        fn resolveTextureSourceView(self: *Self, source: Gfx.ShaderData.TextureSource, frame_index: ?usize) !vk.ImageView {
+        /// Offscreen targets never reach here: `writeShaderData` handles them by fanning out over all
+        /// frame slots before this is called.
+        fn resolveTextureSourceView(self: *Self, source: Gfx.ShaderData.TextureSource) !vk.ImageView {
             return switch (source) {
                 .texture => |texture_handle| blk: {
                     const texture = self.textures.getPtr(texture_handle) orelse return error.TextureNotFound;
                     break :blk texture.image.view;
                 },
-                .offscreen => |target_handle| blk: {
-                    const slot = frame_index orelse return error.OffscreenTargetNeedsFrameScopedWrite;
-                    const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
-                    break :blk target.imageForFrame(slot).view;
-                },
+                .offscreen => error.OffscreenTargetNeedsBindlessBinding,
             };
         }
 
-        fn resolveShaderDataValue(self: *Self, value: Gfx.ShaderData.Value, frame_index: ?usize) !ShaderData.ResolvedValue {
+        fn resolveShaderDataValue(self: *Self, value: Gfx.ShaderData.Value) !ShaderData.ResolvedValue {
             return switch (value) {
                 .uniform_buffer => |range| blk: {
-                    // Same rule as an offscreen target below: a dynamic buffer is one allocation per frame
-                    // slot, so a descriptor naming one has to be written inside the frame that reads it.
-                    const buffer = (try self.getBuffer(range.buffer, frame_index)) orelse return error.BufferNotFound;
+                    // A *dynamic* buffer is one allocation per frame slot, so a descriptor naming one
+                    // would have to name a slot — which descriptor writes no longer do. `getBuffer`
+                    // with a null frame rejects it, and that is deliberate: see the note in
+                    // `core/graphics/ShaderData.zig` on what a bindless buffer table would take.
+                    const buffer = (try self.getBuffer(range.buffer, null)) orelse return error.BufferNotFound;
                     break :blk .{ .uniform_buffer = .{
                         .buffer = buffer.handle,
                         .offset = range.offset,
@@ -534,9 +593,8 @@ pub fn ResourceManager(comptime frames: u32) type {
                     } };
                 },
                 .storage_buffer => |range| blk: {
-                    // Same rule as an offscreen target below: a dynamic buffer is one allocation per frame
-                    // slot, so a descriptor naming one has to be written inside the frame that reads it.
-                    const buffer = (try self.getBuffer(range.buffer, frame_index)) orelse return error.BufferNotFound;
+                    // Same rule as the uniform buffer above.
+                    const buffer = (try self.getBuffer(range.buffer, null)) orelse return error.BufferNotFound;
                     break :blk .{ .storage_buffer = .{
                         .buffer = buffer.handle,
                         .offset = range.offset,
@@ -545,7 +603,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 },
                 .texture => |source| blk: {
                     break :blk .{ .texture = .{
-                        .image_view = try self.resolveTextureSourceView(source, frame_index),
+                        .image_view = try self.resolveTextureSourceView(source),
                     } };
                 },
                 .sampler => |sampler_handle| blk: {
@@ -555,7 +613,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 .texture_sampler => |pair| blk: {
                     const sampler = self.samplers.getPtr(pair.sampler) orelse return error.SamplerNotFound;
                     break :blk .{ .texture_sampler = .{
-                        .image_view = try self.resolveTextureSourceView(pair.texture, frame_index),
+                        .image_view = try self.resolveTextureSourceView(pair.texture),
                         .sampler = sampler.handle,
                     } };
                 },
@@ -568,20 +626,12 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            if (set.usage != .persistent) {
-                log.err("Trying to free transient shader data set: {f}", .{set_handle});
-                return;
-            }
-
-            const pool_union = self.shader_data_set_pools.getPtr(set.pool_handle) orelse {
+            const pool = self.shader_data_set_pools.getPtr(set.pool_handle) orelse {
                 log.err("Trying to free shader data set {f} from missing pool: {f}", .{ set_handle, set.pool_handle });
                 return;
             };
 
-            switch (pool_union.*) {
-                .persistent => |*pool| pool.free(&self.core_handles, set.handle, set.cost),
-                .transient => log.err("Trying to free persistent shader data set {f} from transient pool: {f}", .{ set_handle, set.pool_handle }),
-            }
+            pool.free(&self.core_handles, set.handle, set.cost);
         }
 
         pub fn createOffscreenTarget(self: *Self, target_handle: Gfx.OffscreenTarget.Handle, desc: Gfx.OffscreenTarget.Desc) !void {
@@ -606,23 +656,38 @@ pub fn ResourceManager(comptime frames: u32) type {
                 log.err("failed to wait for device idle before destroying offscreen target: {}", .{err});
             };
 
+            self.releaseOffscreenPlacements(target_handle);
             target.destroy(&self.core_handles);
+        }
+
+        /// Give back every table run this target held, so a resize does not leak one per recreation.
+        ///
+        /// The descriptors are left pointing at the destroyed views. That is safe only because the
+        /// binding is partially-bound and nothing samples an element it was not handed an index for —
+        /// and the run is overwritten before it is handed out again.
+        fn releaseOffscreenPlacements(self: *Self, target_handle: Gfx.OffscreenTarget.Handle) void {
+            while (true) {
+                var found: ?OffscreenPlacementKey = null;
+                var it = self.offscreen_placements.iterator();
+                while (it.next()) |kv| {
+                    if (kv.key_ptr.target.eql(target_handle)) {
+                        found = kv.key_ptr.*;
+                        break;
+                    }
+                }
+
+                const key = found orelse break;
+                const placement = self.offscreen_placements.fetchRemove(key).?.value;
+
+                const run_key = OffscreenRunKey{ .set = key.set, .binding = placement.binding };
+                const entry = self.offscreen_free_runs.getOrPut(self.allocator, run_key) catch continue;
+                if (!entry.found_existing) entry.value_ptr.* = .empty;
+                entry.value_ptr.append(self.allocator, placement.base) catch {};
+            }
         }
 
         pub fn getOffscreenTarget(self: *Self, target_handle: Gfx.OffscreenTarget.Handle) ?*Target.OffscreenTarget(frames) {
             return self.offscreen_targets.getPtr(target_handle);
-        }
-
-        pub fn resetTransientShaderDataSetPools(self: *Self, frame_index: usize) !void {
-            self.removeTransientShaderDataSetsForFrame(frame_index);
-
-            var it = self.shader_data_set_pools.iterator();
-            while (it.next()) |kv| {
-                switch (kv.value_ptr.*) {
-                    .persistent => {},
-                    .transient => |*pool| try pool.reset(&self.core_handles, frame_index),
-                }
-            }
         }
 
         fn removeShaderDataSetsForPool(self: *Self, pool_handle: Gfx.ShaderData.SetPoolHandle) void {
@@ -631,23 +696,6 @@ pub fn ResourceManager(comptime frames: u32) type {
                 var it = self.shader_data_sets.iterator();
                 while (it.next()) |kv| {
                     if (kv.value_ptr.pool_handle.eql(pool_handle)) {
-                        handle_to_remove = kv.key_ptr.*;
-                        break;
-                    }
-                }
-
-                if (handle_to_remove) |set_handle| {
-                    _ = self.shader_data_sets.remove(set_handle);
-                } else break;
-            }
-        }
-
-        fn removeTransientShaderDataSetsForFrame(self: *Self, frame_index: usize) void {
-            while (true) {
-                var handle_to_remove: ?Gfx.ShaderData.SetHandle = null;
-                var it = self.shader_data_sets.iterator();
-                while (it.next()) |kv| {
-                    if (kv.value_ptr.usage == .transient and kv.value_ptr.frame_index.? == frame_index) {
                         handle_to_remove = kv.key_ptr.*;
                         break;
                     }

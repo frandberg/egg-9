@@ -101,7 +101,9 @@ pub fn RenderContext(comptime frames: u32) type {
             self.command_pool.destroy(self.allocator, &self.core_handles);
         }
 
-        pub fn begin(self: *Self, resource_manager: *ResourceManager(frames)) !void {
+        /// Takes no `ResourceManager`: its only use here was resetting transient descriptor pools,
+        /// and there are none any more.
+        pub fn begin(self: *Self) !void {
             if (self.frame_ctx_idx != null) return error.FrameAlreadyActive;
 
             const frame_ctx_idx = self.frame_index % frames;
@@ -113,8 +115,7 @@ pub fn RenderContext(comptime frames: u32) type {
                 try ticket.wait(self.core_handles.device, std.math.maxInt(u64));
                 frame_ctx.ticket = null;
             }
-            try resource_manager.resetTransientShaderDataSetPools(frame_ctx_idx);
-            try self.command_pool.reset(&self.core_handles, frame_ctx_idx);
+                    try self.command_pool.reset(&self.core_handles, frame_ctx_idx);
 
             frame_ctx.begin();
 
@@ -239,24 +240,22 @@ pub fn RenderContext(comptime frames: u32) type {
             recorderFrom(ctx).activeRenderPass().bindShaderData(layout_handle, set_handle, slot);
         }
 
-        fn allocateTransientShaderDataSet(
+        /// The table element naming this offscreen target's image for the frame being recorded.
+        ///
+        /// Lives on the recorder because only it knows the frame. The addition happens in the
+        /// backend rather than the caller so the app never learns a slot number, which is what keeps
+        /// the frame depth invisible above this boundary.
+        fn offscreenTextureIndex(
             ctx: *anyopaque,
             set_handle: Gfx.ShaderData.SetHandle,
-            pool_handle: Gfx.ShaderData.SetPoolHandle,
-            layout_handle: Gfx.ShaderData.LayoutHandle,
-        ) anyerror!bool {
+            target_handle: Gfx.OffscreenTarget.Handle,
+        ) anyerror!u32 {
             const recorder = recorderFrom(ctx);
-            return try recorder.resource_manager.allocateTransientShaderDataSet(
+            return try recorder.resource_manager.offscreenTextureIndex(
                 set_handle,
-                pool_handle,
-                layout_handle,
+                target_handle,
                 recorder.frame_index,
             );
-        }
-
-        fn writeShaderData(ctx: *anyopaque, set_handle: Gfx.ShaderData.SetHandle, writes: []const Gfx.ShaderData.Write) anyerror!void {
-            const recorder = recorderFrom(ctx);
-            try recorder.resource_manager.writeShaderData(set_handle, writes, recorder.frame_index);
         }
 
         fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64, size: usize) anyerror!Gfx.Buffer.WriteDesc {
@@ -291,8 +290,7 @@ pub fn RenderContext(comptime frames: u32) type {
             .bindVertexBuffer = &bindVertexBuffer,
             .bindIndexBuffer = &bindIndexBuffer,
             .bindShaderData = &bindShaderData,
-            .allocateTransientShaderDataSet = &allocateTransientShaderDataSet,
-            .writeShaderData = &writeShaderData,
+            .offscreenTextureIndex = &offscreenTextureIndex,
             .beginBufferWrite = &beginBufferWrite,
             .endBufferWrite = &endBufferWrite,
             .cancelBufferWrite = &cancelBufferWrite,
