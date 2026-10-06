@@ -9,20 +9,17 @@ pub const RenderTarget = render_target.RenderTarget;
 
 const RenderPass = @This();
 
-pub const ClearValue = union(enum) {
-    none,
-    color: ColorClearValue,
-    depth_stencil: DepthStencilClearValue,
-};
-
 pub const ColorAttachment = struct {
     target: RenderTarget,
-    clear_value: ColorClearValue,
+    /// `null` loads what is already there instead of clearing. No default: a pass that does not say
+    /// is more likely to have forgotten than to have meant either one.
+    clear_value: ?ColorClearValue,
 };
 
 pub const DepthStencilAttachment = struct {
     target: RenderTarget,
-    clear_value: ClearValue = .{ .depth_stencil = .{ .depth = 1.0, .stencil = 0 } },
+    /// `null` loads the existing depth, for a second pass adding to what a first one wrote.
+    clear_value: ?DepthStencilClearValue = .{ .depth = 1.0, .stencil = 0 },
 };
 
 pub const ColorClearValue = union(enum) {

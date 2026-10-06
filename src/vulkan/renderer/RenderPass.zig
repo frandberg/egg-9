@@ -71,9 +71,9 @@ pub fn RenderPass(comptime frames: u32) type {
                     .image_layout = .color_attachment_optimal,
                     .resolve_mode = .{},
                     .resolve_image_layout = .undefined,
-                    .load_op = loadOpFor(.{ .color = attachment.clear_value }),
+                    .load_op = loadOpFor(attachment.clear_value),
                     .store_op = .store,
-                    .clear_value = clearValueToVk(.{ .color = attachment.clear_value }),
+                    .clear_value = colorClearValueToVk(attachment.clear_value),
                 };
             }
 
@@ -101,7 +101,7 @@ pub fn RenderPass(comptime frames: u32) type {
                     .resolve_image_layout = .undefined,
                     .load_op = loadOpFor(attachment.clear_value),
                     .store_op = .store,
-                    .clear_value = clearValueToVk(attachment.clear_value),
+                    .clear_value = depthStencilClearValueToVk(attachment.clear_value),
                 };
             } else null;
 
@@ -248,23 +248,23 @@ pub fn RenderPass(comptime frames: u32) type {
             return .{ .image = image, .attachment_usage = .color_attachment, .final_usage = .present };
         }
 
-        fn loadOpFor(clear_value: rendering.RenderPass.ClearValue) vk.AttachmentLoadOp {
-            return switch (clear_value) {
-                .none => .load,
-                .color, .depth_stencil => .clear,
-            };
+        fn loadOpFor(clear_value: anytype) vk.AttachmentLoadOp {
+            return if (clear_value == null) .load else .clear;
         }
 
-        fn clearValueToVk(clear_value: rendering.RenderPass.ClearValue) vk.ClearValue {
-            return switch (clear_value) {
-                .none => .{ .color = .{ .float_32 = .{ 0, 0, 0, 0 } } },
-                .color => |color| .{ .color = switch (color) {
-                    .float => |f| .{ .float_32 = f },
-                    .int => |i| .{ .int_32 = i },
-                    .uint => |u| .{ .uint_32 = u },
-                } },
-                .depth_stencil => |value| .{ .depth_stencil = .{ .depth = value.depth, .stencil = value.stencil } },
-            };
+        /// Vulkan wants a `clear_value` even when the load op is `.load`, where it is ignored.
+        fn colorClearValueToVk(clear_value: ?rendering.RenderPass.ColorClearValue) vk.ClearValue {
+            const color = clear_value orelse return .{ .color = .{ .float_32 = .{ 0, 0, 0, 0 } } };
+            return .{ .color = switch (color) {
+                .float => |f| .{ .float_32 = f },
+                .int => |i| .{ .int_32 = i },
+                .uint => |u| .{ .uint_32 = u },
+            } };
+        }
+
+        fn depthStencilClearValueToVk(clear_value: ?rendering.RenderPass.DepthStencilClearValue) vk.ClearValue {
+            const value = clear_value orelse return .{ .depth_stencil = .{ .depth = 1.0, .stencil = 0 } };
+            return .{ .depth_stencil = .{ .depth = value.depth, .stencil = value.stencil } };
         }
 
         fn indexTypeToVk(index_type: rendering.IndexType) vk.IndexType {
