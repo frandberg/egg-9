@@ -67,4 +67,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
     // `asset_ops` separately: a module's tests are not collected by a root that imports it, so
     // `asset_tool`'s step above does not reach the shared registry operations.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_ops })).step);
+    // `vulkan_api` for `Resources/OffscreenRunTable.zig` — the bindless run bookkeeping, which holds
+    // no device handle precisely so it can be tested here. Everything else in the backend needs a GPU.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.vulkan_api })).step);
 }

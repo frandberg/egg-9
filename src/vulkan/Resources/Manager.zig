@@ -16,6 +16,7 @@ const Target = @import("Target.zig");
 const Queue = @import("../Queue.zig");
 const TransferContext = @import("../TransferContext.zig");
 const Swapchain = @import("Swapchain.zig").Swapchain;
+const OffscreenRunTable = @import("OffscreenRunTable.zig").OffscreenRunTable;
 const format = @import("../format.zig");
 const utils = @import("utils");
 
@@ -38,30 +39,9 @@ pub fn ResourceManager(comptime frames: u32) type {
         const SamplerMap = std.AutoHashMapUnmanaged(Gfx.Sampler.Handle, Sampler);
         const ShaderDataLayoutMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.LayoutHandle, ShaderData.Layout);
         const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetPoolHandle, ShaderData.PersistentSetPool);
-        const ShaderDataSetMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetHandle, ShaderData.Set);
+        const ShaderDataSetMap = std.AutoArrayHashMapUnmanaged(Gfx.ShaderData.SetHandle, ShaderData.Set);
         const SwapchainMap = std.AutoHashMapUnmanaged(Gfx.Surface.Handle, Swapchain(frames));
         const OffscreenTargetMap = std.AutoHashMapUnmanaged(Gfx.OffscreenTarget.Handle, Target.OffscreenTarget(frames));
-        /// Where an offscreen target's `frames` consecutive table elements begin, per set it was written to.
-        const OffscreenPlacementKey = struct {
-            set: Gfx.ShaderData.SetHandle,
-            target: Gfx.OffscreenTarget.Handle,
-        };
-        /// Which binding the run is in, as well as where it starts — the binding is needed to give the run
-        /// back when the target is destroyed.
-        const OffscreenPlacement = struct {
-            base: u32,
-            binding: u32,
-        };
-        const OffscreenPlacementMap = std.AutoHashMapUnmanaged(OffscreenPlacementKey, OffscreenPlacement);
-        /// Where the next run may start, per binding it is written into.
-        const OffscreenRunKey = struct {
-            set: Gfx.ShaderData.SetHandle,
-            binding: u32,
-        };
-        const OffscreenRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, u32);
-        /// Runs given back by destroyed targets, reused before `offscreen_next_slot` advances. Without this a
-        /// window resize leaks a run per recreation and eventually exhausts the binding.
-        const OffscreenFreeRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, std.ArrayListUnmanaged(u32));
 
         const BufferHandle = Gfx.Buffer.Handle;
 
@@ -79,9 +59,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pipeline_layouts: PipelineLayoutMap = .empty,
         pipelines: PipelineMap = .empty,
         offscreen_targets: OffscreenTargetMap = .empty,
-        offscreen_placements: OffscreenPlacementMap = .empty,
-        offscreen_next_slot: OffscreenRunMap = .empty,
-        offscreen_free_runs: OffscreenFreeRunMap = .empty,
+        offscreen_runs: OffscreenRunTable(frames) = .{},
 
         pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) Self {
             return .{
@@ -98,11 +76,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 kv.value_ptr.destroy(&self.core_handles);
             }
             self.offscreen_targets.deinit(self.allocator);
-            self.offscreen_placements.deinit(self.allocator);
-            self.offscreen_next_slot.deinit(self.allocator);
-            var free_run_it = self.offscreen_free_runs.iterator();
-            while (free_run_it.next()) |kv| kv.value_ptr.deinit(self.allocator);
-            self.offscreen_free_runs.deinit(self.allocator);
+            self.offscreen_runs.deinit(self.allocator);
 
             var swapchain_it = self.swapchains.iterator();
             while (swapchain_it.next()) |kv| {
@@ -507,21 +481,25 @@ pub fn ResourceManager(comptime frames: u32) type {
             binding_index: u32,
             target_handle: Gfx.OffscreenTarget.Handle,
         ) !void {
-            const key = OffscreenPlacementKey{ .set = set_handle, .target = target_handle };
-            if (self.offscreen_placements.contains(key)) return;
-
             const set = self.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
             const layout = self.getShaderDataLayout(set.layout_handle) orelse return error.ShaderDataLayoutNotFound;
             const binding = layout.binding(binding_index) orelse return error.ShaderDataBindingNotFound;
             if (!binding.bindless) return error.OffscreenTargetNeedsBindlessBinding;
 
             const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
+            if (!target.sampled) return error.OffscreenTargetNotSampled;
 
-            const next_key = OffscreenRunKey{ .set = set_handle, .binding = binding_index };
-            // A run given back by a destroyed target first; only then fresh ground.
-            const reused: ?u32 = if (self.offscreen_free_runs.getPtr(next_key)) |free_runs| free_runs.pop() else null;
-            const base = reused orelse self.offscreen_next_slot.get(next_key) orelse 0;
-            if (base + frames > binding.count) return error.OffscreenTableFull;
+            const reservation = try self.offscreen_runs.reserve(
+                self.allocator,
+                set_handle,
+                binding_index,
+                target_handle,
+                binding.count,
+            );
+            const reserved = switch (reservation) {
+                .present => return,
+                .reserved => |reserved| reserved,
+            };
 
             var arena_state = std.heap.ArenaAllocator.init(self.allocator);
             defer arena_state.deinit();
@@ -531,14 +509,15 @@ pub fn ResourceManager(comptime frames: u32) type {
             for (resolved, 0..) |*write, slot| {
                 write.* = .{
                     .binding = binding_index,
-                    .array_element = base + @as(u32, @intCast(slot)),
+                    .array_element = reserved.placement.base + @as(u32, @intCast(slot)),
                     .value = .{ .texture = .{ .image_view = target.imageForFrame(slot).view } },
                 };
             }
-            try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved);
 
-            try self.offscreen_placements.put(self.allocator, key, .{ .base = base, .binding = binding_index });
-            if (reused == null) try self.offscreen_next_slot.put(self.allocator, next_key, base + frames);
+            // The one fallible step, and nothing has been recorded yet — so a failure here simply
+            // abandons the reservation.
+            try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved);
+            self.offscreen_runs.commit(reservation);
         }
 
         /// The table element naming `target`'s image for the frame currently recording.
@@ -552,10 +531,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             target_handle: Gfx.OffscreenTarget.Handle,
             frame_index: usize,
         ) !u32 {
-            const placement = self.offscreen_placements.get(.{
-                .set = set_handle,
-                .target = target_handle,
-            }) orelse return error.OffscreenTargetNotInShaderData;
+            const placement = self.offscreen_runs.find(set_handle, target_handle) orelse
+                return error.OffscreenTargetNotInShaderData;
             return placement.base + @as(u32, @intCast(frame_index));
         }
 
@@ -617,16 +594,18 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn freeShaderDataSet(self: *Self, set_handle: Gfx.ShaderData.SetHandle) void {
-            const set = if (self.shader_data_sets.fetchRemove(set_handle)) |kv| kv.value else {
+            const set = self.shader_data_sets.get(set_handle) orelse {
                 log.err("Trying to destroy non-existent shader data set: {f}", .{set_handle});
                 return;
             };
+            _ = self.shader_data_sets.swapRemove(set_handle);
 
             const pool = self.shader_data_set_pools.getPtr(set.pool_handle) orelse {
                 log.err("Trying to free shader data set {f} from missing pool: {f}", .{ set_handle, set.pool_handle });
                 return;
             };
 
+            self.offscreen_runs.releaseSet(set_handle);
             pool.free(&self.core_handles, set.handle, set.cost);
         }
 
@@ -652,7 +631,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 log.err("failed to wait for device idle before destroying offscreen target: {}", .{err});
             };
 
-            self.releaseOffscreenPlacements(target_handle);
+            self.offscreen_runs.releaseTarget(target_handle);
             target.destroy(&self.core_handles);
         }
 
@@ -661,45 +640,23 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// The descriptors are left pointing at the destroyed views. That is safe only because the
         /// binding is partially-bound and nothing samples an element it was not handed an index for —
         /// and the run is overwritten before it is handed out again.
-        fn releaseOffscreenPlacements(self: *Self, target_handle: Gfx.OffscreenTarget.Handle) void {
-            while (true) {
-                var found: ?OffscreenPlacementKey = null;
-                var it = self.offscreen_placements.iterator();
-                while (it.next()) |kv| {
-                    if (kv.key_ptr.target.eql(target_handle)) {
-                        found = kv.key_ptr.*;
-                        break;
-                    }
-                }
-
-                const key = found orelse break;
-                const placement = self.offscreen_placements.fetchRemove(key).?.value;
-
-                const run_key = OffscreenRunKey{ .set = key.set, .binding = placement.binding };
-                const entry = self.offscreen_free_runs.getOrPut(self.allocator, run_key) catch continue;
-                if (!entry.found_existing) entry.value_ptr.* = .empty;
-                entry.value_ptr.append(self.allocator, placement.base) catch {};
-            }
-        }
-
         pub fn getOffscreenTarget(self: *Self, target_handle: Gfx.OffscreenTarget.Handle) ?*Target.OffscreenTarget(frames) {
             return self.offscreen_targets.getPtr(target_handle);
         }
 
+        /// Drop every set the pool owned, and the table runs recorded against them.
+        ///
+        /// Those runs used to survive here: `FullscreenPass.deinit` destroys its pool with a live
+        /// placement every run, and the entries stayed keyed by a freed set handle for the rest of the
+        /// process.
         fn removeShaderDataSetsForPool(self: *Self, pool_handle: Gfx.ShaderData.SetPoolHandle) void {
-            while (true) {
-                var handle_to_remove: ?Gfx.ShaderData.SetHandle = null;
-                var it = self.shader_data_sets.iterator();
-                while (it.next()) |kv| {
-                    if (kv.value_ptr.pool_handle.eql(pool_handle)) {
-                        handle_to_remove = kv.key_ptr.*;
-                        break;
-                    }
-                }
+            var index = self.shader_data_sets.count();
+            while (index > 0) {
+                index -= 1;
+                if (!self.shader_data_sets.values()[index].pool_handle.eql(pool_handle)) continue;
 
-                if (handle_to_remove) |set_handle| {
-                    _ = self.shader_data_sets.remove(set_handle);
-                } else break;
+                self.offscreen_runs.releaseSet(self.shader_data_sets.keys()[index]);
+                self.shader_data_sets.swapRemoveAt(index);
             }
         }
 
