@@ -321,9 +321,17 @@ pub fn onEvent(self: *Application, evt: Event) !bool {
     return true;
 }
 
-/// One call: `SceneTarget` recreates colour and depth together and keeps their formats, so neither
-/// the renderer drawing into it nor the pass sampling it needs re-pointing.
+/// The scene is one call: `SceneTarget` recreates colour and depth together and keeps their formats,
+/// so neither the renderer drawing into it nor the pass sampling it needs re-pointing.
+///
+/// The surface needs telling too, and this is the app's job because the app is what created it. On
+/// macOS, Windows and X11 it is very nearly a no-op — the swapchain rebuilds itself from
+/// `VkSurfaceCapabilitiesKHR.currentExtent`, which is authoritative there, and this only marks it
+/// dirty a frame earlier than the driver's own `OutOfDateKHR` would. On Wayland `currentExtent` is
+/// `0xFFFFFFFF` and the swapchain has nothing to go on but the size it was last given, so without
+/// this it rebuilds itself at the old size forever.
 fn resizeTargets(self: *Application, size: math.Size2Du) !void {
+    try self.runtime_ctx.graphics().resizeSurface(self.surface_handle, size);
     try self.scene.resize(size);
 }
 

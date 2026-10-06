@@ -33,6 +33,18 @@ pub fn surfaceFormat(self: Context, surface_handle: Surface.Handle) !Format.Colo
     return try self.vtab.surfaceFormat(self.ctx, surface_handle);
 }
 
+/// Tell a surface its window changed size. Whoever created the surface owns this.
+///
+/// **Not optional, even though it looks it**, which is why this is spelled out. The swapchain rebuilds
+/// itself whenever the driver says `OutOfDateKHR` or `suboptimal`, and on macOS, Windows and X11 it
+/// picks the new extent out of `VkSurfaceCapabilitiesKHR.currentExtent`, so skipping this appears to
+/// work — the only difference is that the rebuild is scheduled a frame later. On Wayland
+/// `currentExtent` is `0xFFFFFFFF` by design and the surface has nothing to go on but the size it was
+/// last told, so a caller that never calls this gets a swapchain that rebuilds at the original size
+/// forever.
+///
+/// This had no caller at all until the sandbox gained one, which is how it came to be mistaken for
+/// dead surface.
 pub fn resizeSurface(self: Context, surface_handle: Surface.Handle, size: math.Size2Du) !void {
     try self.vtab.resizeSurface(self.ctx, surface_handle, size);
 }
