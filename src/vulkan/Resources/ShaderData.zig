@@ -110,8 +110,8 @@ pub const PersistentSetPool = struct {
         core_handles.device.destroyDescriptorPool(self.pool, core_handles.vk_allocator);
     }
 
-    pub fn allocate(self: *PersistentSetPool, core_handles: *const core.Handles, layout: *const Layout, cost: Gfx.ShaderData.SetPoolCapacity) !?vk.DescriptorSet {
-        if (!hasCapacity(self.capacity, self.used, cost)) return null;
+    pub fn allocate(self: *PersistentSetPool, core_handles: *const core.Handles, layout: *const Layout, cost: Gfx.ShaderData.SetPoolCapacity) !vk.DescriptorSet {
+        if (!hasCapacity(self.capacity, self.used, cost)) return error.ShaderDataSetPoolFull;
         const set = try allocateDescriptorSet(core_handles, self.pool, layout.handle);
         self.used.add(cost);
         return set;

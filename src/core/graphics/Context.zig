@@ -142,9 +142,12 @@ pub fn destroyShaderDataSetPool(self: Context, pool_handle: ShaderData.SetPoolHa
     self.vtab.destroyShaderDataSetPool(self.ctx, pool_handle);
 }
 
-pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandle, layout_handle: ShaderData.LayoutHandle) !?ShaderData.SetHandle {
+/// Fails with `error.ShaderDataSetPoolFull` when the pool has no room left for this layout, rather
+/// than reporting it as an absence: every caller wanted an error, and an optional only moved the
+/// conversion out to them.
+pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandle, layout_handle: ShaderData.LayoutHandle) !ShaderData.SetHandle {
     const set_handle = ShaderData.SetHandle.next();
-    if (!try self.vtab.allocateShaderDataSet(self.ctx, set_handle, pool_handle, layout_handle)) return null;
+    try self.vtab.allocateShaderDataSet(self.ctx, set_handle, pool_handle, layout_handle);
     return set_handle;
 }
 
@@ -258,7 +261,7 @@ pub const VTab = struct {
     destroyShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutHandle) void,
     createShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle, ShaderData.SetPoolDesc) anyerror!void,
     destroyShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle) void,
-    allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!bool,
+    allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!void,
     writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
     writeOffscreenTarget: *const fn (*anyopaque, ShaderData.SetHandle, u32, OffscreenTarget.Handle) anyerror!void,
     freeShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle) void,

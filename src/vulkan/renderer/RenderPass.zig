@@ -10,6 +10,9 @@ const Image = @import("../Resources/Image.zig");
 
 pub const AcquiredAttachment = struct {
     image: *Image,
+    /// What to transition into for this pass. Derived from the target's own format rather than from
+    /// which attachment slot it was named in, so a stencil-only target is not transitioned as depth.
+    attachment_usage: Image.Usage,
     final_usage: Image.Usage,
 };
 
@@ -60,7 +63,8 @@ pub fn RenderPass(comptime frames: u32) type {
                 if (acquired_attachment.final_usage != .undefined) {
                     try frame.addTarget(acquired_attachment.image, acquired_attachment.final_usage);
                 }
-                acquired_attachment.image.transition(cmd_buffer, .color_attachment);
+                if (acquired_attachment.attachment_usage != .color_attachment) return error.NotAColorAttachment;
+                acquired_attachment.image.transition(cmd_buffer, acquired_attachment.attachment_usage);
 
                 color_attachments[i] = vk.RenderingAttachmentInfo{
                     .image_view = acquired_attachment.image.view,
@@ -84,7 +88,11 @@ pub fn RenderPass(comptime frames: u32) type {
                     return error.InvalidRenderPassSize;
                 }
 
-                acquired.image.transition(cmd_buffer, .depth_attachment);
+                switch (acquired.attachment_usage) {
+                    .depth_attachment, .stencil_attachment => {},
+                    else => return error.NotADepthStencilAttachment,
+                }
+                acquired.image.transition(cmd_buffer, acquired.attachment_usage);
 
                 break :blk vk.RenderingAttachmentInfo{
                     .image_view = acquired.image.view,
@@ -214,6 +222,7 @@ pub fn RenderPass(comptime frames: u32) type {
                     // offscreen image is not owed back to anyone in a particular layout.
                     break :blk AcquiredAttachment{
                         .image = offscreen.imageForFrame(frame_index),
+                        .attachment_usage = offscreen.attachmentUsage(),
                         .final_usage = .undefined,
                     };
                 },
@@ -235,7 +244,8 @@ pub fn RenderPass(comptime frames: u32) type {
             surface_handle: Gfx.SurfaceHandle,
         ) anyerror!?AcquiredAttachment {
             const image = try resource_manager.acquireSurfaceImage(surface_handle) orelse return null;
-            return .{ .image = image, .final_usage = .present };
+            // A swapchain image is always colour, and is owed back in `present` layout at frame end.
+            return .{ .image = image, .attachment_usage = .color_attachment, .final_usage = .present };
         }
 
         fn loadOpFor(clear_value: rendering.RenderPass.ClearValue) vk.AttachmentLoadOp {

@@ -7,8 +7,10 @@ const vk_format = @import("../format.zig");
 const Image = @import("Image.zig");
 const vma = @import("vma");
 const memory_usage = @import("memory_usage.zig");
+const utils = @import("utils");
 
 const Gfx = engine_core.Graphics;
+const assert = utils.assert;
 
 /// An engine-owned render target: a depth buffer, or colour a later pass samples.
 ///
@@ -62,8 +64,12 @@ pub fn OffscreenTarget(comptime frames: u32) type {
             }
         }
 
-        /// The image this target uses for the frame occupying `frame_index`.
+        /// The image this target uses for the frame occupying slot `frame_index`.
+        ///
+        /// Already reduced to `0..frames` by `RenderContext`, which is the only thing that knows the
+        /// frame counter — the same contract `Buffer.Slots.forFrame` takes.
         pub fn imageForFrame(self: *Self, frame_index: usize) *Image {
+            assert(frame_index < frames, "frame slot {} out of range for a depth of {}", .{ frame_index, frames });
             return &self.images[frame_index];
         }
 

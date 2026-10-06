@@ -130,8 +130,11 @@ pub fn Slots(comptime frames: u32) type {
             switch (self.*) {
                 .static => |*buffer| return buffer,
                 .dynamic => |*buffers| {
+                    // Already reduced to `0..frames` by `RenderContext`; see `Target.imageForFrame`,
+                    // which takes the same contract.
                     const index = frame_index orelse return error.DynamicBufferNeedsFrameScopedWrite;
-                    return &buffers[index % frames];
+                    assert(index < frames, "frame slot {} out of range for a depth of {}", .{ index, frames });
+                    return &buffers[index];
                 },
             }
         }

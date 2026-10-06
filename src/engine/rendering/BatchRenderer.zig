@@ -198,8 +198,7 @@ pub fn init(
     });
     errdefer graphics.destroyShaderDataSetPool(shader_data_set_pool);
 
-    const texture_set = (try graphics.allocateShaderDataSet(shader_data_set_pool, shader_data_layout)) orelse
-        return error.ShaderDataSetPoolFull;
+    const texture_set = try graphics.allocateShaderDataSet(shader_data_set_pool, shader_data_layout);
 
     try graphics.writeShaderData(texture_set, &.{.{
         .binding = 0,

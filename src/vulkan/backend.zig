@@ -348,9 +348,9 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             self.resource_manager.destroyShaderDataSetPool(pool_handle);
         }
 
-        fn allocateShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, pool_handle: Graphics.ShaderData.SetPoolHandle, layout_handle: Graphics.ShaderData.LayoutHandle) anyerror!bool {
+        fn allocateShaderDataSet(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, pool_handle: Graphics.ShaderData.SetPoolHandle, layout_handle: Graphics.ShaderData.LayoutHandle) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            return try self.resource_manager.allocateShaderDataSet(set_handle, pool_handle, layout_handle);
+            try self.resource_manager.allocateShaderDataSet(set_handle, pool_handle, layout_handle);
         }
 
         fn writeShaderData(ctx: *anyopaque, set_handle: Graphics.ShaderData.SetHandle, writes: []const Graphics.ShaderData.Write) anyerror!void {

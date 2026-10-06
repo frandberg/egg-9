@@ -453,13 +453,13 @@ pub fn ResourceManager(comptime frames: u32) type {
             pool.destroy(&self.core_handles);
         }
 
-        pub fn allocateShaderDataSet(self: *Self, set_handle: Gfx.ShaderData.SetHandle, pool_handle: Gfx.ShaderData.SetPoolHandle, layout_handle: Gfx.ShaderData.LayoutHandle) !bool {
+        pub fn allocateShaderDataSet(self: *Self, set_handle: Gfx.ShaderData.SetHandle, pool_handle: Gfx.ShaderData.SetPoolHandle, layout_handle: Gfx.ShaderData.LayoutHandle) !void {
             if (self.shader_data_sets.contains(set_handle)) return error.ShaderDataSetAlreadyExists;
             const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
             const pool = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
             const cost = ShaderData.layoutCost(layout);
 
-            const descriptor_set = (try pool.allocate(&self.core_handles, layout, cost)) orelse return false;
+            const descriptor_set = try pool.allocate(&self.core_handles, layout, cost);
             errdefer pool.free(&self.core_handles, descriptor_set, cost);
 
             try self.shader_data_sets.put(self.allocator, set_handle, .{
@@ -468,7 +468,6 @@ pub fn ResourceManager(comptime frames: u32) type {
                 .pool_handle = pool_handle,
                 .cost = cost,
             });
-            return true;
         }
 
         pub fn getShaderDataSet(self: *const Self, set_handle: Gfx.ShaderData.SetHandle) ?*const ShaderData.Set {

@@ -94,8 +94,7 @@ pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !Fullscr
     });
     errdefer graphics.destroyShaderDataSetPool(shader_data_set_pool);
 
-    const source_set = (try graphics.allocateShaderDataSet(shader_data_set_pool, shader_data_layout)) orelse
-        return error.ShaderDataSetPoolFull;
+    const source_set = try graphics.allocateShaderDataSet(shader_data_set_pool, shader_data_layout);
 
     try graphics.writeShaderData(source_set, &.{.{
         .binding = 0,
