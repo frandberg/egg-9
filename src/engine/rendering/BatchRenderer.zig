@@ -26,6 +26,11 @@ pub const Desc = struct {
     /// Roughly 100 KB of descriptors, and partially-bound means the unwritten ones cost nothing at
     /// draw time — so this is sized generously rather than tuned. Exhausting it is
     /// `error.TextureTableFull` rather than a silent cap.
+    ///
+    /// Checked against `Graphics.Limits.max_bindless_textures` at `init`. The default fits every
+    /// device that meets the engine's requirements by a wide margin — the update-after-bind limit is
+    /// 1,000,000 on an M4 Pro — but a larger value asked for here would otherwise fail inside
+    /// descriptor-set-layout creation, where the number no longer appears.
     max_textures: u32 = 4096,
 };
 
@@ -150,6 +155,7 @@ pub fn init(
 ) !BatchRenderer {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
     if (desc.max_textures == 0) return error.EmptyTextureTable;
+    if (desc.max_textures > graphics.limits().max_bindless_textures) return error.TextureTableTooLarge;
 
     const buffers = try createQuadBuffers(allocator, graphics, desc.max_quads);
     errdefer destroyQuadBuffers(graphics, buffers);

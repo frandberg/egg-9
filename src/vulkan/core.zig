@@ -92,6 +92,9 @@ pub fn Core(comptime cfg: VulkanConfig) type {
         device: Device,
         memory_allocator: vma.Allocator,
         queues: Queue.Queues(queueConfig(cfg)),
+        /// Queried once. It was re-derived on every `limits()` call, with a fresh
+        /// `getPhysicalDeviceProperties` round trip each time, for a value that cannot change.
+        device_limits: Limits,
 
         const VulkanCore = @This();
 
@@ -210,6 +213,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
                 .debug_messenger = debug_messenger,
                 .physical_device = physical_device,
                 .device = device,
+                .device_limits = queryLimits(instance, physical_device),
                 .queues = queues,
                 .memory_allocator = memory_allocator,
             };
@@ -265,80 +269,44 @@ pub fn Core(comptime cfg: VulkanConfig) type {
         }
 
         pub fn limits(self: *const VulkanCore) Limits {
-            return limitsFromPhysicalDeviceProperties(self.instance.getPhysicalDeviceProperties(self.physical_device));
+            return self.device_limits;
         }
     };
 }
 
-fn limitsFromPhysicalDeviceProperties(properties: vk.PhysicalDeviceProperties) Limits {
-    const l = properties.limits;
-
-    const max_textures_per_shader_set = min2(
-        l.max_per_stage_descriptor_sampled_images,
-        l.max_descriptor_set_sampled_images,
-    );
-    const max_samplers_per_shader_set = min2(
-        l.max_per_stage_descriptor_samplers,
-        l.max_descriptor_set_samplers,
-    );
-    const max_texture_samplers_per_stage = min2(
-        l.max_per_stage_descriptor_sampled_images,
-        l.max_per_stage_descriptor_samplers,
-    );
-    const max_texture_samplers_per_pipeline_layout = min2(
-        l.max_descriptor_set_sampled_images,
-        l.max_descriptor_set_samplers,
-    );
-    const max_texture_samplers_per_shader_set = min2(
-        max_texture_samplers_per_stage,
-        max_texture_samplers_per_pipeline_layout,
-    );
-    const max_uniform_buffers_per_shader_set = min2(
-        l.max_per_stage_descriptor_uniform_buffers,
-        l.max_descriptor_set_uniform_buffers,
-    );
-    const max_storage_buffers_per_shader_set = min2(
-        l.max_per_stage_descriptor_storage_buffers,
-        l.max_descriptor_set_storage_buffers,
-    );
+/// The device's limits, queried once in `init`.
+///
+/// The update-after-bind sampled-image limit comes from `VkPhysicalDeviceDescriptorIndexingProperties`
+/// rather than from `VkPhysicalDeviceLimits`, which is the whole point of reporting it: the ordinary
+/// `maxPerStageDescriptorSampledImages` is 256 on an M4 Pro where the update-after-bind one is
+/// 1,000,000, and a bindless table is bounded by the latter.
+fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice) Limits {
+    var indexing: vk.PhysicalDeviceDescriptorIndexingProperties = undefined;
+    indexing.s_type = .physical_device_descriptor_indexing_properties;
+    indexing.p_next = null;
+    var properties2: vk.PhysicalDeviceProperties2 = .{
+        .properties = undefined,
+        .p_next = &indexing,
+    };
+    instance.getPhysicalDeviceProperties2(physical_device, &properties2);
+    const l = properties2.properties.limits;
 
     return .{
-        .shader_data = .{
-            .max_bound_sets = l.max_bound_descriptor_sets,
-            .max_textures_per_stage = l.max_per_stage_descriptor_sampled_images,
-            .max_textures_per_pipeline_layout = l.max_descriptor_set_sampled_images,
-            .max_textures_per_shader_set = max_textures_per_shader_set,
-            .max_samplers_per_stage = l.max_per_stage_descriptor_samplers,
-            .max_samplers_per_pipeline_layout = l.max_descriptor_set_samplers,
-            .max_samplers_per_shader_set = max_samplers_per_shader_set,
-            .max_texture_samplers_per_stage = max_texture_samplers_per_stage,
-            .max_texture_samplers_per_pipeline_layout = max_texture_samplers_per_pipeline_layout,
-            .max_texture_samplers_per_shader_set = max_texture_samplers_per_shader_set,
-            .max_uniform_buffers_per_stage = l.max_per_stage_descriptor_uniform_buffers,
-            .max_uniform_buffers_per_pipeline_layout = l.max_descriptor_set_uniform_buffers,
-            .max_uniform_buffers_per_shader_set = max_uniform_buffers_per_shader_set,
-            .max_storage_buffers_per_stage = l.max_per_stage_descriptor_storage_buffers,
-            .max_storage_buffers_per_pipeline_layout = l.max_descriptor_set_storage_buffers,
-            .max_storage_buffers_per_shader_set = max_storage_buffers_per_shader_set,
-            .max_resources_per_stage = l.max_per_stage_resources,
-        },
-        .buffers = .{
-            .max_uniform_buffer_range = l.max_uniform_buffer_range,
-            .max_storage_buffer_range = l.max_storage_buffer_range,
-            .min_uniform_buffer_offset_alignment = l.min_uniform_buffer_offset_alignment,
-            .min_storage_buffer_offset_alignment = l.min_storage_buffer_offset_alignment,
-        },
-        .textures = .{
-            .max_2d_size = l.max_image_dimension_2d,
-            .max_array_layers = l.max_image_array_layers,
-            .max_sampler_anisotropy = l.max_sampler_anisotropy,
-        },
+        .max_texture_2d_size = l.max_image_dimension_2d,
+        .max_texture_array_layers = l.max_image_array_layers,
+        .max_sampler_anisotropy = l.max_sampler_anisotropy,
         .max_shader_constants_size = l.max_push_constants_size,
+        // A binding has to satisfy the per-stage *and* the per-set bound, so the usable count is the
+        // smaller of the two.
+        .max_bindless_textures = @min(
+            indexing.max_per_stage_descriptor_update_after_bind_sampled_images,
+            indexing.max_descriptor_set_update_after_bind_sampled_images,
+        ),
+        .min_uniform_buffer_offset_alignment = l.min_uniform_buffer_offset_alignment,
+        .min_storage_buffer_offset_alignment = l.min_storage_buffer_offset_alignment,
+        .max_uniform_buffer_range = l.max_uniform_buffer_range,
+        .max_storage_buffer_range = l.max_storage_buffer_range,
     };
-}
-
-fn min2(a: u32, b: u32) u32 {
-    return @min(a, b);
 }
 
 fn queueConfig(comptime cfg: VulkanConfig) Queue.Config {
