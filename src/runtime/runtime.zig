@@ -37,6 +37,10 @@ pub fn Runtime(comptime config: Config) type {
 
         window_system: if (config.hasWindowSystem()) WindowSystemBackend else void,
         graphics: if (config.hasGraphics()) GfxBackend else void,
+        /// The Vulkan loader, held for its whole life rather than dropped at the end of `init`: it owns
+        /// the dynamic library every entry point was resolved from, so it has to outlive `graphics` and
+        /// be closed after it.
+        gfx_bootstrap: if (config.hasGraphics()) graphics_backend.Bootstrap else void,
         asset_manager: AssetManager(config),
 
         pub const Application = core.application.Application(config);
@@ -48,6 +52,18 @@ pub fn Runtime(comptime config: Config) type {
 
         const Self = @This();
 
+        /// **Every subsystem is built directly into `runtime`, and every `errdefer` names
+        /// `runtime.<field>` rather than a local.** That is not a style choice. The backends hold their
+        /// hash maps and array lists *by value*, so once a local has been copied into `runtime` the two
+        /// stop sharing state: anything allocated through `runtime.graphics` — by the asset manager, or
+        /// by the app inside `initApplication` — grows maps whose headers the local never sees.
+        /// Unwinding through the local then frees the stale headers and leaks everything added since.
+        /// That was real: a failing `onInit` leaked seven allocations made inside `ResourceManager` and
+        /// `TransferContext`.
+        ///
+        /// Which is also why the pieces cannot simply be built as locals and assigned at the end: an
+        /// `errdefer` cannot be cancelled, so a second set naming `runtime` would double-free whatever
+        /// the first set had already released.
         pub fn init(comptime App: type, allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map, desc: Desc) !*Self {
             const runtime = try allocator.create(Self);
             errdefer allocator.destroy(runtime);
@@ -55,42 +71,48 @@ pub fn Runtime(comptime config: Config) type {
             const window_system_api: ?core.WindowSystemApi = if (config.window_system) |ws| std.meta.activeTag(ws) else null;
             const graphics_api: ?core.GraphicsApi = if (config.graphics) |gfx| std.meta.activeTag(gfx) else null;
 
-            var gfx_bootstrap = if (graphics_api) |gfx_api| try graphics_backend.Bootstrap.init(gfx_api, window_system_api, allocator, environ) else void{};
-            errdefer if (config.graphics != null) gfx_bootstrap.deinit();
-
-            var window_system = if (window_system_api) |ws_api|
-                try WindowSystemBackend.init(allocator, ws_api)
-            else
-                void{};
-            errdefer if (config.window_system != null) window_system.deinit();
-
-            var graphics = if (config.graphics != null)
-                try GfxBackend.init(allocator, gfx_bootstrap, window_system_api, environ)
-            else
-                void{};
-            errdefer if (config.graphics != null) graphics.deinit();
-
-            var frame_arena = std.heap.ArenaAllocator.init(allocator);
-            errdefer frame_arena.deinit();
-
-            const sd = try shutdown.install(&runtime.is_running);
-
+            // Everything that owns nothing yet, so the fields below can be filled in place. `is_running`
+            // in particular has to hold its initial value before `shutdown.install` takes its address —
+            // that call used to happen first, against uninitialized memory, and was then overwritten by
+            // this assignment.
             runtime.* = Self{
                 .allocator = allocator,
                 .io = io,
                 .application = core.application.reflect.applicationFor(config, App),
                 .application_state = null,
-                .frame_arena = frame_arena,
+                .frame_arena = undefined,
                 .fixed_time_step = desc.fixed_time_step,
                 .controls = .{},
-                .window_system = window_system,
-                .graphics = graphics,
+                .window_system = undefined,
+                .graphics = undefined,
+                .gfx_bootstrap = undefined,
                 .asset_manager = undefined,
-                .shutdown = sd,
+                .shutdown = .{},
             };
 
-            // After the struct is in place: `graphicsContext()` is a fat pointer into `runtime.graphics`,
-            // so taking it from the local above would leave the manager pointing at a moved-from backend.
+            runtime.frame_arena = std.heap.ArenaAllocator.init(allocator);
+            errdefer runtime.frame_arena.deinit();
+
+            if (comptime config.hasWindowSystem()) {
+                runtime.window_system = try WindowSystemBackend.init(allocator, window_system_api.?);
+            }
+            errdefer if (comptime config.hasWindowSystem()) runtime.window_system.deinit();
+
+            if (comptime config.hasGraphics()) {
+                // The loader outlives the backend built on it: it owns the dynamic library every Vulkan
+                // entry point was resolved from, so it is stored and closed last rather than dropped here.
+                runtime.gfx_bootstrap = try graphics_backend.Bootstrap.init(graphics_api.?, window_system_api, allocator, environ);
+            }
+            errdefer if (comptime config.hasGraphics()) runtime.gfx_bootstrap.deinit();
+
+            if (comptime config.hasGraphics()) {
+                runtime.graphics = try GfxBackend.init(allocator, runtime.gfx_bootstrap, window_system_api, environ);
+            }
+            errdefer if (comptime config.hasGraphics()) runtime.graphics.deinit();
+
+            runtime.shutdown = try shutdown.install(&runtime.is_running);
+            errdefer shutdown.uninstall(&runtime.shutdown, &runtime.is_running);
+
             {
                 const asset_root = try assets.rootPath(allocator, io);
                 defer allocator.free(asset_root);
@@ -102,6 +124,15 @@ pub fn Runtime(comptime config: Config) type {
                 );
             }
             errdefer runtime.asset_manager.deinit();
+
+            // The app submits nothing during `onInit`, but it does create GPU resources, and the
+            // unwinding below destroys the device. Matching `deinit`'s wait costs one stall on a path
+            // that is about to abort anyway.
+            errdefer if (comptime config.hasGraphics()) {
+                runtime.graphicsBackend().waitIdle() catch |err| {
+                    std.log.err("failed to wait for graphics idle while unwinding runtime init: {}", .{err});
+                };
+            };
 
             try runtime.initApplication();
 
@@ -120,6 +151,9 @@ pub fn Runtime(comptime config: Config) type {
             self.frame_arena.deinit();
             if (config.graphics != null) {
                 self.graphics.deinit();
+                // After the backend: closing the library while any Vulkan function pointer resolved from
+                // it is still reachable would be a use-after-unload.
+                self.gfx_bootstrap.deinit();
             }
             if (config.window_system != null) {
                 self.window_system.deinit();

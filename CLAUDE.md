@@ -637,6 +637,28 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     compile time by which services are enabled. It owns program lifecycle only — no game scene data.
     `context()` is where services are handed to the app; add one there, on `RuntimeServices`, and on
     `Config`.
+    - **`init` builds every subsystem straight into `runtime`, and every `errdefer` names
+      `runtime.<field>` — never a local.** The backends hold their hash maps and array lists *by
+      value*, so the moment a local is copied into `runtime` the two stop sharing state: anything
+      allocated through `runtime.graphics` afterwards — by the asset manager, or by the app inside
+      `initApplication` — grows maps whose headers the local never sees. Unwinding through the local
+      frees the stale headers and leaks the rest. That was real and measured: a failing `onInit` leaked
+      seven allocations made inside `ResourceManager` and `TransferContext`, and it is zero now.
+      - The old shape had the right *comment* — `graphicsContext()` must come from `runtime.graphics`
+        because it is a fat pointer — and the wrong errdefers, which is the easy half to miss.
+      - Building as locals and assigning at the end cannot be rescued by adding a second set of
+        errdefers: an `errdefer` cannot be cancelled, so both sets would run and double-free.
+      - `shutdown.install` takes `&runtime.is_running`, so it has to come *after* the struct assignment.
+        It used to come before, against uninitialized memory, and the assignment then overwrote the
+        value it had been handed — and there was no `errdefer uninstall`, so a failed init left a signal
+        handler pointing at memory `allocator.destroy(runtime)` had just released.
+      - The unwind path waits for device idle, matching `deinit`. The app submits nothing during
+        `onInit`, but it does create GPU resources and the unwind destroys the device.
+    - **`gfx_bootstrap` is a field, not a local.** It owns the dynamic library every Vulkan entry point
+      was resolved from, so it must outlive `graphics` and be closed after it — as a local it simply
+      went out of scope at the end of `init` and the library stayed open for the process lifetime.
+      `deinit` closes it after `graphics.deinit()`; closing it earlier would unload the code behind
+      every function pointer still reachable.
   - `AssetManager/` + `assets.zig` — the runtime asset loader and its `core.Assets` adapter. The
     runtime owns it because *where assets live on disk* is a packaging concern: `assets.rootPath`
     resolves `install_options.assets_subpath` against the executable's own directory, so an install
