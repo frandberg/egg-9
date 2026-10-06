@@ -330,6 +330,7 @@ pub fn Swapchain(comptime frames: u32) type {
             };
 
             const swapchain = try core_handles.device.createSwapchainKHR(&create_info, core_handles.vk_allocator);
+            errdefer core_handles.device.destroySwapchainKHR(swapchain, core_handles.vk_allocator);
 
             // `min_image_count` above is a *minimum*: the driver is free to create more. Ask for the real
             // count against the full buffer rather than against what we requested, or a driver that gives us
@@ -337,9 +338,17 @@ pub fn Swapchain(comptime frames: u32) type {
             var images: [max_swapchain_images]vk.Image = undefined;
             var actual_image_count: u32 = max_swapchain_images;
             const result = try core_handles.device.getSwapchainImagesKHR(swapchain, &actual_image_count, &images);
-            assert(result == .success, "failed to acquire swapchain image: {s}\n", .{@tagName(result)});
+            // `.incomplete` means the driver has more images than `max_swapchain_images` holds, so the
+            // ones past the end would never get a view, a `render_finished` semaphore, or a layout
+            // transition. An error rather than an assert: the assert compiled out in ReleaseFast and
+            // left the truncated set in use.
+            if (result != .success) return error.TooManySwapchainImages;
 
             var attachments: [max_swapchain_images]Image = undefined;
+            var created_views: usize = 0;
+            errdefer for (attachments[0..created_views]) |created| {
+                core_handles.device.destroyImageView(created.view, core_handles.vk_allocator);
+            };
             for (images[0..actual_image_count], 0..) |image, i| {
                 const view_create_info: vk.ImageViewCreateInfo = .{
                     .image = image,
@@ -366,6 +375,7 @@ pub fn Swapchain(comptime frames: u32) type {
                     .size = .{ .width = extent.width, .height = extent.height },
                     .last_usage = .undefined,
                 };
+                created_views += 1;
             }
 
             const semaphores = if (old_swapchain) |old_sc| old_sc.semaphores else try Semaphores.init(core_handles.device, core_handles.vk_allocator);
