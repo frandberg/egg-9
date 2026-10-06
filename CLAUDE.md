@@ -25,22 +25,39 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
 
 - `zig build` — build the engine and the sandbox app.
 - `zig build sandbox` — build and run the sandbox app.
-- `zig build test` — run the `asset`, `core` and `engine` tests (registry/manifest/atlas JSON
-  round-trips, uuid parsing, `ensureEntry` reconciliation, the atlas pixels-to-texcoords
-  conversion, and `BatchRenderer`'s draw order, view culling and camera bounds). Scoped to those on
+- `zig build test` — run the `asset`, `utils`, `core` and `engine` tests (registry/manifest/atlas
+  JSON round-trips, uuid parsing, the artifact-path scheme, the default asset-name rule,
+  `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords conversion, and
+  `BatchRenderer`'s draw order, view culling and camera bounds). Scoped to those on
   purpose: it stays runnable while the rest of the tree is mid-refactor. Add modules to `addAssetTests` in `build.zig` as they gain
   tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
-- `zig build update-registry` — reconcile `sandbox/build.zig`'s `sandbox_assets` into
-  `sandbox/assets/registry.json`. **Opt-in and never part of the default build**, because it writes
-  a committed source file and because the artifact graph is built from `registry.json` at
-  *configure* time — so a newly declared asset needs this run once before an ordinary `zig build`
-  can see it. Reports `cached` and leaves the file byte-identical when nothing changed.
-- `zig build install` — builds and installs the app **and its assets**: artifacts plus the
+- `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_tool`:
+
+  ```sh
+  zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb
+  zig build asset-reg -- add --shader=shaders/post.frag --stage=fragment
+  zig build asset-reg -- set --name=hero --color-space=srgb
+  zig build asset-reg -- remove --name=hero
+  zig build asset-reg -- list
+  ```
+
+  **Opt-in and never part of the default build**: it writes a committed source file, and the
+  artifact graph is built from `registry.json` at *configure* time, so an asset you add is visible
+  to the *next* `zig build`. The `--` is forced rather than chosen — see `build/assets/` below.
+  Going through `zig build` is also deliberate: it is the ecosystem-normal shape for a dev tool
+  (`npm run x -- args`, `cargo run --bin x -- args`, `./gradlew x`, both of the first two carrying
+  the same `--`) and the only established one in Zig, where build steps are the toolchain's sole
+  entry point. The binary is installed too, and `--registry` is optional — it falls back to the
+  nearest `registry.json` at or above the working directory — so
+  `cd sandbox/assets && ../../zig-out/bin/asset_tool list` works, which is also the route where the
+  shell can complete the anchor-relative paths the registry stores.
+- `zig build install` — builds and installs the app and its assets. For a `.default` build that is
+  the executable plus `manifest.json` alone; the artifacts stay in the build cache and the manifest
+  names them absolutely. For `portable`/`dist` it is the full tree: artifacts plus the
   generated `manifest.json` land in `<install-root>/Resources/Assets/artifacts/`, asset sources
-  alongside them in `src/` for everything but a dist build (the manifest itself is identical for
-  every kind). There is deliberately no separate
+  alongside them in `src/` for a portable build only. There is deliberately no separate
   "build the assets" step — installing is what produces them, so there is only ever one copy and
   one location to inspect.
 - `zig build -DSBInstallKind=portable|dist` — build the sandbox for portable/dist installation
@@ -73,6 +90,7 @@ layers depend on interfaces, not concrete backend types.
 
 ```
 math, utils                     leaf modules — no engine dependencies
+  └─ asset                      asset vocabulary and file formats (utils, for `Uuid`)
   └─ core                       backend-agnostic interfaces (src/core/)
        └─ engine ("egg-9")      camera/rendering, built on core interfaces
             └─ sandbox          sample Application implementing the core.Application interface
@@ -571,7 +589,7 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     exit its loop (this is what the sandbox smoke-test workflow above relies on).
 - **`sandbox/build.zig`** — the example's own build, beside the code it builds. Every
   sandbox-specific value lives here and nowhere else: the registry/source paths, the bundle config,
-  the `"Sandbox"` name, `SBInstallKind`, the `sandbox_assets` specs. If one of those appears under
+  the `"Sandbox"` name, `SBInstallKind`. If one of those appears under
   `build/`, it is in the wrong file.
 - **`sandbox/`** — a concrete `Application` (`sandbox/src/Application.zig`) declaring its own
   `Config` and implementing `onInit`/`onDeinit`/`onUpdate`/`onEvent`/`onRender` (the method set
@@ -580,9 +598,20 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   `app_desc` for the runtime to consume. Game/scene data (camera, batch renderer) lives here, owned
   by the app. The asset *manager* does not: the app names assets by uuid and gets them from
   `ctx.assets()`.
+  - **`sandbox/assets/` is the asset tree with `registry.json` at its root**, which is what makes
+    the registry's own directory the single anchor for every `source_path` — see `src/assets/`
+    below. The five entries are fixtures, and two of them are chosen rather than arbitrary:
+    - `test_alpha.png` is RGBA with a left-to-right alpha ramp, so blending is *observable*. The
+      other texture is opaque, and against it blended and unblended output are identical.
+    - `test_atlas` covers all four frame shapes on purpose — plain, trimmed, rotated, and
+      rotated-and-trimmed — because those conventions are ones this engine *picks* rather than
+      reads from the format.
+    - Every one declares `color_space: srgb`. That is not a default; see `AssetManager` above for
+      why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
 - **`build.zig`** (root) — the package's build-time API. A downstream `build.zig` doing
   `@import("egg_9")` sees this namespace and **nothing else**, so anything a consumer needs must be
-  re-exported here: currently `App` and `assets`. Modules and artifacts travel the other route —
+  re-exported here: currently `App` and `assets` (`Tools`, `createArtifacts`, `createManifest`,
+  `assetNames`, `registryCommand`, `sourceTree`). Modules and artifacts travel the other route —
   `dep.module("egg-9")`, `dep.module("asset")`, `dep.artifact("mr_glsl")`.
   - **The `b` you are handed is the caller's.** An exported function that does `b.path("src/…")` or
     `b.dependency("…")` resolves against the *consumer's* tree and `build.zig.zon`. Engine-owned
@@ -605,32 +634,59 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     so `app.install(kind)` is a method rather than a second namespace re-describing the same thing.
     Holding `name` as a field is what stops the executable name, `app_name` and `bundle_name`
     drifting apart. Re-exports the install vocabulary so callers need only this file.
-  - `assets/assets.zig` + `assets/UpdateRegistry.zig` — the asset build graph; `internal/shaders.zig`
+  - `assets/assets.zig` — the asset build graph; `internal/shaders.zig`
     — `compileShader`. `internal/` holds what a downstream consumer would never call directly
     (`createModules` isn't even cross-package callable: its `b.path("src/…")` would resolve against
     the *consumer's* tree).
   - `app/install.zig` — the packaging implementation (plain install, portable, macOS `.app` bundle
     with Info.plist generation and Vulkan SDK/MoltenVK bundling). Imports only `std` and
     `assets.zig`; it must **not** import `App.zig`, or the two become an import cycle.
-  - **Every install kind installs the asset artifacts and `manifest.json`**, including `.default` —
-    otherwise the ordinary `zig build sandbox` workflow has nothing to load. This is the *only*
-    place assets get built; `sandbox/build.zig` does not install an asset directory of its own, and
-    shouldn't — a second `createArtifacts` call would build a parallel graph writing the same
-    content to a different path. Asset *sources* are
-    installed too, except for `.dist`. `assetsSubpath` is the single definition of where the
-    artifacts sit relative to the installed executable, handed to the runtime as an
-    `install_options` **string** — never an `addOptionPath`, which would bake this machine's build
-    cache path into the binary.
-- **`src/assets/`** (module `asset`) — the asset vocabulary and both file formats.
-  - **Pure `std`: this module has no named imports and must never gain one.** That is load-bearing,
-    not stylistic — `build/assets/assets.zig` `@import`s these files by relative path, and build.zig's own
-    compilation can only resolve `std`. The invariant is what lets the build graph *share* the
-    registry/manifest code instead of re-implementing it, which it used to. Check with
-    `grep -rn '@import("' src/assets/ | grep -v '\.zig")'` — it must report nothing but `std`.
+  - **Every install kind installs `manifest.json`; only the packaged kinds install the artifacts.**
+    A `.default` build leaves them in the build cache and names them by absolute path inside the
+    manifest, so `zig-out` holds the executable and that one file — nothing else. Copying the whole
+    asset tree into `zig-out` bought a dev build nothing, since `createArtifacts` already produces a
+    content-addressed `WriteFile` directory that is perfectly good to read from.
+    - The manifest still goes in for *every* kind, because otherwise the ordinary
+      `zig build sandbox` workflow has nothing to load. The source tree a portable build installs
+      to `Resources/Assets/src/` is the directory `registry.json` lives in, so the registry ships
+      beside the sources it describes — correct, since it is authoring data a dist build strips
+      wholesale. This is the *only* place assets get built;
+      `sandbox/build.zig` does not install an asset directory of its own, and shouldn't — a second
+      `createArtifacts` call would build a parallel graph writing the same content to a different
+      path. Asset *sources* are installed for `.portable` only, never `.default` or `.dist`.
+    - **The absolute paths are in the manifest, not in the binary.** `assetsSubpath` is still the
+      single definition of where artifacts sit relative to the installed executable, handed to the
+      runtime as an `install_options` **string** — still never an `addOptionPath`. That was the
+      obvious alternative and it loses twice: it bakes a cache path into the *executable*, and it
+      makes every asset edit relink it. Rewriting a JSON file instead costs nothing, and
+      `AssetManager.resolve` already passed absolute paths through untouched, so the runtime needed
+      no change at all.
+    - What a `.default` build gives up is relocatability: copy `zig-out` elsewhere, or let the cache
+      be collected, and it stops finding its assets. That is correct for a dev build and is exactly
+      what `.portable` exists to be the opposite of.
+- **`src/assets/`** (module `asset`) — the asset vocabulary and both file formats, in two layers
+  split by whether a thing needs an asset's *identity*.
+  - **`src/assets/format/` is pure `std` and no file in it may ever gain a named import.** That is
+    load-bearing, not stylistic — `build/assets/assets.zig` and `build/internal/shaders.zig`
+    `@import` these files by relative path, and build.zig's own compilation can resolve nothing but
+    `std`: a named module cannot be injected into it, because modules only exist once `build()`
+    runs. The invariant is what lets the build graph *share* `Kind`, `MetaData`, `AssetSpec` and the
+    artifact-path scheme instead of re-implementing them. Check with
+    `grep -rn '@import("' src/assets/format/ | grep -v '\.zig")'` — it must report nothing but `std`.
     Formats only: *producing* artifacts is not here — see `build/assets/assets.zig`.
-  - `uuid.zig` — `Uuid(tag)`, a v4 uuid newtype with `jsonStringify`/`jsonParse` hooks so uuids
-    round-trip as canonical strings everywhere. Lives here, not in `utils`, because `asset` is its
-    only consumer and because `utils` is a named module (see the invariant above).
+  - **Everything above `format/` — `Uuid`, the handles, `Registry`, `Manifest` — imports `utils`,
+    so the build graph cannot see it at all.** It reaches those through `asset_tool` instead; see
+    `src/tools/asset_tool/`. The directory split is what makes the purity rule checkable with one
+    grep rather than being a claim about a file list.
+  - **`Uuid(tag)` lives in `utils`, not here** — reversed from the original placement, and worth the
+    note because the old rationale ("`asset` is its only consumer, and `utils` is a named module")
+    reads convincingly. The first half stopped being true once serialized entities needed the same
+    generic; reaching it as `@import("asset").Uuid` would have been backwards layering. The second
+    half is a real obstacle, not an argument: gaining `@import("utils")` is exactly what put
+    `Registry`/`Manifest` out of the build's reach, and `asset_tool` is the answer to it. The
+    alternative considered was relative-importing `src/utils/uuid.zig` from build scripts, which
+    works — but only by moving the "must never gain a named import" constraint onto that file
+    forever, where nobody would expect it.
   - `Kind` (texture/shader); `Uuid` (a kind-less asset id, what the file format stores) and the
     kind-typed `Handle`/`TextureHandle`/`ShaderHandle` built from it (`Handle.fromUuid`), which
     exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
@@ -670,8 +726,35 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       from TexturePacker's own example, where a rotated frame's `frame` matches its
       `spriteSourceSize` rather than being transposed. Both halves are pinned by tests that were
       checked to fail when inverted, not merely to pass.
-  - `registry.json` is the **source of truth**: hand-authorable and committed. `Registry.AssetSpec`
-    + `Registry.ensureEntry` let a build declare entries it requires — see `UpdateRegistry` below.
+  - `registry.json` is the **source of truth**: hand-authorable, committed, and edited by
+    `asset_tool add`/`remove` rather than declared anywhere else.
+  - **The registry is tool-authored, not build-declared, and that reversed an earlier design.**
+    `sandbox/build.zig` used to hold a `[_]assets.AssetSpec` slice that `Registry.sync` reconciled
+    into the file, driven by `zig build update-registry`. It worked, and it cost: a generated
+    declaration `WriteFile`, a cached sync `Run`, a `std.Build.Step.UpdateSourceFiles` step, prune
+    semantics for entries the slice omitted, and two descriptions of the same assets that a command
+    had to keep agreeing. All of that to do what `add` does in one call.
+    - The deciding argument is not the machinery, it is the **interface count**: an editor will want
+      to add assets too, and it is not going to edit a Zig build script. One tool that owns the
+      registry serves the build, the command line and a future editor identically.
+    - What the declarative form had going for it, and what was given up: a fresh checkout could
+      reconstruct the whole registry from Zig, and asset metadata was type-checked at compile time.
+      The second half is recovered — `add`'s flags are generated from `MetaData` and converted
+      against the real types, so a bad value is rejected at the point of entry instead of compiling
+      and loading wrong.
+  - **One anchor for every asset path: the directory `registry.json` lives in.** Both the path you
+    type and the path stored are relative to it, with no cwd fallback and no second convention. The
+    restriction is the point — **the path you type is the path stored, verbatim**, so there is no
+    relativization, no `std.fs.path.relative`, and nothing that can disagree with itself.
+    - That is why the asset tree sits *beside* `registry.json` (`sandbox/assets/{registry.json,
+      textures/, shaders/, atlases/}`) rather than under a `src/` level. The alternative was
+      prefixing every `source_path` with `src/`; moving the tree instead left the committed registry
+      byte-identical.
+    - It also removed `AssetInfo`'s `root`/`source_root_path` pair, which this file used to list as
+      a known hazard: both are `dirname(registry_path)` now, so `AssetInfo` carries `registry_path`
+      and nothing else about paths, and `--source-root` never had to exist on the tool.
+    - The cost is real but small: `--texture=textures/hero.png` is anchor-relative, so it will not
+      tab-complete from the repo root.
   - **Cross-asset references: the format already allows them; `source_path` must not become a
     union.** `Uuid` carries `jsonStringify`/`jsonParse` hooks and `MetaData` is a `union(Kind)` that
     `std.json` derives, so any kind can declare a reference field with no change to `Entry`,
@@ -694,13 +777,29 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       `Uuid`, so validation derives the expected kind from the field's type instead of being told —
       then extend `validate` to check it resolves, is the right kind, and forms no cycle.
   - `manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
-    and never hand-authored. Carries the `shaders/<name>.spv` / `textures/<name>` /
-    `atlases/<name>` artifact-path scheme (`artifactPath`) — **the single definition**, called both
+    and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` scheme
+    lives in `format/artifact_path.zig` (`artifactPath`) — **the single definition**, called both
     when writing `manifest.json` and when deciding where the build writes artifacts, so the two
-    cannot drift. An atlas is the one entry that installs a *second* artifact, its page image, and
-    that one is named by `meta.image` inside the layout rather than derived here — so there is still
-    only one scheme.
-  - **The manifest holds only what the runtime reads.** `Entry` is `{ artifact_path, metadata }` —
+    cannot drift. It sits in `format/` rather than here because the build needs it and cannot import
+    this file.
+    - `atlasPagePath` is in the same file for the same reason, and because the rule it encodes —
+      the page image sits beside its layout, named by `meta.image` — has three callers that must
+      agree: the build copying the page beside the layout artifact, the build resolving the page's
+      *source*, and `AssetManager` deriving the page from `Entry.artifact_path` at load time. It was
+      written out twice before, in the build and in the loader.
+    - **`fromRegistry` takes an `artifact_root: ?[]const u8`**, and that is what lets a default
+      build install `manifest.json` without the artifacts beside it: `null` leaves paths relative
+      for a packaged build, a root makes them absolute into the build cache. The join lives here
+      rather than in `asset_tool` so path construction stays beside `artifactPath` where it is
+      tested, and the tool contributes no path code of its own. A common prefix cannot disturb the
+      sort by `artifact_path`.
+  - **The manifest must never carry authoring identity**, and `test "the manifest carries nothing
+    the runtime does not read"` pins the three that matter. One field does ride along that nothing
+    at runtime reads — `shader.MetaData.stage`, which exists for the compiler — because
+    `Registry.Entry` and `Manifest.Entry` share one `MetaData` union. Splitting them would cost a
+    second union, a conversion and a per-kind switch, which is the "second shape to drift" the
+    single union exists to prevent, so the sharing stays and this is recorded rather than fixed.
+  - `Entry` is `{ artifact_path, metadata }` —
     no `uuid` (that is the map key), and no `name` or `source_path`. Those are *authoring*
     concepts: a name exists so developers can write `asset_names.test_texture` instead of a uuid,
     and that file is generated from the **registry**. Neither appears in the JSON either. Don't
@@ -717,8 +816,9 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     (`inline for (@typeInfo(Entry).@"struct".fields)`), so adding a field still needs no
     serialization change and there is no second shape to drift. `parse` uses
     `ignore_unknown_fields` so an element may carry the `uuid` key `Entry` lacks.
-  - One `manifest.json` for every install kind — there is nothing in it to strip. `strip_source`
-    survives only in `installAssets`, deciding whether `Assets/src/` is installed.
+  - One `manifest.json` *shape* for every install kind — there is nothing in it to strip. What
+    differs is only how its paths read: absolute into the build cache for `.default`, relative for
+    the packaged kinds. See `install.zig` above for why.
 - **Shader compilation** — `mr_glsl` (a pinned URL dep) is the one GLSL→SPIR-V compiler, used by
   both the asset pipeline and the engine's internal `batch.vert`/`batch.frag`. It builds glslang and
   SPIRV-Tools from source, so `zig build` needs no Vulkan SDK installed. It has no runtime role,
@@ -733,12 +833,35 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   - It has to stay a separate executable. build.zig's own binary is linked before `build()` runs,
     so no restructuring lets a linked-in compiler be called from a build script or from a custom
     `Step`'s `make`.
-- **`build/assets/`** — the build-graph side, and the payoff for the
-  pure-std invariant: `assets.zig` `@import`s `../../src/assets/root.zig` **wholesale** by
-  relative path and uses `asset.Registry`/`asset.Manifest` directly. It holds no copy of the entry
-  shape, no second JSON parser, and no second artifact-path scheme. `manifest.json` is rendered at
-  configure time (`renderManifest`) with no subprocess at all, since its content is fully
-  determined by `registry.json`.
+- **`build/assets/`** — the build-graph side, and the payoff for the pure-std invariant:
+  `assets.zig` `@import`s `../../src/assets/format/format.zig` by relative path and uses
+  `Kind`/`MetaData`/`AssetSpec`/`artifactPath` directly. It holds no copy of the entry shape and no
+  second artifact-path scheme.
+  - **It reads `registry.json` as `[]AssetSpec`, with `ignore_unknown_fields`.** `AssetSpec` is
+    precisely a `Registry.Entry` minus its `uuid`, so that one option drops the key the build has no
+    type for and the build gets a *typed* view of the file while never handling an identity. That is
+    what keeps `src/utils/uuid.zig` an ordinary file with no purity constraint on it. The
+    alternative — a build-local struct mirroring `Entry` — is the second shape this whole
+    arrangement exists to avoid.
+  - **`manifest.json` and `asset_names.zig` are `Run` outputs of `asset_tool`, not configure-time
+    strings.** They have to be, because both need uuids. The side benefit is the caching: each is
+    hashed on `registry.json`'s *contents* plus the tool binary, so they regenerate only on a real
+    change. Before, both were re-rendered on every configure, `registry.json` was read from disk
+    twice per configure (`assetNames` and `createArtifacts` each called `readRegistry`), and each
+    atlas layout twice.
+  - **`createArtifacts` must not put `manifest.json` in the merged directory.** A `.default` build
+    names those artifacts by that directory's absolute path, and a `WriteFile` directory's path *is*
+    a digest of its contents — a manifest living inside it would change the hash it is trying to
+    name. `createManifest` is a separate step, installed as a single file.
+  - **`addDirectoryArg`/`addPrefixedDirectoryArg` hash the resolved path *string*, never the
+    directory's contents** (`Run.zig` `.decorated_directory` does `man.hash.addBytes(resolved_arg)`
+    with no `addFilePath`). Passing `createArtifacts`' directory as `--artifact-root` is safe only
+    because a `WriteFile` directory's path already is its content digest. Pointing a `Run` at a
+    *source* tree the same way compiles, looks right, and silently never re-runs.
+  - The tool resolves a relative `--artifact-root` against its own working directory, because the
+    build system renders a `Run` path argument relative to the child's cwd whenever the cache root
+    is relative — which it is by default (`.zig-cache`). Without that the manifest ships paths like
+    `./.zig-cache/o/…`, which the runtime would join onto the installed asset directory.
   - `Tools.get(dep)` is the consumer-facing accessor: given an egg-9 `*Dependency` it returns the
     build tools the asset pipeline needs, so a downstream build.zig never has to know which
     artifacts exist or what they're named.
@@ -757,13 +880,106 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     does no caching of its own (it just calls `makeFn`), so a custom step would mean hand-rolling
     a `Cache.Manifest` to get back what `Run` and `WriteFile` already do. `registry.json` is never
     an input to any artifact step, so editing one entry can't invalidate another's cache.
-  - `UpdateRegistry` is the one custom `Step` here, because writing a committed source file has no
-    build primitive. Named to rhyme with `std.Build.Step.UpdateSourceFiles`, which carries the same
-    warning about mutating the source tree during a normal build. It reconciles a slice of
-    `AssetSpec`s into `registry.json`: **specified entries are owned by the Zig slice**
-    (`source_path`/`metadata` overwritten, **uuid preserved**), **everything else is owned by the
-    file** and never touched. The reconciliation itself lives in `Registry.ensureEntry` so it is
-    unit-testable without a build graph; the step is a thin wrapper.
+  - **`registryCommand` is the one step with side effects, and the one with nothing to cache.**
+    `zig build asset-reg -- …` is a `Run` of the tool with `has_side_effects = true`: it writes a
+    committed source file, so it must execute every time, and the flag is also what makes stdio
+    `.inherit` so `list` and `add`'s echo reach the terminal. That is the opposite call from the
+    `manifest` and `names` runs beside it, which are pure functions of `registry.json` and are
+    cached — the difference being that an imperative command's output *is* its side effect.
+    - **The `--` is forced, not a style choice.** `build_runner.zig` fills `b.args` only from its
+      `--` branch and then breaks out of the arg loop; anything else on the line is read as a step
+      name or rejected as an unknown build option. So `zig build asset-reg add --texture=…` fails
+      twice over, and no amount of step naming fixes it. Same shape as `zig build run -- args`.
+    - The user's arguments go first so the subcommand stays the first one the tool sees;
+      `--registry=` is appended after, which is safe because clap does not care about flag order.
+    - The step depends only on the tool compiling, so it does not drag in the app build.
+- **`src/tools/asset_tool/`** — the pipeline's build-time executable. Everything that touches
+  `registry.json`, plus the two generators that need an asset's uuid.
+  - `add`, `set`, `remove` and `list` **are** meant to be typed, through `zig build asset-reg -- …`.
+    `manifest` and `names` are not — each is driven by a cached `Run` in `build/assets/assets.zig`.
+  - **`set` exists so correcting a field does not re-mint the uuid.** The alternative is `remove`
+    then `add`, which gives the same asset a new identity and churns every constant in the generated
+    `asset_names.zig` for a one-field fix. `Registry.find` already returns `?*Entry`, so the whole
+    command is find, overwrite, write.
+    - **A field whose flag is absent keeps its current value**, rather than reverting to the struct
+      default — `args.metaDataPatch` versus `metaDataFor`, which differ only in whether they start
+      from the existing metadata or from defaults. Rebuilding from defaults would make
+      `set --name=hero --usage=normal` silently reset `color_space` to `.linear`, which is the exact
+      trap the `add` echo exists to surface. Both are one `metaDataWith` with an optional `current`,
+      so the two cannot drift.
+    - `--source-path` moves an asset that has moved on disk, keeping its identity. Validated through
+      the same `ops.requireSource` as `add`, so the anchor rule holds.
+  - **`--registry` is optional on every subcommand**, falling back to the nearest `registry.json` at
+    or above the working directory (`ops.resolveRegistryPath`). The build step always passes it, so
+    this matters only for the installed binary — but it is what makes that binary self-sufficient
+    rather than failing on a missing flag, and running it from inside the asset tree is the one way
+    to get shell completion on the anchor-relative paths it stores. Upward rather than a downward
+    scan: it cannot pick the wrong registry when a project has several.
+  - **`ops.zig` is the one write path**, exposed as the `asset_ops` module. Everything that reads or
+    writes `registry.json`, validates a source path or prints an entry lives there, so `main.zig` is
+    argument parsing and nothing else. `ops.add` takes an already-built `asset.MetaData` union, so
+    it is not generic over `Kind` and the per-kind `inline for` stays in the collecting code.
+    - A **module** rather than a plain sibling file, and the reason survives having one front end:
+      it gets its **own test step** in `build.zig`. A module's tests are not collected by a root
+      that merely imports it, so `asset_tool`'s step does not reach them — easy to miss, because the
+      test binary builds and passes either way.
+    - It briefly had a second consumer, an interactive `asset_prompt` binary. That was deleted: its
+      prompt loop carried a second `inline for` over `MetaData`'s fields with its own per-type
+      switch, paralleling `args.zig:parseValue`, so a metadata field of a new type meant editing two
+      reflective surfaces. Two shapes over one struct is the thing this module layout exists to
+      avoid, and `add` is only two flags anyway.
+  - **`add`'s flags are generated from the formats, not written out** (`args.zig`): one per `Kind`
+    tag naming a source path, and one per metadata field across every kind. A field with a default
+    is optional; one without is **required**, which is what makes `--stage` required for a shader
+    with no per-kind code anywhere. This keeps "adding a metadata field needs no code" true of the
+    CLI as well as of the file format, and an unsupported field *type* is a `@compileError` rather
+    than a silent omission.
+    - Conversion is ours rather than `clap.parsers.enumeration`: using clap's would mean generating
+      a `value_parsers` struct with per-field placeholder names via `@Type`, and it reports a bare
+      `NameNotPartOfEnum` without saying which flag was wrong. Parsing every value as `<str>` and
+      converting afterwards keeps the generated usage trivial and lets the error name the flag and
+      list the valid tags.
+    - Two mechanical traps, both found the hard way. `clap.parsers.string` yields `[]const u8`,
+      dropping the sentinel `shader.MetaData.entry_point: [:0]const u8` needs, so that case must
+      `dupeZ`. And the field-name → flag-name helper has to stash its array in a container-level
+      const; returning `&out` from a comptime block is *"function called at runtime cannot return
+      value at comptime"*.
+  - **`add` prints the whole entry it wrote**, every metadata field included. The point is the
+    defaults: `color_space` defaults to `.linear`, which is right for data and wrong for colour art,
+    and shipping colour as linear is a mistake that already went unnoticed here for a long time (see
+    `AssetManager` above). Echoing what was written is what makes an unintended default visible, and
+    it needs no per-field special case. The alternative — requiring `--color-space` for the colour
+    kinds — would have put one exception into an otherwise fully reflective flag rule.
+  - A **default asset name** is derived from the source path when `--name` is omitted
+    (`format/spec.zig:nameFromSourcePath`): for a shader the basename with dots replaced, because
+    `triangle.vert` and `triangle.frag` differ only by extension; for anything else the basename
+    minus its extension. It reproduces four of the five names already in the sandbox registry, and
+    the fifth is why `--name` exists.
+  - **`zig-clap` does the tokenizing**, as a host-tool dependency only — nothing at runtime uses it.
+    It needs its own host-targeted module instance for the same reason `asset` and `utils` do, below.
+  - **Why an executable and not a custom `Step`.** A custom step cannot import `asset` either —
+    build.zig's own compilation resolves nothing but `std` — so it would mean manipulating
+    `registry.json` and `manifest.json` at the `std.json.Value` level: the schema as string literals
+    in build code, a second writer of the manifest format beside the reflective one in
+    `manifest.zig`, and a hand-rolled `std.Build.Cache.Manifest` to recover the caching `Run` gives
+    away. Roughly 150 lines restating what `registry.zig`/`manifest.zig` already define as types and
+    pin with a byte-for-byte round-trip test — and a rename on either side would break silently,
+    with no compile error and no test watching. This is the same reasoning that keeps `mr_glsl` a
+    separate binary.
+  - **Its `asset` and `utils` are private host-targeted instances**, built beside it with
+    `b.createModule` — never a second `b.addModule("asset", …)`, which would overwrite the public
+    entry a downstream consumer resolves. A `Module` carries its own `resolved_target` and emits a
+    per-module `-target`, and **nothing checks that an imported module's target matches the
+    compilation's root**: handing this host tool the app-targeted `asset` module does not fail, it
+    miscompiles quietly (LLVM "not a recognized processor/feature" warnings, wrong codegen). It only
+    bites on a real cross-compile, because a native `standardTargetOptions` query emits nothing.
+    - Untargeted modules would inherit correctly from whichever root imports them, which is the
+      tidier fix and does not work here: `addTest` panics on a root module without a known target,
+      and `asset`/`utils` both have test steps. So the public pair keeps `.target` and the tool gets
+      its own. The duplicate compilation is the price.
+  - Installed, for the same reason `mr_glsl` is: `Dependency.artifact` only searches install steps,
+    so an artifact that is never installed is invisible downstream. That is what makes
+    `assets.Tools.get(dep)` able to hand a consumer both tools.
 
 ### Design principles
 
@@ -791,7 +1007,7 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   `Appearance` for the grouped per-quad payload: it holds `transform`, and "appearance" claims the
   thing is only about looks. `QuadData` is duller and true.
 - File and struct casing: **PascalCase** for types and for files whose struct has fields/members
-  (`App.zig`, `UpdateRegistry.zig`); **snake_case** for files and structs that act as namespaces
+  (`App.zig`, `Manager.zig`); **snake_case** for files and structs that act as namespaces
   (`modules.zig`, `install.zig`, `assets.zig`, `shaders.zig`). A quick check: if the file has
   top-level fields, it is a type.
 - Avoid scene-graph complexity in the core for now.
@@ -817,8 +1033,8 @@ Two defects that are understood and deliberately unfixed — neither bites today
   rebinds a module `modules.zig` creates once, so a second app in one graph would silently get the
   first one's binding clobbered. Harmless with a single app; the fix is for `App.create` to
   instantiate its own runtime module, contained entirely within `App.zig`.
-- **Build tools must be host-targeted.** `mr_glsl` and vulkan-zig's generator are built with
-  `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's
+- **Build tools must be host-targeted.** `mr_glsl`, `asset_tool` and vulkan-zig's generator are
+  built with `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's
   platform makes every cross-compile fail with "unable to execute binaries from the target" before
   any of your own code is compiled. This is easy to reintroduce by copying the surrounding
   `.target = target` lines.
@@ -829,8 +1045,12 @@ Two defects that are understood and deliberately unfixed — neither bites today
 
 ## Next priorities
 
-Done, kept for the rationale: asset tooling split into registry/manifest with `asset` pure-std and
-shared by the build graph (`build/assets/` imports the real thing); the runtime asset loader
+Done, kept for the rationale: asset tooling split into registry/manifest, with the pure-std
+`src/assets/format/` shared by the build graph and everything uuid-shaped behind the `asset_tool`
+executable; the registry authored *through* that tool (`zig build asset-reg -- add …`) rather than
+declared in `build.zig`, with one path anchor and reflective flags; `Uuid(tag)` moved to `utils` for
+serialized entities; a `.default` build that installs `manifest.json` alone and leaves its artifacts
+in the cache; the runtime asset loader
 (`src/runtime/AssetManager/`, reached via `ctx.assets()`); and the explicit graphics API —
 `Frame`/`CommandBuffer` replacing `Renderer`, offscreen and depth targets, VMA,
 a transfer queue with per-resource residency, `SceneTarget`/`FullscreenPass` ownership, and

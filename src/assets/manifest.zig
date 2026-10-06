@@ -14,7 +14,8 @@
 //! and it does so reflectively over `Entry`'s fields, so adding one needs no serialization change.
 
 const std = @import("std");
-const types = @import("types.zig");
+const format = @import("format/format.zig");
+const handles = @import("handle.zig");
 const Registry = @import("registry.zig");
 
 const Manifest = @This();
@@ -23,9 +24,9 @@ const Manifest = @This();
 /// or `source_path` either.
 pub const Entry = struct {
     artifact_path: []const u8,
-    metadata: types.MetaData,
+    metadata: format.MetaData,
 
-    pub fn kind(self: Entry) types.Kind {
+    pub fn kind(self: Entry) format.Kind {
         return std.meta.activeTag(self.metadata);
     }
 };
@@ -36,25 +37,42 @@ pub const Entry = struct {
 ///
 /// `AutoArrayHashMap` rather than `AutoHashMap` — insertion order is preserved, so `write` stays
 /// deterministic.
-entries: std.AutoArrayHashMapUnmanaged(types.Handle, Entry) = .empty,
+entries: std.AutoArrayHashMapUnmanaged(handles.Handle, Entry) = .empty,
 
 /// Artifact paths are allocated with `allocator`; everything else is borrowed from `registry`, so
 /// the manifest must not outlive it. Pass an arena.
-pub fn fromRegistry(allocator: std.mem.Allocator, registry: Registry) !Manifest {
-    var entries: std.AutoArrayHashMapUnmanaged(types.Handle, Entry) = .empty;
+///
+/// `artifact_root` prefixes every path. `null` — the packaged case — leaves them relative, to be
+/// resolved against the installed asset directory at startup. A default build passes the absolute
+/// build-cache directory instead, because it installs this manifest *without* copying the
+/// artifacts next to it: there is nothing for a relative path to be relative to.
+///
+/// The join lives here rather than in `asset_tool` so that path construction stays beside
+/// `artifactPath` where it is tested, and the tool contributes no path code of its own. Prefixing
+/// cannot disturb the sort below — a common prefix preserves ordering.
+pub fn fromRegistry(
+    allocator: std.mem.Allocator,
+    registry: Registry,
+    artifact_root: ?[]const u8,
+) !Manifest {
+    var entries: std.AutoArrayHashMapUnmanaged(handles.Handle, Entry) = .empty;
     errdefer entries.deinit(allocator);
     try entries.ensureTotalCapacity(allocator, @intCast(registry.entries.items.len));
 
     for (registry.entries.items) |entry| {
+        const relative = try format.artifactPath(allocator, entry.kind(), entry.source_path);
         entries.putAssumeCapacity(entry.handle(), .{
-            .artifact_path = try artifactPath(allocator, entry.kind(), entry.source_path),
+            .artifact_path = if (artifact_root) |root|
+                try std.fs.path.join(allocator, &.{ root, relative })
+            else
+                relative,
             .metadata = entry.metadata,
         });
     }
 
     // Stable output regardless of registry order, so a manifest only changes when its content does.
     const Sort = struct {
-        entries: *std.AutoArrayHashMapUnmanaged(types.Handle, Entry),
+        entries: *std.AutoArrayHashMapUnmanaged(handles.Handle, Entry),
         pub fn lessThan(self: @This(), a: usize, b: usize) bool {
             const values = self.entries.values();
             return std.mem.order(u8, values[a].artifact_path, values[b].artifact_path) == .lt;
@@ -72,7 +90,7 @@ pub fn fromRegistry(allocator: std.mem.Allocator, registry: Registry) !Manifest 
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Manifest {
     const values = try std.json.parseFromSliceLeaky([]std.json.Value, allocator, bytes, .{});
 
-    var entries: std.AutoArrayHashMapUnmanaged(types.Handle, Entry) = .empty;
+    var entries: std.AutoArrayHashMapUnmanaged(handles.Handle, Entry) = .empty;
     errdefer entries.deinit(allocator);
     try entries.ensureTotalCapacity(allocator, @intCast(values.len));
 
@@ -82,12 +100,12 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Manifest {
             else => return error.InvalidManifestEntry,
         };
         const uuid_value = object.get("uuid") orelse return error.InvalidManifestEntry;
-        const uuid = try types.Uuid.jsonParseFromValue(allocator, uuid_value, .{});
+        const uuid = try handles.Uuid.jsonParseFromValue(allocator, uuid_value, .{});
 
         const entry = try std.json.parseFromValueLeaky(Entry, allocator, value, .{
             .ignore_unknown_fields = true,
         });
-        entries.putAssumeCapacity(types.Handle.fromUuid(entry.kind(), uuid), entry);
+        entries.putAssumeCapacity(handles.Handle.fromUuid(entry.kind(), uuid), entry);
     }
 
     return .{ .entries = entries };
@@ -117,43 +135,8 @@ pub fn deinit(self: *Manifest, allocator: std.mem.Allocator) void {
     self.* = undefined;
 }
 
-pub fn get(self: *const Manifest, handle: types.Handle) ?*Entry {
+pub fn get(self: *const Manifest, handle: handles.Handle) ?*Entry {
     return self.entries.getPtr(handle);
-}
-
-/// Where a source asset's built artifact lives, relative to the artifact root.
-///
-/// The single definition of the artifact layout. The build graph calls this too (it can, because
-/// this module is pure `std`), so the paths written into `manifest.json` and the paths the build
-/// actually writes files to cannot drift apart.
-pub fn artifactPath(allocator: std.mem.Allocator, kind: types.Kind, source_path: []const u8) ![]u8 {
-    const basename = std.fs.path.basename(source_path);
-    return switch (kind) {
-        .shader => shaderArtifactPath(allocator, basename),
-        .texture => textureArtifactPath(allocator, basename),
-        .atlas => atlasArtifactPath(allocator, basename),
-    };
-}
-
-pub fn shaderArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    if (std.mem.endsWith(u8, basename, ".spv")) {
-        return std.fs.path.join(allocator, &.{ "shaders", basename });
-    }
-
-    const artifact_name = try std.fmt.allocPrint(allocator, "{s}.spv", .{basename});
-    defer allocator.free(artifact_name);
-    return std.fs.path.join(allocator, &.{ "shaders", artifact_name });
-}
-
-pub fn textureArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    return std.fs.path.join(allocator, &.{ "textures", basename });
-}
-
-/// The *layout* file. An atlas installs a second artifact — its page image — but that one is named
-/// by `meta.image` inside the layout rather than derived here, so there is no second path scheme to
-/// keep in step. The page sits beside the layout, which is where the loader looks for it.
-pub fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    return std.fs.path.join(allocator, &.{ "atlases", basename });
 }
 
 const test_registry_json =
@@ -173,28 +156,6 @@ const test_registry_json =
     \\]
 ;
 
-test "artifact paths follow the shaders/textures scheme" {
-    const allocator = std.testing.allocator;
-
-    const vert = try artifactPath(allocator, .shader, "shaders/triangle.vert");
-    defer allocator.free(vert);
-    try std.testing.expectEqualStrings("shaders/triangle.vert.spv", vert);
-
-    const png = try artifactPath(allocator, .texture, "textures/test_texture.png");
-    defer allocator.free(png);
-    try std.testing.expectEqualStrings("textures/test_texture.png", png);
-
-    // Already-compiled sources don't get a second .spv.
-    const spv = try artifactPath(allocator, .shader, "some/dir/prebuilt.spv");
-    defer allocator.free(spv);
-    try std.testing.expectEqualStrings("shaders/prebuilt.spv", spv);
-
-    // Only the basename matters — nested source dirs collapse.
-    const nested = try artifactPath(allocator, .texture, "a/b/c/deep.png");
-    defer allocator.free(nested);
-    try std.testing.expectEqualStrings("textures/deep.png", nested);
-}
-
 // Mirrors the registry's round-trip test: proves the Zig declaration and the on-disk shape agree,
 // and fails if a field is renamed or reordered on one side only.
 test "manifest round-trips through json byte-for-byte" {
@@ -202,7 +163,7 @@ test "manifest round-trips through json byte-for-byte" {
     defer arena.deinit();
 
     const registry = try Registry.parse(arena.allocator(), test_registry_json);
-    const manifest = try Manifest.fromRegistry(arena.allocator(), registry);
+    const manifest = try Manifest.fromRegistry(arena.allocator(), registry, null);
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -243,12 +204,34 @@ test "manifest round-trips through json byte-for-byte" {
     try std.testing.expectEqualStrings(out.written(), again.written());
 }
 
+test "an artifact root prefixes every path without disturbing the order" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    const registry = try Registry.parse(arena.allocator(), test_registry_json);
+    const relative = try Manifest.fromRegistry(arena.allocator(), registry, null);
+    const rooted = try Manifest.fromRegistry(arena.allocator(), registry, "/cache/o/abc123");
+
+    try std.testing.expectEqual(relative.entries.count(), rooted.entries.count());
+    for (relative.entries.keys(), rooted.entries.keys()) |left, right| {
+        try std.testing.expect(left.uuid().eql(right.uuid()));
+    }
+
+    for (rooted.entries.values()) |entry| {
+        try std.testing.expect(std.fs.path.isAbsolute(entry.artifact_path));
+    }
+    try std.testing.expectEqualStrings(
+        "/cache/o/abc123/shaders/triangle.vert.spv",
+        rooted.entries.values()[0].artifact_path,
+    );
+}
+
 test "the manifest carries nothing the runtime does not read" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
 
     const registry = try Registry.parse(arena.allocator(), test_registry_json);
-    const manifest = try Manifest.fromRegistry(arena.allocator(), registry);
+    const manifest = try Manifest.fromRegistry(arena.allocator(), registry, null);
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -268,13 +251,13 @@ test "the key carries the kind, so a wrong-kind lookup misses" {
     defer arena.deinit();
 
     const registry = try Registry.parse(arena.allocator(), test_registry_json);
-    const manifest = try Manifest.fromRegistry(arena.allocator(), registry);
+    const manifest = try Manifest.fromRegistry(arena.allocator(), registry, null);
 
-    const texture_uuid = try types.Uuid.parse("59872d1c-8aad-4abd-8757-748038857e51");
+    const texture_uuid = try handles.Uuid.parse("59872d1c-8aad-4abd-8757-748038857e51");
 
     const hit = manifest.get(.{ .texture = .fromInt(texture_uuid.value) }) orelse return error.AssetNotFound;
     try std.testing.expectEqualStrings("textures/test_texture.png", hit.artifact_path);
-    try std.testing.expectEqual(types.Kind.texture, hit.kind());
+    try std.testing.expectEqual(format.Kind.texture, hit.kind());
 
     // Same uuid, wrong kind: a miss rather than a hit needing a runtime check.
     try std.testing.expect(manifest.get(.{ .shader = .fromInt(texture_uuid.value) }) == null);

@@ -5,26 +5,31 @@ const std = @import("std");
 // `build()` runs and constructs them), but a file whose own imports are all `std` can be
 // `@import`ed directly.
 //
-// This works — for the whole module, not a hand-picked subset — because `src/assets/` is pure
-// `std` by design. That is why `Registry`, `Manifest` and the artifact-path scheme are shared with
-// the build graph here instead of being re-implemented. See `src/assets/root.zig`.
+// This works for `src/assets/format/` and *only* for it. The rest of `src/assets/` imports `utils`
+// for the uuid generic, so `Registry` and `Manifest` are unreachable from here — the build drives
+// them through the `asset_tool` executable instead, which is what keeps one definition of every
+// format rather than a second, untyped one written in `std.json.Value` calls.
 //
 // Only the *formats* are shared this way. Producing artifacts is not — the build system already
 // has the right primitives for both cases (`addRunArtifact` for shaders, `addCopyFile` for
 // textures), each cached per-artifact for free, so wrapping them in a shared routine would only
 // mean re-implementing that caching by hand.
-const asset = @import("../../src/assets/root.zig");
+const format = @import("../../src/assets/format/format.zig");
 const shaders = @import("../internal/shaders.zig");
 
-pub const UpdateRegistry = @import("UpdateRegistry.zig");
-pub const AssetSpec = UpdateRegistry.AssetSpec;
+/// Private: nothing outside this file declares specs any more. It survives only as the shape
+/// `readRegistry` gives the build — a registry entry minus its identity.
+const AssetSpec = format.AssetSpec;
 
-/// Owned by `UpdateRegistry` so the two readers of `registry.json` can't disagree on the bound.
-const max_registry_bytes = UpdateRegistry.max_registry_bytes;
+/// Registry files are small and hand-authored; this is a sanity bound, not a real limit.
+const max_registry_bytes = 16 * 1024 * 1024;
 
 /// The build-time executables the asset pipeline drives.
 pub const Tools = struct {
     shader_compiler: *std.Build.Step.Compile,
+    /// Everything in the pipeline that needs an asset's uuid: editing `registry.json`, rendering
+    /// `manifest.json`, generating the asset-name constants.
+    asset_tool: *std.Build.Step.Compile,
 
     /// The tools as published by an egg-9 dependency, so a consumer needn't know which artifacts
     /// the asset pipeline needs or what they're called:
@@ -35,63 +40,102 @@ pub const Tools = struct {
     /// `Dependency.artifact` panics with the list of available artifacts if one is missing, which
     /// is a better failure than anything this could add.
     pub fn get(dep: *std.Build.Dependency) Tools {
-        return .{ .shader_compiler = dep.artifact("mr_glsl") };
+        return .{
+            .shader_compiler = dep.artifact("mr_glsl"),
+            .asset_tool = dep.artifact("asset_tool"),
+        };
     }
 };
 
-/// Reconciles Zig-declared `AssetSpec`s into `registry.json` — see `UpdateRegistry`. Returns the
-/// step so the caller can name it; it is deliberately not wired into the default build.
-pub fn updateRegistry(
+/// The directory every asset `source_path` is relative to: the one `registry.json` lives in.
+///
+/// One anchor, derived rather than configured. It is why `AssetInfo` no longer carries the asset
+/// tree as a second path and why the tool needs no `--source-root`: the path you type into
+/// `asset-reg add` is the path stored in the registry, with nothing in between.
+fn anchor(registry_path: []const u8) []const u8 {
+    return std.fs.path.dirname(registry_path) orelse ".";
+}
+
+/// The asset source tree as a `LazyPath`, for a portable install. Same directory as `anchor`, so
+/// `registry.json` ships beside the sources — correct, since it is authoring data and a dist build
+/// strips the whole tree.
+pub fn sourceTree(b: *std.Build, registry_path: []const u8) std.Build.LazyPath {
+    return b.path(anchor(registry_path));
+}
+
+/// A step that runs the registry tool with whatever follows `--` on the command line:
+///
+///     zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb
+///     zig build asset-reg -- remove --name=hero
+///     zig build asset-reg -- list
+///
+/// Going through `zig build` is deliberate, not a concession: it is the ecosystem-normal shape for
+/// a dev tool — `npm run x -- args`, `cargo run --bin x -- args`, `./gradlew x` — and the only
+/// established one in Zig, since build steps are the sole entry point the toolchain offers. The
+/// known escape hatch is a committed wrapper (`gradlew`, `mvnw`, Rails binstubs); it buys little
+/// here, and this repo has no committed scripts.
+///
+/// `--` is forced, not chosen: `build_runner.zig` fills `b.args` only from its `--` branch, and
+/// anything else on the line is read as a step name or rejected as an unknown build option. `npm`
+/// and `cargo` carry the same separator for the same reason.
+///
+/// `has_side_effects = true`, because it writes a committed source file and must run every time.
+/// That is also what makes stdio `.inherit`, which is what lets `list` and `add`'s echo reach the
+/// terminal. Unlike the `manifest` and `names` runs there is nothing here to cache — the command is
+/// imperative and its output *is* the side effect.
+///
+/// Deliberately not wired into the default build, and it depends only on the tool compiling, so it
+/// does not drag in the app.
+pub fn registryCommand(
     b: *std.Build,
+    tools: Tools,
     registry_path: []const u8,
-    specs: []const AssetSpec,
 ) *std.Build.Step {
-    return &UpdateRegistry.create(b, registry_path, specs).step;
+    const run = b.addRunArtifact(tools.asset_tool);
+    run.has_side_effects = true;
+
+    // The user's arguments lead, so the subcommand stays the first one the tool sees; clap's
+    // order-independence is what makes appending `--registry=` after them safe.
+    if (b.args) |args| run.addArgs(args);
+    run.addPrefixedFileArg("--registry=", b.path(registry_path));
+
+    return &run.step;
 }
 
 /// Reads `registry.json` at configure time so the artifact graph can be built from its contents.
 ///
-/// A plain file read, not a `LazyPath`: `LazyPath.getPath`/`getPath4` are make-phase-only, and
-/// this is a real checked-in source file, not a generated one. Panics on failure — a malformed
-/// registry is a build-script error, not a recoverable condition.
-fn readRegistry(b: *std.Build, registry_path: []const u8) asset.Registry {
+/// As `[]AssetSpec`, not a registry: `AssetSpec` is precisely a registry entry minus its `uuid`, so
+/// `ignore_unknown_fields` drops that key and the build gets a typed view of the file without ever
+/// handling an identity. One struct, two readers — there is deliberately no build-local copy of the
+/// entry shape, and nothing here depends on `Uuid`.
+///
+/// A plain file read, not a `LazyPath`: `LazyPath.getPath`/`getPath4` are make-phase-only, and this
+/// is a real checked-in source file, not a generated one. Panics on failure — a malformed registry
+/// is a build-script error, not a recoverable condition.
+fn readRegistry(b: *std.Build, registry_path: []const u8) []const AssetSpec {
     const io = b.graph.io;
     const bytes = b.build_root.handle.readFileAlloc(io, registry_path, b.allocator, .limited(max_registry_bytes)) catch |err| {
         std.debug.panic("failed to read asset registry '{s}': {t}", .{ registry_path, err });
     };
-    return asset.Registry.parse(b.allocator, bytes) catch |err| {
+    return std.json.parseFromSliceLeaky([]AssetSpec, b.allocator, bytes, .{
+        .ignore_unknown_fields = true,
+    }) catch |err| {
         std.debug.panic("failed to parse asset registry '{s}': {t}", .{ registry_path, err });
     };
 }
 
-/// Reads an atlas entry's layout file at configure time.
-///
-/// Needed twice over: the layout names the page image, which is a second artifact to install, and
-/// it lists the frames the generated sprite constants come from. Same rationale as `readRegistry` —
-/// a real checked-in source file, read directly, panicking because a malformed one is a build-script
+/// Reads an atlas entry's layout file at configure time, for the one thing the build must know
+/// about it: which page image to install beside the layout. Same rationale as `readRegistry` — a
+/// real checked-in source file, read directly, panicking because a malformed one is a build-script
 /// error rather than a recoverable condition.
-fn readAtlasLayout(b: *std.Build, source_root: []const u8, source_path: []const u8) asset.atlas {
-    const path = b.pathJoin(&.{ source_root, source_path });
+fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []const u8) format.atlas {
+    const path = b.pathJoin(&.{ anchor(registry_path), source_path });
     const io = b.graph.io;
     const bytes = b.build_root.handle.readFileAlloc(io, path, b.allocator, .limited(max_registry_bytes)) catch |err| {
         std.debug.panic("failed to read atlas layout '{s}': {t}", .{ path, err });
     };
-    return asset.atlas.parse(b.allocator, bytes) catch |err| {
+    return format.atlas.parse(b.allocator, bytes) catch |err| {
         std.debug.panic("failed to parse atlas layout '{s}': {t}", .{ path, err });
-    };
-}
-
-/// Where an atlas's page image sits, as a source path and as an artifact path.
-///
-/// `meta.image` is relative to the directory holding the layout — the rule Spine documents and this
-/// family of formats follows — so the page keeps that relationship on both sides and the loader can
-/// resolve it the same way at runtime without a second path scheme.
-fn atlasPagePaths(b: *std.Build, entry: asset.Registry.Entry, layout_artifact_path: []const u8, image: []const u8) struct { source: []const u8, artifact: []const u8 } {
-    const source_dir = std.fs.path.dirname(entry.source_path) orelse "";
-    const artifact_dir = std.fs.path.dirname(layout_artifact_path) orelse "";
-    return .{
-        .source = b.pathJoin(&.{ source_dir, image }),
-        .artifact = b.pathJoin(&.{ artifact_dir, image }),
     };
 }
 
@@ -105,16 +149,17 @@ fn addArtifacts(
     b: *std.Build,
     merged: *std.Build.Step.WriteFile,
     tools: Tools,
-    registry: asset.Registry,
-    source_root: []const u8,
+    registry_path: []const u8,
+    specs: []const AssetSpec,
     optimize: std.builtin.OptimizeMode,
 ) void {
-    for (registry.entries.items) |entry| {
-        // The same function that writes these paths into manifest.json, so the two can't drift.
-        const artifact_path = asset.Manifest.artifactPath(b.allocator, entry.kind(), entry.source_path) catch @panic("OOM");
-        const source = b.path(b.pathJoin(&.{ source_root, entry.source_path }));
+    for (specs) |spec| {
+        // The same function `asset_tool` writes these paths into manifest.json with, so the two
+        // can't drift.
+        const artifact_path = format.artifactPath(b.allocator, std.meta.activeTag(spec.metadata), spec.source_path) catch @panic("OOM");
+        const source = b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path }));
 
-        switch (entry.metadata) {
+        switch (spec.metadata) {
             .shader => |shader_metadata| {
                 const spirv = shaders.compileShader(
                     b,
@@ -134,27 +179,56 @@ fn addArtifacts(
             .atlas => {
                 _ = merged.addCopyFile(source, artifact_path);
 
-                const layout = readAtlasLayout(b, source_root, entry.source_path);
-                const page = atlasPagePaths(b, entry, artifact_path, layout.meta.image);
-                _ = merged.addCopyFile(b.path(b.pathJoin(&.{ source_root, page.source })), page.artifact);
+                const layout = readAtlasLayout(b, registry_path, spec.source_path);
+                // `atlasPagePath` is the one definition of "the page sits beside its layout" — the
+                // runtime loader derives the page the same way, from the same function.
+                const page_source = format.atlasPagePath(b.allocator, spec.source_path, layout.meta.image) catch @panic("OOM");
+                const page_artifact = format.atlasPagePath(b.allocator, artifact_path, layout.meta.image) catch @panic("OOM");
+                _ = merged.addCopyFile(b.path(b.pathJoin(&.{ anchor(registry_path), page_source })), page_artifact);
             },
         }
     }
 }
 
-/// Renders `manifest.json`'s bytes. No subprocess and no build step: the content is fully
-/// determined by `registry.json` plus the artifact-path scheme, both of which are available right
-/// here at configure time.
+/// A single directory holding every artifact (`shaders/<name>.spv`, `textures/<name>`,
+/// `atlases/<name>`), for `install.zig` to install or to point a manifest at.
 ///
-/// The same bytes for every install kind — the manifest holds only what the runtime reads, so
-/// there is nothing in it for a dist build to strip.
-fn renderManifest(b: *std.Build, registry: asset.Registry) []const u8 {
-    const manifest = asset.Manifest.fromRegistry(b.allocator, registry) catch @panic("OOM");
+/// **`manifest.json` is deliberately not in here.** A default build names these artifacts by this
+/// directory's absolute path, and a `WriteFile` directory's path *is* a digest of its contents — a
+/// manifest living inside it would change the hash it is trying to name.
+pub fn createArtifacts(
+    b: *std.Build,
+    registry_path: []const u8,
+    tools: Tools,
+    optimize: std.builtin.OptimizeMode,
+) std.Build.LazyPath {
+    const merged = b.addWriteFiles();
+    addArtifacts(b, merged, tools, registry_path, readRegistry(b, registry_path), optimize);
+    return merged.getDirectory();
+}
 
-    var out: std.Io.Writer.Allocating = .init(b.allocator);
-    manifest.write(&out.writer) catch @panic("OOM");
-    out.writer.writeByte('\n') catch @panic("OOM");
-    return out.written();
+/// Renders `manifest.json`, the only asset file a shipped build needs.
+///
+/// `artifact_root` decides how the paths inside it read. A packaged build passes `null` and gets
+/// relative paths, resolved at startup against the installed asset directory. A default build
+/// passes `createArtifacts`' directory and gets absolute ones, because it installs this file
+/// *without* copying the artifacts next to it.
+///
+/// Passing the directory as a `Run` argument is safe here for a reason worth remembering:
+/// `addPrefixedDirectoryArg` hashes only the resolved path *string*, never the directory's
+/// contents — but a `WriteFile` directory's path already is its content digest. Pointing a `Run` at
+/// a *source* tree the same way would silently never re-run.
+pub fn createManifest(
+    b: *std.Build,
+    tools: Tools,
+    registry_path: []const u8,
+    artifact_root: ?std.Build.LazyPath,
+) std.Build.LazyPath {
+    const run = b.addRunArtifact(tools.asset_tool);
+    run.addArg("manifest");
+    run.addPrefixedFileArg("--registry=", b.path(registry_path));
+    if (artifact_root) |root| run.addPrefixedDirectoryArg("--artifact-root=", root);
+    return run.addPrefixedOutputFileArg("--output=", "manifest.json");
 }
 
 /// A generated Zig file naming every asset in the registry, for the app to `@import`:
@@ -162,109 +236,35 @@ fn renderManifest(b: *std.Build, registry: asset.Registry) []const u8 {
 ///     pub const test_texture: asset.TextureHandle = .fromInt(0x59872d1c…);
 ///
 /// Referencing an asset by name means renaming or deleting it breaks the build, rather than
-/// failing with `AssetNotFound` at run time. Handles are kind-typed rather than the `Handle`
-/// union, so they pass straight into `Assets.texture`/`shaderCode` and using a shader name where a
-/// texture is wanted is a compile error.
-///
-/// Build-time convenience only — nothing at runtime consumes this, which is why it lives here and
-/// not in `src/assets/` beside the registry and manifest formats.
+/// failing with `AssetNotFound` at run time. The rendering lives in `asset_tool` because it needs
+/// the uuid; what lives here is deciding which layouts are inputs.
 ///
 /// Returned as a `LazyPath` rather than a module so the caller decides where it lands:
 /// ```zig
 /// app_module.addAnonymousImport("asset_names", .{
-///     .root_source_file = assets.assetNames(b, registry_path),
+///     .root_source_file = assets.assetNames(b, tools, registry_path),
 ///     .imports = &.{.{ .name = "asset", .module = asset_module }},
 /// });
 /// ```
 /// The generated file does `@import("asset")`, so that import must be supplied — it is not
 /// inherited from the importing module.
-pub fn assetNames(b: *std.Build, registry_path: []const u8, source_root: []const u8) std.Build.LazyPath {
-    const registry = readRegistry(b, registry_path);
-
-    var out: std.Io.Writer.Allocating = .init(b.allocator);
-    renderAssetNames(b, &out.writer, registry, source_root) catch @panic("OOM");
-
-    return b.addWriteFiles().add("asset_names.zig", out.written());
-}
-
-fn renderAssetNames(b: *std.Build, writer: *std.Io.Writer, registry: asset.Registry, source_root: []const u8) !void {
-    try writer.writeAll(
-        \\//! Generated from registry.json — do not edit.
-        \\
-        \\const asset = @import("asset");
-        \\
-        \\
-    );
-
-    for (registry.entries.items) |entry| {
-        const type_name = switch (entry.kind()) {
-            .texture => "TextureHandle",
-            .shader => "ShaderHandle",
-            .atlas => "AtlasHandle",
-        };
-        try writer.writeAll("pub const ");
-        try writeIdentifier(writer, entry.name);
-        // `fromInt` asserts the v4 bits, and these are comptime-evaluated container-level consts,
-        // so a malformed uuid in the registry becomes a compile error rather than a bad handle.
-        try writer.print(": asset.{s} = .fromInt(0x{x:0>32});\n", .{ type_name, entry.uuid.value });
-
-        if (entry.kind() == .atlas) try renderAtlasSprites(b, writer, entry, source_root);
-    }
-}
-
-/// A namespace of sprite indices per atlas, so an app names a sprite the way it names an asset and
-/// renaming one in the layout breaks the build rather than silently drawing the wrong thing.
-///
-/// Indices rather than names: the value goes straight into `Atlas.sprite`, so the per-quad cost is
-/// an array index instead of a string compare.
-fn renderAtlasSprites(b: *std.Build, writer: *std.Io.Writer, entry: asset.Registry.Entry, source_root: []const u8) !void {
-    const layout = readAtlasLayout(b, source_root, entry.source_path);
-
-    try writer.print("/// Sprite indices for `{s}`, in the order its layout lists them.\n", .{entry.name});
-    try writer.writeAll("pub const ");
-    try writeIdentifier(writer, b.fmt("{s}_sprites", .{entry.name}));
-    try writer.writeAll(" = struct {\n");
-    for (layout.frames, 0..) |frame, index| {
-        try writer.writeAll("    pub const ");
-        // Exporters commonly write a filename with an extension here ("player 0.png"), which is not
-        // a bare identifier — `writeIdentifier` quotes it rather than mangling it.
-        try writeIdentifier(writer, frame.filename);
-        try writer.print(": u32 = {d};\n", .{index});
-    }
-    try writer.writeAll("};\n");
-}
-
-/// Asset names are free-form in the registry, so anything that isn't already a legal bare
-/// identifier is emitted as a quoted one. `@"my asset"` is still referenced as `names.@"my asset"`.
-fn writeIdentifier(writer: *std.Io.Writer, name: []const u8) !void {
-    if (std.zig.isValidId(name)) {
-        try writer.writeAll(name);
-        return;
-    }
-    try writer.writeAll("@\"");
-    try std.zig.stringEscape(name, writer);
-    try writer.writeAll("\"");
-}
-
-/// A single installable directory holding every artifact (`shaders/<name>.spv`,
-/// `textures/<name>`) plus `manifest.json`, for `install.zig`'s `addInstallDirectory`-based
-/// packaging.
-///
-/// The same directory for every install kind. Whether the asset *sources* are installed beside it
-/// is `installAssets`' decision, not this one — `manifest.json` holds only what the runtime reads,
-/// so there is nothing here for a dist build to strip.
-pub fn createArtifacts(
+pub fn assetNames(
     b: *std.Build,
-    registry_path: []const u8,
-    source_root: []const u8,
     tools: Tools,
-    optimize: std.builtin.OptimizeMode,
+    registry_path: []const u8,
 ) std.Build.LazyPath {
-    const registry = readRegistry(b, registry_path);
+    const run = b.addRunArtifact(tools.asset_tool);
+    run.addArg("names");
+    run.addPrefixedFileArg("--registry=", b.path(registry_path));
 
-    const merged = b.addWriteFiles();
-    addArtifacts(b, merged, tools, registry, source_root, optimize);
-    _ = merged.add("manifest.json", renderManifest(b, registry));
+    // Each atlas layout is passed as a *file* argument, not resolved by the tool from the anchor:
+    // that is what makes it a content-hashed input of this `Run`, so editing a layout regenerates
+    // the sprite constants.
+    for (readRegistry(b, registry_path)) |spec| {
+        if (spec.metadata != .atlas) continue;
+        run.addArg(b.fmt("--atlas={s}", .{spec.name}));
+        run.addPrefixedFileArg("--layout=", b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path })));
+    }
 
-    return merged.getDirectory();
+    return run.addPrefixedOutputFileArg("--output=", "asset_names.zig");
 }

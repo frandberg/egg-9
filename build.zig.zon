@@ -61,6 +61,10 @@
             .url = "git+https://github.com/zigsel/vma#349442fafde88d9c4f822f32c89deb890c88151f",
             .hash = "vma-0.0.0-Mdy0h6_nAACOZEyuUrs2TSjMTVhuGMy-4M8gbubYFzcF",
         },
+        .clap = .{
+            .url = "git+https://github.com/Hejsil/zig-clap?ref=0.12.0#8d97efa1ee1e575443c7888d5c38e1c3fc145cf5",
+            .hash = "clap-0.12.0-oBajB7foAQDqlSwaSG5g0yq7xGbQARUsBk5T64gAOqP5",
+        },
     },
     .paths = .{
         "build.zig",

@@ -1,0 +1,293 @@
+//! `add`'s command line, derived from the asset formats rather than written out.
+//!
+//! The kind flags come from `Kind`'s tags and the metadata flags from each kind's `MetaData`
+//! fields, so adding a kind or a field needs no edit here — the same property `std.json`'s
+//! derivation gives the file format. A field with a default is optional; one without is required.
+//!
+//! Conversion is ours rather than `clap.parsers.enumeration`: that would mean generating a
+//! `value_parsers` struct with per-field placeholder names via `@Type`, and it reports a bare
+//! `NameNotPartOfEnum` without saying which flag was wrong. Parsing every value as `<str>` and
+//! converting afterwards keeps the generated usage trivial and lets the error name the flag and
+//! list the valid tags.
+
+const std = @import("std");
+const asset = @import("asset");
+
+const Kind = asset.Kind;
+
+/// The field name as it appears on the command line: `entry_point` becomes `--entry-point`.
+///
+/// The array has to be a container-level const. Returning `&out` from a comptime block is
+/// `error: function called at runtime cannot return value at comptime`.
+pub fn flagName(comptime name: []const u8) []const u8 {
+    const Frozen = struct {
+        const value = blk: {
+            var out: [name.len]u8 = undefined;
+            for (name, 0..) |char, index| out[index] = if (char == '_') '-' else char;
+            break :blk out;
+        };
+    };
+    return &Frozen.value;
+}
+
+fn MetaDataFor(comptime kind: Kind) type {
+    return @FieldType(asset.MetaData, @tagName(kind));
+}
+
+/// Every flag `add` accepts beyond the shared ones: one per kind, naming its source path, plus one
+/// per metadata field across every kind.
+///
+/// Metadata flags are shared between kinds rather than namespaced, because a field name means the
+/// same thing wherever it appears — `--color-space` is the same question for a texture and for an
+/// atlas. A flag belonging to another kind is rejected by `metaDataFor`.
+/// `set`'s flags: the asset to change, optionally its source path, plus the metadata fields. The
+/// metadata flags are the same generated set `add` uses, so there is one list to keep in step.
+pub const set_params =
+    "    --name <str>           Name of the asset to change.\n" ++
+    "    --source-path <str>    Move the asset to this path, keeping its uuid.\n" ++
+    meta_params;
+
+pub const add_params = blk: {
+    // String building and `indexOf` over the accumulated text; the default quota is per-expression,
+    // not per-program, so this is a size statement rather than a smell.
+    @setEvalBranchQuota(10_000);
+    var out: []const u8 = "    --name <str>           Asset name. Defaults to the source filename.\n";
+
+    for (@typeInfo(Kind).@"enum".fields) |kind_field| {
+        out = out ++ "    --" ++ kind_field.name ++ " <str>" ++
+            " " ** (18 - kind_field.name.len) ++
+            "Source path for a new " ++ kind_field.name ++ ".\n";
+    }
+
+    break :blk out ++ meta_params;
+};
+
+/// One flag per metadata field across every kind, generated from the `MetaData` structs.
+///
+/// Shared between kinds rather than namespaced, because a field name means the same thing wherever
+/// it appears — `--color-space` is the same question for a texture and for an atlas. A flag
+/// belonging to another kind is rejected by `metaDataWith`.
+const meta_params = blk: {
+    // String building and `indexOf` over the accumulated text; the default quota is per-expression,
+    // not per-program, so this is a size statement rather than a smell.
+    @setEvalBranchQuota(10_000);
+    var out: []const u8 = "";
+
+    for (@typeInfo(Kind).@"enum".fields) |kind_field| {
+        const kind: Kind = @enumFromInt(kind_field.value);
+        for (@typeInfo(MetaDataFor(kind)).@"struct".fields) |field| {
+            const flag = flagName(field.name);
+            if (std.mem.indexOf(u8, out, "--" ++ flag ++ " ") != null) continue;
+            out = out ++ "    --" ++ flag ++ " <str>" ++
+                " " ** (18 - flag.len) ++
+                "Metadata: " ++ field.name ++ ".\n";
+        }
+    }
+
+    break :blk out;
+};
+
+pub const Chosen = struct {
+    kind: Kind,
+    path: []const u8,
+};
+
+/// Which kind flag was given. Exactly one is required: zero leaves nothing to add, and two would
+/// make the entry's kind ambiguous.
+pub fn chooseKind(parsed: anytype) !Chosen {
+    var chosen: ?Chosen = null;
+
+    inline for (@typeInfo(Kind).@"enum".fields) |kind_field| {
+        if (@field(parsed, kind_field.name)) |path| {
+            if (chosen) |already| {
+                fail("--{s} and --{s} are both given; an asset has one kind", .{
+                    @tagName(already.kind),
+                    kind_field.name,
+                });
+            }
+            chosen = .{ .kind = @enumFromInt(kind_field.value), .path = path };
+        }
+    }
+
+    return chosen orelse fail("add needs one of {s}", .{comptime kindList()});
+}
+
+fn kindList() []const u8 {
+    comptime {
+        var out: []const u8 = "";
+        for (@typeInfo(Kind).@"enum".fields, 0..) |field, index| {
+            if (index != 0) out = out ++ ", ";
+            out = out ++ "--" ++ field.name;
+        }
+        return out;
+    }
+}
+
+/// Builds one kind's metadata from the parsed flags.
+///
+/// A field with no default and no flag is an error naming the flag — which is what makes `--stage`
+/// required for a shader without a line of per-kind code. A flag belonging to a *different* kind is
+/// also an error, since silently ignoring it would let `--stage=vertex` on a texture look accepted.
+pub fn metaDataFor(
+    comptime kind: Kind,
+    allocator: std.mem.Allocator,
+    parsed: anytype,
+) !MetaDataFor(kind) {
+    return metaDataWith(kind, allocator, parsed, null);
+}
+
+/// The same flags applied as a *patch* to metadata that already exists, for `set`: a field whose
+/// flag was not given keeps its current value rather than reverting to the struct default.
+///
+/// That distinction is the whole point of `set`. Rebuilding the metadata from defaults would mean
+/// `set --name=hero --usage=normal` silently resetting `color_space` to `.linear`, which is the
+/// exact trap the tool spends effort surfacing elsewhere.
+pub fn metaDataPatch(
+    comptime kind: Kind,
+    allocator: std.mem.Allocator,
+    parsed: anytype,
+    current: MetaDataFor(kind),
+) !MetaDataFor(kind) {
+    return metaDataWith(kind, allocator, parsed, current);
+}
+
+fn metaDataWith(
+    comptime kind: Kind,
+    allocator: std.mem.Allocator,
+    parsed: anytype,
+    current: ?MetaDataFor(kind),
+) !MetaDataFor(kind) {
+    const MetaData = MetaDataFor(kind);
+    var metadata: MetaData = undefined;
+
+    inline for (@typeInfo(MetaData).@"struct".fields) |field| {
+        const flag = comptime flagName(field.name);
+        if (@field(parsed, flag)) |text| {
+            @field(metadata, field.name) = try parseValue(field.type, flag, allocator, text);
+        } else if (current) |existing| {
+            @field(metadata, field.name) = @field(existing, field.name);
+        } else if (field.default_value_ptr) |default| {
+            @field(metadata, field.name) = @as(*const field.type, @ptrCast(@alignCast(default))).*;
+        } else {
+            fail("--{s} is required for a {s}", .{ flag, @tagName(kind) });
+        }
+    }
+
+    // Reject metadata flags that belong to a different kind, so a typo'd pairing is loud.
+    inline for (@typeInfo(Kind).@"enum".fields) |other_field| {
+        const other: Kind = @enumFromInt(other_field.value);
+        if (other == kind) continue;
+        inline for (@typeInfo(MetaDataFor(other)).@"struct".fields) |field| {
+            if (@hasField(MetaData, field.name)) continue;
+            const flag = comptime flagName(field.name);
+            if (@field(parsed, flag) != null) {
+                fail("--{s} does not apply to a {s}", .{ flag, @tagName(kind) });
+            }
+        }
+    }
+
+    return metadata;
+}
+
+/// Field types the metadata flags support. Anything else is a `@compileError` rather than a silent
+/// omission, so an unsupported metadata type fails the build instead of being ignored at run time.
+fn parseValue(
+    comptime T: type,
+    comptime flag: []const u8,
+    allocator: std.mem.Allocator,
+    text: []const u8,
+) !T {
+    return switch (@typeInfo(T)) {
+        .@"enum" => std.meta.stringToEnum(T, text) orelse fail(
+            "'{s}' is not a valid --{s}; expected one of {s}",
+            .{ text, flag, comptime tagList(T) },
+        ),
+        .bool => if (std.mem.eql(u8, text, "true"))
+            true
+        else if (std.mem.eql(u8, text, "false"))
+            false
+        else
+            fail("--{s} expects true or false, got '{s}'", .{ flag, text }),
+        .int => std.fmt.parseInt(T, text, 10) catch fail(
+            "--{s} expects an integer, got '{s}'",
+            .{ flag, text },
+        ),
+        .pointer => |pointer| blk: {
+            if (pointer.size != .slice or pointer.child != u8) {
+                @compileError("unsupported metadata field type: " ++ @typeName(T));
+            }
+            // clap yields `[]const u8`, so a sentinel-terminated field needs a copy. Hand parsing
+            // would keep argv's sentinel for free; this is the cost of letting clap tokenize.
+            break :blk if (pointer.sentinel() != null)
+                try allocator.dupeZ(u8, text)
+            else
+                text;
+        },
+        else => @compileError("unsupported metadata field type: " ++ @typeName(T)),
+    };
+}
+
+fn tagList(comptime T: type) []const u8 {
+    comptime {
+        var out: []const u8 = "";
+        for (@typeInfo(T).@"enum".fields, 0..) |field, index| {
+            if (index != 0) out = out ++ ", ";
+            out = out ++ field.name;
+        }
+        return out;
+    }
+}
+
+fn fail(comptime fmt: []const u8, fmt_args: anytype) noreturn {
+    std.debug.print("asset_tool: " ++ fmt ++ "\n", fmt_args);
+    std.process.exit(1);
+}
+
+test "flag names kebab-case the field name" {
+    try std.testing.expectEqualStrings("entry-point", flagName("entry_point"));
+    try std.testing.expectEqualStrings("stage", flagName("stage"));
+}
+
+test "the generated flags cover every kind and every metadata field" {
+    // One flag per kind, so a new kind needs no edit in the tool.
+    inline for (@typeInfo(Kind).@"enum".fields) |kind_field| {
+        try std.testing.expect(std.mem.indexOf(u8, add_params, "--" ++ kind_field.name ++ " ") != null);
+    }
+
+    // And one per metadata field, named after the field.
+    try std.testing.expect(std.mem.indexOf(u8, add_params, "--stage ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, add_params, "--entry-point ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, add_params, "--color-space ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, add_params, "--usage ") != null);
+}
+
+test "a defaulted field left out keeps its default" {
+    const parsed = .{
+        .@"color-space" = @as(?[]const u8, null),
+        .usage = @as(?[]const u8, null),
+        .stage = @as(?[]const u8, null),
+        .@"entry-point" = @as(?[]const u8, null),
+    };
+
+    const metadata = try metaDataFor(.texture, std.testing.allocator, parsed);
+    try std.testing.expectEqual(asset.texture.ColorSpace.linear, metadata.color_space);
+    try std.testing.expectEqual(asset.texture.Usage.color, metadata.usage);
+}
+
+test "a given enum value is converted, and a sentinel field is duplicated" {
+    const allocator = std.testing.allocator;
+    const parsed = .{
+        .@"color-space" = @as(?[]const u8, null),
+        .usage = @as(?[]const u8, null),
+        .stage = @as(?[]const u8, "fragment"),
+        .@"entry-point" = @as(?[]const u8, "vs_main"),
+    };
+
+    const metadata = try metaDataFor(.shader, allocator, parsed);
+    defer allocator.free(metadata.entry_point);
+
+    try std.testing.expectEqual(asset.shader.Stage.fragment, metadata.stage);
+    try std.testing.expectEqualStrings("vs_main", metadata.entry_point);
+    // The sentinel is what `Pipeline.ShaderCode.entry_point` needs, and clap drops it.
+    try std.testing.expectEqual(@as(u8, 0), metadata.entry_point[metadata.entry_point.len]);
+}

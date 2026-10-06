@@ -51,11 +51,9 @@ pub const InstallInfo = struct {
 
 pub const AssetInfo = struct {
     tools: assets.Tools,
-    /// The asset source tree, for installing sources alongside artifacts in non-stripped builds.
-    root: std.Build.LazyPath,
-    /// The same tree as a plain path — `createArtifacts` resolves source files at configure time,
-    /// which `LazyPath` can't do (`getPath` is make-phase-only).
-    source_root_path: []const u8,
+    /// The only asset path an app declares. Everything else is derived from it: `source_path`
+    /// values are relative to this file's own directory, so that directory *is* the asset source
+    /// tree — which is why there is no second field naming it.
     registry_path: []const u8,
     optimize: std.builtin.OptimizeMode,
 };
@@ -65,8 +63,7 @@ pub fn addInstallApp(info: InstallInfo, kind: InstallationKind) *std.Build.Step 
 
     switch (kind) {
         .default => installDefaultApp(step, info),
-        .portable => installPortableApp(step, info, false, info.macos_info_plist),
-        .dist => installPortableApp(step, info, true, info.macos_info_plist),
+        .portable, .dist => installPortableApp(step, info, kind, info.macos_info_plist),
     }
 
     const install_options = info.b.addOptions();
@@ -99,25 +96,27 @@ fn installDefaultApp(step: *std.Build.Step, info: InstallInfo) void {
     const install_exe = b.addInstallArtifact(info.exe, .{});
     step.dependOn(&install_exe.step);
 
-    // Assets go in for every install kind, not just the packaged ones — otherwise the ordinary
-    // `zig build sandbox` workflow produces an app with nothing to load.
-    installAssets(step, b, .prefix, info.assets, false);
+    // `manifest.json` goes in for every install kind — otherwise the ordinary `zig build sandbox`
+    // workflow produces an app with nothing to load. The artifacts it names do not: here they stay
+    // in the build cache, addressed absolutely.
+    installAssets(step, b, .prefix, info.assets, .default);
 }
 
-fn installPortableApp(step: *std.Build.Step, info: InstallInfo, is_dist: bool, macos_info_plist: ?MacOSInfoPlist) void {
+fn installPortableApp(step: *std.Build.Step, info: InstallInfo, kind: InstallationKind, macos_info_plist: ?MacOSInfoPlist) void {
     switch (info.target.result.os.tag) {
         .macos => return installMacOsAppBundle(
             step,
             info,
-            is_dist,
+            kind,
             macos_info_plist orelse @panic("Info.plist config is required for macOS distribution"),
         ),
-        .windows, .linux => return installPortableAppWindowLinux(step, info, is_dist),
+        .windows, .linux => return installPortableAppWindowLinux(step, info, kind),
         else => @panic("app distribution is only defined for macOS, Linux, and Windows"),
     }
 }
 
-fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, is_dist: bool, macos_info_plist: MacOSInfoPlist) void {
+fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, kind: InstallationKind, macos_info_plist: MacOSInfoPlist) void {
+    const is_dist = kind == .dist;
     const b = info.b;
     const app_name = appNameFromInfoPlist(info, macos_info_plist);
     const install_root = std.Build.InstallDir{
@@ -132,7 +131,7 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, is_dist: bool
     });
     step.dependOn(&install_exe.step);
 
-    installAssets(step, info.b, install_root, info.assets, is_dist);
+    installAssets(step, info.b, install_root, info.assets, kind);
 
     installInfoPlist(step, b, info, install_root, macos_info_plist);
 
@@ -166,7 +165,10 @@ fn installSdkFile(step: *std.Build.Step, b: *std.Build, sdk_root: std.Build.Lazy
     step.dependOn(&install_file.step);
 }
 
-fn installPortableAppWindowLinux(step: *std.Build.Step, info: InstallInfo, is_dist: bool) void {
+/// Bundles no Vulkan library at all: on Windows the driver's runtime puts `vulkan-1.dll` in
+/// System32, and on Linux the distro provides `libvulkan.so.1`. That is why `is_dist` has nothing
+/// to do here, unlike in the macOS bundle.
+fn installPortableAppWindowLinux(step: *std.Build.Step, info: InstallInfo, kind: InstallationKind) void {
     const b = info.b;
     const install_root = std.Build.InstallDir{
         .custom = b.fmt("{s}", .{appName(info)}),
@@ -177,7 +179,7 @@ fn installPortableAppWindowLinux(step: *std.Build.Step, info: InstallInfo, is_di
     });
     step.dependOn(&install_exe.step);
 
-    installAssets(step, info.b, install_root, info.assets, is_dist);
+    installAssets(step, info.b, install_root, info.assets, kind);
 }
 
 fn installMoltenVkMacOS(step: *std.Build.Step, b: *std.Build, engine_builder: *std.Build, install_root: std.Build.InstallDir) void {
@@ -279,15 +281,42 @@ fn appNameFromInfoPlist(info: InstallInfo, info_plist: MacOSInfoPlist) []const u
     };
 }
 
-/// `strip_source` omits the asset *sources*; only a dist build ships without them.
-fn installAssets(step: *std.Build.Step, b: *std.Build, install_root: std.Build.InstallDir, asset_info: AssetInfo, strip_source: bool) void {
+/// What lands under `Resources/Assets/`, which differs by kind:
+///
+///   * `.default` — `artifacts/manifest.json` and nothing else. The artifacts it names stay in the
+///     build cache and are addressed absolutely, so a dev build copies no assets at all. The
+///     binary is not relocatable as a result, which is correct for a dev build and is why the
+///     packaged kinds do the opposite.
+///   * `.portable` — the artifacts, a manifest with paths relative to them, and the asset sources.
+///   * `.dist` — as portable, minus the sources.
+fn installAssets(step: *std.Build.Step, b: *std.Build, install_root: std.Build.InstallDir, asset_info: AssetInfo, kind: InstallationKind) void {
+    // Built for every kind, but only *installed* for the packaged ones. A default build still needs
+    // the directory to exist, because the manifest points into it — and because an atlas page has
+    // to sit beside its layout for the loader to derive it.
     const artifacts_dir = assets.createArtifacts(
         b,
         asset_info.registry_path,
-        asset_info.source_root_path,
         asset_info.tools,
         asset_info.optimize,
     );
+
+    // A default build leaves the artifacts in the build cache and names them absolutely, so
+    // `zig-out` holds nothing but the executable and this one file. A packaged build copies them
+    // and keeps the paths relative, so the install stays movable.
+    const packaged = kind != .default;
+    const manifest = assets.createManifest(
+        b,
+        asset_info.tools,
+        asset_info.registry_path,
+        if (packaged) null else artifacts_dir,
+    );
+    step.dependOn(&b.addInstallFileWithDir(
+        manifest,
+        install_root,
+        paths.assets ++ "/artifacts/manifest.json",
+    ).step);
+
+    if (!packaged) return;
 
     const artifact_step = b.addInstallDirectory(.{
         .install_dir = install_root,
@@ -296,11 +325,14 @@ fn installAssets(step: *std.Build.Step, b: *std.Build, install_root: std.Build.I
     });
     step.dependOn(&artifact_step.step);
 
-    if (!strip_source) {
+    // Only a dist build ships without the asset sources. The tree installed is the directory
+    // `registry.json` lives in, so the registry ships beside the sources it describes — correct,
+    // since it is authoring data that a dist build strips wholesale.
+    if (kind != .dist) {
         const source_step = b.addInstallDirectory(.{
             .install_dir = install_root,
             .install_subdir = paths.assets ++ "/src",
-            .source_dir = asset_info.root,
+            .source_dir = assets.sourceTree(b, asset_info.registry_path),
         });
         step.dependOn(&source_step.step);
     }

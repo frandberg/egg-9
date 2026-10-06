@@ -25,49 +25,8 @@ const mac_os_bundle_config = App.MacOSBundleConfig{
     .bundle_name = "Sandbox",
 };
 
-// The assets this app guarantees exist. `registry.json` is the source of truth — it is
-// hand-authorable and committed — so this is not a mirror of it: `zig build update-registry`
-// reconciles these entries into the file (updating source_path/metadata, preserving uuids) and
-// leaves every entry not named here alone.
-// `color_space = .srgb` on every one of these, not `.linear`: the swapchain picks an sRGB format and
-// `SceneTarget` inherits it, so a texture declared linear is sampled without decode and then encoded
-// again on write — the whole scene comes out washed out. `.linear` is for data that is not colour:
-// normal maps, masks, roughness.
-const sandbox_assets = [_]assets.AssetSpec{
-    .{
-        .name = "test_texture",
-        .source_path = "textures/test_texture.png",
-        .metadata = .{ .texture = .{ .color_space = .srgb, .usage = .color } },
-    },
-    // RGBA with a left-to-right alpha ramp. Exists so blending is observable: the other texture is
-    // opaque RGB, against which blended and unblended output are identical.
-    .{
-        .name = "test_alpha_texture",
-        .source_path = "textures/test_alpha.png",
-        .metadata = .{ .texture = .{ .color_space = .srgb, .usage = .color } },
-    },
-    // A sprite sheet: one page image plus named regions, in Aseprite/TexturePacker JSON. One entry,
-    // not two — the layout names its own page, so the pair is a single asset. Covers all four frame
-    // shapes on purpose: plain, trimmed, rotated, and rotated-and-trimmed.
-    .{
-        .name = "test_atlas",
-        .source_path = "atlases/test_atlas.json",
-        .metadata = .{ .atlas = .{ .color_space = .srgb } },
-    },
-    .{
-        .name = "triangle_vert",
-        .source_path = "shaders/triangle.vert",
-        .metadata = .{ .shader = .{ .stage = .vertex } },
-    },
-    .{
-        .name = "triangle_frag",
-        .source_path = "shaders/triangle.frag",
-        .metadata = .{ .shader = .{ .stage = .fragment } },
-    },
-};
 
 const registry_path_str = "sandbox/assets/registry.json";
-const asset_source_root = "sandbox/assets/src";
 
 pub fn add(
     b: *std.Build,
@@ -84,25 +43,28 @@ pub fn add(
         .imports = &.{.{ .name = "egg-9", .module = engine_modules.engine }},
     });
 
+    // Artifacts and the manifest are produced and installed by `addInstallApp` below — there is no
+    // separate asset step to keep in step with it. What *is* installed differs by kind: a default
+    // build installs only `manifest.json` and leaves the artifacts in the build cache.
+    // A consumer would write `assets.Tools.get(dep)`; in-tree the artifacts are already to hand.
+    const tools: assets.Tools = .{
+        .shader_compiler = engine_modules.shader_compiler,
+        .asset_tool = engine_modules.asset_tool,
+    };
+
     // Names every registry asset as a typed handle, so `asset_names.test_texture` is a compile
     // error if the asset is renamed or removed — rather than an `AssetNotFound` at run time.
     sandbox_module.addAnonymousImport("asset_names", .{
-        .root_source_file = assets.assetNames(b, registry_path_str, asset_source_root),
+        .root_source_file = assets.assetNames(b, tools, registry_path_str),
         .imports = &.{.{ .name = "asset", .module = engine_modules.asset }},
     });
 
-    // Opt-in, never part of the default graph: it writes a committed source file, and the artifact
-    // graph below is built from `registry.json` at configure time — so a newly declared asset needs
-    // `zig build update-registry` before an ordinary build can see it.
-    const update_registry_step = b.step("update-registry", "Update registry.json from the declared assets");
-    update_registry_step.dependOn(assets.updateRegistry(b, registry_path_str, &sandbox_assets));
-
-    const source_root = b.path(asset_source_root);
-
-    // Artifacts and the manifest are produced and installed by `addInstallApp` below, for every
-    // install kind — there is no separate asset step to keep in step with it.
-    // A consumer would write `assets.Tools.get(dep)`; in-tree the artifact is already to hand.
-    const tools: assets.Tools = .{ .shader_compiler = engine_modules.shader_compiler };
+    // The registry is authored here, not declared in Zig — `zig build asset-reg -- add …`. Opt-in
+    // and never part of the default graph: it writes a committed source file, and the artifact graph
+    // below is built from `registry.json` at configure time, so an asset added by the tool is
+    // visible to the *next* `zig build`.
+    const asset_registry_step = b.step("asset-reg", "Add, set, remove or list assets in registry.json");
+    asset_registry_step.dependOn(assets.registryCommand(b, tools, registry_path_str));
 
     const app = App.create(b, .{
         .name = "Sandbox",
@@ -111,8 +73,6 @@ pub fn add(
         .app_module = sandbox_module,
         .assets = .{
             .tools = tools,
-            .root = source_root,
-            .source_root_path = asset_source_root,
             .registry_path = registry_path_str,
             .optimize = optimize,
         },

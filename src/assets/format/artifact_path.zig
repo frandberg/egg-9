@@ -1,0 +1,94 @@
+//! Where a source asset's built artifact lives, relative to the artifact root.
+//!
+//! The single definition of the artifact layout. The build graph calls this too (it can, because
+//! this directory is pure `std`), so the paths written into `manifest.json` and the paths the build
+//! actually writes files to cannot drift apart.
+
+const std = @import("std");
+
+const kind = @import("kind.zig");
+
+pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) ![]u8 {
+    const basename = std.fs.path.basename(source_path);
+    return switch (asset_kind) {
+        .shader => shaderArtifactPath(allocator, basename),
+        .texture => textureArtifactPath(allocator, basename),
+        .atlas => atlasArtifactPath(allocator, basename),
+    };
+}
+
+pub fn shaderArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+    if (std.mem.endsWith(u8, basename, ".spv")) {
+        return std.fs.path.join(allocator, &.{ "shaders", basename });
+    }
+
+    const artifact_name = try std.fmt.allocPrint(allocator, "{s}.spv", .{basename});
+    defer allocator.free(artifact_name);
+    return std.fs.path.join(allocator, &.{ "shaders", artifact_name });
+}
+
+pub fn textureArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+    return std.fs.path.join(allocator, &.{ "textures", basename });
+}
+
+/// The *layout* file. An atlas installs a second artifact — its page image — but that one is named
+/// by `meta.image` inside the layout rather than derived here, so there is no second path scheme to
+/// keep in step. The page sits beside the layout, which is where the loader looks for it.
+pub fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+    return std.fs.path.join(allocator, &.{ "atlases", basename });
+}
+
+/// Where an atlas's page image sits, given the path of the layout that names it.
+///
+/// `meta.image` is relative to the directory holding the layout — the rule Spine documents and this
+/// family of formats follows — so the page keeps that relationship wherever the layout is. One
+/// definition because the rule has three callers that must agree: the build, which copies the page
+/// beside the layout artifact; the same build resolving the page's *source*; and the runtime
+/// loader, which derives the page from `Manifest.Entry.artifact_path`. It was written out twice
+/// before this existed.
+pub fn atlasPagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []const u8) ![]u8 {
+    const dir = std.fs.path.dirname(layout_path) orelse "";
+    return std.fs.path.join(allocator, &.{ dir, image });
+}
+
+test "artifact paths follow the per-kind scheme" {
+    const allocator = std.testing.allocator;
+
+    const shader = try artifactPath(allocator, .shader, "shaders/triangle.vert");
+    defer allocator.free(shader);
+    try std.testing.expectEqualStrings("shaders/triangle.vert.spv", shader);
+
+    const texture = try artifactPath(allocator, .texture, "textures/test.png");
+    defer allocator.free(texture);
+    try std.testing.expectEqualStrings("textures/test.png", texture);
+
+    const atlas = try artifactPath(allocator, .atlas, "atlases/test_atlas.json");
+    defer allocator.free(atlas);
+    try std.testing.expectEqualStrings("atlases/test_atlas.json", atlas);
+
+    // Only the basename matters — nested source dirs collapse.
+    const nested = try artifactPath(allocator, .texture, "a/b/c/deep.png");
+    defer allocator.free(nested);
+    try std.testing.expectEqualStrings("textures/deep.png", nested);
+}
+
+test "an already-compiled shader keeps its .spv name rather than gaining a second one" {
+    const allocator = std.testing.allocator;
+
+    const path = try artifactPath(allocator, .shader, "shaders/prebuilt.spv");
+    defer allocator.free(path);
+    try std.testing.expectEqualStrings("shaders/prebuilt.spv", path);
+}
+
+test "an atlas page resolves beside its layout" {
+    const allocator = std.testing.allocator;
+
+    const nested = try atlasPagePath(allocator, "atlases/test_atlas.json", "test_atlas.png");
+    defer allocator.free(nested);
+    try std.testing.expectEqualStrings("atlases/test_atlas.png", nested);
+
+    // A layout with no directory component must not produce a leading separator.
+    const flat = try atlasPagePath(allocator, "test_atlas.json", "test_atlas.png");
+    defer allocator.free(flat);
+    try std.testing.expectEqualStrings("test_atlas.png", flat);
+}

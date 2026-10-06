@@ -1,46 +1,25 @@
+//! Asset identity: uuids and the kind-typed handles built from them.
+//!
+//! Separate from `format/` because `Uuid` comes from `utils` — a named import, which `format/` may
+//! not have. That is the whole reason this file exists apart from `format/kind.zig`.
+
 const std = @import("std");
+const utils = @import("utils");
 
-const uuid = @import("uuid.zig");
-const texture = @import("texture.zig");
-const shader = @import("shader.zig");
-const atlas = @import("atlas.zig");
+const format = @import("format/format.zig");
 
-pub const Kind = enum {
-    texture,
-    shader,
-    /// A sprite sheet: one page image plus named regions, in Aseprite/TexturePacker JSON. One asset
-    /// rather than a texture plus a layout referencing it — see `atlas.zig`.
-    atlas,
-
-    pub fn parse(text: []const u8) !Kind {
-        return std.meta.stringToEnum(Kind, text) orelse error.InvalidAssetKind;
-    }
-
-    pub fn toString(self: Kind) []const u8 {
-        return switch (self) {
-            inline else => |kind| @tagName(kind),
-        };
-    }
-};
+const Kind = format.Kind;
 
 /// An asset's identity with no kind baked in — what `registry.json` stores, and what a `Handle`
 /// is built from once the kind is known. The kind lives in `MetaData`'s active tag, so carrying it
 /// in the uuid type as well would be a second source of truth that could disagree.
-pub const Uuid = uuid.Uuid(.asset);
+pub const Uuid = utils.Uuid(.asset);
 
 /// Kind-typed handles. These exist for *use* sites — a texture handle can't be passed where a
 /// shader handle is expected — not for the file format, which always speaks plain `Uuid`.
-pub const TextureHandle = uuid.Uuid(.texture_asset);
-pub const ShaderHandle = uuid.Uuid(.shader_asset);
-pub const AtlasHandle = uuid.Uuid(.atlas_asset);
-
-/// Serializes as `{"<kind>": {...}}` — `std.json` derives both directions for a tagged union, so
-/// the kind is the key rather than a sibling field and can never disagree with its payload.
-pub const MetaData = union(Kind) {
-    texture: texture.MetaData,
-    shader: shader.MetaData,
-    atlas: atlas.MetaData,
-};
+pub const TextureHandle = utils.Uuid(.texture_asset);
+pub const ShaderHandle = utils.Uuid(.shader_asset);
+pub const AtlasHandle = utils.Uuid(.atlas_asset);
 
 pub const Handle = union(Kind) {
     texture: TextureHandle,

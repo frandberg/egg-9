@@ -206,9 +206,9 @@ pub fn loadAtlas(self: *Self, handle: asset.AtlasHandle) !void {
     };
 
     // `meta.image` is relative to the directory holding the layout, which is the rule this family
-    // of formats documents — so the page artifact sits beside the layout artifact.
-    const artifact_dir = std.fs.path.dirname(entry.artifact_path) orelse "";
-    const page_artifact_path = try std.fs.path.join(self.allocator, &.{ artifact_dir, layout.meta.image });
+    // of formats documents — so the page artifact sits beside the layout artifact. The build copies
+    // it there using this same function, which is why it is shared rather than written out twice.
+    const page_artifact_path = try asset.atlasPagePath(self.allocator, entry.artifact_path, layout.meta.image);
     defer self.allocator.free(page_artifact_path);
 
     const page = try self.loadImageAsTexture(page_artifact_path, metadata.color_space);

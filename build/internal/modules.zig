@@ -8,9 +8,15 @@ const shaders = @import("shaders.zig");
 pub const Modules = struct {
     engine: *std.Build.Module,
     asset: *std.Build.Module,
+    utils: *std.Build.Module,
     core: *std.Build.Module,
     runtime: *std.Build.Module,
     shader_compiler: *std.Build.Step.Compile,
+    asset_tool: *std.Build.Step.Compile,
+    /// The registry operations `asset_tool` writes through. Exported only so `build.zig` can give
+    /// it a test step: a module's tests are not collected by a root that merely imports it, so
+    /// `asset_tool`'s step does not cover this one.
+    asset_ops: *std.Build.Module,
 };
 
 pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Modules {
@@ -42,15 +48,19 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const zigimg_import = std.Build.Module.Import{ .name = "zigimg", .module = zigimg_dep.module("zigimg") };
 
-    // No imports, deliberately. `asset` is pure `std`, which is what lets `build/assets.zig`
-    // `@import` it by relative path and share the registry/manifest code with the build graph
-    // instead of re-implementing it. Adding an import here breaks that — code needing an external
-    // compiler spawns it as a subprocess instead (see `build/shaders.zig`).
+    // `utils` for the uuid generic, which means this module is *not* relative-importable from a
+    // build script — build.zig's own compilation can resolve nothing but `std`. The build graph
+    // imports `src/assets/format/` instead, which stays pure `std` for exactly that reason, and
+    // reaches `Registry`/`Manifest` through `asset_tool` below.
     const assets = b.addModule("asset", .{
         .root_source_file = b.path("src/assets/root.zig"),
         .target = target,
+        .imports = &.{utils_import},
     });
     const asset_import = std.Build.Module.Import{ .name = "asset", .module = assets };
+
+    const asset_tools = createAssetTool(b, optimize);
+    b.installArtifact(asset_tools.tool);
 
     // `core` needs `asset` only for the handle types on the `Assets` interface.
     const core = b.addModule("core", .{
@@ -149,9 +159,86 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     return .{
         .engine = engine,
         .asset = assets,
+        .utils = utils,
         .runtime = runtime,
         .core = core,
         .shader_compiler = shader_compiler,
+        .asset_tool = asset_tools.tool,
+        .asset_ops = asset_tools.ops,
+    };
+}
+
+/// Everything that touches `registry.json`, plus the two generators that need an asset's uuid.
+///
+/// Driven through `zig build asset-reg -- …`, which is the ecosystem-normal shape for a dev tool
+/// (`npm run x -- args`, `cargo run --bin x -- args`, `./gradlew x`) and the only established one in
+/// Zig, since build steps are the sole entry point the toolchain offers. It is installed too, so it
+/// can be run directly — `ops.resolveRegistryPath` finds the registry without a flag.
+///
+/// `ops` is a separate module rather than a plain file for two reasons that survive having one front
+/// end: it holds the write path and the IO, so `main.zig` is argument parsing and nothing else, and
+/// it needs its own test step — a module's tests are not collected by a root that merely imports it,
+/// which passes silently if you miss it.
+///
+/// **Its `asset`, `utils` and `clap` are private host-targeted instances**, built here with
+/// `b.createModule` — never a second `b.addModule("asset", …)`, which would overwrite the public
+/// entry a downstream consumer resolves. A `Module` carries its own `resolved_target` and emits a
+/// per-module `-target`, and **nothing checks that an imported module's target matches the
+/// compilation's root**: handing a host tool the app-targeted `asset` module does not fail, it
+/// miscompiles quietly (LLVM "not a recognized processor/feature" warnings, wrong codegen). It only
+/// bites on a real cross-compile, because a native `standardTargetOptions` query emits nothing.
+/// Untargeted modules would inherit correctly, but `addTest` panics on a root module without a
+/// target and `asset`/`utils` both have test steps — so the public pair keeps `.target` and these
+/// get their own.
+///
+/// Host-targeted for the same reason as the shader compiler: it runs *during* the build, so
+/// building it for the app's target breaks every cross-compile. Installed for the same reason too
+/// — `Dependency.artifact` only searches install steps, which is what makes `Tools.get` work.
+fn createAssetTool(b: *std.Build, optimize: std.builtin.OptimizeMode) struct {
+    tool: *std.Build.Step.Compile,
+    ops: *std.Build.Module,
+} {
+    // Argument parsing. A host-tool dependency only — nothing at runtime uses it.
+    const clap = b.dependency("clap", .{
+        .target = b.graph.host,
+        .optimize = optimize,
+    }).module("clap");
+
+    const host_utils = b.createModule(.{
+        .root_source_file = b.path("src/utils/root.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+    });
+    const host_asset = b.createModule(.{
+        .root_source_file = b.path("src/assets/root.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "utils", .module = host_utils }},
+    });
+    const asset_import = std.Build.Module.Import{ .name = "asset", .module = host_asset };
+
+    const ops = b.createModule(.{
+        .root_source_file = b.path("src/tools/asset_tool/ops.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+        .imports = &.{asset_import},
+    });
+
+    return .{
+        .ops = ops,
+        .tool = b.addExecutable(.{
+            .name = "asset_tool",
+            .root_module = b.createModule(.{
+                .root_source_file = b.path("src/tools/asset_tool/main.zig"),
+                .target = b.graph.host,
+                .optimize = optimize,
+                .imports = &.{
+                    asset_import,
+                    .{ .name = "asset_ops", .module = ops },
+                    .{ .name = "clap", .module = clap },
+                },
+            }),
+        }),
     };
 }
 

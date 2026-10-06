@@ -32,6 +32,9 @@ pub fn build(b: *std.Build) void {
 fn addAssetTests(b: *std.Build, engine_modules: modules.Modules) void {
     const test_step = b.step("test", "Run unit tests (asset json formats, atlas rect conversion, draw order, view culling)");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
+    // `utils` for `uuid.zig`, which moved here from `asset` — without this its tests build and
+    // never run.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.utils })).step);
     // `core` for `assets/Atlas.zig`: the pixels-to-texcoords conversion, where the atlas rotation
     // and trim conventions actually live. Everything else in `core` is interface declarations.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.core })).step);
@@ -39,4 +42,11 @@ fn addAssetTests(b: *std.Build, engine_modules: modules.Modules) void {
     // bounds — all pure enough to test without a GPU, which is otherwise the only way to construct
     // a renderer.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.engine })).step);
+    // `asset_tool` for the `add` flag parsing, which is generated from `MetaData`'s own fields and
+    // is the one part of the tool with logic rather than plumbing. Its root module is already
+    // host-targeted, which is what `addTest` needs.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_tool.root_module })).step);
+    // `asset_ops` separately: a module's tests are not collected by a root that imports it, so
+    // `asset_tool`'s step above does not reach the shared registry operations.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_ops })).step);
 }
