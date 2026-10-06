@@ -29,7 +29,7 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
   JSON round-trips, uuid parsing, the artifact-path scheme, the default asset-name rule,
   `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords conversion, and
   `BatchRenderer`'s draw order, view culling and camera bounds). Scoped to those on
-  purpose: it stays runnable while the rest of the tree is mid-refactor. Add modules to `addAssetTests` in `build.zig` as they gain
+  purpose: it stays runnable while the rest of the tree is mid-refactor. Add modules to `addTests` in `build.zig` as they gain
   tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
@@ -125,9 +125,56 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     - `CommandBuffer` is an **interface**, not a handle, deliberately: draws are the
       highest-frequency calls in the API, and a handle would put a hash-map lookup on every one.
       Handles are for things the backend owns across frames; interfaces are for scoped recorders.
+    - **A method that declares an error must return it. Never `assert(false, …)` then `return`.**
+      `utils.assert` compiles to nothing in ReleaseFast and ReleaseSmall, so that pattern is a no-op
+      followed by a silent early return. `bindPipeline` and `bindShaderData` had it for a missing
+      handle, which meant a release build bound nothing and drew anyway — a wrong frame with no
+      diagnostic. `bindVertexBuffer`/`bindIndexBuffer` were the other failure of the same kind,
+      `std.debug.panic` where the signature promised an error, so the error was unreachable in *every*
+      mode. All four reach the app through vtab entries declared `anyerror!void`, and both consumers
+      already wrote `try`; the channel was declared, plumbed, and unused. `assert` is for invariants
+      no caller can break — `Swapchain.attachment`'s index came from `acquireNextImageKHR`, and
+      `FrameContext`'s acquired-target count is structural. A missing handle is not one of those.
     - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
       pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
-      right one, so two frames never write the same image. `Desc.format` decides depth vs colour.
+      right one, so two frames never write the same image. `Desc.format` decides depth vs colour — and
+      decides the *attachment usage* too, which is why a target named in the wrong slot of
+      `RenderPass.Desc` is `error.NotAColorAttachment`/`NotADepthStencilAttachment`. `RenderPass` used
+      to hardcode `.depth_attachment` for every non-colour format, so a stencil-only target was
+      transitioned as depth, and `Image.Usage.stencil_attachment` had no producer that any caller could
+      reach.
+    - **`Limits` is nine fields, not a transcription of `VkPhysicalDeviceLimits`.** It was the latter —
+      a `_per_stage`/`_per_pipeline_layout`/`_per_shader_set` triple per descriptor type, which is
+      Vulkan's accounting split and survives translation to nothing — re-derived with a fresh
+      `getPhysicalDeviceProperties` on every call, and read by nobody. Each field now is one a consumer
+      could act on, and it is queried once in `VulkanCore.init`.
+      - `max_bindless_textures` is the one that earns its keep, and it comes from
+        `VkPhysicalDeviceDescriptorIndexingProperties`, **not** `VkPhysicalDeviceLimits`. A bindless
+        binding is bounded by the *update-after-bind* sampled-image limit — 1,000,000 on an M4 Pro,
+        where the ordinary `maxPerStageDescriptorSampledImages` beside it is 256. `BatchRenderer.init`
+        checks `Desc.max_textures` against it; those two numbers had been read off a device by hand and
+        nothing had looked since. A `p_next` chain that is wired wrong reads 0, so a value of 1,000,000
+        coming back is also the test that the query works.
+    - **A clear value is an optional, not a union with a `none` arm.** `ClearValue{none, color,
+      depth_stencil}` let a depth attachment be handed a *colour* clear value, while the colour
+      attachment took a bare `ColorClearValue` and so could not say "load what is there" at all.
+      `?ColorClearValue` and `?DepthStencilClearValue` make the first unrepresentable and give the
+      colour path the second. `FullscreenPass` still clears despite covering every pixel — black beats
+      stale contents on a dropped draw, which is a decision, not an oversight.
+    - **`Context.resizeSurface` is not optional, and looks it on every platform anyone runs.** The
+      swapchain rebuilds itself on `OutOfDateKHR`/`suboptimal` and takes the new extent from
+      `VkSurfaceCapabilitiesKHR.currentExtent`, which is authoritative on macOS, Windows and X11 — so
+      skipping this only delays the rebuild by a frame. On Wayland `currentExtent` is `0xFFFFFFFF` by
+      design and the surface knows nothing but the size it was last told, so a caller that never calls
+      it rebuilds at the original size forever. **Whoever created the surface calls it**, which is the
+      sandbox, beside `SceneTarget.resize`. The alternative was a window→surface map on the runtime:
+      new runtime state for a platform that cannot be exercised here, where having the owner do it
+      keeps the path live everywhere. It had no caller at all until then, which is how it came to look
+      like dead surface.
+    - **`allocateShaderDataSet` returns `error.ShaderDataSetPoolFull`, not an absence.** "Pool is full"
+      used to travel up as `null`, then a vtab `bool`, then an optional on `Context` — and both engine
+      callers wrote `orelse return error.ShaderDataSetPoolFull`. An optional whose every consumer
+      converts it to an error is an error.
   - `assets/` — `Assets(config)`, the asset service an app sees. A fat-pointer interface whose only
     implementation lives in `src/runtime/` — `core` cannot import `runtime`, so the interface has to
     live here. Same shape as `Presentation`.
@@ -332,8 +379,29 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       resizes exhausted the binding. Verified at 20 consecutive resizes, where the indices stay at
       0..N-1 rather than climbing.
     - Verified that the index tracks the frame depth rather than sticking at slot 0 — a bug that
-      would render correctly at depth 1 and tear at 3. At depths 1/2/4 the observed indices are
-      exactly {0}, {0,1}, {0,1,2,3}.
+      would render correctly at depth 1 and tear at 3. At depths 1/3/4, over 20 consecutive resizes
+      each, the observed indices are exactly {0}, {0,1,2}, {0,1,2,3}.
+    - **Reserve, write, commit — in that order, and nothing mutates before the write.** The descriptor
+      write is the only fallible step, so `writeOffscreenTarget` picks a run and buys every map slot it
+      will need *first*, and records the placement and the cursor together *after*. The order used to
+      be take-then-fix-up: it popped a recycled run off the free list before the write and advanced the
+      cursor after recording the placement, so a failure in between either lost the run or left the
+      next target with the same base — **two targets aliasing one run**. Buying the capacity up front
+      is also what lets the eventual release `appendAssumeCapacity`; that append was a `catch {}` after
+      the placement had already been removed, which dropped the run permanently.
+    - **A destroyed set's runs go with it.** `freeShaderDataSet` and `destroyShaderDataSetPool` purge
+      the placements, cursors and free runs keyed by the set. Nothing did, so entries keyed by a freed
+      handle survived for the process — `FullscreenPass.deinit` destroys its pool with a live placement
+      on every run. Target runs are *recycled*, set runs are *forgotten*: the table space belongs to
+      the set, and the set is gone.
+    - **The maps are `ArrayHashMap` so a release is one downward `swapRemoveAt` pass.** A `HashMap`
+      iterator cannot survive a `remove`, which is why both release paths used to restart from the top
+      for every entry they dropped — the same quadratic walk whose per-frame twin got deleted above.
+      The free runs are one flat list, not a list per binding: there is one entry per live target per
+      set, so a scan costs nothing and a single `ensureUnusedCapacity` makes the release infallible.
+    - A target must be created with `sampled = true` to go in a table
+      (`error.OffscreenTargetNotSampled`). `Target.sampled` was stored and never read, which is what
+      pointed at the missing check.
     - **Per-frame *buffer* descriptors are unsupported**, and deliberately so: a descriptor naming a
       dynamic uniform or storage buffer is frame-scoped for the same reason an offscreen target is,
       and frame-scoped writes are gone. Nothing needs it — `BatchRenderer`'s dynamic vertex buffer is
@@ -468,11 +536,16 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       choose 1, 2 or 4, which is the whole point of the field. Do not "tidy" the keyword in.
     - Parameterized on `comptime frames: u32`, not on `VulkanConfig`: one number is all any of them
       needs, and it matches `Queue.Queues(comptime cfg: Queue.Config)` taking a subsystem-local
-      config translated by `queueConfig`. Eight types carry it —
+      config translated by `queueConfig`. Seven types carry it —
       `Buffer.Slots`, `CommandPool.PerFrameCommandPool`, `Target.OffscreenTarget`, `Swapchain`,
-      `ResourceManager` and `RenderContext`. The last three are generic only because they *hold* the others;
-      `RenderPass` likewise, purely for its `*const ResourceManager` field. `FrameContext` is not
-      generic — it has no per-frame arrays.
+      `ResourceManager`, `RenderContext` and `RenderPass`. The last three are generic only because they
+      *hold* the others — `RenderPass` purely for its `*const ResourceManager` field. `FrameContext`
+      is not generic: it has no per-frame arrays.
+    - **A `frame_index` parameter is a *slot*, already reduced to `0..frames`.** `RenderContext` is the
+      only thing that holds the frame counter and it reduces once; `Buffer.Slots.forFrame` and
+      `Target.OffscreenTarget.imageForFrame` both assert the range rather than one of them applying a
+      second `% frames`. They used to disagree — `forFrame` wrapped, `imageForFrame` indexed raw — so a
+      caller handing one a raw counter would have silently aliased a slot and overrun the other.
     - **An out-of-range depth is a `@compileError`** in `Backend(cfg)`, range 1..8. The bound is no
       longer about array waste (there is none): the arrays are exact, so a typo'd `30` creates 30
       `VkCommandPool`s, 30 images per offscreen target and 30 whole allocations per dynamic buffer.
@@ -1048,6 +1121,27 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
 - Subsystems may keep their own subsystem-local data stores instead of a central ECS.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
+- **"No callers" is not the test for dead code.** This is a game engine: it uses one corner of each
+  vocabulary today and says nothing about the rest. `Format.Color`'s 220 variants, `BlendFactor`,
+  `CompareOp`, `IndexType.u16`, `Filter.nearest`, `BlendState.additive`, the uniform/storage buffer
+  bindings, the integer clear values — the backend implements every one, and `.nearest` is what pixel
+  art needs the day someone draws some. A switch arm that works is an arm nobody has needed yet.
+  Before deleting, ask the three questions that actually separate the cases:
+  - Would a consumer of this interface plausibly reach for it, and does the backend honour it? **Keep.**
+    Deleting makes the engine narrower, not cleaner.
+  - Is it residue of a shape that was removed, or a second way to say something the interface already
+    says? **Delete** — `ShaderConstants.DataType` duplicated `VertexDataType`;
+    `RenderPass.DepthStencilUsage` duplicated `Format`'s own tag set; `TransferContext.uploadBuffer`
+    was a second write path that skipped the validation the live one does.
+  - Does it have no caller because its *shape* is wrong, or because it is unreachable by accident?
+    **Fix.** `Target.attachmentUsage` had no caller and `RenderPass` had a latent stencil bug;
+    `Target.sampled` was stored unread and `writeOffscreenTarget` was missing a check;
+    `resizeSurface` had no caller because nobody had run Wayland.
+  Two further traps, both hit during the sweep that produced these rules: `Graphics.Write` looked dead
+  and backs the write store, which is generic over buffers and textures, so the kind-neutral name is
+  the right one; and a symmetric pair of conversions is worth keeping whole even when one half is
+  unused — the typed `toVulkanColor(.b8g8r8a8_srgb)` exists because the generic cannot infer an enum
+  literal.
 - Naming: `Graphics` for backend-neutral concepts, `Frame`/`CommandBuffer` for frame-scoped
   recording (the old `Renderer` is retired),
   concrete backend names only where a concept is genuinely backend-specific, `*_integration` for
