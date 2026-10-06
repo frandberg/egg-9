@@ -892,21 +892,28 @@ pub fn ResourceManager(comptime frames: u32) type {
             var dirty_surfaces: std.ArrayList(Gfx.Surface.Handle) = .empty;
             defer dirty_surfaces.deinit(self.allocator);
 
+            var first_error: ?anyerror = null;
             var present_it = self.swapchains.iterator();
             while (present_it.next()) |kv| {
-                try kv.value_ptr.present(present_queue);
+                kv.value_ptr.present(present_queue) catch |err| {
+                    log.err("failed to present surface {f}: {}", .{ kv.key_ptr.*, err });
+                    if (first_error == null) first_error = err;
+                };
                 if (kv.value_ptr.dirty) {
                     try dirty_surfaces.append(self.allocator, kv.key_ptr.*);
                 }
             }
 
-            if (dirty_surfaces.items.len == 0) return;
-            try self.core_handles.device.queueWaitIdle(present_queue.handle.handle);
+            if (dirty_surfaces.items.len > 0) {
+                try self.core_handles.device.queueWaitIdle(present_queue.handle.handle);
 
-            for (dirty_surfaces.items) |surface_handle| {
-                const swapchain = self.getSwapchain(surface_handle) orelse continue;
-                try swapchain.reinit(&self.core_handles);
+                for (dirty_surfaces.items) |surface_handle| {
+                    const swapchain = self.getSwapchain(surface_handle) orelse continue;
+                    try swapchain.reinit(&self.core_handles);
+                }
             }
+
+            if (first_error) |err| return err;
         }
 
         fn getSwapchain(self: *Self, surface_handle: Gfx.Surface.Handle) ?*Swapchain(frames) {

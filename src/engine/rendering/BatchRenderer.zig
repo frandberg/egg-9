@@ -149,13 +149,12 @@ pub fn init(
     desc: Desc,
 ) !BatchRenderer {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
+    if (desc.max_textures == 0) return error.EmptyTextureTable;
 
     const buffers = try createQuadBuffers(allocator, graphics, desc.max_quads);
     errdefer destroyQuadBuffers(graphics, buffers);
     const vertex_buffer = buffers.vertex;
     const index_buffer = buffers.index;
-
-    if (desc.max_textures == 0) return error.EmptyTextureTable;
 
     const shader_data_bindings = shaderDataBindings(desc.max_textures);
     const shader_data_layout = try graphics.createShaderDataLayout(.{
@@ -535,6 +534,13 @@ const QuadBuffers = struct {
 ///
 /// One function so `init` and `grow` cannot size them differently — the static index buffer addresses
 /// quad k's vertices at absolute slots k*4, so a pair that disagrees draws from the wrong vertices.
+///
+/// It leaves no staged upload behind, which is a precondition of every `destroyQuadBuffers` that
+/// follows it: `destroyBuffer` refuses to run while any transfer batch is pending, because it cannot
+/// tell our index upload from an asset load mid-flight. Flushing here rather than at each caller is
+/// what makes the errdefers in `init` and `grow` safe — `grow` used to flush on its own, *after*
+/// declaring the errdefer that needed it, and `init` never flushed at all, so any of its later
+/// failures tripped the assert on the way out.
 fn createQuadBuffers(
     allocator: std.mem.Allocator,
     graphics: Graphics.Context,
@@ -553,6 +559,9 @@ fn createQuadBuffers(
     errdefer graphics.destroyBuffer(index_buffer);
 
     try uploadIndexData(allocator, graphics, index_buffer, max_quads);
+
+    // Submit it before returning, so no caller — and none of their errdefers — meets a pending batch.
+    try graphics.flushUploads();
 
     return .{ .vertex = vertex_buffer, .index = index_buffer };
 }
@@ -577,13 +586,6 @@ fn grow(self: *BatchRenderer, needed: u32) !void {
 
     const buffers = try createQuadBuffers(self.allocator, self.graphics, next);
     errdefer destroyQuadBuffers(self.graphics, buffers);
-
-    // `createQuadBuffers` *stages* the new index data, and `destroyBuffer` refuses to run while any
-    // transfer batch is pending — it cannot tell our upload from an asset load that is mid-flight.
-    // Flushing here submits the batch so the wait inside `destroyBuffer` actually covers it. Without
-    // this the very first growth panics with "Cannot destroy buffer while transfer uploads are
-    // pending", which is how this was found.
-    try self.graphics.flushUploads();
 
     destroyQuadBuffers(self.graphics, .{ .vertex = self.vertex_buffer, .index = self.index_buffer });
     self.vertex_buffer = buffers.vertex;
