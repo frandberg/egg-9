@@ -12,7 +12,6 @@ comptime {
     validateFormatEnum(Format.Depth);
     validateFormatEnum(Format.Stencil);
     validateFormatEnum(Format.DepthStencil);
-    validateVertexDataTypeFormats();
 }
 
 pub fn toVulkanColor(format: Format.Color) vk.Format {
@@ -25,26 +24,6 @@ pub fn fromVulkanColor(format: vk.Format) !Format.Color {
 
 pub fn toVulkanDepth(format: Format.Depth) vk.Format {
     return toVulkan(format);
-}
-
-pub fn fromVulkanDepth(format: vk.Format) !Format.Depth {
-    return try fromVulkan(Format.Depth, format);
-}
-
-pub fn toVulkanStencil(format: Format.Stencil) vk.Format {
-    return toVulkan(format);
-}
-
-pub fn fromVulkanStencil(format: vk.Format) !Format.Stencil {
-    return try fromVulkan(Format.Stencil, format);
-}
-
-pub fn toVulkanDepthStencil(format: Format.DepthStencil) vk.Format {
-    return toVulkan(format);
-}
-
-pub fn fromVulkanDepthStencil(format: vk.Format) !Format.DepthStencil {
-    return try fromVulkan(Format.DepthStencil, format);
 }
 
 pub fn vertexDataTypeToFormat(data_type: VertexDataType) vk.Format {
@@ -93,6 +72,14 @@ pub fn attachmentAspectMask(format: Format) vk.ImageAspectFlags {
     };
 }
 
+/// An attachment format in either direction. `attachmentFromVulkan` has to try each kind in turn
+/// because a `vk.Format` carries no tag; this way round the tag is already there.
+pub fn attachmentToVulkan(format: Format) vk.Format {
+    return switch (format) {
+        inline else => |kind_format| toVulkan(kind_format),
+    };
+}
+
 pub fn attachmentFromVulkan(format: vk.Format) !Format {
     if (fromVulkanMaybe(Format.Color, format)) |color| return .{ .color = color };
     if (fromVulkanMaybe(Format.Depth, format)) |depth| return .{ .depth = depth };
@@ -123,11 +110,5 @@ fn validateFormatEnum(comptime T: type) void {
         if (std.meta.stringToEnum(vk.Format, field.name) == null) {
             @compileError("No matching Vulkan format for " ++ @typeName(T) ++ "." ++ field.name);
         }
-    }
-}
-
-fn validateVertexDataTypeFormats() void {
-    for (std.meta.fields(VertexDataType)) |field| {
-        _ = vertexDataTypeToFormat(@field(VertexDataType, field.name));
     }
 }

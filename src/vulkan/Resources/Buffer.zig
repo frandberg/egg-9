@@ -18,7 +18,6 @@ allocation: vma.Allocation,
 /// Non-null only for `.host_visible` buffers, which VMA keeps mapped for their whole lifetime.
 mapped_data: ?[]u8,
 size: u64,
-memory_kind: memory_usage.Kind,
 usage_set: UsageSet,
 current_usage: Usage,
 
@@ -174,7 +173,6 @@ pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo)
         .allocation = result.allocation,
         .mapped_data = mapped_data,
         .size = create_info.size,
-        .memory_kind = create_info.memory_kind,
         .usage_set = create_info.usage_set,
         .current_usage = create_info.initial_usage,
     };

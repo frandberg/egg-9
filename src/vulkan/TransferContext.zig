@@ -90,15 +90,6 @@ pub fn deinit(self: *Self) void {
     self.staging_pool.deinit(self.allocator, &self.core_handles);
 }
 
-pub fn uploadBuffer(self: *Self, dst: *Buffer, dst_offset: u64, size: usize, reader: *std.Io.Reader) !void {
-    if (size == 0) return;
-
-    const allocation = try self.beginBufferWrite(dst, dst_offset, size);
-    errdefer self.cancelWrite(allocation);
-    try reader.readSliceAll(allocation.bytes);
-    try self.endBufferWrite(dst, dst_offset, allocation);
-}
-
 pub fn beginBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, size: usize) !StagingAllocation {
     if (size == 0) return error.EmptyUpload;
 
@@ -141,16 +132,6 @@ pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: St
     // later transfer-queue barrier legal too.
     try self.commitStaging(slot_index, allocation);
     slot.has_commands = true;
-}
-
-pub fn uploadTexture(self: *Self, dst: *Texture, desc: Gfx.Texture.UploadDesc, reader: *std.Io.Reader) !void {
-    if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureUploadSize;
-
-    const write = try self.beginTextureWrite(dst, desc);
-    errdefer self.cancelWrite(write.allocation);
-
-    try reader.readSliceAll(write.allocation.bytes);
-    try self.endTextureWrite(dst, write);
 }
 
 pub const TextureWrite = struct {
@@ -245,22 +226,6 @@ pub fn submit(self: *Self, queue: *Queue) !void {
     self.current_batch_slot_index = null;
 }
 
-/// The timeline value that will cover everything staged so far.
-///
-/// Callers record this against a resource at upload time and later compare it with the transfer
-/// queue's completed value to decide whether the resource is resident. It is the next value the
-/// queue will signal, so it names a batch before that batch has been submitted.
-pub fn pendingTicket(self: *const Self, queue: *const Queue) u64 {
-    _ = self;
-    return queue.pendingValue();
-}
-
-/// True when the open batch has work waiting to be submitted.
-pub fn hasPendingWork(self: *const Self) bool {
-    const slot_index = self.current_batch_slot_index orelse return false;
-    return self.batch_slots[slot_index].has_commands;
-}
-
 pub fn hasPendingBatch(self: *const Self) bool {
     return self.current_batch_slot_index != null;
 }
@@ -303,16 +268,6 @@ fn beginBatch(self: *Self) !usize {
     try slot.cmd_buffer.beginCommandBuffer(&.{});
     self.current_batch_slot_index = slot_index;
     return slot_index;
-}
-
-fn discardCurrentBatch(self: *Self) !void {
-    const slot_index = self.current_batch_slot_index orelse return;
-    self.current_batch_slot_index = null;
-    const slot = &self.batch_slots[slot_index];
-    slot.ticket = null;
-    try slot.cmd_buffer.resetCommandBuffer(.{});
-    self.releaseBatchPages(slot_index);
-    self.staging_pool.trimIdlePages(self.allocator, &self.core_handles);
 }
 
 fn findAvailableBatchSlot(self: *const Self) ?usize {

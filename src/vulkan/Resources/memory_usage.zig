@@ -1,4 +1,3 @@
-const vk = @import("vulkan");
 const vma = @import("vma");
 
 /// What the caller intends to do with a resource's memory. VMA picks the actual memory type; this

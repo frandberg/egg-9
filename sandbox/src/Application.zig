@@ -17,12 +17,12 @@ const ShaderDataSetHandle = engine.Graphics.ShaderData.SetHandle;
 
 const Application = @This();
 
-pub const config = engine.Application.Config{
+pub const config = engine.application.Config{
     .window_system = .{ .glfw = .{} },
     .graphics = .{ .vulkan = .{ .enable_rendering = true, .enable_presentation = true } },
 };
 
-const RuntimeContext = engine.Application.RuntimeContext(config);
+const RuntimeContext = engine.application.RuntimeContext(config);
 
 allocator: std.mem.Allocator,
 runtime_ctx: RuntimeContext,

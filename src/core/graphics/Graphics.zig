@@ -10,6 +10,8 @@ pub const Sampler = @import("Sampler.zig");
 pub const ShaderData = @import("ShaderData.zig");
 pub const ShaderConstants = @import("ShaderConstants.zig");
 pub const Limits = @import("Limits.zig");
+/// The kind-neutral handle a staged write is tracked by, aliased as `Buffer.WriteHandle` and
+/// `Texture.WriteHandle`. Named here too because the backend's write store is generic over both.
 pub const Write = @import("Write.zig");
 pub const OffscreenTarget = @import("OffscreenTarget.zig");
 

@@ -39,7 +39,7 @@ pub fn Runtime(comptime config: Config) type {
         graphics: if (config.hasGraphics()) GfxBackend else void,
         asset_manager: AssetManager(config),
 
-        pub const Application = core.Application.Application(config);
+        pub const Application = core.application.Application(config);
         pub const RuntimeContext = core.RuntimeContext(config);
 
         pub const Desc = struct {

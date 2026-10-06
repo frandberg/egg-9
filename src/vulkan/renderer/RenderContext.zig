@@ -9,7 +9,6 @@ const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../Resources/Manager.zig").ResourceManager;
 const CommandPool = @import("../Resources/CommandPool.zig");
 const Queue = @import("../Queue.zig");
-const common = @import("../common.zig");
 
 const Gfx = engine_core.Graphics;
 const rendering = engine_core.rendering;

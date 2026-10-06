@@ -1,4 +1,3 @@
-const std = @import("std");
 const vk = @import("vulkan");
 const math = @import("math");
 const engine_core = @import("core");
@@ -30,7 +29,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
         pub fn create(core_handles: *const core.Handles, desc: Gfx.OffscreenTarget.Desc) !Self {
             if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidOffscreenTargetSize;
 
-            const format = toVulkan(desc.format);
+            const format = vk_format.attachmentToVulkan(desc.format);
             const aspect_mask = vk_format.attachmentAspectMask(desc.format);
 
             var images: [frames]Image = undefined;
@@ -76,10 +75,6 @@ pub fn OffscreenTarget(comptime frames: u32) type {
                 .stencil => .stencil_attachment,
                 .depth_stencil => .depth_attachment,
             };
-        }
-
-        pub fn isColor(self: *const Self) bool {
-            return self.format == .color;
         }
     };
 }
@@ -147,14 +142,5 @@ fn createImage(
             .last_usage = .undefined,
         },
         .allocation = result.allocation,
-    };
-}
-
-fn toVulkan(format: Gfx.Format) vk.Format {
-    return switch (format) {
-        .color => |color| vk_format.toVulkanColor(color),
-        .depth => |depth| vk_format.toVulkanDepth(depth),
-        .stencil => |stencil| vk_format.toVulkanStencil(stencil),
-        .depth_stencil => |ds| vk_format.toVulkanDepthStencil(ds),
     };
 }

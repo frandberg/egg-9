@@ -49,10 +49,6 @@ pub const SubmissionTicket = struct {
         return if (try self.completedValue(device) >= self.value) .completed else .in_flight;
     }
 
-    pub fn isComplete(self: SubmissionTicket, device: Device) !bool {
-        return try self.state(device) == .completed;
-    }
-
     pub fn isBlocking(self: SubmissionTicket, device: Device) !bool {
         return try self.state(device) == .in_flight;
     }

@@ -25,12 +25,6 @@ pub const DepthStencilAttachment = struct {
     clear_value: ClearValue = .{ .depth_stencil = .{ .depth = 1.0, .stencil = 0 } },
 };
 
-pub const DepthStencilUsage = enum {
-    depth,
-    stencil,
-    depth_stencil,
-};
-
 pub const ColorClearValue = union(enum) {
     float: [4]f32,
     uint: [4]u32,

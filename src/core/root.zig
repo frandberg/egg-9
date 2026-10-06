@@ -10,7 +10,6 @@ pub const Assets = @import("assets/Assets.zig").Assets;
 /// sibling of `Assets` rather than a member, since `Assets` is a function of `Config`.
 pub const Atlas = @import("assets/Atlas.zig");
 
-pub const Application = application;
 pub const Config = application.Config;
 pub const GraphicsApi = application.GraphicsApi;
 pub const WindowSystemApi = application.WindowSystemApi;

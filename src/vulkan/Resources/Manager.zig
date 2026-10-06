@@ -216,11 +216,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             if (offset_usize > buffer.size or size > buffer.size - offset_usize) return error.UploadOutOfBounds;
 
             if (buffer.mapped_data) |mapped_memory| {
-                const handle = try self.active_writes.add(self.allocator, .{ .mapped_buffer = .{
-                    .buffer_handle = buffer_handle,
-                    .offset = offset,
-                    .size = size,
-                } });
+                const handle = try self.active_writes.add(self.allocator, .{ .mapped_buffer = buffer_handle });
                 return .{
                     .handle = handle,
                     .bytes = mapped_memory[offset_usize..][0..size],
@@ -286,11 +282,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
             const mapped_memory = buffer.mapped_data orelse return error.BufferIsNotHostVisible;
 
-            const handle = try self.active_writes.add(self.allocator, .{ .mapped_buffer = .{
-                .buffer_handle = buffer_handle,
-                .offset = offset,
-                .size = size,
-            } });
+            const handle = try self.active_writes.add(self.allocator, .{ .mapped_buffer = buffer_handle });
 
             return .{
                 .handle = handle,
@@ -883,11 +875,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         const ActiveWrite = union(enum) {
-            mapped_buffer: struct {
-                buffer_handle: Gfx.Buffer.Handle,
-                offset: u64,
-                size: usize,
-            },
+            mapped_buffer: Gfx.Buffer.Handle,
             staged_buffer: struct {
                 buffer_handle: Gfx.Buffer.Handle,
                 offset: u64,
@@ -974,7 +962,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 for (self.slots.items) |slot| {
                     if (std.meta.activeTag(slot.state) != .occupied) continue;
                     switch (slot.value) {
-                        .mapped_buffer => |write| if (write.buffer_handle.eql(buffer_handle)) return true,
+                        .mapped_buffer => |mapped| if (mapped.eql(buffer_handle)) return true,
                         .staged_buffer => |write| if (write.buffer_handle.eql(buffer_handle)) return true,
                         .staged_texture => {},
                     }

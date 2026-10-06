@@ -79,7 +79,6 @@ pub fn Core(comptime cfg: VulkanConfig) type {
     return struct {
         gpa: std.mem.Allocator,
         vk_allocator: ?*const vk.AllocationCallbacks,
-        vkb: vk.BaseWrapper,
         /// Heap-allocated, not inline, because `instance`/`device` are proxies that hold a pointer
         /// to their dispatch table. This struct is returned by value and copied again into
         /// `VulkanBackend` and then `Runtime.graphics`, so an inline table would leave those
@@ -205,7 +204,6 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             return .{
                 .gpa = gpa,
                 .vk_allocator = vk_allocator,
-                .vkb = vkb,
                 .vki = vki,
                 .vkd = vkd,
                 .instance = instance,
@@ -638,7 +636,6 @@ pub const PhysicalDeviceInfo = struct {
     queue_family_indices: Queue.FamilyIndices,
     features: Features,
     properties: vk.PhysicalDeviceProperties,
-    memory_props: vk.PhysicalDeviceMemoryProperties,
 
     fn get(
         wsi_api: ?config.WindowSystemApi,
@@ -651,7 +648,6 @@ pub const PhysicalDeviceInfo = struct {
             .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_api, transfer_preference),
             .features = try Features.getSupported(instance, physical_device),
             .properties = instance.getPhysicalDeviceProperties(physical_device),
-            .memory_props = instance.getPhysicalDeviceMemoryProperties(physical_device),
         };
     }
 };

@@ -1,4 +1,3 @@
-const std = @import("std");
 const vk = @import("vulkan");
 const math = @import("math");
 const vk_format = @import("../format.zig");
@@ -9,26 +8,9 @@ format: vk.Format,
 size: math.Size2Du,
 last_usage: Usage,
 
-const Device = vk.DeviceProxy;
 const CommandBuffer = vk.CommandBufferProxy;
 
 const Image = @This();
-
-pub const Map = std.AutoArrayHashMapUnmanaged(u32, Image);
-
-pub const ClearValue = union(enum) {
-    none,
-    color: [4]f32,
-    depth_stencil: struct {
-        depth: f32,
-        stencil: u32,
-    },
-};
-
-pub const AcquiredAttachment = struct {
-    image: *Image,
-    final_usage: Image.Usage,
-};
 
 pub const Usage = enum {
     undefined,

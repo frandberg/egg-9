@@ -26,7 +26,7 @@ pub const Asset = struct {
 };
 pub const camera = @import("camera/camera.zig");
 
-pub const Application = Core.Application;
+pub const application = Core.application;
 pub const Config = Core.Config;
 pub const GraphicsApi = Core.GraphicsApi;
 pub const WindowSystemApi = Core.WindowSystemApi;

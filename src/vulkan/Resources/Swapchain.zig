@@ -14,7 +14,6 @@ const Image = @import("Image.zig");
 
 const max_swapchain_images = vulkan_common.max_swapchain_images;
 
-const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
 const log = std.log.scoped(.vk_swapchain);
 const assert = utils.assert;
@@ -29,16 +28,10 @@ pub fn Swapchain(comptime frames: u32) type {
     return struct {
         const Self = @This();
 
-        const PresentTicket = struct {
-            image_index: u32,
-            frame_index: usize,
-        };
-
         swapchain: vk.SwapchainKHR,
         surface: vk.SurfaceKHR,
 
         format: vk.Format,
-        present_mode: vk.PresentModeKHR,
         size: math.Size2Du,
 
         attachments: [max_swapchain_images]Image,
@@ -257,11 +250,6 @@ pub fn Swapchain(comptime frames: u32) type {
                 }
                 return .fifo_khr;
             }
-
-            fn release(self: SupportInfo, allocator: std.mem.Allocator) void {
-                allocator.free(self.formats);
-                allocator.free(self.present_modes);
-            }
         };
 
         fn create(
@@ -388,7 +376,6 @@ pub fn Swapchain(comptime frames: u32) type {
 
             log.info("created swapchain", .{});
             return .{
-                .present_mode = present_mode,
                 .swapchain = swapchain,
                 .semaphores = semaphores,
                 .surface = surface,
