@@ -23,9 +23,10 @@ const assert = utils.assert;
 const log = std.log.scoped(.vulkan_resource_manager);
 /// Owns the lifetime of every GPU resource behind an engine handle.
 ///
-/// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) only because four of its maps hold
-/// per-frame types: buffers, shader-data set pools, swapchains and offscreen targets each carry one
-/// entry per frame slot. Nothing else here depends on the pacing depth.
+/// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) only because three of its maps hold
+/// per-frame types: buffers, swapchains and offscreen targets each carry one entry per frame slot.
+/// Nothing else here depends on the pacing depth — `shader_data_set_pools` once did, back when it
+/// held a transient per-frame pool, and does not now.
 pub fn ResourceManager(comptime frames: u32) type {
     return struct {
         const Self = @This();
@@ -40,27 +41,27 @@ pub fn ResourceManager(comptime frames: u32) type {
         const ShaderDataSetMap = std.AutoHashMapUnmanaged(Gfx.ShaderData.SetHandle, ShaderData.Set);
         const SwapchainMap = std.AutoHashMapUnmanaged(Gfx.Surface.Handle, Swapchain(frames));
         const OffscreenTargetMap = std.AutoHashMapUnmanaged(Gfx.OffscreenTarget.Handle, Target.OffscreenTarget(frames));
-/// Where an offscreen target's `frames` consecutive table elements begin, per set it was written to.
-const OffscreenPlacementKey = struct {
-    set: Gfx.ShaderData.SetHandle,
-    target: Gfx.OffscreenTarget.Handle,
-};
-/// Which binding the run is in, as well as where it starts — the binding is needed to give the run
-/// back when the target is destroyed.
-const OffscreenPlacement = struct {
-    base: u32,
-    binding: u32,
-};
-const OffscreenPlacementMap = std.AutoHashMapUnmanaged(OffscreenPlacementKey, OffscreenPlacement);
-/// Where the next run may start, per binding it is written into.
-const OffscreenRunKey = struct {
-    set: Gfx.ShaderData.SetHandle,
-    binding: u32,
-};
-const OffscreenRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, u32);
-/// Runs given back by destroyed targets, reused before `offscreen_next_slot` advances. Without this a
-/// window resize leaks a run per recreation and eventually exhausts the binding.
-const OffscreenFreeRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, std.ArrayListUnmanaged(u32));
+        /// Where an offscreen target's `frames` consecutive table elements begin, per set it was written to.
+        const OffscreenPlacementKey = struct {
+            set: Gfx.ShaderData.SetHandle,
+            target: Gfx.OffscreenTarget.Handle,
+        };
+        /// Which binding the run is in, as well as where it starts — the binding is needed to give the run
+        /// back when the target is destroyed.
+        const OffscreenPlacement = struct {
+            base: u32,
+            binding: u32,
+        };
+        const OffscreenPlacementMap = std.AutoHashMapUnmanaged(OffscreenPlacementKey, OffscreenPlacement);
+        /// Where the next run may start, per binding it is written into.
+        const OffscreenRunKey = struct {
+            set: Gfx.ShaderData.SetHandle,
+            binding: u32,
+        };
+        const OffscreenRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, u32);
+        /// Runs given back by destroyed targets, reused before `offscreen_next_slot` advances. Without this a
+        /// window resize leaks a run per recreation and eventually exhausts the binding.
+        const OffscreenFreeRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, std.ArrayListUnmanaged(u32));
 
         const BufferHandle = Gfx.Buffer.Handle;
 
@@ -472,8 +473,10 @@ const OffscreenFreeRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, std.ArrayL
             return self.shader_data_sets.getPtr(set_handle);
         }
 
-        /// Writes are frame-independent now: an offscreen target is written to *every* frame slot at
-        /// once, and the recorder picks which one to sample via `offscreenTextureIndex`.
+        /// Frame-independent, and it cannot name an offscreen target: one of those is an image *per*
+        /// frame slot, so a single descriptor cannot stand for it and `resolveTextureSourceView`
+        /// rejects it with `error.OffscreenTargetNeedsBindlessBinding`. `writeOffscreenTarget` is the
+        /// one that fans a target out over every slot.
         pub fn writeShaderData(
             self: *Self,
             set_handle: Gfx.ShaderData.SetHandle,
@@ -564,10 +567,11 @@ const OffscreenFreeRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, std.ArrayL
             return placement.base + @as(u32, @intCast(frame_index));
         }
 
-        /// The one place a sampled-image binding becomes a view, so the only place a target's per-frame
-        /// image has to be chosen.
-        /// Offscreen targets never reach here: `writeShaderData` handles them by fanning out over all
-        /// frame slots before this is called.
+        /// The one place a sampled-image binding becomes a view.
+        ///
+        /// An offscreen target is rejected rather than resolved: it is one image per frame slot, and a
+        /// descriptor write is not frame-scoped, so there is no single view to return.
+        /// `writeOffscreenTarget` is what puts every slot's image into a bindless run instead.
         fn resolveTextureSourceView(self: *Self, source: Gfx.ShaderData.TextureSource) !vk.ImageView {
             return switch (source) {
                 .texture => |texture_handle| blk: {
@@ -583,8 +587,8 @@ const OffscreenFreeRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, std.ArrayL
                 .uniform_buffer => |range| blk: {
                     // A *dynamic* buffer is one allocation per frame slot, so a descriptor naming one
                     // would have to name a slot — which descriptor writes no longer do. `getBuffer`
-                    // with a null frame rejects it, and that is deliberate: see the note in
-                    // `core/graphics/ShaderData.zig` on what a bindless buffer table would take.
+                    // with a null frame rejects it, and that is deliberate: supporting it means a
+                    // bindless *buffer* table, the same shape `writeOffscreenTarget` is for images.
                     const buffer = (try self.getBuffer(range.buffer, null)) orelse return error.BufferNotFound;
                     break :blk .{ .uniform_buffer = .{
                         .buffer = buffer.handle,
@@ -863,7 +867,7 @@ const OffscreenFreeRunMap = std.AutoHashMapUnmanaged(OffscreenRunKey, std.ArrayL
 
         pub fn destroyPipeline(self: *Self, pipeline_handle: Gfx.Pipeline.Handle) void {
             const pipeline = if (self.pipelines.fetchRemove(pipeline_handle)) |kv| kv.value else {
-                log.err("Trying to destroy non existant pipeline", .{});
+                log.err("Trying to destroy non-existent pipeline", .{});
                 return;
             };
 

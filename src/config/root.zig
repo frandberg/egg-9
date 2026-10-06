@@ -25,7 +25,7 @@ pub const GlfwConfig = struct {};
 pub const GraphicsConfig = union(GraphicsApi) {
     vulkan: VulkanConfig,
 
-    pub fn enableRenderer(self: GraphicsConfig) bool {
+    pub fn enableRendering(self: GraphicsConfig) bool {
         return switch (self) {
             .vulkan => |backend_config| backend_config.enable_rendering,
         };
@@ -68,9 +68,9 @@ pub const Config = struct {
         return self.window_system != null;
     }
 
-    pub fn enableRenderer(comptime self: Config) bool {
+    pub fn enableRendering(comptime self: Config) bool {
         if (self.graphics) |gfx| {
-            return gfx.enableRenderer();
+            return gfx.enableRendering();
         }
         return false;
     }

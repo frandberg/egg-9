@@ -53,315 +53,315 @@ const max_atlas_layout_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
 
 pub fn Manager(comptime config: Config) type {
     return struct {
-const Self = @This();
+        const Self = @This();
 
-allocator: std.mem.Allocator,
-io: std.Io,
-/// Present only when the platform has a GPU. `texture` is a compile error otherwise; everything
-/// else here works headless.
-graphics: if (config.hasGraphics()) Graphics.Context else void,
-/// Everything `manifest` borrows lives in this arena, including the JSON-parsed strings.
-arena: std.heap.ArenaAllocator,
-manifest: asset.Manifest,
-artifact_root: []const u8,
-loaded: std.AutoHashMapUnmanaged(asset.Handle, Loaded) = .empty,
+        allocator: std.mem.Allocator,
+        io: std.Io,
+        /// Present only when the platform has a GPU. `texture` is a compile error otherwise; everything
+        /// else here works headless.
+        graphics: if (config.hasGraphics()) Graphics.Context else void,
+        /// Everything `manifest` borrows lives in this arena, including the JSON-parsed strings.
+        arena: std.heap.ArenaAllocator,
+        manifest: asset.Manifest,
+        artifact_root: []const u8,
+        loaded: std.AutoHashMapUnmanaged(asset.Handle, Loaded) = .empty,
 
-/// `artifact_root` is the directory holding `manifest.json` and the artifacts it names. Both it and
-/// the manifest's contents are copied, so the caller's strings need not outlive this call.
-pub fn init(
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    graphics: if (config.hasGraphics()) Graphics.Context else void,
-    artifact_root: []const u8,
-) !Self {
-    var arena: std.heap.ArenaAllocator = .init(allocator);
-    errdefer arena.deinit();
+        /// `artifact_root` is the directory holding `manifest.json` and the artifacts it names. Both it and
+        /// the manifest's contents are copied, so the caller's strings need not outlive this call.
+        pub fn init(
+            allocator: std.mem.Allocator,
+            io: std.Io,
+            graphics: if (config.hasGraphics()) Graphics.Context else void,
+            artifact_root: []const u8,
+        ) !Self {
+            var arena: std.heap.ArenaAllocator = .init(allocator);
+            errdefer arena.deinit();
 
-    const owned_root = try arena.allocator().dupe(u8, artifact_root);
-    const manifest_path = try std.fs.path.join(arena.allocator(), &.{ owned_root, asset.manifest_file_name });
+            const owned_root = try arena.allocator().dupe(u8, artifact_root);
+            const manifest_path = try std.fs.path.join(arena.allocator(), &.{ owned_root, asset.manifest_file_name });
 
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, manifest_path, arena.allocator(), max_manifest_bytes) catch |err| {
-        std.log.err("asset manifest '{s}': {t}", .{ manifest_path, err });
-        return error.AssetManifestUnreadable;
-    };
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, manifest_path, arena.allocator(), max_manifest_bytes) catch |err| {
+                std.log.err("asset manifest '{s}': {t}", .{ manifest_path, err });
+                return error.AssetManifestUnreadable;
+            };
 
-    const manifest = asset.Manifest.parse(arena.allocator(), bytes) catch |err| {
-        std.log.err("asset manifest '{s}' is malformed: {t}", .{ manifest_path, err });
-        return error.AssetManifestInvalid;
-    };
+            const manifest = asset.Manifest.parse(arena.allocator(), bytes) catch |err| {
+                std.log.err("asset manifest '{s}' is malformed: {t}", .{ manifest_path, err });
+                return error.AssetManifestInvalid;
+            };
 
-    return .{
-        .allocator = allocator,
-        .io = io,
-        .graphics = graphics,
-        .arena = arena,
-        .manifest = manifest,
-        .artifact_root = owned_root,
-    };
-}
-
-pub fn deinit(self: *Self) void {
-    var it = self.loaded.iterator();
-    while (it.next()) |kv| {
-        switch (kv.value_ptr.*) {
-            .texture => |loaded_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_texture.handle),
-            .shader => |shader| self.allocator.free(shader.code),
-            .atlas => |loaded_atlas| {
-                if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_atlas.page.handle);
-                var arena = loaded_atlas.arena;
-                arena.deinit();
-            },
+            return .{
+                .allocator = allocator,
+                .io = io,
+                .graphics = graphics,
+                .arena = arena,
+                .manifest = manifest,
+                .artifact_root = owned_root,
+            };
         }
-    }
-    self.loaded.deinit(self.allocator);
-    self.arena.deinit();
-    self.* = undefined;
-}
 
-/// Decodes and uploads the texture. Idempotent: already-resident assets return immediately, so a
-/// caller doesn't have to track what it has loaded.
-///
-/// This is where the cost lives — a PNG decode plus a staging upload — which is exactly why it is
-/// separate from `texture`. Call it off the hot path.
-pub fn loadTexture(self: *Self, handle: asset.TextureHandle) !void {
-    if (comptime !config.hasGraphics()) {
-        @compileError("Texture assets require graphics to be configured.");
-    }
-    const asset_handle: asset.Handle = .{ .texture = handle };
-    if (self.loaded.contains(asset_handle)) return;
+        pub fn deinit(self: *Self) void {
+            var it = self.loaded.iterator();
+            while (it.next()) |kv| {
+                switch (kv.value_ptr.*) {
+                    .texture => |loaded_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_texture.handle),
+                    .shader => |shader| self.allocator.free(shader.code),
+                    .atlas => |loaded_atlas| {
+                        if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_atlas.page.handle);
+                        var arena = loaded_atlas.arena;
+                        arena.deinit();
+                    },
+                }
+            }
+            self.loaded.deinit(self.allocator);
+            self.arena.deinit();
+            self.* = undefined;
+        }
 
-    const entry = try self.entryFor(asset_handle);
-    const metadata = switch (entry.metadata) {
-        .texture => |texture_metadata| texture_metadata,
-        // The key carries the kind, and was derived *from* this tag when the manifest was built,
-        // so a `.texture` lookup cannot return anything else.
-        else => unreachable,
-    };
+        /// Decodes and uploads the texture. Idempotent: already-resident assets return immediately, so a
+        /// caller doesn't have to track what it has loaded.
+        ///
+        /// This is where the cost lives — a PNG decode plus a staging upload — which is exactly why it is
+        /// separate from `texture`. Call it off the hot path.
+        pub fn loadTexture(self: *Self, handle: asset.TextureHandle) !void {
+            if (comptime !config.hasGraphics()) {
+                @compileError("Texture assets require graphics to be configured.");
+            }
+            const asset_handle: asset.Handle = .{ .texture = handle };
+            if (self.loaded.contains(asset_handle)) return;
 
-    const loaded_texture = try self.loadImageAsTexture(entry.artifact_path, metadata.color_space);
-    errdefer self.graphics.destroyTexture(loaded_texture.handle);
+            const entry = try self.entryFor(asset_handle);
+            const metadata = switch (entry.metadata) {
+                .texture => |texture_metadata| texture_metadata,
+                // The key carries the kind, and was derived *from* this tag when the manifest was built,
+                // so a `.texture` lookup cannot return anything else.
+                else => unreachable,
+            };
 
-    try self.loaded.put(self.allocator, asset_handle, .{ .texture = loaded_texture });
-}
+            const loaded_texture = try self.loadImageAsTexture(entry.artifact_path, metadata.color_space);
+            errdefer self.graphics.destroyTexture(loaded_texture.handle);
 
-/// Decode an image artifact and stage its upload. Shared by `loadTexture` and `loadAtlas` — an
-/// atlas page is an ordinary image, it just belongs to the atlas rather than to an asset of its own.
-fn loadImageAsTexture(self: *Self, artifact_path: []const u8, color_space: asset.texture.ColorSpace) !LoadedTexture {
-    if (comptime !config.hasGraphics()) {
-        @compileError("Texture assets require graphics to be configured.");
-    }
+            try self.loaded.put(self.allocator, asset_handle, .{ .texture = loaded_texture });
+        }
 
-    const path = try self.resolve(artifact_path);
-    defer self.allocator.free(path);
+        /// Decode an image artifact and stage its upload. Shared by `loadTexture` and `loadAtlas` — an
+        /// atlas page is an ordinary image, it just belongs to the atlas rather than to an asset of its own.
+        fn loadImageAsTexture(self: *Self, artifact_path: []const u8, color_space: asset.texture.ColorSpace) !LoadedTexture {
+            if (comptime !config.hasGraphics()) {
+                @compileError("Texture assets require graphics to be configured.");
+            }
 
-    var image = try ImageLoader.loadRgba8(self.allocator, self.io, path);
-    defer image.deinit(self.allocator);
+            const path = try self.resolve(artifact_path);
+            defer self.allocator.free(path);
 
-    const gpu_texture = try self.graphics.createTexture(.{
-        .size = image.size(),
-        .format = switch (color_space) {
-            .srgb => .r8g8b8a8_srgb,
-            .linear => .r8g8b8a8_unorm,
-        },
-    });
-    errdefer self.graphics.destroyTexture(gpu_texture);
+            var image = try ImageLoader.loadRgba8(self.allocator, self.io, path);
+            defer image.deinit(self.allocator);
 
-    try self.upload(gpu_texture, image);
+            const gpu_texture = try self.graphics.createTexture(.{
+                .size = image.size(),
+                .format = switch (color_space) {
+                    .srgb => .r8g8b8a8_srgb,
+                    .linear => .r8g8b8a8_unorm,
+                },
+            });
+            errdefer self.graphics.destroyTexture(gpu_texture);
 
-    // Staged, not yet copied. The ticket names the batch this upload rides in, so access can tell
-    // whether the GPU has actually finished with it.
-    return .{ .handle = gpu_texture, .upload_ticket = self.graphics.pendingUploadTicket() };
-}
+            try self.upload(gpu_texture, image);
 
-/// Reads an atlas's layout and uploads the page image the layout names. Idempotent.
-pub fn loadAtlas(self: *Self, handle: asset.AtlasHandle) !void {
-    if (comptime !config.hasGraphics()) {
-        @compileError("Atlas assets require graphics to be configured.");
-    }
-    const asset_handle: asset.Handle = .{ .atlas = handle };
-    if (self.loaded.contains(asset_handle)) return;
+            // Staged, not yet copied. The ticket names the batch this upload rides in, so access can tell
+            // whether the GPU has actually finished with it.
+            return .{ .handle = gpu_texture, .upload_ticket = self.graphics.pendingUploadTicket() };
+        }
 
-    const entry = try self.entryFor(asset_handle);
-    const metadata = switch (entry.metadata) {
-        .atlas => |atlas_metadata| atlas_metadata,
-        // The key carries the kind, so an `.atlas` lookup cannot return anything else.
-        else => unreachable,
-    };
+        /// Reads an atlas's layout and uploads the page image the layout names. Idempotent.
+        pub fn loadAtlas(self: *Self, handle: asset.AtlasHandle) !void {
+            if (comptime !config.hasGraphics()) {
+                @compileError("Atlas assets require graphics to be configured.");
+            }
+            const asset_handle: asset.Handle = .{ .atlas = handle };
+            if (self.loaded.contains(asset_handle)) return;
 
-    var arena: std.heap.ArenaAllocator = .init(self.allocator);
-    errdefer arena.deinit();
+            const entry = try self.entryFor(asset_handle);
+            const metadata = switch (entry.metadata) {
+                .atlas => |atlas_metadata| atlas_metadata,
+                // The key carries the kind, so an `.atlas` lookup cannot return anything else.
+                else => unreachable,
+            };
 
-    const layout_path = try self.resolve(entry.artifact_path);
-    defer self.allocator.free(layout_path);
+            var arena: std.heap.ArenaAllocator = .init(self.allocator);
+            errdefer arena.deinit();
 
-    const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), max_atlas_layout_bytes) catch |err| {
-        std.log.err("atlas layout '{s}': {t}", .{ layout_path, err });
-        return error.AtlasLayoutUnreadable;
-    };
+            const layout_path = try self.resolve(entry.artifact_path);
+            defer self.allocator.free(layout_path);
 
-    const layout = try arena.allocator().create(asset.atlas);
-    layout.* = asset.atlas.parse(arena.allocator(), bytes) catch |err| {
-        std.log.err("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
-        return error.AtlasLayoutInvalid;
-    };
+            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), max_atlas_layout_bytes) catch |err| {
+                std.log.err("atlas layout '{s}': {t}", .{ layout_path, err });
+                return error.AtlasLayoutUnreadable;
+            };
 
-    // `meta.image` is relative to the directory holding the layout, which is the rule this family
-    // of formats documents — so the page artifact sits beside the layout artifact. The build copies
-    // it there using this same function, which is why it is shared rather than written out twice.
-    const page_artifact_path = try asset.atlasPagePath(self.allocator, entry.artifact_path, layout.meta.image);
-    defer self.allocator.free(page_artifact_path);
+            const layout = try arena.allocator().create(asset.atlas);
+            layout.* = asset.atlas.parse(arena.allocator(), bytes) catch |err| {
+                std.log.err("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
+                return error.AtlasLayoutInvalid;
+            };
 
-    const page = try self.loadImageAsTexture(page_artifact_path, metadata.color_space);
-    errdefer self.graphics.destroyTexture(page.handle);
+            // `meta.image` is relative to the directory holding the layout, which is the rule this family
+            // of formats documents — so the page artifact sits beside the layout artifact. The build copies
+            // it there using this same function, which is why it is shared rather than written out twice.
+            const page_artifact_path = try asset.atlasPagePath(self.allocator, entry.artifact_path, layout.meta.image);
+            defer self.allocator.free(page_artifact_path);
 
-    try self.loaded.put(self.allocator, asset_handle, .{ .atlas = .{
-        .page = page,
-        .arena = arena,
-        .layout = layout,
-    } });
-}
+            const page = try self.loadImageAsTexture(page_artifact_path, metadata.color_space);
+            errdefer self.graphics.destroyTexture(page.handle);
 
-/// The loaded atlas, or `null` until its page is resident. Never loads and never fails, like
-/// `texture`.
-pub fn atlas(self: *const Self, handle: asset.AtlasHandle) ?core.Atlas {
-    if (comptime !config.hasGraphics()) {
-        @compileError("Atlas assets require graphics to be configured.");
-    }
-    const loaded = self.loaded.get(.{ .atlas = handle }) orelse return null;
-    const completed = self.graphics.completedUploads() catch return null;
-    if (loaded.atlas.page.upload_ticket > completed) return null;
-    return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout };
-}
+            try self.loaded.put(self.allocator, asset_handle, .{ .atlas = .{
+                .page = page,
+                .arena = arena,
+                .layout = layout,
+            } });
+        }
 
-/// The loaded texture, or null if it has not been loaded. Never loads and never fails: a renderer
-/// can resolve per frame and fall back to a placeholder without an error path or a hidden decode.
-/// The GPU texture, or `null` while it is not yet resident.
-///
-/// "Resident" means the upload has *completed on the GPU*, not merely that `loadTexture` returned.
-/// Uploads run on the transfer queue independently of frames, so a texture loaded now typically
-/// becomes available a short time later. Callers substitute a placeholder until then — see
-/// `core.Assets`.
-pub fn texture(self: *const Self, handle: asset.TextureHandle) ?Graphics.Texture.Handle {
-    if (comptime !config.hasGraphics()) {
-        @compileError("Texture assets require graphics to be configured.");
-    }
-    const loaded = self.loaded.get(.{ .texture = handle }) orelse return null;
-    const completed = self.graphics.completedUploads() catch return null;
-    if (loaded.texture.upload_ticket > completed) return null;
-    return loaded.texture.handle;
-}
+        /// The loaded atlas, or `null` until its page is resident. Never loads and never fails, like
+        /// `texture`.
+        pub fn atlas(self: *const Self, handle: asset.AtlasHandle) ?core.Atlas {
+            if (comptime !config.hasGraphics()) {
+                @compileError("Atlas assets require graphics to be configured.");
+            }
+            const loaded = self.loaded.get(.{ .atlas = handle }) orelse return null;
+            const completed = self.graphics.completedUploads() catch return null;
+            if (loaded.atlas.page.upload_ticket > completed) return null;
+            return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout };
+        }
 
-/// Block until `handle`'s upload has completed. Intended for load-time paths where blocking is
-/// appropriate; anything rendering every frame should poll `texture` and use a placeholder instead.
-pub fn waitUntilResident(self: *Self, handle: asset.Handle) !void {
-    if (comptime !config.hasGraphics()) {
-        @compileError("Texture assets require graphics to be configured.");
-    }
-    const loaded = self.loaded.get(handle) orelse return error.AssetNotLoaded;
-    const ticket = switch (loaded) {
-        .texture => |loaded_texture| loaded_texture.upload_ticket,
-        .atlas => |loaded_atlas| loaded_atlas.page.upload_ticket,
-        // Shaders are read straight into memory; there is no transfer to wait on.
-        .shader => return,
-    };
+        /// The loaded texture, or null if it has not been loaded. Never loads and never fails: a renderer
+        /// can resolve per frame and fall back to a placeholder without an error path or a hidden decode.
+        /// The GPU texture, or `null` while it is not yet resident.
+        ///
+        /// "Resident" means the upload has *completed on the GPU*, not merely that `loadTexture` returned.
+        /// Uploads run on the transfer queue independently of frames, so a texture loaded now typically
+        /// becomes available a short time later. Callers substitute a placeholder until then — see
+        /// `core.Assets`.
+        pub fn texture(self: *const Self, handle: asset.TextureHandle) ?Graphics.Texture.Handle {
+            if (comptime !config.hasGraphics()) {
+                @compileError("Texture assets require graphics to be configured.");
+            }
+            const loaded = self.loaded.get(.{ .texture = handle }) orelse return null;
+            const completed = self.graphics.completedUploads() catch return null;
+            if (loaded.texture.upload_ticket > completed) return null;
+            return loaded.texture.handle;
+        }
 
-    // Nothing will complete if the batch is still sitting unsubmitted.
-    try self.graphics.flushUploads();
+        /// Block until `handle`'s upload has completed. Intended for load-time paths where blocking is
+        /// appropriate; anything rendering every frame should poll `texture` and use a placeholder instead.
+        pub fn waitUntilResident(self: *Self, handle: asset.Handle) !void {
+            if (comptime !config.hasGraphics()) {
+                @compileError("Texture assets require graphics to be configured.");
+            }
+            const loaded = self.loaded.get(handle) orelse return error.AssetNotLoaded;
+            const ticket = switch (loaded) {
+                .texture => |loaded_texture| loaded_texture.upload_ticket,
+                .atlas => |loaded_atlas| loaded_atlas.page.upload_ticket,
+                // Shaders are read straight into memory; there is no transfer to wait on.
+                .shader => return,
+            };
 
-    while (ticket > try self.graphics.completedUploads()) {
-        std.atomic.spinLoopHint();
-    }
-}
+            // Nothing will complete if the batch is still sitting unsubmitted.
+            try self.graphics.flushUploads();
 
-/// Copies row by row using the pitch the backend actually handed back. A flat `@memcpy` only works
-/// while the staging pitch happens to be tight.
-fn upload(self: *Self, gpu_texture: Graphics.Texture.Handle, image: ImageLoader.DecodedImage) !void {
-    const size = image.size();
-    const write = try self.graphics.beginTextureWrite(gpu_texture, .{ .size = size });
-    errdefer self.graphics.cancelTextureWrite(write);
+            while (ticket > try self.graphics.completedUploads()) {
+                std.atomic.spinLoopHint();
+            }
+        }
 
-    const source = image.rgbaBytes();
-    const source_pitch: usize = @as(usize, size.width) * 4;
-    for (0..size.height) |row| {
-        const destination = write.bytes[row * write.bytes_per_row ..][0..source_pitch];
-        @memcpy(destination, source[row * source_pitch ..][0..source_pitch]);
-    }
+        /// Copies row by row using the pitch the backend actually handed back. A flat `@memcpy` only works
+        /// while the staging pitch happens to be tight.
+        fn upload(self: *Self, gpu_texture: Graphics.Texture.Handle, image: ImageLoader.DecodedImage) !void {
+            const size = image.size();
+            const write = try self.graphics.beginTextureWrite(gpu_texture, .{ .size = size });
+            errdefer self.graphics.cancelTextureWrite(write);
 
-    try self.graphics.endTextureWrite(write);
-}
+            const source = image.rgbaBytes();
+            const source_pitch: usize = @as(usize, size.width) * 4;
+            for (0..size.height) |row| {
+                const destination = write.bytes[row * write.bytes_per_row ..][0..source_pitch];
+                @memcpy(destination, source[row * source_pitch ..][0..source_pitch]);
+            }
 
-/// Reads the SPIR-V. Idempotent, like `loadTexture`, and works without graphics — this touches no
-/// GPU, it just reads bytes.
-pub fn loadShader(self: *Self, handle: asset.ShaderHandle) !void {
-    const asset_handle: asset.Handle = .{ .shader = handle };
-    if (self.loaded.contains(asset_handle)) return;
+            try self.graphics.endTextureWrite(write);
+        }
 
-    const entry = try self.entryFor(asset_handle);
-    const metadata = switch (entry.metadata) {
-        .shader => |shader_metadata| shader_metadata,
-        // As above: the key guarantees the tag.
-        else => unreachable,
-    };
+        /// Reads the SPIR-V. Idempotent, like `loadTexture`, and works without graphics — this touches no
+        /// GPU, it just reads bytes.
+        pub fn loadShader(self: *Self, handle: asset.ShaderHandle) !void {
+            const asset_handle: asset.Handle = .{ .shader = handle };
+            if (self.loaded.contains(asset_handle)) return;
 
-    const path = try self.resolve(entry.artifact_path);
-    defer self.allocator.free(path);
+            const entry = try self.entryFor(asset_handle);
+            const metadata = switch (entry.metadata) {
+                .shader => |shader_metadata| shader_metadata,
+                // As above: the key guarantees the tag.
+                else => unreachable,
+            };
 
-    const code = try self.readSpirv(path);
-    errdefer self.allocator.free(code);
+            const path = try self.resolve(entry.artifact_path);
+            defer self.allocator.free(path);
 
-    try self.loaded.put(self.allocator, asset_handle, .{
-        .shader = .{ .code = code, .entry_point = metadata.entry_point },
-    });
-}
+            const code = try self.readSpirv(path);
+            errdefer self.allocator.free(code);
 
-/// The loaded SPIR-V, or null if it has not been loaded. Never loads and never fails.
-pub fn shaderCode(self: *const Self, handle: asset.ShaderHandle) ?Graphics.Pipeline.ShaderCode {
-    const loaded = self.loaded.get(.{ .shader = handle }) orelse return null;
-    return loaded.shader;
-}
+            try self.loaded.put(self.allocator, asset_handle, .{
+                .shader = .{ .code = code, .entry_point = metadata.entry_point },
+            });
+        }
 
-/// SPIR-V is consumed as `[]const u32`, and `readFileAlloc` gives back unaligned `[]u8` — so
-/// allocate the words and read into their bytes rather than casting afterwards.
-fn readSpirv(self: *Self, path: []const u8) ![]const u32 {
-    const file = try std.Io.Dir.cwd().openFile(self.io, path, .{});
-    defer file.close(self.io);
+        /// The loaded SPIR-V, or null if it has not been loaded. Never loads and never fails.
+        pub fn shaderCode(self: *const Self, handle: asset.ShaderHandle) ?Graphics.Pipeline.ShaderCode {
+            const loaded = self.loaded.get(.{ .shader = handle }) orelse return null;
+            return loaded.shader;
+        }
 
-    const size = try file.length(self.io);
-    if (size == 0 or size % @sizeOf(u32) != 0 or size > max_shader_bytes) return error.InvalidShaderArtifact;
+        /// SPIR-V is consumed as `[]const u32`, and `readFileAlloc` gives back unaligned `[]u8` — so
+        /// allocate the words and read into their bytes rather than casting afterwards.
+        fn readSpirv(self: *Self, path: []const u8) ![]const u32 {
+            const file = try std.Io.Dir.cwd().openFile(self.io, path, .{});
+            defer file.close(self.io);
 
-    const code = try self.allocator.alloc(u32, size / @sizeOf(u32));
-    errdefer self.allocator.free(code);
+            const size = try file.length(self.io);
+            if (size == 0 or size % @sizeOf(u32) != 0 or size > max_shader_bytes) return error.InvalidShaderArtifact;
 
-    var buffer: [4096]u8 = undefined;
-    var reader = file.readerStreaming(self.io, &buffer);
-    try reader.interface.readSliceAll(std.mem.sliceAsBytes(code));
+            const code = try self.allocator.alloc(u32, size / @sizeOf(u32));
+            errdefer self.allocator.free(code);
 
-    return code;
-}
+            var buffer: [4096]u8 = undefined;
+            var reader = file.readerStreaming(self.io, &buffer);
+            try reader.interface.readSliceAll(std.mem.sliceAsBytes(code));
 
-pub fn unload(self: *Self, handle: asset.Handle) void {
-    const kv = self.loaded.fetchRemove(handle) orelse return;
-    switch (kv.value) {
-        .texture => |loaded_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_texture.handle),
-        .shader => |shader| self.allocator.free(shader.code),
-        .atlas => |loaded_atlas| {
-            if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_atlas.page.handle);
-            var arena = loaded_atlas.arena;
-            arena.deinit();
-        },
-    }
-}
+            return code;
+        }
 
-/// The manifest is keyed by the same kind-tagged handle the caller passes, so this is a direct
-/// lookup — no index of our own.
-fn entryFor(self: *const Self, handle: asset.Handle) !*const asset.Manifest.Entry {
-    return self.manifest.get(handle) orelse error.AssetNotFound;
-}
+        pub fn unload(self: *Self, handle: asset.Handle) void {
+            const kv = self.loaded.fetchRemove(handle) orelse return;
+            switch (kv.value) {
+                .texture => |loaded_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_texture.handle),
+                .shader => |shader| self.allocator.free(shader.code),
+                .atlas => |loaded_atlas| {
+                    if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_atlas.page.handle);
+                    var arena = loaded_atlas.arena;
+                    arena.deinit();
+                },
+            }
+        }
 
-fn resolve(self: *const Self, artifact_path: []const u8) ![]u8 {
-    if (std.fs.path.isAbsolute(artifact_path)) return self.allocator.dupe(u8, artifact_path);
-    return std.fs.path.join(self.allocator, &.{ self.artifact_root, artifact_path });
-}
+        /// The manifest is keyed by the same kind-tagged handle the caller passes, so this is a direct
+        /// lookup — no index of our own.
+        fn entryFor(self: *const Self, handle: asset.Handle) !*const asset.Manifest.Entry {
+            return self.manifest.get(handle) orelse error.AssetNotFound;
+        }
+
+        fn resolve(self: *const Self, artifact_path: []const u8) ![]u8 {
+            if (std.fs.path.isAbsolute(artifact_path)) return self.allocator.dupe(u8, artifact_path);
+            return std.fs.path.join(self.allocator, &.{ self.artifact_root, artifact_path });
+        }
     };
 }
 

@@ -135,6 +135,6 @@ pub fn texelSize(format: Graphics.Format.Color) !usize {
         .r32g32_uint, .r32g32_sint, .r32g32_sfloat => 8,
         .r32g32b32_uint, .r32g32b32_sint, .r32g32b32_sfloat => 12,
         .r32g32b32a32_uint, .r32g32b32a32_sint, .r32g32b32a32_sfloat => 16,
-        else => error.UnsupportedTextureUploadformat,
+        else => error.UnsupportedTextureUploadFormat,
     };
 }

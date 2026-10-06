@@ -139,7 +139,7 @@ pub fn Runtime(comptime config: Config) type {
                     self.processEvents();
                 }
                 self.updateApplication(self.fixed_time_step);
-                if (config.graphics != null and comptime config.graphics.?.enableRenderer()) {
+                if (config.graphics != null and comptime config.graphics.?.enableRendering()) {
                     try self.renderApplication();
                 }
                 if (config.graphics != null) {
@@ -195,7 +195,7 @@ pub fn Runtime(comptime config: Config) type {
         }
 
         fn renderApplication(self: *Self) !void {
-            if (config.graphics == null or !comptime config.graphics.?.enableRenderer()) {
+            if (config.graphics == null or !comptime config.graphics.?.enableRendering()) {
                 @compileError("Application rendering is not enabled in the configuration.");
             }
             const state = self.application_state orelse return;

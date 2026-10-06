@@ -5,10 +5,10 @@ const core = @import("../core.zig");
 
 /// A command pool per frame in flight, behind one object.
 ///
-/// Same shape as `ShaderData.TransientSetPool`, and for the same reason: the owner holds one of
-/// these and never learns how many frames are in flight. Slot `i` is reset at the start of every
-/// frame that lands on it, which is safe only because `RenderContext.begin` has already waited on
-/// that slot's submission tracker.
+/// Same shape as `Buffer.Slots`, and for the same reason: the owner holds one of these and never
+/// learns how many frames are in flight. Slot `i` is reset at the start of every frame that lands on
+/// it, which is safe only because `RenderContext.begin` has already waited on that slot's
+/// `Queue.SubmissionTicket`.
 ///
 /// `RenderContext` is the sole owner and there is no handle for one. It used to be an engine-visible
 /// resource that each render system created, which bought nothing — a pool has no configuration to

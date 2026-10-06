@@ -52,10 +52,11 @@ pub fn offscreenTextureIndex(
     return try self.vtab.offscreenTextureIndex(self.ctx, set, target);
 }
 
-/// Lives here rather than on `Context` for the same reason `writeShaderData` does: a dynamic buffer
-/// is one allocation per frame slot, and only the recorder knows which slot is recording. Writing
-/// one through `Context` would land in a slot an earlier frame may still be reading, which is the
-/// race this exists to prevent — so `Context` rejects it.
+/// Lives here rather than on `Context` for the same reason `offscreenTextureIndex` does: a dynamic
+/// buffer is one allocation per frame slot, and only the recorder knows which slot is recording.
+/// Writing one through `Context` would land in a slot an earlier frame may still be reading, which is
+/// the race this exists to prevent — so `Context` rejects it with
+/// `error.DynamicBufferNeedsFrameScopedWrite`.
 ///
 /// Static buffers go the other way: they are written through `Context.uploadBufferSlice`, on the
 /// transfer queue, deliberately not tied to a frame at all.

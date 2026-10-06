@@ -37,15 +37,15 @@ pub fn resizeSurface(self: Context, surface_handle: Surface.Handle, size: math.S
     try self.vtab.resizeSurface(self.ctx, surface_handle, size);
 }
 
-pub fn createStaticBuffer(self: Context, usage: Buffer.Binding, size: usize) !Buffer.Handle {
+pub fn createStaticBuffer(self: Context, binding: Buffer.Binding, size: usize) !Buffer.Handle {
     const buffer_handle = Buffer.Handle.next();
-    try self.vtab.createStaticBuffer(self.ctx, buffer_handle, usage, size);
+    try self.vtab.createStaticBuffer(self.ctx, buffer_handle, binding, size);
     return buffer_handle;
 }
 
-pub fn createDynamicBuffer(self: Context, usage: Buffer.Binding, size: usize) !Buffer.Handle {
+pub fn createDynamicBuffer(self: Context, binding: Buffer.Binding, size: usize) !Buffer.Handle {
     const buffer_handle = Buffer.Handle.next();
-    try self.vtab.createDynamicBuffer(self.ctx, buffer_handle, usage, size);
+    try self.vtab.createDynamicBuffer(self.ctx, buffer_handle, binding, size);
     return buffer_handle;
 }
 

@@ -44,8 +44,9 @@ pub fn RenderContext(comptime frames: u32) type {
         ///
         /// One per vended command buffer, allocated from the frame arena so it stays put for the frame.
         /// Holding `render_pass` here rather than on `Self` is what makes "one render pass at a
-        /// time" a property of each command buffer instead of the whole frame, and `frame_index` is what
-        /// lets a transient shader data set find its slot without asking whether a frame is active.
+        /// time" a property of each command buffer instead of the whole frame. `frame_index` is what
+        /// lets a dynamic buffer's write and `offscreenTextureIndex` find the recording slot without
+        /// asking whether a frame is active.
         pub const Recorder = struct {
             cmd_buffer: vk.CommandBufferProxy,
             resource_manager: *ResourceManager(frames),
@@ -115,7 +116,7 @@ pub fn RenderContext(comptime frames: u32) type {
                 try ticket.wait(self.core_handles.device, std.math.maxInt(u64));
                 frame_ctx.ticket = null;
             }
-                    try self.command_pool.reset(&self.core_handles, frame_ctx_idx);
+            try self.command_pool.reset(&self.core_handles, frame_ctx_idx);
 
             frame_ctx.begin();
 

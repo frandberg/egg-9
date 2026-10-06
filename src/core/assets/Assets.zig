@@ -16,7 +16,9 @@
 //! resolving once and holding the resource handle. Per-use resolution keeps this manager the single
 //! point of indirection, which is what makes unloading, hot-reload and streaming possible later —
 //! and it is only safe if resolving can't trigger a decode mid-frame. Callers substitute a
-//! placeholder on `null`; `BatchRenderer` already keeps a 1x1 white texture for exactly that.
+//! placeholder of their own on `null` — there is **no** engine-provided one. `BatchRenderer` used to
+//! hold a 1x1 white texture, but it only ever padded unused descriptor slots and was never reachable;
+//! bindless removed the padding and the texture with it.
 
 const asset = @import("asset");
 const Graphics = @import("../graphics/Graphics.zig");

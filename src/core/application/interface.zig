@@ -28,7 +28,7 @@ pub fn Application(comptime cfg: Config) type {
         destroy: *const DestroyFn,
         update: *const UpdateFn,
         on_event: if (cfg.window_system != null) ?*const EventFn else void,
-        on_render: if (cfg.enableRenderer()) ?*const RenderFn else void,
+        on_render: if (cfg.enableRendering()) ?*const RenderFn else void,
     };
 }
 
@@ -66,8 +66,6 @@ pub fn RuntimeContext(comptime config_value: Config) type {
             return self.services.present;
         }
 
-        /// Always available — see `core.Assets`. Individual operations are gated instead:
-        /// `texture` is a compile error in a build without graphics.
         /// Polled input state. Requires a window system — there is nothing to read without one.
         pub fn input(self: *const Self) Input {
             if (config_value.window_system == null) {
@@ -76,6 +74,8 @@ pub fn RuntimeContext(comptime config_value: Config) type {
             return self.services.input;
         }
 
+        /// Always available — see `core.Assets`. Individual operations are gated instead:
+        /// `texture` is a compile error in a build without graphics.
         pub fn assets(self: *Self) Assets(config_value) {
             return self.services.assets;
         }

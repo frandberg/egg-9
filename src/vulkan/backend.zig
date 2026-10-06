@@ -238,13 +238,13 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             try self.resource_manager.resizeSurface(surface_handle, size);
         }
 
-        fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, usage: Graphics.Buffer.Binding, size: usize) anyerror!void {
+        fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, binding: Graphics.Buffer.Binding, size: usize) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.createStaticBuffer(buffer_handle, usage, size);
+            try self.resource_manager.createStaticBuffer(buffer_handle, binding, size);
         }
-        fn createDynamicBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, usage: Graphics.Buffer.Binding, size: usize) anyerror!void {
+        fn createDynamicBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, binding: Graphics.Buffer.Binding, size: usize) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.createDynamicBuffer(buffer_handle, usage, size);
+            try self.resource_manager.createDynamicBuffer(buffer_handle, binding, size);
         }
 
         fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, offset: u64, size: usize) anyerror!Graphics.Buffer.WriteDesc {

@@ -66,12 +66,10 @@ const State = struct {
 /// A buffer handle's storage: one `Buffer` for a static buffer, one *per frame slot* for a dynamic
 /// one.
 ///
-/// A buffer's allocations: one, or one per frame slot.
-///
 /// A union rather than an array plus a live count, so "a static buffer keeps a single allocation" is
-/// a property of the type instead of a `slot_count == 1` check, and `forFrame`'s error falls out of
-/// the tag. `frames` comes from `VulkanConfig.max_frames_in_flight` — see `Slots` in
-/// `Resources/Manager.zig`.
+/// a property of the type instead of a runtime slot-count check, and `forFrame`'s error falls out of
+/// the tag. `frames` comes from `VulkanConfig.max_frames_in_flight`, which `ResourceManager` passes
+/// straight through.
 pub fn Slots(comptime frames: u32) type {
     return union(enum) {
         /// Nothing rewrites a static buffer per frame, so there is no race to fix and no reason to
@@ -80,7 +78,7 @@ pub fn Slots(comptime frames: u32) type {
         /// A dynamic buffer is rewritten every frame through a mapping the CPU holds, so a single
         /// allocation would have frame N overwriting bytes that frames N-1 and N-2 are still
         /// reading. One buffer per slot is the same multiplication `PerFrameCommandPool` and
-        /// `TransientSetPool` do, for the same reason, and it keeps the multiplication
+        /// `Target.OffscreenTarget` do, for the same reason, and it keeps the multiplication
         /// backend-internal — the app still never learns how many frames are in flight.
         ///
         /// Unlike those two, a slot here is **not** handle-sized: it is the whole buffer, so a

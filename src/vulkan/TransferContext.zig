@@ -222,7 +222,7 @@ pub fn cancelWrite(self: *Self, allocation: StagingAllocation) void {
 ///
 /// Uploads are *not* scheduled by frames: this goes straight to the transfer queue on its own
 /// timeline, so a load never waits for a frame and a frame never waits for a load. What ties the
-/// two together is `Queue.completedValue` — see `pendingTicket`.
+/// two together is `Queue.completedValue` — see `Queue.pendingValue`.
 pub fn submit(self: *Self, queue: *Queue) !void {
     const slot_index = self.current_batch_slot_index orelse return;
     const slot = &self.batch_slots[slot_index];
