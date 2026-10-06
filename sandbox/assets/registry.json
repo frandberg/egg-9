@@ -5,8 +5,7 @@
     "source_path": "textures/test_texture.png",
     "metadata": {
       "texture": {
-        "color_space": "srgb",
-        "usage": "color"
+        "color_space": "srgb"
       }
     }
   },
@@ -38,8 +37,7 @@
     "source_path": "textures/test_alpha.png",
     "metadata": {
       "texture": {
-        "color_space": "srgb",
-        "usage": "color"
+        "color_space": "srgb"
       }
     }
   },

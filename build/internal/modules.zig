@@ -154,8 +154,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 
     // `asset` for the manifest/handle types, `zigimg` for `AssetManager/ImageLoader.zig`.
     //
-    // Not returned in `Modules`: `App.create` resolves it by name through
-    // `engine_builder.modules.get("runtime")`, which is the path a downstream consumer has too.
+    // A *template*, not a module anything is built from: `App.create` resolves it by name through
+    // `engine_builder.modules.get("runtime")` — the path a downstream consumer has too — and clones
+    // it per app, so binding `"app"` cannot leak between two apps in one graph.
     _ = b.addModule("runtime", .{
         .root_source_file = b.path("src/runtime/main.zig"),
         .target = target,

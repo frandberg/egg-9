@@ -9,10 +9,10 @@
 //! generated from the registry — so neither appears here, in Zig or on disk.
 //!
 //! It is not quite "only what the runtime reads", and the gap is deliberate. `MetaData` is one union
-//! shared with `Registry.Entry`, so `shader.stage` (a compiler input) and `texture.usage` (read by
-//! nothing at all yet) ride along into `manifest.json`. Splitting the union would stop that at the
-//! cost of a second shape, a conversion and a per-kind switch — the drift this module avoids
-//! everywhere else — so the sharing stays and this records why.
+//! shared with `Registry.Entry`, so `shader.stage` — a compiler input, read by the build and by
+//! nothing at startup — rides along into `manifest.json`. Splitting the union would stop that at the
+//! cost of a second shape, a conversion and a per-kind switch, which is the drift this module avoids
+//! everywhere else. The sharing stays; a field the runtime does not read is an accepted consequence.
 //!
 //! `Entry` is still fully derived by `std.json`: field names are the JSON keys in both directions.
 //! Only the *container* hand-writes anything, to carry the uuid as a map key rather than a field —
@@ -156,7 +156,7 @@ const test_registry_json =
     \\    "name": "test_texture",
     \\    "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
     \\    "source_path": "textures/test_texture.png",
-    \\    "metadata": { "texture": { "color_space": "linear", "usage": "color" } }
+    \\    "metadata": { "texture": { "color_space": "linear" } }
     \\  },
     \\  {
     \\    "name": "triangle_vert",
@@ -199,8 +199,7 @@ test "manifest round-trips through json byte-for-byte" {
         \\    "artifact_path": "textures/test_texture.png",
         \\    "metadata": {
         \\      "texture": {
-        \\        "color_space": "linear",
-        \\        "usage": "color"
+        \\        "color_space": "linear"
         \\      }
         \\    }
         \\  }

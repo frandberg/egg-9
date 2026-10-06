@@ -116,8 +116,7 @@ const test_registry_json =
     \\    "source_path": "textures/test_texture.png",
     \\    "metadata": {
     \\      "texture": {
-    \\        "color_space": "linear",
-    \\        "usage": "color"
+    \\        "color_space": "linear"
     \\      }
     \\    }
     \\  },
@@ -197,7 +196,6 @@ test "metadata defaults fill in for omitted fields" {
 
     const texture_entry = registry.find("b") orelse return error.AssetNotFound;
     try std.testing.expectEqual(texture.ColorSpace.linear, texture_entry.metadata.texture.color_space);
-    try std.testing.expectEqual(texture.Usage.color, texture_entry.metadata.texture.usage);
 }
 
 test "registry rejects unknown kinds, bad uuids and duplicates" {

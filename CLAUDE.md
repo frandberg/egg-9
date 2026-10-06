@@ -711,7 +711,7 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   - `Kind` (texture/shader); `Uuid` (a kind-less asset id, what the file format stores) and the
     kind-typed `Handle`/`TextureHandle`/`ShaderHandle` built from it (`Handle.fromUuid`), which
     exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
-    (`shader.zig`: stage/entry_point; `texture.zig`: color_space/usage) — plain data only, the
+    (`shader.zig`: stage/entry_point; `texture.zig`: color_space) — plain data only, the
     compiler is external, invoked by the build.
   - `registry.zig` — `Registry`/`Registry.Entry`, the one definition of what a registry entry is.
     **There is no separate `JsonEntry` and no hand-written serialization anywhere in this module**:
@@ -749,6 +749,18 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       checked to fail when inverted, not merely to pass.
   - `registry.json` is the **source of truth**: hand-authorable, committed, and edited by
     `asset_tool add`/`remove` rather than declared anywhere else.
+  - **`Registry.parse` rejects unknown fields**, which makes removing a `MetaData` field a breaking
+    change with no migration path: every existing `registry.json` carrying it fails with
+    `UnknownField` until edited. Found the honest way — dropping `texture.usage` broke seven tests
+    whose inline fixtures still had it. Strictness is still right, because it catches `"color_spce"`,
+    but a field removal has to carry the data edit in the same commit.
+  - **`texture.usage` was removed for being read by *nothing*** — not the build, not the runtime, and
+    `.normal`/`.data` were never constructed. That is a different case from `shader.stage`, which
+    the build genuinely reads and which rides into `manifest.json` as the accepted cost of one
+    shared `MetaData` union (see `manifest.zig`'s header). `color_space` is the field that survived
+    because it has a real reader: `AssetManager` picks `r8g8b8a8_srgb` versus `_unorm` from it, and
+    it is the one the sRGB trap above is about. Putting `usage` back when compression lands is one
+    field plus a generated flag — removing it cost no capability.
   - **The registry is tool-authored, not build-declared, and that reversed an earlier design.**
     `sandbox/build.zig` used to hold a `[_]assets.AssetSpec` slice that `Registry.sync` reconciled
     into the file, driven by `zig build update-registry`. It worked, and it cost: a generated
@@ -937,8 +949,8 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     - **A field whose flag is absent keeps its current value**, rather than reverting to the struct
       default — `args.metaDataPatch` versus `metaDataFor`, which differ only in whether they start
       from the existing metadata or from defaults. Rebuilding from defaults would make
-      `set --name=hero --usage=normal` silently reset `color_space` to `.linear`, which is the exact
-      trap the `add` echo exists to surface. Both are one `metaDataWith` with an optional `current`,
+      `set --name=post --stage=fragment` silently reset `entry_point` to `"main"`, which is the
+      exact trap the `add` echo exists to surface. Both are one `metaDataWith` with an optional `current`,
       so the two cannot drift.
     - `--source-path` moves an asset that has moved on disk, keeping its identity. Validated through
       the same `ops.requireSource` as `add`, so the anchor rule holds.
@@ -1074,12 +1086,21 @@ then what the obvious alternative was and why it loses. A rule without its ratio
 
 ### Known build-system hazards
 
-Defects that are understood and deliberately unfixed — none bites today, all will:
+Ways this build graph breaks under a plausible future edit, recorded because none of them is a
+compile error: some are invariants a copied line silently violates, one is an unfixed coupling.
 
-- **`App.create` mutates the shared `runtime` module.** `runtime_module.addImport("app", …)`
-  rebinds a module `modules.zig` creates once, so a second app in one graph would silently get the
-  first one's binding clobbered. Harmless with a single app; the fix is for `App.create` to
-  instantiate its own runtime module, contained entirely within `App.zig`.
+- **The runtime module is a template, and `App.create` clones it — the clone must stay faithful.**
+  It used to `addImport("app", …)` onto the shared module, so a second app in one graph rebound
+  `"app"` for both; measured before the fix, the *first* app's binding pointed at the *second* app's
+  module. The clone copies `root_source_file`, `target`, `optimize` and the import table, which is
+  everything the template sets today. `Module.CreateOptions` has eighteen more fields — `link_libc`,
+  `single_threaded`, `strip`, `sanitize_thread`, … — so adding one to the template without adding it
+  to the clone means the app silently builds with the default. This is the remaining hazard, smaller
+  than the one it replaced: a wrong-codegen risk on a future edit rather than a silent clobber today.
+  - Cloning rather than rebuilding by name is forced: seven of the eight imports are `addModule`'d in
+    the engine and live in `engine_builder.modules`, but `zigimg` belongs to the zigimg
+    *dependency's* builder and is not registered there. Copying `import_table` is the only route
+    that gets all of them, and it needs nothing a consumer lacks.
 - **The app's target and optimize mode come off `exe.root_module`, not from fields beside it.**
   `App` carried a `target` and `AssetInfo` an `optimize`, each a second copy of what the executable
   was actually built for — so shaders could be compiled `--debug` against a `ReleaseFast` binary,

@@ -302,27 +302,23 @@ test "the generated flags cover every kind and every metadata field" {
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--stage ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--entry-point ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--color-space ") != null);
-    try std.testing.expect(std.mem.indexOf(u8, add_params, "--usage ") != null);
 }
 
 test "a defaulted field left out keeps its default" {
     const parsed = .{
         .@"color-space" = @as(?[]const u8, null),
-        .usage = @as(?[]const u8, null),
         .stage = @as(?[]const u8, null),
         .@"entry-point" = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.texture, std.testing.allocator, parsed);
     try std.testing.expectEqual(asset.texture.ColorSpace.linear, metadata.color_space);
-    try std.testing.expectEqual(asset.texture.Usage.color, metadata.usage);
 }
 
 test "a given enum value is converted, and a sentinel field is duplicated" {
     const allocator = std.testing.allocator;
     const parsed = .{
         .@"color-space" = @as(?[]const u8, null),
-        .usage = @as(?[]const u8, null),
         .stage = @as(?[]const u8, "fragment"),
         .@"entry-point" = @as(?[]const u8, "vs_main"),
     };

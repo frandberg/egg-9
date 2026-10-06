@@ -46,11 +46,33 @@ pub fn create(b: *std.Build, options: Options) App {
     // The engine's `runtime` module is the executable's root — that the app is linked in as an
     // import rather than being the root is an engine detail, so the caller doesn't state it.
     //
-    // Note: this mutates the shared `runtime` module rather than instantiating one per app, so a
-    // second app in the same graph would rebind `"app"` for both. Fine while there is one app;
-    // see CLAUDE.md's "known hazards".
-    const runtime_module = options.engine_builder.modules.get("runtime") orelse
+    // Cloned, not used directly: binding `"app"` onto the shared module would rebind it for every
+    // app in the graph, so two apps would silently both get the second one's code. The engine's
+    // `runtime` module is a template; each app roots its own copy.
+    //
+    // Cloning rather than rebuilding from scratch, because the import list cannot be reconstructed
+    // by name: seven of the eight are `addModule`'d in the engine and so live in
+    // `engine_builder.modules`, but `zigimg` comes from the zigimg *dependency's* builder and is
+    // not registered here. Copying `import_table` is the only route that gets all of them, and it
+    // needs nothing a consumer lacks. Sharing the imported module pointers is correct — none is
+    // app-specific, and module-level linkage rides along, which is what keeps `glfw_api`'s
+    // `linkLibrary(glfw)` attached.
+    //
+    // If the template ever sets a `Module.CreateOptions` field beyond these — `link_libc`,
+    // `single_threaded`, `strip`, … — it has to be copied here too, or the app silently builds with
+    // the default. See CLAUDE.md's "known hazards".
+    const template = options.engine_builder.modules.get("runtime") orelse
         @panic("egg-9's 'runtime' module is missing; was the engine's build() run?");
+
+    const runtime_module = options.engine_builder.createModule(.{
+        .root_source_file = template.root_source_file.?,
+        .target = template.resolved_target,
+        .optimize = template.optimize,
+    });
+    var imports = template.import_table.iterator();
+    while (imports.next()) |entry| {
+        runtime_module.addImport(entry.key_ptr.*, entry.value_ptr.*);
+    }
     runtime_module.addImport("app", options.app_module);
 
     return .{
