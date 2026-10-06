@@ -1,16 +1,12 @@
-const std = @import("std");
 const math = @import("math");
 const vk = @import("vulkan");
 const engine_core = @import("core");
-const utils = @import("utils");
 
 const Gfx = engine_core.Graphics;
 const rendering = engine_core.rendering;
 const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../Resources/Manager.zig").ResourceManager;
 const Image = @import("../Resources/Image.zig");
-
-const assert = utils.assert;
 
 pub const AcquiredAttachment = struct {
     image: *Image,
@@ -160,24 +156,14 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.endRendering();
         }
 
-        pub fn bindPipeline(self: *const Self, pipeline_handle: Gfx.Pipeline.Handle) void {
-            const pipeline = self.resources.getPipeline(pipeline_handle) orelse {
-                assert(false, "Pipeline not found: {f}", .{pipeline_handle});
-                return;
-            };
-
+        pub fn bindPipeline(self: *const Self, pipeline_handle: Gfx.Pipeline.Handle) !void {
+            const pipeline = self.resources.getPipeline(pipeline_handle) orelse return error.PipelineNotFound;
             self.cmd_buffer.bindPipeline(.graphics, pipeline.handle);
         }
 
-        pub fn bindShaderData(self: *const Self, layout_handle: Gfx.PipelineLayout.Handle, set_handle: Gfx.ShaderData.SetHandle, slot: u32) void {
-            const layout = self.resources.getPipelineLayout(layout_handle) orelse {
-                assert(false, "Pipeline layout not found: {f}", .{layout_handle});
-                return;
-            };
-            const set = self.resources.getShaderDataSet(set_handle) orelse {
-                assert(false, "Shader data set not found: {f}", .{set_handle});
-                return;
-            };
+        pub fn bindShaderData(self: *const Self, layout_handle: Gfx.PipelineLayout.Handle, set_handle: Gfx.ShaderData.SetHandle, slot: u32) !void {
+            const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;
+            const set = self.resources.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
 
             self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, slot, &.{set.handle}, &.{});
         }
@@ -190,20 +176,18 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.pushConstants(layout.handle, stages, offset, size, bytes.ptr);
         }
 
-        pub fn bindVertexBuffer(self: *const Self, buffer_handle: Gfx.Buffer.Handle, offset: u64) void {
-            const buffer = (self.resources.getBuffer(buffer_handle, self.frame_index) catch |err|
-                std.debug.panic("Vertex buffer {f} not bindable: {}", .{ buffer_handle, err })) orelse
-                std.debug.panic("Vertex buffer not found: {f}", .{buffer_handle});
+        pub fn bindVertexBuffer(self: *const Self, buffer_handle: Gfx.Buffer.Handle, offset: u64) !void {
+            const buffer = (try self.resources.getBuffer(buffer_handle, self.frame_index)) orelse
+                return error.BufferNotFound;
 
             const buffers = [_]vk.Buffer{buffer.handle};
             const offsets = [_]vk.DeviceSize{offset};
             self.cmd_buffer.bindVertexBuffers(0, &buffers, &offsets);
         }
 
-        pub fn bindIndexBuffer(self: *const Self, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: rendering.IndexType) void {
-            const buffer = (self.resources.getBuffer(buffer_handle, self.frame_index) catch |err|
-                std.debug.panic("Index buffer {f} not bindable: {}", .{ buffer_handle, err })) orelse
-                std.debug.panic("Index buffer not found: {f}", .{buffer_handle});
+        pub fn bindIndexBuffer(self: *const Self, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: rendering.IndexType) !void {
+            const buffer = (try self.resources.getBuffer(buffer_handle, self.frame_index)) orelse
+                return error.BufferNotFound;
 
             self.cmd_buffer.bindIndexBuffer(buffer.handle, offset, indexTypeToVk(index_type));
         }

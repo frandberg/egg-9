@@ -13,6 +13,7 @@ const Queue = @import("../Queue.zig");
 const Gfx = engine_core.Graphics;
 const rendering = engine_core.rendering;
 const assert = utils.assert;
+const log = std.log.scoped(.vk_render_context);
 
 /// Owns the frame loop's per-slot state: one `FrameContext` and one command pool per frame in
 /// flight, exactly `VulkanConfig.max_frames_in_flight` of each.
@@ -54,17 +55,23 @@ pub fn RenderContext(comptime frames: u32) type {
             render_pass: ?RenderPass(frames) = null,
 
             pub fn beginRenderPass(self: *Recorder, desc: rendering.RenderPass.Desc) !void {
-                assert(self.render_pass == null, "Render pass already active", .{});
+                if (self.render_pass != null) return error.RenderPassAlreadyActive;
                 self.render_pass = try RenderPass(frames).begin(self.resource_manager, self.frame_ctx, self.cmd_buffer, self.frame_index, desc);
             }
 
+            /// Tolerant of there being no active pass, unlike the recording calls: this is what both
+            /// consumers `defer`, so it runs on paths where `beginRenderPass` failed.
             pub fn endRenderPass(self: *Recorder) void {
-                self.activeRenderPass().end();
+                const render_pass = self.activeRenderPass() orelse {
+                    log.err("endRenderPass with no active render pass", .{});
+                    return;
+                };
+                render_pass.end();
                 self.render_pass = null;
             }
 
-            pub fn activeRenderPass(self: *Recorder) *RenderPass(frames) {
-                return if (self.render_pass) |*render_pass| render_pass else @panic("No active render pass");
+            pub fn activeRenderPass(self: *Recorder) ?*RenderPass(frames) {
+                return if (self.render_pass) |*render_pass| render_pass else null;
             }
         };
 
@@ -154,10 +161,10 @@ pub fn RenderContext(comptime frames: u32) type {
         }
 
         pub fn end(self: *Self) !void {
-            const frame_context = self.currentFrameContext() orelse @panic("No active frame when ending");
+            const frame_context = self.currentFrameContext() orelse return error.NoActiveFrame;
 
             for (self.recorders.items) |recorder| {
-                assert(recorder.render_pass == null, "Render pass still active", .{});
+                if (recorder.render_pass != null) return error.RenderPassStillActive;
             }
 
             // Targets must be restored after all the work that used them, so they go into the last
@@ -224,20 +231,26 @@ pub fn RenderContext(comptime frames: u32) type {
             recorderFrom(ctx).endRenderPass();
         }
 
+        /// Every recording call goes through here, so this is the one place "outside a render pass"
+        /// becomes an error rather than an abort.
+        fn activeRenderPass(ctx: *anyopaque) !*RenderPass(frames) {
+            return recorderFrom(ctx).activeRenderPass() orelse error.NoActiveRenderPass;
+        }
+
         fn bindPipeline(ctx: *anyopaque, pipeline_handle: Gfx.Pipeline.Handle) anyerror!void {
-            recorderFrom(ctx).activeRenderPass().bindPipeline(pipeline_handle);
+            try (try activeRenderPass(ctx)).bindPipeline(pipeline_handle);
         }
 
         fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64) anyerror!void {
-            recorderFrom(ctx).activeRenderPass().bindVertexBuffer(buffer_handle, offset);
+            try (try activeRenderPass(ctx)).bindVertexBuffer(buffer_handle, offset);
         }
 
         fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: rendering.IndexType) anyerror!void {
-            recorderFrom(ctx).activeRenderPass().bindIndexBuffer(buffer_handle, offset, index_type);
+            try (try activeRenderPass(ctx)).bindIndexBuffer(buffer_handle, offset, index_type);
         }
 
         fn bindShaderData(ctx: *anyopaque, layout_handle: Gfx.PipelineLayout.Handle, slot: u32, set_handle: Gfx.ShaderData.SetHandle) anyerror!void {
-            recorderFrom(ctx).activeRenderPass().bindShaderData(layout_handle, set_handle, slot);
+            try (try activeRenderPass(ctx)).bindShaderData(layout_handle, set_handle, slot);
         }
 
         /// The table element naming this offscreen target's image for the frame being recorded.
@@ -272,15 +285,15 @@ pub fn RenderContext(comptime frames: u32) type {
         }
 
         fn setShaderConstants(ctx: *anyopaque, layout_handle: Gfx.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
-            try recorderFrom(ctx).activeRenderPass().setShaderConstants(layout_handle, offset, bytes);
+            try (try activeRenderPass(ctx)).setShaderConstants(layout_handle, offset, bytes);
         }
 
         fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) anyerror!void {
-            recorderFrom(ctx).activeRenderPass().draw(vertex_count, instance_count, first_vertex, first_instance);
+            (try activeRenderPass(ctx)).draw(vertex_count, instance_count, first_vertex, first_instance);
         }
 
         fn drawIndexed(ctx: *anyopaque, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) anyerror!void {
-            recorderFrom(ctx).activeRenderPass().drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
+            (try activeRenderPass(ctx)).drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
         }
 
         const command_buffer_vtab = rendering.CommandBuffer.VTab{
