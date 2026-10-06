@@ -9,14 +9,13 @@
 //! because the test binary builds and passes either way.
 //!
 //! The apply half is deliberately *not* generic over `Kind`: `add` takes an already-built
-//! `asset.MetaData` union, so the per-kind `inline for` stays in the collecting code. That is what
-//! kept it usable by a second front end while one existed, and it is simpler regardless.
+//! `asset.MetaData` union, so the per-kind `inline for` stays in whichever caller is collecting.
 
 const std = @import("std");
 const asset = @import("asset");
 
-/// Registry and layout files are small and hand-authored; this is a sanity bound, not a real limit.
-pub const max_input_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
+/// Shared with the build graph, which bounds reads of the same `registry.json` at configure time.
+const max_input_bytes: std.Io.Limit = .limited(asset.max_source_bytes);
 
 /// Files are read and written relative to the process's working directory. Asset source paths never
 /// are — see `anchor`.
@@ -31,7 +30,7 @@ pub const Context = struct {
     /// type the path that gets stored — no relativization, no "escapes the root" check, nothing to
     /// disagree with itself. The asset tree therefore sits beside `registry.json` rather than under
     /// a directory of its own.
-    pub fn anchor(ctx: Context) []const u8 {
+    fn anchor(ctx: Context) []const u8 {
         return std.fs.path.dirname(ctx.registry_path) orelse ".";
     }
 };
@@ -64,9 +63,9 @@ pub fn resolveRegistryPath(io: std.Io, allocator: std.mem.Allocator, given: ?[]c
     , .{});
 }
 
-/// What a front end collects, however it collects it. `name` is `null` when the caller wants the
+/// What a caller has collected, however it collected it. `name` is `null` when the caller wants the
 /// default derived from the source path.
-pub const NewAsset = struct {
+const NewAsset = struct {
     name: ?[]const u8 = null,
     source_path: []const u8,
     metadata: asset.MetaData,
@@ -148,19 +147,33 @@ pub fn requireSource(ctx: Context, source_path: []const u8) !void {
 /// mistake that already went unnoticed in this repo for a long time. Echoing what was written is
 /// what makes an unintended default visible, and it costs no per-field special case.
 pub fn echoEntry(ctx: Context, entry: asset.Registry.Entry, verb: []const u8) !void {
+    // One writer for the whole entry, flushed once. `print` is for single lines; using it here meant
+    // wrapping stdout and issuing a write syscall per field.
+    var out = stdout(ctx);
+    const w = &out.interface;
+    defer out.interface.flush() catch {};
+
     var buffer: [36]u8 = undefined;
-    try print(ctx, "{s} {s}\n", .{ verb, entry.name });
-    try print(ctx, "  {s: <14}{s}\n", .{ "kind", entry.kind().toString() });
-    try print(ctx, "  {s: <14}{s}\n", .{ "source_path", entry.source_path });
-    try print(ctx, "  {s: <14}{s}\n", .{ "uuid", entry.uuid.toString(&buffer) });
+    try w.print("{s} {s}\n", .{ verb, entry.name });
+    try w.print("  {s: <14} {s}\n", .{ "kind", entry.kind().toString() });
+    try w.print("  {s: <14} {s}\n", .{ "source_path", entry.source_path });
+    try w.print("  {s: <14} {s}\n", .{ "uuid", entry.uuid.toString(&buffer) });
 
     switch (entry.metadata) {
         inline else => |metadata| {
             inline for (@typeInfo(@TypeOf(metadata)).@"struct".fields) |field| {
                 const value = @field(metadata, field.name);
+                // This switch must cover every type `args.parseValue` accepts, or a metadata field
+                // of a newly supported type parses fine and then fails to compile *here*. It did:
+                // `bool` and `int` were accepted there and formatted `{s}` here, so the
+                // `generate_mipmaps: bool` field that `format/texture.zig` anticipates was a build
+                // break waiting to happen. Keep the two in step.
                 switch (@typeInfo(field.type)) {
-                    .@"enum" => try print(ctx, "  {s: <14}{t}\n", .{ field.name, value }),
-                    else => try print(ctx, "  {s: <14}{s}\n", .{ field.name, value }),
+                    .@"enum" => try w.print("  {s: <14} {t}\n", .{ field.name, value }),
+                    .bool => try w.print("  {s: <14} {}\n", .{ field.name, value }),
+                    .int => try w.print("  {s: <14} {d}\n", .{ field.name, value }),
+                    .pointer => try w.print("  {s: <14} {s}\n", .{ field.name, value }),
+                    else => @compileError("unsupported metadata field type: " ++ @typeName(field.type)),
                 }
             }
         },
@@ -193,9 +206,26 @@ pub fn absolute(ctx: Context, path: []const u8) ![]const u8 {
     return std.fs.path.resolve(ctx.allocator, &.{ cwd, path });
 }
 
+/// A buffered stdout writer.
+///
+/// **`writerStreaming`, not `writer`.** `writer` initialises in *positional* mode — the returned
+/// value carries `pos = 0` and writes with `fileWritePositional` — so each new writer starts at byte
+/// offset 0 of the target. Against a terminal that is invisible, but with stdout redirected to a
+/// file every writer overwrites from the start: `asset-reg -- list > out.txt` produced only the last
+/// line it printed, on top of the stale tail of a longer earlier one. Streaming appends at the
+/// shared file offset, which is the only correct mode for a stdio stream.
+///
+/// The buffer is a field of the returned value, so the caller must keep it alive while writing —
+/// hence `var out = stdout(ctx)` rather than a bare writer.
+pub fn stdout(ctx: Context) std.Io.File.Writer {
+    return std.Io.File.stdout().writerStreaming(ctx.io, &stdout_buffer);
+}
+var stdout_buffer: [4096]u8 = undefined;
+
+/// One line, written and flushed. Multi-line output should take a writer from `stdout` and flush
+/// once — see `echoEntry`.
 pub fn print(ctx: Context, comptime fmt: []const u8, fmt_args: anytype) !void {
-    var buffer: [1024]u8 = undefined;
-    var out = std.Io.File.stdout().writer(ctx.io, &buffer);
+    var out = stdout(ctx);
     try out.interface.print(fmt, fmt_args);
     try out.interface.flush();
 }
@@ -207,61 +237,21 @@ pub fn fail(comptime fmt: []const u8, fmt_args: anytype) noreturn {
     std.process.exit(1);
 }
 
-/// The source extensions a kind plausibly uses, for offering a pick list rather than demanding a
-/// typed path. A filter for convenience only — `requireSource` is what actually decides, and a
-/// path typed by hand is never rejected for its extension.
-pub fn sourceExtensions(kind: asset.Kind) []const []const u8 {
-    return switch (kind) {
-        .texture => &.{ ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".qoi", ".ppm", ".pgm" },
-        // Every stage glslang knows, plus the generic name people use when the stage is in the
-        // registry rather than the filename — which is exactly why `stage` is metadata here.
-        .shader => &.{ ".vert", ".frag", ".comp", ".geom", ".tesc", ".tese", ".glsl" },
-        .atlas => &.{".json"},
+test "the anchor is the directory the registry lives in" {
+    // The single-anchor rule: every asset path, typed or stored, is relative to this directory and
+    // nothing relativises against anything else. `anchor` reads neither field below it.
+    const nested: Context = .{
+        .allocator = undefined,
+        .io = undefined,
+        .registry_path = "sandbox/assets/registry.json",
     };
-}
+    try std.testing.expectEqualStrings("sandbox/assets", nested.anchor());
 
-pub fn hasSourceExtension(kind: asset.Kind, path: []const u8) bool {
-    for (sourceExtensions(kind)) |extension| {
-        if (std.ascii.endsWithIgnoreCase(path, extension)) return true;
-    }
-    return false;
-}
-
-test "source extensions select the right candidates per kind" {
-    try std.testing.expect(hasSourceExtension(.texture, "textures/hero.png"));
-    try std.testing.expect(hasSourceExtension(.texture, "textures/HERO.PNG"));
-    try std.testing.expect(!hasSourceExtension(.texture, "shaders/triangle.vert"));
-
-    try std.testing.expect(hasSourceExtension(.shader, "shaders/triangle.vert"));
-    try std.testing.expect(hasSourceExtension(.shader, "shaders/post.glsl"));
-    try std.testing.expect(!hasSourceExtension(.shader, "textures/hero.png"));
-
-    try std.testing.expect(hasSourceExtension(.atlas, "atlases/test_atlas.json"));
-    // The page image beside a layout must not be offered as the atlas itself.
-    try std.testing.expect(!hasSourceExtension(.atlas, "atlases/test_atlas.png"));
-}
-
-/// Every anchor-relative source path the registry already accounts for, including the page image
-/// an atlas layout names.
-///
-/// The page matters: it sits under the anchor as an ordinary image, so anything enumerating
-/// candidate textures would offer it, and registering it separately would make the same file
-/// addressable as both an atlas page and a texture. `atlasPagePath` is the one definition of where
-/// it lives — the build copies it with the same function.
-pub fn registeredSources(ctx: Context) ![]const []const u8 {
-    const registry = try load(ctx);
-
-    var taken: std.ArrayList([]const u8) = .empty;
-    for (registry.entries.items) |entry| {
-        try taken.append(ctx.allocator, entry.source_path);
-        if (entry.kind() != .atlas) continue;
-
-        // A layout we cannot read is not worth failing an unrelated prompt over; the worst case is
-        // that its page shows up as a candidate.
-        const layout_path = try std.fs.path.join(ctx.allocator, &.{ ctx.anchor(), entry.source_path });
-        const bytes = std.Io.Dir.cwd().readFileAlloc(ctx.io, layout_path, ctx.allocator, max_input_bytes) catch continue;
-        const layout = asset.atlas.parse(ctx.allocator, bytes) catch continue;
-        try taken.append(ctx.allocator, try asset.atlasPagePath(ctx.allocator, entry.source_path, layout.meta.image));
-    }
-    return taken.items;
+    // A bare filename anchors on the working directory rather than producing an empty prefix.
+    const bare: Context = .{
+        .allocator = undefined,
+        .io = undefined,
+        .registry_path = "registry.json",
+    };
+    try std.testing.expectEqualStrings(".", bare.anchor());
 }

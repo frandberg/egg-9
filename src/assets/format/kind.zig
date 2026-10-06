@@ -11,10 +11,6 @@ pub const Kind = enum {
     /// rather than a texture plus a layout referencing it — see `atlas.zig`.
     atlas,
 
-    pub fn parse(text: []const u8) !Kind {
-        return std.meta.stringToEnum(Kind, text) orelse error.InvalidAssetKind;
-    }
-
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
             inline else => |kind| @tagName(kind),

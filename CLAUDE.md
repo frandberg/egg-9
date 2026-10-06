@@ -53,16 +53,16 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
   nearest `registry.json` at or above the working directory — so
   `cd sandbox/assets && ../../zig-out/bin/asset_tool list` works, which is also the route where the
   shell can complete the anchor-relative paths the registry stores.
-- `zig build install` — builds and installs the app and its assets. For a `.default` build that is
-  the executable plus `manifest.json` alone; the artifacts stay in the build cache and the manifest
-  names them absolutely. For `portable`/`dist` it is the full tree: artifacts plus the
-  generated `manifest.json` land in `<install-root>/Resources/Assets/artifacts/`, asset sources
-  alongside them in `src/` for a portable build only. There is deliberately no separate
-  "build the assets" step — installing is what produces them, so there is only ever one copy and
-  one location to inspect.
-- `zig build -DSBInstallKind=portable|dist` — build the sandbox for portable/dist installation
-  (bundles MoltenVK on macOS instead of linking against a local Vulkan SDK install). `dist` also
-  omits the asset sources.
+- `zig build install` — builds and installs the app and its assets, into
+  `<install-root>/Resources/Assets/`. For a `.default` build that is `manifest.json` alone beside
+  the executable; the artifacts stay in the build cache and the manifest names them absolutely. For
+  `portable`/`dist` the artifacts are installed beside it. Asset *sources* are not installed for any
+  kind. There is deliberately no separate "build the assets" step — installing is what produces
+  them, so there is only ever one copy and one location to inspect.
+- `zig build -DSBInstallKind=portable|dist` — build the sandbox for portable/dist installation. The
+  two differ **only on macOS**, where `dist` bundles MoltenVK and `portable` links against a local
+  Vulkan SDK install; on Windows and Linux they produce identical output, since neither bundles a
+  Vulkan library and neither installs sources.
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
 
 There is no lint command configured in `build.zig`, and test coverage is limited to `zig build test`
@@ -610,8 +610,20 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
 - **`build.zig`** (root) — the package's build-time API. A downstream `build.zig` doing
   `@import("egg_9")` sees this namespace and **nothing else**, so anything a consumer needs must be
-  re-exported here: currently `App` and `assets` (`Tools`, `createArtifacts`, `createManifest`,
-  `assetNames`, `registryCommand`, `sourceTree`). Modules and artifacts travel the other route —
+  re-exported here: currently `App`, and an `assets` namespace holding exactly three things —
+  `Tools`, `registryCommand`, `assetNames`.
+  - **`assets` is declared member by member, not forwarded as a file.** `build/assets/assets.zig`
+    also holds `createArtifacts`, `createManifest`, `artifact_names` and `manifest_file_name`, which
+    are `pub` only because `install.zig` and `internal/modules.zig` import it by relative path and
+    Zig has no friend visibility. A consumer never calls those: `App.install` is what produces
+    artifacts, and there is deliberately no separate asset step. Re-exporting the file handed all
+    seven downstream; naming three keeps the header's claim true, and the compiler enforces it —
+    `assets.createArtifacts` is *"struct 'build.assets' has no member named 'createArtifacts'"*.
+  - **Each pipeline helper takes the one tool it uses**, not the `Tools` bundle: `registryCommand`,
+    `createManifest` and `assetNames` take the `asset_tool` compile step, `createArtifacts` takes
+    the shader compiler. Taking the bundle made every signature declare a dependency on both
+    binaries, and made the asset graph look as though it needed the registry tool. `Tools` survives
+    as what `Tools.get(dep)` hands a consumer and what `AssetInfo` carries. Modules and artifacts travel the other route —
   `dep.module("egg-9")`, `dep.module("asset")`, `dep.artifact("mr_glsl")`.
   - **The `b` you are handed is the caller's.** An exported function that does `b.path("src/…")` or
     `b.dependency("…")` resolves against the *consumer's* tree and `build.zig.zon`. Engine-owned
@@ -627,8 +639,9 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   - `internal/modules.zig` — builds the module graph and returns `Modules`. It also attaches the
     `batch_vert_shader`/`batch_frag_shader` anonymous imports to `egg-9`, **because that module does
     not compile without them** — completing it anywhere else means handing out a broken module.
-    `Modules` carries only fields with readers, plus the `shader_compiler` that both the engine's
-    own shaders and an app's asset pipeline go through.
+    `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
+    resolves it by name the way a consumer would — plus the `shader_compiler` and `asset_tool` that
+    the asset pipeline drives.
   - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
     input packaging needs (exe, name, asset tree, bundle config) is already a property of the app,
     so `app.install(kind)` is a method rather than a second namespace re-describing the same thing.
@@ -647,13 +660,21 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     asset tree into `zig-out` bought a dev build nothing, since `createArtifacts` already produces a
     content-addressed `WriteFile` directory that is perfectly good to read from.
     - The manifest still goes in for *every* kind, because otherwise the ordinary
-      `zig build sandbox` workflow has nothing to load. The source tree a portable build installs
-      to `Resources/Assets/src/` is the directory `registry.json` lives in, so the registry ships
-      beside the sources it describes — correct, since it is authoring data a dist build strips
-      wholesale. This is the *only* place assets get built;
+      `zig build sandbox` workflow has nothing to load. This is the *only* place assets get built;
       `sandbox/build.zig` does not install an asset directory of its own, and shouldn't — a second
       `createArtifacts` call would build a parallel graph writing the same content to a different
-      path. Asset *sources* are installed for `.portable` only, never `.default` or `.dist`.
+      path.
+    - **The split into `installAssetManifest` and `installAssetTree` is what makes the sentence
+      above checkable from the call sites.** It was one `installAssets(…, kind)` called identically
+      from all three, with the `if (!packaged) return;` buried inside — so the only way to learn
+      that a dev build copies nothing was to open a function named for the broader job.
+    - **Asset *sources* are not installed, for any kind**, and there is no `artifacts/` level
+      either — that level existed only to separate built artifacts from the installed `src/` tree,
+      so it went when `src/` did. Sources were groundwork for hot-reload, which does not exist;
+      nothing at runtime ever read them, and carrying them cost an `AssetInfo` field, a
+      `strip_sources` parameter, an `assets.sourceTree` helper and the `kind` argument to
+      `installPortableAppWindowLinux`. Putting them back is one `addInstallDirectory` when something
+      wants them.
     - **The absolute paths are in the manifest, not in the binary.** `assetsSubpath` is still the
       single definition of where artifacts sit relative to the installed executable, handed to the
       runtime as an `install_options` **string** — still never an `addOptionPath`. That was the
@@ -793,6 +814,18 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       rather than in `asset_tool` so path construction stays beside `artifactPath` where it is
       tested, and the tool contributes no path code of its own. A common prefix cannot disturb the
       sort by `artifact_path`.
+  - **`Registry.deinit` and `Manifest.deinit` have no callers and stay anyway.** Every consumer
+    passes an arena, exactly as `parse` instructs, so neither is reachable — but both are correct
+    with a gpa, and deleting them would make these types arena-only by omission rather than by
+    design. Recorded so they are not re-deleted as dead.
+  - **Any write rewrites every entry through the *current* `MetaData`.** `Registry.write` stringifies
+    the whole slice, so adding a metadata field and then running any `asset_tool` command migrates
+    the entire file to include it at its default. That is the behaviour you want for a schema
+    change, and it also means you cannot try a temporary field out without dirtying
+    `registry.json` — `git checkout` it afterwards.
+  - **`utils.Uuid`'s `uuid_tag` is unread and must not be removed.** It is the only thing that *uses*
+    the `tag` parameter, and without a use the compiler rejects the parameter — taking with it the
+    distinct types that stop a `ShaderHandle` being passed where a `TextureHandle` belongs.
   - **The manifest must never carry authoring identity**, and `test "the manifest carries nothing
     the runtime does not read"` pins the three that matter. One field does ride along that nothing
     at runtime reads — `shader.MetaData.stage`, which exists for the compiler — because
@@ -944,6 +977,20 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       `dupeZ`. And the field-name → flag-name helper has to stash its array in a container-level
       const; returning `&out` from a comptime block is *"function called at runtime cannot return
       value at comptime"*.
+  - **`ops.echoEntry` and `args.parseValue` must accept the same field types.** `parseValue` took
+    `bool` and `int` while `echoEntry` formatted everything non-enum with `{s}`, so the
+    `generate_mipmaps: bool` that `format/texture.zig` anticipates was a build break waiting to
+    happen — confirmed by uncommenting it and getting
+    *"invalid format string 's' for type 'bool'"*. Both now `@compileError` on an unknown type
+    rather than one silently diverging from the other.
+  - **stdout is written with `writerStreaming`, never `writer`.** `std.Io.File.writer` initialises
+    in *positional* mode — the returned value carries `pos = 0` and writes via
+    `fileWritePositional` — so every freshly created writer starts at byte offset 0 of the target.
+    Against a terminal that is invisible; with stdout redirected it is data loss, and it was real:
+    `asset-reg -- list > out.txt` wrote only the last line it printed, over the stale tail of a
+    longer earlier one. Streaming appends at the shared file offset, which is the only correct mode
+    for a stdio stream. `echoEntry` and `listAssets` additionally take one writer and flush once
+    rather than per line.
   - **`add` prints the whole entry it wrote**, every metadata field included. The point is the
     defaults: `color_space` defaults to `.linear`, which is right for data and wrong for colour art,
     and shipping colour as linear is a mistake that already went unnoticed here for a long time (see
@@ -1027,21 +1074,28 @@ then what the obvious alternative was and why it loses. A rule without its ratio
 
 ### Known build-system hazards
 
-Two defects that are understood and deliberately unfixed — neither bites today, both will:
+Defects that are understood and deliberately unfixed — none bites today, all will:
 
 - **`App.create` mutates the shared `runtime` module.** `runtime_module.addImport("app", …)`
   rebinds a module `modules.zig` creates once, so a second app in one graph would silently get the
   first one's binding clobbered. Harmless with a single app; the fix is for `App.create` to
   instantiate its own runtime module, contained entirely within `App.zig`.
+- **The app's target and optimize mode come off `exe.root_module`, not from fields beside it.**
+  `App` carried a `target` and `AssetInfo` an `optimize`, each a second copy of what the executable
+  was actually built for — so shaders could be compiled `--debug` against a `ReleaseFast` binary,
+  and a macOS bundle could have been wrapped around a Linux executable. Both are now read through
+  the exe, which also makes `install.zig`'s configure-time platform check and
+  `vulkan/Loader.zig`'s compile-time `builtin.os.tag` the same value by construction.
 - **Build tools must be host-targeted.** `mr_glsl`, `asset_tool` and vulkan-zig's generator are
   built with `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's
   platform makes every cross-compile fail with "unable to execute binaries from the target" before
   any of your own code is compiled. This is easy to reintroduce by copying the surrounding
   `.target = target` lines.
 - **Building without installing doesn't compile.** `addInstallApp` is the only thing that provides
-  the `install_options` module, and `src/runtime/assets.zig` imports it for `assets_subpath`. An
-  exe built without an install step therefore fails from inside the engine, and nothing in the type
-  system says the two are coupled.
+  the `install_options` module, and two runtime files import it: `src/runtime/assets.zig` for
+  `assets_subpath`, and `src/runtime/Platform/graphics_backend.zig` for `portable`/`dist`, which
+  decide how `vulkan/Loader.zig` finds a Vulkan library on macOS. An exe built without an install
+  step therefore fails from inside the engine, and nothing in the type system says they are coupled.
 
 ## Next priorities
 
@@ -1064,7 +1118,7 @@ Undone, roughly in the order they unblock each other:
 
 1. **Text**, which is an atlas plus glyph metrics plus a layout pass. The atlas half now exists.
 2. **Mipmaps.** Every image is created with `mip_levels = 1`, so a minified sprite aliases — visible
-   in the sandbox already, which zooms. `src/assets/texture.zig` has the `generate_mipmaps` field
+   in the sandbox already, which zooms. `src/assets/format/texture.zig` has the `generate_mipmaps` field
    commented out, so the shape is anticipated but the generation (a blit chain on the transfer
    queue) is not written.
 3. **Move `on_render` to its own thread.** The upload path is already independent of frames, which

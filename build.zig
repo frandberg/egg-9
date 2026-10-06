@@ -10,8 +10,22 @@ const sandbox = @import("sandbox/build.zig");
 
 /// An application built on the engine, and how it is installed.
 pub const App = @import("build/app/App.zig");
-/// The asset pipeline: declaring assets, building artifacts, generating names.
-pub const assets = @import("build/assets/assets.zig");
+/// The asset pipeline, as a *consumer* sees it.
+///
+/// Declared member by member rather than re-exporting `build/assets/assets.zig`, because that file
+/// also holds what `build/app/install.zig` needs — `createArtifacts`, `createManifest`,
+/// `artifact_names`, `manifest_file_name` — which are `pub` there only because Zig has no friend
+/// visibility. A consumer never calls them: `App.install` is what produces artifacts, and there is
+/// deliberately no separate asset step.
+///
+/// So adding a line here is a decision to support that declaration downstream, not a formality.
+pub const assets = struct {
+    pub const Tools = asset_pipeline.Tools;
+    pub const registryCommand = asset_pipeline.registryCommand;
+    pub const assetNames = asset_pipeline.assetNames;
+};
+
+const asset_pipeline = @import("build/assets/assets.zig");
 
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
@@ -19,7 +33,7 @@ pub fn build(b: *std.Build) void {
 
     const engine_modules = modules.createModules(b, target, optimize);
 
-    addAssetTests(b, engine_modules);
+    addTests(b, engine_modules);
 
     // The example, built from this same script so engine and app move together. A real project
     // consumes egg-9 as a package instead — see `sandbox/build.zig`'s header.
@@ -29,8 +43,12 @@ pub fn build(b: *std.Build) void {
 /// Only the modules that actually have tests today — the rest of the tree is mid-refactor, and a
 /// step that can't build is worse than one with narrow coverage. Add modules here as they gain
 /// tests.
-fn addAssetTests(b: *std.Build, engine_modules: modules.Modules) void {
-    const test_step = b.step("test", "Run unit tests (asset json formats, atlas rect conversion, draw order, view culling)");
+///
+/// Each `addTest` root is a *module*, and a module's tests are not collected by a root that merely
+/// imports it — which is why `asset_ops` needs its own line below even though `asset_tool` imports
+/// it. Miss that and the step builds, reports success and runs nothing.
+fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
+    const test_step = b.step("test", "Run unit tests (asset formats and registry ops, uuids, atlas rect conversion, CLI flag generation, draw order, view culling)");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
     // `utils` for `uuid.zig`, which moved here from `asset` — without this its tests build and
     // never run.

@@ -1,16 +1,17 @@
 const std = @import("std");
 const shaders = @import("shaders.zig");
+const asset_pipeline = @import("../assets/assets.zig");
 
 /// The engine's build products: the modules an app links against, plus the shader compiler that
 /// both the engine's own shaders and an app's asset pipeline go through.
 ///
-/// Only what has a reader — add a module back here when something needs it.
+/// Only what has a reader — add a module back here when something needs it. `runtime` is absent
+/// on purpose: `App.create` resolves it by name, the same way a consumer would.
 pub const Modules = struct {
     engine: *std.Build.Module,
     asset: *std.Build.Module,
     utils: *std.Build.Module,
     core: *std.Build.Module,
-    runtime: *std.Build.Module,
     shader_compiler: *std.Build.Step.Compile,
     asset_tool: *std.Build.Step.Compile,
     /// The registry operations `asset_tool` writes through. Exported only so `build.zig` can give
@@ -55,6 +56,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const assets = b.addModule("asset", .{
         .root_source_file = b.path("src/assets/root.zig"),
         .target = target,
+        .optimize = optimize,
         .imports = &.{utils_import},
     });
     const asset_import = std.Build.Module.Import{ .name = "asset", .module = assets };
@@ -66,6 +68,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const core = b.addModule("core", .{
         .root_source_file = b.path("src/core/root.zig"),
         .target = target,
+        .optimize = optimize,
         .imports = &.{ math_import, utils_import, config_import, asset_import },
     });
     const core_import = std.Build.Module.Import{ .name = "core", .module = core };
@@ -77,7 +80,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const shader_compiler = b.dependency("mr_glsl", .{
         .target = b.graph.host,
         .optimize = optimize,
-    }).artifact("mr_glsl");
+    }).artifact(asset_pipeline.artifact_names.shader_compiler);
     // Installed so downstream consumers can reach it: `std.Build.Dependency.artifact` only searches
     // a dependency's *install* steps, so an artifact that is never installed is invisible to them.
     // That is what lets `assets.Tools.get(dep)` work. It has no runtime role otherwise.
@@ -86,10 +89,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const engine = b.addModule("egg-9", .{
         .root_source_file = b.path("src/engine/root.zig"),
         .target = target,
+        .optimize = optimize,
         .imports = &.{ asset_import, core_import, math_import, utils_import },
     });
-    // Attached here, not by the caller: `egg-9` does not compile without them, so handing it out
-    // before they exist would hand out a broken module.
     // A fixture beside the tests that read it, covering all four frame shapes: plain, trimmed,
     // rotated, and rotated-and-trimmed. It used to be the sandbox's own atlas, so expectations and
     // what rendered could not drift apart — but the sandbox atlas is now a legible set of shapes with
@@ -101,6 +103,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/core/assets/frame_shapes_test_atlas.json"),
     });
 
+    // Attached here, not by the caller: `egg-9` does not compile without them, so handing it out
+    // before they exist would hand out a broken module.
     attachInternalShaders(b, engine, shader_compiler, optimize);
     const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
 
@@ -149,7 +153,10 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
 
     // `asset` for the manifest/handle types, `zigimg` for `AssetManager/ImageLoader.zig`.
-    const runtime = b.addModule("runtime", .{
+    //
+    // Not returned in `Modules`: `App.create` resolves it by name through
+    // `engine_builder.modules.get("runtime")`, which is the path a downstream consumer has too.
+    _ = b.addModule("runtime", .{
         .root_source_file = b.path("src/runtime/main.zig"),
         .target = target,
         .optimize = optimize,
@@ -160,7 +167,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .engine = engine,
         .asset = assets,
         .utils = utils,
-        .runtime = runtime,
         .core = core,
         .shader_compiler = shader_compiler,
         .asset_tool = asset_tools.tool,
@@ -227,7 +233,7 @@ fn createAssetTool(b: *std.Build, optimize: std.builtin.OptimizeMode) struct {
     return .{
         .ops = ops,
         .tool = b.addExecutable(.{
-            .name = "asset_tool",
+            .name = asset_pipeline.artifact_names.asset_tool,
             .root_module = b.createModule(.{
                 .root_source_file = b.path("src/tools/asset_tool/main.zig"),
                 .target = b.graph.host,

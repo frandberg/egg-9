@@ -78,7 +78,7 @@ pub fn init(
     errdefer arena.deinit();
 
     const owned_root = try arena.allocator().dupe(u8, artifact_root);
-    const manifest_path = try std.fs.path.join(arena.allocator(), &.{ owned_root, "manifest.json" });
+    const manifest_path = try std.fs.path.join(arena.allocator(), &.{ owned_root, asset.manifest_file_name });
 
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, manifest_path, arena.allocator(), max_manifest_bytes) catch |err| {
         std.log.err("asset manifest '{s}': {t}", .{ manifest_path, err });

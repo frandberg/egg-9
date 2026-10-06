@@ -10,7 +10,7 @@
 //! definition of every format and one place the logic is unit-tested — and it is the same interface
 //! a future editor drives, which is why the registry is edited here rather than declared in Zig.
 //!
-//! `add`, `remove` and `list` are meant to be typed, through `zig build asset-reg -- …`.
+//! `add`, `set`, `remove` and `list` are meant to be typed, through `zig build asset-reg -- …`.
 //! `manifest` and `names` are not: each is driven by a cached `Run` in `build/assets/assets.zig`.
 
 const std = @import("std");
@@ -109,7 +109,8 @@ fn usageFor(comptime command: Command) []const u8 {
 
 const common_usage =
     \\-h, --help              Show this help.
-    \\    --registry <str>    Path to registry.json. Supplied by the build step.
+    \\    --registry <str>    Path to registry.json. Optional: defaults to the nearest one at
+    \\                        or above the working directory. The build step passes it.
     \\
 ;
 
@@ -150,6 +151,9 @@ fn addAsset(ctx: Context, parsed: anytype) !void {
 /// reverting to defaults; see `args.metaDataPatch`.
 fn setAsset(ctx: Context, parsed: anytype) !void {
     const name = parsed.name orelse return fail("set needs --name", .{});
+    if (!args_mod.anyChangeGiven(parsed)) {
+        return fail("set needs something to change; one of {s}", .{comptime args_mod.changeFlagList()});
+    }
 
     var registry = try ops.load(ctx);
     const entry = registry.find(name) orelse
@@ -181,8 +185,13 @@ fn removeAsset(ctx: Context, parsed: anytype) !void {
 
 fn listAssets(ctx: Context) !void {
     const registry = try ops.load(ctx);
+
+    // One writer for the whole listing, flushed once.
+    var out = ops.stdout(ctx);
+    defer out.interface.flush() catch {};
+
     for (registry.entries.items) |entry| {
-        try print(ctx, "{s: <24} {s: <8} {s}\n", .{
+        try out.interface.print("{s: <24} {s: <8} {s}\n", .{
             entry.name,
             entry.kind().toString(),
             entry.source_path,
@@ -317,12 +326,11 @@ fn writeIdentifier(writer: *std.Io.Writer, name: []const u8) !void {
     try writer.writeAll("\"");
 }
 
-/// A source path is always anchor-relative, so this both validates it and says what the anchor is
-/// when it is wrong — which is the only form of path diagnostics the single-anchor rule needs.
 const usage =
     \\usage: asset_tool <command> [options]
     \\
     \\  add     Add an asset to the registry.
+    \\  set     Change an existing asset, keeping its uuid.
     \\  remove  Remove an asset by name.
     \\  list    List every asset in the registry.
     \\

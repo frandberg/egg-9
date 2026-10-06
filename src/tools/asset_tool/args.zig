@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const asset = @import("asset");
+const ops = @import("asset_ops");
 
 const Kind = asset.Kind;
 
@@ -19,6 +20,16 @@ const Kind = asset.Kind;
 ///
 /// The array has to be a container-level const. Returning `&out` from a comptime block is
 /// `error: function called at runtime cannot return value at comptime`.
+/// Column padding for the generated usage text, clamped at one space.
+///
+/// `" " ** (18 - len)` is what this replaced, and an 18-character flag made it a comptime
+/// negative-repeat error with no message — in the file whose whole premise is that adding a
+/// metadata field needs no edit here. `clap.help` re-aligns at render time anyway, so the padding
+/// only affects the source string.
+fn pad(comptime len: usize) []const u8 {
+    return if (len >= 18) " " else " " ** (18 - len);
+}
+
 pub fn flagName(comptime name: []const u8) []const u8 {
     const Frozen = struct {
         const value = blk: {
@@ -39,14 +50,15 @@ fn MetaDataFor(comptime kind: Kind) type {
 ///
 /// Metadata flags are shared between kinds rather than namespaced, because a field name means the
 /// same thing wherever it appears — `--color-space` is the same question for a texture and for an
-/// atlas. A flag belonging to another kind is rejected by `metaDataFor`.
-/// `set`'s flags: the asset to change, optionally its source path, plus the metadata fields. The
-/// metadata flags are the same generated set `add` uses, so there is one list to keep in step.
+/// atlas. A flag belonging to another kind is rejected by `metaDataWith`.
+/// `set`'s flags: which asset, optionally a new source path, plus the metadata fields — the same
+/// generated set `add` uses, so there is one list to keep in step.
 pub const set_params =
     "    --name <str>           Name of the asset to change.\n" ++
     "    --source-path <str>    Move the asset to this path, keeping its uuid.\n" ++
     meta_params;
 
+/// `add`'s flags: one per `Kind` naming a source path, `--name`, and every metadata field.
 pub const add_params = blk: {
     // String building and `indexOf` over the accumulated text; the default quota is per-expression,
     // not per-program, so this is a size statement rather than a smell.
@@ -55,7 +67,7 @@ pub const add_params = blk: {
 
     for (@typeInfo(Kind).@"enum".fields) |kind_field| {
         out = out ++ "    --" ++ kind_field.name ++ " <str>" ++
-            " " ** (18 - kind_field.name.len) ++
+            pad(kind_field.name.len) ++
             "Source path for a new " ++ kind_field.name ++ ".\n";
     }
 
@@ -79,7 +91,7 @@ const meta_params = blk: {
             const flag = flagName(field.name);
             if (std.mem.indexOf(u8, out, "--" ++ flag ++ " ") != null) continue;
             out = out ++ "    --" ++ flag ++ " <str>" ++
-                " " ** (18 - flag.len) ++
+                pad(flag.len) ++
                 "Metadata: " ++ field.name ++ ".\n";
         }
     }
@@ -142,6 +154,36 @@ pub fn metaDataFor(
 /// That distinction is the whole point of `set`. Rebuilding the metadata from defaults would mean
 /// `set --name=hero --usage=normal` silently resetting `color_space` to `.linear`, which is the
 /// exact trap the tool spends effort surfacing elsewhere.
+/// Whether any flag `set` can act on was given. Without this, `set --name=x` validates the name,
+/// patches nothing, rewrites the file and reports `updated` — claiming a change it did not make.
+/// `add`'s equivalent (no kind flag) is an error, so this matches it.
+pub fn anyChangeGiven(parsed: anytype) bool {
+    if (parsed.@"source-path" != null) return true;
+    inline for (@typeInfo(Kind).@"enum".fields) |kind_field| {
+        const kind: Kind = @enumFromInt(kind_field.value);
+        inline for (@typeInfo(MetaDataFor(kind)).@"struct".fields) |field| {
+            if (@field(parsed, flagName(field.name)) != null) return true;
+        }
+    }
+    return false;
+}
+
+/// The flags `set` accepts, for its error message. Generated, so it cannot fall out of step.
+pub fn changeFlagList() []const u8 {
+    comptime {
+        var out: []const u8 = "--source-path";
+        for (@typeInfo(Kind).@"enum".fields) |kind_field| {
+            const kind: Kind = @enumFromInt(kind_field.value);
+            for (@typeInfo(MetaDataFor(kind)).@"struct".fields) |field| {
+                const flag = "--" ++ flagName(field.name);
+                if (std.mem.indexOf(u8, out, flag) != null) continue;
+                out = out ++ ", " ++ flag;
+            }
+        }
+        return out;
+    }
+}
+
 pub fn metaDataPatch(
     comptime kind: Kind,
     allocator: std.mem.Allocator,
@@ -191,6 +233,9 @@ fn metaDataWith(
 
 /// Field types the metadata flags support. Anything else is a `@compileError` rather than a silent
 /// omission, so an unsupported metadata type fails the build instead of being ignored at run time.
+///
+/// **`ops.echoEntry` must accept the same set.** It formats what this parses, so a type added here
+/// and not there is a build break the moment someone uses it.
 fn parseValue(
     comptime T: type,
     comptime flag: []const u8,
@@ -238,10 +283,9 @@ fn tagList(comptime T: type) []const u8 {
     }
 }
 
-fn fail(comptime fmt: []const u8, fmt_args: anytype) noreturn {
-    std.debug.print("asset_tool: " ++ fmt ++ "\n", fmt_args);
-    std.process.exit(1);
-}
+/// One exit policy and one message prefix, shared with every other failure in the tool. This file
+/// used to carry its own copy, from when it was shared with a second binary.
+const fail = ops.fail;
 
 test "flag names kebab-case the field name" {
     try std.testing.expectEqualStrings("entry-point", flagName("entry_point"));

@@ -3,6 +3,11 @@ const std = @import("std");
 pub fn Uuid(comptime tag: @EnumLiteral()) type {
     return struct {
         const Self = @This();
+
+        /// Unread, and it must stay: it is the only thing that *uses* `tag`, and without a use the
+        /// compiler rejects the parameter as unused — taking with it the distinct types that make
+        /// `TextureHandle` unassignable from `ShaderHandle`. It also lets a holder introspect which
+        /// flavour of id it has.
         pub const uuid_tag = tag;
 
         value: u128,

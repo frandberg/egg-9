@@ -21,10 +21,38 @@ const shaders = @import("../internal/shaders.zig");
 /// `readRegistry` gives the build — a registry entry minus its identity.
 const AssetSpec = format.AssetSpec;
 
-/// Registry files are small and hand-authored; this is a sanity bound, not a real limit.
-const max_registry_bytes = 16 * 1024 * 1024;
+/// Registry and atlas-layout files are small; this is a sanity bound, not a real limit. Shared with
+/// `asset_tool`, which bounds reads of the same `registry.json` at make time — `format/` is pure
+/// `std`, so both sides can see one constant.
+const max_source_bytes = format.max_source_bytes;
 
-/// The build-time executables the asset pipeline drives.
+// ---------------------------------------------------------------------------------------------
+// Internal to the build: `install.zig` and `internal/modules.zig` reach these by relative import.
+// They are `pub` only because Zig has no friend visibility, and `build.zig` deliberately does not
+// re-export them — see its `assets` namespace for what a consumer actually gets.
+// ---------------------------------------------------------------------------------------------
+
+/// The names the pipeline's executables are installed under.
+///
+/// Shared between where they are created (`internal/modules.zig`) and where a consumer looks them
+/// up (`Tools.get`). `Dependency.artifact` resolves a name at build time and panics if it is wrong,
+/// and `Tools.get` has no in-tree caller so Zig never even analyses it — a rename would have broken
+/// downstream silently, with nothing in this repo to catch it.
+pub const artifact_names = struct {
+    pub const shader_compiler = "mr_glsl";
+    pub const asset_tool = "asset_tool";
+};
+
+/// The generated manifest's filename, forwarded from `format/` so `install.zig` needs only this
+/// file to reach it.
+pub const manifest_file_name = format.manifest_file_name;
+
+/// The build-time executables the asset pipeline drives, as a bundle.
+///
+/// The functions below take the single tool each one uses rather than this struct — a signature that
+/// asked for both would declare a dependency its body does not have, and `createArtifacts` would
+/// look as though the asset graph needed the registry tool. `Tools` is what `Tools.get` hands a
+/// consumer and what `AssetInfo` carries, which is where holding the pair together earns its keep.
 pub const Tools = struct {
     shader_compiler: *std.Build.Step.Compile,
     /// Everything in the pipeline that needs an asset's uuid: editing `registry.json`, rendering
@@ -41,8 +69,8 @@ pub const Tools = struct {
     /// is a better failure than anything this could add.
     pub fn get(dep: *std.Build.Dependency) Tools {
         return .{
-            .shader_compiler = dep.artifact("mr_glsl"),
-            .asset_tool = dep.artifact("asset_tool"),
+            .shader_compiler = dep.artifact(artifact_names.shader_compiler),
+            .asset_tool = dep.artifact(artifact_names.asset_tool),
         };
     }
 };
@@ -56,12 +84,9 @@ fn anchor(registry_path: []const u8) []const u8 {
     return std.fs.path.dirname(registry_path) orelse ".";
 }
 
-/// The asset source tree as a `LazyPath`, for a portable install. Same directory as `anchor`, so
-/// `registry.json` ships beside the sources — correct, since it is authoring data and a dist build
-/// strips the whole tree.
-pub fn sourceTree(b: *std.Build, registry_path: []const u8) std.Build.LazyPath {
-    return b.path(anchor(registry_path));
-}
+// ---------------------------------------------------------------------------------------------
+// The consumer surface: re-exported by `build.zig` and supported downstream.
+// ---------------------------------------------------------------------------------------------
 
 /// A step that runs the registry tool with whatever follows `--` on the command line:
 ///
@@ -88,10 +113,10 @@ pub fn sourceTree(b: *std.Build, registry_path: []const u8) std.Build.LazyPath {
 /// does not drag in the app.
 pub fn registryCommand(
     b: *std.Build,
-    tools: Tools,
+    asset_tool: *std.Build.Step.Compile,
     registry_path: []const u8,
 ) *std.Build.Step {
-    const run = b.addRunArtifact(tools.asset_tool);
+    const run = b.addRunArtifact(asset_tool);
     run.has_side_effects = true;
 
     // The user's arguments lead, so the subcommand stays the first one the tool sees; clap's
@@ -114,7 +139,7 @@ pub fn registryCommand(
 /// is a build-script error, not a recoverable condition.
 fn readRegistry(b: *std.Build, registry_path: []const u8) []const AssetSpec {
     const io = b.graph.io;
-    const bytes = b.build_root.handle.readFileAlloc(io, registry_path, b.allocator, .limited(max_registry_bytes)) catch |err| {
+    const bytes = b.build_root.handle.readFileAlloc(io, registry_path, b.allocator, .limited(max_source_bytes)) catch |err| {
         std.debug.panic("failed to read asset registry '{s}': {t}", .{ registry_path, err });
     };
     return std.json.parseFromSliceLeaky([]AssetSpec, b.allocator, bytes, .{
@@ -131,7 +156,7 @@ fn readRegistry(b: *std.Build, registry_path: []const u8) []const AssetSpec {
 fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []const u8) format.atlas {
     const path = b.pathJoin(&.{ anchor(registry_path), source_path });
     const io = b.graph.io;
-    const bytes = b.build_root.handle.readFileAlloc(io, path, b.allocator, .limited(max_registry_bytes)) catch |err| {
+    const bytes = b.build_root.handle.readFileAlloc(io, path, b.allocator, .limited(max_source_bytes)) catch |err| {
         std.debug.panic("failed to read atlas layout '{s}': {t}", .{ path, err });
     };
     return format.atlas.parse(b.allocator, bytes) catch |err| {
@@ -148,7 +173,7 @@ fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []cons
 fn addArtifacts(
     b: *std.Build,
     merged: *std.Build.Step.WriteFile,
-    tools: Tools,
+    shader_compiler: *std.Build.Step.Compile,
     registry_path: []const u8,
     specs: []const AssetSpec,
     optimize: std.builtin.OptimizeMode,
@@ -163,7 +188,7 @@ fn addArtifacts(
             .shader => |shader_metadata| {
                 const spirv = shaders.compileShader(
                     b,
-                    tools.shader_compiler,
+                    shader_compiler,
                     optimize,
                     source,
                     shader_metadata.stage,
@@ -198,12 +223,12 @@ fn addArtifacts(
 /// manifest living inside it would change the hash it is trying to name.
 pub fn createArtifacts(
     b: *std.Build,
+    shader_compiler: *std.Build.Step.Compile,
     registry_path: []const u8,
-    tools: Tools,
     optimize: std.builtin.OptimizeMode,
 ) std.Build.LazyPath {
     const merged = b.addWriteFiles();
-    addArtifacts(b, merged, tools, registry_path, readRegistry(b, registry_path), optimize);
+    addArtifacts(b, merged, shader_compiler, registry_path, readRegistry(b, registry_path), optimize);
     return merged.getDirectory();
 }
 
@@ -220,15 +245,15 @@ pub fn createArtifacts(
 /// a *source* tree the same way would silently never re-run.
 pub fn createManifest(
     b: *std.Build,
-    tools: Tools,
+    asset_tool: *std.Build.Step.Compile,
     registry_path: []const u8,
     artifact_root: ?std.Build.LazyPath,
 ) std.Build.LazyPath {
-    const run = b.addRunArtifact(tools.asset_tool);
+    const run = b.addRunArtifact(asset_tool);
     run.addArg("manifest");
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
     if (artifact_root) |root| run.addPrefixedDirectoryArg("--artifact-root=", root);
-    return run.addPrefixedOutputFileArg("--output=", "manifest.json");
+    return run.addPrefixedOutputFileArg("--output=", format.manifest_file_name);
 }
 
 /// A generated Zig file naming every asset in the registry, for the app to `@import`:
@@ -250,10 +275,10 @@ pub fn createManifest(
 /// inherited from the importing module.
 pub fn assetNames(
     b: *std.Build,
-    tools: Tools,
+    asset_tool: *std.Build.Step.Compile,
     registry_path: []const u8,
 ) std.Build.LazyPath {
-    const run = b.addRunArtifact(tools.asset_tool);
+    const run = b.addRunArtifact(asset_tool);
     run.addArg("names");
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
 

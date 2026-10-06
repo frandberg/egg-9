@@ -120,6 +120,18 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Layout {
 
 fn validate(self: Layout) !void {
     if (self.meta.image.len == 0) return error.AtlasMissingImage;
+    // `meta.image` is joined onto the layout's own directory by `artifactPath.atlasPagePath`, and
+    // the result is used as a real path by the build (it copies the page beside the layout) and by
+    // the runtime loader. A `..` component or an absolute path would reach outside the artifact
+    // root, so the escape is rejected here — at parse, beside the emptiness check — rather than at
+    // each join.
+    if (std.fs.path.isAbsolute(self.meta.image)) return error.AtlasPageEscapesLayout;
+    {
+        var parts = std.mem.splitAny(u8, self.meta.image, "/\\");
+        while (parts.next()) |part| {
+            if (std.mem.eql(u8, part, "..")) return error.AtlasPageEscapesLayout;
+        }
+    }
     if (self.meta.size.w == 0 or self.meta.size.h == 0) return error.AtlasEmptyPage;
 
     for (self.frames, 0..) |frame, index| {
@@ -238,6 +250,35 @@ test "the hash export is rejected by name rather than as a type error" {
         \\  "meta": { "image": "p.png", "size": { "w": 1, "h": 1 } } }
     ;
     try std.testing.expectError(error.AtlasFramesMustBeArray, parse(arena.allocator(), hashed));
+}
+
+test "a page image that escapes the layout's directory is rejected" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    const escaping =
+        \\{"frames": [{"filename": "a", "frame": {"x": 0, "y": 0, "w": 1, "h": 1},
+        \\  "rotated": false, "trimmed": false,
+        \\  "spriteSourceSize": {"x": 0, "y": 0, "w": 1, "h": 1},
+        \\  "sourceSize": {"w": 1, "h": 1}}],
+        \\ "meta": {"image": "../../escape.png", "size": {"w": 1, "h": 1}}}
+    ;
+    try std.testing.expectError(
+        error.AtlasPageEscapesLayout,
+        Layout.parse(arena.allocator(), escaping),
+    );
+
+    const absolute =
+        \\{"frames": [{"filename": "a", "frame": {"x": 0, "y": 0, "w": 1, "h": 1},
+        \\  "rotated": false, "trimmed": false,
+        \\  "spriteSourceSize": {"x": 0, "y": 0, "w": 1, "h": 1},
+        \\  "sourceSize": {"w": 1, "h": 1}}],
+        \\ "meta": {"image": "/etc/passwd", "size": {"w": 1, "h": 1}}}
+    ;
+    try std.testing.expectError(
+        error.AtlasPageEscapesLayout,
+        Layout.parse(arena.allocator(), absolute),
+    );
 }
 
 test "layouts that are internally inconsistent are rejected" {

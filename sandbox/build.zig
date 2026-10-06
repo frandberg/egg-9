@@ -25,7 +25,6 @@ const mac_os_bundle_config = App.MacOSBundleConfig{
     .bundle_name = "Sandbox",
 };
 
-
 const registry_path_str = "sandbox/assets/registry.json";
 
 pub fn add(
@@ -55,7 +54,7 @@ pub fn add(
     // Names every registry asset as a typed handle, so `asset_names.test_texture` is a compile
     // error if the asset is renamed or removed — rather than an `AssetNotFound` at run time.
     sandbox_module.addAnonymousImport("asset_names", .{
-        .root_source_file = assets.assetNames(b, tools, registry_path_str),
+        .root_source_file = assets.assetNames(b, tools.asset_tool, registry_path_str),
         .imports = &.{.{ .name = "asset", .module = engine_modules.asset }},
     });
 
@@ -64,17 +63,15 @@ pub fn add(
     // below is built from `registry.json` at configure time, so an asset added by the tool is
     // visible to the *next* `zig build`.
     const asset_registry_step = b.step("asset-reg", "Add, set, remove or list assets in registry.json");
-    asset_registry_step.dependOn(assets.registryCommand(b, tools, registry_path_str));
+    asset_registry_step.dependOn(assets.registryCommand(b, tools.asset_tool, registry_path_str));
 
     const app = App.create(b, .{
         .name = "Sandbox",
-        .target = target,
         .engine_builder = b,
         .app_module = sandbox_module,
         .assets = .{
             .tools = tools,
             .registry_path = registry_path_str,
-            .optimize = optimize,
         },
         .gfx_backend = .vulkan,
         .macos_info_plist = .{ .generated = mac_os_bundle_config },

@@ -15,7 +15,6 @@ const App = @This();
 
 b: *std.Build,
 engine_builder: *std.Build,
-target: std.Build.ResolvedTarget,
 name: []const u8,
 exe: *std.Build.Step.Compile,
 assets: AssetInfo,
@@ -24,7 +23,6 @@ macos_info_plist: ?MacOSInfoPlist,
 
 pub const Options = struct {
     name: []const u8,
-    target: std.Build.ResolvedTarget,
     /// The builder that owns the engine's modules and its own dependencies. Consuming egg-9 as a
     /// package that is `dep.builder`; building inside the engine's own repo it is just `b`. Not a
     /// `*Dependency`, because `Dependency.module` is only a lookup in this builder anyway — taking
@@ -58,7 +56,6 @@ pub fn create(b: *std.Build, options: Options) App {
     return .{
         .b = b,
         .engine_builder = options.engine_builder,
-        .target = options.target,
         .name = options.name,
         .exe = b.addExecutable(.{
             .name = options.name,
@@ -76,7 +73,6 @@ pub fn install(self: App, kind: InstallationKind) *std.Build.Step {
     return installation.addInstallApp(.{
         .b = self.b,
         .engine_builder = self.engine_builder,
-        .target = self.target,
         .exe = self.exe,
         .app_name = self.name,
         .assets = self.assets,

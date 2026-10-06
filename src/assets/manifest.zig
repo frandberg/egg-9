@@ -4,10 +4,15 @@
 //! *source* assets, `manifest.json` describes the *artifacts* built from them, and is the only
 //! asset file a shipped build needs.
 //!
-//! It holds exactly what the runtime consumes and nothing else. `name` and `source_path` are
-//! authoring concepts — a name exists so developers can write `asset_names.test_texture` instead of
-//! a uuid, and that file is generated from the *registry* — so neither appears here, in Zig or on
-//! disk.
+//! It carries no *authoring* identity: `name` and `source_path` are registry concepts — a name
+//! exists so developers can write `asset_names.test_texture` instead of a uuid, and that file is
+//! generated from the registry — so neither appears here, in Zig or on disk.
+//!
+//! It is not quite "only what the runtime reads", and the gap is deliberate. `MetaData` is one union
+//! shared with `Registry.Entry`, so `shader.stage` (a compiler input) and `texture.usage` (read by
+//! nothing at all yet) ride along into `manifest.json`. Splitting the union would stop that at the
+//! cost of a second shape, a conversion and a per-kind switch — the drift this module avoids
+//! everywhere else — so the sharing stays and this records why.
 //!
 //! `Entry` is still fully derived by `std.json`: field names are the JSON keys in both directions.
 //! Only the *container* hand-writes anything, to carry the uuid as a map key rather than a field —
@@ -107,6 +112,12 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Manifest {
         });
         entries.putAssumeCapacity(handles.Handle.fromUuid(entry.kind(), uuid), entry);
     }
+
+    // `Registry.parse` validates and this did not, which left one asymmetry worth closing: a
+    // duplicate uuid made `putAssumeCapacity` overwrite silently, so the map came back shorter than
+    // the file with no error. The manifest is generated from an already-validated registry, so this
+    // should be unreachable — which is exactly why it should say so rather than swallow it.
+    if (entries.count() != values.len) return error.DuplicateManifestUuid;
 
     return .{ .entries = entries };
 }
@@ -244,6 +255,27 @@ test "the manifest carries nothing the runtime does not read" {
     try std.testing.expect(!@hasField(Entry, "name"));
     try std.testing.expect(!@hasField(Entry, "source_path"));
     try std.testing.expect(!@hasField(Entry, "uuid"));
+}
+
+test "a malformed manifest is rejected rather than silently collapsed" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+
+    // Two entries, one uuid: the second would overwrite the first and the count would disagree.
+    try std.testing.expectError(error.DuplicateManifestUuid, Manifest.parse(arena.allocator(),
+        \\[{"uuid": "59872d1c-8aad-4abd-8757-748038857e51", "artifact_path": "a",
+        \\  "metadata": {"texture": {}}},
+        \\ {"uuid": "59872d1c-8aad-4abd-8757-748038857e51", "artifact_path": "b",
+        \\  "metadata": {"texture": {}}}]
+    ));
+
+    // An element that is not an object, and one with no uuid at all.
+    try std.testing.expectError(error.InvalidManifestEntry, Manifest.parse(arena.allocator(),
+        \\["not an object"]
+    ));
+    try std.testing.expectError(error.InvalidManifestEntry, Manifest.parse(arena.allocator(),
+        \\[{"artifact_path": "a", "metadata": {"texture": {}}}]
+    ));
 }
 
 test "the key carries the kind, so a wrong-kind lookup misses" {

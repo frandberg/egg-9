@@ -13,10 +13,6 @@ const texture = format.texture;
 
 const Registry = @This();
 
-/// Re-exported for convenience. The definition lives in `format/` because it carries no identity
-/// and the build graph reads `registry.json` as a slice of it — see `format/spec.zig`.
-pub const AssetSpec = format.AssetSpec;
-
 /// One hand-authored source asset.
 ///
 /// Field names are the JSON keys verbatim — `std.json` derives both directions from this
@@ -66,14 +62,19 @@ pub fn deinit(self: *Registry, allocator: std.mem.Allocator) void {
     self.* = undefined;
 }
 
-pub fn find(self: *const Registry, name: []const u8) ?*Entry {
+/// `*Registry`, not `*const`: the returned pointer is the write path. `asset_tool set` mutates the
+/// entry through it, and a const receiver handing out `?*Entry` only compiled because
+/// `ArrayList.items` makes the slice const and the elements not — a signature that said read-only
+/// while the one real caller wrote through it.
+pub fn find(self: *Registry, name: []const u8) ?*Entry {
     for (self.entries.items) |*entry| {
         if (std.mem.eql(u8, entry.name, name)) return entry;
     }
     return null;
 }
 
-pub fn findByUuid(self: *const Registry, uuid: handles.Uuid) ?*Entry {
+/// Private: `add`'s duplicate check is the only caller.
+fn findByUuid(self: *Registry, uuid: handles.Uuid) ?*Entry {
     for (self.entries.items) |*entry| {
         if (entry.uuid.eql(uuid)) return entry;
     }

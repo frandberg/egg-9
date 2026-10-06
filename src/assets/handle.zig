@@ -10,13 +10,18 @@ const format = @import("format/format.zig");
 
 const Kind = format.Kind;
 
-/// An asset's identity with no kind baked in — what `registry.json` stores, and what a `Handle`
-/// is built from once the kind is known. The kind lives in `MetaData`'s active tag, so carrying it
-/// in the uuid type as well would be a second source of truth that could disagree.
+/// An asset's identity with no kind baked in — what `registry.json` stores, and what a `Handle` is
+/// built from once the kind is known. The file format speaks only this, because the kind lives in
+/// `MetaData`'s active tag and storing it twice could disagree.
 pub const Uuid = utils.Uuid(.asset);
 
-/// Kind-typed handles. These exist for *use* sites — a texture handle can't be passed where a
-/// shader handle is expected — not for the file format, which always speaks plain `Uuid`.
+/// Kind-typed handles, for *use* sites: a texture handle cannot be passed where a shader handle is
+/// expected, which is what makes `asset_names.test_texture` safe to hand to `Assets.texture`.
+///
+/// They buy type safety at call sites and **not** validation. Nothing checks that a given uuid
+/// really belongs to an asset of that kind — `fromUuid` and `Uuid.fromInt` both just reinterpret —
+/// so a generated constant built from the wrong entry would type-check and then miss at lookup.
+/// The manifest's kind-tagged key is what turns that into a miss rather than a wrong hit.
 pub const TextureHandle = utils.Uuid(.texture_asset);
 pub const ShaderHandle = utils.Uuid(.shader_asset);
 pub const AtlasHandle = utils.Uuid(.atlas_asset);
@@ -25,14 +30,6 @@ pub const Handle = union(Kind) {
     texture: TextureHandle,
     shader: ShaderHandle,
     atlas: AtlasHandle,
-
-    pub fn parse(asset_kind: Kind, text: []const u8) !Handle {
-        return switch (asset_kind) {
-            .texture => .{ .texture = try TextureHandle.parse(text) },
-            .shader => .{ .shader = try ShaderHandle.parse(text) },
-            .atlas => .{ .atlas = try AtlasHandle.parse(text) },
-        };
-    }
 
     pub fn fromUuid(asset_kind: Kind, asset_uuid: Uuid) Handle {
         return switch (asset_kind) {
@@ -50,11 +47,5 @@ pub const Handle = union(Kind) {
 
     pub fn kind(self: Handle) Kind {
         return std.meta.activeTag(self);
-    }
-
-    pub fn toString(self: Handle, buffer: *[36]u8) []const u8 {
-        return switch (self) {
-            inline else => |handle| handle.toString(buffer),
-        };
     }
 };

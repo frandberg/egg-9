@@ -8,8 +8,10 @@
 //! `AssetSpec` and the artifact-path scheme instead of re-implementing them.
 //!
 //! Check it with:
-//!   grep -rn '@import("' src/assets/format/ | grep -v '\.zig")'
-//! which must report nothing but `std`.
+//!   grep -rn 'const .* = @import' src/assets/format/ | grep -v '"std"'
+//! which must report only sibling `.zig` paths. (Matching on the declaration rather than on
+//! `@import("` is deliberate: the obvious pattern matches this comment too, and the old version
+//! excluded itself only by accident of how the line happened to end.)
 //!
 //! Identity lives one level up, in `src/assets/handle.zig`, because `Uuid` comes from the `utils`
 //! module — a named import, and therefore not reachable from here. `Registry` and `Manifest` sit up
@@ -28,20 +30,30 @@ pub const texture = @import("texture.zig");
 /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
 pub const atlas = @import("atlas.zig");
 
+/// The generated manifest's filename. A single definition because three places must agree: the
+/// build names the `Run` output, the installer names the installed file, and the runtime joins it
+/// onto the asset root. It was a free literal in all three.
+pub const manifest_file_name = "manifest.json";
+
+/// A sanity bound on reading a registry or an atlas layout — small, hand-authored or
+/// exporter-written files. One constant because the build reads `registry.json` at configure time
+/// and `asset_tool` reads the same file at make time; `format/` is the only place both can see.
+pub const max_source_bytes = 16 * 1024 * 1024;
+
 pub const Kind = kind.Kind;
 pub const MetaData = kind.MetaData;
 
 pub const AssetSpec = spec.AssetSpec;
 pub const nameFromSourcePath = spec.nameFromSourcePath;
 
+// Only the dispatcher and the atlas-page rule are exported. The per-kind variants are private to
+// `artifact_path.zig`, so `artifactPath` is literally the single way in.
 pub const artifactPath = artifact_path.artifactPath;
-pub const shaderArtifactPath = artifact_path.shaderArtifactPath;
-pub const textureArtifactPath = artifact_path.textureArtifactPath;
-pub const atlasArtifactPath = artifact_path.atlasArtifactPath;
 pub const atlasPagePath = artifact_path.atlasPagePath;
 
+// Only files whose tests are not already reachable through a `pub const` above need naming here;
+// `atlas.zig` is, via `pub const atlas`.
 test {
     _ = @import("artifact_path.zig");
     _ = @import("spec.zig");
-    _ = @import("atlas.zig");
 }

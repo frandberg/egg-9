@@ -14,7 +14,6 @@ pub const Presentation = Core.Presentation;
 /// exists again.
 pub const Asset = struct {
     pub const Kind = asset.Kind;
-    pub const Uuid = asset.Uuid;
     pub const Handle = asset.Handle;
     pub const TextureHandle = asset.TextureHandle;
     pub const ShaderHandle = asset.ShaderHandle;

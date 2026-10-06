@@ -17,7 +17,7 @@ pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_
     };
 }
 
-pub fn shaderArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+fn shaderArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
     if (std.mem.endsWith(u8, basename, ".spv")) {
         return std.fs.path.join(allocator, &.{ "shaders", basename });
     }
@@ -27,14 +27,14 @@ pub fn shaderArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![
     return std.fs.path.join(allocator, &.{ "shaders", artifact_name });
 }
 
-pub fn textureArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+fn textureArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ "textures", basename });
 }
 
 /// The *layout* file. An atlas installs a second artifact — its page image — but that one is named
 /// by `meta.image` inside the layout rather than derived here, so there is no second path scheme to
 /// keep in step. The page sits beside the layout, which is where the loader looks for it.
-pub fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ "atlases", basename });
 }
 

@@ -7,7 +7,7 @@ const Atlas = @This();
 
 /// A loaded sprite atlas: the page texture, plus its layout resolved into normalised rects.
 ///
-/// This is where the format's pixels become texture coordinates. `src/assets/atlas.zig` holds the
+/// This is where the format's pixels become texture coordinates. `src/assets/format/atlas.zig` holds the
 /// file format and is pure `std`, so it cannot speak `math`; the conversion has to happen at this
 /// boundary rather than there.
 page: Graphics.Texture.Handle,
