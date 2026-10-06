@@ -97,7 +97,9 @@ pub fn RenderContext(comptime frames: u32) type {
         pub fn deinit(self: *Self) void {
             for (&self.frame_ctxs) |*frame| {
                 if (frame.ticket) |ticket| {
-                    ticket.wait(self.core_handles.device, std.math.maxInt(u64)) catch {};
+                    ticket.wait(self.core_handles.device, std.math.maxInt(u64)) catch |err| {
+                        log.err("failed to wait for frame submission before freeing its command pool: {}", .{err});
+                    };
                     frame.ticket = null;
                 }
                 frame.deinit();

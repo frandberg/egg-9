@@ -25,14 +25,23 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
 
 - `zig build` — build the engine and the sandbox app.
 - `zig build sandbox` — build and run the sandbox app.
-- `zig build test` — run the `asset`, `utils`, `core` and `engine` tests (registry/manifest/atlas
-  JSON round-trips, uuid parsing, the artifact-path scheme, the default asset-name rule,
-  `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords conversion, and
-  `BatchRenderer`'s draw order, view culling and camera bounds). Scoped to those on
-  purpose: it stays runnable while the rest of the tree is mid-refactor. Add modules to `addTests` in `build.zig` as they gain
-  tests. **A module needs a
+- `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math` and `asset_tool`/`asset_ops`
+  tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
+  asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
+  conversion, `BatchRenderer`'s draw order, view culling and camera bounds, and vector/matrix/transform
+  maths). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
+  modules to `addTests` in `build.zig` as they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
+  - **Both halves are required, and the failure is silent twice over.** `math` demonstrated it: its
+    fifteen tests ran nowhere because the module had no test step, and adding the step collected
+    **zero**, because `root.zig` re-exports `Vector`/`Matrix`/`Transform` as `pub const` imports and
+    that is not enough — Zig collects tests only from files the root pulls in *for analysis*. The step
+    reported "success" either way. If a new test step shows no count in `--summary all`, that is this.
+  - `src/vulkan` has no tests and is not in the step: it needs a device for nearly everything, and the
+    one piece that does not — the bindless run bookkeeping — was deliberately left inside
+    `ResourceManager` rather than extracted to be testable. See the procedure under `BatchRenderer`'s
+    bindless notes for how its invariants are checked instead.
 - `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_tool`:
 
   ```sh
@@ -135,6 +144,14 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       already wrote `try`; the channel was declared, plumbed, and unused. `assert` is for invariants
       no caller can break — `Swapchain.attachment`'s index came from `acquireNextImageKHR`, and
       `FrameContext`'s acquired-target count is structural. A missing handle is not one of those.
+    - **A `void` cleanup path logs; it does not assert.** The second half of the same rule, for the case
+      where there genuinely is no error channel. `cancelBufferWrite`/`cancelFrameBufferWrite`/
+      `cancelTextureWrite` are what an `errdefer` calls, so they must not fail — and they used to
+      `assert(false, …)` on a stale or wrong-kind handle, which is a no-op in ReleaseFast. Worse than a
+      no-op on the wrong-kind arms: those skip `transfer_ctx.cancelWrite`, so the staging allocation is
+      never handed back and a release build leaks staging memory where Debug panics. They log the handle
+      and the error now. Verified by cancelling one write handle twice in a ReleaseFast build:
+      `error.StaleWriteHandle` appears where there was silence.
     - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
       pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
       right one, so two frames never write the same image. `Desc.format` decides depth vs colour — and
@@ -381,6 +398,15 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     - Verified that the index tracks the frame depth rather than sticking at slot 0 — a bug that
       would render correctly at depth 1 and tear at 3. At depths 1/3/4, over 20 consecutive resizes
       each, the observed indices are exactly {0}, {0,1,2}, {0,1,2,3}.
+    - **This is checked by a procedure, not a test, so here is the procedure.** The bookkeeping lives
+      inside `ResourceManager` and touches the device, so there is nothing `zig build test` can reach;
+      an extraction that would have made it testable was considered and rejected as the wrong place to
+      split. To re-check after changing any of it: print `params.source_index` in
+      `FullscreenPass.render`, drive ~20 destroy/recreate cycles of the scene target from
+      `Application.onUpdate` with a different size each time, and confirm the distinct indices are
+      exactly `0..frames-1` with no `error.OffscreenTableFull`. Repeat at
+      `max_frames_in_flight` 1 and 4. A climbing base means reclamation broke; an index stuck at 0
+      means the frame slot is not being added.
     - **Reserve, write, commit — in that order, and nothing mutates before the write.** The descriptor
       write is the only fallible step, so `writeOffscreenTarget` picks a run and buys every map slot it
       will need *first*, and records the placement and the cursor together *after*. The order used to
@@ -429,10 +455,28 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       it cannot tell our upload from an asset load mid-flight. Without the flush the first growth
       panics with "Cannot destroy buffer while transfer uploads are pending", which is how this was
       found. The flush also covers the unrelated-pending-upload case.
-    - `ResourceManager.destroyBuffer` now waits for device idle, matching `destroyOffscreenTarget`
-      and `destroySurface`. A dynamic buffer is one allocation per frame slot and frames may still be
-      reading them, and there is no deferred-destruction queue. Buffers are destroyed on teardown and
-      on growth, never per frame, so the stall is affordable.
+    - **Four `destroy*` calls wait for device idle; five do not, and the split is a property of what
+      the resource is.** `destroyBuffer`, `destroyTexture`, `destroyOffscreenTarget` and
+      `destroySurface` own images or memory an in-flight frame may still be reading, and there is no
+      deferred-destruction queue to put the work on instead. `destroySampler`, `destroyPipeline`,
+      `destroyPipelineLayout`, `destroyShaderDataLayout` and `destroyShaderDataSetPool` do not: nothing
+      reads through them once the command buffer that bound them has been recorded. Documented on
+      `core/graphics/Context.zig` so a consumer can see it without reading the backend.
+      - `destroyTexture` was the one that did not wait, and it is the one where the gap mattered most.
+        Its assert covers only an *open* write and `hasPendingBatch` only an *unsubmitted* transfer
+        batch; neither covers a submitted-but-unfinished copy, or an in-flight frame whose bindless
+        descriptor still names the view. **Validation cannot see it either** — `PARTIALLY_BOUND` and
+        `UPDATE_AFTER_BIND` exist precisely to stop the validator checking stale table elements, so an
+        unloaded-then-sampled texture produces no diagnostic at all. That is why this was argued from
+        the code rather than reproduced.
+      - All of them are affordable only because every caller is teardown, a load error path, or an
+        explicit `unload` — never a frame. **Eviction is what breaks that**: a streaming engine unloads
+        constantly and a device stall per eviction is pathological, so the whole arrangement has to
+        become a deferred-destruction queue keyed on frame completion when streaming lands. That is the
+        change which retires this bullet, not a tuning of it.
+      - A failed wait is logged and the destroy proceeds. `destroySurface` used to `return` instead,
+        which leaked the swapchain it had been asked to destroy — giving up on the wait is strictly
+        worse than continuing without it.
   - **View culling lives in `render`, is unconditional, and is narrow-phase.** It runs in the same
     walk that builds `order`, before the sort, so what is offscreen costs nothing to order either —
     and before the capacity check, so offscreen quads never force a grow.

@@ -17,6 +17,23 @@ const Context = @This();
 ctx: *anyopaque,
 vtab: *const VTab,
 
+/// # Destroying resources
+///
+/// **Four `destroy*` calls stall the device; five do not.** The ones that own images or memory an
+/// in-flight frame may still be reading — `destroyBuffer`, `destroyTexture`, `destroyOffscreenTarget`
+/// and `destroySurface` — wait for device idle, because there is no deferred-destruction queue to put
+/// the work on instead. `destroySampler`, `destroyPipeline`, `destroyPipelineLayout`,
+/// `destroyShaderDataLayout` and `destroyShaderDataSetPool` do not: nothing reads through them after
+/// the command buffer that bound them has been recorded.
+///
+/// The consequence for a caller is a frame-time one, not a correctness one: destroying any of the first
+/// four mid-frame costs a full pipeline drain. Do it at load and teardown boundaries, which is where
+/// every caller does it today. An engine that evicts resources per frame needs the deferred queue
+/// instead, and that is the change which retires this whole paragraph.
+///
+/// None of them fail. A resource that was never created, or was already destroyed, is logged and
+/// ignored — handles are never reused (`DistinctInt.next()` is monotonic), so a stale one misses rather
+/// than aliasing something live.
 pub fn limits(self: Context) Limits {
     return self.vtab.limits(self.ctx);
 }

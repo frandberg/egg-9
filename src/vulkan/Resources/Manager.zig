@@ -268,13 +268,15 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         pub fn cancelBufferWrite(self: *Self, transfer_ctx: *TransferContext, write: Gfx.Buffer.WriteDesc) void {
             const active_write = self.active_writes.take(write.handle) catch |err| {
-                assert(false, "invalid buffer write cancel: {}", .{err});
+                log.err("invalid buffer write cancel {f}: {}", .{ write.handle, err });
                 return;
             };
             switch (active_write) {
                 .mapped_buffer => {},
                 .staged_buffer => |staged| transfer_ctx.cancelWrite(staged.allocation),
-                .staged_texture => assert(false, "texture write passed to cancelBufferWrite", .{}),
+                // Not reachable from a correct caller, and it leaks the staging allocation if it ever is
+                // — which is why it says so rather than asserting into nothing in a release build.
+                .staged_texture => log.err("texture write {f} passed to cancelBufferWrite; staging not released", .{write.handle}),
             }
         }
 
@@ -310,8 +312,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         pub fn cancelFrameBufferWrite(self: *Self, write: Gfx.Buffer.WriteDesc) void {
             _ = self.active_writes.take(write.handle) catch |err| {
-                assert(false, "invalid frame buffer write cancel: {}", .{err});
-                return;
+                log.err("invalid frame buffer write cancel {f}: {}", .{ write.handle, err });
             };
         }
 
@@ -334,6 +335,21 @@ pub fn ResourceManager(comptime frames: u32) type {
             const texture = if (self.textures.fetchRemove(texture_handle)) |kv| kv.value else {
                 log.err("Trying to destroy non-existent texture: {f}", .{texture_handle});
                 return;
+            };
+
+            // The same blunt instrument `destroyBuffer`, `destroyOffscreenTarget` and `destroySurface`
+            // use, and for the same reason: there is no deferred-destruction queue, and a texture may be
+            // named by an in-flight frame's bindless descriptor or be the destination of a copy that has
+            // been submitted but not finished. The assert above covers only an *open* write and
+            // `hasPendingBatch` only an *unsubmitted* batch; neither covers either of those.
+            //
+            // Affordable because every caller is teardown, a load error path, or `unload` — never a
+            // frame. **Eviction is what breaks that**: a streaming engine unloads constantly, and a
+            // device stall per eviction is pathological. That is the point at which this has to become a
+            // deferred-destruction queue keyed on frame completion rather than a wait, for every
+            // `destroy*` that currently stalls.
+            self.core_handles.device.deviceWaitIdle() catch |err| {
+                log.err("failed to wait for device idle before destroying texture: {}", .{err});
             };
 
             texture.destroy(&self.core_handles);
@@ -381,11 +397,12 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         pub fn cancelTextureWrite(self: *Self, transfer_ctx: *TransferContext, write: Gfx.Texture.WriteDesc) void {
             const active_write = self.active_writes.take(write.handle) catch |err| {
-                assert(false, "invalid texture write cancel: {}", .{err});
+                log.err("invalid texture write cancel {f}: {}", .{ write.handle, err });
                 return;
             };
             switch (active_write) {
-                .mapped_buffer, .staged_buffer => assert(false, "buffer write passed to cancelTextureWrite", .{}),
+                // As above: the staging allocation goes unreleased, so this must not be invisible.
+                .mapped_buffer, .staged_buffer => log.err("buffer write {f} passed to cancelTextureWrite; staging not released", .{write.handle}),
                 .staged_texture => |staged| transfer_ctx.cancelWrite(staged.allocation),
             }
         }
@@ -831,8 +848,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         pub fn destroySurface(self: *Self, surface_handle: Gfx.Surface.Handle) void {
             self.core_handles.device.deviceWaitIdle() catch |err| {
-                log.err("Failed to wait idle before destroying surface {f}: {}", .{ surface_handle, err });
-                return;
+                log.err("failed to wait for device idle before destroying surface {f}: {}", .{ surface_handle, err });
             };
 
             var swapchain = if (self.swapchains.fetchRemove(surface_handle)) |kv| kv.value else {

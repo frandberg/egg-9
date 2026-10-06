@@ -8,6 +8,7 @@ const Texture = @import("Resources/Texture.zig");
 const engine_core = @import("core");
 
 const Gfx = engine_core.Graphics;
+const log = std.log.scoped(.vk_transfer);
 
 const max_batches_in_flight = 4;
 
@@ -74,7 +75,9 @@ pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles, config: Co
 pub fn deinit(self: *Self) void {
     for (&self.batch_slots) |*slot| {
         if (slot.ticket) |ticket| {
-            ticket.wait(self.core_handles.device, std.math.maxInt(u64)) catch {};
+            ticket.wait(self.core_handles.device, std.math.maxInt(u64)) catch |err| {
+                log.err("failed to wait for transfer batch before freeing its staging pages: {}", .{err});
+            };
             slot.ticket = null;
         }
         slot.submitted_pages.deinit(self.allocator);

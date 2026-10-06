@@ -12,6 +12,7 @@ const Loader = @import("Loader.zig");
 const common = @import("common.zig");
 
 const assert = utils.assert;
+const log = std.log.scoped(.vulkan_backend);
 const rendering = engine_core.rendering;
 
 const wsi = @import("window_system_integration.zig");
@@ -78,7 +79,9 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         }
 
         pub fn deinit(self: *VulkanBackend) void {
-            self.waitIdle() catch {};
+            self.waitIdle() catch |err| {
+                log.err("failed to wait for device idle before teardown: {}", .{err});
+            };
             self.lockUploads();
             defer self.unlockUploads();
             if (cfg.enable_rendering) {

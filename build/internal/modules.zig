@@ -18,6 +18,9 @@ pub const Modules = struct {
     /// it a test step: a module's tests are not collected by a root that merely imports it, so
     /// `asset_tool`'s step does not cover this one.
     asset_ops: *std.Build.Module,
+    /// Exported only so `build.zig` can give it a test step — `Transform.zig`'s test was being
+    /// collected by nothing, which is the hazard the comment on `addTests` warns about.
+    math: *std.Build.Module,
 };
 
 pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Modules {
@@ -172,6 +175,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .shader_compiler = shader_compiler,
         .asset_tool = asset_tools.tool,
         .asset_ops = asset_tools.ops,
+        .math = math,
     };
 }
 
