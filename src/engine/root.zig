@@ -54,6 +54,7 @@ test {
     _ = @import("rendering/BatchRenderer.zig");
     _ = @import("rendering/FullscreenPass.zig");
     _ = @import("rendering/SceneTarget.zig");
+    _ = @import("rendering/TextureTable.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
 }

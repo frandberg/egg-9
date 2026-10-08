@@ -6,6 +6,7 @@ const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const SceneTarget = @import("SceneTarget.zig");
+const TextureTable = @import("TextureTable.zig");
 
 const FullscreenPass = @This();
 
@@ -36,14 +37,10 @@ encode_srgb: bool,
 /// offscreen target — one image per frame slot — and a plain persistent descriptor would have pinned
 /// one frame's image. The table holds every slot's image and the recorder picks between them, which
 /// is what let the whole transient-descriptor path go.
-source_set: Graphics.ShaderData.SetHandle,
+sources: TextureTable,
 
-shader_data_layout: Graphics.ShaderData.LayoutHandle,
 pipeline_layout: Graphics.PipelineLayout.Handle,
 pipeline: Graphics.Pipeline.Handle,
-
-shader_data_set_pool: Graphics.ShaderData.SetPoolHandle,
-sampler: Graphics.Sampler.Handle,
 
 /// Table elements. Each source costs `max_frames_in_flight` of them, so this holds several distinct
 /// sources at any sane frame depth — more than a scene-to-screen blit will ever want.
@@ -58,14 +55,13 @@ const Params = extern struct {
 };
 
 pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !FullscreenPass {
-    const bindings = shaderDataBindings();
-    const shader_data_layout = try graphics.createShaderDataLayout(.{ .bindings = &bindings });
-    errdefer graphics.destroyShaderDataLayout(shader_data_layout);
+    const sources = try TextureTable.init(graphics, max_source_slots);
+    errdefer sources.deinit(graphics);
 
     const encode_srgb = !isSrgb(try outputColorFormat(graphics, output));
 
     const pipeline_layout = try graphics.createPipelineLayout(.{
-        .shader_data_layouts = &.{shader_data_layout},
+        .shader_data_layouts = &.{sources.layout},
         .shader_constants = &.{.{
             .offset = 0,
             .size = @sizeOf(Params),
@@ -77,50 +73,20 @@ pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !Fullscr
     const pipeline = try createPipeline(graphics, output, pipeline_layout);
     errdefer graphics.destroyPipeline(pipeline);
 
-    // `clamp_to_edge` so an edge texel never wraps into the opposite side. At a 1:1 blit linear and
-    // nearest agree exactly, because texel centres land on pixel centres; linear is the one that
-    // still behaves if the source and output ever differ in size — and it is `Sampler.Desc`'s
-    // default, which is why only the address modes appear below.
-    const sampler = try graphics.createSampler(.{
-        .address_u = .clamp_to_edge,
-        .address_v = .clamp_to_edge,
-    });
-    errdefer graphics.destroySampler(sampler);
-
-    // One set, for the pass's whole life. Nothing here is rebuilt per frame any more.
-    const shader_data_set_pool = try graphics.createShaderDataSetPool(.{
-        .capacity = .{ .sets = 1, .samplers = 1, .textures = max_source_slots },
-        .bindless = true,
-    });
-    errdefer graphics.destroyShaderDataSetPool(shader_data_set_pool);
-
-    const source_set = try graphics.allocateShaderDataSet(shader_data_set_pool, shader_data_layout);
-
-    try graphics.writeShaderData(source_set, &.{.{
-        .binding = 0,
-        .value = .{ .sampler = sampler },
-        .array_element = 0,
-    }});
-
     return .{
         .graphics = graphics,
         .output = output,
         .encode_srgb = encode_srgb,
-        .source_set = source_set,
-        .shader_data_layout = shader_data_layout,
+        .sources = sources,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
-        .shader_data_set_pool = shader_data_set_pool,
-        .sampler = sampler,
     };
 }
 
 pub fn deinit(self: *FullscreenPass) void {
-    self.graphics.destroyShaderDataSetPool(self.shader_data_set_pool);
-    self.graphics.destroySampler(self.sampler);
     self.graphics.destroyPipeline(self.pipeline);
     self.graphics.destroyPipelineLayout(self.pipeline_layout);
-    self.graphics.destroyShaderDataLayout(self.shader_data_layout);
+    self.sources.deinit(self.graphics);
 }
 
 /// Copy `source`'s colour image over the whole output.
@@ -143,19 +109,19 @@ pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !
     try cmd_buffer.bindPipeline(self.pipeline);
 
     // Already populated: the sampler at `init`, and each source's images the first time it is seen.
-    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.source_set);
+    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.sources.set);
 
     // Idempotent, so this needs no tracking here: the backend places a target's run once and keeps
     // it until the target is destroyed, at which point the run goes back on its free list — which is
     // what stops a window drag from exhausting the table. Leaves
     // it there. A `SceneTarget` resize yields a new handle, which simply gets a run of its own.
-    try self.graphics.writeOffscreenTarget(self.source_set, 1, source.color);
+    try self.graphics.writeOffscreenTarget(self.sources.set, 1, source.color);
 
     const params = Params{
         .encode_srgb = @intFromBool(self.encode_srgb),
         // Resolved fresh every frame from the *current* handle, which is why a `SceneTarget` resize
         // needs nothing here: a new handle simply gets a new run of slots above.
-        .source_index = try cmd_buffer.offscreenTextureIndex(self.source_set, source.color),
+        .source_index = try cmd_buffer.offscreenTextureIndex(self.sources.set, source.color),
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
 
@@ -251,13 +217,4 @@ test "sRGB formats are recognised wherever the segment falls in the name" {
     try std.testing.expect(!isSrgb(.r16g16b16a16_sfloat));
     // `srgb` must match as a whole segment: this is the engine's own scene format and is linear.
     try std.testing.expect(!isSrgb(.r8g8b8a8_unorm));
-}
-
-fn shaderDataBindings() [2]Graphics.ShaderData.Binding {
-    return .{
-        .{ .index = 0, .kind = .sampler, .visibility = .{ .fragment = true }, .count = 1 },
-        // Bindless so an offscreen target's per-frame images can all live here at once, and so most
-        // of the table may stay unwritten. See `ShaderData.Binding.bindless`.
-        .{ .index = 1, .kind = .texture, .visibility = .{ .fragment = true }, .count = max_source_slots, .bindless = true },
-    };
 }

@@ -9,6 +9,7 @@ const CommandBuffer = rendering.CommandBuffer;
 const camera = @import("../camera/camera.zig");
 const OrthographicCamera = camera.Orthographic;
 const SceneTarget = @import("SceneTarget.zig");
+const TextureTable = @import("TextureTable.zig");
 
 const BatchRenderer = @This();
 
@@ -48,24 +49,17 @@ graphics: Graphics.Context,
 vertex_buffer: Graphics.Buffer.Handle,
 index_buffer: Graphics.Buffer.Handle,
 
-shader_data_layout: Graphics.ShaderData.LayoutHandle,
 pipeline_layout: Graphics.PipelineLayout.Handle,
 pipeline: Graphics.Pipeline.Handle,
 
-shader_data_set_pool: Graphics.ShaderData.SetPoolHandle,
-sampler: Graphics.Sampler.Handle,
-
-/// The bindless set: the sampler at binding 0, every texture this renderer has drawn at binding 1.
-///
-/// Allocated once and written once per *texture*, never per frame and never per batch. That is the
-/// whole difference from the 16-slot array it replaced, which rewrote 17 descriptors for every batch
-/// of every frame.
-texture_set: Graphics.ShaderData.SetHandle,
-/// Which table slot each texture occupies. Owned by this renderer rather than shared engine-wide:
-/// see the note in CLAUDE.md for what would force a global table.
+/// The bindless table this renderer owns: the sampler at binding 0, every texture it has drawn at
+/// binding 1. Written once per *texture*, never per frame and never per batch — the whole difference
+/// from the 16-slot array it replaced, which rewrote 17 descriptors for every batch of every frame.
+textures: TextureTable,
+/// Which table element each texture occupies. Owned by this renderer rather than shared
+/// engine-wide: see the note in CLAUDE.md for what would force a global table.
 texture_indices: std.AutoHashMapUnmanaged(Graphics.Texture.Handle, u32) = .empty,
 next_texture_index: u32 = 0,
-max_textures: u32,
 
 /// This frame's recorded draws.
 ///
@@ -158,19 +152,15 @@ pub fn init(
     desc: Desc,
 ) !BatchRenderer {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
-    if (desc.max_textures == 0) return error.EmptyTextureTable;
-    if (desc.max_textures > graphics.limits().max_bindless_textures) return error.TextureTableTooLarge;
 
     const buffers = try createQuadBuffers(allocator, graphics, desc.max_quads);
     errdefer destroyQuadBuffers(graphics, buffers);
     const vertex_buffer = buffers.vertex;
     const index_buffer = buffers.index;
 
-    const shader_data_bindings = shaderDataBindings(desc.max_textures);
-    const shader_data_layout = try graphics.createShaderDataLayout(.{
-        .bindings = &shader_data_bindings,
-    });
-    errdefer graphics.destroyShaderDataLayout(shader_data_layout);
+    // Validates its own capacity against the device's update-after-bind limit.
+    const textures = try TextureTable.init(graphics, desc.max_textures);
+    errdefer textures.deinit(graphics);
 
     const shader_constant_range = Graphics.ShaderConstants.Range{
         .offset = 0,
@@ -178,7 +168,7 @@ pub fn init(
         .visibility = .{ .vertex = true },
     };
     const pipeline_layout = try graphics.createPipelineLayout(.{
-        .shader_data_layouts = &.{shader_data_layout},
+        .shader_data_layouts = &.{textures.layout},
         .shader_constants = &.{shader_constant_range},
     });
     errdefer graphics.destroyPipelineLayout(pipeline_layout);
@@ -186,50 +176,16 @@ pub fn init(
     const pipeline = try createPipeline(graphics, target, pipeline_layout);
     errdefer graphics.destroyPipeline(pipeline);
 
-    // `clamp_to_edge`, not the `.repeat` default: repeat is for tiling, and with linear filtering
-    // it wraps each edge into the opposite one — a sprite's left edge blends with its right. On a
-    // texture with an alpha ramp that shows up as the transparent edge never quite disappearing.
-    const sampler = try graphics.createSampler(.{
-        .address_u = .clamp_to_edge,
-        .address_v = .clamp_to_edge,
-    });
-    errdefer graphics.destroySampler(sampler);
-
-    // One set, for the renderer's whole life. `persistent` rather than `transient` because nothing
-    // here is rebuilt per frame any more: the sampler is written just below and each texture slot is
-    // written once, the first time a quad names it.
-    const shader_data_set_pool = try graphics.createShaderDataSetPool(.{
-        .capacity = .{
-            .sets = 1,
-            .samplers = 1,
-            .textures = desc.max_textures,
-        },
-        .bindless = true,
-    });
-    errdefer graphics.destroyShaderDataSetPool(shader_data_set_pool);
-
-    const texture_set = try graphics.allocateShaderDataSet(shader_data_set_pool, shader_data_layout);
-
-    try graphics.writeShaderData(texture_set, &.{.{
-        .binding = 0,
-        .value = .{ .sampler = sampler },
-        .array_element = 0,
-    }});
-
     return BatchRenderer{
         .allocator = allocator,
         .max_quads = desc.max_quads,
-        .max_textures = desc.max_textures,
-        .texture_set = texture_set,
+        .textures = textures,
         .graphics = graphics,
         .target = target,
         .vertex_buffer = vertex_buffer,
         .index_buffer = index_buffer,
-        .shader_data_layout = shader_data_layout,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
-        .sampler = sampler,
-        .shader_data_set_pool = shader_data_set_pool,
     };
 }
 
@@ -237,11 +193,9 @@ pub fn deinit(self: *BatchRenderer) void {
     self.order.deinit(self.allocator);
     self.draws.deinit(self.allocator);
     self.texture_indices.deinit(self.allocator);
-    self.graphics.destroyShaderDataSetPool(self.shader_data_set_pool);
-    self.graphics.destroySampler(self.sampler);
     self.graphics.destroyPipeline(self.pipeline);
     self.graphics.destroyPipelineLayout(self.pipeline_layout);
-    self.graphics.destroyShaderDataLayout(self.shader_data_layout);
+    self.textures.deinit(self.graphics);
     self.graphics.destroyBuffer(self.index_buffer);
     self.graphics.destroyBuffer(self.vertex_buffer);
 }
@@ -264,14 +218,10 @@ fn textureIndex(self: *BatchRenderer, texture: Graphics.Texture.Handle) !u32 {
     if (entry.found_existing) return entry.value_ptr.*;
     errdefer _ = self.texture_indices.remove(texture);
 
-    if (self.next_texture_index >= self.max_textures) return error.TextureTableFull;
+    if (self.next_texture_index >= self.textures.capacity) return error.TextureTableFull;
 
     const index = self.next_texture_index;
-    try self.graphics.writeShaderData(self.texture_set, &.{.{
-        .binding = 1,
-        .value = .{ .texture = .{ .texture = texture } },
-        .array_element = index,
-    }});
+    try self.textures.writeTexture(self.graphics, index, texture);
 
     self.next_texture_index += 1;
     entry.value_ptr.* = index;
@@ -436,7 +386,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     try cmd_buffer.endBufferWrite(buffer_write);
 
     // The set is already populated — written once per texture by `textureIndex`, never here.
-    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.texture_set);
+    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.textures.set);
     try cmd_buffer.drawIndexed(@intCast(quad_count * 6), 1, 0, 0, 0);
 }
 
@@ -666,30 +616,6 @@ fn createPipeline(
         },
     };
     return graphics.createGraphicsPipeline(desc);
-}
-
-fn shaderDataBindings(max_textures: u32) [2]Graphics.ShaderData.Binding {
-    var bindings: [2]Graphics.ShaderData.Binding = undefined;
-
-    bindings[0] = Graphics.ShaderData.Binding{
-        .index = 0,
-        .kind = .sampler,
-        .visibility = .{ .fragment = true },
-        .count = 1,
-    };
-
-    // The bindless table. `bindless` is what makes leaving most of it unwritten legal and lets a
-    // slot be filled while the set is bound — see `ShaderData.Binding`. The sampler above stays
-    // ordinary; mixing the two in one layout is exactly why the flag is per-binding.
-    bindings[1] = Graphics.ShaderData.Binding{
-        .index = 1,
-        .kind = .texture,
-        .visibility = .{ .fragment = true },
-        .count = max_textures,
-        .bindless = true,
-    };
-
-    return bindings;
 }
 
 /// A renderer with no GPU behind it.
