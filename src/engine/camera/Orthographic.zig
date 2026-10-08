@@ -2,6 +2,9 @@ const math = @import("math");
 
 const Orthographic = @This();
 
+/// What `world_matrix`/`view_matrix` were derived from. Kept so a caller can read back and amend
+/// what it set — a pan is a change *to* the current transform — rather than shadowing its own copy.
+transform_value: math.Transform2D,
 world_matrix: math.Mat4f,
 view_matrix: math.Mat4f,
 projection: Projection,
@@ -33,6 +36,7 @@ pub const Desc = struct {
 
 pub fn init(desc: Desc) Orthographic {
     var camera = Orthographic{
+        .transform_value = undefined,
         .world_matrix = undefined,
         .view_matrix = undefined,
         .projection = desc.projection,
@@ -44,9 +48,15 @@ pub fn init(desc: Desc) Orthographic {
     return camera;
 }
 
-pub fn setTransform(self: *Orthographic, transform: math.Transform2D) void {
-    self.world_matrix = transform.mat4();
-    self.view_matrix = transform.inverseMat4();
+pub fn setTransform(self: *Orthographic, new_transform: math.Transform2D) void {
+    self.transform_value = new_transform;
+    self.world_matrix = new_transform.mat4();
+    self.view_matrix = new_transform.inverseMat4();
+}
+
+/// The transform this camera was last given.
+pub fn transform(self: Orthographic) math.Transform2D {
+    return self.transform_value;
 }
 
 pub fn worldMatrix(self: Orthographic) math.Mat4f {
@@ -88,6 +98,31 @@ pub fn zoomBy(self: *Orthographic, factor: f32) void {
         .fixed_scale => |pixels_per_unit| .{ .fixed_scale = pixels_per_unit * factor },
         .fit_height => |world_height| .{ .fit_height = world_height / factor },
         .fit_width => |world_width| .{ .fit_width = world_width / factor },
+    };
+}
+
+/// The active projection's scalar, whichever variant it is.
+///
+/// What it *means* depends on the variant — pixels per world unit for `fixed_scale`, world units of
+/// extent for the fitted pair — and so does which direction zooms in, which is why `zoomBy` exists
+/// rather than callers doing arithmetic on this. It is here for bounds, paired with `clampZoom`.
+pub fn zoomScalar(self: Orthographic) f32 {
+    return switch (self.projection) {
+        inline else => |value| value,
+    };
+}
+
+/// Hold the projection's scalar within `[min, max]`, keeping the variant.
+///
+/// The bounds are in the active variant's own units, for the reason above. Without this a caller
+/// clamping a zoom has to write `projection` directly and read the payload without checking the tag,
+/// which panics on any variant but the one it assumed.
+pub fn clampZoom(self: *Orthographic, min: f32, max: f32) void {
+    const clamped = @min(@max(self.zoomScalar(), min), max);
+    self.projection = switch (self.projection) {
+        .fixed_scale => .{ .fixed_scale = clamped },
+        .fit_height => .{ .fit_height = clamped },
+        .fit_width => .{ .fit_width = clamped },
     };
 }
 
@@ -280,4 +315,45 @@ test "world bounds contain the whole view when rotated" {
         try std.testing.expect(world.y >= bounds.min.y - 1e-4);
         try std.testing.expect(world.y <= bounds.max.y + 1e-4);
     }
+}
+
+test "the camera reports back the transform it was given" {
+    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100.0 } });
+    try std.testing.expectEqual(@as(f32, 0.0), camera.transform().translation.x);
+
+    // A pan is a change *to* the current transform, which is the whole reason this is readable: the
+    // sandbox used to keep its own shadow copy and push the entire thing back in.
+    var panned = camera.transform();
+    panned.translation.x += 3.0;
+    panned.translation.y -= 1.5;
+    camera.setTransform(panned);
+
+    try std.testing.expectEqual(@as(f32, 3.0), camera.transform().translation.x);
+    try std.testing.expectEqual(@as(f32, -1.5), camera.transform().translation.y);
+    // And the derived matrices followed it.
+    try std.testing.expectEqual(@as(f32, 3.0), camera.worldMatrix()[3][0]);
+}
+
+test "clampZoom holds the scalar in range without naming the variant" {
+    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100.0 } });
+
+    camera.zoomBy(100.0);
+    camera.clampZoom(10.0, 400.0);
+    try std.testing.expectEqual(@as(f32, 400.0), camera.zoomScalar());
+
+    camera.zoomBy(0.0001);
+    camera.clampZoom(10.0, 400.0);
+    try std.testing.expectEqual(@as(f32, 10.0), camera.zoomScalar());
+
+    // In range, so untouched.
+    camera.projection = .{ .fixed_scale = 250.0 };
+    camera.clampZoom(10.0, 400.0);
+    try std.testing.expectEqual(@as(f32, 250.0), camera.zoomScalar());
+
+    // The variant survives, and a fitted projection clamps through the same call — the case that
+    // used to panic, because clamping meant reading `.fixed_scale` off the union unchecked.
+    var fitted = Orthographic.init(.{ .projection = .{ .fit_height = 2.0 } });
+    fitted.clampZoom(4.0, 16.0);
+    try std.testing.expectEqual(@as(f32, 4.0), fitted.zoomScalar());
+    try std.testing.expect(fitted.projection == .fit_height);
 }

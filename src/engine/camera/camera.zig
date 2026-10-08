@@ -1,1 +1,1 @@
-pub const Orthographic = @import("orthographic.zig");
+pub const Orthographic = @import("Orthographic.zig");

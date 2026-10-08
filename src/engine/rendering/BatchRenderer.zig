@@ -306,6 +306,9 @@ pub fn draw(self: *BatchRenderer, quad: Quad) !void {
 /// Drops this frame's draws. Called by `render` on every path, including its early returns.
 fn reset(self: *BatchRenderer) void {
     self.draws.clearRetainingCapacity();
+    // Indices into `draws`, so they are meaningless the moment it is cleared. Both keep their
+    // capacity, which is the only reason either lives on the renderer.
+    self.order.clearRetainingCapacity();
 }
 
 /// The world-space bounds of the unit quad under `transform`.
@@ -371,11 +374,16 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     // scene that never clears.
     defer self.reset();
 
+    // Hoisted: `items` recomputes a column's slice from the shared allocation on every call, and the
+    // size is read by the cull, the projection and the render pass, which all have to agree on it.
+    const target_size = self.target.size();
+    const quad_data = self.draws.items(.quad_data);
+
     // Farthest first, so a transparent quad composites against whatever is behind it, and only what
     // the camera can actually see.
-    const view_bounds = ortho_camera.worldBounds(self.target.size());
+    const view_bounds = ortho_camera.worldBounds(target_size);
     try computeDrawOrder(
-        self.draws.items(.quad_data),
+        quad_data,
         self.draws.items(.depth),
         view_bounds,
         &self.order,
@@ -383,8 +391,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     );
 
     // One draw against one pair of buffers, so the only limit is their capacity. Counted after
-    // culling, so what is offscreen
-    // does not count against it.
+    // culling, so what is offscreen does not count against it.
     if (self.order.items.len > self.max_quads) try self.grow(@intCast(self.order.items.len));
 
     const cmd_buffer = try frame.commandBuffer();
@@ -399,7 +406,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     try cmd_buffer.bindVertexBuffer(self.vertex_buffer, 0);
     try cmd_buffer.bindIndexBuffer(self.index_buffer, 0, .u32);
 
-    const view_projection = ortho_camera.viewProjectionMatrix(self.target.size());
+    const view_projection = ortho_camera.viewProjectionMatrix(target_size);
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&view_projection));
 
     // One draw. With no texture-count limit there is nothing to split a batch on any more — the
@@ -417,9 +424,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     );
     errdefer cmd_buffer.cancelBufferWrite(buffer_write);
 
-    // Hoisted: `items` recomputes a column's slice from the shared allocation on every call.
     const textures = self.draws.items(.texture);
-    const quad_data = self.draws.items(.quad_data);
 
     // Resolved here rather than in `draw`, so only the quads that survived culling cost a lookup —
     // and so `draw` stays free of device calls.
@@ -597,7 +602,12 @@ fn destroyQuadBuffers(graphics: Graphics.Context, buffers: QuadBuffers) void {
 /// on `ResourceManager.destroyBuffer`.
 fn grow(self: *BatchRenderer, needed: u32) !void {
     var next = self.max_quads;
-    while (next < needed) next = next * 2;
+    // Falls back to `needed` exactly if doubling would overflow a `u32`, rather than wrapping. That
+    // needs upwards of 2^31 quads in one frame, so it is robustness and not a live bug — but a wrap
+    // here would either loop forever or hand back a buffer smaller than `max_quads` then claims, and
+    // this stays a growth policy rather than reintroducing a cap: the capacity still ends up at least
+    // `needed`, and an absurd one fails in `createQuadBuffers` where an allocation failure belongs.
+    while (next < needed) next = std.math.mul(u32, next, 2) catch needed;
 
     const buffers = try createQuadBuffers(self.allocator, self.graphics, next);
     errdefer destroyQuadBuffers(self.graphics, buffers);

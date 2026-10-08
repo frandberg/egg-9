@@ -54,5 +54,5 @@ test {
     _ = @import("rendering/FullscreenPass.zig");
     _ = @import("rendering/SceneTarget.zig");
     _ = @import("camera/camera.zig");
-    _ = @import("camera/orthographic.zig");
+    _ = @import("camera/Orthographic.zig");
 }

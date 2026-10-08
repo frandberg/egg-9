@@ -36,8 +36,6 @@ surface_handle: SurfaceHandle,
 scene: *engine.SceneTarget,
 
 camera: engine.camera.Orthographic,
-/// Kept alongside the camera because `Orthographic` stores derived matrices, not the transform.
-camera_transform: math.Transform2D,
 scene_renderer: engine.BatchRenderer,
 blit: engine.FullscreenPass,
 /// Accumulated rotation of the spinning sprite, in radians.
@@ -92,18 +90,10 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     const surface_handle = try runtime_ctx.present().createSurfaceForWindow(window_handle);
     errdefer runtime_ctx.present().destroySurface(surface_handle);
 
-    const camera_transform = math.Transform.Transform2D{
-        .translation = math.Vec3f{ .x = 0, .y = 0, .z = 0 },
-        .rotation = 0,
-        .scale = math.Vec2f{ .x = 1.0, .y = 1.0 },
-    };
     // `fixed_scale`, so resizing the window reveals more or less of the scene and never changes how
-    // large a quad appears. The composite camera below deliberately uses the other convention.
-    const camera = engine.camera.Orthographic.init(engine.camera.Orthographic.Desc{
+    // large a quad appears. `near`/`far` and the identity transform are the defaults.
+    const camera = engine.camera.Orthographic.init(.{
         .projection = .{ .fixed_scale = default_pixels_per_unit },
-        .near = 0.0,
-        .far = 1.0,
-        .transform = camera_transform,
     });
 
     // The asset manager belongs to the runtime; the app only names what it wants. The name comes
@@ -225,7 +215,6 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .scene = scene,
         .window_handle = window_handle,
         .camera = camera,
-        .camera_transform = camera_transform,
         .scene_renderer = scene_renderer,
         .blit = blit,
         .spin = 0,
@@ -277,9 +266,10 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     if (input.isKeyDown(.w)) pan.y += 1;
 
     if (pan.x != 0 or pan.y != 0) {
-        self.camera_transform.translation.x += pan.x * camera_pan_speed * dt;
-        self.camera_transform.translation.y += pan.y * camera_pan_speed * dt;
-        self.camera.setTransform(self.camera_transform);
+        var panned = self.camera.transform();
+        panned.translation.x += pan.x * camera_pan_speed * dt;
+        panned.translation.y += pan.y * camera_pan_speed * dt;
+        self.camera.setTransform(panned);
     }
 
     // Rewriting a sprite's transform every frame is what exercises the dynamic vertex buffer's
@@ -297,13 +287,9 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     const scroll = input.scrollDelta();
     if (scroll.y != 0) {
         // Scrolling up zooms in. `zoomBy` knows which way each projection's scalar has to move for
-        // that; the clamp has to name the scalar, and this camera is `fixed_scale`.
+        // that, and `clampZoom` holds it in range without this having to name the variant.
         self.camera.zoomBy(1.0 + scroll.y * camera_zoom_speed);
-        self.camera.projection = .{ .fixed_scale = std.math.clamp(
-            self.camera.projection.fixed_scale,
-            min_pixels_per_unit,
-            max_pixels_per_unit,
-        ) };
+        self.camera.clampZoom(min_pixels_per_unit, max_pixels_per_unit);
     }
 }
 
