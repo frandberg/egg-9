@@ -47,6 +47,12 @@ pub const FullscreenPass = @import("rendering/FullscreenPass.zig");
 test {
     // Zig collects tests only from files the root pulls in — without this the binary builds,
     // reports success and runs nothing. See `src/assets/root.zig`, which carries the same block.
+    //
+    // Every file under `src/engine/`, whether it has tests today or not: naming only the ones that do
+    // is how a later test silently runs nowhere.
     _ = @import("rendering/BatchRenderer.zig");
+    _ = @import("rendering/FullscreenPass.zig");
+    _ = @import("rendering/SceneTarget.zig");
+    _ = @import("camera/camera.zig");
     _ = @import("camera/orthographic.zig");
 }

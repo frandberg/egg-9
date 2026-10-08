@@ -140,7 +140,7 @@ const QuadData = struct {
     tint: math.Vec4f,
 };
 
-const Vertex = struct {
+const Vertex = extern struct {
     position: math.Vec3f,
     texcoord: math.Vec2f,
     texture_index: u32,
@@ -495,8 +495,8 @@ fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
 
     const desc = rendering.RenderPass.Desc{
         .color_attachments = &.{color_attachment},
-        .depth_stencil_attachment = if (self.target.depth) |handle| .{
-            .target = .{ .offscreen = handle },
+        .depth_stencil_attachment = if (self.target.depthTarget()) |target| .{
+            .target = target,
         } else null,
         // Nothing to declare: quads sample plain textures, never offscreen targets, so there is no
         // layout transition for this pass to arrange.
@@ -604,10 +604,10 @@ fn createPipeline(
     pipeline_layout: Graphics.PipelineLayout.Handle,
 ) !Graphics.Pipeline.Handle {
     const vertex_attributrs: [4]Graphics.Pipeline.VertexAttribute = .{
-        .{ .location = 0, .data_type = .float3, .offset = 0 },
-        .{ .location = 1, .data_type = .float2, .offset = @sizeOf(math.Vec3f) },
-        .{ .location = 2, .data_type = .uint, .offset = @sizeOf(math.Vec3f) + @sizeOf(math.Vec2f) },
-        .{ .location = 3, .data_type = .float4, .offset = @sizeOf(math.Vec3f) + @sizeOf(math.Vec2f) + @sizeOf(u32) },
+        .{ .location = 0, .data_type = .float3, .offset = @offsetOf(Vertex, "position") },
+        .{ .location = 1, .data_type = .float2, .offset = @offsetOf(Vertex, "texcoord") },
+        .{ .location = 2, .data_type = .uint, .offset = @offsetOf(Vertex, "texture_index") },
+        .{ .location = 3, .data_type = .float4, .offset = @offsetOf(Vertex, "color") },
     };
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_frag_shader")));
@@ -683,6 +683,10 @@ fn testRenderer(allocator: std.mem.Allocator) BatchRenderer {
     renderer.allocator = allocator;
     renderer.draws = .empty;
     renderer.order = .empty;
+    // What `render` reads before it asks for a command buffer. Without these it cannot be called at
+    // all, which is why the reset-on-every-path test used to stand in for it.
+    renderer.target = &test_scene_target;
+    renderer.max_quads = 1024;
     return renderer;
 }
 
@@ -710,6 +714,32 @@ fn testQuadAt(x: f32, y: f32, depth: f32) Quad {
         },
         .texture = .next(),
     };
+}
+
+/// A `SceneTarget` with no device behind it. `render` only ever asks it for `size()`, which reads a
+/// plain field, and for the formats — and it never reaches those without a command buffer.
+const test_scene_target = SceneTarget{
+    // Never dereferenced: `render` fails before it touches the device, and `size()`/the formats come
+    // from `desc`.
+    .graphics = undefined,
+    .desc = .{ .size = .{ .width = 800, .height = 600 } },
+    .color = .{ .value = 0 },
+    .depth = null,
+};
+
+var test_frame_ctx: u8 = 0;
+
+const test_frame_vtab = rendering.Frame.VTab{
+    .commandBuffer = &struct {
+        fn commandBuffer(_: *anyopaque) anyerror!CommandBuffer {
+            return error.TestFrameHasNoCommandBuffer;
+        }
+    }.commandBuffer,
+};
+
+/// A frame that cannot vend a command buffer, so `render` fails at its first device call.
+fn testFrame() Frame {
+    return .{ .ctx = &test_frame_ctx, .vtab = &test_frame_vtab };
 }
 
 fn testDrawOrder(renderer: *BatchRenderer, view_bounds: math.AABB2f) !void {
@@ -835,21 +865,51 @@ test "a rotated quad's bounds contain its corners" {
     }
 }
 
-test "a sub-rect does not shrink a quad's bounds" {
+test "a quad's bounds are the tight box around its corners" {
+    // The previous version of this test was named for `source` not shrinking the bounds — which
+    // `quadBounds` cannot get wrong, because its only parameter is a `Transform2D` and there is no
+    // `source` to consult. It asserted that an identity transform gives ±0.5 on x, and would have
+    // passed whatever the formula did with rotation or scale.
+    //
+    // Tightness is what was actually missing: the containment test above is one-sided, so a
+    // `quadBounds` returning ±1e9 would satisfy it. Rotated *and* non-uniformly scaled, because a
+    // square is the case where a wrong formula is most likely to look right.
     const transform = math.Transform2D{
-        .translation = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
-        .scale = .{ .x = 1.0, .y = 1.0 },
-        .rotation = 0.0,
+        .translation = .{ .x = 3.0, .y = -2.0, .z = 0.0 },
+        .scale = .{ .x = 2.0, .y = 0.5 },
+        .rotation = std.math.pi / 6.0,
     };
 
-    // `source` moves texture coordinates, never geometry: a quad drawing the top-left quarter of its
-    // texture still covers the same rectangle. Consulting it here would cull quads that are visible.
-    const whole = quadBounds(transform);
-    try std.testing.expectEqual(@as(f32, -0.5), whole.min.x);
-    try std.testing.expectEqual(@as(f32, 0.5), whole.max.x);
+    const bounds = quadBounds(transform);
+
+    const matrix = transform.mat4();
+    var expected = math.AABB2f{
+        .min = .{ .x = std.math.floatMax(f32), .y = std.math.floatMax(f32) },
+        .max = .{ .x = -std.math.floatMax(f32), .y = -std.math.floatMax(f32) },
+    };
+    for ([_]math.Vec3f{
+        .{ .x = -0.5, .y = -0.5, .z = 0.0 },
+        .{ .x = 0.5, .y = -0.5, .z = 0.0 },
+        .{ .x = 0.5, .y = 0.5, .z = 0.0 },
+        .{ .x = -0.5, .y = 0.5, .z = 0.0 },
+    }) |corner| {
+        const world = math.Matrix.mulVecAffine(matrix, corner);
+        expected.min.x = @min(expected.min.x, world.x);
+        expected.min.y = @min(expected.min.y, world.y);
+        expected.max.x = @max(expected.max.x, world.x);
+        expected.max.y = @max(expected.max.y, world.y);
+    }
+
+    // Equality, not containment: the formula is the exact AABB of the transformed rect, so any slack
+    // is a bug rather than conservatism.
+    const tolerance = 1e-5;
+    try std.testing.expectApproxEqAbs(expected.min.x, bounds.min.x, tolerance);
+    try std.testing.expectApproxEqAbs(expected.min.y, bounds.min.y, tolerance);
+    try std.testing.expectApproxEqAbs(expected.max.x, bounds.max.x, tolerance);
+    try std.testing.expectApproxEqAbs(expected.max.y, bounds.max.y, tolerance);
 }
 
-test "draws do not survive the frame that recorded them" {
+test "draws do not survive a frame that failed" {
     var renderer = testRenderer(std.testing.allocator);
     defer testRendererDeinit(&renderer);
 
@@ -857,10 +917,17 @@ test "draws do not survive the frame that recorded them" {
     try renderer.draw(testQuad(0.5));
     try std.testing.expectEqual(@as(usize, 2), renderer.draws.len);
 
-    // `render` defers this on every path. Without it a draw would be replayed by the next
-    // frame and the columns would grow without bound — the failure the retained store could not have,
-    // and the one this design has to pin instead.
-    renderer.reset();
+    // Through `render` itself, on its *error* path, which is the whole point: the reset is a `defer`
+    // precisely so the early returns and the failures clear too. A draw that survived would be
+    // replayed by the next frame and then accumulate — a slow leak and a scene that never clears.
+    //
+    // The previous version of this test called `reset()` directly, so deleting `render`'s `defer`
+    // left it green. Verified by doing exactly that: all 68 tests passed.
+    const camera_for_test = OrthographicCamera.init(.{ .projection = .{ .fixed_scale = 1.0 } });
+    try std.testing.expectError(
+        error.TestFrameHasNoCommandBuffer,
+        renderer.render(testFrame(), camera_for_test),
+    );
 
     try std.testing.expectEqual(@as(usize, 0), renderer.draws.len);
 }

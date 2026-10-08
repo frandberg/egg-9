@@ -1,4 +1,3 @@
-const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 
@@ -90,8 +89,9 @@ pub fn resize(self: *SceneTarget, new_size: math.Size2Du) !void {
 
     // Build the replacements before destroying anything, so a failure leaves the old pair intact
     // and the frame can still render.
-    var replacement = try SceneTarget.init(self.graphics, next);
-    errdefer replacement.deinit();
+    // No `errdefer` for this: the two statements below cannot fail, so there is no path on which
+    // the replacement would need unwinding.
+    const replacement = try SceneTarget.init(self.graphics, next);
 
     self.deinit();
     self.* = replacement;
@@ -102,9 +102,9 @@ pub fn colorTarget(self: SceneTarget) rendering.RenderTarget {
     return .{ .offscreen = self.color };
 }
 
-/// This target's colour image as something a later pass can sample.
-pub fn colorSource(self: SceneTarget) Graphics.ShaderData.TextureSource {
-    return .{ .offscreen = self.color };
+/// This target's depth image as a render pass attachment, or `null` for a scene without depth.
+pub fn depthTarget(self: SceneTarget) ?rendering.RenderTarget {
+    return .{ .offscreen = self.depth orelse return null };
 }
 
 pub fn size(self: SceneTarget) math.Size2Du {
