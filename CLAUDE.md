@@ -262,7 +262,7 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   - `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.
 - **`src/engine/`** (module name `egg-9`) — higher-level engine features built purely on `core`
   interfaces, in two directories: `camera/`, and `rendering/` holding `BatchRenderer`,
-  `FullscreenPass` and `SceneTarget` flat beside a shared `rendering/shaders/`. The
+  `FullscreenPass`, `SceneTarget` and `TextureTable` flat beside a shared `rendering/shaders/`. The
   engine re-exports `core`'s interfaces alongside its own.
   - **`camera/` sits outside `rendering/` deliberately.** A camera is a *view*, consumed by whatever
     draws (`BatchRenderer.render(frame, camera)`) — not a thing that records draw work, which is what
@@ -277,11 +277,31 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     `batch_renderer/` and `fullscreen_pass/` existed only to hold one `.zig` plus a `shaders/` folder.
     The `.zig` files reach the compiled SPIR-V through anonymous *module* imports
     (`@embedFile("batch_vert_shader")`) attached in `build/internal/modules.zig`, never by path, so
-    moving the sources touched only that file's four `b.path(...)` calls. Asset loading no longer lives under
-  `src/engine/` — see `src/assets/` above for the formats and `src/runtime/AssetManager/` for the
-  loader. `engine/root.zig`'s `Asset` facade re-exports the vocabulary and both file formats, and
-  deliberately has no `Manager`/`Config`: the loader is a runtime service reached via
-  `ctx.assets()`, not something an app constructs.
+    moving the sources touched only that file's four `b.path(...)` calls.
+  - **Asset loading does not live here.** See `src/assets/` above for the formats and
+    `src/runtime/AssetManager/` for the loader. `engine/root.zig`'s `asset` facade re-exports the
+    vocabulary and all three file formats, and deliberately has no `Manager`/`Config`: the loader is a
+    runtime service reached via `ctx.assets()`, not something an app constructs.
+  - **`root.zig` is the engine's surface, and `Core` is private so that it is.** It used to be
+    `pub const Core = @import("core")`, which made every curated re-export below it a second spelling
+    of something already reachable — `engine.Graphics` and `engine.Core.Graphics` being one decl — so
+    the facade could be bypassed and nothing had to choose it. With that private, the remaining
+    duplicates became visible and went: flat `Config`/`GraphicsApi`/`WindowSystemApi`/`RuntimeContext`
+    restated `application.*`, under neither spelling read by anything. `asset` is snake_case because
+    it has no top-level fields, which is this file's own test for a namespace.
+  - **`rendering/TextureTable.zig` is the bindless table both passes own one of.** The sampler at
+    binding 0, a runtime-sized texture array at binding 1, and the layout, pool and set carrying
+    them — which `BatchRenderer` and `FullscreenPass` each built by hand, four blocks of it
+    byte-identical. **One instance per renderer, not one per engine**: the reasoning above about the
+    table not belonging on `Graphics.Context` is untouched, since each owner still gets its own index
+    space. Only construction and teardown are shared.
+    - Handing out *elements* stays with the owners, which is the line to keep: `BatchRenderer` assigns
+      from a hash map of texture handles, `FullscreenPass` takes a per-frame run from
+      `Context.writeOffscreenTarget`. Those share nothing but the table they index.
+    - The capacity was the real defect it fixes. It has to agree in two places — the binding's `count`
+      and the pool's `textures` — and both files declared it twice with nothing checking the two
+      matched. `TextureTable.init` is now the only place either appears, and it validates against
+      `Limits.max_bindless_textures`, which `BatchRenderer` did and `FullscreenPass` did not.
   - **`Orthographic.Projection` is a union, not a height plus a mode flag**, so each convention
     carries only the parameter it needs and no field is ever meaningless. `fixed_scale` (pixels per
     world unit) keeps things the same size on screen and reveals more or less world on
@@ -291,10 +311,23 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     camera makes the app choose rather than assuming, which is why `Desc.projection` has no
     default. `zoomBy` exists because the scalars move in opposite directions: zooming in *raises*
     pixels-per-unit but *lowers* a fitted extent.
+    - **The camera keeps the transform, not just the matrices it derives.** It stored only
+      `world_matrix`/`view_matrix`, so a caller that wanted to *amend* its transform — which is what a
+      pan is — had to keep its own copy and push the whole thing back in. The sandbox did exactly
+      that, with a field comment saying why. `transform()` returns it; two sources of truth for one
+      value is not worth the 24 bytes saved.
+    - **`clampZoom` exists so clamping does not mean poking the union.** Bounds on a zoom are the most
+      ordinary camera operation there is, and `zoomBy` alone could not express them — so the sandbox
+      wrote `camera.projection` directly and read `.fixed_scale` off it *without checking the tag*,
+      which is a panic the day the projection becomes `.fit_height`. The bounds are necessarily in the
+      active variant's own units, which is irreducible for the same reason `zoomBy` exists, and
+      `zoomScalar` reads whichever scalar is live.
+    - `Orthographic.zig` is PascalCase because it has top-level fields, which is this file's test for
+      a type. It was `orthographic.zig` beside three correctly-cased siblings in `rendering/`.
   - **`BatchRenderer` is immediate, not retained: `draw` records, `render` consumes and clears.**
     It held a generational slot map of quads addressed by `QuadId`, and that was deleted. A retained
     store earns its keep by skipping vertex rewrites for unchanged quads, holding persistent GPU-side
-    data, or amortising a culling structure — and it collected none of them, because `createBatch`
+    data, or amortising a culling structure — and it collected none of them, because `render`
     rewrites every vertex every frame and must, the vertex buffer being `max_frames_in_flight`
     separate allocations. What it cost was a second copy of data the entity already owns, a `QuadId` the
     entity had to carry, and a mirroring discipline where an entity mutation that forgot to write
@@ -334,8 +367,8 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
   - **Quads are drawn farthest first, by a stable sort, with no knob.** The key is
     `transform.translation.z`, extracted by `draw` into the `depths` column — still *derived* rather
     than supplied, because it must agree with what the depth test sees: `writeQuadVertices` gives
-    every local vertex `z = 0` and `Transform2D.mat4` puts translation in row 3, so a quad's vertices
-    all land on exactly that z. Extracting it at submission rather than gathering it during the sort
+    every local vertex `z = 0` and `Transform2D.mat4` puts translation in column 3 — `Mat4f` is
+    `[column_count]@Vector(row_count, T)` — so a quad's vertices all land on exactly that z. Extracting it at submission rather than gathering it during the sort
     is what lets the comparator read a contiguous `[]const f32`.
     - **Stability is load-bearing.** Everything at one z is the common 2D case, and an unstable sort
       would let tied quads swap between frames — flicker that is near-impossible to trace back here.
@@ -445,7 +478,8 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
     - **Indices are `u32`, and that is load-bearing.** They were `u16`, which silently capped the
       renderer at **16383 quads** — `base_vertex` is `quad * 4`, so quad 16384 needs vertex 65536,
       which is a `@intCast` panic in Debug and a truncation that draws garbage in Release. The
-      ceiling was invisible because `max_batch_size` was 1024, a sixteenth of it. Confirmed by
+      ceiling was invisible because the capacity (then `max_batch_size`, now `Desc.max_quads`) was
+      1024, a sixteenth of it. Confirmed by
       putting `u16` back and watching 20k quads abort with "integer does not fit in destination
       type". The cost is 24 B of index data per quad instead of 12.
     - `uploadIndexData` heap-allocates its staging array. At 100k quads it is 2.4 MB, which no stack
@@ -539,6 +573,11 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
       the output's format (`isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling and the
       backend maps it by reflection, so an enumerated list would be a second thing to keep in step)
       and passes the answer as a push constant.
+      - **`srgb` is matched as a name *segment*, not a suffix.** It was `endsWith(…, "_srgb")`, which
+        is right for `b8g8r8a8_srgb` and wrong for `a8b8g8r8_srgb_pack32` — a legal surface format
+        that `selectSurfaceFormat`'s `formats[0]` fallback can reach. Wrong in the worse direction:
+        `encode_srgb` goes true, the shader applies the curve, the hardware applies it again, and the
+        only symptom is a washed-out image. Pinned by a test that fails against the old suffix check.
     - The non-sRGB branch is **explicit rather than implicit** precisely because it would otherwise
       rot: `Swapchain` prefers sRGB and virtually every device offers it, so that path would never
       run here. It was verified by temporarily making `selectSurfaceFormat` prefer `b8g8r8a8_unorm`
@@ -1187,6 +1226,22 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
 - Subsystems may keep their own subsystem-local data stores instead of a central ECS.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
+- **A test that passes is not a test that works. Check it fails when inverted.** Two in the engine
+  could not fail, and both carried comments claiming to pin exactly the thing they could not see:
+  - `"draws do not survive the frame that recorded them"` called `reset()` directly, while the
+    behaviour it documented was `render`'s `defer self.reset()`. Deleting that `defer` left all 68
+    tests green. It drives `render`'s *error* path now, through a `Frame` that refuses to vend a
+    command buffer — no device needed, because everything before the first fallible call is
+    device-free.
+  - `"a sub-rect does not shrink a quad's bounds"` asserted a property `quadBounds` cannot violate:
+    its only parameter is a `Transform2D`, so there is no `source` to consult. It was replaced by the
+    coverage actually missing — that the bound is *tight* — because the containment test beside it is
+    one-sided and a `quadBounds` returning ±1e9 satisfied the whole file.
+
+  The shape to watch for: a test whose assertion restates the implementation in different arithmetic,
+  or that reaches past the function named in its own comment to the helper underneath. Both pass
+  forever and neither is load-bearing. `src/assets/atlas.zig`'s rotation tests were written this way
+  deliberately — "checked to fail when inverted, not merely to pass" — and that is the standard.
 - **"No callers" is not the test for dead code.** This is a game engine: it uses one corner of each
   vocabulary today and says nothing about the rest. `Format.Color`'s 220 variants, `BlendFactor`,
   `CompareOp`, `IndexType.u16`, `Filter.nearest`, `BlendState.additive`, the uniform/storage buffer
