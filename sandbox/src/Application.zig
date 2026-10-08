@@ -8,12 +8,6 @@ const Event = engine.WindowSystem.Event;
 const WindowHandle = engine.WindowSystem.WindowHandle;
 const SurfaceHandle = engine.Graphics.SurfaceHandle;
 const Frame = engine.Frame;
-const BufferHandle = engine.Graphics.Buffer.Handle;
-const PipelineLayoutHandle = engine.Graphics.PipelineLayout.Handle;
-const PipelineHandle = engine.Graphics.Pipeline.Handle;
-const SamplerHandle = engine.Graphics.Sampler.Handle;
-const ShaderDataLayoutHandle = engine.Graphics.ShaderData.LayoutHandle;
-const ShaderDataSetHandle = engine.Graphics.ShaderData.SetHandle;
 
 const Application = @This();
 
@@ -54,7 +48,7 @@ sprites: std.ArrayList(Sprite),
 /// Index into `sprites`, not a renderer handle — there is no such thing any more. Stable because
 /// nothing here removes sprites; a scene that did would want a generational id of its own.
 spinning_sprite: usize,
-atlas_handle: engine.Asset.AtlasHandle,
+atlas_handle: engine.asset.AtlasHandle,
 
 /// One thing in the scene. Deliberately a flat struct in a flat array: walking it linearly once a
 /// frame to submit quads is the access pattern, and it is the shape entity storage is headed for.
@@ -98,13 +92,12 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 
     // The asset manager belongs to the runtime; the app only names what it wants. The name comes
     // from `asset_names`, generated from registry.json, so renaming or removing the asset breaks
-    // the build instead of failing at run time. Loading happens on first use, so this one call
-    // reads the manifest entry, decodes the PNG and uploads it.
-    // One call, not two: an atlas owns its page image, so loading the layout uploads the pixels too.
+    // the build instead of failing at run time. One call, not two: an atlas owns its page image, so
+    // this reads the manifest entry, decodes the PNG and uploads the pixels along with the layout.
     const atlas_handle = asset_names.test_atlas;
     try runtime_ctx.assets().loadAtlas(atlas_handle);
     errdefer runtime_ctx.assets().unload(.{ .atlas = atlas_handle });
-    // The copy runs on the transfer queue, so the texture is not resident the moment `loadTexture`
+    // The copy runs on the transfer queue, so the page is not resident the moment `loadAtlas`
     // returns. Blocking is fine here — this is startup, not a frame. A system that loads while
     // rendering should poll `texture()` and draw a placeholder instead.
     try runtime_ctx.assets().waitUntilResident(.{ .atlas = atlas_handle });
@@ -189,7 +182,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.checker, -0.32, 0.1, 0.4, white);
     try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.bars, -0.24, 0.1, 0.4, white);
 
-    // Blending: `ring` and `target` are mostly transparent, so whatever sits behind them shows
+    // Blending: `heart` and `ring` are mostly transparent, so whatever sits behind them shows
     // through their holes. A hard-edged rectangle there instead would mean blending never reached
     // the pipeline.
     try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.heart, 0.28, 0.1, 0.8, white);

@@ -1,5 +1,5 @@
-pub const Core = @import("core");
-const asset = @import("asset");
+const Core = @import("core");
+const asset_module = @import("asset");
 
 pub const math = @import("math");
 pub const WindowSystem = Core.WindowSystem;
@@ -8,29 +8,30 @@ pub const rendering = Core.rendering;
 pub const Frame = Core.rendering.Frame;
 pub const CommandBuffer = Core.rendering.CommandBuffer;
 pub const Presentation = Core.Presentation;
-/// Asset vocabulary and file formats. `Config`/`Manager` are deliberately absent: the runtime
-/// asset *loader* was part of the deleted `src/engine/asset/` and hasn't been rebuilt yet — see
-/// `src/runtime/AssetManager/`, which is still orphaned. Add them back here only once that loader
-/// exists again.
-pub const Asset = struct {
-    pub const Kind = asset.Kind;
-    pub const Handle = asset.Handle;
-    pub const TextureHandle = asset.TextureHandle;
-    pub const ShaderHandle = asset.ShaderHandle;
-    pub const AtlasHandle = asset.AtlasHandle;
+/// Asset vocabulary and the three file formats.
+///
+/// No `Manager` and no `Config`, deliberately: the loader is a *runtime* service, reached through
+/// `ctx.assets()`, not something an app constructs. See `src/runtime/AssetManager/`.
+pub const asset = struct {
+    pub const Kind = asset_module.Kind;
+    pub const Handle = asset_module.Handle;
+    pub const TextureHandle = asset_module.TextureHandle;
+    pub const ShaderHandle = asset_module.ShaderHandle;
+    pub const AtlasHandle = asset_module.AtlasHandle;
     /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
-    pub const atlas = asset.atlas;
-    pub const MetaData = asset.MetaData;
-    pub const Registry = asset.Registry;
-    pub const Manifest = asset.Manifest;
+    pub const atlas = asset_module.atlas;
+    pub const shader = asset_module.shader;
+    pub const texture = asset_module.texture;
+    pub const MetaData = asset_module.MetaData;
+    pub const Registry = asset_module.Registry;
+    pub const Manifest = asset_module.Manifest;
 };
 pub const camera = @import("camera/camera.zig");
 
+/// The app interface: `Config`, `Desc`, `RuntimeContext` and the `on*` method set a concrete
+/// `Application` implements. One path to each — the flat `engine.Config`/`engine.RuntimeContext`
+/// aliases that used to sit here were a second spelling of these with no reader.
 pub const application = Core.application;
-pub const Config = Core.Config;
-pub const GraphicsApi = Core.GraphicsApi;
-pub const WindowSystemApi = Core.WindowSystemApi;
-pub const RuntimeContext = Core.RuntimeContext;
 
 /// A loaded sprite atlas: page texture plus normalised sprite rects. Reached through
 /// `ctx.assets().atlas(handle)`.
