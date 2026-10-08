@@ -86,11 +86,14 @@ pub const Quad = struct {
     /// caller already has (`Atlas.Sprite.transform` returns one), and the matrix is needed exactly
     /// once per quad in `writeQuadVertices`, amortised over its four vertices.
     transform: math.Transform2D,
-    /// The texture to sample. Resolved to a bindless table index by `draw`.
+    /// The texture to sample. Resolved to a bindless table index by `render`.
     ///
     /// A plain texture handle, not a `ShaderData.TextureSource`: an offscreen target is one image
-    /// *per frame slot*, so a single persistent table index cannot name one. See CLAUDE.md for what
-    /// restoring offscreen sampling would take.
+    /// *per frame slot*, so the single persistent index this table hands out cannot name one. The
+    /// backend can place one — `Context.writeOffscreenTarget` writes a run of `frames` elements and
+    /// `CommandBuffer.offscreenTextureIndex` picks this frame's, which is how `FullscreenPass`
+    /// samples a scene — but a per-quad index resolved at submission cannot. Sampling an offscreen
+    /// target here means reserving per-frame ranges in this table.
     texture: Graphics.Texture.Handle,
     /// Which part of the texture to draw, in 0..1 texture space with the origin at its top-left.
     /// `null` draws all of it.
@@ -114,15 +117,16 @@ pub const Quad = struct {
 ///
 /// `MultiArrayList` rather than three `ArrayList`s for the correctness first and the layout second:
 /// one `len` and one allocation mean the columns cannot disagree in length, where three independent
-/// lists could have an append succeed on some and fail on others — and every index below reads all
-/// three at one position. The three-list version needed an `ensureUnusedCapacity` on each before
-/// appending to any, plus a test pinning their lengths; this makes that state unrepresentable.
+/// lists could have an append succeed on some and fail on others. The three-list version needed an
+/// `ensureUnusedCapacity` on each before appending to any, plus a test pinning their lengths; this
+/// makes that state unrepresentable.
 ///
-/// Three fields rather than five because the access patterns differ by an order: `depth` is read
-/// `O(n log n)` times by the sort and by nothing else, `texture` once per quad by the batcher, and
-/// `quad_data` once per quad by the vertex write. Splitting `quad_data` apart as well would turn
-/// that one random access into three, since the draw order is sorted and the columns are not walked
-/// in step.
+/// Three fields rather than six because the access patterns differ: `depth` is read `O(n log n)`
+/// times by the sort and by nothing else; `texture` once per surviving quad, by `render`; and
+/// `quad_data` twice — once by the cull and once by the vertex write. No reader wants all three at
+/// one index, which is why they are columns at all. Splitting `quad_data` into its four fields as
+/// well would turn each of those two walks into four, since the draw order is sorted and the columns
+/// are not walked in step.
 const Draw = struct {
     depth: f32,
     /// Resolved to a table slot by `render`, not here: `draw` is a plain append with no device
@@ -242,11 +246,6 @@ pub fn deinit(self: *BatchRenderer) void {
     self.graphics.destroyBuffer(self.vertex_buffer);
 }
 
-/// Records a quad to be drawn by the next `render`.
-///
-/// Immediate, not retained: the quad is copied into this frame's columns and the caller keeps no
-/// handle into the renderer. Scene data lives with whatever owns the entities, and every frame walks
-/// it and submits — which is why there is no `removeQuad` and nothing to keep in sync.
 /// This texture's slot in the bindless table, assigning and writing one if it has none yet.
 ///
 /// Called once per drawn quad per frame. The common path is a hash hit and no device call at all;
@@ -279,19 +278,27 @@ fn textureIndex(self: *BatchRenderer, texture: Graphics.Texture.Handle) !u32 {
     return index;
 }
 
-pub fn draw(self: *BatchRenderer, new_quad: Quad) !void {
+/// Records a quad to be drawn by the next `render`.
+///
+/// Immediate, not retained: the quad is copied into this frame's columns and the caller keeps no
+/// handle into the renderer. Scene data lives with whatever owns the entities, and every frame walks
+/// it and submits — which is why there is no `removeQuad` and nothing to keep in sync.
+///
+/// A plain append: no device call, which is what keeps the ordering and culling logic testable
+/// without a GPU. The texture is resolved to a table slot later, by `render`.
+pub fn draw(self: *BatchRenderer, quad: Quad) !void {
     try self.draws.append(self.allocator, .{
         // The sort key, extracted once here rather than gathered from the transform during the sort.
         // Still *derived* rather than supplied, which is what keeps it in agreement with what the
         // depth test sees: `writeQuadVertices` gives every local vertex z = 0 and `Transform2D.mat4`
-        // puts translation in row 3, so every vertex of this quad lands on exactly this z.
-        .depth = new_quad.transform.translation.z,
-        .texture = new_quad.texture,
+        // puts translation in column 3, so every vertex of this quad lands on exactly this z.
+        .depth = quad.transform.translation.z,
+        .texture = quad.texture,
         .quad_data = .{
-            .transform = new_quad.transform,
-            .source = new_quad.source,
-            .source_rotated = new_quad.source_rotated,
-            .tint = new_quad.tint,
+            .transform = quad.transform,
+            .source = quad.source,
+            .source_rotated = quad.source_rotated,
+            .tint = quad.tint,
         },
     });
 }
@@ -375,14 +382,17 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
         self.allocator,
     );
 
-    // Batches address one shared pair of buffers absolutely, so the total is capped by their
-    // capacity, not by how the quads split into batches. Counted after culling, so what is offscreen
+    // One draw against one pair of buffers, so the only limit is their capacity. Counted after
+    // culling, so what is offscreen
     // does not count against it.
     if (self.order.items.len > self.max_quads) try self.grow(@intCast(self.order.items.len));
 
     const cmd_buffer = try frame.commandBuffer();
 
-    self.beginRenderPass(cmd_buffer) catch return;
+    // No `catch` for the out-of-date case that `FullscreenPass` has to absorb: this draws into a
+    // `SceneTarget`, whose attachments are offscreen images that always resolve. Only a surface can
+    // fail to acquire, so every error reaching here is real.
+    try self.beginRenderPass(cmd_buffer);
     defer cmd_buffer.endRenderPass();
 
     try cmd_buffer.bindPipeline(self.pipeline);
@@ -603,7 +613,7 @@ fn createPipeline(
     target: *const SceneTarget,
     pipeline_layout: Graphics.PipelineLayout.Handle,
 ) !Graphics.Pipeline.Handle {
-    const vertex_attributrs: [4]Graphics.Pipeline.VertexAttribute = .{
+    const vertex_attributes: [4]Graphics.Pipeline.VertexAttribute = .{
         .{ .location = 0, .data_type = .float3, .offset = @offsetOf(Vertex, "position") },
         .{ .location = 1, .data_type = .float2, .offset = @offsetOf(Vertex, "texcoord") },
         .{ .location = 2, .data_type = .uint, .offset = @offsetOf(Vertex, "texture_index") },
@@ -612,7 +622,7 @@ fn createPipeline(
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_frag_shader")));
 
-    const vertext_shader = Graphics.Pipeline.ShaderCode{
+    const vertex_shader = Graphics.Pipeline.ShaderCode{
         .code = vertex_shader_code,
         .entry_point = "main",
     };
@@ -638,10 +648,10 @@ fn createPipeline(
         .depth_state = if (depth_format != null) .{ .compare_op = .less_or_equal } else null,
         // A sprite renderer: transparent texels have to composite against what is behind them.
         .blend = .alpha,
-        .vertex_shader = vertext_shader,
+        .vertex_shader = vertex_shader,
         .fragment_shader = fragment_shader,
         .vertex_layout = .{
-            .attributes = &vertex_attributrs,
+            .attributes = &vertex_attributes,
             .stride = @sizeOf(Vertex),
         },
     };

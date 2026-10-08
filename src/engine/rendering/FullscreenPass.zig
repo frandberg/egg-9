@@ -79,7 +79,8 @@ pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !Fullscr
 
     // `clamp_to_edge` so an edge texel never wraps into the opposite side. At a 1:1 blit linear and
     // nearest agree exactly, because texel centres land on pixel centres; linear is the one that
-    // still behaves if the source and output ever differ in size.
+    // still behaves if the source and output ever differ in size — and it is `Sampler.Desc`'s
+    // default, which is why only the address modes appear below.
     const sampler = try graphics.createSampler(.{
         .address_u = .clamp_to_edge,
         .address_v = .clamp_to_edge,
@@ -129,9 +130,14 @@ pub fn deinit(self: *FullscreenPass) void {
 pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !void {
     const cmd_buffer = try frame.commandBuffer();
 
-    // Acquiring the output can fail when a swapchain has gone out of date mid-resize. That is not a
-    // frame-killing error — the swapchain rebuilds and the next frame draws.
-    self.beginRenderPass(cmd_buffer, source) catch return;
+    self.beginRenderPass(cmd_buffer, source) catch |err| switch (err) {
+        // The output is a surface, and a swapchain that has gone out of date mid-resize cannot hand
+        // one over. Not frame-killing: it rebuilds itself and the next frame draws. This is the only
+        // error that means "skip this frame" — everything else reaching here is a resource or
+        // programming fault, and swallowing those made them a silently successful `render`.
+        error.FailedToAcquireAttachment => return,
+        else => return err,
+    };
     defer cmd_buffer.endRenderPass();
 
     try cmd_buffer.bindPipeline(self.pipeline);
@@ -139,7 +145,9 @@ pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !
     // Already populated: the sampler at `init`, and each source's images the first time it is seen.
     try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.source_set);
 
-    // Idempotent, so this needs no tracking here: the backend places a target's run once and leaves
+    // Idempotent, so this needs no tracking here: the backend places a target's run once and keeps
+    // it until the target is destroyed, at which point the run goes back on its free list — which is
+    // what stops a window drag from exhausting the table. Leaves
     // it there. A `SceneTarget` resize yields a new handle, which simply gets a run of its own.
     try self.graphics.writeOffscreenTarget(self.source_set, 1, source.color);
 
