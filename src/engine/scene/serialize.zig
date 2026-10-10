@@ -1,4 +1,5 @@
-//! The reflective half of scene files: any game type to JSON and back, walked at compile time.
+//! The reflective half of scene files: a game's authored entity type to JSON and back, walked at
+//! compile time.
 //!
 //! What each type becomes:
 //!
@@ -11,7 +12,7 @@
 //! | `union(enum)` | `{ "<tag>": payload }`, `std.json`'s own shape; a `void` payload is `{}` |
 //! | `[N]T` | an array of exactly N |
 //! | anything with `jsonStringify`/`jsonParseFromValue` | whatever it says — uuids and asset handles |
-//! | `EntityHandle` | the target entity's uuid |
+//! | `EntityUuid` | itself, like any other uuid |
 //! | `BoundedString(N)` | a string of at most N bytes, which must be valid UTF-8 |
 //! | `BoundedArray(T, N)` | an array of its `len` items, each walked as `T` |
 //!
@@ -21,41 +22,34 @@
 //! **Pointers and slices are rejected for good, not pending.** A pointer is an address, which means
 //! nothing on disk; references to entities and assets already have types that serialize. A slice
 //! would give an entity owned memory — copying it would make two owners of the same bytes — so a
-//! string or a list is a `BoundedString`/`BoundedArray` stored inline instead. A pointer that is only
-//! runtime state (a cache, a system's own object) is fine in a `scene_transient` field.
+//! string or a list is a `BoundedString`/`BoundedArray` stored inline instead. In-play state — caches,
+//! pointers into a system's own objects — has no place here at all: it belongs in the game's live
+//! entity type, which the engine never sees.
+//!
+//! **An `EntityHandle` is rejected too**, with its own message. It is a live-entity handle, an index
+//! into one store in one process; authored data refers to entities by `EntityUuid`. Without the check
+//! a handle would serialize silently as `{ index, generation }` — exactly the authored/live mix-up the
+//! two types exist to prevent.
 //!
 //! **Fields are matched by name**, which is what lets a game's entity type evolve under existing
 //! files: a field the file lacks takes its default (or fails with `error.MissingField` if it has
 //! none), and a field the type no longer has is ignored.
 //!
-//! **Transient fields** are runtime-only state a scene file should not carry — a cached velocity,
-//! a handle into some system's storage. A struct lists them as enum literals:
-//!
-//! ```zig
-//! pub const scene_transient = .{ .velocity, .physics_body };
-//! ```
-//!
-//! They are never written and take their default when read, so each must have one. A name that is
-//! not a field, or a transient field without a default, is a compile error.
-//!
-//! Entity references are translated through `refs`, which must have `toUuid(EntityHandle)
-//! ?EntityUuid` and `toHandle(EntityUuid) ?EntityHandle`. The walkers never see a store — that seam
-//! is what will let a container other than `EntityStore` be saved, and an editor resolve references
-//! its own way.
+//! **References are uuids, and resolving them is the game's job.** Nothing here translates or checks
+//! them: a uuid is written and read as itself, and whether it names an entity that exists is found out
+//! when the game builds its live world from the scene.
 
 const std = @import("std");
 const utils = @import("utils");
 const scene = @import("scene.zig");
+const EntityHandle = @import("../entities/entity_store.zig").EntityHandle;
 
-const EntityHandle = scene.EntityHandle;
 const EntityUuid = scene.EntityUuid;
 
-pub const WriteError = std.json.Stringify.Error || error{ DanglingEntityHandle, NonFiniteFloat, InvalidUtf8 };
+pub const WriteError = std.json.Stringify.Error || error{ NonFiniteFloat, InvalidUtf8 };
 
 pub const ReadError = std.json.ParseFromValueError || error{
     MissingField,
-    UnknownEntityUuid,
-    InvalidEntityUuid,
     CapacityExceeded,
 };
 
@@ -78,20 +72,11 @@ pub fn writeValue(
     comptime path: []const u8,
     value: T,
     jws: *std.json.Stringify,
-    refs: anytype,
     diagnostics: ?*Diagnostics,
 ) WriteError!void {
-    if (T == EntityHandle) {
-        // A handle whose entity is gone was left behind by the game. Writing `null` instead would
-        // quietly drop a reference the game believed it had, so the save refuses.
-        const uuid = refs.toUuid(value) orelse {
-            Diagnostics.note(diagnostics, path);
-            return error.DanglingEntityHandle;
-        };
-        return jws.write(uuid);
-    }
+    if (T == EntityHandle) @compileError(handleUnsupported(path));
     // Before the `jsonStringify` check, and the containers deliberately have none: their elements are
-    // walked here so an `EntityHandle` inside one is translated like any other.
+    // walked here, so every rule above applies inside one too.
     if (comptime isBoundedString(T)) {
         const text = value.text();
         // A JSON string must be UTF-8, and a `BoundedString` is a byte buffer the game can fill with
@@ -104,7 +89,7 @@ pub fn writeValue(
     }
     if (comptime isBoundedArray(T)) {
         try jws.beginArray();
-        for (value.constSlice()) |element| try writeValue(T.Element, path ++ "[]", element, jws, refs, diagnostics);
+        for (value.constSlice()) |element| try writeValue(T.Element, path ++ "[]", element, jws, diagnostics);
         try jws.endArray();
         return;
     }
@@ -126,22 +111,21 @@ pub fn writeValue(
             return jws.write(@tagName(value));
         },
         .optional => |info| {
-            if (value) |payload| return writeValue(info.child, path, payload, jws, refs, diagnostics);
+            if (value) |payload| return writeValue(info.child, path, payload, jws, diagnostics);
             return jws.write(null);
         },
         .array => |info| {
             try jws.beginArray();
-            for (value) |element| try writeValue(info.child, path ++ "[]", element, jws, refs, diagnostics);
+            for (value) |element| try writeValue(info.child, path ++ "[]", element, jws, diagnostics);
             try jws.endArray();
         },
         .@"struct" => |info| {
             if (info.is_tuple) @compileError(unsupported(T, path, "tuples have no field names to key on"));
-            comptime checkTransient(T, path);
             try jws.beginObject();
             inline for (info.fields) |field| {
-                if (field.is_comptime or comptime isTransient(T, field.name)) continue;
+                if (field.is_comptime) continue;
                 try jws.objectField(field.name);
-                try writeValue(field.type, path ++ "." ++ field.name, @field(value, field.name), jws, refs, diagnostics);
+                try writeValue(field.type, path ++ "." ++ field.name, @field(value, field.name), jws, diagnostics);
             }
             try jws.endObject();
         },
@@ -155,7 +139,7 @@ pub fn writeValue(
                         try jws.beginObject();
                         try jws.endObject();
                     } else {
-                        try writeValue(@TypeOf(payload), path ++ "." ++ @tagName(tag), payload, jws, refs, diagnostics);
+                        try writeValue(@TypeOf(payload), path ++ "." ++ @tagName(tag), payload, jws, diagnostics);
                     }
                 },
             }
@@ -173,16 +157,11 @@ pub fn readValue(
     comptime path: []const u8,
     allocator: std.mem.Allocator,
     json: std.json.Value,
-    refs: anytype,
     diagnostics: ?*Diagnostics,
 ) ReadError!T {
+    if (T == EntityHandle) @compileError(handleUnsupported(path));
     errdefer Diagnostics.note(diagnostics, path);
 
-    if (T == EntityHandle) {
-        if (json != .string) return error.UnexpectedToken;
-        const uuid = EntityUuid.parse(json.string) catch return error.InvalidEntityUuid;
-        return refs.toHandle(uuid) orelse error.UnknownEntityUuid;
-    }
     if (comptime isBoundedString(T)) {
         return switch (json) {
             .string => |text| try T.fromText(text),
@@ -198,7 +177,7 @@ pub fn readValue(
         var result: T = .{};
         for (items) |item| {
             // Cannot overflow: the length was checked against the capacity above.
-            result.append(try readValue(T.Element, path ++ "[]", allocator, item, refs, diagnostics)) catch unreachable;
+            result.append(try readValue(T.Element, path ++ "[]", allocator, item, diagnostics)) catch unreachable;
         }
         return result;
     }
@@ -228,7 +207,7 @@ pub fn readValue(
         },
         .optional => |info| {
             if (json == .null) return null;
-            return try readValue(info.child, path, allocator, json, refs, diagnostics);
+            return try readValue(info.child, path, allocator, json, diagnostics);
         },
         .array => |info| {
             const items = switch (json) {
@@ -238,13 +217,12 @@ pub fn readValue(
             if (items.len != info.len) return error.LengthMismatch;
             var result: T = undefined;
             for (&result, items) |*element, item| {
-                element.* = try readValue(info.child, path ++ "[]", allocator, item, refs, diagnostics);
+                element.* = try readValue(info.child, path ++ "[]", allocator, item, diagnostics);
             }
             return result;
         },
         .@"struct" => |info| {
             if (info.is_tuple) @compileError(unsupported(T, path, "tuples have no field names to key on"));
-            comptime checkTransient(T, path);
             const object = switch (json) {
                 .object => |object| object,
                 else => return error.UnexpectedToken,
@@ -252,10 +230,8 @@ pub fn readValue(
             var result: T = undefined;
             inline for (info.fields) |field| {
                 if (field.is_comptime) continue;
-                if (comptime isTransient(T, field.name)) {
-                    @field(result, field.name) = comptime field.defaultValue().?;
-                } else if (object.get(field.name)) |field_json| {
-                    @field(result, field.name) = try readValue(field.type, path ++ "." ++ field.name, allocator, field_json, refs, diagnostics);
+                if (object.get(field.name)) |field_json| {
+                    @field(result, field.name) = try readValue(field.type, path ++ "." ++ field.name, allocator, field_json, diagnostics);
                 } else if (comptime field.defaultValue()) |default| {
                     @field(result, field.name) = default;
                 } else {
@@ -279,7 +255,7 @@ pub fn readValue(
             inline for (info.fields) |field| {
                 if (std.mem.eql(u8, field.name, tag)) {
                     if (field.type == void) return @unionInit(T, field.name, {});
-                    return @unionInit(T, field.name, try readValue(field.type, path ++ "." ++ field.name, allocator, payload, refs, diagnostics));
+                    return @unionInit(T, field.name, try readValue(field.type, path ++ "." ++ field.name, allocator, payload, diagnostics));
                 }
             }
             // A variant the type no longer has. Unlike an unknown field this cannot be ignored: there
@@ -288,29 +264,6 @@ pub fn readValue(
         },
         .pointer => @compileError(pointerUnsupported(T, path)),
         else => @compileError(unsupported(T, path, "the type has no scene representation")),
-    }
-}
-
-fn isTransient(comptime T: type, comptime name: []const u8) bool {
-    if (!@hasDecl(T, "scene_transient")) return false;
-    inline for (T.scene_transient) |entry| {
-        if (std.mem.eql(u8, @tagName(entry), name)) return true;
-    }
-    return false;
-}
-
-fn checkTransient(comptime T: type, comptime path: []const u8) void {
-    if (!@hasDecl(T, "scene_transient")) return;
-    inline for (T.scene_transient) |entry| {
-        const name = @tagName(entry);
-        if (!@hasField(T, name)) {
-            @compileError(path ++ ": scene_transient names `" ++ name ++ "`, which is not a field of " ++ @typeName(T));
-        }
-        for (@typeInfo(T).@"struct".fields) |field| {
-            if (std.mem.eql(u8, field.name, name) and field.defaultValue() == null) {
-                @compileError(path ++ "." ++ name ++ ": a transient field needs a default, since a load has nothing else to give it");
-            }
-        }
     }
 }
 
@@ -328,8 +281,12 @@ fn isBoundedString(comptime T: type) bool {
 
 fn pointerUnsupported(comptime T: type, comptime path: []const u8) []const u8 {
     return path ++ ": " ++ @typeName(T) ++ " cannot be saved in a scene — for owned data use BoundedString(N) or " ++
-        "BoundedArray(T, N); to refer to an entity or asset use EntityHandle or an asset handle; for " ++
-        "runtime-only state list the field in scene_transient";
+        "BoundedArray(T, N); to refer to an entity use EntityUuid, to an asset an asset handle; in-play " ++
+        "state belongs in the game's live entity type";
+}
+
+fn handleUnsupported(comptime path: []const u8) []const u8 {
+    return path ++ ": EntityHandle is a live-entity handle — authored data refers to entities by EntityUuid";
 }
 
 fn unsupported(comptime T: type, comptime path: []const u8, comptime why: []const u8) []const u8 {

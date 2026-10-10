@@ -369,10 +369,12 @@ narrow-phase view culling — see `src/engine/CLAUDE.md` for all three rationale
 done: `BatchRenderer` capacity, now `Desc.max_quads` with amortised doubling instead of a hard
 `error.TooManyQuads`.
 
-Also done: `engine.scene` — a game-defined entity type in an `EntityStore` behind generational
-handles, saved and loaded as JSON by reflection; see `src/engine/CLAUDE.md`'s `scene/` section. Its
-next steps are schema export for an editor, and prefabs. Strings and short lists in entities are
-`BoundedString`/`BoundedArray`; raw slices and pointers stay compile errors by design.
+Also done: `engine.scene` — a game's **authored** entity type in a uuid-keyed `scene.Scene`, saved and
+loaded as JSON by reflection — and `engine.EntityStore`, an optional generational container for
+**live** entities that knows nothing about scenes. Building the live world from a scene is game logic;
+see `src/engine/CLAUDE.md`'s `scene/` and `entities/` sections. Strings and short lists in authored
+data are `BoundedString`/`BoundedArray`; raw slices, pointers and `EntityHandle`s stay compile errors
+by design. Next for scenes: schema export for an editor, and prefabs.
 
 Undone, roughly in the order they unblock each other:
 

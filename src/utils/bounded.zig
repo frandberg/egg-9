@@ -1,7 +1,7 @@
 //! Fixed-capacity containers stored inline: a value holding one owns no memory, so copying it is a
 //! `memcpy` and nothing ever needs freeing.
 //!
-//! What a scene entity uses for a name or a short list. An owned slice would give the entity
+//! What an authored scene entity uses for a name or a short list. An owned slice would give the entity
 //! ownership semantics — copying it would create two owners of the same bytes, and every destroy
 //! path would need a free — and a fat entity's main strength is having none of that. Overflowing the
 //! capacity is `error.CapacityExceeded`, never a silent truncation: cutting a string at a byte limit

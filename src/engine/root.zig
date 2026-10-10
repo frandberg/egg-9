@@ -44,9 +44,13 @@ pub const SceneTarget = @import("rendering/SceneTarget.zig");
 /// Draws a `SceneTarget` over the whole of another target — the scene-to-screen blit, and where
 /// post-processing belongs.
 pub const FullscreenPass = @import("rendering/FullscreenPass.zig");
-/// A game's entities behind generational handles, and the JSON scene format that saves and loads
-/// them. The game defines the entity type; see `scene/scene.zig`.
+/// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
+/// and loaded in. See `scene/scene.zig` for the authored/live split.
 pub const scene = @import("scene/scene.zig");
+/// An optional container for a game's live entities, behind generational handles. Knows nothing about
+/// scenes or uuids; a game opts in by using it.
+pub const EntityStore = @import("entities/entity_store.zig").EntityStore;
+pub const EntityHandle = @import("entities/entity_store.zig").EntityHandle;
 /// Fixed-capacity containers stored inline, for entity fields that would otherwise be a slice: a
 /// name, a short list. See `scene/serialize.zig` for why entities cannot hold slices.
 pub const BoundedArray = @import("utils").BoundedArray;
@@ -65,6 +69,6 @@ test {
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("scene/scene.zig");
-    _ = @import("scene/entity_store.zig");
+    _ = @import("entities/entity_store.zig");
     _ = @import("scene/serialize.zig");
 }
