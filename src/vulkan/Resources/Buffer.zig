@@ -317,15 +317,3 @@ fn flagsFromUsageSet(usage_set: UsageSet) vk.BufferUsageFlags {
     };
     return usage_flags;
 }
-
-test "a dynamic buffer rejects a write that does not name a frame" {
-    const gpu = @import("../testing.zig");
-    const backend = try gpu.device(gpu.headless(3));
-    const graphics = backend.graphicsContext();
-
-    const buffer = try graphics.createDynamicBuffer(.vertex, 64);
-    defer graphics.destroyBuffer(buffer);
-
-    // Through `Context`, which has no frame: writing slot 0 here would race the frame reading it.
-    try std.testing.expectError(error.DynamicBufferNeedsFrameScopedWrite, graphics.beginBufferWrite(buffer, 0, 16));
-}

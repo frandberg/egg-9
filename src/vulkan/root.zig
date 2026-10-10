@@ -1,6 +1,9 @@
 const backend = @import("backend.zig");
 pub const Backend = backend.Backend;
 pub const Loader = @import("Loader.zig");
+/// The headless device harness, for tests outside this module (`tests/rendering/golden.zig`). Test
+/// builds only: anything else that names it is a compile error, so it can never reach an app.
+pub const testing = if (@import("builtin").is_test) @import("tests/harness.zig") else @compileError("vulkan.testing is for test builds");
 
 test {
     // Zig collects tests only from files the root pulls in for analysis — without this the
@@ -14,7 +17,6 @@ test {
     _ = @import("format.zig");
     _ = @import("Loader.zig");
     _ = @import("Queue.zig");
-    _ = @import("testing.zig");
     _ = @import("TransferContext.zig");
     _ = @import("window_system_integration.zig");
     _ = @import("renderer/FrameContext.zig");
@@ -32,4 +34,13 @@ test {
     _ = @import("Resources/Swapchain.zig");
     _ = @import("Resources/Target.zig");
     _ = @import("Resources/Texture.zig");
+    // The device tests. Their own files rather than beside the code: they reach nothing private, they
+    // each exercise several of the files above, and in place they made up a quarter of
+    // `RenderContext.zig`.
+    _ = @import("tests/harness.zig");
+    _ = @import("tests/bindless.zig");
+    _ = @import("tests/buffers.zig");
+    _ = @import("tests/frames.zig");
+    _ = @import("tests/limits.zig");
+    _ = @import("tests/readback.zig");
 }

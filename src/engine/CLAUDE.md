@@ -192,7 +192,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     each, the observed indices are exactly {0}, {0,1,2}, {0,1,2,3}.
   - **Both are pinned by a device test now, which retired the manual procedure.**
     `"a destroyed offscreen target's bindless run is reclaimed, and the index tracks the frame slot"`
-    in `src/vulkan/Resources/Manager.zig` (`zig build test-gpu`) runs 20 destroy/recreate cycles at
+    in `src/vulkan/tests/bindless.zig` (`zig build test-gpu`) runs 20 destroy/recreate cycles at
     depths 1, 3 and 4 against a table with room for exactly two runs, and asserts the indices seen are
     exactly `0..frames-1`. Both inversions were checked: dropping the reclamation fails with
     `error.OffscreenTableFull` on the third cycle, and dropping the slot addition passes at depth 1 and

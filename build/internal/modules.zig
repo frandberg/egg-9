@@ -28,7 +28,7 @@ pub const Modules = struct {
         /// `src/vulkan/` under its own module instance, so the GLFW link does not ride on the
         /// `vulkan_api` module every app imports.
         vulkan: *std.Build.Module,
-        /// `src/golden/`: the engine's render systems against a real device, read back to pixels.
+        /// `tests/rendering/golden.zig`: the engine's render systems against a real device, read back to pixels.
         golden: *std.Build.Module,
     },
 };
@@ -190,10 +190,10 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     vulkan_tests.linkLibrary(glfw_lib);
 
     const golden_tests = b.createModule(.{
-        .root_source_file = b.path("src/golden/root.zig"),
+        .root_source_file = b.path("tests/rendering/golden.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ engine_import, vulkan_api_import, core_import, math_import, config_import, zigimg_import },
+        .imports = &.{ engine_import, vulkan_api_import, core_import, math_import, zigimg_import },
     });
     golden_tests.linkLibrary(glfw_lib);
 

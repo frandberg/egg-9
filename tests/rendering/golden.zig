@@ -31,15 +31,14 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const vulkan = @import("vulkan_api");
-const config = @import("config");
 const zigimg = @import("zigimg");
 
 const math = engine.math;
 const Graphics = engine.Graphics;
 
 const size = math.Size2Du{ .width = 64, .height = 64 };
-const reference_path = "src/golden/references/scene.png";
-const actual_path = "src/golden/references/scene.actual.png";
+const reference_path = "tests/rendering/references/scene.png";
+const actual_path = "tests/rendering/references/scene.actual.png";
 
 /// Per channel, in 8-bit steps. Covers hardware sRGB encode against the shader's `pow`, fp16
 /// rounding in the scene target, and blend precision across drivers. Small next to anything this
@@ -63,7 +62,7 @@ test "the readback is of the frame that drew the scene, at depth 3" {
 }
 
 fn expectScene(comptime frames: u32, output_format: Graphics.Format.Color) !void {
-    const backend = try device(frames);
+    const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
     const graphics = backend.graphicsContext();
     const allocator = std.testing.allocator;
 
@@ -93,7 +92,7 @@ fn expectScene(comptime frames: u32, output_format: Graphics.Format.Color) !void
         if (is_last) try drawScene(&batch, fixtures) else try drawDecoy(&batch, fixtures);
 
         const frame = try backend.beginRendering();
-        errdefer backend.render_ctx.cancelFrame();
+        errdefer vulkan.testing.abandonFrame(backend);
         try batch.render(frame, camera);
         try blit.render(frame, &scene);
         if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
@@ -327,38 +326,4 @@ fn writePng(allocator: std.mem.Allocator, path: []const u8, pixels: []const u8) 
     defer image.deinit(allocator);
     var write_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
     try image.writeToFilePath(allocator, std.testing.io, path, &write_buffer, .{ .png = .{} });
-}
-
-/// A headless backend per frame depth, kept for the process. The same shape as
-/// `src/vulkan/testing.zig`, which this cannot import: that file is internal to the `vulkan_api`
-/// module, and the engine sits above it.
-fn device(comptime frames: u32) !*vulkan.Backend(headless(frames)) {
-    const Holder = struct {
-        const State = struct {
-            environ: std.process.Environ.Map,
-            loader: vulkan.Loader,
-            backend: vulkan.Backend(headless(frames)),
-        };
-        var state: ?*State = null;
-        var failed = false;
-    };
-    if (Holder.failed) return error.SkipZigTest;
-    if (Holder.state) |state| return &state.backend;
-
-    const allocator = std.heap.page_allocator;
-    const state = try allocator.create(Holder.State);
-    errdefer allocator.destroy(state);
-    state.environ = try std.testing.environ.createMap(allocator);
-    state.loader = vulkan.Loader.init(null, .{ .portable = false, .dist = false }, allocator, state.environ.get("VULKAN_SDK")) catch |err| {
-        Holder.failed = true;
-        std.debug.print("\nSKIPPING golden tests: could not open a Vulkan library ({t}). On macOS, set VULKAN_SDK.\n", .{err});
-        return error.SkipZigTest;
-    };
-    state.backend = try vulkan.Backend(headless(frames)).init(allocator, state.loader, null, &state.environ);
-    Holder.state = state;
-    return &state.backend;
-}
-
-fn headless(comptime frames: u32) config.VulkanConfig {
-    return .{ .enable_rendering = true, .enable_presentation = false, .max_frames_in_flight = frames };
 }

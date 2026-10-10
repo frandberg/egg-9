@@ -4,5 +4,6 @@
 zig-out/
 zig-pkg/
 
-# Written by `zig build test-golden` on a mismatch, beside the reference it failed against.
+# Written by `zig build test-golden` on a mismatch, beside the reference it failed against
+# (tests/rendering/references/).
 *.actual.png

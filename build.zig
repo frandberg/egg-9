@@ -74,13 +74,13 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
 
     // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.
-    // Without a device they skip with a printed reason rather than fail — see `src/vulkan/testing.zig`.
+    // Without a device they skip with a printed reason rather than fail — see `src/vulkan/tests/harness.zig`.
     const gpu_step = b.step("test-gpu", "Run Vulkan backend tests against a real headless device (needs VULKAN_SDK on macOS)");
     gpu_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_tests.vulkan })).step);
 
     // Not folded into `test-gpu`: the golden test is a different root (the engine sits above
     // `vulkan`, which cannot import it), and it reads and writes reference images on disk.
-    const golden_step = b.step("test-golden", "Render fixed scenes headlessly and compare them against src/golden/references/ (EGG9_UPDATE_GOLDEN=1 rewrites them)");
+    const golden_step = b.step("test-golden", "Render fixed scenes headlessly and compare them against tests/rendering/references/ (EGG9_UPDATE_GOLDEN=1 rewrites them)");
     const golden_run = b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_tests.golden }));
     // The references are read relative to the working directory, so pin it to the repo root rather
     // than wherever `zig build` happened to be invoked from.

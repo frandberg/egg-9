@@ -1,7 +1,10 @@
-//! A real Vulkan device for tests, with no window: `zig build test-gpu`.
+//! A real Vulkan device for tests, with no window: `zig build test-gpu` and `zig build test-golden`.
 //!
-//! Imported only from inside `test` blocks, so nothing here reaches a normal build. Each test gets
-//! the backend through `device(cfg)` and must destroy what it creates — the device is shared.
+//! The device tests beside this file import it directly. Code outside the module — the golden test —
+//! reaches it as `vulkan.testing`, which `root.zig` exports only when `builtin.is_test`, so a normal
+//! build cannot see it. One harness rather than a copy per consumer, so the two cannot drift. Each
+//! test gets the backend through `device(cfg)` and must destroy what it creates — the device is
+//! shared.
 //!
 //! **Validation errors fail the test without anything here asking.** The debug messenger logs them
 //! at `.err` under `std.log.scoped(.vulkan)`, and Zig's test runner fails any test that logs at
@@ -11,8 +14,8 @@
 
 const std = @import("std");
 const config = @import("config");
-const Backend = @import("backend.zig").Backend;
-const Loader = @import("Loader.zig");
+const Backend = @import("../backend.zig").Backend;
+const Loader = @import("../Loader.zig");
 
 /// The headless backend for `cfg`, created on first use and kept for the rest of the process.
 ///

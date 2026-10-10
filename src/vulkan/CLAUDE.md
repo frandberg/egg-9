@@ -148,11 +148,14 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
   - **Vulkan itself is never linked.** Entry points come from `dlopen` + `vkGetInstanceProcAddr`, VMA
     uses dynamic functions, so a test binary needs only `VULKAN_SDK` on macOS to find the loader, and
     nothing on Windows or Linux.
-  - **One device per config, process-wide** (`testing.device(cfg)`), never torn down and allocated
-    from `page_allocator` so `std.testing.allocator`'s per-test leak check does not see it. Generic
+  - **One harness, `tests/harness.zig`, and one device per config, process-wide**
+    (`harness.device(cfg)`). The golden test uses the same one as `vulkan.testing`, which `root.zig`
+    exports only when `builtin.is_test` — anything else naming it is a compile error, so it cannot
+    reach an app. It used to keep a private copy; two copies of device setup drift. Never torn down,
+    and allocated from `page_allocator` so `std.testing.allocator`'s per-test leak check does not see it. Generic
     over the config because `max_frames_in_flight` changes the `Backend` type, and the frame-slot
     tests need several depths. Tests share it, so each destroys what it creates, and every frame loop
-    `errdefer`s `testing.abandonFrame` — without it one failure mid-frame turns every later test on
+    `errdefer`s `harness.abandonFrame` — without it one failure mid-frame turns every later test on
     that device into `error.FrameAlreadyActive`.
   - **The frame counter is shared too.** A test cannot assume its first frame is slot 0; the readback
     and bindless tests are written to hold whatever slot they start on.
