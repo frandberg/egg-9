@@ -1,5 +1,5 @@
 const WindowSystem = @import("../window_system/WindowSystem.zig");
-const Graphics = @import("../graphics/Graphics.zig");
+const Gpu = @import("../gpu/gpu.zig");
 const WindowHandle = WindowSystem.WindowHandle;
 
 const Presentation = @This();
@@ -7,7 +7,7 @@ const Presentation = @This();
 ctx: *anyopaque,
 vtab: *const VTab,
 
-pub const SurfaceHandle = Graphics.SurfaceHandle;
+pub const SurfaceHandle = Gpu.SurfaceHandle;
 
 pub fn createSurfaceForWindow(self: Presentation, window_handle: WindowHandle) !SurfaceHandle {
     const surface_handle = SurfaceHandle.next();

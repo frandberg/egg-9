@@ -7,7 +7,7 @@ const core = @import("../core.zig");
 const vma = @import("vma");
 const memory_usage = @import("memory_usage.zig");
 
-const Gfx = engine_core.Graphics;
+const Gpu = engine_core.Gpu;
 const Buffer = @This();
 
 const assert = utils.assert;
@@ -31,13 +31,13 @@ pub const UsageKind = enum {
 };
 
 pub const UsageSet = struct {
-    binding: ?Gfx.Buffer.Binding = null,
+    binding: ?Gpu.Buffer.Binding = null,
     transfer_src: bool = false,
     transfer_dst: bool = false,
 };
 
 pub const Usage = union(UsageKind) {
-    binding: Gfx.Buffer.Binding,
+    binding: Gpu.Buffer.Binding,
     transfer_src: void,
     transfer_dst: void,
 };
@@ -266,7 +266,7 @@ fn stateFromUsage(usage: Usage) State {
     };
 }
 
-fn stateFromBinding(binding: Gfx.Buffer.Binding) State {
+fn stateFromBinding(binding: Gpu.Buffer.Binding) State {
     return switch (binding) {
         .vertex => .{
             .stage = .{ .vertex_attribute_input_bit = true },

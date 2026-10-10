@@ -14,7 +14,7 @@ pub fn applicationFor(comptime config: interface.Config, comptime App: type) int
         .on_event = if (config.window_system != null)
             if (@hasDecl(App, "onEvent")) &Thunks.onEvent else null
         else {},
-        .on_render = if (config.graphics != null and comptime config.graphics.?.enableRendering())
+        .on_render = if (config.gpu != null and comptime config.gpu.?.enableRendering())
             (if (@hasDecl(App, "onRender")) &Thunks.onRender else null)
         else {},
     };

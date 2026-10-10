@@ -5,7 +5,7 @@ pub const reflect = @import("reflect.zig");
 
 pub const Application = interface.Application;
 pub const Config = config.Config;
-pub const GraphicsApi = config.GraphicsApi;
+pub const GpuApi = config.GpuApi;
 pub const WindowSystemApi = config.WindowSystemApi;
 pub const RuntimeContext = interface.RuntimeContext;
 pub const RuntimeControls = interface.RuntimeControls;

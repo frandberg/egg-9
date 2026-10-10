@@ -2,7 +2,7 @@ const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 
-const Graphics = core.Graphics;
+const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
@@ -28,7 +28,7 @@ pub const Desc = struct {
     /// draw time — so this is sized generously rather than tuned. Exhausting it is
     /// `error.TextureTableFull` rather than a silent cap.
     ///
-    /// Checked against `Graphics.Limits.max_bindless_textures` at `init`. The default fits every
+    /// Checked against `Gpu.Limits.max_bindless_textures` at `init`. The default fits every
     /// device that meets the engine's requirements by a wide margin — the update-after-bind limit is
     /// 1,000,000 on an M4 Pro — but a larger value asked for here would otherwise fail inside
     /// descriptor-set-layout creation, where the number no longer appears.
@@ -44,13 +44,13 @@ max_quads: u32,
 /// a resize is invisible here: `SceneTarget` swaps its handles in place and keeps its formats, which
 /// is what keeps `pipeline` valid across one.
 target: *const SceneTarget,
-graphics: Graphics.Context,
+gpu: Gpu.Context,
 
-vertex_buffer: Graphics.Buffer.Handle,
-index_buffer: Graphics.Buffer.Handle,
+vertex_buffer: Gpu.Buffer.Handle,
+index_buffer: Gpu.Buffer.Handle,
 
-pipeline_layout: Graphics.PipelineLayout.Handle,
-pipeline: Graphics.Pipeline.Handle,
+pipeline_layout: Gpu.PipelineLayout.Handle,
+pipeline: Gpu.Pipeline.Handle,
 
 /// The bindless table this renderer owns: the sampler at binding 0, every texture it has drawn at
 /// binding 1. Written once per *texture*, never per frame and never per batch — the whole difference
@@ -58,7 +58,7 @@ pipeline: Graphics.Pipeline.Handle,
 textures: TextureTable,
 /// Which table element each texture occupies. Owned by this renderer rather than shared
 /// engine-wide: see the note in CLAUDE.md for what would force a global table.
-texture_indices: std.AutoHashMapUnmanaged(Graphics.Texture.Handle, u32) = .empty,
+texture_indices: std.AutoHashMapUnmanaged(Gpu.Texture.Handle, u32) = .empty,
 next_texture_index: u32 = 0,
 
 /// This frame's recorded draws.
@@ -88,7 +88,7 @@ pub const Quad = struct {
     /// `CommandBuffer.offscreenTextureIndex` picks this frame's, which is how `FullscreenPass`
     /// samples a scene — but a per-quad index resolved at submission cannot. Sampling an offscreen
     /// target here means reserving per-frame ranges in this table.
-    texture: Graphics.Texture.Handle,
+    texture: Gpu.Texture.Handle,
     /// Which part of the texture to draw, in 0..1 texture space with the origin at its top-left.
     /// `null` draws all of it.
     ///
@@ -125,7 +125,7 @@ const Draw = struct {
     depth: f32,
     /// Resolved to a table slot by `render`, not here: `draw` is a plain append with no device
     /// interaction, which is also what keeps the ordering and culling logic testable without a GPU.
-    texture: Graphics.Texture.Handle,
+    texture: Gpu.Texture.Handle,
     quad_data: QuadData,
 };
 
@@ -147,40 +147,40 @@ const Vertex = extern struct {
 
 pub fn init(
     allocator: std.mem.Allocator,
-    graphics: Graphics.Context,
+    gpu: Gpu.Context,
     target: *const SceneTarget,
     desc: Desc,
 ) !BatchRenderer {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
 
-    const buffers = try createQuadBuffers(allocator, graphics, desc.max_quads);
-    errdefer destroyQuadBuffers(graphics, buffers);
+    const buffers = try createQuadBuffers(allocator, gpu, desc.max_quads);
+    errdefer destroyQuadBuffers(gpu, buffers);
     const vertex_buffer = buffers.vertex;
     const index_buffer = buffers.index;
 
     // Validates its own capacity against the device's update-after-bind limit.
-    const textures = try TextureTable.init(graphics, desc.max_textures);
-    errdefer textures.deinit(graphics);
+    const textures = try TextureTable.init(gpu, desc.max_textures);
+    errdefer textures.deinit(gpu);
 
-    const shader_constant_range = Graphics.ShaderConstants.Range{
+    const shader_constant_range = Gpu.ShaderConstants.Range{
         .offset = 0,
         .size = @sizeOf(math.Mat4f),
         .visibility = .{ .vertex = true },
     };
-    const pipeline_layout = try graphics.createPipelineLayout(.{
+    const pipeline_layout = try gpu.createPipelineLayout(.{
         .shader_data_layouts = &.{textures.layout},
         .shader_constants = &.{shader_constant_range},
     });
-    errdefer graphics.destroyPipelineLayout(pipeline_layout);
+    errdefer gpu.destroyPipelineLayout(pipeline_layout);
 
-    const pipeline = try createPipeline(graphics, target, pipeline_layout);
-    errdefer graphics.destroyPipeline(pipeline);
+    const pipeline = try createPipeline(gpu, target, pipeline_layout);
+    errdefer gpu.destroyPipeline(pipeline);
 
     return BatchRenderer{
         .allocator = allocator,
         .max_quads = desc.max_quads,
         .textures = textures,
-        .graphics = graphics,
+        .gpu = gpu,
         .target = target,
         .vertex_buffer = vertex_buffer,
         .index_buffer = index_buffer,
@@ -193,11 +193,11 @@ pub fn deinit(self: *BatchRenderer) void {
     self.order.deinit(self.allocator);
     self.draws.deinit(self.allocator);
     self.texture_indices.deinit(self.allocator);
-    self.graphics.destroyPipeline(self.pipeline);
-    self.graphics.destroyPipelineLayout(self.pipeline_layout);
-    self.textures.deinit(self.graphics);
-    self.graphics.destroyBuffer(self.index_buffer);
-    self.graphics.destroyBuffer(self.vertex_buffer);
+    self.gpu.destroyPipeline(self.pipeline);
+    self.gpu.destroyPipelineLayout(self.pipeline_layout);
+    self.textures.deinit(self.gpu);
+    self.gpu.destroyBuffer(self.index_buffer);
+    self.gpu.destroyBuffer(self.vertex_buffer);
 }
 
 /// This texture's slot in the bindless table, assigning and writing one if it has none yet.
@@ -213,7 +213,7 @@ pub fn deinit(self: *BatchRenderer) void {
 /// Slots are not reclaimed when a texture is unloaded. Nothing samples an index it was not handed,
 /// so a stale entry is harmless, but an app that churns through more than `max_textures` distinct
 /// textures will exhaust the table — that is eviction, and it belongs with streaming.
-fn textureIndex(self: *BatchRenderer, texture: Graphics.Texture.Handle) !u32 {
+fn textureIndex(self: *BatchRenderer, texture: Gpu.Texture.Handle) !u32 {
     const entry = try self.texture_indices.getOrPut(self.allocator, texture);
     if (entry.found_existing) return entry.value_ptr.*;
     errdefer _ = self.texture_indices.remove(texture);
@@ -221,7 +221,7 @@ fn textureIndex(self: *BatchRenderer, texture: Graphics.Texture.Handle) !u32 {
     if (self.next_texture_index >= self.textures.capacity) return error.TextureTableFull;
 
     const index = self.next_texture_index;
-    try self.textures.writeTexture(self.graphics, index, texture);
+    try self.textures.writeTexture(self.gpu, index, texture);
 
     self.next_texture_index += 1;
     entry.value_ptr.* = index;
@@ -390,7 +390,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     try cmd_buffer.drawIndexed(@intCast(quad_count * 6), 1, 0, 0, 0);
 }
 
-fn writeQuadVertices(buffer_write: Graphics.Buffer.WriteDesc, vertex_slot: usize, quad_data: QuadData, texture_index: u32) void {
+fn writeQuadVertices(buffer_write: Gpu.Buffer.WriteDesc, vertex_slot: usize, quad_data: QuadData, texture_index: u32) void {
     // Built here rather than stored: the column holds a 24-byte `Transform2D`, and the matrix is
     // wanted exactly once per quad, amortised over the four vertices below.
     const transform = quad_data.transform.mat4();
@@ -473,8 +473,8 @@ fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
 
 fn uploadIndexData(
     allocator: std.mem.Allocator,
-    graphics: Graphics.Context,
-    index_buffer: Graphics.Buffer.Handle,
+    gpu: Gpu.Context,
+    index_buffer: Gpu.Buffer.Handle,
     max_quads: u32,
 ) !void {
     const index_data = try allocator.alloc(u32, @as(usize, max_quads) * 6);
@@ -492,12 +492,12 @@ fn uploadIndexData(
         index_data[base_index + 5] = base_vertex + 0;
     }
 
-    try graphics.uploadBufferSlice(u32, index_buffer, 0, index_data);
+    try gpu.uploadBufferSlice(u32, index_buffer, 0, index_data);
 }
 
 const QuadBuffers = struct {
-    vertex: Graphics.Buffer.Handle,
-    index: Graphics.Buffer.Handle,
+    vertex: Gpu.Buffer.Handle,
+    index: Gpu.Buffer.Handle,
 };
 
 /// The vertex and index buffer pair for `max_quads` quads, with the index pattern already uploaded.
@@ -513,32 +513,32 @@ const QuadBuffers = struct {
 /// failures tripped the assert on the way out.
 fn createQuadBuffers(
     allocator: std.mem.Allocator,
-    graphics: Graphics.Context,
+    gpu: Gpu.Context,
     max_quads: u32,
 ) !QuadBuffers {
-    const vertex_buffer = try graphics.createDynamicBuffer(
+    const vertex_buffer = try gpu.createDynamicBuffer(
         .vertex,
         @as(usize, max_quads) * 4 * @sizeOf(Vertex),
     );
-    errdefer graphics.destroyBuffer(vertex_buffer);
+    errdefer gpu.destroyBuffer(vertex_buffer);
 
-    const index_buffer = try graphics.createStaticBuffer(
+    const index_buffer = try gpu.createStaticBuffer(
         .index,
         @as(usize, max_quads) * 6 * @sizeOf(u32),
     );
-    errdefer graphics.destroyBuffer(index_buffer);
+    errdefer gpu.destroyBuffer(index_buffer);
 
-    try uploadIndexData(allocator, graphics, index_buffer, max_quads);
+    try uploadIndexData(allocator, gpu, index_buffer, max_quads);
 
     // Submit it before returning, so no caller — and none of their errdefers — meets a pending batch.
-    try graphics.flushUploads();
+    try gpu.flushUploads();
 
     return .{ .vertex = vertex_buffer, .index = index_buffer };
 }
 
-fn destroyQuadBuffers(graphics: Graphics.Context, buffers: QuadBuffers) void {
-    graphics.destroyBuffer(buffers.index);
-    graphics.destroyBuffer(buffers.vertex);
+fn destroyQuadBuffers(gpu: Gpu.Context, buffers: QuadBuffers) void {
+    gpu.destroyBuffer(buffers.index);
+    gpu.destroyBuffer(buffers.vertex);
 }
 
 /// Resize the buffers to hold at least `needed` quads.
@@ -559,21 +559,21 @@ fn grow(self: *BatchRenderer, needed: u32) !void {
     // `needed`, and an absurd one fails in `createQuadBuffers` where an allocation failure belongs.
     while (next < needed) next = std.math.mul(u32, next, 2) catch needed;
 
-    const buffers = try createQuadBuffers(self.allocator, self.graphics, next);
-    errdefer destroyQuadBuffers(self.graphics, buffers);
+    const buffers = try createQuadBuffers(self.allocator, self.gpu, next);
+    errdefer destroyQuadBuffers(self.gpu, buffers);
 
-    destroyQuadBuffers(self.graphics, .{ .vertex = self.vertex_buffer, .index = self.index_buffer });
+    destroyQuadBuffers(self.gpu, .{ .vertex = self.vertex_buffer, .index = self.index_buffer });
     self.vertex_buffer = buffers.vertex;
     self.index_buffer = buffers.index;
     self.max_quads = next;
 }
 
 fn createPipeline(
-    graphics: Graphics.Context,
+    gpu: Gpu.Context,
     target: *const SceneTarget,
-    pipeline_layout: Graphics.PipelineLayout.Handle,
-) !Graphics.Pipeline.Handle {
-    const vertex_attributes: [4]Graphics.Pipeline.VertexAttribute = .{
+    pipeline_layout: Gpu.PipelineLayout.Handle,
+) !Gpu.Pipeline.Handle {
+    const vertex_attributes: [4]Gpu.Pipeline.VertexAttribute = .{
         .{ .location = 0, .data_type = .float3, .offset = @offsetOf(Vertex, "position") },
         .{ .location = 1, .data_type = .float2, .offset = @offsetOf(Vertex, "texcoord") },
         .{ .location = 2, .data_type = .uint, .offset = @offsetOf(Vertex, "texture_index") },
@@ -582,11 +582,11 @@ fn createPipeline(
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_frag_shader")));
 
-    const vertex_shader = Graphics.Pipeline.ShaderCode{
+    const vertex_shader = Gpu.Pipeline.ShaderCode{
         .code = vertex_shader_code,
         .entry_point = "main",
     };
-    const fragment_shader = Graphics.Pipeline.ShaderCode{
+    const fragment_shader = Gpu.Pipeline.ShaderCode{
         .code = fragment_shader_code,
         .entry_point = "main",
     };
@@ -597,7 +597,7 @@ fn createPipeline(
     const color_format = target.desc.color_format;
     const depth_format = target.desc.depth_format;
 
-    const desc = Graphics.Pipeline.GraphicsDesc{
+    const desc = Gpu.Pipeline.GraphicsDesc{
         .layout = pipeline_layout,
         .color_formats = &.{color_format},
         .depth_format = depth_format,
@@ -615,7 +615,7 @@ fn createPipeline(
             .stride = @sizeOf(Vertex),
         },
     };
-    return graphics.createGraphicsPipeline(desc);
+    return gpu.createGraphicsPipeline(desc);
 }
 
 /// A renderer with no GPU behind it.
@@ -667,7 +667,7 @@ fn testQuadAt(x: f32, y: f32, depth: f32) Quad {
 const test_scene_target = SceneTarget{
     // Never dereferenced: `render` fails before it touches the device, and `size()`/the formats come
     // from `desc`.
-    .graphics = undefined,
+    .gpu = undefined,
     .desc = .{ .size = .{ .width = 800, .height = 600 } },
     .color = .{ .value = 0 },
     .depth = null,

@@ -6,14 +6,14 @@ const asset_names = @import("asset_names");
 const Event = engine.WindowSystem.Event;
 
 const WindowHandle = engine.WindowSystem.WindowHandle;
-const SurfaceHandle = engine.Graphics.SurfaceHandle;
+const SurfaceHandle = engine.Gpu.SurfaceHandle;
 const Frame = engine.Frame;
 
 const Application = @This();
 
 pub const config = engine.application.Config{
     .window_system = .{ .glfw = .{} },
-    .graphics = .{ .vulkan = .{ .enable_rendering = true, .enable_presentation = true } },
+    .gpu = .{ .vulkan = .{ .enable_rendering = true, .enable_presentation = true } },
 };
 
 const RuntimeContext = engine.application.RuntimeContext(config);
@@ -54,7 +54,7 @@ atlas_handle: engine.asset.AtlasHandle,
 /// frame to submit quads is the access pattern, and it is the shape entity storage is headed for.
 const Sprite = struct {
     transform: math.Transform2D,
-    texture: engine.Graphics.Texture.Handle,
+    texture: engine.Gpu.Texture.Handle,
     source: ?math.Rectf = null,
     source_rotated: bool = false,
     tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
@@ -109,18 +109,18 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     // surface format this machine's driver offers. `FullscreenPass` converts on the way out.
     const scene = try ctx.allocator.create(engine.SceneTarget);
     errdefer ctx.allocator.destroy(scene);
-    scene.* = try engine.SceneTarget.init(ctx.graphics(), .{
+    scene.* = try engine.SceneTarget.init(ctx.gpu(), .{
         .size = window_spec.size,
         .depth_format = .d32_sfloat,
     });
     errdefer scene.deinit();
 
     // Pass 1: quads into the scene target, depth tested.
-    var scene_renderer = try engine.BatchRenderer.init(ctx.allocator, ctx.graphics(), scene, .{});
+    var scene_renderer = try engine.BatchRenderer.init(ctx.allocator, ctx.gpu(), scene, .{});
     errdefer scene_renderer.deinit();
 
     // Pass 2: the scene copied onto the surface. No camera and no quad — see `FullscreenPass`.
-    var blit = try engine.FullscreenPass.init(ctx.graphics(), .{ .surface = surface_handle });
+    var blit = try engine.FullscreenPass.init(ctx.gpu(), .{ .surface = surface_handle });
     errdefer blit.deinit();
 
     var sprites: std.ArrayList(Sprite) = .empty;
@@ -310,7 +310,7 @@ pub fn onEvent(self: *Application, evt: Event) !bool {
 /// `0xFFFFFFFF` and the swapchain has nothing to go on but the size it was last given, so without
 /// this it rebuilds itself at the old size forever.
 fn resizeTargets(self: *Application, size: math.Size2Du) !void {
-    try self.runtime_ctx.graphics().resizeSurface(self.surface_handle, size);
+    try self.runtime_ctx.gpu().resizeSurface(self.surface_handle, size);
     try self.scene.resize(size);
 }
 

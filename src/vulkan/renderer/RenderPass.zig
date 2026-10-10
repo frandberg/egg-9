@@ -2,7 +2,7 @@ const math = @import("math");
 const vk = @import("vulkan");
 const engine_core = @import("core");
 
-const Gfx = engine_core.Graphics;
+const Gpu = engine_core.Gpu;
 const rendering = engine_core.rendering;
 const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../Resources/Manager.zig").ResourceManager;
@@ -164,19 +164,19 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.endRendering();
         }
 
-        pub fn bindPipeline(self: *const Self, pipeline_handle: Gfx.Pipeline.Handle) !void {
+        pub fn bindPipeline(self: *const Self, pipeline_handle: Gpu.Pipeline.Handle) !void {
             const pipeline = self.resources.getPipeline(pipeline_handle) orelse return error.PipelineNotFound;
             self.cmd_buffer.bindPipeline(.graphics, pipeline.handle);
         }
 
-        pub fn bindShaderData(self: *const Self, layout_handle: Gfx.PipelineLayout.Handle, set_handle: Gfx.ShaderData.SetHandle, slot: u32) !void {
+        pub fn bindShaderData(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle, set_handle: Gpu.ShaderData.SetHandle, slot: u32) !void {
             const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;
             const set = self.resources.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
 
             self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, slot, &.{set.handle}, &.{});
         }
 
-        pub fn setShaderConstants(self: *const Self, layout_handle: Gfx.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
+        pub fn setShaderConstants(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
             if (bytes.len == 0) return;
             const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;
             const size: u32 = @intCast(bytes.len);
@@ -184,7 +184,7 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.pushConstants(layout.handle, stages, offset, size, bytes.ptr);
         }
 
-        pub fn bindVertexBuffer(self: *const Self, buffer_handle: Gfx.Buffer.Handle, offset: u64) !void {
+        pub fn bindVertexBuffer(self: *const Self, buffer_handle: Gpu.Buffer.Handle, offset: u64) !void {
             const buffer = (try self.resources.getBuffer(buffer_handle, self.frame_index)) orelse
                 return error.BufferNotFound;
 
@@ -193,7 +193,7 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.bindVertexBuffers(0, &buffers, &offsets);
         }
 
-        pub fn bindIndexBuffer(self: *const Self, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: rendering.IndexType) !void {
+        pub fn bindIndexBuffer(self: *const Self, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.IndexType) !void {
             const buffer = (try self.resources.getBuffer(buffer_handle, self.frame_index)) orelse
                 return error.BufferNotFound;
 
@@ -229,7 +229,7 @@ pub fn RenderPass(comptime frames: u32) type {
             };
         }
 
-        fn attachmentUsesTarget(desc: rendering.RenderPass.Desc, target_handle: Gfx.OffscreenTarget.Handle) bool {
+        fn attachmentUsesTarget(desc: rendering.RenderPass.Desc, target_handle: Gpu.OffscreenTarget.Handle) bool {
             for (desc.color_attachments) |attachment| {
                 if (attachment.target == .offscreen and attachment.target.offscreen.eql(target_handle)) return true;
             }
@@ -241,7 +241,7 @@ pub fn RenderPass(comptime frames: u32) type {
 
         fn acquireSurfaceAttachment(
             resource_manager: *ResourceManager(frames),
-            surface_handle: Gfx.SurfaceHandle,
+            surface_handle: Gpu.SurfaceHandle,
         ) anyerror!?AcquiredAttachment {
             const image = try resource_manager.acquireSurfaceImage(surface_handle) orelse return null;
             // A swapchain image is always colour, and is owed back in `present` layout at frame end.

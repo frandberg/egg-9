@@ -3,7 +3,7 @@ const asset_module = @import("asset");
 
 pub const math = @import("math");
 pub const WindowSystem = Core.WindowSystem;
-pub const Graphics = Core.Graphics;
+pub const Gpu = Core.Gpu;
 pub const rendering = Core.rendering;
 pub const Frame = Core.rendering.Frame;
 pub const CommandBuffer = Core.rendering.CommandBuffer;

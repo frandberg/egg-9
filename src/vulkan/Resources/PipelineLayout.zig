@@ -3,16 +3,16 @@ const vk = @import("vulkan");
 
 const engine_core = @import("core");
 
-const Gfx = engine_core.Graphics;
+const Gpu = engine_core.Gpu;
 
 handle: vk.PipelineLayout,
-shader_constants: []const Gfx.ShaderConstants.Range,
+shader_constants: []const Gpu.ShaderConstants.Range,
 
 const PipelineLayout = @This();
 
 pub const Desc = struct {
     shader_data_layouts: []const vk.DescriptorSetLayout = &.{},
-    shader_constants: []const Gfx.ShaderConstants.Range = &.{},
+    shader_constants: []const Gpu.ShaderConstants.Range = &.{},
 };
 
 pub fn create(
@@ -21,7 +21,7 @@ pub fn create(
     desc: Desc,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) !PipelineLayout {
-    const shader_constants = try allocator.dupe(Gfx.ShaderConstants.Range, desc.shader_constants);
+    const shader_constants = try allocator.dupe(Gpu.ShaderConstants.Range, desc.shader_constants);
     errdefer allocator.free(shader_constants);
 
     const push_constant_ranges = try allocator.alloc(vk.PushConstantRange, desc.shader_constants.len);
@@ -73,7 +73,7 @@ pub fn shaderConstantStages(self: *const PipelineLayout, offset: u32, size: u32)
     return stages;
 }
 
-fn shaderStages(visibility: Gfx.ShaderData.Visibility) vk.ShaderStageFlags {
+fn shaderStages(visibility: Gpu.ShaderData.Visibility) vk.ShaderStageFlags {
     return .{
         .vertex_bit = visibility.vertex,
         .fragment_bit = visibility.fragment,

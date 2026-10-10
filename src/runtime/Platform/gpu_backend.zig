@@ -1,14 +1,14 @@
 const std = @import("std");
 const core = @import("core");
-const Graphics = core.Graphics;
+const Gpu = core.Gpu;
 const vulkan = @import("vulkan_api");
 const install_options = @import("install_options");
 
-pub const Bootstrap = union(core.GraphicsApi) {
+pub const Bootstrap = union(core.GpuApi) {
     vulkan: vulkan.Loader,
 
     pub fn init(
-        api: core.GraphicsApi,
+        api: core.GpuApi,
         window_system_api: ?core.WindowSystemApi,
         allocator: std.mem.Allocator,
         environ: *std.process.Environ.Map,
@@ -31,10 +31,10 @@ pub const Bootstrap = union(core.GraphicsApi) {
     }
 };
 
-pub fn GraphicsBackend(
-    comptime config: Graphics.Config,
+pub fn GpuBackend(
+    comptime config: Gpu.Config,
 ) type {
-    return union(core.GraphicsApi) {
+    return union(core.GpuApi) {
         const VulkanBackend = switch (config) {
             .vulkan => |vulkan_config| vulkan.Backend(vulkan_config),
         };
@@ -95,9 +95,9 @@ pub fn GraphicsBackend(
             }
         }
 
-        pub fn graphicsContext(self: *Self) Graphics.Context {
+        pub fn gpuContext(self: *Self) Gpu.Context {
             return switch (self.*) {
-                .vulkan => |*vulkan_backend| vulkan_backend.graphicsContext(),
+                .vulkan => |*vulkan_backend| vulkan_backend.gpuContext(),
             };
         }
     };

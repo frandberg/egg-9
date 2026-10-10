@@ -18,4 +18,4 @@ pub const OffscreenTarget = @import("OffscreenTarget.zig");
 pub const PipelineLayout = @import("PipelineLayout.zig");
 pub const Pipeline = @import("Pipeline.zig");
 
-pub const Config = @import("config").GraphicsConfig;
+pub const Config = @import("config").GpuConfig;

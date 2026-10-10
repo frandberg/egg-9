@@ -12,7 +12,7 @@ const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
 
-const Graphics = core.Graphics;
+const Gpu = core.Gpu;
 const ImageLoader = @import("ImageLoader.zig");
 
 pub const Config = core.Config;
@@ -21,7 +21,7 @@ pub const Config = core.Config;
 /// The resource an asset became. Access returns these directly, so nothing on the read path has to
 /// consult the manifest.
 const LoadedTexture = struct {
-    handle: Graphics.Texture.Handle,
+    handle: Gpu.Texture.Handle,
     /// The upload ticket covering this texture's copy. It is only resident once the transfer queue
     /// has passed this value — see `Manager.texture`.
     upload_ticket: u64,
@@ -42,7 +42,7 @@ const Loaded = union(asset.Kind) {
     texture: LoadedTexture,
     /// Kept resident so a pipeline can be rebuilt without re-reading the file. `entry_point` is
     /// borrowed from the manifest metadata, which lives as long as the manager's arena.
-    shader: Graphics.Pipeline.ShaderCode,
+    shader: Gpu.Pipeline.ShaderCode,
     atlas: LoadedAtlas,
 };
 
@@ -59,7 +59,7 @@ pub fn Manager(comptime config: Config) type {
         io: std.Io,
         /// Present only when the platform has a GPU. `texture` is a compile error otherwise; everything
         /// else here works headless.
-        graphics: if (config.hasGraphics()) Graphics.Context else void,
+        gpu: if (config.hasGpu()) Gpu.Context else void,
         /// Everything `manifest` borrows lives in this arena, including the JSON-parsed strings.
         arena: std.heap.ArenaAllocator,
         manifest: asset.Manifest,
@@ -71,7 +71,7 @@ pub fn Manager(comptime config: Config) type {
         pub fn init(
             allocator: std.mem.Allocator,
             io: std.Io,
-            graphics: if (config.hasGraphics()) Graphics.Context else void,
+            gpu: if (config.hasGpu()) Gpu.Context else void,
             artifact_root: []const u8,
         ) !Self {
             var arena: std.heap.ArenaAllocator = .init(allocator);
@@ -93,7 +93,7 @@ pub fn Manager(comptime config: Config) type {
             return .{
                 .allocator = allocator,
                 .io = io,
-                .graphics = graphics,
+                .gpu = gpu,
                 .arena = arena,
                 .manifest = manifest,
                 .artifact_root = owned_root,
@@ -104,10 +104,10 @@ pub fn Manager(comptime config: Config) type {
             var it = self.loaded.iterator();
             while (it.next()) |kv| {
                 switch (kv.value_ptr.*) {
-                    .texture => |loaded_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_texture.handle),
+                    .texture => |loaded_texture| if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_texture.handle),
                     .shader => |shader| self.allocator.free(shader.code),
                     .atlas => |loaded_atlas| {
-                        if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_atlas.page.handle);
+                        if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_atlas.page.handle);
                         var arena = loaded_atlas.arena;
                         arena.deinit();
                     },
@@ -124,8 +124,8 @@ pub fn Manager(comptime config: Config) type {
         /// This is where the cost lives — a PNG decode plus a staging upload — which is exactly why it is
         /// separate from `texture`. Call it off the hot path.
         pub fn loadTexture(self: *Self, handle: asset.TextureHandle) !void {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Texture assets require graphics to be configured.");
+            if (comptime !config.hasGpu()) {
+                @compileError("Texture assets require gpu to be configured.");
             }
             const asset_handle: asset.Handle = .{ .texture = handle };
             if (self.loaded.contains(asset_handle)) return;
@@ -139,7 +139,7 @@ pub fn Manager(comptime config: Config) type {
             };
 
             const loaded_texture = try self.loadImageAsTexture(entry.artifact_path, metadata.color_space);
-            errdefer self.graphics.destroyTexture(loaded_texture.handle);
+            errdefer self.gpu.destroyTexture(loaded_texture.handle);
 
             try self.loaded.put(self.allocator, asset_handle, .{ .texture = loaded_texture });
         }
@@ -147,8 +147,8 @@ pub fn Manager(comptime config: Config) type {
         /// Decode an image artifact and stage its upload. Shared by `loadTexture` and `loadAtlas` — an
         /// atlas page is an ordinary image, it just belongs to the atlas rather than to an asset of its own.
         fn loadImageAsTexture(self: *Self, artifact_path: []const u8, color_space: asset.texture.ColorSpace) !LoadedTexture {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Texture assets require graphics to be configured.");
+            if (comptime !config.hasGpu()) {
+                @compileError("Texture assets require gpu to be configured.");
             }
 
             const path = try self.resolve(artifact_path);
@@ -157,26 +157,26 @@ pub fn Manager(comptime config: Config) type {
             var image = try ImageLoader.loadRgba8(self.allocator, self.io, path);
             defer image.deinit(self.allocator);
 
-            const gpu_texture = try self.graphics.createTexture(.{
+            const gpu_texture = try self.gpu.createTexture(.{
                 .size = image.size(),
                 .format = switch (color_space) {
                     .srgb => .r8g8b8a8_srgb,
                     .linear => .r8g8b8a8_unorm,
                 },
             });
-            errdefer self.graphics.destroyTexture(gpu_texture);
+            errdefer self.gpu.destroyTexture(gpu_texture);
 
             try self.upload(gpu_texture, image);
 
             // Staged, not yet copied. The ticket names the batch this upload rides in, so access can tell
             // whether the GPU has actually finished with it.
-            return .{ .handle = gpu_texture, .upload_ticket = self.graphics.pendingUploadTicket() };
+            return .{ .handle = gpu_texture, .upload_ticket = self.gpu.pendingUploadTicket() };
         }
 
         /// Reads an atlas's layout and uploads the page image the layout names. Idempotent.
         pub fn loadAtlas(self: *Self, handle: asset.AtlasHandle) !void {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Atlas assets require graphics to be configured.");
+            if (comptime !config.hasGpu()) {
+                @compileError("Atlas assets require gpu to be configured.");
             }
             const asset_handle: asset.Handle = .{ .atlas = handle };
             if (self.loaded.contains(asset_handle)) return;
@@ -212,7 +212,7 @@ pub fn Manager(comptime config: Config) type {
             defer self.allocator.free(page_artifact_path);
 
             const page = try self.loadImageAsTexture(page_artifact_path, metadata.color_space);
-            errdefer self.graphics.destroyTexture(page.handle);
+            errdefer self.gpu.destroyTexture(page.handle);
 
             try self.loaded.put(self.allocator, asset_handle, .{ .atlas = .{
                 .page = page,
@@ -224,11 +224,11 @@ pub fn Manager(comptime config: Config) type {
         /// The loaded atlas, or `null` until its page is resident. Never loads and never fails, like
         /// `texture`.
         pub fn atlas(self: *const Self, handle: asset.AtlasHandle) ?core.Atlas {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Atlas assets require graphics to be configured.");
+            if (comptime !config.hasGpu()) {
+                @compileError("Atlas assets require gpu to be configured.");
             }
             const loaded = self.loaded.get(.{ .atlas = handle }) orelse return null;
-            const completed = self.graphics.completedUploads() catch return null;
+            const completed = self.gpu.completedUploads() catch return null;
             if (loaded.atlas.page.upload_ticket > completed) return null;
             return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout };
         }
@@ -241,12 +241,12 @@ pub fn Manager(comptime config: Config) type {
         /// Uploads run on the transfer queue independently of frames, so a texture loaded now typically
         /// becomes available a short time later. Callers substitute a placeholder until then — see
         /// `core.Assets`.
-        pub fn texture(self: *const Self, handle: asset.TextureHandle) ?Graphics.Texture.Handle {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Texture assets require graphics to be configured.");
+        pub fn texture(self: *const Self, handle: asset.TextureHandle) ?Gpu.Texture.Handle {
+            if (comptime !config.hasGpu()) {
+                @compileError("Texture assets require gpu to be configured.");
             }
             const loaded = self.loaded.get(.{ .texture = handle }) orelse return null;
-            const completed = self.graphics.completedUploads() catch return null;
+            const completed = self.gpu.completedUploads() catch return null;
             if (loaded.texture.upload_ticket > completed) return null;
             return loaded.texture.handle;
         }
@@ -254,8 +254,8 @@ pub fn Manager(comptime config: Config) type {
         /// Block until `handle`'s upload has completed. Intended for load-time paths where blocking is
         /// appropriate; anything rendering every frame should poll `texture` and use a placeholder instead.
         pub fn waitUntilResident(self: *Self, handle: asset.Handle) !void {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Texture assets require graphics to be configured.");
+            if (comptime !config.hasGpu()) {
+                @compileError("Texture assets require gpu to be configured.");
             }
             const loaded = self.loaded.get(handle) orelse return error.AssetNotLoaded;
             const ticket = switch (loaded) {
@@ -266,19 +266,19 @@ pub fn Manager(comptime config: Config) type {
             };
 
             // Nothing will complete if the batch is still sitting unsubmitted.
-            try self.graphics.flushUploads();
+            try self.gpu.flushUploads();
 
-            while (ticket > try self.graphics.completedUploads()) {
+            while (ticket > try self.gpu.completedUploads()) {
                 std.atomic.spinLoopHint();
             }
         }
 
         /// Copies row by row using the pitch the backend actually handed back. A flat `@memcpy` only works
         /// while the staging pitch happens to be tight.
-        fn upload(self: *Self, gpu_texture: Graphics.Texture.Handle, image: ImageLoader.DecodedImage) !void {
+        fn upload(self: *Self, gpu_texture: Gpu.Texture.Handle, image: ImageLoader.DecodedImage) !void {
             const size = image.size();
-            const write = try self.graphics.beginTextureWrite(gpu_texture, .{ .size = size });
-            errdefer self.graphics.cancelTextureWrite(write);
+            const write = try self.gpu.beginTextureWrite(gpu_texture, .{ .size = size });
+            errdefer self.gpu.cancelTextureWrite(write);
 
             const source = image.rgbaBytes();
             const source_pitch: usize = @as(usize, size.width) * 4;
@@ -287,10 +287,10 @@ pub fn Manager(comptime config: Config) type {
                 @memcpy(destination, source[row * source_pitch ..][0..source_pitch]);
             }
 
-            try self.graphics.endTextureWrite(write);
+            try self.gpu.endTextureWrite(write);
         }
 
-        /// Reads the SPIR-V. Idempotent, like `loadTexture`, and works without graphics — this touches no
+        /// Reads the SPIR-V. Idempotent, like `loadTexture`, and works without a GPU — this touches no
         /// GPU, it just reads bytes.
         pub fn loadShader(self: *Self, handle: asset.ShaderHandle) !void {
             const asset_handle: asset.Handle = .{ .shader = handle };
@@ -315,7 +315,7 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// The loaded SPIR-V, or null if it has not been loaded. Never loads and never fails.
-        pub fn shaderCode(self: *const Self, handle: asset.ShaderHandle) ?Graphics.Pipeline.ShaderCode {
+        pub fn shaderCode(self: *const Self, handle: asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode {
             const loaded = self.loaded.get(.{ .shader = handle }) orelse return null;
             return loaded.shader;
         }
@@ -342,10 +342,10 @@ pub fn Manager(comptime config: Config) type {
         pub fn unload(self: *Self, handle: asset.Handle) void {
             const kv = self.loaded.fetchRemove(handle) orelse return;
             switch (kv.value) {
-                .texture => |loaded_texture| if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_texture.handle),
+                .texture => |loaded_texture| if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_texture.handle),
                 .shader => |shader| self.allocator.free(shader.code),
                 .atlas => |loaded_atlas| {
-                    if (comptime config.hasGraphics()) self.graphics.destroyTexture(loaded_atlas.page.handle);
+                    if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_atlas.page.handle);
                     var arena = loaded_atlas.arena;
                     arena.deinit();
                 },
@@ -368,7 +368,7 @@ pub fn Manager(comptime config: Config) type {
 comptime {
     // A build with no GPU must still instantiate the manager: `texture` is the only gated
     // operation, and the paths that merely *mention* textures (`deinit`, `unload`) have to compile
-    // with `graphics` erased to `void`. Referencing them forces analysis, so this is a real check
+    // with `gpu` erased to `void`. Referencing them forces analysis, so this is a real check
     // rather than a comment — it runs on every build.
     const Headless = Manager(.{});
     _ = &Headless.init;

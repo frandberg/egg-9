@@ -58,7 +58,7 @@ pub fn device(comptime cfg: config.VulkanConfig) !*Backend(cfg) {
 
 fn Shared(comptime cfg: config.VulkanConfig) type {
     return struct {
-        // Heap-allocated so the backend never moves: `graphicsContext()` hands out a pointer to it.
+        // Heap-allocated so the backend never moves: `gpuContext()` hands out a pointer to it.
         const State = struct {
             environ: std.process.Environ.Map,
             loader: Loader,

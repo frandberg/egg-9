@@ -1,14 +1,14 @@
-//! `Graphics.Limits` as the device reports it.
+//! `Gpu.Limits` as the device reports it.
 
 const std = @import("std");
-const gpu = @import("harness.zig");
+const harness = @import("harness.zig");
 
 test "the bindless limit is the update-after-bind one, and the query actually ran" {
-    const backend = try gpu.device(gpu.headless(3));
+    const backend = try harness.device(harness.headless(3));
     const vulkan_core = &backend.core;
 
     const ordinary = vulkan_core.instance.getPhysicalDeviceProperties(vulkan_core.physical_device).limits;
-    const bindless = backend.graphicsContext().limits().max_bindless_textures;
+    const bindless = backend.gpuContext().limits().max_bindless_textures;
 
     // A `p_next` chain wired wrong leaves the indexing properties zeroed, so this reads 0. The spec
     // requires each update-after-bind limit to be at least its ordinary counterpart, so anything

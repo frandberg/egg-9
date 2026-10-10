@@ -2,7 +2,7 @@
 //!
 //! Always present: loading files off disk has no platform constraint, so there is no config flag
 //! for it. What *is* gated is the individual operation — `texture` uploads to a GPU and so is a
-//! compile error in a build without graphics, while `shaderCode` and `unload` are always available.
+//! compile error in a build without a GPU, while `shaderCode` and `unload` are always available.
 //!
 //! Modelled on `core.Presentation`: a fat pointer whose implementation lives in `src/runtime/`
 //! (`runtime/AssetManager/`, adapted by `runtime/assets.zig`). `core` cannot import `runtime`, so
@@ -21,7 +21,7 @@
 //! bindless removed the padding and the texture with it.
 
 const asset = @import("asset");
-const Graphics = @import("../graphics/Graphics.zig");
+const Gpu = @import("../gpu/gpu.zig");
 const config_mod = @import("config");
 
 pub const Config = config_mod.Config;
@@ -47,8 +47,8 @@ pub fn Assets(comptime config: Config) type {
         /// Use `waitUntilResident` where blocking is acceptable (startup), or poll `texture` every
         /// frame where it is not.
         pub fn loadTexture(self: Self, handle: TextureHandle) !void {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Texture assets require graphics to be configured.");
+            if (comptime !config.hasGpu()) {
+                @compileError("Texture assets require gpu to be configured.");
             }
             return self.vtab.loadTexture(self.ctx, handle);
         }
@@ -59,8 +59,8 @@ pub fn Assets(comptime config: Config) type {
         /// For load-time paths only. A system that runs every frame should poll `texture` and draw
         /// a placeholder while it is `null`, rather than stalling on the GPU.
         pub fn waitUntilResident(self: Self, handle: Handle) !void {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Texture assets require graphics to be configured.");
+            if (comptime !config.hasGpu()) {
+                @compileError("Texture assets require gpu to be configured.");
             }
             return self.vtab.waitUntilResident(self.ctx, handle);
         }
@@ -71,8 +71,8 @@ pub fn Assets(comptime config: Config) type {
         /// only call needed — and the page is subject to the same residency rule as any texture:
         /// `atlas` keeps returning `null` until the transfer queue has finished the copy.
         pub fn loadAtlas(self: Self, handle: AtlasHandle) !void {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Atlas assets require graphics to be configured.");
+            if (comptime !config.hasGpu()) {
+                @compileError("Atlas assets require gpu to be configured.");
             }
             return self.vtab.loadAtlas(self.ctx, handle);
         }
@@ -83,29 +83,29 @@ pub fn Assets(comptime config: Config) type {
         /// unloaded. Resolve it per frame rather than holding it, for the reason in the module
         /// comment above.
         pub fn atlas(self: Self, handle: AtlasHandle) ?Atlas {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Atlas assets require graphics to be configured.");
+            if (comptime !config.hasGpu()) {
+                @compileError("Atlas assets require gpu to be configured.");
             }
             return self.vtab.atlas(self.ctx, handle);
         }
 
-        /// Reads a shader's SPIR-V. Idempotent. Works without graphics — it touches no GPU.
+        /// Reads a shader's SPIR-V. Idempotent. Works without a GPU — it touches no GPU.
         pub fn loadShader(self: Self, handle: ShaderHandle) !void {
             return self.vtab.loadShader(self.ctx, handle);
         }
 
         /// The GPU texture for a loaded asset, or `null` if it isn't loaded. Never loads, never
         /// fails — safe to call every frame.
-        pub fn texture(self: Self, handle: TextureHandle) ?Graphics.Texture.Handle {
-            if (comptime !config.hasGraphics()) {
-                @compileError("Texture assets require graphics to be configured.");
+        pub fn texture(self: Self, handle: TextureHandle) ?Gpu.Texture.Handle {
+            if (comptime !config.hasGpu()) {
+                @compileError("Texture assets require gpu to be configured.");
             }
             return self.vtab.texture(self.ctx, handle);
         }
 
         /// The SPIR-V for a loaded shader, or `null` if it isn't loaded. The slice stays valid
         /// until the asset is unloaded, so it may be held across pipeline creation.
-        pub fn shaderCode(self: Self, handle: ShaderHandle) ?Graphics.Pipeline.ShaderCode {
+        pub fn shaderCode(self: Self, handle: ShaderHandle) ?Gpu.Pipeline.ShaderCode {
             return self.vtab.shaderCode(self.ctx, handle);
         }
 
@@ -118,30 +118,30 @@ pub fn Assets(comptime config: Config) type {
         }
 
         pub const VTab = struct {
-            /// The texture entries are absent without graphics — there is no implementation to
+            /// The texture entries are absent without a GPU — there is no implementation to
             /// point them at, since the manager's own are compile errors in that build.
-            loadTexture: if (config.hasGraphics())
+            loadTexture: if (config.hasGpu())
                 *const fn (*anyopaque, TextureHandle) anyerror!void
             else
                 void,
-            texture: if (config.hasGraphics())
-                *const fn (*anyopaque, TextureHandle) ?Graphics.Texture.Handle
+            texture: if (config.hasGpu())
+                *const fn (*anyopaque, TextureHandle) ?Gpu.Texture.Handle
             else
                 void,
-            waitUntilResident: if (config.hasGraphics())
+            waitUntilResident: if (config.hasGpu())
                 *const fn (*anyopaque, Handle) anyerror!void
             else
                 void,
-            loadAtlas: if (config.hasGraphics())
+            loadAtlas: if (config.hasGpu())
                 *const fn (*anyopaque, AtlasHandle) anyerror!void
             else
                 void,
-            atlas: if (config.hasGraphics())
+            atlas: if (config.hasGpu())
                 *const fn (*anyopaque, AtlasHandle) ?Atlas
             else
                 void,
             loadShader: *const fn (*anyopaque, ShaderHandle) anyerror!void,
-            shaderCode: *const fn (*anyopaque, ShaderHandle) ?Graphics.Pipeline.ShaderCode,
+            shaderCode: *const fn (*anyopaque, ShaderHandle) ?Gpu.Pipeline.ShaderCode,
             unload: *const fn (*anyopaque, Handle) void,
         };
     };

@@ -33,9 +33,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   runtime service reached via `ctx.assets()`, not something an app constructs.
 - **`root.zig` is the engine's surface, and `Core` is private so that it is.** It used to be
   `pub const Core = @import("core")`, which made every curated re-export below it a second spelling
-  of something already reachable — `engine.Graphics` and `engine.Core.Graphics` being one decl — so
+  of something already reachable — `engine.Gpu` and `engine.Core.Gpu` being one decl — so
   the facade could be bypassed and nothing had to choose it. With that private, the remaining
-  duplicates became visible and went: flat `Config`/`GraphicsApi`/`WindowSystemApi`/`RuntimeContext`
+  duplicates became visible and went: flat `Config`/`GpuApi`/`WindowSystemApi`/`RuntimeContext`
   restated `application.*`, under neither spelling read by anything. `asset` is snake_case because
   it has no top-level fields, which is the root `CLAUDE.md`'s own test for a namespace.
 
@@ -45,7 +45,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   binding 0, a runtime-sized texture array at binding 1, and the layout, pool and set carrying
   them — which `BatchRenderer` and `FullscreenPass` each built by hand, four blocks of it
   byte-identical. **One instance per renderer, not one per engine**: the reasoning below about the
-  table not belonging on `Graphics.Context` is untouched, since each owner still gets its own index
+  table not belonging on `Gpu.Context` is untouched, since each owner still gets its own index
   space. Only construction and teardown are shared.
   - Handing out *elements* stays with the owners, which is the line to keep: `BatchRenderer` assigns
     from a hash map of texture handles, `FullscreenPass` takes a per-frame run from
@@ -145,7 +145,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   16-slot array that closed a batch whenever a seventeenth texture appeared and rewrote **17
   descriptors per batch every frame**. Now nothing is written per frame, and `render` issues
   **one** `drawIndexed`. Measured: 41 distinct textures render in 1 draw where the old path needed 3.
-  - **The table is *not* on `Graphics.Context`.** A draft put `textureTableLayout()`/
+  - **The table is *not* on `Gpu.Context`.** A draft put `textureTableLayout()`/
     `textureTableSet()` there; those are Vulkan descriptor concepts on the backend-*agnostic*
     contract and do not survive translation to Metal argument buffers or D3D12 descriptor heaps.
     The renderer already owns its layout, pool and sets, so owning the table is the existing model
@@ -254,7 +254,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     deferred-destruction queue to put the work on instead. `destroySampler`, `destroyPipeline`,
     `destroyPipelineLayout`, `destroyShaderDataLayout` and `destroyShaderDataSetPool` do not: nothing
     reads through them once the command buffer that bound them has been recorded. Documented on
-    `core/graphics/Context.zig` so a consumer can see it without reading the backend.
+    `core/gpu/Context.zig` so a consumer can see it without reading the backend.
     - `destroyTexture` was the one that did not wait, and it is the one where the gap mattered most.
       Its assert covers only an *open* write and `hasPendingBatch` only an *unsubmitted* transfer
       batch; neither covers a submitted-but-unfinished copy, or an in-flight frame whose bindless

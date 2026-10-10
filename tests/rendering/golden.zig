@@ -34,7 +34,7 @@ const vulkan = @import("vulkan_api");
 const zigimg = @import("zigimg");
 
 const math = engine.math;
-const Graphics = engine.Graphics;
+const Gpu = engine.Gpu;
 
 const size = math.Size2Du{ .width = 64, .height = 64 };
 const reference_path = "tests/rendering/references/scene.png";
@@ -61,27 +61,27 @@ test "the readback is of the frame that drew the scene, at depth 3" {
     try expectScene(3, .r8g8b8a8_srgb);
 }
 
-fn expectScene(comptime frames: u32, output_format: Graphics.Format.Color) !void {
+fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
-    const graphics = backend.graphicsContext();
+    const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
-    const fixtures = try Fixtures.init(graphics);
-    defer fixtures.deinit(graphics);
+    const fixtures = try Fixtures.init(gpu);
+    defer fixtures.deinit(gpu);
 
-    var scene = try engine.SceneTarget.init(graphics, .{ .size = size, .depth_format = .d32_sfloat });
+    var scene = try engine.SceneTarget.init(gpu, .{ .size = size, .depth_format = .d32_sfloat });
     defer scene.deinit();
-    var batch = try engine.BatchRenderer.init(allocator, graphics, &scene, .{});
+    var batch = try engine.BatchRenderer.init(allocator, gpu, &scene, .{});
     defer batch.deinit();
 
-    const output_desc = Graphics.OffscreenTarget.Desc{ .size = size, .format = .{ .color = output_format }, .readable = true };
-    const output = try graphics.createOffscreenTarget(output_desc);
-    defer graphics.destroyOffscreenTarget(output);
-    var blit = try engine.FullscreenPass.init(graphics, .{ .offscreen = output });
+    const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = output_format }, .readable = true };
+    const output = try gpu.createOffscreenTarget(output_desc);
+    defer gpu.destroyOffscreenTarget(output);
+    var blit = try engine.FullscreenPass.init(gpu, .{ .offscreen = output });
     defer blit.deinit();
 
-    const readback = try graphics.createReadbackBuffer(Graphics.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
-    defer graphics.destroyBuffer(readback);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    defer gpu.destroyBuffer(readback);
 
     // One world unit per pixel, so every quad edge below falls on a pixel boundary and every texel
     // is sampled at its centre — which is what makes linear filtering exact here.
@@ -100,7 +100,7 @@ fn expectScene(comptime frames: u32, output_format: Graphics.Format.Color) !void
         try backend.submit();
     }
 
-    const pixels = try graphics.readbackBytes(readback);
+    const pixels = try gpu.readbackBytes(readback);
     try expectProbes(pixels);
     try expectReference(allocator, pixels);
 }
@@ -110,13 +110,13 @@ fn expectScene(comptime frames: u32, output_format: Graphics.Format.Color) !void
 /// 0 or 255, which decode identically either way.
 const Fixtures = struct {
     /// 1x1 white, for the quads that are all tint.
-    solid: Graphics.Texture.Handle,
+    solid: Gpu.Texture.Handle,
     /// 16x16 in four 8x8 quadrants: red, green / blue, white. Drawn 1:1, so a V flip swaps the rows
     /// and a U mirror swaps the columns — both of which a symmetric texture would hide.
-    quadrants: Graphics.Texture.Handle,
+    quadrants: Gpu.Texture.Handle,
     /// 32x16: a magenta decoy cell on the left, and on the right a cell in quadrants yellow, cyan /
     /// white, black. Sampling the decoy at all means the sub-rect was ignored.
-    atlas: Graphics.Texture.Handle,
+    atlas: Gpu.Texture.Handle,
 
     const red = [4]u8{ 255, 0, 0, 255 };
     const green = [4]u8{ 0, 255, 0, 255 };
@@ -127,57 +127,57 @@ const Fixtures = struct {
     const black = [4]u8{ 0, 0, 0, 255 };
     const magenta = [4]u8{ 255, 0, 255, 255 };
 
-    fn init(graphics: Graphics.Context) !Fixtures {
-        const white_texture = try texture(graphics, 1, 1, struct {
+    fn init(gpu: Gpu.Context) !Fixtures {
+        const white_texture = try texture(gpu, 1, 1, struct {
             fn at(_: usize, _: usize) [4]u8 {
                 return white;
             }
         }.at);
-        errdefer graphics.destroyTexture(white_texture);
+        errdefer gpu.destroyTexture(white_texture);
 
-        const quadrants = try texture(graphics, 16, 16, struct {
+        const quadrants = try texture(gpu, 16, 16, struct {
             fn at(x: usize, y: usize) [4]u8 {
                 return quadrant(x, y, 8, .{ red, green, blue, white });
             }
         }.at);
-        errdefer graphics.destroyTexture(quadrants);
+        errdefer gpu.destroyTexture(quadrants);
 
-        const atlas = try texture(graphics, 32, 16, struct {
+        const atlas = try texture(gpu, 32, 16, struct {
             fn at(x: usize, y: usize) [4]u8 {
                 if (x < 16) return magenta;
                 return quadrant(x - 16, y, 8, .{ yellow, cyan, white, black });
             }
         }.at);
-        errdefer graphics.destroyTexture(atlas);
+        errdefer gpu.destroyTexture(atlas);
 
         // Uploads go through the transfer queue; the scene must not sample one before it lands. The
         // ticket is read *before* the flush: it names the next submission, so read after, it names one
         // that never comes and this spins forever.
-        const ticket = graphics.pendingUploadTicket();
-        try graphics.flushUploads();
-        while (try graphics.completedUploads() < ticket) std.atomic.spinLoopHint();
+        const ticket = gpu.pendingUploadTicket();
+        try gpu.flushUploads();
+        while (try gpu.completedUploads() < ticket) std.atomic.spinLoopHint();
 
         return .{ .solid = white_texture, .quadrants = quadrants, .atlas = atlas };
     }
 
-    fn deinit(self: Fixtures, graphics: Graphics.Context) void {
-        graphics.destroyTexture(self.atlas);
-        graphics.destroyTexture(self.quadrants);
-        graphics.destroyTexture(self.solid);
+    fn deinit(self: Fixtures, gpu: Gpu.Context) void {
+        gpu.destroyTexture(self.atlas);
+        gpu.destroyTexture(self.quadrants);
+        gpu.destroyTexture(self.solid);
     }
 
     fn quadrant(x: usize, y: usize, half: usize, colours: [4][4]u8) [4]u8 {
         return colours[@as(usize, @intFromBool(y >= half)) * 2 + @intFromBool(x >= half)];
     }
 
-    fn texture(graphics: Graphics.Context, comptime width: u32, comptime height: u32, comptime at: fn (usize, usize) [4]u8) !Graphics.Texture.Handle {
+    fn texture(gpu: Gpu.Context, comptime width: u32, comptime height: u32, comptime at: fn (usize, usize) [4]u8) !Gpu.Texture.Handle {
         var bytes: [width * height * 4]u8 = undefined;
         for (0..height) |y| for (0..width) |x| {
             bytes[(y * width + x) * 4 ..][0..4].* = at(x, y);
         };
-        const handle = try graphics.createTexture(.{ .size = .{ .width = width, .height = height }, .format = .r8g8b8a8_srgb });
-        errdefer graphics.destroyTexture(handle);
-        try graphics.uploadTextureSlice(handle, .{ .size = .{ .width = width, .height = height } }, &bytes);
+        const handle = try gpu.createTexture(.{ .size = .{ .width = width, .height = height }, .format = .r8g8b8a8_srgb });
+        errdefer gpu.destroyTexture(handle);
+        try gpu.uploadTextureSlice(handle, .{ .size = .{ .width = width, .height = height } }, &bytes);
         return handle;
     }
 };

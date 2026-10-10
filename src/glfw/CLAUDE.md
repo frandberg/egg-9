@@ -1,6 +1,6 @@
 # src/glfw/
 
-`src/glfw/` implements the window-system side the same way `src/vulkan/` implements the graphics
+`src/glfw/` implements the window-system side the same way `src/vulkan/` implements the GPU
 side — a concrete backend behind a `core` interface. See `src/vulkan/CLAUDE.md` for that shape,
 including the `*_integration` convention for modules bridging the two.
 

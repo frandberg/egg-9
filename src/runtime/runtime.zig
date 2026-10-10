@@ -1,7 +1,7 @@
 const std = @import("std");
 const core = @import("core");
 const window_system_backend = @import("Platform/window_system_backend.zig");
-const graphics_backend = @import("Platform/graphics_backend.zig");
+const gpu_backend = @import("Platform/gpu_backend.zig");
 const presentation = @import("presentation.zig");
 const assets = @import("assets.zig");
 const AssetManager = @import("AssetManager/Manager.zig").Manager;
@@ -12,12 +12,12 @@ const InputState = @import("InputState.zig");
 pub const Config = core.Config;
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
-const GraphicsBackend = graphics_backend.GraphicsBackend;
+const GpuBackend = gpu_backend.GpuBackend;
 
 pub fn Runtime(comptime config: Config) type {
     config.validate();
 
-    const GfxBackend = GraphicsBackend(config.graphics orelse core.Graphics.Config{
+    const ConfiguredGpuBackend = GpuBackend(config.gpu orelse core.Gpu.Config{
         .vulkan = .{ .enable_rendering = false, .enable_presentation = false },
     });
 
@@ -36,11 +36,11 @@ pub fn Runtime(comptime config: Config) type {
         shutdown: shutdown.State = .{},
 
         window_system: if (config.hasWindowSystem()) WindowSystemBackend else void,
-        graphics: if (config.hasGraphics()) GfxBackend else void,
+        gpu: if (config.hasGpu()) ConfiguredGpuBackend else void,
         /// The Vulkan loader, held for its whole life rather than dropped at the end of `init`: it owns
-        /// the dynamic library every entry point was resolved from, so it has to outlive `graphics` and
+        /// the dynamic library every entry point was resolved from, so it has to outlive `gpu` and
         /// be closed after it.
-        gfx_bootstrap: if (config.hasGraphics()) graphics_backend.Bootstrap else void,
+        gpu_bootstrap: if (config.hasGpu()) gpu_backend.Bootstrap else void,
         asset_manager: AssetManager(config),
 
         pub const Application = core.application.Application(config);
@@ -55,7 +55,7 @@ pub fn Runtime(comptime config: Config) type {
         /// **Every subsystem is built directly into `runtime`, and every `errdefer` names
         /// `runtime.<field>` rather than a local.** That is not a style choice. The backends hold their
         /// hash maps and array lists *by value*, so once a local has been copied into `runtime` the two
-        /// stop sharing state: anything allocated through `runtime.graphics` — by the asset manager, or
+        /// stop sharing state: anything allocated through `runtime.gpu` — by the asset manager, or
         /// by the app inside `initApplication` — grows maps whose headers the local never sees.
         /// Unwinding through the local then frees the stale headers and leaks everything added since.
         /// That was real: a failing `onInit` leaked seven allocations made inside `ResourceManager` and
@@ -69,7 +69,7 @@ pub fn Runtime(comptime config: Config) type {
             errdefer allocator.destroy(runtime);
 
             const window_system_api: ?core.WindowSystemApi = if (config.window_system) |ws| std.meta.activeTag(ws) else null;
-            const graphics_api: ?core.GraphicsApi = if (config.graphics) |gfx| std.meta.activeTag(gfx) else null;
+            const gpu_api: ?core.GpuApi = if (config.gpu) |gfx| std.meta.activeTag(gfx) else null;
 
             // Everything that owns nothing yet, so the fields below can be filled in place. `is_running`
             // in particular has to hold its initial value before `shutdown.install` takes its address —
@@ -84,8 +84,8 @@ pub fn Runtime(comptime config: Config) type {
                 .fixed_time_step = desc.fixed_time_step,
                 .controls = .{},
                 .window_system = undefined,
-                .graphics = undefined,
-                .gfx_bootstrap = undefined,
+                .gpu = undefined,
+                .gpu_bootstrap = undefined,
                 .asset_manager = undefined,
                 .shutdown = .{},
             };
@@ -98,17 +98,17 @@ pub fn Runtime(comptime config: Config) type {
             }
             errdefer if (comptime config.hasWindowSystem()) runtime.window_system.deinit();
 
-            if (comptime config.hasGraphics()) {
+            if (comptime config.hasGpu()) {
                 // The loader outlives the backend built on it: it owns the dynamic library every Vulkan
                 // entry point was resolved from, so it is stored and closed last rather than dropped here.
-                runtime.gfx_bootstrap = try graphics_backend.Bootstrap.init(graphics_api.?, window_system_api, allocator, environ);
+                runtime.gpu_bootstrap = try gpu_backend.Bootstrap.init(gpu_api.?, window_system_api, allocator, environ);
             }
-            errdefer if (comptime config.hasGraphics()) runtime.gfx_bootstrap.deinit();
+            errdefer if (comptime config.hasGpu()) runtime.gpu_bootstrap.deinit();
 
-            if (comptime config.hasGraphics()) {
-                runtime.graphics = try GfxBackend.init(allocator, runtime.gfx_bootstrap, window_system_api, environ);
+            if (comptime config.hasGpu()) {
+                runtime.gpu = try ConfiguredGpuBackend.init(allocator, runtime.gpu_bootstrap, window_system_api, environ);
             }
-            errdefer if (comptime config.hasGraphics()) runtime.graphics.deinit();
+            errdefer if (comptime config.hasGpu()) runtime.gpu.deinit();
 
             runtime.shutdown = try shutdown.install(&runtime.is_running);
             errdefer shutdown.uninstall(&runtime.shutdown, &runtime.is_running);
@@ -119,7 +119,7 @@ pub fn Runtime(comptime config: Config) type {
                 runtime.asset_manager = try AssetManager(config).init(
                     allocator,
                     io,
-                    if (comptime config.hasGraphics()) runtime.graphics.graphicsContext() else {},
+                    if (comptime config.hasGpu()) runtime.gpu.gpuContext() else {},
                     asset_root,
                 );
             }
@@ -128,9 +128,9 @@ pub fn Runtime(comptime config: Config) type {
             // The app submits nothing during `onInit`, but it does create GPU resources, and the
             // unwinding below destroys the device. Matching `deinit`'s wait costs one stall on a path
             // that is about to abort anyway.
-            errdefer if (comptime config.hasGraphics()) {
-                runtime.graphicsBackend().waitIdle() catch |err| {
-                    std.log.err("failed to wait for graphics idle while unwinding runtime init: {}", .{err});
+            errdefer if (comptime config.hasGpu()) {
+                runtime.gpuBackend().waitIdle() catch |err| {
+                    std.log.err("failed to wait for gpu idle while unwinding runtime init: {}", .{err});
                 };
             };
 
@@ -140,20 +140,20 @@ pub fn Runtime(comptime config: Config) type {
         }
 
         pub fn deinit(self: *Self) void {
-            if (config.graphics != null) {
-                self.graphicsBackend().waitIdle() catch |err| {
-                    std.log.err("failed to wait for graphics idle during runtime shutdown: {}", .{err});
+            if (config.gpu != null) {
+                self.gpuBackend().waitIdle() catch |err| {
+                    std.log.err("failed to wait for gpu idle during runtime shutdown: {}", .{err});
                 };
             }
             self.deinitApplication();
             self.asset_manager.deinit();
             shutdown.uninstall(&self.shutdown, &self.is_running);
             self.frame_arena.deinit();
-            if (config.graphics != null) {
-                self.graphics.deinit();
+            if (config.gpu != null) {
+                self.gpu.deinit();
                 // After the backend: closing the library while any Vulkan function pointer resolved from
                 // it is still reachable would be a use-after-unload.
-                self.gfx_bootstrap.deinit();
+                self.gpu_bootstrap.deinit();
             }
             if (config.window_system != null) {
                 self.window_system.deinit();
@@ -173,18 +173,18 @@ pub fn Runtime(comptime config: Config) type {
                     self.processEvents();
                 }
                 self.updateApplication(self.fixed_time_step);
-                if (config.graphics != null and comptime config.graphics.?.enableRendering()) {
+                if (config.gpu != null and comptime config.gpu.?.enableRendering()) {
                     try self.renderApplication();
                 }
-                if (config.graphics != null) {
+                if (config.gpu != null) {
                     // Backstop, not a dependency: uploads submit on their own schedule, but without
                     // this a staged upload with no explicit flush would sit unsubmitted forever.
                     // It bounds latency; it does not make the frame wait for anything.
-                    try self.graphicsBackend().flushUploads();
-                    try self.graphicsBackend().submit();
+                    try self.gpuBackend().flushUploads();
+                    try self.gpuBackend().submit();
                 }
-                if (config.graphics != null and comptime config.graphics.?.enablePresentation()) {
-                    try self.graphicsBackend().present();
+                if (config.gpu != null and comptime config.gpu.?.enablePresentation()) {
+                    try self.gpuBackend().present();
                 }
 
                 if (self.controls.quit_requested) {
@@ -229,17 +229,17 @@ pub fn Runtime(comptime config: Config) type {
         }
 
         fn renderApplication(self: *Self) !void {
-            if (config.graphics == null or !comptime config.graphics.?.enableRendering()) {
+            if (config.gpu == null or !comptime config.gpu.?.enableRendering()) {
                 @compileError("Application rendering is not enabled in the configuration.");
             }
             const state = self.application_state orelse return;
-            const frame = try self.graphicsBackend().beginRendering();
+            const frame = try self.gpuBackend().beginRendering();
             if (self.application.on_render) |on_render| {
                 on_render(state, frame) catch |err| {
                     std.log.err("application render failed: {}", .{err});
                 };
             }
-            try self.graphicsBackend().endRendering();
+            try self.gpuBackend().endRendering();
         }
 
         fn dispatchEvent(self: *Self, event: core.WindowSystem.Event) void {
@@ -264,10 +264,10 @@ pub fn Runtime(comptime config: Config) type {
                 ctx.services.window_system = self.window_system.context();
                 ctx.services.input = input.create(Self, config, self);
             }
-            if (config.graphics != null) {
-                ctx.services.graphics = self.graphics.graphicsContext();
+            if (config.gpu != null) {
+                ctx.services.gpu = self.gpu.gpuContext();
             }
-            if (config.graphics != null and comptime config.graphics.?.enablePresentation()) {
+            if (config.gpu != null and comptime config.gpu.?.enablePresentation()) {
                 ctx.services.present = presentation.create(Self, config, self);
             }
             ctx.services.assets = assets.create(Self, config, self);
@@ -281,19 +281,19 @@ pub fn Runtime(comptime config: Config) type {
             return &self.window_system;
         }
 
-        fn graphicsBackend(self: *Self) *GfxBackend {
-            if (config.graphics == null) {
-                @compileError("Graphics backend is not enabled in the configuration.");
+        fn gpuBackend(self: *Self) *ConfiguredGpuBackend {
+            if (config.gpu == null) {
+                @compileError("Gpu backend is not enabled in the configuration.");
             }
-            return &self.graphics;
+            return &self.gpu;
         }
     };
 }
 
 comptime {
-    // A headless build must still instantiate the runtime. `GfxBackend` is resolved from
-    // `config.graphics orelse <fallback>`, and that fallback literal is only ever type-checked when
-    // `config.graphics` is null — which no app in this tree does, so it silently rotted (it named
+    // A headless build must still instantiate the runtime. `ConfiguredGpuBackend` is resolved from
+    // `config.gpu orelse <fallback>`, and that fallback literal is only ever type-checked when
+    // `config.gpu` is null — which no app in this tree does, so it silently rotted (it named
     // `enable_renderer` for a field called `enable_rendering`). Instantiating `Runtime` here
     // evaluates the generic's body, so this is a real check rather than a comment.
     //

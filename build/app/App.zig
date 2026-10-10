@@ -18,7 +18,7 @@ engine_builder: *std.Build,
 name: []const u8,
 exe: *std.Build.Step.Compile,
 assets: AssetInfo,
-gfx_backend: ?GfxBackend,
+gfx_backend: ?ConfiguredGpuBackend,
 macos_info_plist: ?MacOSInfoPlist,
 
 pub const Options = struct {
@@ -31,7 +31,7 @@ pub const Options = struct {
     /// The application's own module — the one implementing the `Application` interface.
     app_module: *std.Build.Module,
     assets: AssetInfo,
-    gfx_backend: ?GfxBackend = null,
+    gfx_backend: ?ConfiguredGpuBackend = null,
     macos_info_plist: ?MacOSInfoPlist = null,
 };
 
@@ -40,7 +40,7 @@ pub const InstallationKind = installation.InstallationKind;
 pub const MacOSBundleConfig = installation.MacOSBundleConfig;
 pub const MacOSInfoPlist = installation.MacOSInfoPlist;
 pub const AssetInfo = installation.AssetInfo;
-pub const GfxBackend = installation.GfxBackend;
+pub const ConfiguredGpuBackend = installation.ConfiguredGpuBackend;
 
 pub fn create(b: *std.Build, options: Options) App {
     // The engine's `runtime` module is the executable's root — that the app is linked in as an

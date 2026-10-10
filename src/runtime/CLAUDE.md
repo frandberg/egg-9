@@ -14,11 +14,11 @@ the runtime hands to an app.
   - **`init` builds every subsystem straight into `runtime`, and every `errdefer` names
     `runtime.<field>` — never a local.** The backends hold their hash maps and array lists *by
     value*, so the moment a local is copied into `runtime` the two stop sharing state: anything
-    allocated through `runtime.graphics` afterwards — by the asset manager, or by the app inside
+    allocated through `runtime.gpu` afterwards — by the asset manager, or by the app inside
     `initApplication` — grows maps whose headers the local never sees. Unwinding through the local
     frees the stale headers and leaks the rest. That was real and measured: a failing `onInit` leaked
     seven allocations made inside `ResourceManager` and `TransferContext`, and it is zero now.
-    - The old shape had the right *comment* — `graphicsContext()` must come from `runtime.graphics`
+    - The old shape had the right *comment* — `gpuContext()` must come from `runtime.gpu`
       because it is a fat pointer — and the wrong errdefers, which is the easy half to miss.
     - Building as locals and assigning at the end cannot be rescued by adding a second set of
       errdefers: an `errdefer` cannot be cancelled, so both sets would run and double-free.
@@ -29,16 +29,16 @@ the runtime hands to an app.
     - The unwind path waits for device idle, matching `deinit`. The app submits nothing during
       `onInit`, but it does create GPU resources and the unwind destroys the device.
   - **`gfx_bootstrap` is a field, not a local.** It owns the dynamic library every Vulkan entry point
-    was resolved from, so it must outlive `graphics` and be closed after it — as a local it simply
+    was resolved from, so it must outlive `gpu` and be closed after it — as a local it simply
     went out of scope at the end of `init` and the library stayed open for the process lifetime.
-    `deinit` closes it after `graphics.deinit()`; closing it earlier would unload the code behind
+    `deinit` closes it after `gpu.deinit()`; closing it earlier would unload the code behind
     every function pointer still reachable.
 - `AssetManager/` + `assets.zig` — the runtime asset loader and its `core.Assets` adapter. The
   runtime owns it because *where assets live on disk* is a packaging concern: `assets.rootPath`
   resolves `install_options.assets_subpath` against the executable's own directory, so an install
   keeps working after it's copied. Loading is explicit and cached; texture format comes from
   `texture.MetaData.color_space`. Note the manager must be constructed **after** `runtime.* = …`,
-  since `graphicsContext()` is a fat pointer into `runtime.graphics`.
+  since `gpuContext()` is a fat pointer into `runtime.gpu`.
   - **Colour textures must declare `color_space: srgb`, not `linear`.** The scene target is linear
     fp16 and `FullscreenPass` encodes to the display's format exactly once, at the end of the frame
     — so everything *entering* the scene has to be linear already. A texture declared `linear`
@@ -55,7 +55,7 @@ the runtime hands to an app.
     reasonable, and the result is a plausible image that is merely *wrong*. The sandbox shipped
     every texture as `linear` from the start and nobody noticed until artwork with real mid-tones
     arrived.
-- `Platform/graphics_backend.zig` and `Platform/window_system_backend.zig` select and wrap the
+- `Platform/gpu_backend.zig` and `Platform/window_system_backend.zig` select and wrap the
   concrete backend (currently Vulkan / GLFW) behind the same shape the runtime expects.
 - `shutdown.zig` installs a signal handler so `SIGINT` cleanly flips `is_running` and lets `run()`
   exit its loop (this is what the sandbox smoke-test workflow under `### Verifying changes` in the

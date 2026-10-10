@@ -9,6 +9,6 @@ pub const Handle = struct {
     }
 
     pub fn format(self: Handle, writer: *std.Io.Writer) !void {
-        try writer.print("graphics_write: {}/{}", .{ self.index, self.generation });
+        try writer.print("gpu_write: {}/{}", .{ self.index, self.generation });
     }
 };

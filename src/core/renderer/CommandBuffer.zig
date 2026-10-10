@@ -1,9 +1,9 @@
-const Gfx = @import("../graphics/Graphics.zig");
+const Gpu = @import("../gpu/gpu.zig");
 
-const Buffer = Gfx.Buffer;
-const Pipeline = Gfx.Pipeline;
-const PipelineLayout = Gfx.PipelineLayout;
-const ShaderData = Gfx.ShaderData;
+const Buffer = Gpu.Buffer;
+const Pipeline = Gpu.Pipeline;
+const PipelineLayout = Gpu.PipelineLayout;
+const ShaderData = Gpu.ShaderData;
 const RenderPass = @import("RenderPass.zig");
 
 const CommandBuffer = @This();
@@ -47,7 +47,7 @@ pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: 
 pub fn offscreenTextureIndex(
     self: CommandBuffer,
     set: ShaderData.SetHandle,
-    target: Gfx.OffscreenTarget.Handle,
+    target: Gpu.OffscreenTarget.Handle,
 ) !u32 {
     return try self.vtab.offscreenTextureIndex(self.ctx, set, target);
 }
@@ -80,7 +80,7 @@ pub fn cancelBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) void {
 ///
 /// Here rather than on `Context` for the reason `offscreenTextureIndex` is: a target is one image per
 /// frame slot, and only the recorder knows which one this frame drew into.
-pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gfx.OffscreenTarget.Handle, buffer: Buffer.Handle) !void {
+pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTarget.Handle, buffer: Buffer.Handle) !void {
     try self.vtab.copyOffscreenTargetToBuffer(self.ctx, target, buffer);
 }
 
@@ -103,11 +103,11 @@ pub const VTab = struct {
     bindVertexBuffer: *const fn (*anyopaque, Buffer.Handle, u64) anyerror!void,
     bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) anyerror!void,
     bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) anyerror!void,
-    offscreenTextureIndex: *const fn (*anyopaque, ShaderData.SetHandle, Gfx.OffscreenTarget.Handle) anyerror!u32,
+    offscreenTextureIndex: *const fn (*anyopaque, ShaderData.SetHandle, Gpu.OffscreenTarget.Handle) anyerror!u32,
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
-    copyOffscreenTargetToBuffer: *const fn (*anyopaque, Gfx.OffscreenTarget.Handle, Buffer.Handle) anyerror!void,
+    copyOffscreenTargetToBuffer: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle, Buffer.Handle) anyerror!void,
     setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) anyerror!void,
     draw: *const fn (*anyopaque, u32, u32, u32, u32) anyerror!void,
     drawIndexed: *const fn (*anyopaque, u32, u32, u32, i32, u32) anyerror!void,

@@ -1,16 +1,16 @@
 # src/vulkan/
 
-The concrete Vulkan backend implementation of `core`'s graphics interfaces. The root
+The concrete Vulkan backend implementation of `core`'s GPU interfaces. The root
 `CLAUDE.md` holds the build commands, the layering diagram and the project-wide design
 principles; `src/core/CLAUDE.md` holds the contract this implements, and `src/glfw/CLAUDE.md`
 the window-system side.
 
-`vulkan/backend.zig` exposes `Backend(config: Graphics.Config)`, which implements
-`core.Graphics.Context` and owns real GPU resources; `vulkan/Resources/` owns lifetime/tracking
+`vulkan/backend.zig` exposes `Backend(config: Gpu.Config)`, which implements
+`core.Gpu.Context` and owns real GPU resources; `vulkan/Resources/` owns lifetime/tracking
 for buffers, images, pipelines, swapchains, etc. `vulkan/Loader.zig` dlopens `libvulkan`/MoltenVK
 and resolves
-`vkGetInstanceProcAddr` at *runtime* (constructed via `graphics_backend.Bootstrap.init` in
-`src/runtime/Platform/graphics_backend.zig`) — this used to be a build-time concern
+`vkGetInstanceProcAddr` at *runtime* (constructed via `gpu_backend.Bootstrap.init` in
+`src/runtime/Platform/gpu_backend.zig`) — this used to be a build-time concern
 (`build/vulkan_loader.zig`, now deleted); Vulkan library loading moved to the runtime as part of the
 runtime taking over process startup. `Loader.has_loader` records whether a Khronos loader was
 opened or an ICD directly (a macOS dist build bundles only MoltenVK): layers and
@@ -18,7 +18,7 @@ opened or an ICD directly (a macOS dist build bundles only MoltenVK): layers and
 requesting either against a bare ICD fails instance creation outright.
 `vulkan/core.zig` heap-allocates the `vki`/`vkd` dispatch tables on purpose: `instance`/`device`
 are proxies holding a pointer to their table, and `VulkanCore` is returned by value then copied
-into `VulkanBackend` and again into `Runtime.graphics` — inline tables would leave those proxies
+into `VulkanBackend` and again into `Runtime.gpu` — inline tables would leave those proxies
 pointing at a dead stack slot, which Debug survives on stale memory and Release does not.
 
 Modules named `*_integration` (e.g. `vulkan/window_system_integration.zig`) intentionally bridge

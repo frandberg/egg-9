@@ -4,24 +4,24 @@ const vk = @import("vulkan");
 const engine_core = @import("core");
 const vk_format = @import("../format.zig");
 
-const Gfx = engine_core.Graphics;
+const Gpu = engine_core.Gpu;
 
 handle: vk.Pipeline,
-layout: Gfx.PipelineLayout.Handle,
+layout: Gpu.PipelineLayout.Handle,
 
 const Pipeline = @This();
 
 pub const GraphicsDesc = struct {
-    layout: Gfx.PipelineLayout.Handle,
-    vertex_shader: Gfx.Pipeline.ShaderCode,
-    fragment_shader: Gfx.Pipeline.ShaderCode,
-    vertex_layout: Gfx.Pipeline.VertexLayout,
-    color_formats: []const Gfx.Format.Color,
-    depth_format: ?Gfx.Format.Depth = null,
-    depth_state: ?Gfx.Pipeline.DepthState = null,
-    blend: ?Gfx.Pipeline.BlendState = null,
+    layout: Gpu.PipelineLayout.Handle,
+    vertex_shader: Gpu.Pipeline.ShaderCode,
+    fragment_shader: Gpu.Pipeline.ShaderCode,
+    vertex_layout: Gpu.Pipeline.VertexLayout,
+    color_formats: []const Gpu.Format.Color,
+    depth_format: ?Gpu.Format.Depth = null,
+    depth_state: ?Gpu.Pipeline.DepthState = null,
+    blend: ?Gpu.Pipeline.BlendState = null,
 
-    pub fn fromGraphicsDesc(desc: Gfx.Pipeline.GraphicsDesc) GraphicsDesc {
+    pub fn fromGraphicsDesc(desc: Gpu.Pipeline.GraphicsDesc) GraphicsDesc {
         return .{
             .layout = desc.layout,
             .vertex_shader = desc.vertex_shader,
@@ -225,7 +225,7 @@ pub fn destroy(self: Pipeline, allocator: std.mem.Allocator, device: vk.DevicePr
     }
 }
 
-fn createShaderModule(device: vk.DeviceProxy, shader: Gfx.Pipeline.ShaderCode, vk_allocator: ?*const vk.AllocationCallbacks) !vk.ShaderModule {
+fn createShaderModule(device: vk.DeviceProxy, shader: Gpu.Pipeline.ShaderCode, vk_allocator: ?*const vk.AllocationCallbacks) !vk.ShaderModule {
     const create_info = vk.ShaderModuleCreateInfo{
         .code_size = shader.code.len * @sizeOf(u32),
         .p_code = shader.code.ptr,
@@ -233,7 +233,7 @@ fn createShaderModule(device: vk.DeviceProxy, shader: Gfx.Pipeline.ShaderCode, v
     return try device.createShaderModule(&create_info, vk_allocator);
 }
 
-fn compareOpToVk(op: Gfx.Pipeline.CompareOp) vk.CompareOp {
+fn compareOpToVk(op: Gpu.Pipeline.CompareOp) vk.CompareOp {
     return switch (op) {
         .never => .never,
         .less => .less,
@@ -246,7 +246,7 @@ fn compareOpToVk(op: Gfx.Pipeline.CompareOp) vk.CompareOp {
     };
 }
 
-fn blendFactorToVk(factor: Gfx.Pipeline.BlendFactor) vk.BlendFactor {
+fn blendFactorToVk(factor: Gpu.Pipeline.BlendFactor) vk.BlendFactor {
     return switch (factor) {
         .zero => .zero,
         .one => .one,
@@ -262,7 +262,7 @@ fn blendFactorToVk(factor: Gfx.Pipeline.BlendFactor) vk.BlendFactor {
     };
 }
 
-fn blendOpToVk(op: Gfx.Pipeline.BlendOp) vk.BlendOp {
+fn blendOpToVk(op: Gpu.Pipeline.BlendOp) vk.BlendOp {
     return switch (op) {
         .add => .add,
         .subtract => .subtract,

@@ -4,14 +4,14 @@ const engine_core = @import("core");
 
 const core = @import("../core.zig");
 
-const Gfx = engine_core.Graphics;
+const Gpu = engine_core.Gpu;
 
 pub const Layout = struct {
     handle: vk.DescriptorSetLayout,
-    bindings: []Gfx.ShaderData.Binding,
+    bindings: []Gpu.ShaderData.Binding,
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, desc: Gfx.ShaderData.LayoutDesc) !Layout {
-        const bindings = try allocator.dupe(Gfx.ShaderData.Binding, desc.bindings);
+    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, desc: Gpu.ShaderData.LayoutDesc) !Layout {
+        const bindings = try allocator.dupe(Gpu.ShaderData.Binding, desc.bindings);
         errdefer allocator.free(bindings);
 
         const vk_bindings = try allocator.alloc(vk.DescriptorSetLayoutBinding, bindings.len);
@@ -69,7 +69,7 @@ pub const Layout = struct {
         allocator.free(self.bindings);
     }
 
-    pub fn binding(self: *const Layout, index: u32) ?Gfx.ShaderData.Binding {
+    pub fn binding(self: *const Layout, index: u32) ?Gpu.ShaderData.Binding {
         for (self.bindings) |candidate| {
             if (candidate.index == index) return candidate;
         }
@@ -79,22 +79,22 @@ pub const Layout = struct {
 
 pub const Set = struct {
     handle: vk.DescriptorSet,
-    layout_handle: Gfx.ShaderData.LayoutHandle,
-    pool_handle: Gfx.ShaderData.SetPoolHandle,
-    cost: Gfx.ShaderData.SetPoolCapacity,
+    layout_handle: Gpu.ShaderData.LayoutHandle,
+    pool_handle: Gpu.ShaderData.SetPoolHandle,
+    cost: Gpu.ShaderData.SetPoolCapacity,
 };
 
 pub const PersistentSetPool = struct {
     pool: vk.DescriptorPool,
-    capacity: Gfx.ShaderData.SetPoolCapacity,
-    used: Gfx.ShaderData.SetPoolCapacity = .{ .sets = 0 },
+    capacity: Gpu.ShaderData.SetPoolCapacity,
+    used: Gpu.ShaderData.SetPoolCapacity = .{ .sets = 0 },
 
     /// The only kind of descriptor pool there is. Transient, per-frame pools were deleted when
-    /// offscreen targets moved into bindless tables — see `core/graphics/ShaderData.zig`.
+    /// offscreen targets moved into bindless tables — see `core/gpu/ShaderData.zig`.
     pub fn create(
         allocator: std.mem.Allocator,
         core_handles: *const core.Handles,
-        capacity: Gfx.ShaderData.SetPoolCapacity,
+        capacity: Gpu.ShaderData.SetPoolCapacity,
         bindless: bool,
     ) !PersistentSetPool {
         return .{
@@ -110,22 +110,22 @@ pub const PersistentSetPool = struct {
         core_handles.device.destroyDescriptorPool(self.pool, core_handles.vk_allocator);
     }
 
-    pub fn allocate(self: *PersistentSetPool, core_handles: *const core.Handles, layout: *const Layout, cost: Gfx.ShaderData.SetPoolCapacity) !vk.DescriptorSet {
+    pub fn allocate(self: *PersistentSetPool, core_handles: *const core.Handles, layout: *const Layout, cost: Gpu.ShaderData.SetPoolCapacity) !vk.DescriptorSet {
         if (!hasCapacity(self.capacity, self.used, cost)) return error.ShaderDataSetPoolFull;
         const set = try allocateDescriptorSet(core_handles, self.pool, layout.handle);
         self.used.add(cost);
         return set;
     }
 
-    pub fn free(self: *PersistentSetPool, core_handles: *const core.Handles, set: vk.DescriptorSet, cost: Gfx.ShaderData.SetPoolCapacity) void {
+    pub fn free(self: *PersistentSetPool, core_handles: *const core.Handles, set: vk.DescriptorSet, cost: Gpu.ShaderData.SetPoolCapacity) void {
         const sets = [_]vk.DescriptorSet{set};
         core_handles.device.freeDescriptorSets(self.pool, &sets) catch return;
         self.used.sub(cost);
     }
 };
 
-pub fn layoutCost(layout: *const Layout) Gfx.ShaderData.SetPoolCapacity {
-    var cost = Gfx.ShaderData.SetPoolCapacity{ .sets = 1 };
+pub fn layoutCost(layout: *const Layout) Gpu.ShaderData.SetPoolCapacity {
+    var cost = Gpu.ShaderData.SetPoolCapacity{ .sets = 1 };
     for (layout.bindings) |binding| {
         switch (binding.kind) {
             .uniform_buffer => cost.uniform_buffers += binding.count,
@@ -138,14 +138,14 @@ pub fn layoutCost(layout: *const Layout) Gfx.ShaderData.SetPoolCapacity {
     return cost;
 }
 
-fn hasCapacity(capacity: Gfx.ShaderData.SetPoolCapacity, used: Gfx.ShaderData.SetPoolCapacity, cost: Gfx.ShaderData.SetPoolCapacity) bool {
+fn hasCapacity(capacity: Gpu.ShaderData.SetPoolCapacity, used: Gpu.ShaderData.SetPoolCapacity, cost: Gpu.ShaderData.SetPoolCapacity) bool {
     var remaining = capacity;
     if (!remaining.contains(used)) return false;
     remaining.sub(used);
     return remaining.contains(cost);
 }
 
-fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gfx.ShaderData.SetPoolCapacity, flags: vk.DescriptorPoolCreateFlags) !vk.DescriptorPool {
+fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gpu.ShaderData.SetPoolCapacity, flags: vk.DescriptorPoolCreateFlags) !vk.DescriptorPool {
     const pool_sizes = try descriptorPoolSizes(allocator, capacity);
     defer allocator.free(pool_sizes);
 
@@ -189,7 +189,7 @@ pub const ResolvedTextureSampler = struct {
     image_layout: vk.ImageLayout = .shader_read_only_optimal,
 };
 
-pub const ResolvedValue = union(Gfx.ShaderData.BindingKind) {
+pub const ResolvedValue = union(Gpu.ShaderData.BindingKind) {
     uniform_buffer: ResolvedBufferRange,
     storage_buffer: ResolvedBufferRange,
     texture: ResolvedTexture,
@@ -274,7 +274,7 @@ pub fn writeSet(
     core_handles.device.updateDescriptorSets(descriptor_writes, null);
 }
 
-pub fn descriptorType(kind: Gfx.ShaderData.BindingKind) vk.DescriptorType {
+pub fn descriptorType(kind: Gpu.ShaderData.BindingKind) vk.DescriptorType {
     return switch (kind) {
         .uniform_buffer => .uniform_buffer,
         .storage_buffer => .storage_buffer,
@@ -284,14 +284,14 @@ pub fn descriptorType(kind: Gfx.ShaderData.BindingKind) vk.DescriptorType {
     };
 }
 
-fn shaderStages(visibility: Gfx.ShaderData.Visibility) vk.ShaderStageFlags {
+fn shaderStages(visibility: Gpu.ShaderData.Visibility) vk.ShaderStageFlags {
     return .{
         .vertex_bit = visibility.vertex,
         .fragment_bit = visibility.fragment,
     };
 }
 
-fn descriptorPoolSizes(allocator: std.mem.Allocator, capacity: Gfx.ShaderData.SetPoolCapacity) ![]vk.DescriptorPoolSize {
+fn descriptorPoolSizes(allocator: std.mem.Allocator, capacity: Gpu.ShaderData.SetPoolCapacity) ![]vk.DescriptorPoolSize {
     var sizes: std.ArrayList(vk.DescriptorPoolSize) = .empty;
     defer sizes.deinit(allocator);
 

@@ -2,7 +2,7 @@ const std = @import("std");
 
 const Frame = @import("../renderer/Frame.zig");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
-const Graphics = @import("../graphics/Graphics.zig");
+const Gpu = @import("../gpu/gpu.zig");
 const Presentation = @import("../presentation/Presentation.zig");
 const Input = @import("../input/Input.zig");
 const Assets = @import("../assets/Assets.zig").Assets;
@@ -52,15 +52,15 @@ pub fn RuntimeContext(comptime config_value: Config) type {
             return self.services.window_system;
         }
 
-        pub fn graphics(self: *Self) Graphics.Context {
-            if (config_value.graphics == null) {
-                @compileError("Graphics context is not enabled in the configuration.");
+        pub fn gpu(self: *Self) Gpu.Context {
+            if (config_value.gpu == null) {
+                @compileError("GPU context is not enabled in the configuration.");
             }
-            return self.services.graphics;
+            return self.services.gpu;
         }
 
         pub fn present(self: *Self) Presentation {
-            if (config_value.graphics == null or comptime !config_value.graphics.?.enablePresentation()) {
+            if (config_value.gpu == null or comptime !config_value.gpu.?.enablePresentation()) {
                 @compileError("Presentation context is not enabled in the configuration.");
             }
             return self.services.present;
@@ -75,7 +75,7 @@ pub fn RuntimeContext(comptime config_value: Config) type {
         }
 
         /// Always available — see `core.Assets`. Individual operations are gated instead:
-        /// `texture` is a compile error in a build without graphics.
+        /// `texture` is a compile error in a build without a GPU.
         pub fn assets(self: *Self) Assets(config_value) {
             return self.services.assets;
         }
@@ -86,7 +86,7 @@ fn RuntimeServices(comptime cfg: Config) type {
     return struct {
         window_system: if (cfg.window_system != null) WindowSystem.Context else void,
         input: if (cfg.window_system != null) Input else void,
-        graphics: if (cfg.graphics != null) Graphics.Context else void,
+        gpu: if (cfg.gpu != null) Gpu.Context else void,
         present: if (cfg.enablePresentation()) Presentation else void,
         assets: Assets(cfg),
     };

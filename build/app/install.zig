@@ -26,8 +26,8 @@ pub const MacOSInfoPlist = union(enum) {
     custom: std.Build.LazyPath,
 };
 
-/// Which graphics backend the app links, which decides what has to be bundled alongside it.
-pub const GfxBackend = enum { vulkan };
+/// Which GPU backend the app links, which decides what has to be bundled alongside it.
+pub const ConfiguredGpuBackend = enum { vulkan };
 
 pub const InstallationKind = enum {
     default,
@@ -44,7 +44,7 @@ pub const InstallInfo = struct {
     exe: *std.Build.Step.Compile,
     app_name: []const u8,
     assets: AssetInfo,
-    gfx_backend: ?GfxBackend = null,
+    gfx_backend: ?ConfiguredGpuBackend = null,
     macos_info_plist: ?MacOSInfoPlist,
 };
 

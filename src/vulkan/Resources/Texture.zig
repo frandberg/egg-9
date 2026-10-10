@@ -7,14 +7,14 @@ const Image = @import("Image.zig");
 const vma = @import("vma");
 const memory_usage = @import("memory_usage.zig");
 
-const Graphics = engine_core.Graphics;
+const Gpu = engine_core.Gpu;
 const Texture = @This();
 
 image: Image,
 allocation: vma.Allocation,
-format: Graphics.Format.Color,
+format: Gpu.Format.Color,
 
-pub fn create(core_handles: *const core.Handles, desc: Graphics.Texture.Desc) !Texture {
+pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Texture {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;
 
     const format = vk_format.toVulkanColor(desc.format);
@@ -86,7 +86,7 @@ pub fn destroy(self: *const Texture, core_handles: *const core.Handles) void {
     core_handles.memory_allocator.destroyImage(self.image.handle, self.allocation);
 }
 
-pub fn texelSize(format: Graphics.Format.Color) !usize {
+pub fn texelSize(format: Gpu.Format.Color) !usize {
     return switch (format) {
         .r8_unorm, .r8_snorm, .r8_uscaled, .r8_sscaled, .r8_uint, .r8_sint, .r8_srgb => 1,
         .r8g8_unorm, .r8g8_snorm, .r8g8_uscaled, .r8g8_sscaled, .r8g8_uint, .r8g8_sint, .r8g8_srgb => 2,

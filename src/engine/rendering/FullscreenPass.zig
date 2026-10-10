@@ -1,7 +1,7 @@
 const std = @import("std");
 const core = @import("core");
 
-const Graphics = core.Graphics;
+const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
@@ -21,7 +21,7 @@ const FullscreenPass = @This();
 /// It is also where post-processing goes. A straight copy is the degenerate case of a pass that
 /// tonemaps, grades or filters; everything needed for those is already here except the fragment
 /// shader.
-graphics: Graphics.Context,
+gpu: Gpu.Context,
 /// Where the result lands — a surface, typically. A plain reference rather than something owned:
 /// a swapchain image resizes itself, so there is nothing here to recreate.
 output: rendering.RenderTarget,
@@ -39,8 +39,8 @@ encode_srgb: bool,
 /// is what let the whole transient-descriptor path go.
 sources: TextureTable,
 
-pipeline_layout: Graphics.PipelineLayout.Handle,
-pipeline: Graphics.Pipeline.Handle,
+pipeline_layout: Gpu.PipelineLayout.Handle,
+pipeline: Gpu.Pipeline.Handle,
 
 /// Table elements. Each source costs `max_frames_in_flight` of them, so this holds several distinct
 /// sources at any sane frame depth — more than a scene-to-screen blit will ever want.
@@ -54,13 +54,13 @@ const Params = extern struct {
     source_index: u32,
 };
 
-pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !FullscreenPass {
-    const sources = try TextureTable.init(graphics, max_source_slots);
-    errdefer sources.deinit(graphics);
+pub fn init(gpu: Gpu.Context, output: rendering.RenderTarget) !FullscreenPass {
+    const sources = try TextureTable.init(gpu, max_source_slots);
+    errdefer sources.deinit(gpu);
 
-    const encode_srgb = !isSrgb(try outputColorFormat(graphics, output));
+    const encode_srgb = !isSrgb(try outputColorFormat(gpu, output));
 
-    const pipeline_layout = try graphics.createPipelineLayout(.{
+    const pipeline_layout = try gpu.createPipelineLayout(.{
         .shader_data_layouts = &.{sources.layout},
         .shader_constants = &.{.{
             .offset = 0,
@@ -68,13 +68,13 @@ pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !Fullscr
             .visibility = .{ .fragment = true },
         }},
     });
-    errdefer graphics.destroyPipelineLayout(pipeline_layout);
+    errdefer gpu.destroyPipelineLayout(pipeline_layout);
 
-    const pipeline = try createPipeline(graphics, output, pipeline_layout);
-    errdefer graphics.destroyPipeline(pipeline);
+    const pipeline = try createPipeline(gpu, output, pipeline_layout);
+    errdefer gpu.destroyPipeline(pipeline);
 
     return .{
-        .graphics = graphics,
+        .gpu = gpu,
         .output = output,
         .encode_srgb = encode_srgb,
         .sources = sources,
@@ -84,9 +84,9 @@ pub fn init(graphics: Graphics.Context, output: rendering.RenderTarget) !Fullscr
 }
 
 pub fn deinit(self: *FullscreenPass) void {
-    self.graphics.destroyPipeline(self.pipeline);
-    self.graphics.destroyPipelineLayout(self.pipeline_layout);
-    self.sources.deinit(self.graphics);
+    self.gpu.destroyPipeline(self.pipeline);
+    self.gpu.destroyPipelineLayout(self.pipeline_layout);
+    self.sources.deinit(self.gpu);
 }
 
 /// Copy `source`'s colour image over the whole output.
@@ -115,7 +115,7 @@ pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !
     // it until the target is destroyed, at which point the run goes back on its free list — which is
     // what stops a window drag from exhausting the table. Leaves
     // it there. A `SceneTarget` resize yields a new handle, which simply gets a run of its own.
-    try self.graphics.writeOffscreenTarget(self.sources.set, 1, source.color);
+    try self.gpu.writeOffscreenTarget(self.sources.set, 1, source.color);
 
     const params = Params{
         .encode_srgb = @intFromBool(self.encode_srgb),
@@ -130,7 +130,7 @@ pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !
 }
 
 fn beginRenderPass(self: *FullscreenPass, cmd_buffer: CommandBuffer, source: *const SceneTarget) !void {
-    const size = try self.output.getSize(self.graphics);
+    const size = try self.output.getSize(self.gpu);
 
     const color_attachment = rendering.RenderPass.ColorAttachment{
         .target = self.output,
@@ -150,16 +150,16 @@ fn beginRenderPass(self: *FullscreenPass, cmd_buffer: CommandBuffer, source: *co
 }
 
 fn createPipeline(
-    graphics: Graphics.Context,
+    gpu: Gpu.Context,
     output: rendering.RenderTarget,
-    pipeline_layout: Graphics.PipelineLayout.Handle,
-) !Graphics.Pipeline.Handle {
+    pipeline_layout: Gpu.PipelineLayout.Handle,
+) !Gpu.Pipeline.Handle {
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_frag_shader")));
 
-    const color_format = try outputColorFormat(graphics, output);
+    const color_format = try outputColorFormat(gpu, output);
 
-    return graphics.createGraphicsPipeline(.{
+    return gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
         .color_formats = &.{color_format},
         // No depth: a copy has nothing to test against and nothing to write.
@@ -176,10 +176,10 @@ fn createPipeline(
 }
 
 fn outputColorFormat(
-    graphics: Graphics.Context,
+    gpu: Gpu.Context,
     output: rendering.RenderTarget,
-) !Graphics.Format.Color {
-    return switch (try output.getFormat(graphics)) {
+) !Gpu.Format.Color {
+    return switch (try output.getFormat(gpu)) {
         .color => |color| color,
         else => error.UnsupportedRenderTargetFormat,
     };
@@ -195,7 +195,7 @@ fn outputColorFormat(
 /// that `Swapchain.selectSurfaceFormat` can reach through its `formats[0]` fallback. Getting it wrong
 /// in that direction is the bad one: `encode_srgb` goes true, the shader applies the curve, the
 /// hardware applies it again, and the only symptom is a washed-out image.
-fn isSrgb(format: Graphics.Format.Color) bool {
+fn isSrgb(format: Gpu.Format.Color) bool {
     var segments = std.mem.splitScalar(u8, @tagName(format), '_');
     while (segments.next()) |segment| {
         if (std.mem.eql(u8, segment, "srgb")) return true;

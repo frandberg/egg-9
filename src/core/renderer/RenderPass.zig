@@ -1,8 +1,8 @@
 const math = @import("math");
 
-const Gfx = @import("../graphics/Graphics.zig");
-const Buffer = Gfx.Buffer;
-const Pipeline = Gfx.Pipeline;
+const Gpu = @import("../gpu/gpu.zig");
+const Buffer = Gpu.Buffer;
+const Pipeline = Gpu.Pipeline;
 const render_target = @import("render_target.zig");
 
 pub const RenderTarget = render_target.RenderTarget;
@@ -39,7 +39,7 @@ pub const Desc = struct {
     /// Offscreen targets this pass reads as shader data. They are transitioned to `shader_read`
     /// *before* rendering starts, which is the only legal point — dynamic rendering forbids layout
     /// transitions between begin and end. A target listed here must not also be an attachment.
-    sampled_targets: []const Gfx.OffscreenTarget.Handle = &.{},
+    sampled_targets: []const Gpu.OffscreenTarget.Handle = &.{},
     viewport: ?math.Viewport = null,
     size: math.Size2Du,
 };

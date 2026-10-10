@@ -1,5 +1,5 @@
 const std = @import("std");
-const Gfx = @import("../graphics/Graphics.zig");
+const Gpu = @import("../gpu/gpu.zig");
 const window = @import("window.zig");
 const event = @import("event.zig");
 const input = @import("input.zig");

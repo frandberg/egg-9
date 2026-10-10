@@ -9,7 +9,7 @@ const vma = @import("vma");
 const memory_usage = @import("memory_usage.zig");
 const utils = @import("utils");
 
-const Gfx = engine_core.Graphics;
+const Gpu = engine_core.Gpu;
 const assert = utils.assert;
 
 /// An engine-owned render target: a depth buffer, or colour a later pass samples.
@@ -22,18 +22,18 @@ pub fn OffscreenTarget(comptime frames: u32) type {
     return struct {
         images: [frames]Image,
         allocations: [frames]vma.Allocation,
-        format: Gfx.Format,
+        format: Gpu.Format,
         size: math.Size2Du,
         sampled: bool,
         readable: bool,
 
         const Self = @This();
 
-        pub fn create(core_handles: *const core.Handles, desc: Gfx.OffscreenTarget.Desc) !Self {
+        pub fn create(core_handles: *const core.Handles, desc: Gpu.OffscreenTarget.Desc) !Self {
             if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidOffscreenTargetSize;
             // Checked here, at creation, rather than at the copy: a target that can never be read
             // back should not be creatable as one.
-            if (desc.readable and Gfx.OffscreenTarget.readbackSize(desc.size, desc.format) == null) {
+            if (desc.readable and Gpu.OffscreenTarget.readbackSize(desc.size, desc.format) == null) {
                 return error.ReadbackFormatUnsupported;
             }
 
@@ -99,7 +99,7 @@ const CreatedImage = struct {
 
 fn createImage(
     core_handles: *const core.Handles,
-    desc: Gfx.OffscreenTarget.Desc,
+    desc: Gpu.OffscreenTarget.Desc,
     format: vk.Format,
     aspect_mask: vk.ImageAspectFlags,
 ) !CreatedImage {

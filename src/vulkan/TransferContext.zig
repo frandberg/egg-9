@@ -7,7 +7,7 @@ const Buffer = @import("Resources/Buffer.zig");
 const Texture = @import("Resources/Texture.zig");
 const engine_core = @import("core");
 
-const Gfx = engine_core.Graphics;
+const Gpu = engine_core.Gpu;
 const log = std.log.scoped(.vk_transfer);
 
 const max_batches_in_flight = 4;
@@ -139,12 +139,12 @@ pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: St
 
 pub const TextureWrite = struct {
     allocation: StagingAllocation,
-    size: Gfx.Texture.UploadDesc,
+    size: Gpu.Texture.UploadDesc,
     row_pitch: usize,
     texel_size: usize,
 };
 
-pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gfx.Texture.UploadDesc) !TextureWrite {
+pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDesc) !TextureWrite {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureUploadSize;
     if (desc.size.width > dst.image.size.width or desc.size.height > dst.image.size.height) return error.UploadOutOfBounds;
 

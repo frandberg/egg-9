@@ -115,7 +115,7 @@ automated coverage; those are verified by building and smoke-testing the sandbox
 
 The rules that come with it:
 
-- **Don't fake `Graphics.Context` or `CommandBuffer`.** They are 39 and 14 non-optional vtable
+- **Don't fake `Gpu.Context` or `CommandBuffer`.** They are 39 and 14 non-optional vtable
   entries, so a fake is a compile error after every interface change; handles are minted *above* the
   vtable (`Buffer.Handle.next()`), so a fake needs a handle-keyed store before a second call means
   anything; and the subtle parts — which `destroy*` calls stall, which writes need a frame slot — are
@@ -184,7 +184,7 @@ when something in their tree enters context, so a change planned from the repo r
 and nothing else — **read the ones your change touches before you edit anything.**
 
 - `src/core/CLAUDE.md` — the backend-agnostic contract: the `Application` interface and
-  `RuntimeContext`, `Graphics.Context`, the `Assets` service, the `Frame`/`CommandBuffer` recording
+  `RuntimeContext`, `Gpu.Context`, the `Assets` service, the `Frame`/`CommandBuffer` recording
   API, the window-system and input vocabulary. Read it before changing any interface an app or a
   backend sees.
 - `src/engine/CLAUDE.md` — `BatchRenderer` (immediate submission, the depth sort, bindless textures,
@@ -296,16 +296,27 @@ made, and add a line here with it.
     **Fix.** `Target.attachmentUsage` had no caller and `RenderPass` had a latent stencil bug;
     `Target.sampled` was stored unread and `writeOffscreenTarget` was missing a check;
     `resizeSurface` had no caller because nobody had run Wayland.
-  Two further traps, both hit during the sweep that produced these rules: `Graphics.Write` looked dead
+  Two further traps, both hit during the sweep that produced these rules: `Gpu.Write` looked dead
   and backs the write store, which is generic over buffers and textures, so the kind-neutral name is
   the right one; and a symmetric pair of conversions is worth keeping whole even when one half is
   unused — the typed `toVulkanColor(.b8g8r8a8_srgb)` exists because the generic cannot infer an enum
   literal.
-- Naming: `Graphics` for backend-neutral concepts, `Frame`/`CommandBuffer` for frame-scoped
-  recording (the old `Renderer` is retired),
-  concrete backend names only where a concept is genuinely backend-specific, `*_integration` for
-  modules bridging two concrete implementations. `root.zig` is reserved for the root of an actual
-  build module, not just a directory's re-export file.
+- Naming: `Gpu` for the backend-neutral device interface (`Gpu.Context`, `ctx.gpu()`, `Config.gpu`),
+  `Frame`/`CommandBuffer` for frame-scoped recording (the old `Renderer` is retired), concrete backend
+  names only where a concept is genuinely backend-specific, `*_integration` for modules bridging two
+  concrete implementations. `root.zig` is reserved for the root of an actual build module, not just a
+  directory's re-export file.
+  - **`Gpu`, not `Graphics`, because the interface is the device, not its rendering.** It was
+    `Graphics`, and by the time of the rename only `Surface`, `OffscreenTarget` and the graphics
+    pipeline description were about drawing at all — buffers, textures, samplers, shader data,
+    uploads, limits and readback are device-wide, and compute is planned to go through the same
+    context, because it shares those resources. Vulkan, Metal and WebGPU all draw the line the same
+    way: one device, several kinds of work.
+  - **"Graphics" now means one thing: the graphics *kind* of pipeline or queue**, as opposed to
+    compute or transfer — `createGraphicsPipeline`, `Pipeline.GraphicsDesc`, `graphics_queue`,
+    `Queues.graphics()`, `EGG9_TRANSFER_QUEUE=graphics`. Those were deliberately left alone by the
+    rename: once compute exists they are what tells a `GraphicsDesc` from a `ComputeDesc`, so a
+    blanket rename would have erased the one distinction the word still carries.
 - **`on*` is the callback convention, not a synonym for "render-ish".** It is reserved for the
   methods `core/application/reflect.zig` invokes on an app — `onInit`/`onUpdate`/`onEvent`/`onRender`
   — where the prefix is the signal that something *else* drives the call. A method the app calls
@@ -330,7 +341,7 @@ made, and add a line here with it.
 Architecture decisions worth preserving across refactors are recorded in the `CLAUDE.md` **beside
 the thing they constrain** — the rationale bullets in each module's own file are that record, and
 `### Where the rules live` above says which file is which. Read them before changing
-renderer/graphics boundaries, resource ownership, or the app loop/threading model, and add to them
+renderer/GPU boundaries, resource ownership, or the app loop/threading model, and add to them
 when a decision is made rather than leaving the reasoning in a commit message. A decision about one
 module goes in that module's file, not here: this file holds only what is true repo-wide, plus the
 root `build.zig`'s own rules, because there is nowhere lower to put those. A new module file means a
@@ -349,7 +360,7 @@ executable; the registry authored *through* that tool (`zig build asset-reg -- a
 declared in `build.zig`, with one path anchor and reflective flags; `Uuid(tag)` moved to `utils` for
 serialized entities; a `.default` build that installs `manifest.json` alone and leaves its artifacts
 in the cache; the runtime asset loader
-(`src/runtime/AssetManager/`, reached via `ctx.assets()`); and the explicit graphics API —
+(`src/runtime/AssetManager/`, reached via `ctx.assets()`); and the explicit GPU API —
 `Frame`/`CommandBuffer` replacing `Renderer`, offscreen and depth targets, VMA,
 a transfer queue with per-resource residency, `SceneTarget`/`FullscreenPass` ownership, and
 per-frame dynamic buffers. Also done: depth sorting in `BatchRenderer` (always, stable, farthest

@@ -10,7 +10,7 @@ const ResourceManager = @import("../Resources/Manager.zig").ResourceManager;
 const CommandPool = @import("../Resources/CommandPool.zig");
 const Queue = @import("../Queue.zig");
 
-const Gfx = engine_core.Graphics;
+const Gpu = engine_core.Gpu;
 const rendering = engine_core.rendering;
 const assert = utils.assert;
 const log = std.log.scoped(.vk_render_context);
@@ -239,19 +239,19 @@ pub fn RenderContext(comptime frames: u32) type {
             return recorderFrom(ctx).activeRenderPass() orelse error.NoActiveRenderPass;
         }
 
-        fn bindPipeline(ctx: *anyopaque, pipeline_handle: Gfx.Pipeline.Handle) anyerror!void {
+        fn bindPipeline(ctx: *anyopaque, pipeline_handle: Gpu.Pipeline.Handle) anyerror!void {
             try (try activeRenderPass(ctx)).bindPipeline(pipeline_handle);
         }
 
-        fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64) anyerror!void {
+        fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64) anyerror!void {
             try (try activeRenderPass(ctx)).bindVertexBuffer(buffer_handle, offset);
         }
 
-        fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64, index_type: rendering.IndexType) anyerror!void {
+        fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.IndexType) anyerror!void {
             try (try activeRenderPass(ctx)).bindIndexBuffer(buffer_handle, offset, index_type);
         }
 
-        fn bindShaderData(ctx: *anyopaque, layout_handle: Gfx.PipelineLayout.Handle, slot: u32, set_handle: Gfx.ShaderData.SetHandle) anyerror!void {
+        fn bindShaderData(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle, slot: u32, set_handle: Gpu.ShaderData.SetHandle) anyerror!void {
             try (try activeRenderPass(ctx)).bindShaderData(layout_handle, set_handle, slot);
         }
 
@@ -262,8 +262,8 @@ pub fn RenderContext(comptime frames: u32) type {
         /// the frame depth invisible above this boundary.
         fn offscreenTextureIndex(
             ctx: *anyopaque,
-            set_handle: Gfx.ShaderData.SetHandle,
-            target_handle: Gfx.OffscreenTarget.Handle,
+            set_handle: Gpu.ShaderData.SetHandle,
+            target_handle: Gpu.OffscreenTarget.Handle,
         ) anyerror!u32 {
             const recorder = recorderFrom(ctx);
             return try recorder.resource_manager.offscreenTextureIndex(
@@ -273,26 +273,26 @@ pub fn RenderContext(comptime frames: u32) type {
             );
         }
 
-        fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Gfx.Buffer.Handle, offset: u64, size: usize) anyerror!Gfx.Buffer.WriteDesc {
+        fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, size: usize) anyerror!Gpu.Buffer.WriteDesc {
             const recorder = recorderFrom(ctx);
             return try recorder.resource_manager.beginFrameBufferWrite(buffer_handle, offset, size, recorder.frame_index);
         }
 
-        fn endBufferWrite(ctx: *anyopaque, write: Gfx.Buffer.WriteDesc) anyerror!void {
+        fn endBufferWrite(ctx: *anyopaque, write: Gpu.Buffer.WriteDesc) anyerror!void {
             try recorderFrom(ctx).resource_manager.endFrameBufferWrite(write);
         }
 
-        fn cancelBufferWrite(ctx: *anyopaque, write: Gfx.Buffer.WriteDesc) void {
+        fn cancelBufferWrite(ctx: *anyopaque, write: Gpu.Buffer.WriteDesc) void {
             recorderFrom(ctx).resource_manager.cancelFrameBufferWrite(write);
         }
 
-        fn copyOffscreenTargetToBuffer(ctx: *anyopaque, target_handle: Gfx.OffscreenTarget.Handle, buffer_handle: Gfx.Buffer.Handle) anyerror!void {
+        fn copyOffscreenTargetToBuffer(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle, buffer_handle: Gpu.Buffer.Handle) anyerror!void {
             const recorder = recorderFrom(ctx);
             if (recorder.render_pass != null) return error.RenderPassStillActive;
             try recorder.resource_manager.copyOffscreenTargetToBuffer(recorder.cmd_buffer, target_handle, buffer_handle, recorder.frame_index);
         }
 
-        fn setShaderConstants(ctx: *anyopaque, layout_handle: Gfx.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
+        fn setShaderConstants(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
             try (try activeRenderPass(ctx)).setShaderConstants(layout_handle, offset, bytes);
         }
 

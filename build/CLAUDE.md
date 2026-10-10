@@ -151,7 +151,7 @@ compile error: some are invariants a copied line silently violates, one is an un
   `.target = target` lines.
 - **Building without installing doesn't compile.** `addInstallApp` is the only thing that provides
   the `install_options` module, and two runtime files import it: `src/runtime/assets.zig` for
-  `assets_subpath`, and `src/runtime/Platform/graphics_backend.zig` for `portable`/`dist`, which
+  `assets_subpath`, and `src/runtime/Platform/gpu_backend.zig` for `portable`/`dist`, which
   decide how `vulkan/Loader.zig` finds a Vulkan library on macOS. An exe built without an install
   step therefore fails from inside the engine, and nothing in the type system says they are coupled.
 

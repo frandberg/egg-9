@@ -1,7 +1,7 @@
 const math = @import("math");
 const core = @import("core");
 
-const Graphics = core.Graphics;
+const Gpu = core.Gpu;
 const rendering = core.rendering;
 
 const SceneTarget = @This();
@@ -21,10 +21,10 @@ const SceneTarget = @This();
 ///
 /// The surface is deliberately not a variant here. A swapchain image resizes itself and is owned by
 /// the presentation path, so it has nothing for this type to manage.
-graphics: Graphics.Context,
+gpu: Gpu.Context,
 desc: Desc,
-color: Graphics.OffscreenTarget.Handle,
-depth: ?Graphics.OffscreenTarget.Handle,
+color: Gpu.OffscreenTarget.Handle,
+depth: ?Gpu.OffscreenTarget.Handle,
 
 pub const Desc = struct {
     size: math.Size2Du,
@@ -39,28 +39,28 @@ pub const Desc = struct {
     /// exposure and bloom to be possible later, and tonemapping needs somewhere to tonemap *from*.
     /// An 8-bit surface format has already thrown all three away. The cost is 8 bytes per pixel
     /// instead of 4, which scales with resolution rather than with scene complexity.
-    color_format: Graphics.Format.Color = .r16g16b16a16_sfloat,
+    color_format: Gpu.Format.Color = .r16g16b16a16_sfloat,
     /// `null` for a scene that does not depth test.
-    depth_format: ?Graphics.Format.Depth = null,
+    depth_format: ?Gpu.Format.Depth = null,
 };
 
-pub fn init(graphics: Graphics.Context, desc: Desc) !SceneTarget {
+pub fn init(gpu: Gpu.Context, desc: Desc) !SceneTarget {
     // Always `sampled`: a scene target exists to be read by a later pass. A target nothing samples
     // would just be the surface.
-    const color = try graphics.createOffscreenTarget(.{
+    const color = try gpu.createOffscreenTarget(.{
         .size = desc.size,
         .format = .{ .color = desc.color_format },
         .sampled = true,
     });
-    errdefer graphics.destroyOffscreenTarget(color);
+    errdefer gpu.destroyOffscreenTarget(color);
 
-    const depth = if (desc.depth_format) |format| try graphics.createOffscreenTarget(.{
+    const depth = if (desc.depth_format) |format| try gpu.createOffscreenTarget(.{
         .size = desc.size,
         .format = .{ .depth = format },
     }) else null;
 
     return .{
-        .graphics = graphics,
+        .gpu = gpu,
         .desc = desc,
         .color = color,
         .depth = depth,
@@ -68,8 +68,8 @@ pub fn init(graphics: Graphics.Context, desc: Desc) !SceneTarget {
 }
 
 pub fn deinit(self: *SceneTarget) void {
-    if (self.depth) |depth| self.graphics.destroyOffscreenTarget(depth);
-    self.graphics.destroyOffscreenTarget(self.color);
+    if (self.depth) |depth| self.gpu.destroyOffscreenTarget(depth);
+    self.gpu.destroyOffscreenTarget(self.color);
 }
 
 /// Recreate both images at a new size, keeping their formats.
@@ -91,7 +91,7 @@ pub fn resize(self: *SceneTarget, new_size: math.Size2Du) !void {
     // and the frame can still render.
     // No `errdefer` for this: the two statements below cannot fail, so there is no path on which
     // the replacement would need unwinding.
-    const replacement = try SceneTarget.init(self.graphics, next);
+    const replacement = try SceneTarget.init(self.gpu, next);
 
     self.deinit();
     self.* = replacement;

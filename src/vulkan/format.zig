@@ -3,8 +3,8 @@ const vk = @import("vulkan");
 const engine_core = @import("core");
 
 const log = std.log.scoped(.vulkan_format);
-pub const Format = engine_core.Graphics.Format;
-const VertexDataType = engine_core.Graphics.Pipeline.VertexDataType;
+pub const Format = engine_core.Gpu.Format;
+const VertexDataType = engine_core.Gpu.Pipeline.VertexDataType;
 
 comptime {
     @setEvalBranchQuota(100_000);

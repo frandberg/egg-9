@@ -8,13 +8,13 @@ Key pieces:
 
 - `application/` — the `Application(config)` interface (create/destroy/update/on_event/on_render
   function pointers) and `RuntimeContext(config)`, which is how an app reaches runtime services.
-  The comptime parameter is `Config` from `src/config/root.zig` (`window_system`, `graphics`,
+  The comptime parameter is `Config` from `src/config/root.zig` (`window_system`, `gpu`,
   `assets`); it gates which fields and accessors exist, so calling a service that isn't enabled is
   a `@compileError`, not a runtime failure. `application/reflect.zig` adapts a concrete
   `Application.zig`-style struct (with `onInit`/`onUpdate`/etc. methods) into the
   function-pointer interface. **`onInit` is the only place an app receives services** — everything
   else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.
-- `graphics/` — `Graphics.Context` (the backend-agnostic GPU abstraction: buffers, textures,
+- `gpu/` — `Gpu.Context` (the backend-agnostic GPU abstraction: buffers, textures,
   pipelines, samplers, shader data, offscreen render targets).
   - **There is no `CommandPool` handle, and that is the second answer to this question.** It was one
     — every render system created its own and passed it to `Frame.commandBuffer` — and the giveaway
@@ -113,7 +113,7 @@ Key pieces:
     — `BatchRenderer` used to hold a 1x1 white texture, but it only ever padded unused descriptor
     slots and was never reachable, and bindless removed the padding. A real placeholder would be a
     deliberate addition with an accessor.
-  - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`) so the graphics gate stays a
+  - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`) so the GPU gate stays a
     `@compileError`; a union-taking `load` would carry the kind as a runtime value and a headless
     build could only reject `.texture` at runtime.
   - Resource handles are stable from load until unload and are **never reused**
@@ -124,7 +124,7 @@ Key pieces:
   **gone**, replaced by two types:
   - `Frame` is what `on_render` receives. Its only job is `commandBuffer()`, which vends a
     buffer that is already recording. **The app never submits** — the runtime submits every buffer
-    vended in a frame, in the order they were vended. It takes **no pool** — see `graphics/` above;
+    vended in a frame, in the order they were vended. It takes **no pool** — see `gpu/` above;
     a compute or transfer family would arrive as an explicit overload beside it rather than by
     giving the default back a parameter.
   - `CommandBuffer` records the work: render passes, binds, draws, and

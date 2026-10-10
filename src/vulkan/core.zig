@@ -12,7 +12,7 @@ const config = @import("config");
 const VulkanConfig = config.VulkanConfig;
 
 const Queue = @import("Queue.zig");
-const Limits = engine_core.Graphics.Limits;
+const Limits = engine_core.Gpu.Limits;
 
 const assert = utils.assert;
 
@@ -81,7 +81,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
         vk_allocator: ?*const vk.AllocationCallbacks,
         /// Heap-allocated, not inline, because `instance`/`device` are proxies that hold a pointer
         /// to their dispatch table. This struct is returned by value and copied again into
-        /// `VulkanBackend` and then `Runtime.graphics`, so an inline table would leave those
+        /// `VulkanBackend` and then `Runtime.gpu`, so an inline table would leave those
         /// proxies pointing at a dead stack slot — which Debug survives on stale memory and
         /// Release does not. The heap address is stable across every one of those moves.
         vki: *vk.InstanceWrapper,

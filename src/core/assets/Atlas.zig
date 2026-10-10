@@ -1,7 +1,7 @@
 const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
-const Graphics = @import("../graphics/Graphics.zig");
+const Gpu = @import("../gpu/gpu.zig");
 
 const Atlas = @This();
 
@@ -10,7 +10,7 @@ const Atlas = @This();
 /// This is where the format's pixels become texture coordinates. `src/assets/format/atlas.zig` holds the
 /// file format and is pure `std`, so it cannot speak `math`; the conversion has to happen at this
 /// boundary rather than there.
-page: Graphics.Texture.Handle,
+page: Gpu.Texture.Handle,
 layout: *const asset.atlas,
 
 /// One sprite, ready to draw.

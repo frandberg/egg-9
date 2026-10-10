@@ -16,13 +16,13 @@ pub fn create(comptime Runtime: type, comptime config: core.Config, runtime: *Ru
 fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
     return struct {
         const vtab = core.Assets(config).VTab{
-            // Without graphics there are no texture entries to fill — the manager's own are
+            // Without a GPU there are no texture entries to fill — the manager's own are
             // compile errors there, so their addresses cannot be taken either.
-            .loadTexture = if (config.hasGraphics()) &loadTexture else {},
-            .texture = if (config.hasGraphics()) &texture else {},
-            .waitUntilResident = if (config.hasGraphics()) &waitUntilResident else {},
-            .loadAtlas = if (config.hasGraphics()) &loadAtlas else {},
-            .atlas = if (config.hasGraphics()) &atlas else {},
+            .loadTexture = if (config.hasGpu()) &loadTexture else {},
+            .texture = if (config.hasGpu()) &texture else {},
+            .waitUntilResident = if (config.hasGpu()) &waitUntilResident else {},
+            .loadAtlas = if (config.hasGpu()) &loadAtlas else {},
+            .atlas = if (config.hasGpu()) &atlas else {},
             .loadShader = &loadShader,
             .shaderCode = &shaderCode,
             .unload = &unload,
@@ -33,7 +33,7 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
             return runtime.asset_manager.loadTexture(handle);
         }
 
-        fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?core.Graphics.Texture.Handle {
+        fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?core.Gpu.Texture.Handle {
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
             return runtime.asset_manager.texture(handle);
         }
@@ -58,7 +58,7 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
             return runtime.asset_manager.loadShader(handle);
         }
 
-        fn shaderCode(ctx: *anyopaque, handle: asset.ShaderHandle) ?core.Graphics.Pipeline.ShaderCode {
+        fn shaderCode(ctx: *anyopaque, handle: asset.ShaderHandle) ?core.Gpu.Pipeline.ShaderCode {
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
             return runtime.asset_manager.shaderCode(handle);
         }
