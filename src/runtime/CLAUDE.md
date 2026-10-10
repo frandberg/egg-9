@@ -1,0 +1,62 @@
+# src/runtime/
+
+The executable's entry point and main loop. The root `CLAUDE.md` holds the build commands, the
+layering diagram and the project-wide design principles; `src/core/CLAUDE.md` holds the interfaces
+the runtime hands to an app.
+
+- `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc.config)` from the
+  `app` module's `app_desc` (an `Application.Desc { application, config }`) and runs it.
+- `runtime.zig` defines `Runtime(comptime config: Config)`, a comptime-specialized struct that
+  owns the fixed-timestep main loop: poll events → update → render → submit → present, gated at
+  compile time by which services are enabled. It owns program lifecycle only — no game scene data.
+  `context()` is where services are handed to the app; add one there, on `RuntimeServices`, and on
+  `Config`.
+  - **`init` builds every subsystem straight into `runtime`, and every `errdefer` names
+    `runtime.<field>` — never a local.** The backends hold their hash maps and array lists *by
+    value*, so the moment a local is copied into `runtime` the two stop sharing state: anything
+    allocated through `runtime.graphics` afterwards — by the asset manager, or by the app inside
+    `initApplication` — grows maps whose headers the local never sees. Unwinding through the local
+    frees the stale headers and leaks the rest. That was real and measured: a failing `onInit` leaked
+    seven allocations made inside `ResourceManager` and `TransferContext`, and it is zero now.
+    - The old shape had the right *comment* — `graphicsContext()` must come from `runtime.graphics`
+      because it is a fat pointer — and the wrong errdefers, which is the easy half to miss.
+    - Building as locals and assigning at the end cannot be rescued by adding a second set of
+      errdefers: an `errdefer` cannot be cancelled, so both sets would run and double-free.
+    - `shutdown.install` takes `&runtime.is_running`, so it has to come *after* the struct assignment.
+      It used to come before, against uninitialized memory, and the assignment then overwrote the
+      value it had been handed — and there was no `errdefer uninstall`, so a failed init left a signal
+      handler pointing at memory `allocator.destroy(runtime)` had just released.
+    - The unwind path waits for device idle, matching `deinit`. The app submits nothing during
+      `onInit`, but it does create GPU resources and the unwind destroys the device.
+  - **`gfx_bootstrap` is a field, not a local.** It owns the dynamic library every Vulkan entry point
+    was resolved from, so it must outlive `graphics` and be closed after it — as a local it simply
+    went out of scope at the end of `init` and the library stayed open for the process lifetime.
+    `deinit` closes it after `graphics.deinit()`; closing it earlier would unload the code behind
+    every function pointer still reachable.
+- `AssetManager/` + `assets.zig` — the runtime asset loader and its `core.Assets` adapter. The
+  runtime owns it because *where assets live on disk* is a packaging concern: `assets.rootPath`
+  resolves `install_options.assets_subpath` against the executable's own directory, so an install
+  keeps working after it's copied. Loading is explicit and cached; texture format comes from
+  `texture.MetaData.color_space`. Note the manager must be constructed **after** `runtime.* = …`,
+  since `graphicsContext()` is a fat pointer into `runtime.graphics`.
+  - **Colour textures must declare `color_space: srgb`, not `linear`.** The scene target is linear
+    fp16 and `FullscreenPass` encodes to the display's format exactly once, at the end of the frame
+    — so everything *entering* the scene has to be linear already. A texture declared `linear`
+    loads as `r8g8b8a8_unorm`, which means its sRGB-authored bytes are sampled *without* decode,
+    land in the scene still gamma-encoded, and are then encoded a second time on the way to the
+    surface — every colour is sRGB-encoded twice and the image comes out washed out, bright and
+    flat. Declaring `srgb` loads `r8g8b8a8_srgb`, so the hardware decodes on sample: the round trip
+    is exact and blending happens in linear space, which is where it belongs. See
+    `src/engine/CLAUDE.md` for why the scene format is pinned to linear fp16 rather than inherited
+    from the surface.
+  - `linear` is for data that is not colour — normal maps, masks, roughness — where the bytes mean
+    what they say and a gamma curve would corrupt them.
+  - This is invisible from either side alone: the registry looks reasonable, the render targets look
+    reasonable, and the result is a plausible image that is merely *wrong*. The sandbox shipped
+    every texture as `linear` from the start and nobody noticed until artwork with real mid-tones
+    arrived.
+- `Platform/graphics_backend.zig` and `Platform/window_system_backend.zig` select and wrap the
+  concrete backend (currently Vulkan / GLFW) behind the same shape the runtime expects.
+- `shutdown.zig` installs a signal handler so `SIGINT` cleanly flips `is_running` and lets `run()`
+  exit its loop (this is what the sandbox smoke-test workflow under `### Verifying changes` in the
+  root `CLAUDE.md` relies on).

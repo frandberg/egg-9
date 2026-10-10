@@ -1,0 +1,157 @@
+# build/
+
+Build-graph helpers, not runtime code, and **engine-only**: anything specific to an example app
+belongs beside that app (see `sandbox/build.zig`).
+
+The root `CLAUDE.md` holds the build commands, the root `build.zig`'s own public-API rules, and the
+`mr_glsl` shader-compilation rationale. `src/assets/CLAUDE.md` holds the formats this graph shares
+by relative path.
+
+- `internal/modules.zig` — builds the module graph and returns `Modules`. It also attaches the
+  `batch_vert_shader`/`batch_frag_shader` anonymous imports to `egg-9`, **because that module does
+  not compile without them** — completing it anywhere else means handing out a broken module.
+  `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
+  resolves it by name the way a consumer would — plus the `shader_compiler` and `asset_tool` that
+  the asset pipeline drives.
+- `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
+  input packaging needs (exe, name, asset tree, bundle config) is already a property of the app,
+  so `app.install(kind)` is a method rather than a second namespace re-describing the same thing.
+  Holding `name` as a field is what stops the executable name, `app_name` and `bundle_name`
+  drifting apart. Re-exports the install vocabulary so callers need only this file.
+- `assets/assets.zig` — the asset build graph; `internal/shaders.zig`
+  — `compileShader`. `internal/` holds what a downstream consumer would never call directly
+  (`createModules` isn't even cross-package callable: its `b.path("src/…")` would resolve against
+  the *consumer's* tree).
+- `app/install.zig` — the packaging implementation (plain install, portable, macOS `.app` bundle
+  with Info.plist generation and Vulkan SDK/MoltenVK bundling). Imports only `std` and
+  `assets.zig`; it must **not** import `App.zig`, or the two become an import cycle.
+- **Every install kind installs `manifest.json`; only the packaged kinds install the artifacts.**
+  A `.default` build leaves them in the build cache and names them by absolute path inside the
+  manifest, so `zig-out` holds the executable and that one file — nothing else. Copying the whole
+  asset tree into `zig-out` bought a dev build nothing, since `createArtifacts` already produces a
+  content-addressed `WriteFile` directory that is perfectly good to read from.
+  - The manifest still goes in for *every* kind, because otherwise the ordinary
+    `zig build sandbox` workflow has nothing to load. This is the *only* place assets get built;
+    `sandbox/build.zig` does not install an asset directory of its own, and shouldn't — a second
+    `createArtifacts` call would build a parallel graph writing the same content to a different
+    path.
+  - **The split into `installAssetManifest` and `installAssetTree` is what makes the sentence
+    above checkable from the call sites.** It was one `installAssets(…, kind)` called identically
+    from all three, with the `if (!packaged) return;` buried inside — so the only way to learn
+    that a dev build copies nothing was to open a function named for the broader job.
+  - **Asset *sources* are not installed, for any kind**, and there is no `artifacts/` level
+    either — that level existed only to separate built artifacts from the installed `src/` tree,
+    so it went when `src/` did. Sources were groundwork for hot-reload, which does not exist;
+    nothing at runtime ever read them, and carrying them cost an `AssetInfo` field, a
+    `strip_sources` parameter, an `assets.sourceTree` helper and the `kind` argument to
+    `installPortableAppWindowLinux`. Putting them back is one `addInstallDirectory` when something
+    wants them.
+  - **The absolute paths are in the manifest, not in the binary.** `assetsSubpath` is still the
+    single definition of where artifacts sit relative to the installed executable, handed to the
+    runtime as an `install_options` **string** — still never an `addOptionPath`. That was the
+    obvious alternative and it loses twice: it bakes a cache path into the *executable*, and it
+    makes every asset edit relink it. Rewriting a JSON file instead costs nothing, and
+    `AssetManager.resolve` already passed absolute paths through untouched, so the runtime needed
+    no change at all.
+  - What a `.default` build gives up is relocatability: copy `zig-out` elsewhere, or let the cache
+    be collected, and it stops finding its assets. That is correct for a dev build and is exactly
+    what `.portable` exists to be the opposite of.
+
+## assets/ — the asset build graph
+
+The build-graph side, and the payoff for the pure-`std` invariant in `src/assets/CLAUDE.md`:
+`assets.zig` `@import`s `../../src/assets/format/format.zig` by relative path and uses
+`Kind`/`MetaData`/`AssetSpec`/`artifactPath` directly. It holds no copy of the entry shape and no
+second artifact-path scheme.
+
+- **It reads `registry.json` as `[]AssetSpec`, with `ignore_unknown_fields`.** `AssetSpec` is
+  precisely a `Registry.Entry` minus its `uuid`, so that one option drops the key the build has no
+  type for and the build gets a *typed* view of the file while never handling an identity. That is
+  what keeps `src/utils/uuid.zig` an ordinary file with no purity constraint on it. The
+  alternative — a build-local struct mirroring `Entry` — is the second shape this whole
+  arrangement exists to avoid.
+- **`manifest.json` and `asset_names.zig` are `Run` outputs of `asset_tool`, not configure-time
+  strings.** They have to be, because both need uuids. The side benefit is the caching: each is
+  hashed on `registry.json`'s *contents* plus the tool binary, so they regenerate only on a real
+  change. Before, both were re-rendered on every configure, `registry.json` was read from disk
+  twice per configure (`assetNames` and `createArtifacts` each called `readRegistry`), and each
+  atlas layout twice.
+- **`createArtifacts` must not put `manifest.json` in the merged directory.** A `.default` build
+  names those artifacts by that directory's absolute path, and a `WriteFile` directory's path *is*
+  a digest of its contents — a manifest living inside it would change the hash it is trying to
+  name. `createManifest` is a separate step, installed as a single file.
+- **`addDirectoryArg`/`addPrefixedDirectoryArg` hash the resolved path *string*, never the
+  directory's contents** (`Run.zig` `.decorated_directory` does `man.hash.addBytes(resolved_arg)`
+  with no `addFilePath`). Passing `createArtifacts`' directory as `--artifact-root` is safe only
+  because a `WriteFile` directory's path already is its content digest. Pointing a `Run` at a
+  *source* tree the same way compiles, looks right, and silently never re-runs.
+- The tool resolves a relative `--artifact-root` against its own working directory, because the
+  build system renders a `Run` path argument relative to the child's cwd whenever the cache root
+  is relative — which it is by default (`.zig-cache`). Without that the manifest ships paths like
+  `./.zig-cache/o/…`, which the runtime would join onto the installed asset directory.
+- `Tools.get(dep)` is the consumer-facing accessor: given an egg-9 `*Dependency` it returns the
+  build tools the asset pipeline needs, so a downstream build.zig never has to know which
+  artifacts exist or what they're named.
+- `assetNames` renders a Zig file of kind-typed handle constants
+  (`pub const test_texture: asset.TextureHandle = .fromInt(0x…);`) and returns it as a
+  `LazyPath`; the sandbox adds it as the `asset_names` anonymous import (`sandbox/build.zig`), so
+  renaming or deleting an asset breaks the build instead of failing at run time. Kind-typed rather
+  than the `Handle` union, so names pass straight into `Assets.texture`/`shaderCode` and using a
+  shader name where a texture is wanted is a compile error. Lives here, **not** in `src/assets/`:
+  nothing at runtime consumes it, unlike the registry and manifest formats. The generated file
+  does `@import("asset")`, so the caller must supply that import — it is not inherited.
+- `addArtifacts` uses **plain build primitives, one per entry**: a shader is an
+  `addRunArtifact` of the compiler, a texture is an `addCopyFile` of the source. Both are cached
+  per-artifact by the build system itself, so editing one shader recompiles that shader and
+  nothing else. Resist wrapping these in a shared "create one artifact" routine — `Step.make`
+  does no caching of its own (it just calls `makeFn`), so a custom step would mean hand-rolling
+  a `Cache.Manifest` to get back what `Run` and `WriteFile` already do. `registry.json` is never
+  an input to any artifact step, so editing one entry can't invalidate another's cache.
+- **`registryCommand` is the one step with side effects, and the one with nothing to cache.**
+  `zig build asset-reg -- …` is a `Run` of the tool with `has_side_effects = true`: it writes a
+  committed source file, so it must execute every time, and the flag is also what makes stdio
+  `.inherit` so `list` and `add`'s echo reach the terminal. That is the opposite call from the
+  `manifest` and `names` runs beside it, which are pure functions of `registry.json` and are
+  cached — the difference being that an imperative command's output *is* its side effect.
+  - **The `--` is forced, not a style choice.** `build_runner.zig` fills `b.args` only from its
+    `--` branch and then breaks out of the arg loop; anything else on the line is read as a step
+    name or rejected as an unknown build option. So `zig build asset-reg add --texture=…` fails
+    twice over, and no amount of step naming fixes it. Same shape as `zig build run -- args`.
+  - The user's arguments go first so the subcommand stays the first one the tool sees;
+    `--registry=` is appended after, which is safe because clap does not care about flag order.
+  - The step depends only on the tool compiling, so it does not drag in the app build.
+
+## Known build-system hazards
+
+Ways this build graph breaks under a plausible future edit, recorded because none of them is a
+compile error: some are invariants a copied line silently violates, one is an unfixed coupling.
+
+- **The runtime module is a template, and `App.create` clones it — the clone must stay faithful.**
+  It used to `addImport("app", …)` onto the shared module, so a second app in one graph rebound
+  `"app"` for both; measured before the fix, the *first* app's binding pointed at the *second* app's
+  module. The clone copies `root_source_file`, `target`, `optimize` and the import table, which is
+  everything the template sets today. `Module.CreateOptions` has eighteen more fields — `link_libc`,
+  `single_threaded`, `strip`, `sanitize_thread`, … — so adding one to the template without adding it
+  to the clone means the app silently builds with the default. This is the remaining hazard, smaller
+  than the one it replaced: a wrong-codegen risk on a future edit rather than a silent clobber today.
+  - Cloning rather than rebuilding by name is forced: seven of the eight imports are `addModule`'d in
+    the engine and live in `engine_builder.modules`, but `zigimg` belongs to the zigimg
+    *dependency's* builder and is not registered there. Copying `import_table` is the only route
+    that gets all of them, and it needs nothing a consumer lacks.
+- **The app's target and optimize mode come off `exe.root_module`, not from fields beside it.**
+  `App` carried a `target` and `AssetInfo` an `optimize`, each a second copy of what the executable
+  was actually built for — so shaders could be compiled `--debug` against a `ReleaseFast` binary,
+  and a macOS bundle could have been wrapped around a Linux executable. Both are now read through
+  the exe, which also makes `install.zig`'s configure-time platform check and
+  `vulkan/Loader.zig`'s compile-time `builtin.os.tag` the same value by construction.
+- **Build tools must be host-targeted.** `mr_glsl`, `asset_tool` and vulkan-zig's generator are
+  built with `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's
+  platform makes every cross-compile fail with "unable to execute binaries from the target" before
+  any of your own code is compiled. This is easy to reintroduce by copying the surrounding
+  `.target = target` lines.
+- **Building without installing doesn't compile.** `addInstallApp` is the only thing that provides
+  the `install_options` module, and two runtime files import it: `src/runtime/assets.zig` for
+  `assets_subpath`, and `src/runtime/Platform/graphics_backend.zig` for `portable`/`dist`, which
+  decide how `vulkan/Loader.zig` finds a Vulkan library on macOS. An exe built without an install
+  step therefore fails from inside the engine, and nothing in the type system says they are coupled.
+

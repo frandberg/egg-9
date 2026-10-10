@@ -1,0 +1,159 @@
+# src/core/
+
+The engine's public, backend-agnostic contract. Higher layers depend on these interfaces, never on
+concrete backend types. The root `CLAUDE.md` holds the build commands, the layering diagram and the
+project-wide design principles; this file holds the rationale for `core`'s own boundaries.
+
+Key pieces:
+
+- `application/` — the `Application(config)` interface (create/destroy/update/on_event/on_render
+  function pointers) and `RuntimeContext(config)`, which is how an app reaches runtime services.
+  The comptime parameter is `Config` from `src/config/root.zig` (`window_system`, `graphics`,
+  `assets`); it gates which fields and accessors exist, so calling a service that isn't enabled is
+  a `@compileError`, not a runtime failure. `application/reflect.zig` adapts a concrete
+  `Application.zig`-style struct (with `onInit`/`onUpdate`/etc. methods) into the
+  function-pointer interface. **`onInit` is the only place an app receives services** — everything
+  else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.
+- `graphics/` — `Graphics.Context` (the backend-agnostic GPU abstraction: buffers, textures,
+  pipelines, samplers, shader data, offscreen render targets).
+  - **There is no `CommandPool` handle, and that is the second answer to this question.** It was one
+    — every render system created its own and passed it to `Frame.commandBuffer` — and the giveaway
+    was that `createCommandPool` took **no parameters at all**: one queue family, one set of flags,
+    so no two pools in the engine could differ. A resource type with nothing to differ by, that
+    every consumer creates exactly one of, is a service wearing a handle. Contrast
+    `createShaderDataSetPool`, which takes capacities and a bindless flag and so is genuinely owned.
+  - Per-system pools also bought nothing they appeared to. Vulkan pools are **externally
+    synchronised**, so the granularity that matters is one per (thread × frame slot) — two systems
+    on one thread wasted a pool, and one system recording from two threads would have raced.
+    `vulkan/common.zig` already said "one per recording *thread*, not one per draw"; the code just
+    did not follow it. The cost was a `vkResetCommandPool` per system per frame, since
+    `resetCommandPools` iterated the whole map. `RenderContext` now owns one directly.
+  - `CommandBuffer` is an **interface**, not a handle, deliberately: draws are the
+    highest-frequency calls in the API, and a handle would put a hash-map lookup on every one.
+    Handles are for things the backend owns across frames; interfaces are for scoped recorders.
+  - **A method that declares an error must return it. Never `assert(false, …)` then `return`.**
+    `utils.assert` compiles to nothing in ReleaseFast and ReleaseSmall, so that pattern is a no-op
+    followed by a silent early return. `bindPipeline` and `bindShaderData` had it for a missing
+    handle, which meant a release build bound nothing and drew anyway — a wrong frame with no
+    diagnostic. `bindVertexBuffer`/`bindIndexBuffer` were the other failure of the same kind,
+    `std.debug.panic` where the signature promised an error, so the error was unreachable in *every*
+    mode. All four reach the app through vtab entries declared `anyerror!void`, and both consumers
+    already wrote `try`; the channel was declared, plumbed, and unused. `assert` is for invariants
+    no caller can break — `Swapchain.attachment`'s index came from `acquireNextImageKHR`, and
+    `FrameContext`'s acquired-target count is structural. A missing handle is not one of those.
+  - **A `void` cleanup path logs; it does not assert.** The second half of the same rule, for the case
+    where there genuinely is no error channel. `cancelBufferWrite`/`cancelFrameBufferWrite`/
+    `cancelTextureWrite` are what an `errdefer` calls, so they must not fail — and they used to
+    `assert(false, …)` on a stale or wrong-kind handle, which is a no-op in ReleaseFast. Worse than a
+    no-op on the wrong-kind arms: those skip `transfer_ctx.cancelWrite`, so the staging allocation is
+    never handed back and a release build leaks staging memory where Debug panics. They log the handle
+    and the error now. Verified by cancelling one write handle twice in a ReleaseFast build:
+    `error.StaleWriteHandle` appears where there was silence.
+  - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
+    pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
+    right one, so two frames never write the same image. `Desc.format` decides depth vs colour — and
+    decides the *attachment usage* too, which is why a target named in the wrong slot of
+    `RenderPass.Desc` is `error.NotAColorAttachment`/`NotADepthStencilAttachment`. `RenderPass` used
+    to hardcode `.depth_attachment` for every non-colour format, so a stencil-only target was
+    transitioned as depth, and `Image.Usage.stencil_attachment` had no producer that any caller could
+    reach.
+  - **`Limits` is nine fields, not a transcription of `VkPhysicalDeviceLimits`.** It was the latter —
+    a `_per_stage`/`_per_pipeline_layout`/`_per_shader_set` triple per descriptor type, which is
+    Vulkan's accounting split and survives translation to nothing — re-derived with a fresh
+    `getPhysicalDeviceProperties` on every call, and read by nobody. Each field now is one a consumer
+    could act on, and it is queried once in `VulkanCore.init`.
+    - `max_bindless_textures` is the one that earns its keep, and it comes from
+      `VkPhysicalDeviceDescriptorIndexingProperties`, **not** `VkPhysicalDeviceLimits`. A bindless
+      binding is bounded by the *update-after-bind* sampled-image limit — 1,000,000 on an M4 Pro,
+      where the ordinary `maxPerStageDescriptorSampledImages` beside it is 256. `BatchRenderer.init`
+      checks `Desc.max_textures` against it; those two numbers had been read off a device by hand and
+      nothing had looked since. A `p_next` chain that is wired wrong reads 0, so a value of 1,000,000
+      coming back is also the test that the query works.
+  - **A clear value is an optional, not a union with a `none` arm.** `ClearValue{none, color,
+    depth_stencil}` let a depth attachment be handed a *colour* clear value, while the colour
+    attachment took a bare `ColorClearValue` and so could not say "load what is there" at all.
+    `?ColorClearValue` and `?DepthStencilClearValue` make the first unrepresentable and give the
+    colour path the second. `FullscreenPass` still clears despite covering every pixel — black beats
+    stale contents on a dropped draw, which is a decision, not an oversight.
+  - **`Context.resizeSurface` is not optional, and looks it on every platform anyone runs.** The
+    swapchain rebuilds itself on `OutOfDateKHR`/`suboptimal` and takes the new extent from
+    `VkSurfaceCapabilitiesKHR.currentExtent`, which is authoritative on macOS, Windows and X11 — so
+    skipping this only delays the rebuild by a frame. On Wayland `currentExtent` is `0xFFFFFFFF` by
+    design and the surface knows nothing but the size it was last told, so a caller that never calls
+    it rebuilds at the original size forever. **Whoever created the surface calls it**, which is the
+    sandbox, beside `SceneTarget.resize`. The alternative was a window→surface map on the runtime:
+    new runtime state for a platform that cannot be exercised here, where having the owner do it
+    keeps the path live everywhere. It had no caller at all until then, which is how it came to look
+    like dead surface.
+  - **`allocateShaderDataSet` returns `error.ShaderDataSetPoolFull`, not an absence.** "Pool is full"
+    used to travel up as `null`, then a vtab `bool`, then an optional on `Context` — and both engine
+    callers wrote `orelse return error.ShaderDataSetPoolFull`. An optional whose every consumer
+    converts it to an error is an error.
+- `assets/` — `Assets(config)`, the asset service an app sees. A fat-pointer interface whose only
+  implementation lives in `src/runtime/` — `core` cannot import `runtime`, so the interface has to
+  live here. Same shape as `Presentation`.
+  - **Loading and access are separate, deliberately.** `loadTexture`/`loadShader` carry the cost
+    and the failure (decode, GPU upload, missing file) and are idempotent.
+    `texture`/`shaderCode` never load and never fail — they return `null` when the asset isn't
+    resident. Don't "helpfully" make access lazy again: that is what forces callers to resolve
+    once and hold the *resource* handle, which in turn makes an asset impossible to unload or
+    hot-reload without finding every holder. Per-use resolution keeps the manager the single
+    point of indirection, and is only safe because resolving can't trigger a mid-frame decode.
+    Callers are expected to substitute a placeholder on `null`. **There is no engine-provided one**
+    — `BatchRenderer` used to hold a 1x1 white texture, but it only ever padded unused descriptor
+    slots and was never reachable, and bindless removed the padding. A real placeholder would be a
+    deliberate addition with an accessor.
+  - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`) so the graphics gate stays a
+    `@compileError`; a union-taking `load` would carry the kind as a runtime value and a headless
+    build could only reject `.texture` at runtime.
+  - Resource handles are stable from load until unload and are **never reused**
+    (`DistinctInt.next()` is monotonic), so a stale handle misses rather than aliasing a different
+    resource. There is no refcount and no generation, so holding one across an unload is the
+    caller's problem — another reason to hold the asset handle instead.
+- `renderer/` — the frame-scoped recording API. `rendering.zig` is the namespace; `Renderer` is
+  **gone**, replaced by two types:
+  - `Frame` is what `on_render` receives. Its only job is `commandBuffer()`, which vends a
+    buffer that is already recording. **The app never submits** — the runtime submits every buffer
+    vended in a frame, in the order they were vended. It takes **no pool** — see `graphics/` above;
+    a compute or transfer family would arrive as an explicit overload beside it rather than by
+    giving the default back a parameter.
+  - `CommandBuffer` records the work: render passes, binds, draws, and
+    `allocateTransientShaderDataSet`/`writeShaderData`. Those last two live here rather than on
+    `Context` because they need the frame's slot, which only the recorder knows.
+  - `RenderPass.Desc.sampled_targets` names the offscreen targets a pass reads. They are
+    transitioned to `shader_read` *before* `beginRendering`, which is the only legal point —
+    dynamic rendering forbids layout transitions between begin and end, so inferring the
+    transition at `bindShaderData` time cannot work.
+  - `RenderTarget` is the attachment *reference* (`.surface` or `.offscreen`), not a resource. A
+    surface is as much a target as an offscreen image, which is why neither variant is `.target`.
+- `window_system/` — `WindowSystem.Context`, windows/events/surface creation, and the input
+  vocabulary in `input.zig`, all backend-agnostic.
+  - **`Key` is positional, `char_input` is layout-resolved.** `Key` names US-layout *positions*, so
+    a WASD binding keeps its shape under the fingers on any layout — which makes it the wrong
+    thing to build text from, since on AZERTY that `a` is the key labelled Q. Text comes from
+    `char_input`. Both exist for that reason; do not collapse them.
+  - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honour it
+    while a one-shot game action ignores it.
+  - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are generated from the binding's own
+    enum, and the mapping switch has no `else`, so Zig rejects it if the two fall out of step.
+  - Losing focus releases everything held: no window system reports a key coming up while
+    unfocused, so without `window_focus_changed` a key held at that moment stays down forever.
+- `input/` — `Input`, the polled state an app reads through `ctx.input()`.
+  - It is a **fold over the event stream**, not a query: the zglfw binding exposes no `getKey` or
+    `getMouseButton`, so held state cannot be asked for, only accumulated. `runtime/InputState.zig`
+    does the accumulating.
+  - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
+    since a jump should fire once rather than every frame the key is held.
+  - **`processEvents` clears the per-frame state before draining events, never after.** Inverted,
+    every edge query and delta describes the previous frame, which presents as input lag and is
+    near-impossible to trace back here.
+  - `cursorDelta` suppresses its first value, or the initial delta spans from the origin to
+    wherever the pointer happens to be — as a mouse-look input, a violent snap.
+- `assets/Atlas.zig` — a loaded atlas: the page texture plus its layout resolved into normalised
+  rects. **This is where the format's pixels become texture coordinates**, because `src/assets/` is
+  pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:
+  `spriteSourceSize.y` counts down from the sprite's top while world +y is up, so placing trimmed
+  content needs a flip, and it lives in one method rather than at every call site. Sizing a quad
+  from `Sprite.size` (the *untrimmed* bounds) is what makes a trimmed and an untrimmed export of
+  the same art render identically.
+- `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.

@@ -1,0 +1,131 @@
+# src/vulkan/
+
+The concrete Vulkan backend implementation of `core`'s graphics interfaces. The root
+`CLAUDE.md` holds the build commands, the layering diagram and the project-wide design
+principles; `src/core/CLAUDE.md` holds the contract this implements, and `src/glfw/CLAUDE.md`
+the window-system side.
+
+`vulkan/backend.zig` exposes `Backend(config: Graphics.Config)`, which implements
+`core.Graphics.Context` and owns real GPU resources; `vulkan/Resources/` owns lifetime/tracking
+for buffers, images, pipelines, swapchains, etc. `vulkan/Loader.zig` dlopens `libvulkan`/MoltenVK
+and resolves
+`vkGetInstanceProcAddr` at *runtime* (constructed via `graphics_backend.Bootstrap.init` in
+`src/runtime/Platform/graphics_backend.zig`) — this used to be a build-time concern
+(`build/vulkan_loader.zig`, now deleted); Vulkan library loading moved to the runtime as part of the
+runtime taking over process startup. `Loader.has_loader` records whether a Khronos loader was
+opened or an ICD directly (a macOS dist build bundles only MoltenVK): layers and
+`VK_KHR_portability_enumeration` are *loader* features, so both are dropped when it is false —
+requesting either against a bare ICD fails instance creation outright.
+`vulkan/core.zig` heap-allocates the `vki`/`vkd` dispatch tables on purpose: `instance`/`device`
+are proxies holding a pointer to their table, and `VulkanCore` is returned by value then copied
+into `VulkanBackend` and again into `Runtime.graphics` — inline tables would leave those proxies
+pointing at a dead stack slot, which Debug survives on stale memory and Release does not.
+
+Modules named `*_integration` (e.g. `vulkan/window_system_integration.zig`) intentionally bridge
+two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be a subsystem boundary.
+
+- **Frame pacing is `VulkanConfig.max_frames_in_flight`, comptime, default 3.** The app declares it
+  beside `enable_rendering`, `Backend(cfg)` binds `const frames = cfg.max_frames_in_flight`, and
+  every per-frame type takes it as `comptime frames: u32` and sizes its arrays `[frames]` exactly.
+  There is **no ceiling and no `slot_count`** — both are gone, along with the
+  `EGG9_MAX_FRAMES_IN_FLIGHT` reader and `core.Handles.max_frames_in_flight`. `Handles` carries no
+  pacing policy at all now; a resource that needs the depth is parameterized on it.
+  - **It is a plain field, not a `comptime` field.** The value is comptime-*known* because
+    `Backend` takes `comptime cfg: VulkanConfig` — that is what lets it be an array length.
+    Writing `comptime max_frames_in_flight: u32 = 3` would pin it to the default and no app could
+    choose 1, 2 or 4, which is the whole point of the field. Do not "tidy" the keyword in.
+  - Parameterized on `comptime frames: u32`, not on `VulkanConfig`: one number is all any of them
+    needs, and it matches `Queue.Queues(comptime cfg: Queue.Config)` taking a subsystem-local
+    config translated by `queueConfig`. Seven types carry it —
+    `Buffer.Slots`, `CommandPool.PerFrameCommandPool`, `Target.OffscreenTarget`, `Swapchain`,
+    `ResourceManager`, `RenderContext` and `RenderPass`. The last three are generic only because they
+    *hold* the others — `RenderPass` purely for its `*const ResourceManager` field. `FrameContext`
+    is not generic: it has no per-frame arrays.
+  - **A `frame_index` parameter is a *slot*, already reduced to `0..frames`.** `RenderContext` is the
+    only thing that holds the frame counter and it reduces once; `Buffer.Slots.forFrame` and
+    `Target.OffscreenTarget.imageForFrame` both assert the range rather than one of them applying a
+    second `% frames`. They used to disagree — `forFrame` wrapped, `imageForFrame` indexed raw — so a
+    caller handing one a raw counter would have silently aliased a slot and overrun the other.
+  - **An out-of-range depth is a `@compileError`** in `Backend(cfg)`, range 1..8. The bound is no
+    longer about array waste (there is none): the arrays are exact, so a typo'd `30` creates 30
+    `VkCommandPool`s, 30 images per offscreen target and 30 whole allocations per dynamic buffer.
+    Depths above 4 are also already pathological for input latency.
+  - `max_swapchain_images` is a **separate ceiling and deliberately stays** — the driver chooses the
+    image count, so `attachments` and `render_finished` semaphores are per swapchain *image* with a
+    live `image_count` behind them, while `image_available` and submission trackers are per frame
+    slot. That asymmetry is why `Swapchain` keeps one of each.
+- **`Buffer.Slots` is a union, not an array plus a count.** `static: Buffer` versus
+  `dynamic: [frames]Buffer`, so "a static buffer keeps a single allocation" is a property of the
+  type rather than a `slot_count == 1` check, and `forFrame`'s
+  `error.DynamicBufferNeedsFrameScopedWrite` falls out of the tag instead of being a guard. The old
+  shape sized *every* buffer to the ceiling and distinguished the two at runtime.
+- **Dynamic buffers are the one per-frame resource whose per-slot payload is not handle-sized**,
+  which is why the depth has an upper bound at all. `Buffer.Slots.dynamic` gives one
+  `createDynamicBuffer` handle `max_frames_in_flight` whole `VkBuffer`s, because "dynamic" means the
+  CPU rewrites it every frame through a persistent mapping — a single allocation has frame N
+  overwriting bytes frames N-1 and N-2 are still reading, with no copy to order against. So their
+  GPU memory multiplies by the depth (`BatchRenderer`'s vertex buffer: 160 KB → 480 KB at the
+  default 3). Sizing one for a worst-case batch pays that price once per frame slot.
+  `Buffer.Slots.static` keeps a single allocation — nothing rewrites it per frame.
+  - Writing one needs the frame's slot, so `beginBufferWrite`/`endBufferWrite`/`cancelBufferWrite`
+    exist on **`CommandBuffer`**, for exactly the reason `writeShaderData` does. The `Context`
+    forms remain because `uploadBufferSlice` is built on them for static buffers, but they reject a
+    per-frame buffer with `error.DynamicBufferNeedsFrameScopedWrite` rather than silently writing
+    slot 0. Descriptor writes naming a dynamic uniform or storage buffer are frame-scoped for the
+    same reason, mirroring offscreen targets.
+- **Uploads are not tied to frames.** Staged copies go to a *transfer queue* on their own
+  timeline, submitted by `TransferContext.submit` whenever a batch is ready — never as part of a
+  frame. `Backend.submit` is therefore just render work plus presentation sync. This is the
+  documented pattern for streaming engines, not an invention; see Khronos's "Non-Blocking Data
+  Uploads" and "Synchronization and Streaming" tutorial chapters.
+  - **Residency is per-resource, not per-frame.** `AssetManager` records the upload ticket on each
+    entry, and `Assets.texture()` returns `null` until the transfer queue has passed it. *Resident*
+    means "the GPU finished the copy", not "`loadTexture` returned". Callers substitute a
+    placeholder of their own — see `src/core/CLAUDE.md`, there is no engine-provided one;
+    `Assets.waitUntilResident` blocks, and is for startup paths only.
+  - The frame submission still carries a timeline wait on the transfer queue's **already
+    completed** value. That is for *memory visibility* — a semaphore signal alone does not make
+    another queue's writes visible — and it costs nothing, because the residency gate guarantees a
+    frame only touches resources whose transfers already finished. Do not mistake it for a
+    scheduling dependency and do not remove it.
+  - `Queue` is deliberately thin: `submit(allocator, SubmitDesc) !SubmissionTicket`. There is no
+    submission builder and no tracker state machine — those existed to let transfer, render and
+    swapchain feed one submission, and the two-phase registration is what forced the
+    `recording/queued/cancelled` states. Each system now composes its own `SubmitDesc` and stores a
+    plain `?SubmissionTicket`, so a failed submit simply leaves every slot untouched.
+  - `EGG9_TRANSFER_QUEUE=dedicated|graphics` (default `dedicated`) picks the family. A
+    transfer-only family is separate DMA hardware; the graphics family always *supports* transfer,
+    so capability is never the question. Forcing `graphics` on hardware that has a dedicated family
+    is the only way to exercise the shared path there — and conversely, a machine with no dedicated
+    family (MoltenVK, most integrated GPUs) never exercises concurrent sharing at all.
+  - Resources written on transfer and read on graphics use **concurrent sharing** when the families
+    differ (`core.Handles.sharingWithTransfer`), not ownership transfers. An acquire barrier would
+    have to be recorded into a *graphics* command buffer, coupling uploads back into the frame they
+    were separated from. The cost is possibly losing image compression; `Swapchain` already makes
+    the same trade for graphics/present.
+- **Memory goes through VMA** (`zigsel/vma`, which compiles VulkanMemoryAllocator and links
+  libc++ inside its own static library). The allocator is created in `VulkanCore.init` after the
+  device, destroyed before it, and carried on `core.Handles`, so `createBuffer`/`createImage`
+  allocate and bind in one call. `Resources/Memory.zig` is gone — `findMemoryTypeIndex` was
+  exactly the heuristic VMA replaces. `Resources/memory_usage.zig` holds the only remaining
+  decision: `.device_local` → `usage = .auto`, `.host_visible` → `.auto` plus `mapped` and
+  `host_access_sequential_write`. That last flag permits write-combined memory, so **host-visible
+  mappings are write-only — never read back through one**.
+- **Loader resolution is platform-shaped, and the shape is not obvious.** macOS is the only
+  platform that resolves the library from `$VULKAN_SDK` or an app bundle, because it is the only
+  one with no system Vulkan. On Windows `vulkan-1.dll` lives in System32 courtesy of the driver's
+  Vulkan Runtime, and on Linux `libvulkan.so.1` comes from the distro — both are opened by bare
+  name and `VULKAN_SDK` is deliberately ignored. The SDK ships no loader on Windows (only the
+  `vulkan-1.lib` import library), so there is nothing to point at. Layers are unaffected: the
+  loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowLinux`,
+  which bundles no Vulkan library at all. `DynamicLibrary.zig` exists because Zig 0.16 dropped
+  Windows from `std.DynLib`; it delegates to std everywhere else.
+- The app never learns how many frames are in flight *at runtime*: a per-frame resource is **one
+  object whose N-fold multiplication is backend-internal** (`RenderContext`'s one
+  `PerFrameCommandPool` → N `VkCommandPool`s; one `createDynamicBuffer` handle → N `VkBuffer`s; one
+  `writeOffscreenTarget` call → N table elements). The app declares the depth in its config and
+  never indexes a slot; the backend picks.
+  - A live `setMaxFramesInFlight` is now **impossible by construction**, and that is the trade the
+    comptime field makes: the depth is part of every per-frame type, so changing it means different
+    types. Changing it back would mean reintroducing a ceiling and runtime slot counts — see the
+    frame-pacing bullet for why that machinery was not worth keeping for a build-time decision.
