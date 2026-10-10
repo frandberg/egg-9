@@ -26,3 +26,42 @@ implements.
       reads from the format.
     - Every one declares `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
       why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
+- **The scene is data: `assets/scenes/demo.json`, loaded in `onInit` by game code.** `SceneSprite`
+  is the *authored* type the file holds — position, atlas, sprite *name*, tint, spin speed — and
+  `Sprite` is the *live* type the frame works on, with a resolved texture and texture coordinates.
+  `spawnScene` turns one into the other: load the scene asset, `Scene.parse` it, load each atlas it
+  names, resolve each sprite by name with `atlas.layout.find`, and create the live sprite in an
+  `engine.EntityStore`. It is the full example of the authored → live pattern described in
+  `src/engine/CLAUDE.md`.
+  - **No `onSceneLoad` callback, deliberately.** The game asks for the scene and has it on the next
+    line, because `loadScene` is synchronous; a callback fired from inside that call would hand back
+    what the game just asked for. A load callback belongs with *asynchronous* scene requests, where
+    only the runtime knows when a load finishes — see the root `CLAUDE.md`.
+  - **Sprites are named, not indexed.** `"bolt"` survives the atlas being re-exported in another
+    order; the generated `test_atlas_sprites.bolt` index is for code, not for data that outlives a
+    build.
+  - **One spawn pass**, because no sprite refers to another. The two-pass recipe in
+    `src/engine/scene/scene_test.zig` is what to copy the day one does.
+  - It was verified to reproduce the hand-placed world it replaced exactly: a first-frame dump of
+    every quad (transform, source rect, rotation flag, tint) diffed identical against the old code,
+    and re-saving the parsed scene reproduces `demo.json` byte for byte.
+- **What each sprite in `demo.json` is for** — JSON has nowhere to say it, and these are fixtures,
+  not decoration:
+  - **The row of eight at `y = 0.75`** (circle through star): purely to show the atlas page reads
+    correctly — eight distinct shapes from one texture, so the whole scene is one bound texture and
+    one draw, which is the point of an atlas.
+  - **`checker` and `bars` at *equal* `z = 0.4`, overlapping on purpose.** `.less` would reject the
+    second and make it vanish in the overlap; `.less_or_equal` lets it paint over, which is what
+    back-to-front order means for co-planar sprites. The tie-break is creation order, which is the
+    scene's **uuid order** — the bars' uuid sorts after the checker's, and that is what is relied on.
+    Give either a new uuid and check the pair still overlaps the same way.
+  - **`heart` (`z = 0.8`) and `ring` (`z = 0.2`)**: blending. Both are mostly transparent, so
+    whatever sits behind shows through their holes; a hard-edged rectangle there would mean blending
+    never reached the pipeline.
+  - **`gear`, tinted green**: the multiply against the sampled texel, visible independently of
+    everything else.
+  - **`moon` (`z = 0.2`) and `bolt` (`z = 0.95`) at the same spot**: back-to-front sorting. The bolt
+    is farthest and so must be drawn *behind* the moon, whatever order the scene lists them in —
+    which in a uuid-ordered file is no particular order at all, so the sort is the only thing putting
+    it there. It also has `spin_speed: 0.6`: without something animated, the vertex buffer receives
+    identical bytes every frame, which is what once made a single-buffered write race invisible.

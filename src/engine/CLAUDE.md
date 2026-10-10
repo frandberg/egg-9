@@ -398,7 +398,9 @@ A game defines **two** entity types, and `engine.scene` knows only the first:
   `Scene`, walks `uuids()`/`entities()`, and builds its live world. The one subtle part — reserve a live
   slot for every entity before building any, so a reference may point at an entity later in the file —
   is about fifteen lines, and is pinned by `"a live world is built from a loaded scene"` in
-  `scene_test.zig`, which fails if the reservation pass is folded into the build pass. A helper would
+  `scene_test.zig`, which fails if the reservation pass is folded into the build pass. The sandbox
+  (`sandbox/src/Application.zig`, `spawnScene`) is the full working example, end to end from the
+  scene asset to a live `EntityStore`. A helper would
   have had to grow options for streaming, partial loads and merging, which is a library turning into a
   framework. The `src/runtime/` module plays no part either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the game while building its

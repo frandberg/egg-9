@@ -32,32 +32,48 @@ scene: *engine.SceneTarget,
 camera: engine.camera.Orthographic,
 scene_renderer: engine.BatchRenderer,
 blit: engine.FullscreenPass,
-/// Accumulated rotation of the spinning sprite, in radians.
-spin: f32,
 /// TEMPORARY: frames rendered, for the stress path. Counted rather than timed because the
 /// timestamp API needs an `Io` the app has no handle on; the run's wall time is known externally,
 /// so frames/second falls out of the count.
 frame_count: u64,
-/// The scene, owned here and nowhere else.
+/// The live world: one `Sprite` per entity in `demo.json`, built from the authored scene in `onInit`.
 ///
-/// `BatchRenderer` is immediate: it keeps no scene state between frames, so this array is the single
-/// source of truth and `onRender` walks it and submits. A real game's entity would carry health,
+/// `BatchRenderer` is immediate: it keeps no scene state between frames, so this store is the single
+/// source of truth and `onRender` walks it and submits. A real game's live entity would carry health,
 /// velocity and the rest alongside these fields — the renderer never sees any of it, because `draw`
-/// takes a `Quad` copied out at submission time rather than a handle into this array.
-sprites: std.ArrayList(Sprite),
-/// Index into `sprites`, not a renderer handle — there is no such thing any more. Stable because
-/// nothing here removes sprites; a scene that did would want a generational id of its own.
-spinning_sprite: usize,
+/// takes a `Quad` copied out at submission time rather than a handle into the store.
+world: engine.EntityStore(Sprite),
+/// Every atlas loaded, so `onDeinit` unloads exactly what `onInit` loaded: the ones the scene names,
+/// plus `atlas_handle`.
+atlases: std.ArrayList(engine.asset.AtlasHandle),
+/// The stress path draws from this atlas whether or not the scene does.
 atlas_handle: engine.asset.AtlasHandle,
 
-/// One thing in the scene. Deliberately a flat struct in a flat array: walking it linearly once a
-/// frame to submit quads is the access pattern, and it is the shape entity storage is headed for.
+/// An **authored** sprite: what `assets/scenes/demo.json` holds, and all a level editor would edit.
+/// Plain data, loaded by `engine.scene` reflectively — nothing here is written by hand to read it.
+///
+/// The sprite is named, not indexed: `"bolt"` survives the atlas being re-exported in another order,
+/// where a stored index would silently draw a different shape. What each sprite in the scene is *for*
+/// is recorded in `sandbox/CLAUDE.md`, since JSON has nowhere to say it.
+const SceneSprite = struct {
+    /// `z` is depth: farther is larger, and `BatchRenderer` draws farthest first.
+    position: math.Vec3f,
+    atlas: engine.asset.AtlasHandle,
+    sprite: engine.BoundedString(32),
+    tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+    /// Radians per second.
+    spin_speed: f32 = 0,
+};
+
+/// A **live** sprite: what the frame works on, built from a `SceneSprite` in `spawnScene`. Holds a
+/// resolved texture and texture coordinates rather than names — the engine never sees this type.
 const Sprite = struct {
     transform: math.Transform2D,
     texture: engine.Gpu.Texture.Handle,
     source: ?math.Rectf = null,
     source_rotated: bool = false,
     tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+    spin_speed: f32 = 0,
 };
 
 const log = std.log.scoped(.sandbox);
@@ -90,20 +106,16 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .projection = .{ .fixed_scale = default_pixels_per_unit },
     });
 
-    // The asset manager belongs to the runtime; the app only names what it wants. The name comes
-    // from `asset_names`, generated from registry.json, so renaming or removing the asset breaks
-    // the build instead of failing at run time. One call, not two: an atlas owns its page image, so
-    // this reads the manifest entry, decodes the PNG and uploads the pixels along with the layout.
+    var atlases: std.ArrayList(engine.asset.AtlasHandle) = .empty;
+    errdefer {
+        for (atlases.items) |handle| runtime_ctx.assets().unload(.{ .atlas = handle });
+        atlases.deinit(ctx.allocator);
+    }
+    // The stress path's atlas, loaded whether or not the scene names it. The name comes from
+    // `asset_names`, generated from registry.json, so renaming or removing the asset breaks the build
+    // instead of failing at run time.
     const atlas_handle = asset_names.test_atlas;
-    try runtime_ctx.assets().loadAtlas(atlas_handle);
-    errdefer runtime_ctx.assets().unload(.{ .atlas = atlas_handle });
-    // The copy runs on the transfer queue, so the page is not resident the moment `loadAtlas`
-    // returns. Blocking is fine here — this is startup, not a frame. A system that loads while
-    // rendering should poll `texture()` and draw a placeholder instead.
-    try runtime_ctx.assets().waitUntilResident(.{ .atlas = atlas_handle });
-    // Resolved once here because `Sprite` holds a *resource* handle. Systems that want to stay
-    // unloadable hold the asset handle instead and resolve per frame, at submission time.
-    const atlas = runtime_ctx.assets().atlas(atlas_handle) orelse return error.AssetNotLoaded;
+    try loadAtlasOnce(&runtime_ctx, ctx.allocator, &atlases, atlas_handle);
 
     // No colour format: the scene is linear fp16 by default, deliberately independent of whatever
     // surface format this machine's driver offers. `FullscreenPass` converts on the way out.
@@ -123,83 +135,9 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var blit = try engine.FullscreenPass.init(ctx.gpu(), .{ .surface = surface_handle });
     errdefer blit.deinit();
 
-    var sprites: std.ArrayList(Sprite) = .empty;
-    errdefer sprites.deinit(ctx.allocator);
-
-    // Every sprite below comes from one atlas page, so the whole scene is one bound texture and
-    // one draw — which is the point of an atlas. The raw `test_texture`/`test_alpha_texture` assets
-    // still exist in the registry; nothing here uses them any more.
-    //
-    // Sized from each sprite's *untrimmed* bounds via `sprite.transform`, which also applies the trim
-    // offset and the flip between image y-down and world y-up. Doing that by hand is where the flip
-    // gets lost.
-    const placeSprite = struct {
-        fn f(
-            list: *std.ArrayList(Sprite),
-            allocator: std.mem.Allocator,
-            atlas_ref: engine.Atlas,
-            index: u32,
-            x: f32,
-            y: f32,
-            z: f32,
-            tint: math.Vec4f,
-        ) !void {
-            const sprite = atlas_ref.sprite(index) orelse return error.AtlasSpriteMissing;
-            const bounds = math.Transform2D{
-                .translation = math.Vec3f{ .x = x, .y = y, .z = z },
-                .rotation = 0,
-                .scale = math.Vec2f{
-                    .x = @as(f32, @floatFromInt(sprite.size.width)) * atlas_world_per_pixel,
-                    .y = @as(f32, @floatFromInt(sprite.size.height)) * atlas_world_per_pixel,
-                },
-            };
-            try list.append(allocator, .{
-                .transform = sprite.transform(bounds),
-                .texture = atlas_ref.page,
-                .source = sprite.uv,
-                .source_rotated = sprite.rotated,
-                .tint = tint,
-            });
-        }
-    }.f;
-
-    const white = math.Vec4f{ .x = 1, .y = 1, .z = 1, .w = 1 };
-    const sprites_of = asset_names.test_atlas_sprites;
-
-    // A row across the top, purely to show the page reads correctly: eight distinct shapes, all from
-    // one texture.
-    for ([_]u32{
-        sprites_of.circle, sprites_of.square, sprites_of.triangle, sprites_of.diamond,
-        sprites_of.cross,  sprites_of.ring,   sprites_of.arrow,    sprites_of.star,
-    }, 0..) |sprite_index, column| {
-        const x = -0.7 + @as(f32, @floatFromInt(column)) * 0.2;
-        try placeSprite(&sprites, ctx.allocator, atlas, sprite_index, x, 0.75, 0.5, white);
-    }
-
-    // Two at *equal* z, overlapping on purpose. `.less` would reject the second and make it vanish
-    // in the overlap; `.less_or_equal` lets it paint over, which is what back-to-front order means
-    // for co-planar sprites. Submission order is the only tie-break, and the sort is stable.
-    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.checker, -0.32, 0.1, 0.4, white);
-    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.bars, -0.24, 0.1, 0.4, white);
-
-    // Blending: `heart` and `ring` are mostly transparent, so whatever sits behind them shows
-    // through their holes. A hard-edged rectangle there instead would mean blending never reached
-    // the pipeline.
-    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.heart, 0.28, 0.1, 0.8, white);
-    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.ring, 0.28, 0.1, 0.2, white);
-
-    // Tinted, so the multiply against the sampled texel is visible independently of everything else.
-    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.gear, -0.6, -0.45, 0.3, .{ .x = 0.3, .y = 1.0, .z = 0.3, .w = 1.0 });
-
-    // Submitted *last* and deliberately farthest, so submission order alone would put it in front of
-    // everything. With back-to-front sorting it goes behind `moon` instead. That difference is what
-    // distinguishes sorted from unsorted here, since the depth test already handles opaque occlusion.
-    //
-    // It also spins — see `onUpdate`. Without something animated the vertex buffer receives identical
-    // bytes every frame, which is what made the single-buffered write race invisible.
-    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.moon, 0.45, -0.45, 0.2, white);
-    const spinning_sprite = sprites.items.len;
-    try placeSprite(&sprites, ctx.allocator, atlas, sprites_of.bolt, 0.45, -0.45, 0.95, white);
+    var world: engine.EntityStore(Sprite) = .init(ctx.allocator);
+    errdefer world.deinit();
+    try spawnScene(&runtime_ctx, ctx.allocator, &atlases, &world);
 
     return Application{
         .allocator = ctx.allocator,
@@ -210,27 +148,104 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .camera = camera,
         .scene_renderer = scene_renderer,
         .blit = blit,
-        .spin = 0,
         .frame_count = 0,
-        .sprites = sprites,
-        .spinning_sprite = spinning_sprite,
+        .world = world,
+        .atlases = atlases,
         .atlas_handle = atlas_handle,
     };
 }
 
+/// Load an atlas if this app has not already, wait for its page to be resident, and record it so
+/// `onDeinit` unloads it. One call per atlas, not two: an atlas owns its page image, so `loadAtlas`
+/// reads the layout, decodes the PNG and uploads the pixels together. Blocking is fine here — this is startup, not a frame; a system that loads
+/// while rendering would poll `atlas()` and draw a placeholder instead.
+fn loadAtlasOnce(
+    runtime_ctx: *RuntimeContext,
+    allocator: std.mem.Allocator,
+    atlases: *std.ArrayList(engine.asset.AtlasHandle),
+    handle: engine.asset.AtlasHandle,
+) !void {
+    for (atlases.items) |loaded| if (loaded.eql(handle)) return;
+    // Recorded before loading, so an `onInit` that fails afterwards unloads it; unloading something
+    // that never finished loading is a no-op.
+    try atlases.append(allocator, handle);
+    try runtime_ctx.assets().loadAtlas(handle);
+    try runtime_ctx.assets().waitUntilResident(.{ .atlas = handle });
+}
+
+/// Build the live world from `demo.json`. Game code, not an engine call: what an authored entity
+/// becomes is this app's decision, and the runtime plays no part in it.
+///
+/// **One pass, because no sprite refers to another.** The day one does — a door naming its key — the
+/// world needs every live handle before any entity is built, so references can point forward in the
+/// file; see the two-pass recipe in `src/engine/scene/scene_test.zig`.
+fn spawnScene(
+    runtime_ctx: *RuntimeContext,
+    allocator: std.mem.Allocator,
+    atlases: *std.ArrayList(engine.asset.AtlasHandle),
+    world: *engine.EntityStore(Sprite),
+) !void {
+    const assets = runtime_ctx.assets();
+    try assets.loadScene(asset_names.demo);
+    // `parse` copies everything it needs, so the file's bytes can go as soon as it returns.
+    defer assets.unload(.{ .scene = asset_names.demo });
+
+    var diagnostics: engine.scene.Diagnostics = .{};
+    var level = engine.scene.Scene(SceneSprite).parse(allocator, assets.sceneBytes(asset_names.demo).?, &diagnostics) catch |err| {
+        if (diagnostics.entity) |entity| {
+            log.err("demo scene: {t} at '{s}' in entity {f}", .{ err, diagnostics.path, entity });
+        } else {
+            log.err("demo scene: {t}", .{err});
+        }
+        return err;
+    };
+    defer level.deinit();
+
+    for (level.uuids(), level.entities()) |uuid, authored| {
+        try loadAtlasOnce(runtime_ctx, allocator, atlases, authored.atlas);
+        // Resolved once, here, because a live `Sprite` holds the page's *resource* handle. A system
+        // that wanted to stay unloadable would hold the asset handle instead and resolve per frame.
+        const atlas = assets.atlas(authored.atlas) orelse return error.AssetNotLoaded;
+        const index = atlas.layout.find(authored.sprite.text()) orelse {
+            log.err("demo scene: entity {f} names sprite '{s}', which its atlas does not have", .{ uuid, authored.sprite.text() });
+            return error.UnknownAtlasSprite;
+        };
+        const sprite = atlas.sprite(index) orelse return error.UnknownAtlasSprite;
+
+        // Sized from the sprite's *untrimmed* bounds via `sprite.transform`, which also applies the
+        // trim offset and the flip between image y-down and world y-up. Doing that by hand is where
+        // the flip gets lost.
+        const bounds = math.Transform2D{
+            .translation = authored.position,
+            .rotation = 0,
+            .scale = .{
+                .x = @as(f32, @floatFromInt(sprite.size.width)) * atlas_world_per_pixel,
+                .y = @as(f32, @floatFromInt(sprite.size.height)) * atlas_world_per_pixel,
+            },
+        };
+        _ = try world.create(.{
+            .transform = sprite.transform(bounds),
+            .texture = atlas.page,
+            .source = sprite.uv,
+            .source_rotated = sprite.rotated,
+            .tint = authored.tint,
+            .spin_speed = authored.spin_speed,
+        });
+    }
+}
+
 pub fn onDeinit(self: *Application) void {
     var runtime_ctx = self.runtime_ctx;
-    self.sprites.deinit(self.allocator);
+    self.world.deinit();
     self.blit.deinit();
     self.scene_renderer.deinit();
     self.scene.deinit();
     self.allocator.destroy(self.scene);
-    runtime_ctx.assets().unload(.{ .atlas = self.atlas_handle });
+    for (self.atlases.items) |handle| runtime_ctx.assets().unload(.{ .atlas = handle });
+    self.atlases.deinit(self.allocator);
     runtime_ctx.present().destroySurface(self.surface_handle);
     runtime_ctx.windowSystem().destroyWindow(self.window_handle);
 }
-
-const spin_speed: f32 = 0.6;
 
 /// World units per atlas pixel. The page's sprites are 48px, so at 1/300 each draws 0.16 world units
 /// — about 48 screen pixels at the camera's starting 300 px/unit, and small enough that eight fit
@@ -269,12 +284,16 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     // per-frame slots: the bytes actually differ from frame to frame, so a write landing in a slot
     // an earlier frame still reads would show up as a torn or stuttering quad rather than nothing.
     //
-    // Written straight into the app's own array. There is no renderer-side copy to keep in step —
+    // Written straight into the live world. There is no renderer-side copy to keep in step —
     // `onRender` reads whatever is here at the moment it submits.
-    self.spin = @mod(self.spin + spin_speed * dt, std.math.tau);
-    // Only the rotation: translation and scale came from `sprite.transform`, which sized the quad
-    // from the sprite's untrimmed bounds. Rebuilding the whole transform here would discard that.
-    self.sprites.items[self.spinning_sprite].transform.rotation = self.spin;
+    var it = self.world.iterator();
+    while (it.next()) |entry| {
+        const sprite = entry.entity;
+        if (sprite.spin_speed == 0) continue;
+        // Only the rotation: translation and scale came from the atlas sprite's untrimmed bounds,
+        // and rebuilding the whole transform here would discard that.
+        sprite.transform.rotation = @mod(sprite.transform.rotation + sprite.spin_speed * dt, std.math.tau);
+    }
 
     // Scroll is a per-frame delta, so it is read rather than accumulated here.
     const scroll = input.scrollDelta();
@@ -317,8 +336,10 @@ fn resizeTargets(self: *Application, size: math.Size2Du) !void {
 pub fn onRender(self: *Application, frame: Frame) !void {
     // The whole scene, re-recorded. The order these are handed to `draw` is not the order they are
     // drawn in — `render` sorts by depth and culls against the camera — so this loop is free to walk
-    // the array however it likes.
-    for (self.sprites.items) |sprite| {
+    // the store however it likes.
+    var it = self.world.constIterator();
+    while (it.next()) |entry| {
+        const sprite = entry.entity.*;
         try self.scene_renderer.draw(.{
             .transform = sprite.transform,
             .texture = sprite.texture,

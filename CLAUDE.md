@@ -375,9 +375,9 @@ loaded as JSON by reflection — and `engine.EntityStore`, an optional generatio
 **live** entities that knows nothing about scenes. Building the live world from a scene is game logic;
 see `src/engine/CLAUDE.md`'s `scene/` and `entities/` sections. Strings and short lists in authored
 data are `BoundedString`/`BoundedArray`; raw slices, pointers and `EntityHandle`s stay compile errors
-by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loadScene`/`sceneBytes`).
-Next for scenes: converting the sandbox to load its entities from one, then schema export for an
-editor, and prefabs.
+by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loadScene`/`sceneBytes`),
+and the sandbox builds its live world from one (`sandbox/assets/scenes/demo.json`). Next for scenes:
+schema export for an editor, and prefabs.
 
 Undone, roughly in the order they unblock each other:
 
@@ -399,6 +399,15 @@ Undone, roughly in the order they unblock each other:
    implementation. Pure cleanup — nothing is blocked on it.
 5. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is only a startup transient rather than a steady-state signal.
+   - **This is where an `onSceneLoad` callback belongs, and not before.** It was proposed while scenes
+     became assets and declined: `loadScene` is synchronous, so the game has the scene on the line
+     after it asks, and a callback fired from inside that call adds a callback without adding
+     information. An `on*` callback exists for a moment only the runtime can know — init, a tick, an
+     event, a frame — and an *asynchronous* scene request is such a moment: the game requests, keeps
+     running frames, and is told when the scene is ready. When that arrives, the runtime can also
+     parse it, since it knows the app's type at comptime: the app declares its authored entity type
+     and `onSceneLoad` receives a parsed `Scene(App.SceneEntity)` plus the asset handle. Until then the
+     runtime stays the run loop, and building the live world stays game code.
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload, and offscreen sampling
 from `BatchRenderer` — `Quad.texture` is now a plain `Texture.Handle`, because an offscreen target is
