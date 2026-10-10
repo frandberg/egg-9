@@ -12,10 +12,17 @@
 //! | `[N]T` | an array of exactly N |
 //! | anything with `jsonStringify`/`jsonParseFromValue` | whatever it says — uuids and asset handles |
 //! | `EntityHandle` | the target entity's uuid |
+//! | `BoundedString(N)` | a string of at most N bytes, which must be valid UTF-8 |
+//! | `BoundedArray(T, N)` | an array of its `len` items, each walked as `T` |
 //!
-//! Anything else — slices, pointers, untagged unions, non-exhaustive enums — is a **compile error
-//! naming the field's path**, not a silent skip. Strings are in that list on purpose: an entity
-//! holding a slice needs a rule for who owns the bytes after a load, and there is not one yet.
+//! Anything else — untagged unions, non-exhaustive enums, tuples — is a **compile error naming the
+//! field's path**, not a silent skip.
+//!
+//! **Pointers and slices are rejected for good, not pending.** A pointer is an address, which means
+//! nothing on disk; references to entities and assets already have types that serialize. A slice
+//! would give an entity owned memory — copying it would make two owners of the same bytes — so a
+//! string or a list is a `BoundedString`/`BoundedArray` stored inline instead. A pointer that is only
+//! runtime state (a cache, a system's own object) is fine in a `scene_transient` field.
 //!
 //! **Fields are matched by name**, which is what lets a game's entity type evolve under existing
 //! files: a field the file lacks takes its default (or fails with `error.MissingField` if it has
@@ -37,17 +44,19 @@
 //! its own way.
 
 const std = @import("std");
+const utils = @import("utils");
 const scene = @import("scene.zig");
 
 const EntityHandle = scene.EntityHandle;
 const EntityUuid = scene.EntityUuid;
 
-pub const WriteError = std.json.Stringify.Error || error{ DanglingEntityHandle, NonFiniteFloat };
+pub const WriteError = std.json.Stringify.Error || error{ DanglingEntityHandle, NonFiniteFloat, InvalidUtf8 };
 
 pub const ReadError = std.json.ParseFromValueError || error{
     MissingField,
     UnknownEntityUuid,
     InvalidEntityUuid,
+    CapacityExceeded,
 };
 
 /// Where a save or load failed, since a Zig error carries no payload. `path` is the field's path
@@ -80,6 +89,24 @@ pub fn writeValue(
             return error.DanglingEntityHandle;
         };
         return jws.write(uuid);
+    }
+    // Before the `jsonStringify` check, and the containers deliberately have none: their elements are
+    // walked here so an `EntityHandle` inside one is translated like any other.
+    if (comptime isBoundedString(T)) {
+        const text = value.text();
+        // A JSON string must be UTF-8, and a `BoundedString` is a byte buffer the game can fill with
+        // anything. Loading needs no check: `std.json` has already validated what it read.
+        if (!std.unicode.utf8ValidateSlice(text)) {
+            Diagnostics.note(diagnostics, path);
+            return error.InvalidUtf8;
+        }
+        return jws.write(text);
+    }
+    if (comptime isBoundedArray(T)) {
+        try jws.beginArray();
+        for (value.constSlice()) |element| try writeValue(T.Element, path ++ "[]", element, jws, refs, diagnostics);
+        try jws.endArray();
+        return;
     }
     if (comptime std.meta.hasFn(T, "jsonStringify")) return jws.write(value);
 
@@ -134,6 +161,7 @@ pub fn writeValue(
             }
             try jws.endObject();
         },
+        .pointer => @compileError(pointerUnsupported(T, path)),
         else => @compileError(unsupported(T, path, "the type has no scene representation")),
     }
 }
@@ -154,6 +182,25 @@ pub fn readValue(
         if (json != .string) return error.UnexpectedToken;
         const uuid = EntityUuid.parse(json.string) catch return error.InvalidEntityUuid;
         return refs.toHandle(uuid) orelse error.UnknownEntityUuid;
+    }
+    if (comptime isBoundedString(T)) {
+        return switch (json) {
+            .string => |text| try T.fromText(text),
+            else => error.UnexpectedToken,
+        };
+    }
+    if (comptime isBoundedArray(T)) {
+        const items = switch (json) {
+            .array => |array| array.items,
+            else => return error.UnexpectedToken,
+        };
+        if (items.len > T.capacity) return error.CapacityExceeded;
+        var result: T = .{};
+        for (items) |item| {
+            // Cannot overflow: the length was checked against the capacity above.
+            result.append(try readValue(T.Element, path ++ "[]", allocator, item, refs, diagnostics)) catch unreachable;
+        }
+        return result;
     }
     if (comptime std.meta.hasFn(T, "jsonParseFromValue")) return T.jsonParseFromValue(allocator, json, .{});
 
@@ -239,6 +286,7 @@ pub fn readValue(
             // is no other variant to fall back to.
             return error.InvalidEnumTag;
         },
+        .pointer => @compileError(pointerUnsupported(T, path)),
         else => @compileError(unsupported(T, path, "the type has no scene representation")),
     }
 }
@@ -264,6 +312,24 @@ fn checkTransient(comptime T: type, comptime path: []const u8) void {
             }
         }
     }
+}
+
+/// By identity, not by the declarations alone: another type declaring `Element` and `capacity`
+/// must not be walked as a container it is not.
+fn isBoundedArray(comptime T: type) bool {
+    if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "Element") or !@hasDecl(T, "capacity")) return false;
+    return T == utils.BoundedArray(T.Element, T.capacity);
+}
+
+fn isBoundedString(comptime T: type) bool {
+    if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "capacity") or @hasDecl(T, "Element")) return false;
+    return T == utils.BoundedString(T.capacity);
+}
+
+fn pointerUnsupported(comptime T: type, comptime path: []const u8) []const u8 {
+    return path ++ ": " ++ @typeName(T) ++ " cannot be saved in a scene — for owned data use BoundedString(N) or " ++
+        "BoundedArray(T, N); to refer to an entity or asset use EntityHandle or an asset handle; for " ++
+        "runtime-only state list the field in scene_transient";
 }
 
 fn unsupported(comptime T: type, comptime path: []const u8, comptime why: []const u8) []const u8 {

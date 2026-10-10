@@ -4,6 +4,7 @@ const asserts = @import("asserts.zig");
 const distinct_int = @import("distinct_int.zig");
 const array_map = @import("array_map.zig");
 const uuid = @import("uuid.zig");
+const bounded = @import("bounded.zig");
 
 pub const DistinctInt = distinct_int.DistinctInt;
 
@@ -13,6 +14,10 @@ pub const DistinctInt = distinct_int.DistinctInt;
 pub const Uuid = uuid.Uuid;
 
 pub const ArrayMap = array_map.ArrayMap;
+
+/// Fixed-capacity containers stored inline — what a scene entity uses for strings and short lists.
+pub const BoundedArray = bounded.BoundedArray;
+pub const BoundedString = bounded.BoundedString;
 
 pub const assert = asserts.assert;
 
@@ -29,4 +34,5 @@ pub fn bytesFromGB(gigabytes: usize) usize {
 
 test {
     _ = @import("uuid.zig");
+    _ = @import("bounded.zig");
 }

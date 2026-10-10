@@ -410,11 +410,34 @@ through `std.Io.Writer`/`std.Io.Reader`. Pure std plus `utils`, so all of it is 
 - **Load is two passes.** The first gives every uuid in the file a slot; the second reads fields. An
   entity may refer to one later in the file, and by the second pass every handle a field could name
   exists.
-- **Unsupported types are compile errors naming the field path**, not silent skips: slices,
-  pointers, untagged unions, non-exhaustive enums, tuples. So are a `scene_transient` entry that is
-  not a field, and a transient field with no default. These cannot be unit tests in Zig; each was
-  checked once by hand and produces, e.g., `data.name: []const u8 cannot be saved in a scene`.
-  - **Strings are unsupported on purpose**, and are the obvious next gap: an entity holding a slice
-    needs a rule for who owns the bytes after a load — the store, an arena per scene, interned
-    names — and choosing that is part of designing the editor's data, not an afterthought here.
-
+- **Unsupported types are compile errors naming the field path**, not silent skips: untagged unions,
+  non-exhaustive enums, tuples. So are a `scene_transient` entry that is not a field, and a
+  transient field with no default. These cannot be unit tests in Zig; each was checked once by hand.
+- **Pointers and slices are rejected for good, and the error says what to use instead:**
+  `data.name: []const u8 cannot be saved in a scene — for owned data use BoundedString(N) or
+  BoundedArray(T, N); to refer to an entity or asset use EntityHandle or an asset handle; for
+  runtime-only state list the field in scene_transient`.
+  - **A pointer is an address, meaningless on disk**, and every legitimate reference already has a
+    type that serializes: `EntityHandle` for entities, asset handles for assets.
+  - **An owned slice was the convenient answer for strings, and the wrong one.** It gives an entity
+    ownership semantics: copying an entity makes two owners of the same bytes, every edit has to go
+    through the store's allocator, and every destroy path has to remember a free. A fat entity's main
+    strength is that it is a plain value, and owned slices would trade that away for convenience.
+  - **Strings and short lists are `BoundedString(N)` / `BoundedArray(T, N)`** (`src/utils/bounded.zig`,
+    re-exported as `engine.BoundedString`/`engine.BoundedArray`), stored inline so an entity stays a
+    plain value — copying it is a `memcpy`. Overflow is `error.CapacityExceeded`, never truncation:
+    cutting text at a byte limit can split a UTF-8 character. The length is the smallest integer that
+    counts to N, so a `BoundedString(32)` is 33 bytes.
+  - The serializer recognises both by **type identity**, ahead of the `jsonStringify` check, and the
+    containers deliberately have no `jsonStringify` of their own: their elements are walked by the
+    scene code, so a `BoundedArray(EntityHandle, 8)` translates every handle like any other field.
+    Removing that branch makes the walker fall back to the struct, and the tests catch it. A
+    `BoundedString` is written as a JSON string and must be valid UTF-8 to save
+    (`error.InvalidUtf8`); on load `std.json` has already validated it.
+  - **Their unused tail is `undefined`, so compare with `eql`, not `==`.** Zeroing the tail would make
+    byte equality work only for element types with a valid zero value, and cost a write per `pop`.
+  - **Runtime-only pointers belong in `scene_transient` fields** (`cached: ?*T = null`): never written,
+    back to their default on load. That is a tested pattern, not an accident of the walker.
+  - **Long text — dialogue, anything translated — belongs in assets**, referenced by handle, not in
+    entities. Interned `StringId`s (fast comparison, stored once) are deferred until something
+    compares names often enough to need them.

@@ -6,6 +6,7 @@
 const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
+const utils = @import("utils");
 const scene = @import("scene.zig");
 
 const testing = std.testing;
@@ -357,4 +358,149 @@ test "saving a reference to a destroyed entity fails, and says where" {
     try testing.expectError(error.DanglingEntityHandle, scene.save(Linked, &store, &out.writer, &diagnostics));
     try testing.expectEqualStrings("data.next", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(2)));
+}
+
+const Named = struct {
+    name: utils.BoundedString(16),
+    tags: utils.BoundedArray(u8, 4),
+};
+
+test "bounded strings and arrays are written as a string and as only their live items" {
+    var prng = std.Random.DefaultPrng.init(1);
+    var store = testStore(Named, &prng);
+    defer store.deinit();
+
+    _ = try store.createWithUuid(uuid(1), .{
+        .name = try .fromText("crate"),
+        .tags = try .fromSlice(&.{ 7, 9 }),
+    });
+    const written = try saveToString(Named, &store);
+    defer testing.allocator.free(written);
+    try testing.expectEqualStrings(
+        \\{
+        \\  "format": "egg9.scene",
+        \\  "version": 1,
+        \\  "entities": [
+        \\    {
+        \\      "uuid": "00000000-0000-4000-8000-000000000001",
+        \\      "data": {
+        \\        "name": "crate",
+        \\        "tags": [
+        \\          7,
+        \\          9
+        \\        ]
+        \\      }
+        \\    }
+        \\  ]
+        \\}
+    , written);
+}
+
+const Waypoint = struct { x: i16, y: i16 };
+
+const Rich = struct {
+    label: utils.BoundedString(32),
+    links: utils.BoundedArray(EntityHandle, 4),
+    route: utils.BoundedArray(Waypoint, 3),
+};
+
+test "bounded containers round-trip, including text that needs escaping and handles inside a list" {
+    var prng = std.Random.DefaultPrng.init(1);
+    var store = testStore(Rich, &prng);
+    defer store.deinit();
+
+    const a = try store.createWithUuid(uuid(1), .{ .label = .{}, .links = .{}, .route = .{} });
+    const b = try store.createWithUuid(uuid(2), .{ .label = .{}, .links = .{}, .route = .{} });
+    const label = "Ångström \"quoted\" \\ ok";
+    _ = try store.createWithUuid(uuid(3), .{
+        .label = try .fromText(label),
+        .links = try .fromSlice(&.{ b, a, b }),
+        .route = try .fromSlice(&.{ .{ .x = 1, .y = -2 }, .{ .x = 300, .y = 4 } }),
+    });
+
+    const written = try saveToString(Rich, &store);
+    defer testing.allocator.free(written);
+    var loaded = testStore(Rich, &prng);
+    defer loaded.deinit();
+    try loadFromString(Rich, &loaded, written);
+
+    const entity = loaded.get(loaded.handleOf(uuid(3)).?).?;
+    try testing.expectEqualStrings(label, entity.label.text());
+    try testing.expect(entity.route.eql(try .fromSlice(&.{ .{ .x = 1, .y = -2 }, .{ .x = 300, .y = 4 } })));
+
+    // Handles are per store, so each link is checked by the uuid it resolves to, in order.
+    const links = entity.links.constSlice();
+    try testing.expectEqual(@as(usize, 3), links.len);
+    for (links, [_]u8{ 2, 1, 2 }) |link, expected| {
+        try testing.expect(loaded.uuidOf(link).?.eql(uuid(expected)));
+    }
+}
+
+test "text or a list longer than the field's capacity fails the load, and says which field" {
+    var prng = std.Random.DefaultPrng.init(1);
+    var store = testStore(Named, &prng);
+    defer store.deinit();
+
+    var diagnostics: scene.Diagnostics = .{};
+    var reader: std.Io.Reader = .fixed(
+        \\{"format":"egg9.scene","version":1,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"name":"seventeen bytes!!","tags":[]}}
+        \\]}
+    );
+    try testing.expectError(error.CapacityExceeded, scene.load(Named, &store, testing.allocator, &reader, &diagnostics));
+    try testing.expectEqualStrings("data.name", diagnostics.path);
+    try testing.expectEqual(@as(u32, 0), store.count());
+
+    diagnostics = .{};
+    reader = .fixed(
+        \\{"format":"egg9.scene","version":1,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"name":"ok","tags":[1,2,3,4,5]}}
+        \\]}
+    );
+    try testing.expectError(error.CapacityExceeded, scene.load(Named, &store, testing.allocator, &reader, &diagnostics));
+    try testing.expectEqualStrings("data.tags", diagnostics.path);
+    try testing.expectEqual(@as(u32, 0), store.count());
+}
+
+test "saving text that is not UTF-8 fails, and says which field" {
+    var prng = std.Random.DefaultPrng.init(1);
+    var store = testStore(Named, &prng);
+    defer store.deinit();
+
+    _ = try store.createWithUuid(uuid(1), .{ .name = try .fromText("bad \xff byte"), .tags = .{} });
+
+    var diagnostics: scene.Diagnostics = .{};
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try testing.expectError(error.InvalidUtf8, scene.save(Named, &store, &out.writer, &diagnostics));
+    try testing.expectEqualStrings("data.name", diagnostics.path);
+}
+
+/// The sanctioned place for a pointer: runtime-only state, listed as transient so it is never
+/// written and comes back as its default.
+const Cached = struct {
+    value: u32,
+    cached: ?*const u32 = null,
+
+    pub const scene_transient = .{.cached};
+};
+
+test "a pointer in a transient field is skipped on save and comes back as its default" {
+    var prng = std.Random.DefaultPrng.init(1);
+    var store = testStore(Cached, &prng);
+    defer store.deinit();
+
+    const somewhere: u32 = 5;
+    _ = try store.createWithUuid(uuid(1), .{ .value = 1, .cached = &somewhere });
+
+    const written = try saveToString(Cached, &store);
+    defer testing.allocator.free(written);
+    try testing.expect(std.mem.indexOf(u8, written, "cached") == null);
+
+    var loaded = testStore(Cached, &prng);
+    defer loaded.deinit();
+    try loadFromString(Cached, &loaded, written);
+    const entity = loaded.get(loaded.handleOf(uuid(1)).?).?.*;
+    try testing.expectEqual(@as(u32, 1), entity.value);
+    try testing.expectEqual(@as(?*const u32, null), entity.cached);
 }

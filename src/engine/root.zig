@@ -47,6 +47,10 @@ pub const FullscreenPass = @import("rendering/FullscreenPass.zig");
 /// A game's entities behind generational handles, and the JSON scene format that saves and loads
 /// them. The game defines the entity type; see `scene/scene.zig`.
 pub const scene = @import("scene/scene.zig");
+/// Fixed-capacity containers stored inline, for entity fields that would otherwise be a slice: a
+/// name, a short list. See `scene/serialize.zig` for why entities cannot hold slices.
+pub const BoundedArray = @import("utils").BoundedArray;
+pub const BoundedString = @import("utils").BoundedString;
 
 test {
     // Zig collects tests only from files the root pulls in — without this the binary builds,

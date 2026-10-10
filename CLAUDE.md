@@ -29,7 +29,7 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
   tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
   conversion, `BatchRenderer`'s draw order, view culling and camera bounds, vector/matrix/transform
-  maths, and scene save/load round-trips through `engine.scene`). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
+  maths, scene save/load round-trips through `engine.scene`, and the bounded inline containers). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   modules to `addTests` in `build.zig` as they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
@@ -371,7 +371,8 @@ done: `BatchRenderer` capacity, now `Desc.max_quads` with amortised doubling ins
 
 Also done: `engine.scene` — a game-defined entity type in an `EntityStore` behind generational
 handles, saved and loaded as JSON by reflection; see `src/engine/CLAUDE.md`'s `scene/` section. Its
-next steps are strings in entities, schema export for an editor, and prefabs.
+next steps are schema export for an editor, and prefabs. Strings and short lists in entities are
+`BoundedString`/`BoundedArray`; raw slices and pointers stay compile errors by design.
 
 Undone, roughly in the order they unblock each other:
 
