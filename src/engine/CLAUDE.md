@@ -1,9 +1,9 @@
 # src/engine/
 
-Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in two
-directories: `camera/`, and `rendering/` holding `BatchRenderer`, `FullscreenPass`, `SceneTarget`
-and `TextureTable` flat beside a shared `rendering/shaders/`. The engine re-exports `core`'s
-interfaces alongside its own.
+Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in three
+directories: `camera/`; `rendering/` holding `BatchRenderer`, `FullscreenPass`, `SceneTarget` and
+`TextureTable` flat beside a shared `rendering/shaders/`; and `scene/`, the entity store and the
+scene file format. The engine re-exports `core`'s interfaces alongside its own.
 
 The root `CLAUDE.md` holds the build commands, the layering diagram and the project-wide design
 principles. `src/core/CLAUDE.md` holds the interfaces everything here is built on.
@@ -354,3 +354,67 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     NDC `y = -1`, which is the top in Vulkan, and samples texel row 0, which is also the top. The
     quad path needs its V inversion because `orthographic` negates Y so world +y is up; the
     triangle writes NDC directly and needs none.
+
+## scene/
+
+`EntityStore(Entity)` holds a game's entities; `scene.save`/`scene.load` write and read them as JSON
+through `std.Io.Writer`/`std.Io.Reader`. Pure std plus `utils`, so all of it is covered by
+`zig build test` (`scene_test.zig`), no device needed.
+
+- **The game defines the entity type; the engine never prescribes a layout.** A fat struct, a
+  `union(enum)` of kinds, or a struct with a `kind` union inside — the store holds any of them and
+  the serializer walks any of them, because it is written against *types*, not against an entity
+  shape. This follows Casey Muratori's case against decomposing by default: start with one fat
+  struct the game owns, and split hot data out when something measures hot. It is deliberately not
+  an ECS, and not a component registry by another name.
+  - **Systems own what they can rebuild, not a second copy of entity state.** The renderer's draw
+    list, a physics broadphase, GPU resources: derived from entities, laid out for the system's own
+    access. Entity data is the single source of truth, which is also why serializing entities is
+    enough to save a scene. `BatchRenderer` being immediate is this rule already in force.
+  - **A game that wants its own ECS is not locked out.** The walkers take a `refs` value with
+    `toUuid`/`toHandle`, not a store, so a game can serialize a per-entity *view* it gathers from its
+    own component storage. Nothing ships for that path yet; the seam is what makes it a later
+    addition rather than a redesign.
+- **Identity lives in the store, not in the entity.** Two identities, because they have different
+  jobs:
+  - `EntityHandle` is what the game holds: a generational index, so a lookup is an array index plus
+    a generation check, with no hashing, and a handle to a destroyed entity misses instead of
+    reaching whichever entity reused its slot. It is non-generic so an entity type can hold
+    `?EntityHandle` fields without defining itself in terms of itself.
+  - `EntityUuid` is what the file holds, and the store keeps it for the entity's whole life even
+    though no game code reads it. Without that, loading and re-saving a scene would mint new uuids,
+    and every save would rewrite the whole file — diffs useless, and anything referring to an entity
+    from outside the file (prefab overrides, cross-scene links, save games) broken.
+  - Keeping the id out of the entity is also what makes a bare `union(enum)` entity work: there is
+    no id field every variant would otherwise repeat.
+- **Entities are written sorted by uuid, not in slot order.** Slot order changes with every destroy
+  and create, so writing it would make an unchanged scene save differently. Sorted, load-then-save is
+  byte-identical, and a test pins that.
+- **Fields are matched by name, so the entity type can evolve under existing files.** A field the
+  file lacks takes its default, or fails with `error.MissingField` if it has none; a field the type
+  no longer has is ignored, because refusing it would turn every field removal into a migration. A
+  union variant the type no longer has is an error — there is nothing to fall back to.
+- **Numbers are parsed in the field's own type.** `load` asks `std.json` to keep numbers as text
+  (`parse_numbers = false`), so an `f32` is parsed as an `f32` and a `u64` as a `u64`, never through
+  an `f64`. Floats are *written* with `{d}` in their own width for the same reason: `Stringify.write`
+  widens to `f64` and prints an `f32` 0.1 as `1.0000000149011612e-1`, which no editor or diff wants.
+- **Errors are strict where silence would lose data.** A handle whose target was destroyed fails
+  the save (`error.DanglingEntityHandle`) rather than writing `null`, since the game believed it had
+  that reference. A reference to a uuid not in the file fails the load. **A failed load leaves the
+  store empty**, never half-loaded, and loading into a non-empty store is refused: merging scenes
+  has to decide what a uuid collision means, which is a feature to design, not a side effect.
+  - `Diagnostics` exists because a Zig error carries no payload, and "`MissingField`" with no field
+    name is useless in a real file. It records the innermost failing path (`data.kind.door.target`)
+    and the entity's uuid. Logging the path instead was not an option: an `.err` log fails the very
+    tests that check those errors.
+- **Load is two passes.** The first gives every uuid in the file a slot; the second reads fields. An
+  entity may refer to one later in the file, and by the second pass every handle a field could name
+  exists.
+- **Unsupported types are compile errors naming the field path**, not silent skips: slices,
+  pointers, untagged unions, non-exhaustive enums, tuples. So are a `scene_transient` entry that is
+  not a field, and a transient field with no default. These cannot be unit tests in Zig; each was
+  checked once by hand and produces, e.g., `data.name: []const u8 cannot be saved in a scene`.
+  - **Strings are unsupported on purpose**, and are the obvious next gap: an entity holding a slice
+    needs a rule for who owns the bytes after a load — the store, an arena per scene, interned
+    names — and choosing that is part of designing the editor's data, not an afterthought here.
+
