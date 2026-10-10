@@ -25,11 +25,17 @@ pub fn OffscreenTarget(comptime frames: u32) type {
         format: Gfx.Format,
         size: math.Size2Du,
         sampled: bool,
+        readable: bool,
 
         const Self = @This();
 
         pub fn create(core_handles: *const core.Handles, desc: Gfx.OffscreenTarget.Desc) !Self {
             if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidOffscreenTargetSize;
+            // Checked here, at creation, rather than at the copy: a target that can never be read
+            // back should not be creatable as one.
+            if (desc.readable and Gfx.OffscreenTarget.readbackSize(desc.size, desc.format) == null) {
+                return error.ReadbackFormatUnsupported;
+            }
 
             const format = vk_format.attachmentToVulkan(desc.format);
             const aspect_mask = vk_format.attachmentAspectMask(desc.format);
@@ -54,6 +60,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
                 .format = desc.format,
                 .size = desc.size,
                 .sampled = desc.sampled,
+                .readable = desc.readable,
             };
         }
 
@@ -101,6 +108,7 @@ fn createImage(
         .depth, .stencil, .depth_stencil => .{ .depth_stencil_attachment_bit = true },
     };
     if (desc.sampled) usage.sampled_bit = true;
+    if (desc.readable) usage.transfer_src_bit = true;
 
     const create_info = vk.ImageCreateInfo{
         .image_type = .@"2d",

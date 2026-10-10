@@ -188,6 +188,109 @@ pub fn ResourceManager(comptime frames: u32) type {
             }, .dynamic);
         }
 
+        /// A buffer the GPU copies into and the CPU reads back — the destination of
+        /// `copyOffscreenTargetToBuffer`.
+        ///
+        /// One allocation, not one per frame slot: a readback is an occasional, synchronous event (a
+        /// screenshot, a test), and `readbackBytes` drains the device before reading, so there is no
+        /// in-flight frame for a second copy to race. Its own memory kind because every other mapping
+        /// in this backend may be write-combined — see `memory_usage.Kind.host_readback`.
+        pub fn createReadbackBuffer(self: *Self, buffer_handle: BufferHandle, size: usize) !void {
+            try self.createBuffer(buffer_handle, &.{
+                .size = @intCast(size),
+                .usage_set = .{ .transfer_dst = true },
+                .memory_kind = .host_readback,
+                .initial_usage = .transfer_dst,
+            }, .static);
+        }
+
+        /// The bytes a readback buffer holds, valid until the next copy into it.
+        ///
+        /// **Waits for device idle**, like the four stalling `destroy*` calls and for the same reason:
+        /// there is no per-copy ticket to wait on instead, and a readback is not a per-frame operation.
+        /// So a copy recorded in a frame that has been submitted is always visible here; one recorded
+        /// in the frame still being recorded is not, and nothing can detect that.
+        pub fn readbackBytes(self: *Self, buffer_handle: BufferHandle) ![]const u8 {
+            const buffer = (try self.getBuffer(buffer_handle, null)) orelse return error.BufferNotFound;
+            if (!buffer.host_readable) return error.BufferNotReadable;
+
+            try self.core_handles.device.deviceWaitIdle();
+            // A no-op on host-coherent memory; on non-coherent memory, without it the CPU reads stale
+            // cache lines.
+            try self.core_handles.memory_allocator.invalidateAllocation(buffer.allocation, 0, vk.WHOLE_SIZE);
+            return buffer.mapped_data.?;
+        }
+
+        /// Record a copy of `target`'s image *for this frame slot* into a readback buffer.
+        ///
+        /// The slot is why this is a recorder call: a copy issued through `Context` after the frame
+        /// could not know which of the target's images the frame drew into, and at a depth above 1
+        /// would silently read an earlier frame's.
+        pub fn copyOffscreenTargetToBuffer(
+            self: *Self,
+            cmd_buffer: vk.CommandBufferProxy,
+            target_handle: Gfx.OffscreenTarget.Handle,
+            buffer_handle: BufferHandle,
+            frame_index: usize,
+        ) !void {
+            const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
+            if (!target.readable) return error.OffscreenTargetNotReadable;
+            // `readable` targets are rejected at creation unless their format has a size.
+            const needed = Gfx.OffscreenTarget.readbackSize(target.size, target.format).?;
+
+            const buffer = (try self.getBuffer(buffer_handle, null)) orelse return error.BufferNotFound;
+            if (!buffer.host_readable) return error.BufferNotReadable;
+            if (buffer.size < needed) return error.ReadbackBufferTooSmall;
+
+            const image = target.imageForFrame(frame_index);
+            // Its contents are undefined until a pass has written it; copying them out is a bug in the
+            // caller, not a frame of garbage worth returning.
+            if (image.last_usage == .undefined) return error.OffscreenTargetNeverRendered;
+
+            image.transition(cmd_buffer, .transfer_src);
+            // An earlier frame's copy into the same buffer is a write-after-write that `transition`
+            // would skip, since the usage is unchanged.
+            if (buffer.currentUsageIsTransferDst()) {
+                buffer.barrierBetweenTransfers(cmd_buffer);
+            } else {
+                try buffer.transition(cmd_buffer, .transfer_dst);
+            }
+
+            const region = vk.BufferImageCopy{
+                .buffer_offset = 0,
+                // Zero means tightly packed, which is what `readbackSize` promises.
+                .buffer_row_length = 0,
+                .buffer_image_height = 0,
+                .image_subresource = .{
+                    .aspect_mask = .{ .color_bit = true },
+                    .mip_level = 0,
+                    .base_array_layer = 0,
+                    .layer_count = 1,
+                },
+                .image_offset = .{ .x = 0, .y = 0, .z = 0 },
+                .image_extent = .{ .width = target.size.width, .height = target.size.height, .depth = 1 },
+            };
+            cmd_buffer.copyImageToBuffer(image.handle, .transfer_src_optimal, buffer.handle, &.{region});
+
+            // A fence or idle wait alone does not make device writes visible to the host; the copy's
+            // writes have to be made available to the host domain explicitly.
+            const to_host = vk.BufferMemoryBarrier2{
+                .src_stage_mask = .{ .copy_bit = true },
+                .src_access_mask = .{ .transfer_write_bit = true },
+                .dst_stage_mask = .{ .host_bit = true },
+                .dst_access_mask = .{ .host_read_bit = true },
+                .src_queue_family_index = vk.QUEUE_FAMILY_IGNORED,
+                .dst_queue_family_index = vk.QUEUE_FAMILY_IGNORED,
+                .buffer = buffer.handle,
+                .offset = 0,
+                .size = vk.WHOLE_SIZE,
+            };
+            cmd_buffer.pipelineBarrier2(&.{
+                .buffer_memory_barrier_count = 1,
+                .p_buffer_memory_barriers = @ptrCast(&to_host),
+            });
+        }
+
         pub fn destroyBuffer(self: *Self, buffer_handle: BufferHandle) void {
             assert(!self.active_writes.hasBuffer(buffer_handle), "Cannot destroy buffer {f} while it has active writes", .{buffer_handle});
 
@@ -1086,4 +1189,91 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
         };
     };
+}
+
+/// Twenty destroy/recreate cycles of a sampled target, one frame each, against a table with room for
+/// exactly two runs. The procedure `src/engine/CLAUDE.md` used to describe by hand, as a test.
+///
+/// It catches both of the failures that procedure was for. A run that is never reclaimed climbs past
+/// the second run and fails with `error.OffscreenTableFull` by the third cycle. An index that forgets
+/// to add the frame slot reads `{0}` at every depth, which is right at depth 1 and tears at 3.
+fn expectOffscreenRunsCycleThroughSlots(comptime frames: u32) !void {
+    const gpu = @import("../testing.zig");
+    const backend = try gpu.device(gpu.headless(frames));
+    const graphics = backend.graphicsContext();
+
+    const table_size = 2 * frames;
+    const layout = try graphics.createShaderDataLayout(.{ .bindings = &.{.{
+        .index = 0,
+        .kind = .texture,
+        .visibility = .{ .fragment = true },
+        .count = table_size,
+        .bindless = true,
+    }} });
+    defer graphics.destroyShaderDataLayout(layout);
+    const pool = try graphics.createShaderDataSetPool(.{
+        .capacity = .{ .sets = 1, .textures = table_size },
+        .bindless = true,
+    });
+    defer graphics.destroyShaderDataSetPool(pool);
+    const set = try graphics.allocateShaderDataSet(pool, layout);
+
+    var seen = std.StaticBitSet(64).initEmpty();
+    for (0..20) |cycle| {
+        // A different size each time, as a window resize would give.
+        const target = try graphics.createOffscreenTarget(.{
+            .size = .{ .width = 8 + @as(u32, @intCast(cycle)), .height = 8 },
+            .format = .{ .color = .r8g8b8a8_unorm },
+            .sampled = true,
+        });
+        defer graphics.destroyOffscreenTarget(target);
+        try graphics.writeOffscreenTarget(set, 0, target);
+
+        const frame = try backend.beginRendering();
+
+        errdefer gpu.abandonFrame(backend);
+        const cmd = try frame.commandBuffer();
+        seen.set(try cmd.offscreenTextureIndex(set, target));
+        try backend.endRendering();
+        try backend.submit();
+    }
+
+    for (0..seen.capacity()) |index| {
+        std.testing.expectEqual(index < frames, seen.isSet(index)) catch |err| {
+            std.debug.print("depth {}: table index {} seen={}, expected exactly 0..{}\n", .{ frames, index, seen.isSet(index), frames - 1 });
+            return err;
+        };
+    }
+}
+
+test "a destroyed offscreen target's bindless run is reclaimed, and the index tracks the frame slot" {
+    try expectOffscreenRunsCycleThroughSlots(1);
+    try expectOffscreenRunsCycleThroughSlots(3);
+    try expectOffscreenRunsCycleThroughSlots(4);
+}
+
+test "a target must be sampled to enter a bindless table" {
+    const gpu = @import("../testing.zig");
+    const backend = try gpu.device(gpu.headless(3));
+    const graphics = backend.graphicsContext();
+
+    const layout = try graphics.createShaderDataLayout(.{ .bindings = &.{.{
+        .index = 0,
+        .kind = .texture,
+        .visibility = .{ .fragment = true },
+        .count = 8,
+        .bindless = true,
+    }} });
+    defer graphics.destroyShaderDataLayout(layout);
+    const pool = try graphics.createShaderDataSetPool(.{ .capacity = .{ .sets = 1, .textures = 8 }, .bindless = true });
+    defer graphics.destroyShaderDataSetPool(pool);
+    const set = try graphics.allocateShaderDataSet(pool, layout);
+
+    const target = try graphics.createOffscreenTarget(.{
+        .size = .{ .width = 8, .height = 8 },
+        .format = .{ .color = .r8g8b8a8_unorm },
+    });
+    defer graphics.destroyOffscreenTarget(target);
+
+    try std.testing.expectError(error.OffscreenTargetNotSampled, graphics.writeOffscreenTarget(set, 0, target));
 }

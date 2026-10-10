@@ -111,6 +111,20 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
   decision: `.device_local` → `usage = .auto`, `.host_visible` → `.auto` plus `mapped` and
   `host_access_sequential_write`. That last flag permits write-combined memory, so **host-visible
   mappings are write-only — never read back through one**.
+  - **Readback is a third kind, `.host_readback`, not a relaxed `.host_visible`.** It asks for
+    `host_access_random`, which gets memory the CPU can read at normal speed — cached where the device
+    has it, so `readbackBytes` calls `vmaInvalidateAllocation` before handing out the mapping (a no-op
+    on coherent memory, required on non-coherent). Relaxing `.host_visible` instead would have cost
+    every staging page and dynamic vertex buffer their write-combined memory for the sake of one
+    screenshot path. `Buffer.host_readable` is what lets `readbackBytes` refuse any other mapping.
+  - **The copy is a `CommandBuffer` call because only the recorder knows the frame slot.** An
+    offscreen target is one image per slot; a copy issued through `Context` after the fact would read
+    whichever image it guessed, which at depth 1 is always right and at depth 3 is usually an earlier
+    frame. The device test that pins it clears each frame to its own colour and reads every one back.
+  - **`readbackBytes` waits for device idle**, like the four stalling `destroy*` calls: there is no
+    per-copy ticket to wait on, and a readback is a screenshot or a test, not a per-frame operation.
+    The copy also ends with a transfer → host barrier, because a fence or idle wait does not on its own
+    make device writes visible to the host.
 - **Loader resolution is platform-shaped, and the shape is not obvious.** macOS is the only
   platform that resolves the library from `$VULKAN_SDK` or an app bundle, because it is the only
   one with no system Vulkan. On Windows `vulkan-1.dll` lives in System32 courtesy of the driver's
@@ -120,6 +134,28 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
   loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowLinux`,
   which bundles no Vulkan library at all. `DynamicLibrary.zig` exists because Zig 0.16 dropped
   Windows from `std.DynLib`; it delegates to std everywhere else.
+- **The backend is tested against a real device, headless — `zig build test-gpu`.** The root
+  `CLAUDE.md`'s `### Testing` holds the tiers; these are the facts that make this module's half work,
+  each of which looked like a blocker:
+  - **Headless is a config, not a mode.** `enable_presentation = false` with `wsi_api = null` gives a
+    real instance, device, VMA allocator and frame loop: `Loader.init(null, …)` skips WSI,
+    `VulkanCore.init` adds no surface extensions or present queue, and `submit` collects swapchain
+    sync only when presenting. Only a `.surface` attachment ever acquires a swapchain image.
+  - **GLFW is linked but never called.** `window_system_integration.zig` imports `glfw`
+    unconditionally and the zglfw *module* carries no linkage, so the test root links the library
+    explicitly (`build/internal/modules.zig`, `gpu_tests.vulkan`). Lazy analysis can make it link
+    clean without, until a test reaches the wsi path — do not "tidy" the `linkLibrary` away.
+  - **Vulkan itself is never linked.** Entry points come from `dlopen` + `vkGetInstanceProcAddr`, VMA
+    uses dynamic functions, so a test binary needs only `VULKAN_SDK` on macOS to find the loader, and
+    nothing on Windows or Linux.
+  - **One device per config, process-wide** (`testing.device(cfg)`), never torn down and allocated
+    from `page_allocator` so `std.testing.allocator`'s per-test leak check does not see it. Generic
+    over the config because `max_frames_in_flight` changes the `Backend` type, and the frame-slot
+    tests need several depths. Tests share it, so each destroys what it creates, and every frame loop
+    `errdefer`s `testing.abandonFrame` — without it one failure mid-frame turns every later test on
+    that device into `error.FrameAlreadyActive`.
+  - **The frame counter is shared too.** A test cannot assume its first frame is slot 0; the readback
+    and bindless tests are written to hold whatever slot they start on.
 - The app never learns how many frames are in flight *at runtime*: a per-frame resource is **one
   object whose N-fold multiplication is backend-internal** (`RenderContext`'s one
   `PerFrameCommandPool` → N `VkCommandPool`s; one `createDynamicBuffer` handle → N `VkBuffer`s; one

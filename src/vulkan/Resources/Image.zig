@@ -19,6 +19,7 @@ pub const Usage = enum {
     depth_attachment,
     stencil_attachment,
 
+    transfer_src,
     transfer_dst,
     shader_read,
 
@@ -131,6 +132,11 @@ fn stateFromUsage(usage: Usage) State {
                 .depth_stencil_attachment_write_bit = true,
             },
             .stage = .{ .early_fragment_tests_bit = true, .late_fragment_tests_bit = true },
+        },
+        .transfer_src => .{
+            .layout = .transfer_src_optimal,
+            .access = .{ .transfer_read_bit = true },
+            .stage = .{ .copy_bit = true },
         },
         .transfer_dst => .{
             .layout = .transfer_dst_optimal,

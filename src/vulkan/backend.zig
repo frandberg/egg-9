@@ -283,6 +283,16 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             self.resource_manager.destroyBuffer(buffer_handle);
         }
 
+        fn createReadbackBuffer(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle, size: usize) anyerror!void {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            try self.resource_manager.createReadbackBuffer(buffer_handle, size);
+        }
+
+        fn readbackBytes(ctx: *anyopaque, buffer_handle: Graphics.Buffer.Handle) anyerror![]const u8 {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            return try self.resource_manager.readbackBytes(buffer_handle);
+        }
+
         fn createTexture(ctx: *anyopaque, texture_handle: Graphics.Texture.Handle, desc: Graphics.Texture.Desc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createTexture(texture_handle, desc);
@@ -449,6 +459,8 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             .endBufferWrite = &endBufferWrite,
             .cancelBufferWrite = &cancelBufferWrite,
             .destroyBuffer = &destroyBuffer,
+            .createReadbackBuffer = &createReadbackBuffer,
+            .readbackBytes = &readbackBytes,
             .createTexture = &createTexture,
             .beginTextureWrite = &beginTextureWrite,
             .endTextureWrite = &endTextureWrite,

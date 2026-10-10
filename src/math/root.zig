@@ -45,6 +45,7 @@ test {
     // not enough, which is why all fifteen of these ran nowhere even once `math` had a test step.
     // Same block `core/root.zig` and `assets/root.zig` carry, for the same reason. Named one by one
     // rather than relying on `Transform.zig` to drag the other two in transitively.
+    _ = @import("Geometry.zig");
     _ = @import("Vector.zig");
     _ = @import("Matrix.zig");
     _ = @import("Transform.zig");

@@ -34,15 +34,21 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
   - **Both halves are required, and the failure is silent twice over.** `math` demonstrated it: its
-    fifteen tests ran nowhere because the module had no test step, and adding the step collected
+    fourteen tests ran nowhere because the module had no test step, and adding the step collected
     **zero**, because `root.zig` re-exports `Vector`/`Matrix`/`Transform` as `pub const` imports and
     that is not enough — Zig collects tests only from files the root pulls in *for analysis*. The step
     reported "success" either way. If a new test step shows no count in `--summary all`, that is this.
-  - `src/vulkan` has no tests and is not in the step: it needs a device for nearly everything, and the
-    one piece that does not — the bindless run bookkeeping — was deliberately left inside
-    `ResourceManager` rather than extracted to be testable. See the procedure under
-    `BatchRenderer`'s bindless notes in `src/engine/CLAUDE.md` for how its invariants are checked
-    instead.
+  - **The count includes one per collection block.** Zig counts each `test { _ = @import(...); }` as
+    a test, so `71/71` is 64 named tests plus seven blocks. Compare against named tests plus one per
+    block when checking that a file is collected — `utils` reporting 5 for uuid's 4 is what exposed
+    `union_map`'s test as never running.
+- `zig build test-gpu` — the Vulkan backend against a **real headless device**: bindless run
+  reclamation and frame-slot indexing at depths 1/3/4, readback, the update-after-bind limit query,
+  the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
+  `### Testing` below.
+- `zig build test-golden` — one fixed scene through `BatchRenderer` → `SceneTarget` →
+  `FullscreenPass` → readback, compared against `src/golden/references/scene.png` and against
+  hand-derived probe pixels. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_tool`:
 
   ```sh
@@ -75,8 +81,56 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
   Vulkan library and neither installs sources.
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
 
-There is no lint command configured in `build.zig`, and test coverage is limited to `zig build test`
-above; correctness is otherwise verified by building and smoke-testing the sandbox (see below).
+There is no lint command configured in `build.zig`. Window, surface, swapchain and input have no
+automated coverage; those are verified by building and smoke-testing the sandbox (see below).
+
+### Testing
+
+**Pick the tier by one question: does the thing under test need a device?**
+
+- **No → a unit test in `zig build test`**, in the same file as the code, never `pub`-ified for the
+  test's sake. Formats and parsers, maths, draw order, culling, path schemes, flag generation.
+- **Yes, and the API conversation *is* the subject → a device test in `zig build test-gpu`**, beside
+  the code in `src/vulkan/`, reaching the device with `@import("../testing.zig")` inside the test.
+  Resource lifetime, descriptor bookkeeping, frame-slot logic, limits queries, and error paths only a
+  real driver produces.
+- **Yes, and the subject is what reaches the screen → `zig build test-golden`**, in `src/golden/`.
+  Orientation, blending order, colour encoding, sub-rects: everything whose failure is a wrong
+  picture rather than a wrong return value.
+- **Yes, and it needs a window → the sandbox smoke test** below. Nothing else covers presentation.
+
+The rules that come with it:
+
+- **Don't fake `Graphics.Context` or `CommandBuffer`.** They are 39 and 14 non-optional vtable
+  entries, so a fake is a compile error after every interface change; handles are minted *above* the
+  vtable (`Buffer.Handle.next()`), so a fake needs a handle-keyed store before a second call means
+  anything; and the subtle parts — which `destroy*` calls stall, which writes need a frame slot — are
+  invisible to a fake by construction. A fake verifies agreement with the fake. The real device is
+  reachable headless (`enable_presentation = false`, no `wsi_api`), so there is no reason to.
+  - **The exception: fake an interface of about one method when the subject is the *caller's*
+    control flow.** `Frame` is one method, and `BatchRenderer.zig`'s `testFrame` is what lets
+    `"draws do not survive a frame that failed"` drive `render`'s error path with no device.
+- **Validation errors fail device tests for free.** The debug messenger logs them at `.err`, and
+  Zig's test runner fails any test that logs at `.err` — no `std_options` needed (and none is
+  possible: the runner is the root and declares its own). So a device test that makes legal calls
+  has also been checked by the validation layer. Two caveats: warnings do not fail, and a bare ICD
+  (MoltenVK with no Khronos loader) loads no layer at all, which `testing.device` prints.
+- **An error-path test must not hit a `log.err` on the way.** The same runner rule fails it. The
+  error returns in `ResourceManager` do not log; a `void` cleanup path does (`src/core/CLAUDE.md`), so
+  a test that destroys something twice will fail for the log, not the behaviour.
+- **Skips must be loud.** Without a Vulkan library both GPU steps print why and report *skipped*,
+  never passed. A skip that reads as a pass is "a test that passes is not a test that works" again.
+- **A golden test needs probes, not just a reference.** The reference is generated by the code under
+  test, so on its own it pins whatever the code did the day it was written. `src/golden/root.zig`
+  also asserts a handful of pixels whose values are derived by hand in the comments beside them —
+  the clear colour's encode, which corner of the texture lands where, the blend of the overlap.
+  Those are what fail on a wrong first render; the reference is what catches the drift no probe
+  names. Both were checked by inversion: a V flip, a reversed sort and a disabled shader encode each
+  fail probes, and quads shrunk by a fraction of a pixel pass every probe and fail the reference.
+- **Look at a regenerated reference before committing it.** `EGG9_UPDATE_GOLDEN=1` writes whatever
+  rendered.
+- **`--fuzz` exists in Zig 0.16**, and the three JSON parsers (`registry.zig`, `manifest.zig`,
+  `format/atlas.zig`) are the natural first targets. Nothing uses it yet.
 
 ### Verifying changes
 

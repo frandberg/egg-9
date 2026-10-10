@@ -67,8 +67,26 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
     // `asset_ops` separately: a module's tests are not collected by a root that imports it, so
     // `asset_tool`'s step above does not reach the shared registry operations.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_ops })).step);
-    // `math` for `Vector`/`Matrix`/`Transform` — fifteen tests that nothing ran, since `math` was not a
-    // root here and `engine` merely imports it. Exactly the trap the paragraph above describes, and it
+    // `math` for `Vector`/`Matrix`/`Transform` — fourteen tests that nothing ran, since `math` was not
+    // a root here and `engine` merely imports it. Exactly the trap the paragraph above describes, and it
     // needed the `test {}` block in `math/root.zig` too: a test step alone collected zero.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.math })).step);
+
+    // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
+    // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.
+    // Without a device they skip with a printed reason rather than fail — see `src/vulkan/testing.zig`.
+    const gpu_step = b.step("test-gpu", "Run Vulkan backend tests against a real headless device (needs VULKAN_SDK on macOS)");
+    gpu_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_tests.vulkan })).step);
+
+    // Not folded into `test-gpu`: the golden test is a different root (the engine sits above
+    // `vulkan`, which cannot import it), and it reads and writes reference images on disk.
+    const golden_step = b.step("test-golden", "Render fixed scenes headlessly and compare them against src/golden/references/ (EGG9_UPDATE_GOLDEN=1 rewrites them)");
+    const golden_run = b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_tests.golden }));
+    // The references are read relative to the working directory, so pin it to the repo root rather
+    // than wherever `zig build` happened to be invoked from.
+    golden_run.setCwd(b.path("."));
+    // A rewrite or a failure must actually re-render: a cached "passed" against references that have
+    // since changed on disk proves nothing.
+    golden_run.has_side_effects = true;
+    golden_step.dependOn(&golden_run.step);
 }

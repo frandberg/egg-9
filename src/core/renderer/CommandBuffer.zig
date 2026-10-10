@@ -72,6 +72,18 @@ pub fn cancelBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) void {
     self.vtab.cancelBufferWrite(self.ctx, write);
 }
 
+/// Copy `target`'s image for this frame into a readback buffer, for `Context.readbackBytes` once the
+/// frame has been submitted. Rows tightly packed, top row first — see `OffscreenTarget.readbackSize`.
+///
+/// Outside a render pass: a copy is a transfer, and dynamic rendering forbids one between begin and
+/// end. The target must have been created `readable` and rendered to earlier in this frame or before.
+///
+/// Here rather than on `Context` for the reason `offscreenTextureIndex` is: a target is one image per
+/// frame slot, and only the recorder knows which one this frame drew into.
+pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gfx.OffscreenTarget.Handle, buffer: Buffer.Handle) !void {
+    try self.vtab.copyOffscreenTargetToBuffer(self.ctx, target, buffer);
+}
+
 pub fn setShaderConstants(self: CommandBuffer, layout: PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
     try self.vtab.setShaderConstants(self.ctx, layout, offset, bytes);
 }
@@ -95,6 +107,7 @@ pub const VTab = struct {
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
+    copyOffscreenTargetToBuffer: *const fn (*anyopaque, Gfx.OffscreenTarget.Handle, Buffer.Handle) anyerror!void,
     setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) anyerror!void,
     draw: *const fn (*anyopaque, u32, u32, u32, u32) anyerror!void,
     drawIndexed: *const fn (*anyopaque, u32, u32, u32, i32, u32) anyerror!void,

@@ -107,6 +107,24 @@ pub fn uploadBufferSlice(self: Context, comptime T: type, buffer_handle: Buffer.
     try self.endBufferWrite(write);
 }
 
+/// A buffer `CommandBuffer.copyOffscreenTargetToBuffer` copies into, for the CPU to read with
+/// `readbackBytes`. Size it with `OffscreenTarget.readbackSize`. Destroyed with `destroyBuffer`.
+pub fn createReadbackBuffer(self: Context, size: usize) !Buffer.Handle {
+    const buffer_handle = Buffer.Handle.next();
+    try self.vtab.createReadbackBuffer(self.ctx, buffer_handle, size);
+    return buffer_handle;
+}
+
+/// What the last copy into a readback buffer wrote, valid until the next one.
+///
+/// **Stalls the device**, the same blunt instrument as the stalling `destroy*` calls: there is no
+/// per-copy ticket to wait on, and a readback is a screenshot or a test, not a per-frame operation.
+/// The copy must be in a frame that has already been submitted — one recorded into the frame still
+/// recording has not run yet, and this cannot tell.
+pub fn readbackBytes(self: Context, buffer_handle: Buffer.Handle) ![]const u8 {
+    return try self.vtab.readbackBytes(self.ctx, buffer_handle);
+}
+
 pub fn destroyBuffer(self: Context, buffer_handle: Buffer.Handle) void {
     self.vtab.destroyBuffer(self.ctx, buffer_handle);
 }
@@ -245,6 +263,9 @@ pub fn flushUploads(self: Context) !void {
 ///
 /// Record it against a resource, then compare with `completedUploads` to know when the GPU has
 /// actually finished the copy. Monotonic.
+///
+/// It names the *next* submission, so read it before `flushUploads`, not after: read after, it names
+/// a submission nothing has staged, and waiting for it never returns.
 pub fn pendingUploadTicket(self: Context) u64 {
     return self.vtab.pendingUploadTicket(self.ctx);
 }
@@ -279,6 +300,8 @@ pub const VTab = struct {
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
     destroyBuffer: *const fn (*anyopaque, Buffer.Handle) void,
+    createReadbackBuffer: *const fn (*anyopaque, Buffer.Handle, usize) anyerror!void,
+    readbackBytes: *const fn (*anyopaque, Buffer.Handle) anyerror![]const u8,
     createTexture: *const fn (*anyopaque, Texture.Handle, Texture.Desc) anyerror!void,
     beginTextureWrite: *const fn (*anyopaque, Texture.Handle, Texture.UploadDesc) anyerror!Texture.WriteDesc,
     endTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) anyerror!void,

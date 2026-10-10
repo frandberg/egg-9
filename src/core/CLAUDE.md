@@ -85,6 +85,16 @@ Key pieces:
     new runtime state for a platform that cannot be exercised here, where having the owner do it
     keeps the path live everywhere. It had no caller at all until then, which is how it came to look
     like dead surface.
+  - **Readback is `CommandBuffer.copyOffscreenTargetToBuffer` plus `Context.readbackBytes`.** The copy
+    is on the recorder for the slot reason above; the read is on `Context` and stalls the device, like
+    the stalling `destroy*` calls. `OffscreenTarget.Desc.readable` is opt-in (it adds `transfer_src`
+    usage), and `OffscreenTarget.readbackSize` is the one list of formats it supports — a short list on
+    purpose, checked at target creation, so an unsupported format fails when the target is made rather
+    than at the first screenshot. Exists for screenshots and for `zig build test-golden`.
+  - **`pendingUploadTicket` names the *next* transfer submission.** Read it after staging and *before*
+    `flushUploads`, as `AssetManager` does at load time. Read after the flush, it names a submission
+    that has not been made, and a loop waiting for `completedUploads` to reach it spins forever — the
+    golden test's first draft did exactly that.
   - **`allocateShaderDataSet` returns `error.ShaderDataSetPoolFull`, not an absence.** "Pool is full"
     used to travel up as `null`, then a vtab `bool`, then an optional on `Context` — and both engine
     callers wrote `orelse return error.ShaderDataSetPoolFull`. An optional whose every consumer

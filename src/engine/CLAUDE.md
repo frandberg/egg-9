@@ -190,15 +190,15 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - Verified that the index tracks the frame depth rather than sticking at slot 0 — a bug that
     would render correctly at depth 1 and tear at 3. At depths 1/3/4, over 20 consecutive resizes
     each, the observed indices are exactly {0}, {0,1,2}, {0,1,2,3}.
-  - **This is checked by a procedure, not a test, so here is the procedure.** The bookkeeping lives
-    inside `ResourceManager` and touches the device, so there is nothing `zig build test` can reach;
-    an extraction that would have made it testable was considered and rejected as the wrong place to
-    split. To re-check after changing any of it: print `params.source_index` in
-    `FullscreenPass.render`, drive ~20 destroy/recreate cycles of the scene target from
-    `Application.onUpdate` with a different size each time, and confirm the distinct indices are
-    exactly `0..frames-1` with no `error.OffscreenTableFull`. Repeat at
-    `max_frames_in_flight` 1 and 4. A climbing base means reclamation broke; an index stuck at 0
-    means the frame slot is not being added.
+  - **Both are pinned by a device test now, which retired the manual procedure.**
+    `"a destroyed offscreen target's bindless run is reclaimed, and the index tracks the frame slot"`
+    in `src/vulkan/Resources/Manager.zig` (`zig build test-gpu`) runs 20 destroy/recreate cycles at
+    depths 1, 3 and 4 against a table with room for exactly two runs, and asserts the indices seen are
+    exactly `0..frames-1`. Both inversions were checked: dropping the reclamation fails with
+    `error.OffscreenTableFull` on the third cycle, and dropping the slot addition passes at depth 1 and
+    fails at 3 — which is precisely the bug that would render at 1 and tear at 3. The procedure it
+    replaced (print `source_index`, drive resizes from `onUpdate`, eyeball the set) was written down
+    because the bookkeeping touches the device and `zig build test` cannot reach one; `test-gpu` can.
   - **Reserve, write, commit — in that order, and nothing mutates before the write.** The descriptor
     write is the only fallible step, so `writeOffscreenTarget` picks a run and buys every map slot it
     will need *first*, and records the placement and the cursor together *after*. The order used to
