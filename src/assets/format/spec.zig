@@ -37,7 +37,7 @@ pub fn nameFromSourcePath(
             }
             return name;
         },
-        .texture, .atlas => {
+        .texture, .atlas, .scene => {
             const dot = std.mem.lastIndexOfScalar(u8, basename, '.') orelse basename.len;
             return allocator.dupe(u8, basename[0..dot]);
         },
@@ -56,7 +56,7 @@ test "the default name reproduces the registry's own naming" {
     defer allocator.free(frag);
     try std.testing.expectEqualStrings("triangle_frag", frag);
 
-    // A texture and an atlas drop theirs.
+    // A texture, an atlas and a scene drop theirs.
     const texture = try nameFromSourcePath(allocator, .texture, "textures/test_texture.png");
     defer allocator.free(texture);
     try std.testing.expectEqualStrings("test_texture", texture);
@@ -64,6 +64,10 @@ test "the default name reproduces the registry's own naming" {
     const atlas = try nameFromSourcePath(allocator, .atlas, "atlases/test_atlas.json");
     defer allocator.free(atlas);
     try std.testing.expectEqualStrings("test_atlas", atlas);
+
+    const scene = try nameFromSourcePath(allocator, .scene, "scenes/demo.json");
+    defer allocator.free(scene);
+    try std.testing.expectEqualStrings("demo", scene);
 }
 
 test "a name with no extension or no directory still works" {

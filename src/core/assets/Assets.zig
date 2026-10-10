@@ -2,7 +2,8 @@
 //!
 //! Always present: loading files off disk has no platform constraint, so there is no config flag
 //! for it. What *is* gated is the individual operation — `texture` uploads to a GPU and so is a
-//! compile error in a build without a GPU, while `shaderCode` and `unload` are always available.
+//! compile error in a build without a GPU, while `shaderCode`, `sceneBytes` and `unload` are always
+//! available.
 //!
 //! Modelled on `core.Presentation`: a fat pointer whose implementation lives in `src/runtime/`
 //! (`runtime/AssetManager/`, adapted by `runtime/assets.zig`). `core` cannot import `runtime`, so
@@ -29,6 +30,7 @@ pub const Handle = asset.Handle;
 pub const TextureHandle = asset.TextureHandle;
 pub const ShaderHandle = asset.ShaderHandle;
 pub const AtlasHandle = asset.AtlasHandle;
+pub const SceneHandle = asset.SceneHandle;
 pub const Atlas = @import("Atlas.zig");
 
 pub fn Assets(comptime config: Config) type {
@@ -109,6 +111,26 @@ pub fn Assets(comptime config: Config) type {
             return self.vtab.shaderCode(self.ctx, handle);
         }
 
+        /// Reads a scene file. Idempotent, and works without a GPU — it touches none.
+        ///
+        /// Bytes only: parsing them into authored entities is `engine.scene.Scene(Authored).parse`,
+        /// because only the game's authored type says what a scene's fields are, and `core` cannot
+        /// see `engine`.
+        pub fn loadScene(self: Self, handle: SceneHandle) !void {
+            return self.vtab.loadScene(self.ctx, handle);
+        }
+
+        /// A loaded scene file's bytes, or `null` if it isn't loaded. Never loads and never fails.
+        /// Valid until the asset is unloaded; `Scene.parse` copies everything it needs, so a game can
+        /// unload straight after parsing.
+        ///
+        /// Bytes rather than a reader: an accessor that may be called any number of times must not
+        /// hand out a shared, stateful cursor. Wrap them in `std.Io.Reader.fixed`, or call
+        /// `Scene.parse`.
+        pub fn sceneBytes(self: Self, handle: SceneHandle) ?[]const u8 {
+            return self.vtab.sceneBytes(self.ctx, handle);
+        }
+
         /// Releases whatever `handle` had loaded. A no-op if it was never loaded.
         ///
         /// Do not unload a texture in the same frame it was first used: the backend asserts there
@@ -142,6 +164,8 @@ pub fn Assets(comptime config: Config) type {
                 void,
             loadShader: *const fn (*anyopaque, ShaderHandle) anyerror!void,
             shaderCode: *const fn (*anyopaque, ShaderHandle) ?Gpu.Pipeline.ShaderCode,
+            loadScene: *const fn (*anyopaque, SceneHandle) anyerror!void,
+            sceneBytes: *const fn (*anyopaque, SceneHandle) ?[]const u8,
             unload: *const fn (*anyopaque, Handle) void,
         };
     };

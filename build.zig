@@ -71,6 +71,9 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
     // a root here and `engine` merely imports it. Exactly the trap the paragraph above describes, and it
     // needed the `test {}` block in `math/root.zig` too: a test step alone collected zero.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.math })).step);
+    // The asset manager, headless: everything that does not upload works without a GPU, so this needs
+    // no device and belongs in `test` rather than beside the device steps below.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_manager_tests })).step);
 
     // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.

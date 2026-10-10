@@ -258,6 +258,7 @@ fn renderNames(
             .texture => "TextureHandle",
             .shader => "ShaderHandle",
             .atlas => "AtlasHandle",
+            .scene => "SceneHandle",
         };
         try writer.writeAll("pub const ");
         try writeIdentifier(writer, entry.name);

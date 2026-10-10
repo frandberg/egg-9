@@ -11,8 +11,8 @@ const std = @import("std");
 // format rather than a second, untyped one written in `std.json.Value` calls.
 //
 // Only the *formats* are shared this way. Producing artifacts is not — the build system already
-// has the right primitives for both cases (`addRunArtifact` for shaders, `addCopyFile` for
-// textures), each cached per-artifact for free, so wrapping them in a shared routine would only
+// has the right primitives for every kind (`addRunArtifact` for shaders, `addCopyFile` for
+// textures, atlases and scenes), each cached per-artifact for free, so wrapping them in a shared routine would only
 // mean re-implementing that caching by hand.
 const format = @import("../../src/assets/format/format.zig");
 const shaders = @import("../internal/shaders.zig");
@@ -199,6 +199,9 @@ fn addArtifacts(
             // No processing yet, so the artifact is the source. When there is, it becomes another
             // tool invocation here.
             .texture => _ = merged.addCopyFile(source, artifact_path),
+            // Copied as authored: its format belongs to `engine.scene`, which the build cannot import,
+            // so the contents are checked where they are read — see `format/scene.zig`.
+            .scene => _ = merged.addCopyFile(source, artifact_path),
             // The one entry that installs *two* artifacts: its layout, and the page image the
             // layout names. Still one `addCopyFile` each, still cached per-artifact.
             .atlas => {
@@ -216,7 +219,7 @@ fn addArtifacts(
 }
 
 /// A single directory holding every artifact (`shaders/<name>.spv`, `textures/<name>`,
-/// `atlases/<name>`), for `install.zig` to install or to point a manifest at.
+/// `atlases/<name>`, `scenes/<name>`), for `install.zig` to install or to point a manifest at.
 ///
 /// **`manifest.json` is deliberately not in here.** A default build names these artifacts by this
 /// directory's absolute path, and a `WriteFile` directory's path *is* a digest of its contents — a

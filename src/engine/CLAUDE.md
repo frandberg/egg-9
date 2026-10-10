@@ -372,6 +372,12 @@ A game defines **two** entity types, and `engine.scene` knows only the first:
 - **Live** — whatever the game plays with: pointers, handles into systems, caches, its own layout. The
   engine never sees it.
 
+- **A scene reaches the game as an asset, as bytes.** Registered with
+  `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
+  turned into authored entities with `Scene(Authored).parse(gpa, assets.sceneBytes(handle).?, &diag)`
+  — `parse` is `load` over a fixed reader. It takes bytes rather than an `Assets`: `Assets(config)` is
+  generic over the app's config, and coupling `engine.scene` to the asset service would buy two lines.
+  The result borrows nothing from the bytes, so the game can `unload` them straight after.
 - **Two types, not one with transient fields.** It was one type, and keeping in-play state in it
   needed `scene_transient`, a handle↔uuid translation context threaded through the serializer, a uuid
   side table in the store and a two-pass load — all to let one struct be both the file and the game.

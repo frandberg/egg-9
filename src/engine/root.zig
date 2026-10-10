@@ -18,6 +18,7 @@ pub const asset = struct {
     pub const TextureHandle = asset_module.TextureHandle;
     pub const ShaderHandle = asset_module.ShaderHandle;
     pub const AtlasHandle = asset_module.AtlasHandle;
+    pub const SceneHandle = asset_module.SceneHandle;
     /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
     pub const atlas = asset_module.atlas;
     pub const shader = asset_module.shader;

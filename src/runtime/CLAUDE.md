@@ -55,6 +55,12 @@ the runtime hands to an app.
     reasonable, and the result is a plausible image that is merely *wrong*. The sandbox shipped
     every texture as `linear` from the start and nobody noticed until artwork with real mid-tones
     arrived.
+  - **The manager has headless tests** (`AssetManager/manager_test.zig`, in `zig build test`):
+    `Manager(.{})` with no GPU, against a real artifact root in `std.testing.tmpDir` whose manifest is
+    written with `asset.Manifest`'s own `write`, so the test cannot drift from the format. They cover
+    what works without a GPU — scenes today, and the place shader and manifest tests belong. Rooted
+    in a separate module instance (`Modules.asset_manager_tests`), because the `runtime` module is a
+    per-app template that needs `install_options` and an `app`, which a test has neither of.
 - `Platform/gpu_backend.zig` and `Platform/window_system_backend.zig` select and wrap the
   concrete backend (currently Vulkan / GLFW) behind the same shape the runtime expects.
 - `shutdown.zig` installs a signal handler so `SIGINT` cleanly flips `is_running` and lets `run()`

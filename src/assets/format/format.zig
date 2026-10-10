@@ -18,7 +18,7 @@
 //! there with it; the build reaches those through `asset_tool` rather than by importing them.
 //!
 //! Formats only — *producing* artifacts is not here. The build system already has the right
-//! primitives for that (`addRunArtifact` for shaders, `addCopyFile` for textures), each cached
+//! primitives for that (`addRunArtifact` for shaders, `addCopyFile` for textures, atlases and scenes), each cached
 //! per-artifact for free; see `build/assets/assets.zig`.
 
 const kind = @import("kind.zig");
@@ -29,6 +29,8 @@ pub const shader = @import("shader.zig");
 pub const texture = @import("texture.zig");
 /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
 pub const atlas = @import("atlas.zig");
+/// Authored entities. Only the (empty) metadata lives here; the format itself is `engine.scene`'s.
+pub const scene = @import("scene.zig");
 
 /// The generated manifest's filename. A single definition because three places must agree: the
 /// build names the `Run` output, the installer names the installed file, and the runtime joins it

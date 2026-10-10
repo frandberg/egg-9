@@ -50,5 +50,13 @@
         "color_space": "srgb"
       }
     }
+  },
+  {
+    "name": "demo",
+    "uuid": "47611382-7661-40dd-ae28-defc3e87b3bc",
+    "source_path": "scenes/demo.json",
+    "metadata": {
+      "scene": {}
+    }
   }
 ]

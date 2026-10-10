@@ -24,6 +24,10 @@ pub const Modules = struct {
     /// Roots for the two device-backed test steps. Built here because only `createModules` holds the
     /// `vulkan`/`vma`/`glfw` imports they need, and both must link GLFW explicitly — see
     /// `src/vulkan/CLAUDE.md` for why a headless test links a library it never calls.
+    /// `src/runtime/AssetManager/` under its own module instance, so its headless tests can run: the
+    /// real `runtime` module is a per-app template that needs `install_options` and an `app`, neither
+    /// of which a test has. Covers what works without a GPU — scenes, shaders, the manifest.
+    asset_manager_tests: *std.Build.Module,
     gpu_tests: struct {
         /// `src/vulkan/` under its own module instance, so the GLFW link does not ride on the
         /// `vulkan_api` module every app imports.
@@ -197,8 +201,16 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     golden_tests.linkLibrary(glfw_lib);
 
+    const asset_manager_tests = b.createModule(.{
+        .root_source_file = b.path("src/runtime/AssetManager/Manager.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ core_import, asset_import, math_import, zigimg_import, engine_import },
+    });
+
     return .{
         .engine = engine,
+        .asset_manager_tests = asset_manager_tests,
         .asset = assets,
         .utils = utils,
         .core = core,

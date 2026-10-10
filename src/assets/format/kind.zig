@@ -3,6 +3,7 @@ const std = @import("std");
 const texture = @import("texture.zig");
 const shader = @import("shader.zig");
 const atlas = @import("atlas.zig");
+const scene = @import("scene.zig");
 
 pub const Kind = enum {
     texture,
@@ -10,6 +11,8 @@ pub const Kind = enum {
     /// A sprite sheet: one page image plus named regions, in Aseprite/TexturePacker JSON. One asset
     /// rather than a texture plus a layout referencing it — see `atlas.zig`.
     atlas,
+    /// Authored entities, in `engine.scene`'s JSON format. Read by the game as bytes; see `scene.zig`.
+    scene,
 
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
@@ -24,4 +27,5 @@ pub const MetaData = union(Kind) {
     texture: texture.MetaData,
     shader: shader.MetaData,
     atlas: atlas.MetaData,
+    scene: scene.MetaData,
 };

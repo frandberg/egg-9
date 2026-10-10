@@ -17,6 +17,18 @@
 //!
 //! This is Handmade Hero's stored/sim entity split: compact stored entities, unpacked into the form
 //! the frame works on, references remapped on the way.
+//!
+//! A scene reaches a game as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes:
+//!
+//! ```zig
+//! try assets.loadScene(asset_names.level_one);
+//! var level = try engine.scene.Scene(Authored).parse(gpa, assets.sceneBytes(asset_names.level_one).?, null);
+//! defer level.deinit();
+//! assets.unload(.{ .scene = asset_names.level_one }); // `parse` copied everything it needs
+//! ```
+//!
+//! Bytes because `core.Assets` cannot see this module, and because only the game's `Authored` type
+//! says what the fields are.
 
 const std = @import("std");
 const utils = @import("utils");
@@ -129,6 +141,13 @@ pub fn Scene(comptime Entity: type) type {
 
         fn byUuid(keys: []const EntityUuid, lhs: u32, rhs: u32) bool {
             return keys[lhs].value < keys[rhs].value;
+        }
+
+        /// `load` over bytes already in memory — a scene asset's `Assets.sceneBytes`. The result
+        /// borrows nothing from `bytes`.
+        pub fn parse(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*Diagnostics) !Self {
+            var reader: std.Io.Reader = .fixed(bytes);
+            return load(allocator, &reader, diagnostics);
         }
 
         /// Read a scene file into a new `Scene`. A failed load returns the error and nothing else.

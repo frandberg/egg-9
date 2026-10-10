@@ -25,17 +25,20 @@ pub const Uuid = utils.Uuid(.asset);
 pub const TextureHandle = utils.Uuid(.texture_asset);
 pub const ShaderHandle = utils.Uuid(.shader_asset);
 pub const AtlasHandle = utils.Uuid(.atlas_asset);
+pub const SceneHandle = utils.Uuid(.scene_asset);
 
 pub const Handle = union(Kind) {
     texture: TextureHandle,
     shader: ShaderHandle,
     atlas: AtlasHandle,
+    scene: SceneHandle,
 
     pub fn fromUuid(asset_kind: Kind, asset_uuid: Uuid) Handle {
         return switch (asset_kind) {
             .texture => .{ .texture = .{ .value = asset_uuid.value } },
             .shader => .{ .shader = .{ .value = asset_uuid.value } },
             .atlas => .{ .atlas = .{ .value = asset_uuid.value } },
+            .scene => .{ .scene = .{ .value = asset_uuid.value } },
         };
     }
 

@@ -25,6 +25,8 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
             .atlas = if (config.hasGpu()) &atlas else {},
             .loadShader = &loadShader,
             .shaderCode = &shaderCode,
+            .loadScene = &loadScene,
+            .sceneBytes = &sceneBytes,
             .unload = &unload,
         };
 
@@ -61,6 +63,16 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
         fn shaderCode(ctx: *anyopaque, handle: asset.ShaderHandle) ?core.Gpu.Pipeline.ShaderCode {
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
             return runtime.asset_manager.shaderCode(handle);
+        }
+
+        fn loadScene(ctx: *anyopaque, handle: asset.SceneHandle) anyerror!void {
+            const runtime: *Runtime = @ptrCast(@alignCast(ctx));
+            return runtime.asset_manager.loadScene(handle);
+        }
+
+        fn sceneBytes(ctx: *anyopaque, handle: asset.SceneHandle) ?[]const u8 {
+            const runtime: *Runtime = @ptrCast(@alignCast(ctx));
+            return runtime.asset_manager.sceneBytes(handle);
         }
 
         fn unload(ctx: *anyopaque, handle: asset.Handle) void {

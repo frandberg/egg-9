@@ -44,12 +44,19 @@ const Loaded = union(asset.Kind) {
     /// borrowed from the manifest metadata, which lives as long as the manager's arena.
     shader: Gpu.Pipeline.ShaderCode,
     atlas: LoadedAtlas,
+    /// The scene file as authored, owned by the manager's allocator. Kept resident until `unload`
+    /// like shader code: `Scene.parse` copies everything out, so a game done with the bytes unloads
+    /// them, and one that wants to re-parse (or, later, hot-reload) keeps them.
+    scene: []const u8,
 };
 
 const max_manifest_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
 const max_shader_bytes: usize = 16 * 1024 * 1024;
 /// Atlas layouts are JSON listing a few hundred frames at most; this is a sanity bound.
 const max_atlas_layout_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
+/// A sanity bound, not a budget: a scene is a list of authored entities, a few hundred bytes each,
+/// so 64 MB is hundreds of thousands of them. A file past it is far more likely the wrong file.
+const max_scene_bytes: std.Io.Limit = .limited(64 * 1024 * 1024);
 
 pub fn Manager(comptime config: Config) type {
     return struct {
@@ -111,6 +118,7 @@ pub fn Manager(comptime config: Config) type {
                         var arena = loaded_atlas.arena;
                         arena.deinit();
                     },
+                    .scene => |bytes| self.allocator.free(bytes),
                 }
             }
             self.loaded.deinit(self.allocator);
@@ -261,8 +269,8 @@ pub fn Manager(comptime config: Config) type {
             const ticket = switch (loaded) {
                 .texture => |loaded_texture| loaded_texture.upload_ticket,
                 .atlas => |loaded_atlas| loaded_atlas.page.upload_ticket,
-                // Shaders are read straight into memory; there is no transfer to wait on.
-                .shader => return,
+                // Shaders and scenes are read straight into memory; there is no transfer to wait on.
+                .shader, .scene => return,
             };
 
             // Nothing will complete if the batch is still sitting unsubmitted.
@@ -339,6 +347,33 @@ pub fn Manager(comptime config: Config) type {
             return code;
         }
 
+        /// Reads a scene file's bytes. Idempotent, and works without a GPU. Parsing them is the
+        /// engine's job (`engine.scene.Scene(Authored).parse`), since only the game's authored type
+        /// says what the fields are — `core`, and so this loader, cannot see it.
+        pub fn loadScene(self: *Self, handle: asset.SceneHandle) !void {
+            const asset_handle: asset.Handle = .{ .scene = handle };
+            if (self.loaded.contains(asset_handle)) return;
+
+            const entry = try self.entryFor(asset_handle);
+            const path = try self.resolve(entry.artifact_path);
+            defer self.allocator.free(path);
+
+            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, max_scene_bytes) catch |err| {
+                std.log.err("scene '{s}': {t}", .{ path, err });
+                return err;
+            };
+            errdefer self.allocator.free(bytes);
+
+            try self.loaded.put(self.allocator, asset_handle, .{ .scene = bytes });
+        }
+
+        /// The loaded scene file's bytes, or null if it has not been loaded. Never loads and never
+        /// fails. Valid until the scene is unloaded.
+        pub fn sceneBytes(self: *const Self, handle: asset.SceneHandle) ?[]const u8 {
+            const loaded = self.loaded.get(.{ .scene = handle }) orelse return null;
+            return loaded.scene;
+        }
+
         pub fn unload(self: *Self, handle: asset.Handle) void {
             const kv = self.loaded.fetchRemove(handle) orelse return;
             switch (kv.value) {
@@ -349,6 +384,7 @@ pub fn Manager(comptime config: Config) type {
                     var arena = loaded_atlas.arena;
                     arena.deinit();
                 },
+                .scene => |bytes| self.allocator.free(bytes),
             }
         }
 
@@ -375,5 +411,11 @@ comptime {
     _ = &Headless.deinit;
     _ = &Headless.loadShader;
     _ = &Headless.shaderCode;
+    _ = &Headless.loadScene;
+    _ = &Headless.sceneBytes;
     _ = &Headless.unload;
+}
+
+test {
+    _ = @import("manager_test.zig");
 }

@@ -29,7 +29,8 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
   tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
   conversion, `BatchRenderer`'s draw order, view culling and camera bounds, vector/matrix/transform
-  maths, scene save/load round-trips through `engine.scene`, and the bounded inline containers). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
+  maths, scene save/load round-trips through `engine.scene`, the bounded inline containers, and the
+  asset manager loading a scene headless from a real artifact root). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   modules to `addTests` in `build.zig` as they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
@@ -374,7 +375,9 @@ loaded as JSON by reflection — and `engine.EntityStore`, an optional generatio
 **live** entities that knows nothing about scenes. Building the live world from a scene is game logic;
 see `src/engine/CLAUDE.md`'s `scene/` and `entities/` sections. Strings and short lists in authored
 data are `BoundedString`/`BoundedArray`; raw slices, pointers and `EntityHandle`s stay compile errors
-by design. Next for scenes: schema export for an editor, and prefabs.
+by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loadScene`/`sceneBytes`).
+Next for scenes: converting the sandbox to load its entities from one, then schema export for an
+editor, and prefabs.
 
 Undone, roughly in the order they unblock each other:
 

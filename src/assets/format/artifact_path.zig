@@ -14,6 +14,7 @@ pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_
         .shader => shaderArtifactPath(allocator, basename),
         .texture => textureArtifactPath(allocator, basename),
         .atlas => atlasArtifactPath(allocator, basename),
+        .scene => sceneArtifactPath(allocator, basename),
     };
 }
 
@@ -36,6 +37,11 @@ fn textureArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8
 /// keep in step. The page sits beside the layout, which is where the loader looks for it.
 fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ "atlases", basename });
+}
+
+/// Copied verbatim, like a texture: a scene is read by the game as it was authored.
+fn sceneArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+    return std.fs.path.join(allocator, &.{ "scenes", basename });
 }
 
 /// Where an atlas's page image sits, given the path of the layout that names it.
@@ -65,6 +71,10 @@ test "artifact paths follow the per-kind scheme" {
     const atlas = try artifactPath(allocator, .atlas, "atlases/test_atlas.json");
     defer allocator.free(atlas);
     try std.testing.expectEqualStrings("atlases/test_atlas.json", atlas);
+
+    const scene = try artifactPath(allocator, .scene, "scenes/demo.json");
+    defer allocator.free(scene);
+    try std.testing.expectEqualStrings("scenes/demo.json", scene);
 
     // Only the basename matters — nested source dirs collapse.
     const nested = try artifactPath(allocator, .texture, "a/b/c/deep.png");

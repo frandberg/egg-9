@@ -26,11 +26,22 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   alternative considered was relative-importing `src/utils/uuid.zig` from build scripts, which
   works — but only by moving the "must never gain a named import" constraint onto that file
   forever, where nobody would expect it.
-- `Kind` (texture/shader); `Uuid` (a kind-less asset id, what the file format stores) and the
-  kind-typed `Handle`/`TextureHandle`/`ShaderHandle` built from it (`Handle.fromUuid`), which
-  exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
-  (`shader.zig`: stage/entry_point; `texture.zig`: color_space) — plain data only, the
-  compiler is external, invoked by the build.
+- `Kind` (texture/shader/atlas/scene); `Uuid` (a kind-less asset id, what the file format stores)
+  and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/`SceneHandle` built from
+  it (`Handle.fromUuid`), which exist for type safety at *use* sites rather than in the file format;
+  per-kind `MetaData` (`shader.zig`: stage/entry_point; `texture.zig` and `atlas.zig`: color_space;
+  `scene.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
+- **A scene is an asset copied as authored, and its metadata is empty on purpose.** The format —
+  `{"format":"egg9.scene",…}` — belongs to `engine.scene`, which reads it; the asset pipeline only
+  registers, copies and names the file, and the game reads it as bytes through
+  `Assets.loadScene`/`sceneBytes`.
+  - **The build does not check a scene's contents.** `format/` is pure `std` and cannot import
+    `engine.scene`, and restating the check here would be a second definition of the format. A
+    malformed scene fails at `Scene.parse`, whose `Diagnostics` names the field and entity — a better
+    error than the build could give, since only the game's authored type knows what the fields are.
+  - **Empty rather than speculative**, because the two directions are not symmetric: adding a field
+    later costs nothing, removing one breaks every registry that carries it (see `Registry.parse`
+    below). `{"scene": {}}` is what an entry looks like, pinned by the registry round-trip test.
 - `registry.zig` — `Registry`/`Registry.Entry`, the one definition of what a registry entry is.
   **There is no separate `JsonEntry` and no hand-written serialization anywhere in this module**:
   `MetaData` is a `union(Kind)`, which `std.json` reflects over in both directions, and `Uuid`
@@ -99,7 +110,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   restriction is the point — **the path you type is the path stored, verbatim**, so there is no
   relativization, no `std.fs.path.relative`, and nothing that can disagree with itself.
   - That is why the asset tree sits *beside* `registry.json` (`sandbox/assets/{registry.json,
-    textures/, shaders/, atlases/}`) rather than under a `src/` level. The alternative was
+    textures/, shaders/, atlases/, scenes/}`) rather than under a `src/` level. The alternative was
     prefixing every `source_path` with `src/`; moving the tree instead left the committed registry
     byte-identical.
   - It also removed `AssetInfo`'s `root`/`source_root_path` pair, which the root `CLAUDE.md` used
@@ -129,8 +140,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     `Uuid`, so validation derives the expected kind from the field's type instead of being told —
     then extend `validate` to check it resolves, is the right kind, and forms no cycle.
 - `manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
-  and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` scheme
-  lives in `format/artifact_path.zig` (`artifactPath`) — **the single definition**, called both
+  and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` /
+  `scenes/<name>` scheme lives in `format/artifact_path.zig` (`artifactPath`) — **the single
+  definition**, called both
   when writing `manifest.json` and when deciding where the build writes artifacts, so the two
   cannot drift. It sits in `format/` rather than here because the build needs it and cannot import
   this file.
