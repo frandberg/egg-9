@@ -5,7 +5,7 @@ const vma = @import("vma");
 const Loader = @import("Loader.zig");
 const common = @import("common.zig");
 
-const wsi = @import("window_system_integration.zig");
+const Wsi = @import("Wsi.zig");
 const utils = @import("utils");
 const engine_core = @import("core");
 const config = @import("config");
@@ -102,10 +102,10 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
         pub fn init(
             gpa: std.mem.Allocator,
             loader: Loader,
-            wsi_api: ?config.WindowSystemApi,
+            wsi: ?Wsi,
             transfer_preference: common.TransferQueuePreference,
         ) !VulkanCore {
-            if (gpu_config.presentation and wsi_api == null) {
+            if (gpu_config.presentation and wsi == null) {
                 return error.PresentationRequiresWindowSystemIntegration;
             }
             // Scratch for device enumeration and creation, all released when this returns. Nothing
@@ -137,7 +137,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             }
 
             const instance = try createInstance(
-                wsi_api,
+                wsi,
                 vkb,
                 vki,
                 "egg-9",
@@ -158,7 +158,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
                 instance.destroyDebugUtilsMessengerEXT(messenger, vk_allocator);
 
             const selected_device = try pickPhysicalDevice(
-                wsi_api,
+                wsi,
                 allocator,
                 instance,
                 requirements,
@@ -329,7 +329,7 @@ fn queueConfig(comptime gpu_config: GpuConfig) Queue.Config {
 }
 
 fn createInstance(
-    wsi_api: ?config.WindowSystemApi,
+    wsi: ?Wsi,
     vkb: vk.BaseWrapper,
     vki: *vk.InstanceWrapper,
     app_name: [*:0]const u8,
@@ -340,8 +340,8 @@ fn createInstance(
     var extensions_buffer: [16][*:0]const u8 = undefined;
     var extensions: std.ArrayList([*:0]const u8) = .initBuffer(&extensions_buffer);
 
-    if (wsi_api) |api|
-        try extensions.appendSliceBounded(wsi.requiredInstanceExtensions(api));
+    if (wsi) |window_system|
+        try extensions.appendSliceBounded(window_system.instance_extensions);
 
     if (enable_debug_messenger) {
         try extensions.appendBounded(vk.extensions.ext_debug_utils.name);
@@ -454,7 +454,7 @@ fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, m
 }
 
 fn pickPhysicalDevice(
-    wsi_api: ?config.WindowSystemApi,
+    wsi: ?Wsi,
     arena: std.mem.Allocator,
     instance: Instance,
     requirements: DeviceRequirements,
@@ -468,7 +468,7 @@ fn pickPhysicalDevice(
     var best_info: ?PhysicalDeviceInfo = null;
     for (devices, 0..) |device, index| {
         const candidate = try PhysicalDeviceInfo.get(
-            wsi_api,
+            wsi,
             arena,
             instance,
             device,
@@ -617,14 +617,14 @@ pub const PhysicalDeviceInfo = struct {
     properties: vk.PhysicalDeviceProperties,
 
     fn get(
-        wsi_api: ?config.WindowSystemApi,
+        wsi: ?Wsi,
         allocator: std.mem.Allocator,
         instance: Instance,
         physical_device: vk.PhysicalDevice,
         transfer_preference: common.TransferQueuePreference,
     ) !PhysicalDeviceInfo {
         return .{
-            .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi_api, transfer_preference),
+            .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi, transfer_preference),
             .features = try Features.getSupported(instance, physical_device),
             .properties = instance.getPhysicalDeviceProperties(physical_device),
         };

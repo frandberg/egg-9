@@ -1,8 +1,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const wsi = @import("window_system_integration.zig");
-const config = @import("config");
+const Wsi = @import("Wsi.zig");
 const common = @import("common.zig");
 
 handle: vk.QueueProxy,
@@ -384,14 +383,14 @@ pub fn findFamilyIndices(
     allocator: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
-    wsi_api: ?config.WindowSystemApi,
+    wsi: ?Wsi,
     transfer_preference: common.TransferQueuePreference,
 ) !FamilyIndices {
     const family_queue_roles = try getQueueFamilyRoles(
         allocator,
         instance,
         physical_device,
-        wsi_api,
+        wsi,
     );
     defer allocator.free(family_queue_roles);
 
@@ -429,7 +428,7 @@ fn getQueueFamilyRoles(
     allocator: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
-    wsi_api: ?config.WindowSystemApi,
+    wsi: ?Wsi,
 ) ![]const Roles {
     var family_roles: std.ArrayList(Roles) = .empty;
 
@@ -453,8 +452,8 @@ fn getQueueFamilyRoles(
         {
             roles.transfer = true;
         }
-        if (wsi_api) |api| {
-            if (wsi.checkPhysicalDevicePresentationSupport(api, instance.handle, physical_device, @intCast(index))) {
+        if (wsi) |window_system| {
+            if (window_system.presentationSupport(instance.handle, physical_device, @intCast(index))) {
                 roles.present = true;
             }
         }

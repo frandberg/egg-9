@@ -1,6 +1,8 @@
 const backend = @import("backend.zig");
 pub const Backend = backend.Backend;
 pub const Loader = @import("Loader.zig");
+/// What a window system presenting through this backend supplies: see `Wsi.zig`.
+pub const Wsi = @import("Wsi.zig");
 /// The headless device harness, for tests outside this module (`tests/rendering/golden.zig`). Test
 /// builds only: anything else that names it is a compile error, so it can never reach an app.
 pub const testing = if (@import("builtin").is_test) @import("tests/harness.zig") else @compileError("vulkan.testing is for test builds");
@@ -18,7 +20,7 @@ test {
     _ = @import("Loader.zig");
     _ = @import("Queue.zig");
     _ = @import("TransferContext.zig");
-    _ = @import("window_system_integration.zig");
+    _ = @import("Wsi.zig");
     _ = @import("renderer/FrameContext.zig");
     _ = @import("renderer/RenderContext.zig");
     _ = @import("renderer/RenderPass.zig");

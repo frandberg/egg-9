@@ -1,16 +1,18 @@
 const std = @import("std");
 const core = @import("core");
+const math = @import("math");
 const config = @import("config");
 const Gpu = core.Gpu;
 const vulkan = @import("vulkan_api");
 const install_options = @import("install_options");
+const integration = @import("integration.zig");
+const WindowSystemBackend = @import("window_system_backend.zig").WindowSystemBackend;
 
 pub const Bootstrap = union(config.GpuApi) {
     vulkan: vulkan.Loader,
 
     pub fn init(
         api: config.GpuApi,
-        window_system_api: ?config.WindowSystemApi,
         allocator: std.mem.Allocator,
         environ: *std.process.Environ.Map,
     ) !Bootstrap {
@@ -21,7 +23,7 @@ pub const Bootstrap = union(config.GpuApi) {
         const sdk_root = environ.get("VULKAN_SDK");
 
         return switch (api) {
-            .vulkan => .{ .vulkan = try vulkan.Loader.init(window_system_api, install_mode, allocator, sdk_root) },
+            .vulkan => .{ .vulkan = try vulkan.Loader.init(install_mode, allocator, sdk_root) },
         };
     }
 
@@ -46,12 +48,31 @@ pub fn GpuBackend(
         pub fn init(
             allocator: std.mem.Allocator,
             bootstrap: Bootstrap,
-            window_system_api: ?config.WindowSystemApi,
+            /// The window system it will present through, already started; `null` for headless.
+            window_system: ?*WindowSystemBackend,
             environ: *std.process.Environ.Map,
         ) !Self {
             return switch (bootstrap) {
-                .vulkan => |loader| .{ .vulkan = try VulkanBackend.init(allocator, loader, window_system_api, environ) },
+                .vulkan => |loader| .{ .vulkan = try VulkanBackend.init(
+                    allocator,
+                    loader,
+                    if (window_system) |ws| try integration.vulkanWsi(ws) else null,
+                    environ,
+                ) },
             };
+        }
+
+        /// Not on `Gpu.Context`: a surface is the presentation service's (`runtime/presentation.zig`).
+        pub fn resizeSurface(self: *Self, surface: Gpu.SurfaceHandle, size: math.Size2Du) !void {
+            switch (self.*) {
+                .vulkan => |*vulkan_backend| try vulkan_backend.resizeSurface(surface, size),
+            }
+        }
+
+        pub fn destroySurface(self: *Self, surface: Gpu.SurfaceHandle) void {
+            switch (self.*) {
+                .vulkan => |*vulkan_backend| vulkan_backend.destroySurface(surface),
+            }
         }
 
         pub fn deinit(self: *Self) void {

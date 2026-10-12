@@ -35,12 +35,11 @@ pub const Modules = struct {
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui from `dear_imgui_zig`. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
-    /// Roots for the device-backed test steps. Built here because only `createModules` holds the
-    /// `vulkan`/`vma`/`glfw` imports they need, and each must link GLFW explicitly — see
-    /// `src/vulkan/CLAUDE.md` for why a headless test links a library it never calls.
+    /// Roots for the device-backed test steps. None links GLFW: the Vulkan backend names no window
+    /// system (`vulkan_glfw_integration` does that), so a headless device test has nothing to link.
     gpu_tests: struct {
-        /// `src/vulkan/` under its own module instance, so the GLFW link does not ride on the
-        /// `vulkan_api` module every app imports.
+        /// `vulkan_api` itself. It was a second instance, only so a GLFW link it needed would not ride
+        /// on the module every app imports.
         vulkan: *std.Build.Module,
         /// `tests/rendering/golden.zig`: the engine's render systems against a real device, read back to pixels.
         golden: *std.Build.Module,
@@ -187,7 +186,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/vulkan/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ vk_import, vma_import, zglfw_import, core_import, math_import, utils_import, config_import },
+        .imports = &.{ vk_import, vma_import, core_import, math_import, utils_import, config_import },
     });
     const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
 
@@ -201,6 +200,17 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     glfw_api.linkLibrary(glfw_lib);
     const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
 
+    // Where the two backends meet — the loader hint, the WSI extensions, surfaces from windows — so
+    // neither imports the other. The runtime, which holds one of each, is the only importer. Its GLFW
+    // calls link through `glfw_api`'s library, which every runtime has.
+    const vulkan_glfw = b.addModule("vulkan_glfw_integration", .{
+        .root_source_file = b.path("src/vulkan_glfw/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ vk_import, zglfw_import, vulkan_api_import },
+    });
+    const vulkan_glfw_import = std.Build.Module.Import{ .name = "vulkan_glfw_integration", .module = vulkan_glfw };
+
     // `asset` for the manifest/handle types, `zigimg` for `AssetManager/ImageLoader.zig`.
     //
     // A *template*, not a module anything is built from: `App.create` resolves it by name through
@@ -210,19 +220,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/runtime/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ vulkan_api_import, glfw_api_import, core_import, math_import, asset_import, zigimg_import, application_import, config_import },
+        .imports = &.{ vulkan_api_import, glfw_api_import, vulkan_glfw_import, core_import, math_import, asset_import, zigimg_import, application_import, config_import },
     });
-
-    // `window_system_integration.zig` imports `glfw` unconditionally, and the zglfw *module* carries no
-    // linkage — so a test that never opens a window still needs the library, or it fails to link the
-    // moment it reaches the wsi path.
-    const vulkan_tests = b.createModule(.{
-        .root_source_file = b.path("src/vulkan/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ vk_import, vma_import, zglfw_import, core_import, math_import, utils_import, config_import },
-    });
-    vulkan_tests.linkLibrary(glfw_lib);
 
     const golden_tests = b.createModule(.{
         .root_source_file = b.path("tests/rendering/golden.zig"),
@@ -230,7 +229,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .optimize = optimize,
         .imports = &.{ engine_import, vulkan_api_import, zigimg_import },
     });
-    golden_tests.linkLibrary(glfw_lib);
 
     const runtime_tests = b.createModule(.{
         .root_source_file = b.path("src/runtime/tests.zig"),
@@ -247,7 +245,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .optimize = optimize,
         .imports = &.{ engine_import, vulkan_api_import, zigimg_import, .{ .name = "imgui_integration", .module = imgui } },
     });
-    imgui_golden_tests.linkLibrary(glfw_lib);
 
     return .{
         .engine = engine,
@@ -263,7 +260,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .asset_ops = asset_tools.ops,
         .math = math,
         .gpu_tests = .{
-            .vulkan = vulkan_tests,
+            .vulkan = vulkan_api,
             .golden = golden_tests,
             .imgui_golden = imgui_golden_tests,
         },

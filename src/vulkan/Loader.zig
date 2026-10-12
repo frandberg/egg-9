@@ -1,8 +1,6 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const vk = @import("vulkan");
-const wsi = @import("window_system_integration.zig");
-const config = @import("config");
 const DynamicLibrary = @import("DynamicLibrary.zig");
 
 const bare_lib_filename = switch (builtin.os.tag) {
@@ -35,15 +33,11 @@ pub const InstallMode = struct {
     dist: bool,
 };
 
-pub fn init(wsi_api: ?config.WindowSystemApi, mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !Loader {
+pub fn init(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !Loader {
     var opened = try openVulkanLibrary(mode, allocator, sdk_root);
     errdefer opened.lib.close();
 
     const getInstanceProcAddr = opened.lib.lookup(vk.PfnGetInstanceProcAddr, "vkGetInstanceProcAddr") orelse return error.LoaderFnNotFound;
-
-    if (wsi_api) |api| {
-        wsi.init(api, getInstanceProcAddr);
-    }
 
     return .{
         .lib = opened.lib,

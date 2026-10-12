@@ -9,6 +9,7 @@ const assets = @import("assets.zig");
 const AssetManager = @import("AssetManager/Manager.zig").Manager;
 const shutdown = @import("shutdown.zig");
 const SurfacePairs = @import("SurfacePairs.zig");
+const integration = @import("Platform/integration.zig");
 const InputState = core.InputState;
 
 pub const Config = application.Config;
@@ -98,20 +99,30 @@ pub fn Runtime(comptime config: Config) type {
             runtime.frame_arena = std.heap.ArenaAllocator.init(allocator);
             errdefer runtime.frame_arena.deinit();
 
+            // The GPU library, then the window system told where it is, then the window system, then
+            // the GPU backend presenting through it. The order is forced twice over: GLFW reads the
+            // Vulkan loader as an *init* hint, so it must be handed over before the window system
+            // starts — afterwards it is ignored, and GLFW opens `libvulkan` itself, which a macOS dist
+            // bundle (MoltenVK only) does not have; and the GPU backend needs the window system's
+            // instance extensions, which it can name only once started.
+            if (comptime config.hasGpu()) {
+                // The loader outlives the backend built on it: it owns the dynamic library every Vulkan
+                // entry point was resolved from, so it is stored and closed last rather than dropped here.
+                runtime.gpu_bootstrap = try gpu_backend.Bootstrap.init(gpu_api.?, allocator, environ);
+            }
+            errdefer if (comptime config.hasGpu()) runtime.gpu_bootstrap.deinit();
+
+            if (comptime config.hasGpu() and config.hasWindowSystem()) {
+                integration.connectLoader(&runtime.gpu_bootstrap, window_system_api.?);
+            }
             if (comptime config.hasWindowSystem()) {
                 runtime.window_system = try WindowSystemBackend.init(allocator, window_system_api.?);
             }
             errdefer if (comptime config.hasWindowSystem()) runtime.window_system.deinit();
 
             if (comptime config.hasGpu()) {
-                // The loader outlives the backend built on it: it owns the dynamic library every Vulkan
-                // entry point was resolved from, so it is stored and closed last rather than dropped here.
-                runtime.gpu_bootstrap = try gpu_backend.Bootstrap.init(gpu_api.?, window_system_api, allocator, environ);
-            }
-            errdefer if (comptime config.hasGpu()) runtime.gpu_bootstrap.deinit();
-
-            if (comptime config.hasGpu()) {
-                runtime.gpu = try ConfiguredGpuBackend.init(allocator, runtime.gpu_bootstrap, window_system_api, environ);
+                const window_system: ?*WindowSystemBackend = if (comptime config.hasWindowSystem()) &runtime.window_system else null;
+                runtime.gpu = try ConfiguredGpuBackend.init(allocator, runtime.gpu_bootstrap, window_system, environ);
             }
             errdefer if (comptime config.hasGpu()) runtime.gpu.deinit();
 
@@ -155,15 +166,12 @@ pub fn Runtime(comptime config: Config) type {
             self.asset_manager.deinit();
             shutdown.uninstall(&self.shutdown, &self.is_running);
             self.frame_arena.deinit();
-            if (config.gpu != null) {
-                self.gpu.deinit();
-                // After the backend: closing the library while any Vulkan function pointer resolved from
-                // it is still reachable would be a use-after-unload.
-                self.gpu_bootstrap.deinit();
-            }
-            if (config.window_system != null) {
-                self.window_system.deinit();
-            }
+            // The reverse of `init`: the backend, the window system that was handed the library, then
+            // the library — closing it while any Vulkan function pointer resolved from it is still
+            // reachable would be a use-after-unload.
+            if (config.gpu != null) self.gpu.deinit();
+            if (config.window_system != null) self.window_system.deinit();
+            if (config.gpu != null) self.gpu_bootstrap.deinit();
 
             self.allocator.destroy(self);
         }
@@ -227,10 +235,8 @@ pub fn Runtime(comptime config: Config) type {
                 else => return,
             };
             var surfaces = self.surfaces.of(resized.window);
-            while (surfaces.next()) |surface| switch (self.gpu) {
-                .vulkan => |*vulkan_backend| vulkan_backend.resizeSurface(surface, resized.size) catch |err| {
-                    std.log.err("resizing {f}: {t}", .{ surface, err });
-                },
+            while (surfaces.next()) |surface| self.gpuBackend().resizeSurface(surface, resized.size) catch |err| {
+                std.log.err("resizing {f}: {t}", .{ surface, err });
             };
         }
 

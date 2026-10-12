@@ -204,6 +204,7 @@ math, utils                     leaf modules — no engine dependencies
             └─ editor           scene editor app, on imgui_integration; hosts the sandbox's game
 
 glfw_api, vulkan_api            concrete backend implementations of core interfaces
+  └─ vulkan_glfw_integration    where the two meet: the loader hint, WSI, surfaces (neither imports the other)
        └─ runtime                glues backends + core + an application into one executable
 ```
 
@@ -233,6 +234,8 @@ and nothing else — **read the ones your change touches before you edit anythin
   lifetime.
 - `src/glfw/CLAUDE.md` — a pointer only: the window-system backend's rules live in
   `src/core/CLAUDE.md` and `src/vulkan/CLAUDE.md`.
+- `src/vulkan_glfw/CLAUDE.md` — where the two backends meet, and why GLFW must be handed the Vulkan
+  loader before it starts.
 - `src/runtime/CLAUDE.md` — the main loop, `init`'s errdefer discipline, the asset loader and the
   colour-space trap. Read it before changing startup, shutdown or asset loading.
 - `src/assets/CLAUDE.md` — the asset vocabulary, the registry/manifest/atlas formats, and the
@@ -593,8 +596,6 @@ knowledge it is.
 
 Every move kept its tests, and the sandbox's 120-frame body probe stayed byte-identical throughout.
 **Not done, and why:**
-- A `vulkan`↔`glfw` integration module: `vulkan_api` imports zglfw for one surface call — mechanical,
-  and low payoff while there is one backend pair.
 - `Input`'s one-implementation vtable: kept for replays, which deterministic physics makes plausible.
 - Moving the editor's `Viewport`, drag payloads and `LogBuffer` into shared modules: no second user
   yet.

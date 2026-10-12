@@ -39,7 +39,7 @@ pub fn device(comptime cfg: config.GpuConfig) !*Backend(cfg) {
 
     state.environ = try std.testing.environ.createMap(allocator);
 
-    state.loader = Loader.init(null, .{ .portable = false, .dist = false }, allocator, state.environ.get("VULKAN_SDK")) catch |err| {
+    state.loader = Loader.init(.{ .portable = false, .dist = false }, allocator, state.environ.get("VULKAN_SDK")) catch |err| {
         Holder.failed = true;
         std.debug.print(
             "\nSKIPPING device tests: could not open a Vulkan library ({t}). On macOS, set VULKAN_SDK to an SDK carrying lib/libvulkan.1.dylib.\n",

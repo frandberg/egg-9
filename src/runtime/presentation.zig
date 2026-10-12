@@ -4,6 +4,7 @@
 
 const core = @import("core");
 const application = @import("application");
+const integration = @import("Platform/integration.zig");
 
 pub fn create(comptime Runtime: type, comptime config: application.Config, runtime: *Runtime) application.Presentation {
     if (config.gpu == null or !comptime config.gpu.?.enablePresentation() or config.window_system == null) {
@@ -35,14 +36,7 @@ fn Adapter(comptime Runtime: type, comptime config: application.Config) type {
             // Room for the pair first, so a surface is never created that the runtime could not keep
             // its window's size.
             try runtime.surfaces.pairs.ensureUnusedCapacity(runtime.allocator, 1);
-            switch (runtime.window_system) {
-                .glfw => |*glfw_backend| switch (runtime.gpu) {
-                    .vulkan => |*vulkan_backend| {
-                        const window = try glfw_backend.nativeWindow(window_handle);
-                        try vulkan_backend.createSurfaceForGlfwWindow(window, surface_handle);
-                    },
-                },
-            }
+            try integration.createSurface(&runtime.gpu, &runtime.window_system, window_handle, surface_handle);
             runtime.surfaces.add(runtime.allocator, window_handle, surface_handle) catch unreachable;
         }
 
@@ -53,9 +47,7 @@ fn Adapter(comptime Runtime: type, comptime config: application.Config) type {
 
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
             runtime.surfaces.remove(surface_handle);
-            switch (runtime.gpu) {
-                .vulkan => |*vulkan_backend| vulkan_backend.destroySurface(surface_handle),
-            }
+            runtime.gpu.destroySurface(surface_handle);
         }
     };
 }

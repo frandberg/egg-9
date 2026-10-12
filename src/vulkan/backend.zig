@@ -15,7 +15,7 @@ const assert = utils.assert;
 const log = std.log.scoped(.vulkan_backend);
 const rendering = engine_core.rendering;
 
-const wsi = @import("window_system_integration.zig");
+const Wsi = @import("Wsi.zig");
 const Gpu = engine_core.Gpu;
 const config = @import("config");
 const GpuConfig = config.GpuConfig;
@@ -51,11 +51,12 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         pub fn init(
             allocator: std.mem.Allocator,
             loader: Loader,
-            wsi_api: ?config.WindowSystemApi,
+            /// What the window system presenting through this backend needs; `null` for headless.
+            wsi: ?Wsi,
             environ: *std.process.Environ.Map,
         ) !VulkanBackend {
             const transfer_preference = try common.readTransferQueuePreference(environ);
-            var vulkan_core = try VulkanCore.init(allocator, loader, wsi_api, transfer_preference);
+            var vulkan_core = try VulkanCore.init(allocator, loader, wsi, transfer_preference);
             errdefer vulkan_core.deinit();
 
             const core_handles = vulkan_core.handles();
@@ -108,13 +109,18 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             try self.core.device.deviceWaitIdle();
         }
 
-        pub fn createSurfaceForGlfwWindow(self: *VulkanBackend, window: *wsi.GlfwWindow, surface_handle: Gpu.SurfaceHandle) anyerror!void {
+        /// The instance a window system creates its surfaces against.
+        pub fn instance(self: *const VulkanBackend) vk.Instance {
+            return self.core.instance.handle;
+        }
+
+        /// Take ownership of `surface`, made by a window system's integration against `instance()`,
+        /// as `surface_handle`, `size` pixels large. Destroyed by this backend from here on, on
+        /// failure included.
+        pub fn adoptSurface(self: *VulkanBackend, surface: vk.SurfaceKHR, size: math.Size2Du, surface_handle: Gpu.SurfaceHandle) !void {
             if (!gpu_config.presentation) {
                 @compileError("Surface creation requires presentation to be enabled in the GPU config.");
             }
-            const surface = try wsi.createSurfaceForGlfwWindow(window, self.core.instance.handle);
-            const size = wsi.framebufferSizeForGlfwWindow(window);
-
             try self.resource_manager.createSurface(surface_handle, surface, size);
         }
 

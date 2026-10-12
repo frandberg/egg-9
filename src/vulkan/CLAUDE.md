@@ -21,8 +21,10 @@ are proxies holding a pointer to their table, and `VulkanCore` is returned by va
 into `VulkanBackend` and again into `Runtime.gpu` — inline tables would leave those proxies
 pointing at a dead stack slot, which Debug survives on stale memory and Release does not.
 
-Modules named `*_integration` (e.g. `vulkan/window_system_integration.zig`) intentionally bridge
-two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be a subsystem boundary.
+**This backend names no window system.** What presenting needs from one arrives as `Wsi` (the
+instance extensions and a presentation-support query) and surfaces arrive made (`adoptSurface`); the
+`vulkan_glfw_integration` module builds both from GLFW (`src/vulkan_glfw/CLAUDE.md`). Modules named
+`*_integration` bridge two concrete backends across what would otherwise be a subsystem boundary.
 
 - **Frame pacing is `VulkanConfig.max_frames_in_flight`, comptime, default 3.** The app declares it
   in `config.gpu.backend.vulkan` — the Vulkan tuning, apart from the backend-neutral `rendering` and
@@ -149,14 +151,10 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
 - **The backend is tested against a real device, headless — `zig build test-gpu`.** The root
   `CLAUDE.md`'s `### Testing` holds the tiers; these are the facts that make this module's half work,
   each of which looked like a blocker:
-  - **Headless is a config, not a mode.** `presentation = false` with `wsi_api = null` gives a
-    real instance, device, VMA allocator and frame loop: `Loader.init(null, …)` skips WSI,
+  - **Headless is a config, not a mode.** `presentation = false` with `wsi = null` gives a
+    real instance, device, VMA allocator and frame loop: the loader knows nothing of WSI,
     `VulkanCore.init` adds no surface extensions or present queue, and `submit` collects swapchain
     sync only when presenting. Only a `.surface` attachment ever acquires a swapchain image.
-  - **GLFW is linked but never called.** `window_system_integration.zig` imports `glfw`
-    unconditionally and the zglfw *module* carries no linkage, so the test root links the library
-    explicitly (`build/internal/modules.zig`, `gpu_tests.vulkan`). Lazy analysis can make it link
-    clean without, until a test reaches the wsi path — do not "tidy" the `linkLibrary` away.
   - **Vulkan itself is never linked.** Entry points come from `dlopen` + `vkGetInstanceProcAddr`, VMA
     uses dynamic functions, so a test binary needs only `VULKAN_SDK` on macOS to find the loader, and
     nothing on Windows or Linux.

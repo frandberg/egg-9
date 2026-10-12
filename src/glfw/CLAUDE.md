@@ -2,7 +2,7 @@
 
 `src/glfw/` implements the window-system side the same way `src/vulkan/` implements the GPU
 side — a concrete backend behind a `core` interface. See `src/vulkan/CLAUDE.md` for that shape,
-including the `*_integration` convention for modules bridging the two.
+and `src/vulkan_glfw/CLAUDE.md` for the module where the two meet; neither backend imports the other.
 
 GLFW's own rules are recorded where the vocabulary they constrain lives, not here:
 

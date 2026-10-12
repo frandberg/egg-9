@@ -37,6 +37,16 @@ the runtime hands to an app.
       handler pointing at memory `allocator.destroy(runtime)` had just released.
     - The unwind path waits for device idle, matching `deinit`. The app submits nothing during
       `onInit`, but it does create GPU resources and the unwind destroys the device.
+  - **Startup order: the GPU library, the window system told where it is, the window system, the GPU
+    backend.** GLFW reads the Vulkan loader as an *init* hint, so it is handed over
+    (`Platform/integration.zig`, `connectLoader`) before the window system starts — afterwards it is
+    ignored and GLFW opens `libvulkan` itself, absent from a MoltenVK-only dist bundle. The GPU
+    backend comes last because it needs the window system's instance extensions. Teardown is the
+    reverse, the library last. The window system used to start first, so the hint never took.
+  - **The runtime never switches on a backend union itself.** `Platform/gpu_backend.zig` and
+    `Platform/window_system_backend.zig` wrap each backend, and `Platform/integration.zig` pairs the
+    two (the loader hint, the WSI description, surfaces from windows) through the `*_integration`
+    module for the configured pair.
   - **`gfx_bootstrap` is a field, not a local.** It owns the dynamic library every Vulkan entry point
     was resolved from, so it must outlive `gpu` and be closed after it — as a local it simply
     went out of scope at the end of `init` and the library stayed open for the process lifetime.
