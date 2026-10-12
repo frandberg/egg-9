@@ -28,7 +28,8 @@ integration's rules.
 - **The editor knows the engine's components by type, among whatever the game declares.**
   `engine.scene.Transform` and `engine.Sprite` are required — a compile error names the missing one,
   since without them there is nothing to show — and `physics.BodyDesc`, `engine.Tilemap` and
-  `scene.Name` are used when present. By type, not name, so a game may call its transform `place`.
+  `scene.Name` are used when present. By type, not name, so a game may call its transform `place`
+  (`engine.scene.componentOfType`).
   This replaced `editorView`, a per-game function mapping a fat struct to what the editor draws: the
   component types *are* that mapping, and every game would have written the same one.
   - **Tilemaps are drawn, outlined and picked**: each map's quads are cached per entity and rebuilt
@@ -70,7 +71,8 @@ integration's rules.
   game stops it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
   `docs/design/game-shell.md`; it replaced an earlier plan for a physics-only preview with no game
   logic at all.
-  - **The game is handed a save→parse round trip of the scene, not the scene.** A standalone run loads
+  - **The game is handed a save→parse round trip of the scene (`Scene.canonicalCopy`), not the
+    scene.** A standalone run loads
     a saved file, which walks entities in uuid order; the editor's own scene walks them in the order
     they were added, new ones last. The game creates live entities in walk order and the sprite pass
     breaks depth ties by it, so a copy of the in-memory scene could stack two equal-depth sprites one

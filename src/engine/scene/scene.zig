@@ -51,6 +51,21 @@ const log = std.log.scoped(.scene);
 pub const serialize = @import("serialize.zig");
 /// Where a `save` or `load` failed: the field path and the entity. Pass one to either to find out.
 pub const Diagnostics = serialize.Diagnostics;
+const values = @import("values.zig");
+/// Whether two authored values — components, whole `Scene.Entity` values — hold the same data. Not
+/// `std.meta.eql`, which compares a `BoundedString`'s undefined tail; see `values.zig`.
+pub const eql = values.eql;
+
+/// The field of `Components` whose type is `T`, or `null` if the game has none — how a tool finds the
+/// engine's components among a game's, by type rather than by name: a game may call its transform
+/// `place`. The first match, if a game declares two of one type.
+pub fn componentOfType(comptime Components: type, comptime T: type) ?std.meta.FieldEnum(Components) {
+    const info = @typeInfo(Components).@"struct";
+    inline for (info.field_names, info.field_types) |name, Field| {
+        if (Field == T) return @field(std.meta.FieldEnum(Components), name);
+    }
+    return null;
+}
 
 /// An authored entity's identity, and how authored data refers to an entity — in memory and on disk.
 pub const EntityUuid = utils.Uuid(.entity);
@@ -371,6 +386,51 @@ pub fn Scene(comptime Components: type) type {
             try jws.endObject();
         }
 
+        /// The scene as a fresh load of its own save: every value as a file would hold it, and entities
+        /// walked in uuid order.
+        ///
+        /// What a game playing an editor's scene is handed. A scene in memory walks in the order its
+        /// entities were added — an editor appends new ones — while a loaded file walks in the uuid
+        /// order `save` writes; a game creating live entities as it walks inherits that order, and the
+        /// sprite pass breaks depth ties by it. Copying the maps would keep the editor's order, so two
+        /// sprites at one depth could stack one way in play and the other in the shipped game. A scene
+        /// that cannot be saved cannot be copied either, and `diagnostics` says why.
+        pub fn canonicalCopy(self: *const Self, diagnostics: ?*Diagnostics) !Self {
+            var out: std.Io.Writer.Allocating = .init(self.allocator);
+            defer out.deinit();
+            try self.save(&out.writer, diagnostics);
+            return parse(self.allocator, out.written(), diagnostics);
+        }
+
+        /// Add a copy of every entity in `source`, each under a fresh uuid, and return those uuids in
+        /// `source`'s order (caller owns the slice; `self.allocator`). A paste, a duplicate.
+        ///
+        /// References are remapped like the identities: an `EntityUuid` naming an entity *in* `source`
+        /// names its copy, and one naming anything else is kept — a copied door still opens the switch
+        /// it was wired to if the switch was not copied with it. All or nothing.
+        pub fn insertCopies(self: *Self, random: std.Random, source: *const Self) ![]EntityUuid {
+            var renamed: std.AutoHashMapUnmanaged(EntityUuid, EntityUuid) = .empty;
+            defer renamed.deinit(self.allocator);
+            const fresh = try self.allocator.alloc(EntityUuid, source.count());
+            errdefer self.allocator.free(fresh);
+            for (source.uuids(), fresh) |original, *copy| {
+                copy.* = EntityUuid.generate(random);
+                try renamed.put(self.allocator, original, copy.*);
+            }
+
+            var added: usize = 0;
+            errdefer for (fresh[0..added]) |uuid| {
+                _ = self.destroy(uuid);
+            };
+            for (source.uuids(), fresh) |original, copy| {
+                var value = source.entity(original).?;
+                values.remapEntityUuids(Entity, &value, &renamed);
+                try self.put(copy, value);
+                added += 1;
+            }
+            return fresh;
+        }
+
         fn byUuid(keys: []const EntityUuid, lhs: u32, rhs: u32) bool {
             return keys[lhs].value < keys[rhs].value;
         }
@@ -470,5 +530,6 @@ pub fn Scene(comptime Components: type) type {
 
 test {
     _ = @import("serialize.zig");
+    _ = @import("values.zig");
     _ = @import("scene_test.zig");
 }

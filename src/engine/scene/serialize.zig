@@ -279,12 +279,12 @@ pub fn readValue(
 
 /// By identity, not by the declarations alone: another type declaring `Element` and `capacity`
 /// must not be walked as a container it is not.
-fn isBoundedArray(comptime T: type) bool {
+pub fn isBoundedArray(comptime T: type) bool {
     if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "Element") or !@hasDecl(T, "capacity")) return false;
     return T == utils.BoundedArray(T.Element, T.capacity);
 }
 
-fn isBoundedString(comptime T: type) bool {
+pub fn isBoundedString(comptime T: type) bool {
     if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "capacity") or @hasDecl(T, "Element")) return false;
     return T == utils.BoundedString(T.capacity);
 }

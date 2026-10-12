@@ -29,21 +29,13 @@ const EntityUuid = engine.scene.EntityUuid;
 /// The engine components the editor knows how to draw, found among the game's by **type**, not by
 /// name — a game may call its transform `place`. Transform and sprite are required: without them the
 /// editor has nothing to show. The rest are shown when the game has them.
-const transform_component = componentOfType(engine.scene.Transform) orelse
+const transform_component = engine.scene.componentOfType(Components, engine.scene.Transform) orelse
     @compileError("the game's Components need an engine.scene.Transform component");
-const sprite_component = componentOfType(engine.Sprite) orelse
+const sprite_component = engine.scene.componentOfType(Components, engine.Sprite) orelse
     @compileError("the game's Components need an engine.Sprite component");
-const body_component = componentOfType(engine.physics.BodyDesc);
-const name_component = componentOfType(engine.scene.Name);
-const tilemap_component = componentOfType(engine.Tilemap);
-
-fn componentOfType(comptime T: type) ?Scene.Component {
-    const info = @typeInfo(Components).@"struct";
-    for (info.field_names, info.field_types) |name, FieldType| {
-        if (FieldType == T) return @field(Scene.Component, name);
-    }
-    return null;
-}
+const body_component = engine.scene.componentOfType(Components, engine.physics.BodyDesc);
+const name_component = engine.scene.componentOfType(Components, engine.scene.Name);
+const tilemap_component = engine.scene.componentOfType(Components, engine.Tilemap);
 
 runtime_ctx: RuntimeContext,
 /// The window, its surface and the renderer presenting into it, all owned here. ImGui draws to the
@@ -220,21 +212,12 @@ fn startPlay(self: *Application) void {
     self.setStatus("playing", .{});
 }
 
-/// What the game is handed: the scene written out and read back, as a standalone run would load it
-/// after a save. Not a copy of the scene in memory, which walks in the order entities were added here
-/// — new ones last — where a loaded file walks in uuid order; the game's live entities inherit that
-/// order, and it breaks depth ties, so two sprites at one depth would swap between play and the game.
-/// A scene that cannot be saved cannot be played either, and says why.
+/// What the game is handed: `Scene.canonicalCopy`, the scene as a standalone run would load it after a
+/// save — entities in uuid order, which breaks depth ties, not the order they were added here. A scene
+/// that cannot be saved cannot be played either, and says why.
 fn playableScene(self: *Application) !Scene {
-    const allocator = self.runtime_ctx.allocator;
-    var out: std.Io.Writer.Allocating = .init(allocator);
-    defer out.deinit();
     var diagnostics: engine.scene.Diagnostics = .{};
-    self.scene.save(&out.writer, &diagnostics) catch |err| {
-        self.setStatus("cannot play: {t} {f}", .{ err, diagnostics });
-        return err;
-    };
-    return Scene.parse(allocator, out.written(), &diagnostics) catch |err| {
+    return self.scene.canonicalCopy(&diagnostics) catch |err| {
         self.setStatus("cannot play: {t} {f}", .{ err, diagnostics });
         return err;
     };

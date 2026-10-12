@@ -731,6 +731,23 @@ defines **two** entity types, and `engine.scene` knows only the first:
     in-memory scene hands the game a save→parse round trip, not the scene it appended new entities
     to: `"after a save and a parse, entities are walked in uuid order whatever order they were added
     in"` pins it, and fails when `save` writes insertion order.
+  - **`canonicalCopy` is that round trip, as a method** — the editor's play wrote it out by hand
+    first, and paste and undo want the same thing. It goes through the file format on purpose:
+    copying the maps would keep the in-memory order, and a scene that cannot be saved should not
+    play either.
+- **`insertCopies` adds copies of a set of entities under fresh uuids** — a paste, a duplicate — and
+  remaps references *within* the set to the copies, leaving references to anything outside it alone:
+  a copied door still opens the switch it was wired to unless the switch was copied with it. All or
+  nothing. The remap is `values.remapEntityUuids`, a walk over the same type vocabulary as the
+  serializer.
+- **`scene.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
+  `BoundedString`'s unused tail is `undefined`, so two names reading the same text could compare
+  unequal — an editor's undo would see an edit where there was none. `eql` compares live contents
+  only and walks into containers, since `BoundedArray.eql` compares its items byte-wise too. The test
+  fails against `std.meta.eql`.
+- **`scene.componentOfType(Components, T)`** finds a game's component by type — how a tool finds the
+  engine's components among a game's whatever it named them. It was the editor's own helper; every
+  tool needs it.
 - **The engine's standard components** live beside the subsystem that consumes each:
   `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
   the entity draws and collides with, negative to flip; it defaulted in at `{1, 1}`, so files from
