@@ -5,7 +5,7 @@ directories: `camera/` (the camera and the opt-in `PanZoom` controller); `render
 `Renderer2D`, `BackgroundPass`, `BatchRenderer`, `FullscreenPass`, `SceneTarget`, `TextureTable` and
 `WindowView` flat beside a shared `rendering/shaders/`; `scene/`, authored scene data and its file format; `entities/`, the
 optional `EntityStore` for live entities; `sprite/`, `SpriteRef` and `AtlasSet`; and `physics/`,
-2D collision detection. `time.zig`
+2D physics. `time.zig`
 holds `seconds`. The engine re-exports `core`'s
 interfaces alongside its own.
 
@@ -483,6 +483,10 @@ keeps one out: it decides something only the game can — which is why there is 
   (`Diagnostics.format`). `parse` stays the bytes-taking primitive, and the helper is generic over
   `Config` only because `Assets` is. It unloads the bytes on every path; an app that wants them kept
   calls `parse` itself.
+- **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
+  side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
+  dependent, overshoots past 1) instead of `1 − exp(−rate·dt)`, and bounds that ignore the view's
+  own extent. Each is pinned by a test that fails when inverted.
 - **`camera/PanZoom.zig` is a controller beside the camera, not a mode of it.** How a camera moves
   is a gameplay decision; this is the one a debug view, a sandbox or an editor viewport wants.
   `update` reads `Input` and `apply` does the maths on an `Intent`, so the maths is tested without
@@ -493,12 +497,60 @@ keeps one out: it decides something only the game can — which is why there is 
 
 ## physics/
 
-- **Collision detection only, deliberately first.** `World(User).findContacts` reports every
-  overlapping pair with a unit normal (from `a` toward `b`) and a penetration depth, and moves
-  nothing. What a contact means — a trigger, damage, a pickup, a push apart — is the game's call, and
-  detection is useful on its own for all of those. Dynamics (velocity, integration, resolution) is
-  next and builds on exactly these contacts: the normal and depth are what a positional correction
-  needs, which is why detection computes them now rather than a bare "overlaps" bool.
+- **Detection first, then dynamics on exactly those contacts.** `World(User).findContacts` reports
+  every overlapping pair with a unit normal (from `a` toward `b`) and a penetration depth; it was the
+  whole subsystem first, and the normal and depth are what the solver now consumes. What a contact
+  *means* beyond a push — a trigger, damage, a pickup — stays the game's call.
+- **`step(dt)` is one call by default and three public phases when the game needs a say:**
+  `integrate`, `findContacts`, `resolve`. A game with a rule of its own clears `Contact.enabled`
+  between the last two. That is the flexibility point instead of a per-pair callback: the rule is
+  ordinary game code over an array with all of the game's state in reach, and the solver stays a
+  plain loop. The rules every game wants are **data** instead — `Kind`, `sensor`, `one_way`, layer
+  masks — so they cost a field, not a hook.
+- **Three kinds: static, kinematic, dynamic.** A kinematic body is moved only by the game and has
+  infinite mass *by kind* (not by a large density), so it pushes dynamic bodies and is never pushed.
+  A player is usually kinematic, because physically correct motion feels wrong to play: the game owns
+  its movement and asks the world where it can go.
+- **No rotation under dynamics yet, deliberately.** Bodies have linear velocity only, which is
+  exactly what one normal and depth per pair supports. Rotation needs contact *points* (box-box
+  clipping), inertia, and warm starting to keep stacks stable; it comes with all three, not before.
+- **The solver: sequential impulses, then iterated positional correction.**
+  - Velocity: per contact, a normal impulse accumulated and clamped at zero *in total* (so later
+    passes can take back what earlier ones over-applied, and contacts never pull), then Coulomb
+    friction bounded by it. Restitution sets the target normal speed, and only above
+    `bounce_threshold` — below it, resting contacts would bounce on the speed gravity added that step.
+  - Position: three passes that push apart by `correction · (depth − slop)`, each recomputing the
+    depth from how far the pair has since moved along its normal. A single pass against the
+    detected depth was the first version, and `"a stack of three settles without sinking"` caught it:
+    the bottom crate sat 0.013 deep, since one pass corrects a stack's base once and never again.
+  - Semi-implicit Euler (velocity, then position from the new velocity), which keeps resting stacks
+    from gaining energy. `"free fall follows semi-implicit Euler exactly"` pins the scheme's own
+    numbers, so swapping the order fails it.
+  - Pair material: friction is the geometric mean (ice stays ice), restitution the maximum (a ball
+    bounces off any floor) — Box2D's choices.
+- **One-way bodies block only what arrives from above:** the other body on the top side, not
+  rising, and penetrating no deeper than this step's fall plus four slops. The depth bound is what
+  stops a body that rose halfway through and started falling from being snapped up on top. It once
+  was two slops, and a crate landing hard fell straight through on the next step — the leftover
+  penetration after a landing exceeded it; iterated correction plus four slops fixed both.
+- **`moveAndSlide` is the character controller, and it is not the solver.** Sub-steps no longer
+  than half the body's smallest extent (so the centre never crosses a surface within one, and
+  nothing is tunnelled through), push out along each contact normal, remove the motion and velocity
+  into it. That is the slide; the returned velocity has the blocked part removed, so landing zeroes
+  a player's fall for free. Dynamic bodies are shoved and take on the mover's speed; the mover is
+  never pushed back. It reports floor, wall and ceiling by normal angle, and the floor's velocity.
+  - **Not shape casts.** A cast stops exactly at first contact and is more precise at extreme
+    speeds, but needs swept-shape maths per shape pair; step-and-push reuses the narrow phase. A
+    raycast and shape-cast API is a listed next step.
+  - Linear in body count per sub-step. A level is cheap; a spatial index is the change when not.
+- **Measured** (`zig build bench-physics --release=fast`, M4): `step` costs about 30% over detection
+  alone on the moving world — 2,267 µs against 1,708 µs at 16k bodies, 405 against 306 at 4k.
+- **Tests derive their expectations by hand** (`dynamics_test.zig`): Euler's exact free-fall
+  numbers, the friction stopping distance, momentum exchange at equal and 1000:1 masses, resting
+  heights within slop. Every mechanism was broken once to see a test fail — position iterations,
+  friction, restitution, the no-pull clamp (which fails by panic: a negative normal impulse gives
+  friction a negative bound), the one-way check, sub-stepping, pushing, Euler order, the slide,
+  floor detection and `pass_one_way`.
 - **A subsystem-local store**, per the root `CLAUDE.md`. The world keeps its own position and shape
   per body, and the game writes positions in with `setTransform` each frame. Reading a game's entity
   store directly would tie physics to one entity layout. `User` is what comes back with a contact —

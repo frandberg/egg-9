@@ -70,7 +70,7 @@ implements.
   visible top edge. Panning with WASD is the parallax check.
 - **The scene is data: `assets/scenes/level.json`, loaded in `onInit` by game code.** `SceneSprite`
   is the *authored* type the file holds — position, a `SpriteRef` (atlas + sprite *name*), tint,
-  spin speed, collider, player — and `Sprite` is the *live* type the frame works on: a resolved
+  spin speed, collider, body kind, sensor, one-way, role — and `Sprite` is the *live* type the frame works on: a resolved
   `BatchRenderer.Quad` plus the spin. `onInit` loads the scene with `Scene.loadAsset`, resolves each
   `SpriteRef` through an `AtlasSet` (which loads each atlas once and unloads them all in
   `onDeinit`), and creates the live sprite in an `engine.EntityStore`. It is the full example of the
@@ -110,11 +110,29 @@ implements.
     against the player's circle, and the normal bar visibly turns with it. Without something
     animated, the quad buffer receives identical bytes every frame, which is what once made a
     single-buffered write race invisible.
-- **Physics: colliders are authored, contacts are shown.** `SceneSprite.collider` is an optional
-  `engine.physics.Collider` and `player` marks the sprite the arrow keys move (the orange creature). Every
-  update writes each sprite's transform into its body, calls `findContacts`, tints both sprites of
-  every contact red, and draws a thin bar from the second body along the normal — so a normal pointing
-  the wrong way is visible, not just a contact's existence.
+- **It plays as a platformer: arrows or A/D run, Space/Up/W jumps, Down + jump drops through a
+  plank, the scroll wheel zooms, F1 shows contacts.** The authored type carries the physics —
+  `collider`, `body` (kind), `sensor`, `one_way` — and a `role`: `player`, `coin`, `hazard` or
+  `scenery`. The physics fields say how a thing moves; the role says what touching it does, which is
+  game logic in `handleContacts`.
+  - **The player is kinematic and its movement is game code** over one engine call,
+    `moveAndSlide`: acceleration on the ground and less in the air, gravity applied by the game,
+    **coyote time** and a **jump buffer** (0.1 s each — the grace frames that make jumps feel fair),
+    a variable jump height (releasing cuts upward speed), and down + jump setting `pass_one_way` for
+    0.2 s. This is the split the engine is built around: the world says where the player can go and
+    whether it landed; how a jump feels is the game's.
+  - **Crates are dynamic** and fall, stack and get shoved. **Coins** are sensors, collected on touch
+    (body and sprite removed after the contact loop, never during it). **The saw** is a kinematic
+    sensor whose spin turns its box collider; touching it, or falling out of the level, respawns.
+  - **The camera follows the player** with `camera.Follow`, bounded by the level's extent plus open
+    sky above.
+  - **F1 is the contact view**: both sprites of every contact tinted red and a bar from the second
+    body along the normal — so a normal pointing the wrong way is visible, not just a contact's
+    existence.
+  - Coins' glows stay when the coin is taken; they are separate entities, and tying them together
+    is a parent reference the scene format does not have yet.
+  - Checked by a temporary run with no input: the player stands on the floor at exactly its
+    authored height, the crates rest one slop deep, and the stacked crate holds two slops up.
   - **The rotating-box contact was verified on the earlier scene's spinning bolt**: depth matching
     the hand-derived answer and a normal rotating with the box each frame. The saw is the same case
     at the new scale.
