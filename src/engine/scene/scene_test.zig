@@ -195,6 +195,49 @@ test "a query yields exactly the entities with every wanted component" {
     try testing.expectEqual(@as(u8, 40), authored.get(uuid(4), .health).?.hp);
 }
 
+test "a const query walks a lent scene and yields the same entities, read-only" {
+    var authored = SmallScene.init(testing.allocator);
+    defer authored.deinit();
+
+    try authored.put(uuid(1), .{ .health = .{ .hp = 1 }, .mode = .idle });
+    try authored.put(uuid(2), .{ .health = .{ .hp = 2 } });
+    try authored.put(uuid(4), .{ .health = .{ .hp = 4 }, .mode = .idle });
+
+    // How a game is handed the scene it builds from: it may read, not edit.
+    const lent: *const SmallScene = &authored;
+    var found: [4]u8 = undefined;
+    var n: usize = 0;
+    var it = lent.constQuery(&.{ .health, .mode });
+    while (it.next()) |item| {
+        comptime std.debug.assert(@TypeOf(item.health) == *const @FieldType(Small, "health"));
+        try testing.expect(item.uuid.eql(uuid(item.health.hp)));
+        found[n] = item.health.hp;
+        n += 1;
+    }
+    try testing.expectEqualSlices(u8, &.{ 1, 4 }, found[0..n]);
+}
+
+test "after a save and a parse, entities are walked in uuid order whatever order they were added in" {
+    var authored = SmallScene.init(testing.allocator);
+    defer authored.deinit();
+    // Out of uuid order, as an editor adds them: each new entity goes on the end.
+    for ([_]u8{ 3, 1, 4, 2 }) |n| try authored.put(uuid(n), .{ .health = .{ .hp = n } });
+
+    // What a game building its live world walks — and live entities made in that order break depth
+    // ties in that order. An editor playing its in-memory scene must hand over this order, the one a
+    // standalone run loads, or two sprites at one depth swap between play and the shipped game.
+    const written = try saveToString(Small, &authored);
+    defer testing.allocator.free(written);
+    var reloaded = try loadFromString(Small, written);
+    defer reloaded.deinit();
+
+    var order: [4]u8 = undefined;
+    var n: usize = 0;
+    var it = reloaded.constQuery(&.{.health});
+    while (it.next()) |item| : (n += 1) order[n] = item.health.hp;
+    try testing.expectEqualSlices(u8, &.{ 1, 2, 3, 4 }, order[0..n]);
+}
+
 const Team = enum { red, blue };
 
 /// One component with one of every kind of leaf the format supports.

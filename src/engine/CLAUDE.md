@@ -649,6 +649,17 @@ defines **two** entity types, and `engine.scene` knows only the first:
   every entity that has all of them. It walks the first named component's map and looks the rest up —
   enough for authored data, which is walked at load and by an editor per frame. `"a query yields
   exactly the entities with every wanted component"` fails if only the first is checked.
+  - **`constQuery` is the same walk through a `*const Scene`**, yielding `*const` components — what a
+    hosted game builds its live world with, since its host lends it the scene (`engine.game`). One
+    implementation serves both, differing only in the pointer types, so the query tests cover it;
+    single lookups need nothing extra, since `entity(uuid)` is already const and returns every
+    component at once.
+  - **Walk order is insertion order, so a freshly loaded scene walks in uuid order** — the order
+    `save` writes. A game creating live entities as it walks inherits that order, and the sprite
+    pass's stable sort makes it the tie-break between equal depths. So an editor that plays its
+    in-memory scene hands the game a save→parse round trip, not the scene it appended new entities
+    to: `"after a save and a parse, entities are walked in uuid order whatever order they were added
+    in"` pins it, and fails when `save` writes insertion order.
 - **The engine's standard components** live beside the subsystem that consumes each:
   `scene.Transform` (`position` with `z` as depth, `rotation`; no scale, because a sprite's size is
   its art and a collider's its own shape), `scene.Name` (a label for people; the uuid identifies),

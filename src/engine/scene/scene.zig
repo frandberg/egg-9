@@ -265,10 +265,27 @@ pub fn Scene(comptime Components: type) type {
             return .{ .scene = self };
         }
 
+        /// `query` through a `*const Scene`, yielding `*const` components: the same walk for a reader
+        /// that may not edit — a game building its live world from a scene its host lent it.
+        pub fn constQuery(self: *const Self, comptime wanted: []const Component) ConstQuery(wanted) {
+            return .{ .scene = self };
+        }
+
         pub fn Query(comptime wanted: []const Component) type {
+            return QueryThrough(*Self, wanted);
+        }
+
+        pub fn ConstQuery(comptime wanted: []const Component) type {
+            return QueryThrough(*const Self, wanted);
+        }
+
+        /// One implementation for both, differing only in the pointer they hold and hand out, so the
+        /// query tests cover the const form too.
+        fn QueryThrough(comptime ScenePointer: type, comptime wanted: []const Component) type {
             if (wanted.len == 0) @compileError("query: name at least one component");
+            const is_const = ScenePointer == *const Self;
             return struct {
-                scene: *Self,
+                scene: ScenePointer,
                 index: usize = 0,
 
                 pub const Item = blk: {
@@ -279,13 +296,13 @@ pub fn Scene(comptime Components: type) type {
                     item_types[0] = EntityUuid;
                     for (wanted, 1..) |component, i| {
                         item_names[i] = @tagName(component);
-                        item_types[i] = *Type(component);
+                        item_types[i] = if (is_const) *const Type(component) else *Type(component);
                     }
                     break :blk @Struct(.auto, null, &item_names, &item_types, &item_attrs);
                 };
 
                 pub fn next(it: *@This()) ?Item {
-                    const first = it.scene.map(wanted[0]);
+                    const first = @field(it.scene.maps, @tagName(wanted[0]));
                     candidates: while (it.index < first.count()) {
                         const i = it.index;
                         it.index += 1;
@@ -293,7 +310,7 @@ pub fn Scene(comptime Components: type) type {
                         item.uuid = first.keys()[i];
                         @field(item, @tagName(wanted[0])) = &first.values()[i];
                         inline for (wanted[1..]) |component| {
-                            @field(item, @tagName(component)) = it.scene.get(item.uuid, component) orelse continue :candidates;
+                            @field(item, @tagName(component)) = @field(it.scene.maps, @tagName(component)).getPtr(item.uuid) orelse continue :candidates;
                         }
                         return item;
                     }
