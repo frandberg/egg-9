@@ -74,9 +74,9 @@ implements.
     switch in the sample app.
 - **`src/game/scene_types.zig` holds the authored components and how the art is shown**:
   `Components` (the engine's `name`, `transform`, `sprite`, `body` and `tilemap`, and the game's own
-  `role` and `spin`), `world_per_pixel`, `pixels_per_unit` and `filter`. The editor reaches them
-  through the game module (`Game.Components`, and the module root's re-exports) — the editor
-  contract in `editor/CLAUDE.md`. It was a module of its own while the editor took only the
+  `role` and `spin`) and `art` (`engine.game.Art`: world units per art pixel, the starting zoom, the
+  filter). The game declares both (`Game.Components`, `Game.art`), and the editor reads them there —
+  the editor contract in `editor/CLAUDE.md`. It was a module of its own while the editor took only the
   components; now that it takes the game, nothing imports it alone, but it still imports only
   `egg-9`, so it can be a module again the day something wants the components without the game.
 - **Scale: 16 art pixels to a world unit, 48 screen pixels to a world unit, nearest filtering.** A

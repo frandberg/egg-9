@@ -1,13 +1,11 @@
 //! The sandbox's authored components, and how its art is shown.
 //!
 //! Part of the game module (`root.zig` beside it), which is what the editor imports: `Game` names
-//! `Components` as the type its scenes hold, and the module root re-exports how the art is
-//! shown — the editor contract in `editor/CLAUDE.md`:
+//! both as part of the game interface (`engine.game`) — the editor contract in `editor/CLAUDE.md`:
 //!
 //! - `Components`, the components a scene entity may have — the engine's, which the editor knows how
 //!   to draw and edit, and the game's own, which it edits by reflection;
-//! - `world_per_pixel`, `pixels_per_unit` and `filter`, how the art is shown, so the editor's viewport
-//!   matches the game.
+//! - `art`, how the art is shown, so the editor's viewport matches the game.
 //!
 //! Imports only `egg-9`, so it can become a module of its own again the day something wants the
 //! components without the game — a schema exporter, a converter. Nothing does yet.
@@ -49,15 +47,13 @@ pub const Spin = struct {
     speed: f32,
 };
 
-/// World units per atlas pixel: a 16 px tile is one world unit, so a level is laid out on a whole-
-/// number grid. Here rather than in the app because the editor must draw sprites at the size the
-/// game does.
-pub const world_per_pixel: f32 = 1.0 / 16.0;
-
-/// Screen pixels per world unit at the starting zoom: three per art pixel. A whole multiple, so
-/// nearest-filtered art pixels stay square and even; zooming away from it is allowed and uneven.
-pub const pixels_per_unit: f32 = 48;
-
-/// How the art is filtered: it is pixel art, so a magnified texel stays a hard-edged square. Here
-/// beside the scale, and for the same reason — the editor must draw what the game draws.
-pub const filter: engine.Gpu.Sampler.Filter = .nearest;
+/// How the art is shown. Here rather than in the app because the editor must draw what the game draws.
+pub const art: engine.game.Art = .{
+    // A 16 px tile is one world unit, so a level is laid out on a whole-number grid.
+    .world_per_pixel = 1.0 / 16.0,
+    // Three screen pixels per art pixel at the starting zoom: a whole multiple, so nearest-filtered
+    // art pixels stay square and even. Zooming away from it is allowed and uneven.
+    .pixels_per_unit = 48,
+    // Pixel art: a magnified texel stays a hard-edged square.
+    .filter = .nearest,
+};

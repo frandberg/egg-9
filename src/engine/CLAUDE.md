@@ -426,9 +426,14 @@ keeps one out: it decides something only the game can — which is why there is 
   alternatives (a separate process; the engine owning the world, Unity-style): `docs/design/game-shell.md`.
 - **The runtime still owns only the loop**, and "apps own their window" stands: the host owns it; the
   game stopped pretending to be the app.
-- **The interface** (`game/game.zig`): `pub const Components`, `init(services, scene: *const
-  Scene(Components))`, `deinit`, `update(input, time_step, view_size) !Request`, `render(frame,
-  output)`.
+- **The interface** (`game/game.zig`): `pub const Components`, `pub const art: Art`, `init(services,
+  scene: *const Scene(Components))`, `deinit`, `update(input, time_step, view_size) !Request`,
+  `render(frame, output)`.
+  - **`art` is how the game's art is shown** — world units per art pixel, the starting zoom, the
+    filter: what a host drawing the scene without the game needs to draw it as the game would. The
+    editor is that host. It was three loose constants on the game module's root that `check` never
+    saw; declared on the game type, a missing one is named like a missing method. The test fails with
+    the check removed.
   - **Plain verbs, not `on*`.** That prefix is for what the runtime invokes through `reflect.zig`; a
     host calls these directly, and when — whether to call `update` at all, which is how the editor
     pauses — is its decision.

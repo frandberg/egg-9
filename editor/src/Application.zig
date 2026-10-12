@@ -162,7 +162,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     const surface = try ctx.present().createSurfaceForWindow(window);
     errdefer ctx.present().destroySurface(surface);
     // The game's filter, so the viewport shows its art as the game does.
-    var renderer = try engine.Renderer2D.init(ctx.allocator, ctx.gpu(), .{ .filter = game.filter });
+    var renderer = try engine.Renderer2D.init(ctx.allocator, ctx.gpu(), .{ .filter = Game.art.filter });
     errdefer renderer.deinit();
 
     const ini_path = layoutFile(ctx);
@@ -179,7 +179,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .style = &theme.apply,
         .font = .{ .ttf = @embedFile("inter_ttf"), .size = theme.font_size },
         // Pixel art in a window stays pixel art, as the game shows it.
-        .image_filter = game.filter,
+        .image_filter = Game.art.filter,
     });
     errdefer gui.destroy();
     // Dragging inside the viewport is the scene's — a pan, a box select — not a move of its window.
@@ -208,8 +208,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .viewport = viewport,
         .ini_path = ini_path,
         // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
-        .camera = .init(.{ .projection = .{ .fixed_scale = game.pixels_per_unit } }),
-        .camera_control = .{ .pan_speed = 8, .zoom_range = .{ game.pixels_per_unit / 8, game.pixels_per_unit * 8 } },
+        .camera = .init(.{ .projection = .{ .fixed_scale = Game.art.pixels_per_unit } }),
+        .camera_control = .{ .pan_speed = 8, .zoom_range = .{ Game.art.pixels_per_unit / 8, Game.art.pixels_per_unit * 8 } },
         .owned = owned,
         .catalog = catalog,
         .scene = scene,
@@ -1190,7 +1190,7 @@ fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.s
         self.seedTiles(component.map);
         self.syncTiles();
     }
-    return engine.tilemap.buildQuads(self.runtime_ctx.allocator, &self.owned, map, component, transform, game.world_per_pixel);
+    return engine.tilemap.buildQuads(self.runtime_ctx.allocator, &self.owned, map, component, transform, Game.art.world_per_pixel);
 }
 
 /// Read `handle`'s source into `tile_edits`. A map whose source cannot be read is drawn from its
@@ -1343,7 +1343,7 @@ fn pick(self: *Application, cursor: math.Vec2f) ?EntityUuid {
 fn resolve(self: *Application, uuid: EntityUuid) !engine.Renderer2D.Quad {
     const transform = self.scene.get(uuid, transform_component).?.*;
     const sprite = self.scene.get(uuid, sprite_component).?.*;
-    return self.owned.resolveSprite(sprite.ref, sprite.placement(transform, game.world_per_pixel));
+    return self.owned.resolveSprite(sprite.ref, sprite.placement(transform, Game.art.world_per_pixel));
 }
 
 fn undo(self: *Application) !void {

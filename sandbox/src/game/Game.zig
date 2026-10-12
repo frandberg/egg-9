@@ -105,6 +105,8 @@ pub const Game = struct {
 
     /// What this game's scenes hold — the editor reads them from here.
     pub const Components = scene_types.Components;
+    /// How the art is shown — the scale every sprite and tile is drawn at, read by the editor too.
+    pub const art = scene_types.art;
 
     services: engine.game.Services,
     /// The renderer, owned here and handed its output each frame: a window's surface under the
@@ -145,7 +147,7 @@ pub const Game = struct {
     pub fn init(services: engine.game.Services, level: *const Level) !Self {
         const allocator = services.allocator;
 
-        var renderer = try engine.Renderer2D.init(allocator, services.gpu, .{ .filter = scene_types.filter, .clear_color = sky_colour });
+        var renderer = try engine.Renderer2D.init(allocator, services.gpu, .{ .filter = art.filter, .clear_color = sky_colour });
         errdefer renderer.deinit();
 
         var owned: engine.AssetSet = .init(allocator, services.assets);
@@ -172,7 +174,7 @@ pub const Game = struct {
         while (drawn.next()) |authored| {
             const transform = authored.transform.*;
             const extras = level.entity(authored.uuid).?;
-            const quad = try owned.resolveSprite(authored.sprite.ref, authored.sprite.placement(transform, scene_types.world_per_pixel));
+            const quad = try owned.resolveSprite(authored.sprite.ref, authored.sprite.placement(transform, art.world_per_pixel));
             const spin_speed = if (extras.spin) |spin| spin.speed else 0;
             const handle = try world.create(.{ .quad = quad, .tint = authored.sprite.tint, .spin_speed = spin_speed, .body = null, .role = extras.role });
             const position = transform.xy();
@@ -191,7 +193,7 @@ pub const Game = struct {
             const transform = authored.transform.*;
             const component = authored.tilemap.*;
             const map = try owned.loadTilemap(component.map);
-            const quads = try engine.tilemap.buildQuads(allocator, &owned, map, component, transform, scene_types.world_per_pixel);
+            const quads = try engine.tilemap.buildQuads(allocator, &owned, map, component, transform, art.world_per_pixel);
             defer allocator.free(quads);
             try tiles.appendSlice(allocator, quads);
 
@@ -211,16 +213,16 @@ pub const Game = struct {
         for (&poses, [_][]const u8{ "player_idle", "player_run", "player_jump" }) |*pose, name| {
             pose.* = (try owned.resolveSprite(.{ .atlas = asset_names.platformer, .name = try .fromText(name) }, .{
                 .position = .{ .x = 0, .y = 0, .z = 0 },
-                .world_per_pixel = scene_types.world_per_pixel,
+                .world_per_pixel = art.world_per_pixel,
             })).source;
         }
 
         const marker = try owned.resolveSprite(.{ .atlas = asset_names.platformer, .name = try .fromText("pixel") }, .{
             .position = .{ .x = 0, .y = 0, .z = 0 },
-            .world_per_pixel = scene_types.world_per_pixel,
+            .world_per_pixel = art.world_per_pixel,
         });
 
-        var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = scene_types.pixels_per_unit } });
+        var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = art.pixels_per_unit } });
         if (player) |p| camera.setTransform(.{ .translation = .{ .x = p.spawn.x, .y = p.spawn.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 
         return .{

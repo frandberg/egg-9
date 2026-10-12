@@ -10,6 +10,7 @@
 //!
 //! ```zig
 //! pub const Components = …; // what its scenes' entities hold: `scene.Scene(Components)`
+//! pub const art: game.Art = …; // how its art is shown: scale and filter
 //! pub fn init(services: game.Services, scene: *const scene.Scene(Components)) !Game
 //! pub fn deinit(self: *Game) void
 //! pub fn update(self: *Game, input: Input, time_step: std.Io.Duration, view_size: math.Size2Du) !game.Request
@@ -46,6 +47,24 @@ pub const Services = struct {
     assets: core.Assets,
 };
 
+/// How a game's art is shown — what a host drawing the game's scene *without* the game needs to draw
+/// it as the game does. The editor's view of the scene is that host: it must draw sprites at the
+/// game's size, start at the game's zoom and filter as the game filters.
+///
+/// **Part of the interface, not loose declarations beside it.** These were three module-level
+/// constants the editor read off the game's module root, which `check` knew nothing about — a game
+/// missing one got Zig's "no member" three generics deep instead of a sentence. Declared on the game
+/// type, they are checked with the rest, and the game reads its own scale from the same place.
+pub const Art = struct {
+    /// World units per atlas pixel: the one scale every sprite and tile of the game is drawn at
+    /// (`Sprite.placement`, `tilemap.buildQuads`).
+    world_per_pixel: f32,
+    /// Screen pixels per world unit at the starting zoom.
+    pixels_per_unit: f32,
+    /// How the art is sampled: `.nearest` keeps pixel art square.
+    filter: core.Gpu.Sampler.Filter,
+};
+
 /// What `update` asks of its host. The game asks; the host decides what it means — the shell quits the
 /// process, the editor stops playing.
 pub const Request = enum {
@@ -66,6 +85,9 @@ pub fn check(comptime Game: type) ?[]const u8 {
     }
     if (@typeInfo(Game.Components) != .@"struct") {
         return "engine.game: " ++ @typeName(Game) ++ ".Components must be a struct, one field per component";
+    }
+    if (!@hasDecl(Game, "art") or @TypeOf(Game.art) != Art) {
+        return "engine.game: " ++ @typeName(Game) ++ " must declare `pub const art: engine.game.Art`, how its art is shown — the scale its sprites are drawn at, its starting zoom and its filter";
     }
     const Scene = scene.Scene(Game.Components);
     if (checkMethod(Game, "init", &.{ Services, *const Scene }, Game, .fallible, "pub fn init(services: engine.game.Services, scene: *const engine.scene.Scene(Components)) !Self")) |message| return message;
@@ -116,9 +138,11 @@ fn checkMethod(
 
 const TestComponents = struct { health: struct { hp: u8 } };
 const TestScene = scene.Scene(TestComponents);
+const test_art: Art = .{ .world_per_pixel = 1, .pixels_per_unit = 1, .filter = .nearest };
 
 const Complete = struct {
     pub const Components = TestComponents;
+    pub const art = test_art;
     pub fn init(_: Services, _: *const TestScene) !Complete {
         return error.NeverCalled;
     }
@@ -150,9 +174,27 @@ test "a game without Components is told to declare them" {
     try expectNamed(comptime check(NoComponents), "pub const Components");
 }
 
+test "a game that does not say how its art is shown is told to, by name" {
+    const NoArt = struct {
+        pub const Components = TestComponents;
+        pub fn init(_: Services, _: *const TestScene) !@This() {
+            return error.NeverCalled;
+        }
+        pub fn deinit(_: *@This()) void {}
+        pub fn update(_: *@This(), _: core.Input, _: std.Io.Duration, _: math.Size2Du) !Request {
+            return error.NeverCalled;
+        }
+        pub fn render(_: *@This(), _: core.rendering.Frame, _: core.rendering.RenderTarget) !void {
+            return error.NeverCalled;
+        }
+    };
+    try expectNamed(comptime check(NoArt), "pub const art: engine.game.Art");
+}
+
 test "an init that may edit the scene it is lent is rejected, by name" {
     const EditsScene = struct {
         pub const Components = TestComponents;
+    pub const art = test_art;
         pub fn init(_: Services, _: *TestScene) !@This() {
             return error.NeverCalled;
         }
@@ -170,6 +212,7 @@ test "an init that may edit the scene it is lent is rejected, by name" {
 test "a deinit that can fail is rejected, by name" {
     const FallibleDeinit = struct {
         pub const Components = TestComponents;
+    pub const art = test_art;
         pub fn init(_: Services, _: *const TestScene) !@This() {
             return error.NeverCalled;
         }
@@ -189,6 +232,7 @@ test "a deinit that can fail is rejected, by name" {
 test "an update that cannot ask its host anything is rejected, by name" {
     const NoRequest = struct {
         pub const Components = TestComponents;
+    pub const art = test_art;
         pub fn init(_: Services, _: *const TestScene) !@This() {
             return error.NeverCalled;
         }
@@ -206,6 +250,7 @@ test "an update that cannot ask its host anything is rejected, by name" {
 test "a game that cannot render is told so, by name" {
     const NoRender = struct {
         pub const Components = TestComponents;
+    pub const art = test_art;
         pub fn init(_: Services, _: *const TestScene) !@This() {
             return error.NeverCalled;
         }

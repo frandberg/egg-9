@@ -12,15 +12,17 @@ integration's rules.
   cache; the next `zig build` turns the saved source into the artifact the game loads.
 - **An editor is built per game, because the game's components and logic are Zig code.** The game
   hands the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports
-  as `game`. That module is the whole contract, and it must export:
-  - `Game` — the game type, as `engine.game` defines one. The editor checks it with
-    `engine.game.validate`, so a game that cannot be hosted fails with a sentence naming what it lacks.
-    `Game.Components` is what the editor edits — the components a scene entity may have, as `engine.scene.Scene` takes them;
-  - `world_per_pixel: f32` — the game's art scale, so sprites and tiles are drawn at its size;
-  - `pixels_per_unit: f32` and `filter: engine.Gpu.Sampler.Filter` — the starting zoom and the
-    texture filtering the game shows its art with. Required, not defaulted: when the sandbox moved to
-    16 px pixel art, the editor's hardcoded 300 px per unit drew every tile 300 px wide and blurred
-    it, and a default would have hidden that the editor had to be told.
+  as `game`. That module is the whole contract, and it exports one thing: `Game`, the game type, as
+  `engine.game` defines one. The editor checks it with `engine.game.validate`, so a game that cannot be
+  hosted fails with a sentence naming what it lacks. What the editor reads from it:
+  - `Game.Components` — what the editor edits, the components a scene entity may have, as
+    `engine.scene.Scene` takes them;
+  - `Game.art` (`engine.game.Art`) — the scale sprites and tiles are drawn at, the starting zoom and
+    the texture filter, so the viewport shows the scene as the game does. Required, not defaulted: when
+    the sandbox moved to 16 px pixel art, the editor's hardcoded 300 px per unit drew every tile 300 px
+    wide and blurred it, and a default would have hidden that the editor had to be told. They were
+    three loose constants on the game module's root, unchecked; on the game type, `validate` names a
+    missing one.
   The sandbox's is `sandbox/src/game/root.zig`. It used to be only the components module
   (`game_scene`); the editor takes the whole game now, so it can play the scene with the game's own
   logic.
