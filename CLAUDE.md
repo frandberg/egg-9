@@ -436,8 +436,9 @@ dynamics: static/kinematic/dynamic bodies, `step` as public phases with a per-co
 veto, a sequential-impulse solver with friction and restitution, sensors, one-way bodies, and
 `moveAndSlide` for characters. `camera.Follow` joined `PanZoom`. The sandbox plays as a platformer
 on it. See `src/engine/CLAUDE.md`'s `physics/` section. **Next for physics:** rotation (contact
-points, inertia, warm starting), raycasts and shape casts, and interpolating rendered positions
-between fixed steps for displays faster than the step rate.
+points, inertia, warm starting), raycasts and shape casts, interpolating rendered positions
+between fixed steps for displays faster than the step rate, crush reporting once a moving platform
+exists, and speculative contacts (the one-step overlap left where a squeeze begins).
 
 Undone, roughly in the order they unblock each other:
 

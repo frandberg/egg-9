@@ -528,6 +528,23 @@ keeps one out: it decides something only the game can — which is why there is 
     numbers, so swapping the order fails it.
   - Pair material: friction is the geometric mean (ice stays ice), restitution the maximum (a ball
     bounces off any floor) — Box2D's choices.
+- **Static wins.** When infinite masses disagree about a dynamic body — a kinematic platform
+  pressing a crate into a wall — there is no right answer, but through the level is the worst one.
+  `resolve` therefore (1) solves contacts with a static body after all others in every velocity and
+  position pass, so the static body's answer is the last word, and (2) ends with one more pass over
+  the static contacts correcting *fully*, down to `slop`. The ordering alone only slows the creep —
+  the ordinary passes take 80% of what is left, so the kinematic push leaks in a little every frame;
+  the full pass alone leaves the crate reporting the platform's velocity into a wall it cannot enter.
+  Measured on `"a crate squeezed between a moving kinematic body and a wall stays out of the wall"`:
+  with neither, the crate's face walks from 1.5 to 5.2, through the wall and out; with both, it holds
+  at exactly one slop and is eventually squeezed out *backwards*. Removing either fails the test.
+  - **One step of overlap is still possible**, where a squeeze begins within a single step: before
+    it the crate only *touched* the wall, and touching is not a contact, so the wall has no say until
+    the next step. It is bounded by one step's motion and corrected the step after. Speculative
+    contacts (reporting near-misses for the solver) are what would close it.
+  - **Crush reporting is not done.** A dynamic body with opposing infinite-mass contacts is crushed;
+    what that means — the player dies, the platform stops, the crate breaks — is the game's decision,
+    so the engine would report it rather than act. It waits for a moving platform to test it with.
 - **One-way bodies block only what arrives from above:** the other body on the top side, not
   rising, and penetrating no deeper than this step's fall plus four slops. The depth bound is what
   stops a body that rose halfway through and started falling from being snapped up on top. It once
@@ -537,8 +554,19 @@ keeps one out: it decides something only the game can — which is why there is 
   than half the body's smallest extent (so the centre never crosses a surface within one, and
   nothing is tunnelled through), push out along each contact normal, remove the motion and velocity
   into it. That is the slide; the returned velocity has the blocked part removed, so landing zeroes
-  a player's fall for free. Dynamic bodies are shoved and take on the mover's speed; the mover is
-  never pushed back. It reports floor, wall and ceiling by normal angle, and the floor's velocity.
+  a player's fall for free. It reports floor, wall and ceiling by normal angle, and the floor's
+  velocity.
+  - **A kinematic body influences dynamic ones only through velocity.** Dynamic bodies block the
+    mover like anything else; walking or jumping into one from the side or below hands it the
+    mover's speed along the normal, and the next `step` moves it — where its own contacts, the floor
+    under a crate, can refuse what goes into them. Standing on one never pushes it.
+  - **It used to move the dynamic body's position and keep going**, and that was a real bug: a
+    crate the player landed on was driven into the floor every frame, squeezed between two infinite
+    masses, until past half a tile the narrow phase said the shortest way out was *down* and it fell
+    through; landing near an edge tilted the normal and shoved it sideways. The tests for an
+    off-centre landing, a hard landing across three crates and a side push all fail against that
+    version. `"crates dropped side by side and stacked stay on the floor"` is the matching baseline:
+    the solver alone was never the problem.
   - **Not shape casts.** A cast stops exactly at first contact and is more precise at extreme
     speeds, but needs swept-shape maths per shape pair; step-and-push reuses the narrow phase. A
     raycast and shape-cast API is a listed next step.

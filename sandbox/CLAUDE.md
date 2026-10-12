@@ -121,7 +121,8 @@ implements.
     a variable jump height (releasing cuts upward speed), and down + jump setting `pass_one_way` for
     0.2 s. This is the split the engine is built around: the world says where the player can go and
     whether it landed; how a jump feels is the game's.
-  - **Crates are dynamic** and fall, stack and get shoved. **Coins** are sensors, collected on touch
+  - **Crates are dynamic**: they fall and stack, can be stood on without moving, and are pushed by
+    walking or jumping into their side. **Coins** are sensors, collected on touch
     (body and sprite removed after the contact loop, never during it). **The saw** is a kinematic
     sensor whose spin turns its box collider; touching it, or falling out of the level, respawns.
   - **The camera follows the player** with `camera.Follow`, bounded by the level's extent plus open
