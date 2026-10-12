@@ -338,6 +338,17 @@ test "a file from an older or newer version of the game's components still loads
     try testing.expectEqual(@as(u8, 5), authored.get(uuid(1), .stats).?.added_with_default);
 }
 
+test "a transform saved before scale existed loads at scale one" {
+    const Placed = struct { place: scene.Transform };
+    var authored = try loadFromString(Placed,
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"place":{"position":{"x":1,"y":2,"z":0.5},"rotation":0}}}
+        \\]}
+    );
+    defer authored.deinit();
+    try testing.expectEqual(math.Vec2f{ .x = 1, .y = 1 }, authored.get(uuid(1), .place).?.scale);
+}
+
 test "a missing field with no default fails, and says which component and field" {
     var diagnostics: scene.Diagnostics = .{};
     var reader: std.Io.Reader = .fixed(

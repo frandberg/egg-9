@@ -590,13 +590,20 @@ keeps one out: it decides something only the game can — which is why there is 
   gravity scale, damping — and an entity's `body` component. Its own type rather than `Body` with
   fields left out, because `Body` is generic over the game's `User` and an authored component cannot
   be: the file is written before any live handle exists. `World.addFromDesc(desc, position, rotation,
-  user)` copies every field by name; its test sets each one away from its default and fails if a field
-  is dropped.
-- **Colliders ignore the body's scale; rotation applies.** A body's transform is usually a sprite's,
-  and a sprite's scale is its *visual* size — padded, trimmed, animated. Deriving the collider from it
-  would let art changes move gameplay, which is why Box2D, Chipmunk and Godot give shapes their own
-  dimensions. `Collider` is plain data (`shape` union plus a rotated `offset`), so it sits in an
-  authored `BodyDesc` component and serializes by reflection.
+  scale, user)` copies every field by name; its test sets each one away from its default and fails if a
+  field is dropped.
+- **A collider has its own dimensions, never the art's; the entity's authored scale applies — a
+  reversal.** A sprite's drawn size is padded, trimmed, animated, and deriving a collider from it would
+  let art changes move gameplay, which is why Box2D, Chipmunk and Godot give shapes their own
+  dimensions. That rule stands. What changed is that `scene.Transform` gained `scale`: this bullet used
+  to read "colliders ignore the body's scale", when the only scale there was the art's. An authored
+  scale is a deliberate choice about the entity, so `Collider.scaled` applies it when the body is made
+  (`addFromDesc`): a box per axis, a circle by its larger axis — a non-uniformly scaled circle would be
+  an ellipse, which is not a shape here, and the larger axis keeps it covering what it scaled — and
+  the offset with sign, so a flipped entity's collider sits on the mirrored side. It is applied once:
+  `setTransform` moves and turns a body, never rescales it. Rotation applies throughout. `Collider` is
+  plain data (`shape` union plus a rotated `offset`), so it sits in an authored `BodyDesc` component
+  and serializes by reflection.
 - **Two shapes, circle and box.** A box turns with its body; there is no separate AABB shape, because
   one ignoring its body's rotation would disagree with the sprite drawn there. Polygons and capsules
   slot into `Shape` and `narrow.collide` when something needs them.
@@ -725,10 +732,18 @@ defines **two** entity types, and `engine.scene` knows only the first:
     to: `"after a save and a parse, entities are walked in uuid order whatever order they were added
     in"` pins it, and fails when `save` writes insertion order.
 - **The engine's standard components** live beside the subsystem that consumes each:
-  `scene.Transform` (`position` with `z` as depth, `rotation`; no scale, because a sprite's size is
-  its art and a collider's its own shape), `scene.Name` (a label for people; the uuid identifies),
-  `engine.Sprite` (a `SpriteRef` and a `Color` tint, placed by the transform at the game's one
-  `world_per_pixel`), `physics.BodyDesc` (below) and `engine.Tilemap` (below).
+  `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
+  the entity draws and collides with, negative to flip; it defaulted in at `{1, 1}`, so files from
+  before it load unchanged), `scene.Name` (a label for people; the uuid identifies), `engine.Sprite` (a
+  `SpriteRef` and a `Color` tint, placed by the transform: the art's size is the game's one
+  `world_per_pixel`, the entity's on top of it its `scale`), `physics.BodyDesc` (below) and
+  `engine.Tilemap` (below).
+  - **Scale was left out until an editor needed somewhere to write it.** The reasons for leaving it
+    out — a sprite's size is its art, a collider's its own shape — still hold, and are what
+    `world_per_pixel` and a collider's extents are. Scale is the third thing: an authored choice about
+    one entity, which a scale handle has to land in. It flips with sign: a sprite mirrors, its trim
+    offset with it (`Atlas.Sprite.transform` scales the offset by the base's signed scale), and a
+    tilemap mirrors its grid.
 - **A scene reaches the game as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
   turned into components with `Scene(Components).parse(gpa, assets.sceneBytes(handle).?, &diag)` —
@@ -803,8 +818,10 @@ defines **two** entity types, and `engine.scene` knows only the first:
   the tiles live, which a tile brush will write. Inline in the scene, hundreds of cells would bury
   every other change in a diff, and two scenes sharing a ground would hold two copies.
   - The entity's `Transform` places the **centre of the top-left cell**; cell `(x, y)` is `(x, -y) ·
-    cell_size` from it, turned with it — row 0 at the top, the file's order. `cell_size` is authored
-    on the component, not in the asset, because scale is the game's decision.
+    cell_size` from it, scaled and turned with it — row 0 at the top, the file's order. `cell_size` is
+    authored on the component, not in the asset, because scale is the game's decision. The transform's
+    scale stretches the grid, its tiles (each palette entry is resolved at the map's scale) and its
+    bodies alike.
 - **`solidRects` merges solid cells into rectangles covering each exactly once**: the widest run
   along a row, extended down while the rows below match. Not minimal (that is hard in general), but
   exact, deterministic, and one box for a flat floor however long. A body per tile put a seam between

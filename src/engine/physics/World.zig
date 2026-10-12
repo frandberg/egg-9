@@ -286,10 +286,13 @@ pub fn World(comptime User: type) type {
             return .fromEntity(try self.bodies.create(body));
         }
 
-        /// A body from its authored description, placed where its entity is.
-        pub fn addFromDesc(self: *Self, desc: BodyDesc, position: Vec2f, rotation: f32, user: User) !BodyHandle {
+        /// A body from its authored description, placed where its entity is and scaled as it is — the
+        /// collider through `Collider.scaled`. The scale is applied here, once: a body keeps the shape
+        /// it was made with, and `setTransform` moves and turns it without rescaling.
+        pub fn addFromDesc(self: *Self, desc: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f, user: User) !BodyHandle {
             var body: Body = .{ .collider = desc.collider, .position = position, .rotation = rotation, .user = user };
             inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| @field(body, name) = @field(desc, name);
+            body.collider = desc.collider.scaled(entity_scale);
             return self.add(body);
         }
 
@@ -307,8 +310,9 @@ pub fn World(comptime User: type) type {
         }
 
         /// Move a body to where its owner now is. Takes a `Transform2D` because that is what a game's
-        /// sprites already hold; only the translation's xy and the rotation are used — scale is the
-        /// sprite's visual size, not the collider's (see `shapes.Collider`).
+        /// sprites already hold; only the translation's xy and the rotation are used — a quad's scale is
+        /// its drawn size, not the collider's, and the entity's own scale was applied when the body was
+        /// made (`addFromDesc`).
         pub fn setTransform(self: *Self, handle: BodyHandle, transform: math.Transform2D) void {
             const body = self.get(handle) orelse return;
             body.position = .{ .x = transform.translation.x, .y = transform.translation.y };
@@ -827,13 +831,18 @@ test "a body from a description carries every authored field, and its placement 
         .gravity_scale = 0.5,
         .linear_damping = 3,
     };
-    const body = world.get(try world.addFromDesc(desc, .{ .x = 1, .y = -2 }, 0.25, 77)).?;
+    const body = world.get(try world.addFromDesc(desc, .{ .x = 1, .y = -2 }, 0.25, .{ .x = 1, .y = 1 }, 77)).?;
     inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| {
         try std.testing.expectEqualDeep(@field(desc, name), @field(body.*, name));
     }
     try std.testing.expectEqual(Vec2f{ .x = 1, .y = -2 }, body.position);
     try std.testing.expectEqual(@as(f32, 0.25), body.rotation);
     try std.testing.expectEqual(@as(u32, 77), body.user);
+
+    // A scaled entity's body has its collider scaled — the description itself is untouched.
+    const big = world.get(try world.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0, .{ .x = 2, .y = -1 }, 78)).?;
+    try std.testing.expectEqual(Vec2f{ .x = 4, .y = 0.5 }, big.collider.shape.box.half_extents);
+    try std.testing.expectEqual(Vec2f{ .x = 2, .y = 0.5 }, desc.collider.shape.box.half_extents);
 }
 
 test "layers filter symmetrically" {

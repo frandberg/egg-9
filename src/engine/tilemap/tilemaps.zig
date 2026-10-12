@@ -14,7 +14,8 @@
 //! (`physics/`) still covers seams between *separate* bodies, such as two tilemaps side by side.
 //!
 //! Cell `(x, y)` is column `x` of row `y`, row 0 at the top — the file's order. Its centre sits at
-//! `(x, -y) · cell_size` from the entity's transform, turned with it.
+//! `(x, -y) · cell_size` from the entity's transform, scaled and turned with it: the transform's scale
+//! stretches the grid, its tiles and its bodies alike, and a negative one mirrors the map.
 
 const std = @import("std");
 const math = @import("math");
@@ -66,9 +67,9 @@ pub fn solidRects(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
 }
 
 /// Where a point given in cells — `(x, y)`, row 0 at the top, cell centres on whole numbers — lands
-/// in the world under the entity's transform.
+/// in the world under the entity's transform: scaled, then turned, then moved.
 pub fn cellToWorld(transform: scene.Transform, cell_size: f32, x: f32, y: f32) math.Vec2f {
-    const local = math.Vec2f{ .x = x * cell_size, .y = -y * cell_size };
+    const local = math.Vec2f{ .x = x * cell_size * transform.scale.x, .y = -y * cell_size * transform.scale.y };
     const cos = @cos(transform.rotation);
     const sin = @sin(transform.rotation);
     return .{
@@ -112,7 +113,7 @@ pub fn addBodies(
             },
             .layer = component.layer,
             .mask = component.mask,
-        }, centre, transform.rotation, user);
+        }, centre, transform.rotation, transform.scale, user);
     }
     return handles;
 }
@@ -132,10 +133,13 @@ pub fn buildQuads(
     const atlas = try asset.AtlasHandle.parse(map.atlas);
     const palette = try allocator.alloc(Renderer2D.Quad, map.palette.len);
     defer allocator.free(palette);
+    // Resolved at the map's scale, so each palette quad is already the size — and, flipped, the
+    // mirror — of a tile on this map; `placeTile` only moves and turns it.
     for (palette, map.palette) |*quad, tile| {
         quad.* = try atlases.resolve(.{ .atlas = atlas, .name = try .fromText(tile.sprite) }, .{
             .position = .{ .x = 0, .y = 0, .z = 0 },
             .world_per_pixel = world_per_pixel,
+            .scale = transform.scale,
         });
     }
 
@@ -272,6 +276,23 @@ test "bodies sit on their cells under a moved and turned map" {
     const lone = world.get(handles[1]).?;
     try std.testing.expectApproxEqAbs(@as(f32, 12), lone.position.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 7), lone.position.y, 1e-5);
+}
+
+test "a scaled map spreads its cells and grows its bodies with the scale" {
+    var world = physics.World(u32).init(std.testing.allocator);
+    defer world.deinit();
+
+    // One 2×1 run, on a map stretched 2× across and 3× up.
+    const map = testMap(&.{"##"});
+    const transform = scene.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 3 } };
+    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = -3 }, cellToWorld(transform, 1, 1, 1));
+
+    const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, transform, 1);
+    defer std.testing.allocator.free(handles);
+    const run = world.get(handles[0]).?;
+    // Its centre is half a cell right of the first cell's centre, stretched: x = 0.5 · 2.
+    try std.testing.expectApproxEqAbs(@as(f32, 1), run.position.x, 1e-6);
+    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 1.5 }, run.collider.shape.box.half_extents);
 }
 
 test "a tile is placed on its cell, its trim offset turning with the map" {

@@ -499,7 +499,7 @@ fn drawOverlay(self: *Application, uuid: EntityUuid, quad: engine.Renderer2D.Qua
     const body = self.scene.get(uuid, component) orelse return;
     // Where the game puts the body: at the entity's transform, turned with it.
     const transform = self.scene.get(uuid, transform_component).?;
-    const placed = engine.physics.Placed.place(body.collider, transform.xy(), transform.rotation);
+    const placed = engine.physics.Placed.place(body.collider.scaled(transform.scale), transform.xy(), transform.rotation);
     const colour: u32 = if (selected) 0xFF60FF60 else 0x9060FF60;
     switch (placed) {
         .circle => |circle| {
@@ -546,7 +546,7 @@ fn drawTilemapOverlay(self: *Application, uuid: EntityUuid) void {
         const corners = self.quadCorners(.{
             .translation = .{ .x = centre.x, .y = centre.y, .z = 0 },
             .rotation = transform.rotation,
-            .scale = .{ .x = @as(f32, @floatFromInt(rect.w)) * component.cell_size, .y = @as(f32, @floatFromInt(rect.h)) * component.cell_size },
+            .scale = .{ .x = @as(f32, @floatFromInt(rect.w)) * component.cell_size * transform.scale.x, .y = @as(f32, @floatFromInt(rect.h)) * component.cell_size * transform.scale.y },
         });
         draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], colour, 1.5);
     }
@@ -564,7 +564,7 @@ fn tilemapBounds(map: *const engine.asset.tilemap, component: engine.Tilemap, tr
     return .{
         .translation = .{ .x = centre.x, .y = centre.y, .z = transform.position.z },
         .rotation = transform.rotation,
-        .scale = .{ .x = @as(f32, @floatFromInt(map.width)) * component.cell_size, .y = @as(f32, @floatFromInt(map.height)) * component.cell_size },
+        .scale = .{ .x = @as(f32, @floatFromInt(map.width)) * component.cell_size * transform.scale.x, .y = @as(f32, @floatFromInt(map.height)) * component.cell_size * transform.scale.y },
     };
 }
 
@@ -661,7 +661,7 @@ fn pick(self: *Application, cursor: math.Vec2f) void {
         while (maps.next()) |item| {
             const map = self.runtime_ctx.assets().tilemap(item.tilemap.map) orelse continue;
             const t = tilemapBounds(map, item.tilemap.*, item.transform.*);
-            const bounds: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = t.scale.x * 0.5, .y = t.scale.y * 0.5 } } } };
+            const bounds: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = @abs(t.scale.x) * 0.5, .y = @abs(t.scale.y) * 0.5 } } } };
             if (!engine.physics.Placed.place(bounds, .{ .x = t.translation.x, .y = t.translation.y }, t.rotation).containsPoint(world)) continue;
             if (t.translation.z < best_z) {
                 best_z = t.translation.z;

@@ -186,7 +186,7 @@ pub fn Game(comptime config: engine.application.Config) type {
                 level_bounds.min = .{ .x = @min(level_bounds.min.x, position.x - 0.5), .y = @min(level_bounds.min.y, position.y - 0.5) };
                 level_bounds.max = .{ .x = @max(level_bounds.max.x, position.x + 0.5), .y = @max(level_bounds.max.y, position.y + 0.5) };
                 if (extras.body) |desc| {
-                    const body = try physics.addFromDesc(desc, position, transform.rotation, handle);
+                    const body = try physics.addFromDesc(desc, position, transform.rotation, transform.scale, handle);
                     world.get(handle).?.body = body;
                     if (extras.role == .player and player == null) player = .{ .entity = handle, .body = body, .spawn = position };
                 }

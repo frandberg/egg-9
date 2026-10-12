@@ -82,6 +82,9 @@ pub const Placement = struct {
     /// World units per atlas pixel, so sprites keep their relative sizes from the art. One factor
     /// for every sprite in a scene is what makes a 48px sprite twice the size of a 24px one.
     world_per_pixel: f32,
+    /// The entity's own scale on top of the art's, per axis; negative flips — and flips the trim
+    /// offset with it, which `Atlas.Sprite.transform` does because it scales the offset by this sign.
+    scale: math.Vec2f = .{ .x = 1, .y = 1 },
     tint: math.Color = .white,
 };
 
@@ -96,8 +99,8 @@ pub fn quadFor(page: core.Gpu.Texture.Handle, sprite: core.Atlas.Sprite, placeme
         .translation = placement.position,
         .rotation = placement.rotation,
         .scale = .{
-            .x = @as(f32, @floatFromInt(sprite.size.width)) * placement.world_per_pixel,
-            .y = @as(f32, @floatFromInt(sprite.size.height)) * placement.world_per_pixel,
+            .x = @as(f32, @floatFromInt(sprite.size.width)) * placement.world_per_pixel * placement.scale.x,
+            .y = @as(f32, @floatFromInt(sprite.size.height)) * placement.world_per_pixel * placement.scale.y,
         },
     };
     return .{
@@ -130,6 +133,22 @@ test "a sprite is sized from its untrimmed pixels, with the trim offset applied"
     try std.testing.expectEqual(@as(f32, 0.5), quad.transform.translation.z);
     try std.testing.expectEqual(page, quad.texture);
     try std.testing.expectEqual(sprite.uv, quad.source.?);
+}
+
+test "a scaled placement scales the quad, and a flip mirrors the trim offset" {
+    // The trimmed sprite above: its content sits 4px above centre in a 30px-tall sprite.
+    const sprite = core.Atlas.Sprite{
+        .uv = .{ .origin = .{ .x = 0.5, .y = 0 }, .size = .{ .width = 20.0 / 64.0, .height = 14.0 / 64.0 } },
+        .local = .{ .origin = .{ .x = 5.0 / 30.0, .y = 4.0 / 30.0 }, .size = .{ .width = 20.0 / 30.0, .height = 14.0 / 30.0 } },
+        .size = .{ .width = 30, .height = 30 },
+        .rotated = false,
+    };
+    const quad = quadFor(.next(), sprite, .{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .world_per_pixel = 0.01, .scale = .{ .x = 2, .y = -1 } });
+
+    try std.testing.expectApproxEqAbs(@as(f32, 0.4), quad.transform.scale.x, 1e-6);
+    // Flipped vertically: drawn upside down, and its content now 4px *below* centre.
+    try std.testing.expectApproxEqAbs(@as(f32, -0.14), quad.transform.scale.y, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 1.96), quad.transform.translation.y, 1e-6);
 }
 
 test "a rotated sprite passes its rotation flag and the placement's tint through" {

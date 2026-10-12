@@ -12,10 +12,11 @@ const dot = math.Vector.dot;
 /// Plain data, so it serializes in an authored scene by reflection: a game puts a `?Collider` on its
 /// authored entity type and the scene file carries it.
 ///
-/// **Independent of the body's scale.** A body's transform is usually a sprite's, and a sprite's scale
-/// is its *visual* size — often padded, trimmed, or animated. Deriving the collider from it would make
-/// art changes move gameplay, which is why physics engines (Box2D, Chipmunk, Godot's 2D server) give
-/// shapes their own dimensions. Rotation does apply: a box turns with its body.
+/// **Its own dimensions, never the art's.** A sprite's drawn size is padded, trimmed or animated, and
+/// deriving the collider from it would let art changes move gameplay — which is why physics engines
+/// (Box2D, Chipmunk, Godot's 2D server) give shapes their own dimensions. An entity's *authored* scale
+/// is different: it is a deliberate choice about the thing, so it applies (`scaled`, which
+/// `World.addFromDesc` calls). Rotation applies too: a box turns with its body.
 pub const Collider = struct {
     shape: Shape,
     /// Where the shape's centre sits relative to the body, in the body's rotated frame — so an offset
@@ -37,6 +38,24 @@ pub const Collider = struct {
             .circle => |circle| std.math.pi * circle.radius * circle.radius,
             .box => |box| 4 * box.half_extents.x * box.half_extents.y,
         };
+    }
+
+    /// This collider on an entity scaled by `scale`, per axis in its own (unrotated) frame. A box scales
+    /// per axis; a circle stays a circle, by the larger of the two — a non-uniformly scaled circle
+    /// would be an ellipse, which is not a shape here, and the larger axis is the one that keeps it
+    /// covering what it scaled. The offset scales *with sign*, so a flipped entity's collider sits on
+    /// the mirrored side; the extents take the magnitude, since a negative extent is no extent.
+    pub fn scaled(self: Collider, scale: Vec2f) Collider {
+        var result = self;
+        result.offset = .{ .x = self.offset.x * scale.x, .y = self.offset.y * scale.y };
+        result.shape = switch (self.shape) {
+            .circle => |circle| .{ .circle = .{ .radius = circle.radius * @max(@abs(scale.x), @abs(scale.y)) } },
+            .box => |box| .{ .box = .{ .half_extents = .{
+                .x = box.half_extents.x * @abs(scale.x),
+                .y = box.half_extents.y * @abs(scale.y),
+            } } },
+        };
+        return result;
     }
 
     /// Half the shape's smallest width: the radius, or a box's smaller half extent. The longest
@@ -120,6 +139,17 @@ pub const Placed = union(enum) {
     }
 };
 
+
+test "a scaled box scales per axis, a circle by its larger axis, and an offset mirrors with a flip" {
+    const box = Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 0.5 } } }, .offset = .{ .x = 0.5, .y = 0.25 } };
+    const flipped = box.scaled(.{ .x = 2, .y = -3 });
+    try std.testing.expectEqual(Vec2f{ .x = 2, .y = 1.5 }, flipped.shape.box.half_extents);
+    try std.testing.expectEqual(Vec2f{ .x = 1, .y = -0.75 }, flipped.offset);
+    try std.testing.expectEqual(box.friction, flipped.friction);
+
+    const circle = Collider{ .shape = .{ .circle = .{ .radius = 1 } } };
+    try std.testing.expectEqual(@as(f32, 3), circle.scaled(.{ .x = 2, .y = -3 }).shape.circle.radius);
+}
 
 test "an offset turns with the body" {
     const collider = Collider{ .shape = .{ .circle = .{ .radius = 1 } }, .offset = .{ .x = 0, .y = 2 } };

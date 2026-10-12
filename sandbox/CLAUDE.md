@@ -115,8 +115,10 @@ implements.
   - **`level.json` is in exactly the shape `Scene.save` produces** — every field present, components
     in declaration order, sorted by uuid, no trailing newline — so an editor's first save is a no-op
     diff. It was written by a throwaway script each time the format changed (first written; then
-    migrated to components, format 2; then its 69 ground tiles folded into one tilemap entity) and
-    checked each time by a temporary patch that parsed and re-saved it at startup: byte-identical.
+    migrated to components, format 2; then its 69 ground tiles folded into one tilemap entity; then
+    every transform given its `scale`, `{1, 1}`) and checked each time by a temporary patch that parsed
+    and re-saved it at startup: byte-identical. The scale migration was also checked by the sandbox's
+    120-frame body probe, unchanged.
     Edit it with the editor from here on.
 - **What the level's entities are for** — JSON has nowhere to say it, and several are fixtures, not
   decoration. All are on the one `platformer` page, so the whole level is one bound texture and one

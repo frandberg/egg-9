@@ -62,16 +62,23 @@ pub const format_name = "egg9.scene";
 /// `load`'s missing/unknown rules are for.
 pub const format_version = 2;
 
-/// Where an entity is: the engine's standard placement component. `z` is depth — farther is larger,
-/// and `Renderer2D` draws farthest first.
+/// Where an entity is, which way it turns and how large it is: the engine's standard placement
+/// component. `z` is depth — farther is larger, and `Renderer2D` draws farthest first.
 ///
-/// No scale, deliberately: a sprite's size comes from its art and a collider's from its own shape (see
-/// `physics/`), so there is nothing a scale would mean yet. A field added later loads every existing
-/// file through its default.
+/// Applied scale, then rotation, then position, as any transform is.
 pub const Transform = struct {
     position: math.Vec3f,
     /// Radians, anticlockwise.
     rotation: f32 = 0,
+    /// Per axis, in the entity's own frame, multiplying what it draws and what it collides with: a
+    /// sprite's size, a tilemap's cells, a body's collider (`physics.Collider.scaled`). Negative flips.
+    ///
+    /// Added after files existed, so it defaults to `{1, 1}` and every file written before it loads
+    /// unchanged. It used to be left out on purpose — "a sprite's size comes from its art and a
+    /// collider's from its own shape" — and both halves still hold: the art's size is
+    /// `world_per_pixel`, the shape's its own extents. Scale is the third thing, an authored choice
+    /// about *this* entity, which an editor's scale handle has to have somewhere to write.
+    scale: math.Vec2f = .{ .x = 1, .y = 1 },
 
     pub fn xy(self: Transform) math.Vec2f {
         return .{ .x = self.position.x, .y = self.position.y };
