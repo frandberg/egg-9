@@ -28,7 +28,8 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
 - `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math` and `asset_tool`/`asset_ops`
   tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
-  conversion, `BatchRenderer`'s draw order, view culling and camera bounds, vector/matrix/transform
+  conversion, `BatchRenderer`'s draw order, quad packing, view culling and camera bounds, collision
+  detection, vector/matrix/transform
   maths, scene save/load round-trips through `engine.scene`, the bounded inline containers, and the
   asset manager loading a scene headless from a real artifact root). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   modules to `addTests` in `build.zig` as they gain tests. **A module needs a
@@ -390,6 +391,12 @@ record per quad into a per-frame storage buffer and the vertex shader reads it t
 GPU address (`CommandBuffer.gpuAddress`), pushed as a constant. That is the engine's answer to
 per-frame data in shaders generally — an address, never a frame-scoped descriptor. See
 `src/engine/CLAUDE.md` (BatchRenderer) and `src/vulkan/CLAUDE.md` (dynamic buffers).
+
+Also done: collision detection, `engine.physics` — circle and box colliders authored on scene
+entities, a sort-and-sweep broad phase, SAT narrow phase, and `World(User).findContacts` returning
+deterministic, handle-ordered contacts with normal and depth. Detection only; see
+`src/engine/CLAUDE.md`'s `physics/` section. **Next for physics: dynamics** — velocity, integration,
+and positional resolution from the contacts that already carry what it needs.
 
 Undone, roughly in the order they unblock each other:
 
