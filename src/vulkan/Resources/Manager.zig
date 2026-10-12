@@ -544,6 +544,12 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
+            // Vulkan requires every submitted command that refers to a sampler to have completed
+            // before it is destroyed (`VUID-vkDestroySampler-sampler-01082`): the bindless set that
+            // holds it is read by in-flight frames. See `destroyPipeline`.
+            self.core_handles.device.deviceWaitIdle() catch |err| {
+                log.err("failed to wait for device idle before destroying sampler: {}", .{err});
+            };
             sampler.destroy(&self.core_handles);
         }
 
@@ -584,6 +590,12 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
+            // Destroying a pool frees its sets, and Vulkan requires every submitted command that refers
+            // to one of them to have completed first (`VUID-vkDestroyDescriptorPool-descriptorPool-00303`).
+            // See `destroyPipeline`.
+            self.core_handles.device.deviceWaitIdle() catch |err| {
+                log.err("failed to wait for device idle before destroying shader data set pool: {}", .{err});
+            };
             self.removeShaderDataSetsForPool(pool_handle);
             pool.destroy(&self.core_handles);
         }
@@ -1077,6 +1089,17 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
+            // **This waits, and it once did not.** The reasoning was that nothing reads through a
+            // pipeline after the command buffer that bound it is recorded — true of a *layout*, false of
+            // the pipeline itself: Vulkan requires every submitted command that refers to it to have
+            // completed (`VUID-vkDestroyPipeline-pipeline-00765`), and on MoltenVK destroying one under a
+            // pending frame loses the device ("Invalid Resource"). The golden test hit it the first time
+            // a render system was torn down straight after a submit with nothing stalling in between.
+            // The same blunt instrument as `destroyTexture`, for the same reason: there is no deferred
+            // destruction queue yet.
+            self.core_handles.device.deviceWaitIdle() catch |err| {
+                log.err("failed to wait for device idle before destroying pipeline: {}", .{err});
+            };
             pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator);
         }
 

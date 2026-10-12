@@ -1,7 +1,8 @@
 //! Golden-image tests: `zig build test-golden`.
 //!
-//! One fixed scene, drawn through the engine's real render path — `BatchRenderer` into a
-//! `SceneTarget`, `FullscreenPass` onto a readable offscreen output — on a headless device, read back
+//! One fixed scene, drawn through the engine's real render path — `Renderer2D`, which is
+//! `BackgroundPass` and `BatchRenderer` into a `SceneTarget` and `FullscreenPass` onto a readable
+//! offscreen output, and once through those pieces assembled by hand — on a headless device, read back
 //! with `CommandBuffer.copyOffscreenTargetToBuffer`, and checked two ways:
 //!
 //! - **Probes**: a handful of pixels whose values are derived by hand in the comments beside them,
@@ -45,18 +46,25 @@ const actual_path = "tests/rendering/references/scene.actual.png";
 // by ~50.
 
 test "the scene renders as the reference, through a hardware-sRGB output" {
-    try expectScene(1, .r8g8b8a8_srgb);
+    try expectScene(1, .r8g8b8a8_srgb, .renderer_2d);
+}
+
+test "the pieces alone render the same scene as Renderer2D" {
+    // `SceneTarget`, `BatchRenderer` and `FullscreenPass` built by hand, with the sprites clearing the
+    // scene themselves — the chain a game assembles when it wants something `Renderer2D` does not do.
+    // The same reference: `Renderer2D` must be exactly this chain plus an empty background pass.
+    try expectScene(1, .r8g8b8a8_srgb, .pieces);
 }
 
 test "the scene renders as the reference, through a shader-encoded output" {
     // A unorm output makes `FullscreenPass` encode in `fullscreen.frag` instead. Every surface this
     // machine offers is sRGB, so this branch runs nowhere else; both must match the *same* image.
-    try expectScene(1, .r8g8b8a8_unorm);
+    try expectScene(1, .r8g8b8a8_unorm, .renderer_2d);
 }
 
 test "the readback is of the frame that drew the scene, at depth 3" {
     // Earlier slots hold a decoy frame. A copy that read the wrong slot's image returns the decoy.
-    try expectScene(3, .r8g8b8a8_srgb);
+    try expectScene(3, .r8g8b8a8_srgb, .renderer_2d);
 }
 
 test "nearest filtering keeps a magnified texel hard-edged" {
@@ -204,7 +212,9 @@ const background_probes = [_]Probe{
     .{ .column = 32, .row = 56, .rgba = Fixtures.green, .what = "below layer 2's band, layer 1 shows" },
 };
 
-fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
+const Chain = enum { renderer_2d, pieces };
+
+fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color, chain: Chain) !void {
     const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
@@ -212,16 +222,9 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const fixtures = try Fixtures.init(gpu);
     defer fixtures.deinit(gpu);
 
-    var scene = try engine.SceneTarget.init(gpu, .{ .size = size, .depth_format = .d32_sfloat });
-    defer scene.deinit();
-    var batch = try engine.BatchRenderer.init(allocator, gpu, &scene, .{});
-    defer batch.deinit();
-
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = output_format }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
-    var blit = try engine.FullscreenPass.init(gpu, .{ .offscreen = output });
-    defer blit.deinit();
 
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
@@ -230,17 +233,46 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     // is sampled at its centre — which is what makes linear filtering exact here.
     const camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
 
-    for (0..frames) |frame_number| {
-        const is_last = frame_number == frames - 1;
-        if (is_last) try drawScene(&batch, fixtures) else try drawDecoy(&batch, fixtures);
+    switch (chain) {
+        .renderer_2d => {
+            // Defaults throughout: depth, linear fp16, and the same 0.1 grey clear the probes expect.
+            const renderer = try engine.Renderer2D.create(allocator, gpu, .{ .offscreen = output }, size, .{});
+            defer renderer.destroy();
+            for (0..frames) |frame_number| {
+                const is_last = frame_number == frames - 1;
+                if (is_last) try drawScene(&renderer.sprites, fixtures) else try drawDecoy(&renderer.sprites, fixtures);
 
-        const frame = try backend.beginRendering();
-        errdefer vulkan.testing.abandonFrame(backend);
-        try batch.render(frame, camera);
-        try blit.render(frame, &scene);
-        if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
-        try backend.endRendering();
-        try backend.submit();
+                const frame = try backend.beginRendering();
+                errdefer vulkan.testing.abandonFrame(backend);
+                try renderer.render(frame, camera);
+                if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
+                try backend.endRendering();
+                try backend.submit();
+            }
+        },
+        .pieces => {
+            // Torn down at the end of this arm, straight after the last submit with nothing stalling
+            // in between — which is what showed `destroyPipeline`, `destroySampler` and
+            // `destroyShaderDataSetPool` not waiting for the frame that used them. Keep the scoping.
+            var scene = try engine.SceneTarget.init(gpu, .{ .size = size, .depth_format = .d32_sfloat });
+            defer scene.deinit();
+            var batch = try engine.BatchRenderer.init(allocator, gpu, &scene, .{});
+            defer batch.deinit();
+            var blit = try engine.FullscreenPass.init(gpu, .{ .offscreen = output });
+            defer blit.deinit();
+            for (0..frames) |frame_number| {
+                const is_last = frame_number == frames - 1;
+                if (is_last) try drawScene(&batch, fixtures) else try drawDecoy(&batch, fixtures);
+
+                const frame = try backend.beginRendering();
+                errdefer vulkan.testing.abandonFrame(backend);
+                try batch.render(frame, camera);
+                try blit.render(frame, &scene);
+                if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
+                try backend.endRendering();
+                try backend.submit();
+            }
+        },
     }
 
     const pixels = try gpu.readbackBytes(readback);
@@ -374,7 +406,7 @@ const Probe = struct {
 /// Derived by hand, not read off a render. sRGB-encoded bytes, because the output is display-referred.
 const probes = [_]Probe{
     // The clear colour, 0.1 linear: 255 * srgb(0.1) = 89.0.
-    .{ .column = 1, .row = 1, .rgba = .{ 89, 89, 89, 255 }, .what = "background (BatchRenderer's clear)" },
+    .{ .column = 1, .row = 1, .rgba = .{ 89, 89, 89, 255 }, .what = "background (the scene's clear)" },
 
     .{ .column = 10, .row = 10, .rgba = Fixtures.red, .what = "quadrant texture, top left" },
     .{ .column = 21, .row = 10, .rgba = Fixtures.green, .what = "quadrant texture, top right" },

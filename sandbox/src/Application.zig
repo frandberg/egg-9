@@ -185,7 +185,7 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     // The order quads are handed over in is not the order they are drawn in — `render` sorts by depth
     // and culls against the camera — so this walks the store however it likes.
     var it = self.world.constIterator();
-    while (it.next()) |entry| try self.view.draw(entry.entity.quad);
-    for (self.contact_markers.items) |bar| try self.view.draw(bar);
-    try self.view.present(frame, self.camera);
+    while (it.next()) |entry| try self.view.renderer.draw(entry.entity.quad);
+    for (self.contact_markers.items) |bar| try self.view.renderer.draw(bar);
+    try self.view.renderer.render(frame, self.camera);
 }

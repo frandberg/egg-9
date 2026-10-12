@@ -52,8 +52,11 @@ pub const FullscreenPass = @import("rendering/FullscreenPass.zig");
 /// render system to own one of. Public so render systems outside the engine (the ImGui integration)
 /// build theirs the same way rather than by hand.
 pub const TextureTable = @import("rendering/TextureTable.zig");
-/// A window plus the standard chain drawing a 2D scene into it — surface, `SceneTarget`,
-/// `BatchRenderer`, `FullscreenPass` — created, resized and torn down together.
+/// The engine's 2D renderer: owns a `SceneTarget` and runs `BackgroundPass`, `BatchRenderer` and
+/// `FullscreenPass` over it in order, onto a surface or an offscreen target.
+pub const Renderer2D = @import("rendering/Renderer2D.zig");
+/// A window, its surface and a `Renderer2D` presenting into it, created, resized and torn down
+/// together.
 pub const WindowView = @import("rendering/WindowView.zig");
 /// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
 /// and loaded in. See `scene/scene.zig` for the authored/live split.
@@ -89,6 +92,7 @@ test {
     _ = @import("rendering/FullscreenPass.zig");
     _ = @import("rendering/SceneTarget.zig");
     _ = @import("rendering/TextureTable.zig");
+    _ = @import("rendering/Renderer2D.zig");
     _ = @import("rendering/WindowView.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");

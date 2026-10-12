@@ -46,7 +46,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     });
     errdefer view.destroy();
 
-    // Drawn over the scene on the same surface: `WindowView.present` first, then this.
+    // Drawn over the scene on the same surface: `view.renderer.render` first, then this.
     const gui = try imgui.Gui.create(ctx.allocator, .{
         .window_system = ctx.windowSystem(),
         .window = view.window,
@@ -123,11 +123,11 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     // The scene, redrawn from the authored data every frame.
     for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
         const quad = self.resolve(entity) catch continue;
-        try self.view.draw(quad);
+        try self.view.renderer.draw(quad);
         self.drawOverlay(uuid, entity, quad);
     }
 
-    try self.view.present(frame, self.camera);
+    try self.view.renderer.render(frame, self.camera);
     try self.gui.render(frame);
 }
 
@@ -266,7 +266,7 @@ fn quadCorners(self: *Application, transform: math.Transform2D) [4]ig.Vec2 {
 /// World to ImGui's coordinates, which are screen coordinates: through the camera to pixels, then
 /// back down by the framebuffer scale.
 fn toScreen(self: *Application, world: math.Vec2f) ig.Vec2 {
-    const pixel = self.camera.worldToScreen(world, self.view.scene.size());
+    const pixel = self.camera.worldToScreen(world, self.view.renderer.sceneSize());
     const scale = ig.getIO().?.display_framebuffer_scale;
     return .{ .x = pixel.x / scale.x, .y = pixel.y / scale.y };
 }
@@ -279,7 +279,7 @@ fn toScreen(self: *Application, world: math.Vec2f) ig.Vec2 {
 fn pick(self: *Application, cursor: math.Vec2f) void {
     const scale = ig.getIO().?.display_framebuffer_scale;
     const pixel = math.Vec2f{ .x = cursor.x * scale.x, .y = cursor.y * scale.y };
-    const world = self.camera.screenToWorld(pixel, self.view.scene.size());
+    const world = self.camera.screenToWorld(pixel, self.view.renderer.sceneSize());
 
     var best: ?EntityUuid = null;
     var best_z = std.math.inf(f32);

@@ -14,7 +14,7 @@ first user; any app may import it.
 - **`Gui` is the app-facing type**: context + platform + renderer, heap-allocated because `Platform`
   gives ImGui its own address as clipboard user data. One per process — ImGui's current context is a
   global, and `create` refuses a second rather than letting two share it silently.
-- **Draw it after the scene, onto the same surface.** `WindowView.present` then `Gui.render`: the
+- **Draw it after the scene, onto the same surface.** `Renderer2D.render` then `Gui.render`: the
   runtime submits command buffers in the order they were vended, so the UI lands on top. The render
   pass loads rather than clears.
 - **Vertices and indices are pulled through a GPU address**, as `BatchRenderer`'s quads are: one

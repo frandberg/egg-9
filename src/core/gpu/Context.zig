@@ -19,15 +19,21 @@ vtab: *const VTab,
 
 /// # Destroying resources
 ///
-/// **Four `destroy*` calls stall the device; five do not.** The ones that own images or memory an
-/// in-flight frame may still be reading — `destroyBuffer`, `destroyTexture`, `destroyOffscreenTarget`
-/// and `destroySurface` — wait for device idle, because there is no deferred-destruction queue to put
-/// the work on instead. `destroySampler`, `destroyPipeline`, `destroyPipelineLayout`,
-/// `destroyShaderDataLayout` and `destroyShaderDataSetPool` do not: nothing reads through them after
-/// the command buffer that bound them has been recorded.
+/// **Seven `destroy*` calls stall the device; two do not, and the split is Vulkan's rule.** Anything
+/// a submitted command can still refer to must outlive that command, and with no deferred-destruction
+/// queue the only way to be sure is to wait for device idle: `destroyBuffer`, `destroyTexture`,
+/// `destroyOffscreenTarget` and `destroySurface` own memory an in-flight frame may be reading, and
+/// `destroyPipeline`, `destroySampler` and `destroyShaderDataSetPool` (whose sets are bound by that
+/// frame) are named by its commands. `destroyPipelineLayout` and `destroyShaderDataLayout` do not
+/// wait: a layout is consumed when commands are *recorded*, and nothing refers to it at execution.
 ///
-/// The consequence for a caller is a frame-time one, not a correctness one: destroying any of the first
-/// four mid-frame costs a full pipeline drain. Do it at load and teardown boundaries, which is where
+/// The three in the middle used to be on the non-waiting side, on the argument that nothing reads
+/// through them after recording. That holds for layouts and is false for the rest; on MoltenVK
+/// destroying a pipeline under a pending frame loses the device. It went unseen because every
+/// teardown happened to destroy a buffer or texture — which stalls — before it.
+///
+/// The consequence for a caller is a frame-time one, not a correctness one: destroying any of the
+/// seven mid-frame costs a full pipeline drain. Do it at load and teardown boundaries, which is where
 /// every caller does it today. An engine that evicts resources per frame needs the deferred queue
 /// instead, and that is the change which retires this whole paragraph.
 ///
