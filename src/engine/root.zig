@@ -100,6 +100,7 @@ test {
     _ = @import("entities/entity_store.zig");
     _ = @import("scene/serialize.zig");
     _ = @import("camera/PanZoom.zig");
+    _ = @import("camera/Follow.zig");
     _ = @import("sprite/SpriteRef.zig");
     _ = @import("sprite/AtlasSet.zig");
     _ = @import("time.zig");
