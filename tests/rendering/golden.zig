@@ -106,6 +106,104 @@ test "nearest filtering keeps a magnified texel hard-edged" {
     try std.testing.expectEqualSlices(u8, &Fixtures.white, pixels[(3 * small.width + 8) * 4 ..][0..4]);
 }
 
+test "background layers tile, scroll with parallax, and band without repeating" {
+    // Two layers through `BackgroundPass` alone, camera at (4, 0), one world unit per pixel. Pixel
+    // (column c, row r) has its centre at world (c + 0.5 - 28, 31.5 - r): the camera's x shifts the
+    // first term. Every probe below is derived from that and the layer descriptions, and lands on a
+    // texel centre, so linear filtering is exact.
+    //
+    // - Layer 1: the 8x8 quadrant texture (red, green / blue, white), 8 units per tile, parallax 1,
+    //   repeating both ways. Texel row 0 is the top of a tile, which is its *high* world y.
+    // - Layer 2: an 8x8 texture, yellow left half and cyan right, at half alpha; parallax 0.5 on x,
+    //   so it sits at world x - 2 here; a band (no vertical repeat) from world y -24 to -16, which is
+    //   rows 48..55.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const quadrants = try Fixtures.texture(gpu, 8, 8, struct {
+        fn at(x: usize, y: usize) [4]u8 {
+            return Fixtures.quadrant(x, y, 4, .{ Fixtures.red, Fixtures.green, Fixtures.blue, Fixtures.white });
+        }
+    }.at);
+    defer gpu.destroyTexture(quadrants);
+    const halves = try Fixtures.texture(gpu, 8, 8, struct {
+        fn at(x: usize, _: usize) [4]u8 {
+            return if (x < 4) Fixtures.yellow else Fixtures.cyan;
+        }
+    }.at);
+    defer gpu.destroyTexture(halves);
+    const ticket = gpu.pendingUploadTicket();
+    try gpu.flushUploads();
+    while (try gpu.completedUploads() < ticket) std.atomic.spinLoopHint();
+
+    var scene = try engine.SceneTarget.init(gpu, .{ .size = size });
+    defer scene.deinit();
+    var background = try engine.BackgroundPass.init(allocator, gpu, &scene, .{});
+    defer background.deinit();
+    const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
+    const output = try gpu.createOffscreenTarget(output_desc);
+    defer gpu.destroyOffscreenTarget(output);
+    var blit = try engine.FullscreenPass.init(gpu, .{ .offscreen = output });
+    defer blit.deinit();
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    defer gpu.destroyBuffer(readback);
+
+    var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
+    camera.setTransform(.{ .translation = .{ .x = 4, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+
+    try background.draw(.{ .texture = quadrants, .tile_size = .{ .x = 8, .y = 8 } });
+    try background.draw(.{
+        .texture = halves,
+        .tile_size = .{ .x = 8, .y = 8 },
+        .parallax = .{ .x = 0.5, .y = 1 },
+        .offset = .{ .x = 0, .y = -24 },
+        .repeat_y = false,
+        .tint = .{ .x = 1, .y = 1, .z = 1, .w = 0.5 },
+    });
+
+    const frame = try backend.beginRendering();
+    errdefer vulkan.testing.abandonFrame(backend);
+    try background.render(frame, camera);
+    try blit.render(frame, &scene);
+    try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
+    try backend.endRendering();
+    try backend.submit();
+
+    const pixels = try gpu.readbackBytes(readback);
+    try expectProbeSet(pixels, &background_probes);
+    try reference.expect(allocator, size, pixels, "tests/rendering/references/background.png", "tests/rendering/references/background.actual.png");
+}
+
+/// For the background test above; the derivation is in its comment.
+const background_probes = [_]Probe{
+    // Row 26: world y 5.5, 0.6875 of the way up a tile, so the texture's top half.
+    // Column 29: world x 1.5, 0.1875 across a tile — the left half. Inverting V makes this blue.
+    .{ .column = 29, .row = 26, .rgba = Fixtures.red, .what = "layer 1, top left of a tile" },
+    // Column 33: world x 5.5, 0.6875 across — the right half. The seam is between 32 and 33.
+    .{ .column = 33, .row = 26, .rgba = Fixtures.green, .what = "layer 1, across the seam" },
+    // Column 37: world x 9.5, the next tile over, 0.1875 across again.
+    .{ .column = 37, .row = 26, .rgba = Fixtures.red, .what = "layer 1, repeated to the right" },
+    // Column 21: world x -6.5, a tile to the left, 0.1875 across from that tile's edge.
+    .{ .column = 21, .row = 26, .rgba = Fixtures.red, .what = "layer 1, repeated to the left" },
+    // Row 30: world y 1.5, 0.1875 up a tile — the texture's bottom half.
+    .{ .column = 29, .row = 30, .rgba = Fixtures.blue, .what = "layer 1, bottom left of a tile" },
+    .{ .column = 33, .row = 30, .rgba = Fixtures.white, .what = "layer 1, bottom right of a tile" },
+
+    // Row 50 is inside layer 2's band. Column 32: world x 4.5, so layer 2 samples at 4.5 - 2 = 2.5,
+    // its yellow half; layer 1 underneath is at 0.5625 across and (y -18.5) 0.6875 up — green.
+    // Yellow at half alpha over green, linear (0.5, 1, 0) → (188, 255, 0). Ignoring parallax, layer
+    // 2 would sample at 4.5, its cyan half: (0, 255, 188).
+    .{ .column = 32, .row = 50, .rgba = .{ 188, 255, 0, 255 }, .what = "layer 2 over layer 1, at half parallax" },
+    // Column 35: layer 2 at 7.5 - 2 = 5.5, cyan, over layer 1 at 0.9375 across — green again.
+    .{ .column = 35, .row = 50, .rgba = .{ 0, 255, 188, 255 }, .what = "layer 2's other half" },
+    // Row 46, just above the band: world y -14.5, which a repeating layer 2 would cover. Layer 1
+    // alone: 0.5625 across, 0.1875 up — white.
+    .{ .column = 32, .row = 46, .rgba = Fixtures.white, .what = "above layer 2's band, layer 1 shows" },
+    // Row 56, just below: world y -24.5, layer 1 0.9375 up — green.
+    .{ .column = 32, .row = 56, .rgba = Fixtures.green, .what = "below layer 2's band, layer 1 shows" },
+};
+
 fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
     const gpu = backend.gpuContext();
@@ -310,8 +408,12 @@ const probes = [_]Probe{
 };
 
 fn expectProbes(pixels: []const u8) !void {
+    return expectProbeSet(pixels, &probes);
+}
+
+fn expectProbeSet(pixels: []const u8, set: []const Probe) !void {
     var failures: usize = 0;
-    for (probes) |probe| {
+    for (set) |probe| {
         const got = pixels[(probe.row * size.width + probe.column) * 4 ..][0..4];
         if (!reference.withinTolerance(got, &probe.rgba)) {
             failures += 1;

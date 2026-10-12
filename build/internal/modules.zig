@@ -316,7 +316,7 @@ fn createAssetTool(b: *std.Build, optimize: std.builtin.OptimizeMode) struct {
     };
 }
 
-/// `BatchRenderer` and `FullscreenPass` `@embedFile` these, so they are part of the `egg-9` module
+/// `BatchRenderer`, `BackgroundPass` and `FullscreenPass` `@embedFile` these, so they are part of the `egg-9` module
 /// rather than an app-level concern.
 fn attachInternalShaders(
     b: *std.Build,
@@ -335,6 +335,9 @@ fn attachInternalShaders(
     });
     engine.addAnonymousImport("fullscreen_frag_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/fullscreen.frag"), .fragment, "fullscreen.frag.spv"),
+    });
+    engine.addAnonymousImport("background_frag_shader", .{
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/background.frag"), .fragment, "background.frag.spv"),
     });
 }
 

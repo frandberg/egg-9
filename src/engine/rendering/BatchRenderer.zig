@@ -68,8 +68,7 @@ pipeline: Gpu.Pipeline.Handle,
 textures: TextureTable,
 /// Which table element each texture occupies. Owned by this renderer rather than shared
 /// engine-wide: see the note in CLAUDE.md for what would force a global table.
-texture_indices: std.AutoHashMapUnmanaged(Gpu.Texture.Handle, u32) = .empty,
-next_texture_index: u32 = 0,
+texture_slots: TextureTable.Slots = .{},
 
 /// This frame's recorded draws.
 ///
@@ -244,39 +243,11 @@ pub fn init(
 pub fn deinit(self: *BatchRenderer) void {
     self.order.deinit(self.allocator);
     self.draws.deinit(self.allocator);
-    self.texture_indices.deinit(self.allocator);
+    self.texture_slots.deinit(self.allocator);
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.textures.deinit(self.gpu);
     self.gpu.destroyBuffer(self.quad_buffer);
-}
-
-/// This texture's slot in the bindless table, assigning and writing one if it has none yet.
-///
-/// Called once per drawn quad per frame. The common path is a hash hit and no device call at all;
-/// only a texture this renderer has never drawn costs a descriptor write.
-///
-/// The write is a single descriptor into a set that may already be bound and referenced by pending
-/// command buffers. That is legal only because the binding is `bindless` — update-after-bind plus
-/// update-unused-while-pending — and because a slot is only ever written while *unused*: indices are
-/// handed out monotonically and never reassigned, so no live entry is ever overwritten.
-///
-/// Slots are not reclaimed when a texture is unloaded. Nothing samples an index it was not handed,
-/// so a stale entry is harmless, but an app that churns through more than `max_textures` distinct
-/// textures will exhaust the table — that is eviction, and it belongs with streaming.
-fn textureIndex(self: *BatchRenderer, texture: Gpu.Texture.Handle) !u32 {
-    const entry = try self.texture_indices.getOrPut(self.allocator, texture);
-    if (entry.found_existing) return entry.value_ptr.*;
-    errdefer _ = self.texture_indices.remove(texture);
-
-    if (self.next_texture_index >= self.textures.capacity) return error.TextureTableFull;
-
-    const index = self.next_texture_index;
-    try self.textures.writeTexture(self.gpu, index, texture);
-
-    self.next_texture_index += 1;
-    entry.value_ptr.* = index;
-    return index;
 }
 
 /// Records a quad to be drawn by the next `render`.
@@ -428,7 +399,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
         // Resolved here rather than in `draw`, so only the quads that survived culling cost a lookup —
         // and so `draw` stays free of device calls.
         for (self.order.items, 0..) |draw_index, slot| {
-            const texture_index = try self.textureIndex(textures[draw_index]);
+            const texture_index = try self.texture_slots.index(self.allocator, self.gpu, self.textures, textures[draw_index]);
             const quad = packQuad(quad_data[draw_index], texture_index);
             const offset = slot * @sizeOf(GpuQuad);
             @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(GpuQuad)], std.mem.asBytes(&quad));
@@ -445,7 +416,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push_constants));
 
-    // The set is already populated — written once per texture by `textureIndex`, never here.
+    // The set is already populated — written once per texture by `texture_slots`, never here.
     try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.textures.set);
     // Six vertices per quad and no buffers bound: `batch.vert` derives the quad and the corner from
     // `gl_VertexIndex`.

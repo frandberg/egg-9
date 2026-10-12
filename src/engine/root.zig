@@ -42,6 +42,9 @@ pub const BatchRenderer = @import("rendering/BatchRenderer.zig");
 /// The colour and depth images a scene is rendered into, owned together and resized together.
 /// Renderers are handed one; they do not own render targets.
 pub const SceneTarget = @import("rendering/SceneTarget.zig");
+/// Tiled, parallax-scrolled background layers, drawn into a `SceneTarget` before the sprites, and the
+/// scene's clear.
+pub const BackgroundPass = @import("rendering/BackgroundPass.zig");
 /// Draws a `SceneTarget` over the whole of another target — the scene-to-screen blit, and where
 /// post-processing belongs.
 pub const FullscreenPass = @import("rendering/FullscreenPass.zig");
@@ -82,6 +85,7 @@ test {
     // is how a later test silently runs nowhere. Directories with a root of their own (`physics/`,
     // `scene/` via `scene_test.zig`) are reached through that root's own test block.
     _ = @import("rendering/BatchRenderer.zig");
+    _ = @import("rendering/BackgroundPass.zig");
     _ = @import("rendering/FullscreenPass.zig");
     _ = @import("rendering/SceneTarget.zig");
     _ = @import("rendering/TextureTable.zig");

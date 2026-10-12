@@ -13,10 +13,12 @@
 //! `count` and the pool's `textures` — and both consumers declared it twice, with nothing checking
 //! that the two matched.
 //!
-//! Handing out slots is *not* here. `BatchRenderer` assigns them from a hash map of texture handles;
-//! `FullscreenPass` gets them from `Context.writeOffscreenTarget`, which reserves a run per frame
-//! slot. Those have nothing in common but the table they index into.
+//! Handing out slots is the owner's choice of scheme. `Slots` is the one for plain textures — a slot
+//! per texture handle, assigned on first use — shared by `BatchRenderer` and `BackgroundPass`.
+//! `FullscreenPass` uses none of it: its sources are offscreen targets, one image per frame slot,
+//! and `Context.writeOffscreenTarget` reserves a run of elements per target instead.
 
+const std = @import("std");
 const core = @import("core");
 
 const Gpu = core.Gpu;
@@ -116,3 +118,40 @@ fn shaderDataBindings(capacity: u32) [2]Gpu.ShaderData.Binding {
         },
     };
 }
+
+/// A table element per texture handle, assigned and written the first time the texture is named.
+///
+/// The common path is a hash hit and no device call at all; only a texture this owner has never
+/// drawn costs a descriptor write. That write goes into a set that may already be bound and
+/// referenced by pending command buffers, which is legal only because the binding is `bindless`
+/// (update-after-bind plus update-unused-while-pending) and because an element is only ever written
+/// while *unused*: elements are handed out monotonically and never reassigned, so no live entry is
+/// ever overwritten.
+///
+/// Elements are not reclaimed when a texture is unloaded. Nothing samples an element it was not
+/// handed, so a stale entry is harmless, but an owner that churns through more than `capacity`
+/// distinct textures exhausts the table — that is eviction, and it belongs with streaming.
+pub const Slots = struct {
+    indices: std.AutoHashMapUnmanaged(Gpu.Texture.Handle, u32) = .empty,
+    next: u32 = 0,
+
+    pub fn deinit(self: *Slots, allocator: std.mem.Allocator) void {
+        self.indices.deinit(allocator);
+    }
+
+    /// `texture`'s element in `table`, assigning and writing one if it has none yet.
+    pub fn index(self: *Slots, allocator: std.mem.Allocator, gpu: Gpu.Context, table: TextureTable, texture: Gpu.Texture.Handle) !u32 {
+        const entry = try self.indices.getOrPut(allocator, texture);
+        if (entry.found_existing) return entry.value_ptr.*;
+        errdefer _ = self.indices.remove(texture);
+
+        if (self.next >= table.capacity) return error.TextureTableFull;
+
+        const element = self.next;
+        try table.writeTexture(gpu, element, texture);
+
+        self.next += 1;
+        entry.value_ptr.* = element;
+        return element;
+    }
+};
