@@ -9,7 +9,11 @@ Key pieces:
 - `application/` — the `Application(config)` interface (create/destroy/update/on_event/on_render
   function pointers) and `RuntimeContext(config)`, which is how an app reaches runtime services.
   The comptime parameter is `Config` from `src/config/root.zig` (`window_system`, `gpu`); it gates which fields and accessors exist, so calling a service that isn't enabled is
-  a `@compileError`, not a runtime failure. `application/reflect.zig` adapts a concrete
+  a `@compileError`, not a runtime failure.
+  - **`Config.gpu` says what the app needs — `rendering`, `presentation` — and only optionally which
+    backend** (`backend`, defaulting to Vulkan with its tuning: frames in flight, table sizes). The
+    flags used to live inside the Vulkan struct beside that tuning, so every app named the backend to
+    say it draws; they mean the same on any backend, so they are `GpuConfig`'s own. `application/reflect.zig` adapts a concrete
   `Application.zig`-style struct (with `onInit`/`onUpdate`/etc. methods) into the
   function-pointer interface. **`onInit` is the only place an app receives services** — everything
   else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.

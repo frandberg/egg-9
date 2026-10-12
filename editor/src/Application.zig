@@ -26,7 +26,7 @@ const Application = @This();
 
 pub const config = engine.application.Config{
     .window_system = .{ .glfw = .{} },
-    .gpu = .{ .vulkan = .{ .enable_rendering = true, .enable_presentation = true } },
+    .gpu = .{ .rendering = true, .presentation = true },
 };
 
 const RuntimeContext = engine.application.RuntimeContext(config);

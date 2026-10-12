@@ -145,7 +145,7 @@ The rules that come with it:
   vtable (`Buffer.Handle.next()`), so a fake needs a handle-keyed store before a second call means
   anything; and the subtle parts — which `destroy*` calls stall, which writes need a frame slot — are
   invisible to a fake by construction. A fake verifies agreement with the fake. The real device is
-  reachable headless (`enable_presentation = false`, no `wsi_api`), so there is no reason to.
+  reachable headless (`presentation = false`, no `wsi_api`), so there is no reason to.
   - **The exception: fake an interface of about one method when the subject is the *caller's*
     control flow.** `Frame` is one method, and `renderer2d/SpritePass.zig`'s `testFrame` is what lets
     `"draws do not survive a frame that failed"` drive `render`'s error path with no device.

@@ -9,7 +9,7 @@ const wsi = @import("window_system_integration.zig");
 const utils = @import("utils");
 const engine_core = @import("core");
 const config = @import("config");
-const VulkanConfig = config.VulkanConfig;
+const GpuConfig = config.GpuConfig;
 
 const Queue = @import("Queue.zig");
 const Limits = engine_core.Gpu.Limits;
@@ -75,7 +75,8 @@ const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
 const log = std.log.scoped(.vulkan_context);
 
-pub fn Core(comptime cfg: VulkanConfig) type {
+pub fn Core(comptime gpu_config: GpuConfig) type {
+    const cfg = gpu_config.backend.vulkan;
     return struct {
         gpa: std.mem.Allocator,
         vk_allocator: ?*const vk.AllocationCallbacks,
@@ -91,7 +92,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
         physical_device: vk.PhysicalDevice,
         device: Device,
         memory_allocator: vma.Allocator,
-        queues: Queue.Queues(queueConfig(cfg)),
+        queues: Queue.Queues(queueConfig(gpu_config)),
         /// Queried once. It was re-derived on every `limits()` call, with a fresh
         /// `getPhysicalDeviceProperties` round trip each time, for a value that cannot change.
         device_limits: Limits,
@@ -104,7 +105,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             wsi_api: ?config.WindowSystemApi,
             transfer_preference: common.TransferQueuePreference,
         ) !VulkanCore {
-            if (cfg.enable_presentation and wsi_api == null) {
+            if (gpu_config.presentation and wsi_api == null) {
                 return error.PresentationRequiresWindowSystemIntegration;
             }
             // Scratch for device enumeration and creation, all released when this returns. Nothing
@@ -125,7 +126,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             const vki = try gpa.create(vk.InstanceWrapper);
             errdefer gpa.destroy(vki);
             const vk_allocator: ?*const vk.AllocationCallbacks = null;
-            const requirements = requirementsFromConfig(cfg);
+            const requirements = requirementsFromConfig(gpu_config);
 
             // Validation layers are loaded by the Khronos loader; a dist build talks to MoltenVK
             // directly, so requesting them there fails instance creation with `LayerNotPresent`
@@ -181,7 +182,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
             errdefer device.destroyDevice(vk_allocator);
             log.info("Logical device created", .{});
 
-            var queues = try Queue.getQueueHandles(queueConfig(cfg), device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
+            var queues = try Queue.getQueueHandles(queueConfig(gpu_config), device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
             errdefer queues.deinit(device, vk_allocator);
 
             log.info("queue families: graphics={}, transfer={} ({s})", .{
@@ -255,7 +256,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
                 .graphics_queue = self.queues.graphicsRef(),
                 .transfer_queue = self.queues.transferRef(),
                 .transfer_is_dedicated = self.queues.transferIsDedicated(),
-                .present_queue = if (cfg.enable_presentation) self.queues.presentRef() else null,
+                .present_queue = if (gpu_config.presentation) self.queues.presentRef() else null,
             };
         }
 
@@ -264,7 +265,7 @@ pub fn Core(comptime cfg: VulkanConfig) type {
         }
 
         pub fn presentQueue(self: *VulkanCore) ?*Queue {
-            if (!cfg.enable_presentation) return null;
+            if (!gpu_config.presentation) return null;
             return self.queues.present();
         }
 
@@ -317,10 +318,10 @@ fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice) Limits {
     };
 }
 
-fn queueConfig(comptime cfg: VulkanConfig) Queue.Config {
+fn queueConfig(comptime gpu_config: GpuConfig) Queue.Config {
     return .{
         .graphics = true,
-        .present = cfg.enable_presentation,
+        .present = gpu_config.presentation,
         // Always requested. Where no dedicated family exists it resolves to the graphics family,
         // and uploads still submit on their own schedule — just without the parallelism.
         .transfer = true,
@@ -384,20 +385,20 @@ fn createInstance(
     return vk.InstanceProxy.init(instance_raw, vki);
 }
 
-fn requirementsFromConfig(cfg: VulkanConfig) DeviceRequirements {
+fn requirementsFromConfig(gpu_config: GpuConfig) DeviceRequirements {
     return .{
         .queue_roles = .{
             .graphics = true,
-            .present = cfg.enable_presentation,
+            .present = gpu_config.presentation,
             // Every Vulkan device has at least one transfer-capable family, so this never rules a
             // device out; it decides which family uploads land on.
             .transfer = true,
         },
         .features = .{
-            .dynamic_rendering = cfg.enable_rendering,
+            .dynamic_rendering = gpu_config.rendering,
             .synchronization_2 = true,
             .timeline_semaphore = true,
-            .descriptor_indexing = cfg.enable_rendering,
+            .descriptor_indexing = gpu_config.rendering,
             .buffer_device_address = true,
         },
     };

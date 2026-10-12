@@ -9,9 +9,9 @@ const Gpu = @import("core").Gpu;
 
 /// A headless device with a deliberately small texture table, so that exhausting or leaking it shows
 /// within a handful of creations.
-fn smallTable(comptime frames: u32, comptime textures: u32) @import("config").VulkanConfig {
+fn smallTable(comptime frames: u32, comptime textures: u32) @import("config").GpuConfig {
     var cfg = harness.headless(frames);
-    cfg.max_textures = textures;
+    cfg.backend.vulkan.max_textures = textures;
     return cfg;
 }
 

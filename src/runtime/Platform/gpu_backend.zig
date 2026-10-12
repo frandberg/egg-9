@@ -35,8 +35,8 @@ pub fn GpuBackend(
     comptime config: Gpu.Config,
 ) type {
     return union(core.GpuApi) {
-        const VulkanBackend = switch (config) {
-            .vulkan => |vulkan_config| vulkan.Backend(vulkan_config),
+        const VulkanBackend = switch (config.backend) {
+            .vulkan => vulkan.Backend(config),
         };
         vulkan: VulkanBackend,
 

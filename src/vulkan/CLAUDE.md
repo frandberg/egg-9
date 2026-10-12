@@ -25,7 +25,9 @@ Modules named `*_integration` (e.g. `vulkan/window_system_integration.zig`) inte
 two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be a subsystem boundary.
 
 - **Frame pacing is `VulkanConfig.max_frames_in_flight`, comptime, default 3.** The app declares it
-  beside `enable_rendering`, `Backend(cfg)` binds `const frames = cfg.max_frames_in_flight`, and
+  in `config.gpu.backend.vulkan` — the Vulkan tuning, apart from the backend-neutral `rendering` and
+  `presentation` flags on `GpuConfig` — `Backend(gpu_config)` binds `const frames =
+  cfg.max_frames_in_flight`, and
   every per-frame type takes it as `comptime frames: u32` and sizes its arrays `[frames]` exactly.
   There is **no ceiling and no `slot_count`** — both are gone, along with the
   `EGG9_MAX_FRAMES_IN_FLIGHT` reader and `core.Handles.max_frames_in_flight`. `Handles` carries no
@@ -147,7 +149,7 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
 - **The backend is tested against a real device, headless — `zig build test-gpu`.** The root
   `CLAUDE.md`'s `### Testing` holds the tiers; these are the facts that make this module's half work,
   each of which looked like a blocker:
-  - **Headless is a config, not a mode.** `enable_presentation = false` with `wsi_api = null` gives a
+  - **Headless is a config, not a mode.** `presentation = false` with `wsi_api = null` gives a
     real instance, device, VMA allocator and frame loop: `Loader.init(null, …)` skips WSI,
     `VulkanCore.init` adds no surface extensions or present queue, and `submit` collects swapchain
     sync only when presenting. Only a `.surface` attachment ever acquires a swapchain image.

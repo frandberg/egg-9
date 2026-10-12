@@ -28,7 +28,7 @@ const Loader = @import("../Loader.zig");
 ///
 /// Returns `error.SkipZigTest`, after printing why, when no Vulkan library can be opened. A skip is
 /// reported by the runner as a skip, never as a pass.
-pub fn device(comptime cfg: config.VulkanConfig) !*Backend(cfg) {
+pub fn device(comptime cfg: config.GpuConfig) !*Backend(cfg) {
     const Holder = Shared(cfg);
     if (Holder.failed) return error.SkipZigTest;
     if (Holder.state) |state| return &state.backend;
@@ -56,7 +56,7 @@ pub fn device(comptime cfg: config.VulkanConfig) !*Backend(cfg) {
     return &state.backend;
 }
 
-fn Shared(comptime cfg: config.VulkanConfig) type {
+fn Shared(comptime cfg: config.GpuConfig) type {
     return struct {
         // Heap-allocated so the backend never moves: `gpuContext()` hands out a pointer to it.
         const State = struct {
@@ -70,11 +70,11 @@ fn Shared(comptime cfg: config.VulkanConfig) type {
 }
 
 /// The configs the tests use, named once so two tests asking for depth 3 share one device.
-pub fn headless(comptime frames: u32) config.VulkanConfig {
+pub fn headless(comptime frames: u32) config.GpuConfig {
     return .{
-        .enable_rendering = true,
-        .enable_presentation = false,
-        .max_frames_in_flight = frames,
+        .rendering = true,
+        .presentation = false,
+        .backend = .{ .vulkan = .{ .max_frames_in_flight = frames } },
     };
 }
 

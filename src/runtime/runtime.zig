@@ -17,9 +17,7 @@ const GpuBackend = gpu_backend.GpuBackend;
 pub fn Runtime(comptime config: Config) type {
     config.validate();
 
-    const ConfiguredGpuBackend = GpuBackend(config.gpu orelse core.Gpu.Config{
-        .vulkan = .{ .enable_rendering = false, .enable_presentation = false },
-    });
+    const ConfiguredGpuBackend = GpuBackend(config.gpu orelse core.Gpu.Config{});
 
     return struct {
         allocator: std.mem.Allocator,
@@ -73,7 +71,7 @@ pub fn Runtime(comptime config: Config) type {
             errdefer allocator.destroy(runtime);
 
             const window_system_api: ?core.WindowSystemApi = if (config.window_system) |ws| std.meta.activeTag(ws) else null;
-            const gpu_api: ?core.GpuApi = if (config.gpu) |gfx| std.meta.activeTag(gfx) else null;
+            const gpu_api: ?core.GpuApi = if (config.gpu) |gfx| std.meta.activeTag(gfx.backend) else null;
 
             // Everything that owns nothing yet, so the fields below can be filled in place. `is_running`
             // in particular has to hold its initial value before `shutdown.install` takes its address —

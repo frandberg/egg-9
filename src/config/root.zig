@@ -3,9 +3,9 @@ const builtin = @import("builtin");
 pub const GpuApi = enum { vulkan };
 pub const WindowSystemApi = enum { glfw };
 
+/// The Vulkan backend's tuning — what only Vulkan has an opinion on. What the app *needs* of a GPU,
+/// rendering and presentation, is on `GpuConfig`, the same whatever backend is chosen.
 pub const VulkanConfig = struct {
-    enable_rendering: bool,
-    enable_presentation: bool,
     enable_validation_layers: bool = builtin.mode == .debug or builtin.mode == .safe,
     /// How many frames the CPU may run ahead before waiting on the GPU. Every per-frame resource
     /// creates exactly this many slots, so this is a real resource multiplier and not a capacity
@@ -14,7 +14,7 @@ pub const VulkanConfig = struct {
     /// pathological for input latency; `Backend` rejects depths outside 1..8 at compile time.
     ///
     /// **Not a `comptime` field**, deliberately. The value is already comptime-*known* because
-    /// `Backend` takes `comptime cfg: VulkanConfig`, which is what lets it be an array length.
+    /// `Backend` takes its config at comptime, which is what lets it be an array length.
     /// Marking the field `comptime` would pin it to this default and no app could pick 1, 2 or 4 —
     /// the opposite of the point.
     max_frames_in_flight: u32 = 3,
@@ -31,19 +31,30 @@ pub const VulkanConfig = struct {
 
 pub const GlfwConfig = struct {};
 
-pub const GpuConfig = union(GpuApi) {
-    vulkan: VulkanConfig,
+/// What an app needs of a GPU, and which backend provides it.
+///
+/// **Capabilities here, tuning in the backend's own struct — a split.** This was `union(GpuApi) {
+/// vulkan: VulkanConfig }` with `enable_rendering` and `enable_presentation` inside the Vulkan struct,
+/// beside frames in flight and table sizes, so every app named the backend to say that it draws:
+/// `.gpu = .{ .vulkan = .{ .enable_rendering = true, … } }`. The flags mean the same on any backend,
+/// so they are fields of this; the backend defaults, and an app names it only to tune it.
+pub const GpuConfig = struct {
+    /// Record frames: a frame loop, command buffers, render passes.
+    rendering: bool = false,
+    /// Present frames to windows' surfaces. Needs `rendering`, and a window system.
+    presentation: bool = false,
+    backend: Backend = .{ .vulkan = .{} },
+
+    pub const Backend = union(GpuApi) {
+        vulkan: VulkanConfig,
+    };
 
     pub fn enableRendering(self: GpuConfig) bool {
-        return switch (self) {
-            .vulkan => |backend_config| backend_config.enable_rendering,
-        };
+        return self.rendering;
     }
 
     pub fn enablePresentation(self: GpuConfig) bool {
-        return switch (self) {
-            .vulkan => |backend_config| backend_config.enable_presentation,
-        };
+        return self.presentation;
     }
 };
 
@@ -54,8 +65,8 @@ pub const WindowSystemConfig = union(WindowSystemApi) {
 /// What the engine builds in. A field is optional here only when a *platform* may not provide it —
 /// a headless build has no window system and no GPU. Subsystems with no such constraint (the asset
 /// manager, for one) are always present; where they depend on an optional system, the individual
-/// *operation* is gated instead. See `core.Assets`, whose `texture` is a compile error without
-/// a GPU while `shaderCode` is always available.
+/// *operation* is gated instead. See `core.Assets`, whose texture and atlas loads fail with
+/// `error.NeedsGpu` without a GPU while scenes, tilemaps and shaders always load.
 pub const Config = struct {
     window_system: ?WindowSystemConfig = null,
     gpu: ?GpuConfig = null,

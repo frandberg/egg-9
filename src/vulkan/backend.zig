@@ -18,12 +18,15 @@ const rendering = engine_core.rendering;
 const wsi = @import("window_system_integration.zig");
 const Gpu = engine_core.Gpu;
 const config = @import("config");
-const VulkanConfig = config.VulkanConfig;
+const GpuConfig = config.GpuConfig;
 
-pub fn Backend(comptime cfg: VulkanConfig) type {
-    if (!cfg.enable_rendering and cfg.enable_presentation) {
-        @compileError("Vulkan presentation requires rendering to be enabled. Set config.enable_rendering = true.");
+/// The Vulkan backend for `gpu_config`: its capabilities from the config's flags, its tuning from
+/// `gpu_config.backend.vulkan`.
+pub fn Backend(comptime gpu_config: GpuConfig) type {
+    if (!gpu_config.rendering and gpu_config.presentation) {
+        @compileError("Vulkan presentation requires rendering to be enabled. Set config.gpu.rendering = true.");
     }
+    const cfg = gpu_config.backend.vulkan;
     // The depth is a real resource multiplier now that per-frame arrays are sized exactly to it —
     // `n` command pools, `n` images per offscreen target, `n` whole allocations per dynamic buffer —
     // so the old runtime range check becomes a compile error. The upper bound is not about array
@@ -33,7 +36,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         @compileError("VulkanConfig.max_frames_in_flight must be between 1 and 8.");
     }
     const frames = cfg.max_frames_in_flight;
-    const VulkanCore = core.Core(cfg);
+    const VulkanCore = core.Core(gpu_config);
 
     return struct {
         allocator: std.mem.Allocator,
@@ -41,7 +44,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         transfer_ctx: TransferContext,
         resource_manager: ResourceManager(frames),
         upload_lock: std.atomic.Mutex,
-        render_ctx: if (cfg.enable_rendering) RenderContext(frames) else void,
+        render_ctx: if (gpu_config.rendering) RenderContext(frames) else void,
 
         const VulkanBackend = @This();
 
@@ -72,10 +75,10 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             });
             errdefer resource_manager.deinit();
 
-            var render_ctx: if (cfg.enable_rendering) RenderContext(frames) else void = if (cfg.enable_rendering)
+            var render_ctx: if (gpu_config.rendering) RenderContext(frames) else void = if (gpu_config.rendering)
                 try RenderContext(frames).init(allocator, core_handles)
             else {};
-            errdefer if (cfg.enable_rendering) render_ctx.deinit();
+            errdefer if (gpu_config.rendering) render_ctx.deinit();
 
             return VulkanBackend{
                 .allocator = allocator,
@@ -93,7 +96,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             };
             self.lockUploads();
             defer self.unlockUploads();
-            if (cfg.enable_rendering) {
+            if (gpu_config.rendering) {
                 self.render_ctx.deinit();
             }
             self.resource_manager.deinit();
@@ -106,7 +109,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         }
 
         pub fn createSurfaceForGlfwWindow(self: *VulkanBackend, window: *wsi.GlfwWindow, surface_handle: Gpu.SurfaceHandle) anyerror!void {
-            if (!cfg.enable_presentation) {
+            if (!gpu_config.presentation) {
                 @compileError("Surface creation requires presentation to be enabled in the GPU config.");
             }
             const surface = try wsi.createSurfaceForGlfwWindow(window, self.core.instance.handle);
@@ -131,9 +134,9 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         /// The frame submission: render work plus presentation sync. Uploads are deliberately not
         /// part of it — they go to the transfer queue on their own schedule (`flushUploads`).
         pub fn submit(self: *VulkanBackend) !void {
-            errdefer if (cfg.enable_rendering) self.renderContext().cancelFrame();
+            errdefer if (gpu_config.rendering) self.renderContext().cancelFrame();
 
-            if (!cfg.enable_rendering) return;
+            if (!gpu_config.rendering) return;
 
             // Composed here rather than accumulated by a shared builder: the frame submission has a
             // fixed shape — the command buffers recorded this frame, one wait/signal pair per
@@ -146,7 +149,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
 
             try self.renderContext().commandBuffers(&command_buffers, arena);
 
-            if (cfg.enable_presentation) {
+            if (gpu_config.presentation) {
                 try self.resource_manager.collectSwapchainSync(arena, &wait_binary, &signal_binary);
             }
 
@@ -181,7 +184,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             // Only after the submit succeeded does anything get a ticket; a failed submit leaves
             // every slot as it was, with nothing to un-cancel.
             self.renderContext().finishFrame(ticket);
-            if (cfg.enable_presentation) {
+            if (gpu_config.presentation) {
                 self.resource_manager.setSwapchainSubmissionTicket(ticket);
             }
         }
@@ -206,7 +209,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         }
 
         pub fn present(self: *VulkanBackend) !void {
-            if (!cfg.enable_presentation) {
+            if (!gpu_config.presentation) {
                 @compileError("Presentation is not enabled in the GPU config.");
             }
             try self.resource_manager.presentSurfaces();
@@ -220,7 +223,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         }
 
         fn renderContext(self: *VulkanBackend) *RenderContext(frames) {
-            if (!cfg.enable_rendering) {
+            if (!gpu_config.rendering) {
                 @compileError("RenderContext is not available because rendering is disabled in the configuration.");
             }
             return &self.render_ctx;
