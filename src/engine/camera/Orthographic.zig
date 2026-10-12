@@ -191,6 +191,18 @@ pub fn screenToWorld(self: Orthographic, pixel: math.Vec2f, target_size: math.Si
     };
 }
 
+/// The pixel `world` lands on, on a target of `target_size` — the inverse of `screenToWorld`, kept as
+/// a pair so neither caller re-derives the other's half. Through `viewProjectionMatrix` itself, so it
+/// agrees with where the shader actually draws. For overlays drawn in pixels over the scene: an
+/// editor's selection outline, a debug label.
+pub fn worldToScreen(self: Orthographic, world: math.Vec2f, target_size: math.Size2Du) math.Vec2f {
+    const clip = math.Matrix.mulVecAffine(self.viewProjectionMatrix(target_size), math.Vec3f{ .x = world.x, .y = world.y, .z = 0 });
+    return .{
+        .x = (clip.x + 1.0) * 0.5 * @as(f32, @floatFromInt(target_size.width)),
+        .y = (clip.y + 1.0) * 0.5 * @as(f32, @floatFromInt(target_size.height)),
+    };
+}
+
 pub fn viewProjectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4f {
     return math.Matrix.mulMat(self.projectionMatrix(target_size), self.view_matrix);
 }
@@ -406,4 +418,16 @@ test "the top-left pixel is up and to the left of the camera" {
     // fit_height 2 on a 2:1 target: four units wide, two tall, centred on the origin.
     try std.testing.expectApproxEqAbs(@as(f32, -2), corner.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 1), corner.y, 1e-6);
+}
+
+test "worldToScreen and screenToWorld are inverses" {
+    const camera = Orthographic.init(.{
+        .projection = .{ .fit_width = 5 },
+        .transform = .{ .translation = .{ .x = -1, .y = 4, .z = 0 }, .rotation = -1.2, .scale = .{ .x = 0.5, .y = 0.5 } },
+    });
+    const size = math.Size2Du{ .width = 300, .height = 500 };
+    const pixel = math.Vec2f{ .x = 37, .y = 410 };
+    const there_and_back = camera.worldToScreen(camera.screenToWorld(pixel, size), size);
+    try std.testing.expectApproxEqAbs(pixel.x, there_and_back.x, 1e-3);
+    try std.testing.expectApproxEqAbs(pixel.y, there_and_back.y, 1e-3);
 }

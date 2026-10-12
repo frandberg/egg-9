@@ -211,7 +211,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ core_import, asset_import, math_import, zigimg_import, engine_import },
     });
 
-    const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, shader_compiler);
+    const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import, shader_compiler);
 
     return .{
         .engine = engine,
@@ -345,6 +345,7 @@ fn createImgui(
     engine_import: std.Build.Module.Import,
     core_import: std.Build.Module.Import,
     math_import: std.Build.Module.Import,
+    utils_import: std.Build.Module.Import,
     shader_compiler: *std.Build.Step.Compile,
 ) *std.Build.Module {
     const imgui_source = b.dependency("imgui", .{}).path(".");
@@ -393,7 +394,7 @@ fn createImgui(
         .root_source_file = b.path("src/imgui/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ engine_import, core_import, math_import, .{ .name = "cimgui", .module = cimgui } },
+        .imports = &.{ engine_import, core_import, math_import, utils_import, .{ .name = "cimgui", .module = cimgui } },
     });
     integration.addAnonymousImport("imgui_vert_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/shaders/imgui.vert"), .vertex, "imgui.vert.spv"),

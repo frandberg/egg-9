@@ -10,9 +10,13 @@ pub const c = @import("cimgui");
 pub const Gui = @import("Gui.zig");
 pub const Platform = @import("Platform.zig");
 pub const Renderer = @import("Renderer.zig");
+/// Edit any plain-data value with widgets chosen by reflection — an authored entity, a settings
+/// struct. See its header for the vocabulary it shares with the scene serializer.
+pub const inspector = @import("inspector.zig");
 
 test {
     _ = @import("Gui.zig");
     _ = @import("Platform.zig");
     _ = @import("Renderer.zig");
+    _ = @import("inspector.zig");
 }
