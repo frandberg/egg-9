@@ -11,6 +11,8 @@ const program_log = @import("log.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig").History(Scene);
 const clipboard = @import("clipboard.zig");
+const Catalog = @import("Catalog.zig");
+const Widgets = @import("widgets.zig").Widgets(config);
 
 const ig = imgui.ig;
 const math = engine.math;
@@ -68,6 +70,10 @@ confirm: ?enum { quit, revert } = null,
 log_lines: [program_log.Buffer.lines_kept]program_log.Buffer.Line = undefined,
 log_show_debug: bool = false,
 atlases: engine.AtlasSet(config),
+/// The game's atlases and tilemaps by name, from its registry: what the inspector's pickers offer.
+catalog: Catalog,
+/// The sprite picker's filter text, kept while the picker is open.
+sprite_filter: [32:0]u8 = @splat(0),
 /// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
 /// the inspector is on screen the same frame with nothing to keep in step.
 scene: Scene,
@@ -158,6 +164,9 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var tilemaps: engine.TilemapSet(config) = .init(ctx.allocator, ctx.assets());
     errdefer tilemaps.deinit();
 
+    var catalog = readCatalog(ctx.allocator, ctx.io);
+    errdefer catalog.deinit();
+
     var scene = try readScene(ctx.allocator, ctx.io);
     errdefer scene.deinit();
 
@@ -176,6 +185,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .camera = .init(.{ .projection = .{ .fixed_scale = game.pixels_per_unit } }),
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ game.pixels_per_unit / 8, game.pixels_per_unit * 8 } },
         .atlases = atlases,
+        .catalog = catalog,
         .tilemaps = tilemaps,
         .scene = scene,
         .history = .init(ctx.allocator),
@@ -196,6 +206,7 @@ pub fn onDeinit(self: *Application) void {
     self.selection.deinit(self.runtime_ctx.allocator);
     self.history.deinit();
     self.scene.deinit();
+    self.catalog.deinit();
     self.atlases.deinit();
     // ImGui writes the layout file as it goes, so the path outlives the context.
     self.gui.destroy();
@@ -767,59 +778,92 @@ fn deleteSelection(self: *Application) void {
 fn inspectorPanel(self: *Application) void {
     defer ig.end();
     if (!ig.begin(layout.inspector, null, .{})) return;
-    const uuid = self.selection.primary orelse {
+    const primary = self.selection.primary orelse {
         ig.textDisabled("Nothing selected. Click a sprite, or pick one in the Hierarchy.");
         return;
     };
-    if (!self.scene.contains(uuid)) return;
+    if (!self.scene.contains(primary)) return;
     var text: [40]u8 = undefined;
-    ig.textDisabled("%s", (std.fmt.bufPrintSentinel(&text, "{f}", .{uuid}, 0) catch unreachable).ptr);
+    ig.textDisabled("%s", (std.fmt.bufPrintSentinel(&text, "{f}", .{primary}, 0) catch unreachable).ptr);
     if (self.selection.count() > 1) {
         ig.sameLine();
         ig.textDisabled("(%d selected)", @as(c_int, @intCast(self.selection.count())));
     }
 
-    // One header per component the entity has, each edited by reflection; closing a header removes
-    // the component.
+    var widgets: Widgets = .{ .catalog = &self.catalog, .atlases = &self.atlases, .gui = self.gui, .filter = &self.sprite_filter };
+    const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
+
+    // One header per component every selected entity has, showing the primary's. An edit is made to
+    // the primary and carried to the others leaf by leaf (`copyChanged`), so dragging X moves each
+    // along X and leaves its own Y. Closing a header removes the component from all of them.
     const info = @typeInfo(Components).@"struct";
     inline for (info.field_names, info.field_types) |name, T| {
         const component = @field(Scene.Component, name);
-        if (self.scene.get(uuid, component)) |value| {
+        if (self.selectionHas(component) == .all) {
+            const value = self.scene.get(primary, component).?;
             ig.pushID(name);
             defer ig.popID();
             var keep = true;
-            if (ig.collapsingHeaderBoolPtr(name, &keep, .{ .default_open = true })) {
-                _ = imgui.inspector.editFields(T, value);
+            if (ig.collapsingHeaderBoolPtr(comptime imgui.inspector.title(name), &keep, .{ .default_open = true })) {
+                const before = value.*;
+                if (inspector.editFields(T, value)) {
+                    for (self.selection.uuids()) |uuid| {
+                        if (uuid.eql(primary)) continue;
+                        imgui.inspector.copyChanged(T, &before, value, self.scene.get(uuid, component).?);
+                    }
+                }
             }
-            if (!keep) {
+            if (!keep) for (self.selection.uuids()) |uuid| {
                 _ = self.scene.remove(uuid, component);
-            }
+            };
         }
     }
 
     ig.separator();
+    // What some selected entity lacks; adding it gives each that lacks it the default.
     if (ig.beginCombo("##add", "Add component", .{})) {
         defer ig.endCombo();
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
-            if (!self.scene.has(uuid, component) and ig.selectable(name)) {
-                self.scene.add(uuid, component, imgui.inspector.defaultValue(T)) catch unreachable;
+            if (self.selectionHas(component) != .all and ig.selectable(comptime imgui.inspector.title(name))) {
+                for (self.selection.uuids()) |uuid| {
+                    if (!self.scene.has(uuid, component)) self.scene.add(uuid, component, imgui.inspector.defaultValue(T)) catch unreachable;
+                }
             }
         }
     }
+    if (self.selection.count() > 1) {
+        // Components only some of the selection has are not shown, so say so rather than let them seem
+        // missing.
+        var partial: usize = 0;
+        inline for (info.field_names) |name| {
+            if (self.selectionHas(@field(Scene.Component, name)) == .some) partial += 1;
+        }
+        if (partial > 0) ig.textDisabled("%d component(s) on only some of the selection are not shown.", @as(c_int, @intCast(partial)));
+    }
 
-    // A typo in a sprite name is the likely edit mistake, and the viewport alone would only show the
-    // sprite vanishing.
-    if (self.scene.has(uuid, transform_component) and self.scene.has(uuid, sprite_component)) {
-        if (self.resolve(uuid)) |_| {} else |err| {
+    // A name the atlas lacks — from an older export, or typed into the file — would otherwise show only
+    // as the sprite vanishing from the viewport.
+    if (self.scene.has(primary, transform_component) and self.scene.has(primary, sprite_component)) {
+        if (self.resolve(primary)) |_| {} else |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
         }
     }
-    if (tilemap_component) |component| if (self.scene.has(uuid, component) and self.scene.has(uuid, transform_component)) {
-        if (self.tile_cache.get(uuid)) |cache| if (cache.failure) |err| {
+    if (tilemap_component) |component| if (self.scene.has(primary, component) and self.scene.has(primary, transform_component)) {
+        if (self.tile_cache.get(primary)) |cache| if (cache.failure) |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw tilemap: %s", @errorName(err).ptr);
         };
     };
+}
+
+/// Whether every selected entity has `component`, some do, or none.
+fn selectionHas(self: *Application, comptime component: Scene.Component) enum { all, some, none } {
+    var with: usize = 0;
+    for (self.selection.uuids()) |uuid| {
+        if (self.scene.has(uuid, component)) with += 1;
+    }
+    if (with == 0) return .none;
+    return if (with == self.selection.count()) .all else .some;
 }
 
 /// The selection outline and collider shapes, drawn by ImGui over the viewport's image.
@@ -1056,6 +1100,20 @@ fn revert(self: *Application) !void {
 
 /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
 /// `zig build` turns it into the artifact the game loads.
+/// The game's registry as a catalog, or an empty one — with a warning, since the editor still edits
+/// without names, showing uuids where they would be.
+fn readCatalog(allocator: std.mem.Allocator, io: std.Io) Catalog {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, options.registry_path, allocator, .limited(4 << 20)) catch |err| {
+        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
+        return .empty(allocator);
+    };
+    defer allocator.free(bytes);
+    return Catalog.parse(allocator, bytes) catch |err| {
+        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
+        return .empty(allocator);
+    };
+}
+
 fn readScene(allocator: std.mem.Allocator, io: std.Io) !Scene {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, options.scene_path, allocator, .limited(16 << 20));
     defer allocator.free(bytes);

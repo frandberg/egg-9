@@ -47,6 +47,8 @@ pub fn add(
     // Absolute, because the editor is run from wherever `zig-out` is and must still find the source.
     const editor_options = b.addOptions();
     editor_options.addOption([:0]const u8, "scene_path", b.root.joinStringZ(b.allocator, scene_path) catch @panic("OOM"));
+    // The registry's *source*, for asset names: the manifest a build installs knows uuids and files only.
+    editor_options.addOption([:0]const u8, "registry_path", b.root.joinStringZ(b.allocator, project.registry_path) catch @panic("OOM"));
 
     const imports = [_]std.Build.Module.Import{
         .{ .name = "egg-9", .module = engine_modules.engine },

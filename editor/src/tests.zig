@@ -1,5 +1,5 @@
 //! The editor's tests: its own logic that needs no window and no device — the viewport's mappings and
-//! input routing, and as they arrive selection, history and the clipboard. A root of its own because the
+//! input routing, selection, history, the clipboard, the asset catalog and sprite thumbnails. A root of its own because the
 //! editor's root module is a whole app, which a test binary cannot be.
 
 test {
@@ -8,4 +8,6 @@ test {
     _ = @import("Selection.zig");
     _ = @import("History.zig");
     _ = @import("clipboard.zig");
+    _ = @import("Catalog.zig");
+    _ = @import("widgets.zig");
 }

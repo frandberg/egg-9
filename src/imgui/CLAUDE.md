@@ -68,15 +68,50 @@ first user; any app may import it.
   `init`, as the 2D renderer's blit does), or every colour washes out. Blending then happens in the output's
   space, which means an sRGB and a unorm output produce *different* overlaps by design — so the golden
   test keeps a reference per output encoding, and its probes derive both.
-- **`inspector.zig` edits any plain-data value by reflection**: the scene serializer's type walk,
-  aimed at widgets. Same vocabulary — `BoundedString` and `Uuid` by type identity, tagged unions only,
-  pointers rejected at compile time. **A colour is a `math.Color`, recognised by type**, and gets a
-  picker; a `Vec4f` is four sliders whatever its field is called. It used to be a name guess — a
-  `Vec4f` called `tint` or `color` — which is exactly the knowledge a component type now carries.
-  `special` is the one classifier for these, and its test fails without the `Color` arm. `editFields`
-  edits a component that is not a plain struct (an enum, a name, a colour) as itself. `defaultValue` exists because `std.mem.zeroes` refuses a tagged
-  union, which is exactly what turning on an optional collider produces; it is public because the
-  editor's "Add component" fills a new component with it.
+- **`inspector.zig` edits any plain-data value: the app's widgets, then the engine's panels, then
+  reflection.** The reflection is the scene serializer's type walk aimed at widgets, with the same
+  vocabulary — `BoundedString` and `Uuid` by type identity, tagged unions only, pointers rejected at
+  compile time — so a component or field a game adds is editable with no UI written for it.
+  - **A widget comes from a type, never from a field's name.** A `math.Color` gets an RGBA picker with
+    an alpha bar because it is a `Color`; a `Vec4f` is four floats whatever it is called. It used to be
+    a name guess — a `Vec4f` called `tint` or `color` — which is exactly the knowledge a component
+    type now carries. `special` is the one classifier for these, and its test fails without the `Color`
+    arm.
+  - **The engine's components have panels of their own**, recognised by type like the colour:
+    `scene.Transform` as position X/Y/Z, rotation in degrees and scale X/Y; `physics.BodyDesc` as kind,
+    shape and size, offset, sensor and one-way, with material and filtering under a collapsed
+    "Advanced". Reflection showed the rotation in radians, the shape as a union with a zero-sized
+    payload on every switch, and the mask as 4294967295. Switching shape now keeps the size (a circle
+    becomes the box around it); layers and masks are hex.
+  - **Axes are coloured red, green, blue** — X, Y, Z as every 3D tool and gizmo colours them — each a
+    button that puts that axis back (0 for a position, 1 for a scale) beside its drag field. Every
+    `Vec2f`/`Vec3f` gets them, so a collider's offset reads like a position.
+  - **Fields are rows of a two-column table, label left, widget filling the right** — the property
+    grid every inspector converges on: labels line up whatever their length, and a widget gets the
+    width instead of sharing it with a label after it. A nested struct is a row that opens, its fields
+    indented under it (ImGui indents only a table's first column). Labels are field names read as
+    words (`title`: `gravity_scale` is "Gravity scale").
+  - **`Inspector(Overrides)` lets an app supply widgets for types it knows better** — the editor's
+    sprite picker knows the game's atlases, which this module cannot. `Overrides.handles(T)` is asked
+    **at every level of the walk**, before the engine's panels, so the picker appears wherever a
+    `SpriteRef` is — inside the engine's `Sprite`, inside a game's own component — not only where a
+    component is one. Asking only at the top was the obvious first version; the test fails against it.
+    An override draws its own rows (`row`, `beginGroup`/`endGroup`); a `null` label means it is the
+    whole of what is edited — a component under its header — and draws its rows with no group.
+    `plain` (and the free `edit`/`editFields`) is the inspector with no overrides.
+  - **`copyChanged` is how one edit applies to a selection**: every leaf that differs between a value
+    before and after an edit is copied into another value, and nothing else — drag one entity's X and
+    each selected entity takes that X and keeps its own Y, as in Unity. Vectors and colours are walked,
+    so an axis or a channel carries alone; a union switched to another variant, or edited in one the
+    target does not have, is copied whole. Compared by `scene.eql`. Each rule is tested and inverted.
+  - **The widget tests run a real ImGui frame, headless.** A context with `renderer_has_textures` set
+    builds its font atlas lazily and only *asks* for textures in the draw data, which a test never
+    reads — so `newFrame`, a window, the walk and `render` run with no device and no font upload, and
+    ImGui's own checks (an unbalanced ID or tree push asserts) run with them. That is what lets the
+    override test drive the real walk rather than a classifier that restates it.
+  - `defaultValue` exists because `std.mem.zeroes` refuses a tagged union, which is exactly what turning
+    on an optional collider produces; it is public because the editor's "Add component" fills a new
+    component with it.
 - **Gizmos are ImGuizmo, through `gizmo.zig`** — move, turn and scale handles over a view. Its API is
   C++ in a namespace, which the bindings generator does not reach, so `gizmo/shim.cpp` exposes the
   calls an orthographic editor uses as C and `gizmo.zig` declares them by hand. `Operation`'s bits are
@@ -127,7 +162,8 @@ first user; any app may import it.
   it asked the renderer to make) keep the linear sampler their anti-aliasing assumes. Golden-tested by
   a probe either side of a texel boundary, which the linear sampler fails.
 - **Tests**: `zig build test` covers the device-free parts (key and cursor mapping, clip-rect
-  conversion, texture ids, inspector type recognition, which events ImGui keeps). `zig build test-golden` renders a fixed frame
+  conversion, texture ids, inspector type recognition and `copyChanged`, which events ImGui keeps) and
+  the inspector's walk through a headless ImGui frame. `zig build test-golden` renders a fixed frame
   — fills, an alpha overlap, a clip, text — through both output encodings and at depth 3 with a decoy,
   against probes and `tests/rendering/references/imgui_{srgb,unorm}.png`. Inverted: skipping the
   decode, skipping the scissor, and slot-0 buffer addresses each fail it.

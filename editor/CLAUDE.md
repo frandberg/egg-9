@@ -48,11 +48,37 @@ integration's rules.
   into `Scene`'s entities and the viewport resolves each one afresh, so an edit is on screen the frame
   it is made and there is no second copy to keep in step. Resolution failures (a sprite name typed
   half-way) skip that entity and show the error under the inspector rather than failing the frame.
-- **The inspector is reflection, not hand-written UI** — one collapsing header per component the
-  entity has, each through `imgui_integration.inspector.editFields`, which walks the same types the
-  scene serializer does. Closing a header removes the component; "Add component" lists the absent ones
-  and fills a new one with `inspector.defaultValue`. A component or field the game adds is editable
-  with no editor change, and a `Color` gets a picker because of its type.
+- **The inspector is a panel per component type, and reflection for the rest** — one collapsing
+  header per component, each through `imgui_integration.inspector` (`src/imgui/CLAUDE.md`): the
+  engine's panels for `Transform` (X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection for what
+  the game adds, so a new component or field is editable with no editor change. Closing a header
+  removes the component; "Add component" lists the absent ones and fills a new one with
+  `inspector.defaultValue`.
+  - **The editor's own widgets are what needs the game's assets (`widgets.zig`)**, handed to the
+    inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a
+    list with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map is picked by
+    name. A sprite name used to be typed, and drew nothing until it was right; an atlas was a uuid. The
+    engine's `Sprite` is drawn flat — atlas, sprite, preview, tint — rather than as a row called "Ref"
+    that opens. A handle the registry lacks shows as its uuid and is never loaded, which would only fail
+    every frame.
+  - **Thumbnails are drawn upright and trimmed where they were**: a rotated sprite's four corners take
+    its page rect's corners one step round (`uvCorners`, the sprite pass's shift), and a trimmed one sits
+    inside its fitted, untrimmed bounds (`contentRect`). Both tested, each inverted twice — rotation
+    ignored and turned the wrong way; trim ignored and not centred.
+  - **Names come from the registry (`Catalog.zig`)**, read once at startup from the source registry
+    (`editor_options.registry_path`, made absolute like the scene's). The manifest a build installs
+    maps uuids to files and knows no names. An asset added with `asset-reg` while the editor runs
+    appears at the next start, which is also when the build has made its artifact. No registry, no
+    names — a warning, and uuids where names would be.
+  - **With several entities selected, the inspector shows the components all of them have**, the
+    primary's values in them; an edit is made to the primary and carried to the others leaf by leaf
+    (`inspector.copyChanged`), so dragging X moves each to that X and leaves its own Y — Unity's rule.
+    Closing a header removes the component from all of them, "Add component" adds it to each that lacks
+    it, and a line says how many components only some of them have. **Mixed values are not shown**:
+    the fields show the primary's, and only a changed field is carried.
+  - Checked by a temporary patch that selected every entity of the level in turn, then all four crates,
+    then one: every panel drew under ImGui's own checks, and the catalog listed one atlas and three
+    tilemaps.
 - **Entities are listed by their `name` component**, or by uuid when they have none. "New" makes an
   empty entity; "Duplicate" copies every selected entity; "Delete" takes every selected entity.
 - **Copy, cut and paste carry a scene file (`clipboard.zig`)** — the selected entities saved in the
@@ -220,6 +246,6 @@ integration's rules.
   `Scene.save` byte for byte the same way, after each format change): an unmodified save is byte-identical to the file (the scene writer is
   deterministic and the file was normalised to its output), and changing one tint then saving diffs
   exactly that one line. Both were checked with a temporary patch that saved at startup.
-- Not yet: an asset browser (until it exists, duplicating an entity is the only way to a valid
-  `SpriteRef`), multiple scenes, gizmos for dragging in the viewport, and a "Run standalone" button
+- Not yet: an asset browser to drag sprites from (sprites are picked in the inspector meanwhile),
+  multiple scenes, gizmos for dragging in the viewport, and a "Run standalone" button
   launching the shell as its own process.

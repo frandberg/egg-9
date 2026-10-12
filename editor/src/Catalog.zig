@@ -1,0 +1,99 @@
+//! The game's assets by name, read from its registry: what the inspector's pickers list, and how a
+//! handle in the scene is shown as something a person recognises.
+//!
+//! **The registry, not the manifest or the asset manager.** A handle is a uuid, and only the
+//! registry — the hand-authored source list — says what each one is called; the manifest a build
+//! installs maps uuids to artifact files and knows no names. Read once at startup, so an asset added
+//! with `asset-reg` while the editor runs appears on the next start, which is also when the build that
+//! makes its artifact has run.
+
+const std = @import("std");
+const engine = @import("egg-9");
+
+const Catalog = @This();
+
+pub fn Named(comptime Handle: type) type {
+    return struct {
+        name: [:0]const u8,
+        handle: Handle,
+        /// Relative to the registry's directory, as the registry stores it.
+        source_path: []const u8,
+    };
+}
+
+pub const Atlas = Named(engine.asset.AtlasHandle);
+pub const Tilemap = Named(engine.asset.TilemapHandle);
+
+arena: std.heap.ArenaAllocator,
+/// By name, so a picker lists them in an order a person can scan.
+atlases: []const Atlas = &.{},
+tilemaps: []const Tilemap = &.{},
+
+/// Nothing to pick from: the editor still runs, showing handles as uuids.
+pub fn empty(allocator: std.mem.Allocator) Catalog {
+    return .{ .arena = .init(allocator) };
+}
+
+pub fn parse(allocator: std.mem.Allocator, registry_bytes: []const u8) !Catalog {
+    var catalog: Catalog = .empty(allocator);
+    errdefer catalog.deinit();
+    const arena = catalog.arena.allocator();
+    const registry = try engine.asset.Registry.parse(arena, registry_bytes);
+    var atlases: std.ArrayList(Atlas) = .empty;
+    var tilemaps: std.ArrayList(Tilemap) = .empty;
+    for (registry.entries.items) |entry| {
+        const name = try arena.dupeSentinel(u8, entry.name, 0);
+        switch (entry.handle()) {
+            .atlas => |handle| try atlases.append(arena, .{ .name = name, .handle = handle, .source_path = entry.source_path }),
+            .tilemap => |handle| try tilemaps.append(arena, .{ .name = name, .handle = handle, .source_path = entry.source_path }),
+            else => {},
+        }
+    }
+    std.mem.sort(Atlas, atlases.items, {}, byName(Atlas));
+    std.mem.sort(Tilemap, tilemaps.items, {}, byName(Tilemap));
+    catalog.atlases = atlases.items;
+    catalog.tilemaps = tilemaps.items;
+    return catalog;
+}
+
+pub fn deinit(self: *Catalog) void {
+    self.arena.deinit();
+}
+
+/// The entry for `handle`, or `null` for one the registry does not have — a scene naming an asset
+/// since removed.
+pub fn find(comptime Entry: type, entries: []const Entry, handle: @FieldType(Entry, "handle")) ?Entry {
+    for (entries) |entry| if (entry.handle.eql(handle)) return entry;
+    return null;
+}
+
+fn byName(comptime Entry: type) fn (void, Entry, Entry) bool {
+    return struct {
+        fn lessThan(_: void, a: Entry, b: Entry) bool {
+            return std.mem.lessThan(u8, a.name, b.name);
+        }
+    }.lessThan;
+}
+
+test "atlases and tilemaps are listed by name, and nothing else" {
+    const registry =
+        \\[
+        \\  { "name": "tiles", "uuid": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8", "source_path": "atlases/tiles.json", "metadata": { "atlas": { "color_space": "srgb" } } },
+        \\  { "name": "hero", "uuid": "59872d1c-8aad-4abd-8757-748038857e51", "source_path": "textures/hero.png", "metadata": { "texture": { "color_space": "srgb" } } },
+        \\  { "name": "props", "uuid": "0324302d-4214-43ef-87da-0eabe408ae0e", "source_path": "atlases/props.json", "metadata": { "atlas": { "color_space": "srgb" } } },
+        \\  { "name": "ground", "uuid": "4ab7401d-1de6-4e8a-885f-212047676bc6", "source_path": "tilemaps/ground.json", "metadata": { "tilemap": {} } }
+        \\]
+    ;
+    var catalog = try Catalog.parse(std.testing.allocator, registry);
+    defer catalog.deinit();
+    try std.testing.expectEqual(@as(usize, 2), catalog.atlases.len);
+    try std.testing.expectEqualStrings("props", catalog.atlases[0].name);
+    try std.testing.expectEqualStrings("tiles", catalog.atlases[1].name);
+    try std.testing.expectEqual(@as(usize, 1), catalog.tilemaps.len);
+    try std.testing.expectEqualStrings("tilemaps/ground.json", catalog.tilemaps[0].source_path);
+
+    const tiles = try engine.asset.AtlasHandle.parse("23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8");
+    try std.testing.expectEqualStrings("tiles", find(Atlas, catalog.atlases, tiles).?.name);
+    // The texture's uuid is in the registry, but not as an atlas.
+    try std.testing.expect(find(Atlas, catalog.atlases, try .parse("59872d1c-8aad-4abd-8757-748038857e51")) == null);
+}
