@@ -301,6 +301,20 @@ made, and add a line here with it.
 
 ### Design principles
 
+- **The engine is a library shared by games and the editor; nothing in it is editor-specific.** A
+  helper the editor motivated belongs in the engine only if a game would plausibly call it too —
+  `tilemap.cellAt` (the tile under the player), `PanZoom`'s anchor (a map view's zoom),
+  `Scene.insertCopies` (prefab instancing). Editor behaviour stays in `editor/` even when it looks
+  generic: drawing an authored scene without its game, picking rules, carrying an edit across a
+  selection, pausing and stepping a hosted game, serving a hosted game edited assets. Engine docs
+  describe the general use, never "what an editor does with this". The test is one question: would a
+  game call it?
+  - **It was learned by getting it wrong.** One cleanup put `SceneDrawing`, `game.Art`,
+    `AssetEdits`, `Scene.canonicalCopy`, `scene.copyChanged`, `scene.componentOfType` and `Hosted`'s
+    pause into the engine and core, each with a reason that sounded general; the next moved them out.
+  - **The sandbox is a use case of the engine, nothing more.** Nothing is written for it alone: no
+    tools of its own, no engine API shaped to its level. A feature it needs scaffolding for is a
+    missing engine API (`sandbox/CLAUDE.md`).
 - Ownership stays explicit; no hidden global state, no engine-wide scene graph.
   - **The exceptions are named, and each is forced.** Handle minting (`utils.DistinctInt`) keeps one
     counter per handle type: identity, not state anyone reads, and atomic, since handles are minted on
@@ -499,8 +513,10 @@ Also done: **the editor round.**
   - `RuntimeContext.userConfigDir` (over `utils.paths.userConfigDir`), and an app's `std_options`
     forwarded.
   - ImGuizmo behind a C shim.
-  - `inspector.Inspector(Overrides)` and `copyChanged`.
-  - `Scene.canonicalCopy`/`insertCopies`, `scene.eql`, and `AssetEdits.replaceTilemap`.
+  - `inspector.Inspector(Overrides)`.
+  - `Scene.insertCopies` and `scene.eql`. (`copyChanged`, `canonicalCopy`, `componentOfType`,
+    `SceneDrawing`, `game.Art` and `AssetEdits` came in this round too, and later left the engine by
+    the shared-library rule below.)
 
 The sandbox's platforms and foreground grass became two tilemap entities. See `editor/CLAUDE.md` for
 each piece and how it was checked. **Next for the editor:**

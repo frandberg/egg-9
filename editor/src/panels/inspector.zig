@@ -4,6 +4,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const engine = @import("egg-9");
+const utils = @import("utils");
 const imgui = @import("imgui_integration");
 const game = @import("game");
 const options = @import("editor_options");
@@ -33,7 +34,6 @@ const math = engine.math;
 const log = std.log.scoped(.editor);
 
 const Game = Application.Game;
-const Hosted = Application.Hosted;
 const Components = Application.Components;
 const Scene = Application.Scene;
 const Entity = Application.Entity;
@@ -81,7 +81,7 @@ pub fn inspectorPanel(self: *Application) void {
                 if (inspector.editFields(T, value)) {
                     for (self.selection.uuids()) |uuid| {
                         if (uuid.eql(primary)) continue;
-                        engine.scene.copyChanged(T, &before, value, self.scene.get(uuid, component).?);
+                        copyChanged(T, &before, value, self.scene.get(uuid, component).?);
                     }
                 }
             }
@@ -136,4 +136,105 @@ pub fn selectionHas(self: *Application, comptime component: Scene.Component) enu
     }
     if (with == 0) return .none;
     return if (with == self.selection.count()) .all else .some;
+}
+
+/// Make `target` what an edit made of another value: every leaf of `after` that differs from
+/// `before` is copied, and nothing else. How one edit applies to every selected entity — move one
+/// along X, and each moves to that X while keeping its own Y, as in Unity — rather than making them
+/// all copies of the one edited.
+///
+/// A leaf is a scalar, an enum, a string, a uuid or a bounded list — a vector or a colour is walked,
+/// so one axis or one channel carries alone. A union whose variant changed, or whose variant the
+/// target does not have, is copied whole; so is an optional turned on or off. Values compare by
+/// `eql`, so an unchanged name with a different undefined tail is no change.
+///
+/// The editor's, not `engine.scene`'s, where it lived for a while: carrying one edit across a
+/// selection is how this inspector behaves, not an operation on a scene a game would make.
+pub fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) void {
+    if (comptime isLeaf(T)) {
+        if (!engine.scene.eql(T, before.*, after.*)) target.* = after.*;
+        return;
+    }
+    switch (@typeInfo(T)) {
+        .@"struct" => |info| inline for (info.field_names, info.field_attrs) |field_name, attrs| {
+            if (attrs.@"comptime") continue;
+            copyChanged(@FieldType(T, field_name), &@field(before, field_name), &@field(after, field_name), &@field(target, field_name));
+        },
+        .@"union" => {
+            if (engine.scene.eql(T, before.*, after.*)) return;
+            const tag = std.meta.activeTag(after.*);
+            if (std.meta.activeTag(before.*) != tag or std.meta.activeTag(target.*) != tag) {
+                target.* = after.*;
+                return;
+            }
+            switch (after.*) {
+                inline else => |*variant, known| {
+                    const name = @tagName(known);
+                    copyChanged(@TypeOf(variant.*), &@field(before.*, name), variant, &@field(target.*, name));
+                },
+            }
+        },
+        .optional => |info| {
+            if (before.* != null and after.* != null and target.* != null) {
+                copyChanged(info.child, &before.*.?, &after.*.?, &target.*.?);
+            } else if (!engine.scene.eql(T, before.*, after.*)) target.* = after.*;
+        },
+        .array => |info| for (before, after, target) |*b, *a, *t| copyChanged(info.child, b, a, t),
+        else => comptime unreachable,
+    }
+}
+
+/// Copied whole by `copyChanged`: no fields worth carrying one at a time.
+fn isLeaf(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .@"struct" => utils.isBoundedString(T) or utils.isBoundedArray(T) or utils.isUuid(T) or std.meta.hasFn(T, "jsonStringify"),
+        .@"union", .optional, .array => false,
+        else => true,
+    };
+}
+
+const TestVec = struct { x: f32, y: f32 };
+const TestShape = union(enum) { circle: struct { radius: f32 }, box: struct { half: TestVec } };
+
+test "an edit carries to another value only the leaf it changed" {
+    const Thing = struct { position: TestVec, rotation: f32 = 0, name: utils.BoundedString(8), shape: TestShape, flag: ?TestVec };
+    const before = Thing{
+        .position = .{ .x = 1, .y = 2 },
+        .name = try .fromText("one"),
+        .shape = .{ .box = .{ .half = .{ .x = 1, .y = 1 } } },
+        .flag = .{ .x = 0, .y = 0 },
+    };
+    // Y moved, the box widened, the optional's X changed.
+    var after = before;
+    after.position.y = 5;
+    after.shape.box.half.x = 4;
+    after.flag.?.x = 9;
+
+    var target = Thing{
+        .position = .{ .x = 7, .y = 8 },
+        .rotation = 2,
+        .name = try .fromText("two"),
+        .shape = .{ .box = .{ .half = .{ .x = 2, .y = 3 } } },
+        .flag = .{ .x = 6, .y = 6 },
+    };
+    copyChanged(Thing, &before, &after, &target);
+    try std.testing.expectEqual(TestVec{ .x = 7, .y = 5 }, target.position);
+    try std.testing.expectEqual(@as(f32, 2), target.rotation);
+    try std.testing.expectEqualStrings("two", target.name.text());
+    try std.testing.expectEqual(TestVec{ .x = 4, .y = 3 }, target.shape.box.half);
+    try std.testing.expectEqual(TestVec{ .x = 9, .y = 6 }, target.flag.?);
+}
+
+test "a union switched to another variant, or edited in one the target lacks, is copied whole" {
+    const box: TestShape = .{ .box = .{ .half = .{ .x = 1, .y = 1 } } };
+    var target: TestShape = .{ .circle = .{ .radius = 3 } };
+    var widened = box;
+    widened.box.half.x = 2;
+    copyChanged(TestShape, &box, &widened, &target);
+    try std.testing.expectEqual(widened, target);
+
+    const circle: TestShape = .{ .circle = .{ .radius = 0.5 } };
+    target = .{ .box = .{ .half = .{ .x = 7, .y = 7 } } };
+    copyChanged(TestShape, &box, &circle, &target);
+    try std.testing.expectEqual(circle, target);
 }

@@ -102,7 +102,8 @@ pub fn cellToWorld(transform: scene.Transform, cell_size: f32, x: f32, y: f32) m
 }
 
 /// Where a world point lands in cells — fractional, cell centres on whole numbers, row 0 at the top:
-/// `cellToWorld` inverted. A tile brush rounds it to find the cell under the cursor (`cellAt`).
+/// `cellToWorld` inverted. Rounded, it is the cell under a point (`cellAt`): under the player's feet,
+/// under the cursor.
 pub fn worldToCell(transform: scene.Transform, cell_size: f32, point: math.Vec2f) math.Vec2f {
     const dx = point.x - transform.position.x;
     const dy = point.y - transform.position.y;
@@ -123,8 +124,8 @@ pub fn cellAt(map: *const Map, transform: scene.Transform, cell_size: f32, point
     return .{ .x = @intFromFloat(x), .y = @intFromFloat(y) };
 }
 
-/// The rectangle a tilemap covers, as the transform of a unit quad — what an editor outlines and picks
-/// against. Empty cells included: the map is one entity, and picking it by its gaps would be a hunt.
+/// The rectangle a tilemap covers, empty cells included, as the transform of a unit quad: the map's
+/// extent — a level's bounds, a camera's limits, an outline or a pick of the map as one thing.
 pub fn bounds(map: *const Map, component: Tilemap, transform: scene.Transform) math.Transform2D {
     const centre = cellToWorld(
         transform,
@@ -151,8 +152,9 @@ pub const TileBody = struct {
 };
 
 /// The bodies a tilemap's solid tiles make — one static box per merged rectangle, inset and one-way as
-/// its tiles are — without a world. What `addBodies` adds and what an editor outlines, so the two cannot
-/// disagree about where a plank's collider is. Caller owns the slice.
+/// its tiles are — without a world. What `addBodies` adds, for anything that must agree with it about
+/// where a plank's collider is (a debug outline, a query before the world exists). Caller owns the
+/// slice.
 pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: Tilemap, transform: scene.Transform) ![]TileBody {
     const rects = try solidRects(allocator, map);
     defer allocator.free(rects);

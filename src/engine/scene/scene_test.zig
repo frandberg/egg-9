@@ -210,18 +210,6 @@ test "entities compare by what they hold, not by the undefined tail of a string"
     try testing.expect(!scene.eql(SmallScene.Entity, left, right));
 }
 
-test "a canonical copy walks its entities in uuid order, however they were added" {
-    var authored = SmallScene.init(testing.allocator);
-    defer authored.deinit();
-    for ([_]u8{ 3, 1, 2 }) |n| try authored.put(uuid(n), .{ .health = .{ .hp = n } });
-
-    var copy = try authored.canonicalCopy(null);
-    defer copy.deinit();
-    try testing.expectEqual(@as(usize, 3), copy.count());
-    for (copy.uuids(), [_]u8{ 1, 2, 3 }) |id, n| try testing.expect(id.eql(uuid(n)));
-    try testing.expectEqual(@as(u8, 3), copy.get(uuid(3), .health).?.hp);
-}
-
 test "copies get fresh uuids, and a reference follows its target only if the target was copied too" {
     var source = SmallScene.init(testing.allocator);
     defer source.deinit();
@@ -241,11 +229,6 @@ test "copies get fresh uuids, and a reference follows its target only if the tar
     try testing.expect(target.get(copies[0], .mode).?.chase.?.eql(copies[1]));
     try testing.expectEqualStrings("prey", target.get(copies[1], .tag).?.text());
     try testing.expect(target.get(copies[2], .mode).?.chase.?.eql(uuid(9)));
-}
-
-test "a component is found by its type, whatever the game named it" {
-    try testing.expectEqual(SmallScene.Component.tag, scene.componentOfType(Small, utils.BoundedString(8)).?);
-    try testing.expectEqual(@as(?SmallScene.Component, null), scene.componentOfType(Small, scene.Transform));
 }
 
 test "a const query walks a lent scene and yields the same entities, read-only" {

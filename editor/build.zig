@@ -58,6 +58,8 @@ pub fn add(
         // The authoring formats — the registry the asset catalog reads — which the engine facade does
         // not re-export: a game has no use for them.
         .{ .name = "asset", .module = engine_modules.asset },
+        // `isBoundedString` and its kin, for carrying an edit across a selection leaf by leaf.
+        .{ .name = "utils", .module = engine_modules.utils },
     };
     const editor_module = b.createModule(.{
         .root_source_file = b.path("editor/src/root.zig"),

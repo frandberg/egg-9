@@ -1,5 +1,5 @@
-//! Playing the scene inside the editor: starting the game on a copy of the scene, stopping it, pausing and
-//! stepping it, and mapping the cursor into its view. See "Play runs the game" in `editor/CLAUDE.md`.
+//! Playing the scene inside the editor, as the application sees it: starting and stopping the session
+//! (`PlaySession.zig`) with the status bar told, and mapping the cursor into the game's view. See "Play runs the game" in `editor/CLAUDE.md`.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -33,7 +33,6 @@ const math = engine.math;
 const log = std.log.scoped(.editor);
 
 const Game = Application.Game;
-const Hosted = Application.Hosted;
 const Components = Application.Components;
 const Scene = Application.Scene;
 const Entity = Application.Entity;
@@ -47,57 +46,30 @@ const tilemap_component = Application.tilemap_component;
 const rotate_snap = Application.rotate_snap;
 const scale_snap = Application.scale_snap;
 
-/// Start playing a copy of the scene as it is now, unsaved edits included.
+/// Start the game on the scene as it is now, unsaved edits included (`PlaySession.start`).
 pub fn startPlay(self: *Application) void {
-    var copy = playableScene(self) catch return;
-    defer copy.deinit();
     const services: engine.game.Services = .{
         .allocator = self.runtime_ctx.allocator,
         .io = self.runtime_ctx.io,
         .gpu = self.runtime_ctx.gpu(),
         .assets = self.runtime_ctx.assets(),
     };
-    self.play = .{ .game = undefined };
-    self.play.?.start(services, &copy) catch |err| {
-        self.play = null;
-        self.setStatus("cannot play: {t}", .{err});
+    var diagnostics: engine.scene.Diagnostics = .{};
+    self.play.start(services, &self.scene, &diagnostics) catch |err| {
+        self.setStatus("cannot play: {t} {f}", .{ err, diagnostics });
         return;
     };
     self.setStatus("playing", .{});
 }
 
-/// What the game is handed: `Scene.canonicalCopy`, the scene as a standalone run would load it after a
-/// save. A scene that cannot be saved cannot be played either, and says why.
-pub fn playableScene(self: *Application) !Scene {
-    var diagnostics: engine.scene.Diagnostics = .{};
-    return self.scene.canonicalCopy(&diagnostics) catch |err| {
-        self.setStatus("cannot play: {t} {f}", .{ err, diagnostics });
-        return err;
-    };
-}
-
-/// Drop the game and everything it built. Ownership is explicit, so there is nothing to reset by hand:
-/// the authored scene was never the game's, and the assets it loaded are counted, so the editor's
-/// atlases and tilemaps outlive it.
 pub fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void {
-    const play = if (self.play) |*play| play else return;
-    play.stop();
-    self.play = null;
+    if (!self.play.playing()) return;
+    self.play.stop();
     self.setStatus(format, args);
 }
 
 pub fn togglePlay(self: *Application) void {
-    self.pending = if (self.play == null) .play else .stop;
-}
-
-pub fn togglePause(self: *Application) void {
-    const play = if (self.play) |*play| play else return;
-    play.togglePause();
-}
-
-pub fn stepOnce(self: *Application) void {
-    const play = if (self.play) |*play| play else return;
-    play.step();
+    self.play.pending = if (self.play.playing()) .stop else .play;
 }
 
 /// An event as the game in the viewport sees it: a cursor position from its view's top-left, in screen

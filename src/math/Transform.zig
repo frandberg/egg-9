@@ -32,7 +32,7 @@ pub const Transform2D = struct {
     }
 
     /// The unit quad's corners — `(±0.5, ±0.5)` — under this transform, anticlockwise from the bottom
-    /// left: where a quad drawn with it lands. What an editor outlines a sprite with.
+    /// left: where a quad drawn with it lands, and what an outline of it goes through.
     pub fn corners(self: Transform2D) [4]Vec2f {
         const c = @cos(self.rotation);
         const s = @sin(self.rotation);

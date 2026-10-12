@@ -43,10 +43,12 @@ integration's rules.
   `engine.scene.Transform` and `engine.Sprite` are required — a compile error names the missing one,
   since without them there is nothing to show — and `physics.BodyDesc`, `engine.Tilemap` and
   `scene.Name` are used when present. By type, not name, so a game may call its transform `place`
-  (`engine.scene.componentOfType`).
+  (`components.zig`, the editor's own: a game names its components, so only a tool hosting any game
+  finds them by type).
   This replaced `editorView`, a per-game function mapping a fat struct to what the editor draws: the
   component types *are* that mapping, and every game would have written the same one.
-  - **The scene is drawn, outlined and picked through `engine.SceneDrawing`** — in the order the
+  - **The scene is drawn, outlined and picked through `SceneDrawing.zig`** — the editor's, moved out
+    of the engine (a second interpreter of the scene is a tool's, not a game's) — in the order the
     game draws (tilemaps, then sprites, uuid order), so the edit view stacks equal-depth things as
     Play does. Each map's quads are cached per entity and rebuilt only when its component or
     transform changes, so a bad tileset name is reported once (in the inspector) rather than logged
@@ -92,7 +94,9 @@ integration's rules.
     the copy.
   - **With several entities selected, the inspector shows the components all of them have**, the
     primary's values in them; an edit is made to the primary and carried to the others leaf by leaf
-    (`engine.scene.copyChanged`), so dragging X moves each to that X and leaves its own Y — Unity's rule.
+    (`copyChanged`, `panels/inspector.zig` — in the engine for a while, but carrying an edit across a
+    selection is this inspector's behaviour, not a scene operation), so dragging X moves each to that X
+    and leaves its own Y — Unity's rule.
     Closing a header removes the component from all of them, "Add component" adds it to each that lacks
     it, and a line says how many components only some of them have. **Mixed values are not shown**:
     the fields show the primary's, and only a changed field is carried.
@@ -294,15 +298,21 @@ integration's rules.
   game stops it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
   `docs/design/game-shell.md`; it replaced an earlier plan for a physics-only preview with no game
   logic at all.
-  - **The game is handed a save→parse round trip of the scene (`Scene.canonicalCopy`), not the
+  - **`PlaySession.zig` is the session**: the hosted game, paused or stepping, and a start or stop
+    waiting for the next `onUpdate`. Generic over the game type, so its tests host a fake game; the
+    sandbox's makes a renderer, which needs a device.
+  - **The game is handed a save→parse round trip of the scene (`PlaySession.start`), not the
     scene**, so a scene that could not be saved does not play either, with the save's diagnostics in
-    the status line. It also carried the file's entity order to play, while the editor's own scene
-    walked in insertion order; every scene is kept in uuid order now, so the edit view and play agree
-    without it. The game borrows the copy for `init`
-    only (`*const`); the authored scene is never the game's to touch.
-  - **The game is an `engine.game.Hosted`**, as the shell's is: its own input, pause and step.
-    **Pause and step are not calling `update`.** The editor owns the loop the game runs in, so
-    there is nothing to add to the game for either.
+    the status line — the editor's rule, so it is the editor's code; it was `Scene.canonicalCopy`, an
+    engine method for this one caller. The game borrows the copy for `init` only (`*const`); the
+    authored scene is never the game's to touch. `"a scene that cannot be saved does not play, and
+    says where"` fails when the save is skipped.
+  - **The game is an `engine.game.Hosted`**, as the shell's is, for its own input and the edge rule.
+    **Pause and step are the session's, not `Hosted`'s** — a reversal: holding a game still is this
+    host's decision, and the shell never makes it. Paused, a tick calls `Hosted.idle` (edges cleared,
+    no update); a step is one `tick`. The editor owns the loop the game runs in, so there is nothing to
+    add to the game for either. `"paused, the game does not update; a step updates it exactly once"`
+    fails with `step` ignored.
   - **Stop is `deinit`.** Ownership is explicit and nothing is global, so there is no state to reset
     by hand. The assets the game loaded are counted (`src/core/CLAUDE.md`), so its atlases going do
     not take the editor's with them — checked by playing, stopping, playing and stopping again with a
@@ -323,7 +333,7 @@ integration's rules.
     game. The cursor is mapped through the image to the game's own view (`forGame`), in screen
     coordinates from its top-left as `Input` promises. The routing uses the previous frame's hover and
     focus, since events arrive before the frame's UI is built. Its edges are cleared after every tick,
-    paused or not (`Hosted.tick`, `src/engine/CLAUDE.md`).
+    paused or not (`Hosted.tick` and `Hosted.idle`, `src/engine/CLAUDE.md`).
   - **Play focuses the viewport window**, so the game has the keyboard at once — choosing Play from the
     menu would otherwise leave the focus wherever it was. The play shortcuts are routed globally so they
     work while the game has the keyboard — the game sees them too, and ignores them.

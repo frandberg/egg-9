@@ -69,21 +69,23 @@ pub const Request = enum {
     quit,
 };
 
-/// A game as a host runs it: the game, the input it reads, and whether it is paused — the part of
-/// hosting that every host wrote the same way.
+/// A game as a host runs it: the game and the input it reads — the part of hosting that every host
+/// writes the same way.
 ///
 /// **The input is the game's own**, folded from the events its host routes to it (`feed`) rather than
 /// read off the runtime, so a host decides what reaches the game — the editor keeps keys typed into its
 /// inspector away from it — and a host that is not an app can run a game at all.
 ///
-/// **Edges are cleared after every tick, paused or not** (`tick`). After the game has read them, and
-/// before the next events arrive: the same point as `InputState`'s own rule, "clear before the drain,
-/// never after it", since the next drain is the next frame's events. Clearing only when the game
-/// updated would hold a press made during a pause until the resume and fire it then; clearing before
-/// the update would hide every press from the game. Both shells wrote this, and it fails silently.
+/// **Edges are cleared after every step, whether the game updated or not** — `tick` updates and
+/// clears, `idle` only clears. After the game has read them, and before the next events arrive: the
+/// same point as `InputState`'s own rule, "clear before the drain, never after it", since the next
+/// drain is the next frame's events. A host that holds its game still — the editor pausing it — and
+/// skipped the clear would keep a press made in the meantime and fire it on the resume; clearing
+/// before the update would hide every press from the game. It fails silently, so it is written once.
 ///
-/// **Pause is not calling `update`; a step is calling it once while paused.** The host owns the loop,
-/// so there is nothing for the game to add for either.
+/// **Pausing is the host's, not this type's.** It is not calling `update`, so a host that pauses calls
+/// `idle` instead of `tick`, and a step is one `tick`; the editor does exactly that. Holding a game
+/// still is not something every host does — a shell never does — so it lives with the one that does.
 pub fn Hosted(comptime Game: type) type {
     comptime validate(Game);
     return struct {
@@ -91,9 +93,6 @@ pub fn Hosted(comptime Game: type) type {
 
         game: Game,
         input: core.InputState = .{},
-        paused: bool = false,
-        /// While paused, update once more at the next tick.
-        stepping: bool = false,
 
         /// Start `Game` on a scene it is lent for `init` only.
         ///
@@ -113,27 +112,21 @@ pub fn Hosted(comptime Game: type) type {
             self.input.apply(event);
         }
 
-        /// One fixed step: the game updates unless paused (and not stepping), then this step's edges
-        /// are cleared whether it updated or not. Returns what the game asked of its host.
+        /// One fixed step: the game updates, then this step's edges are cleared. Returns what the game
+        /// asked of its host.
         pub fn tick(self: *Self, time_step: std.Io.Duration, view_size: math.Size2Du) !Request {
             defer self.input.beginFrame();
-            if (self.paused and !self.stepping) return .none;
-            self.stepping = false;
             return self.game.update(self.input.input(), time_step, view_size);
+        }
+
+        /// A step in which the game does not update — its host is holding it still — with this step's
+        /// edges cleared as `tick` would clear them.
+        pub fn idle(self: *Self) void {
+            self.input.beginFrame();
         }
 
         pub fn render(self: *Self, frame: core.rendering.Frame, output: core.rendering.RenderTarget) !void {
             try self.game.render(frame, output);
-        }
-
-        pub fn togglePause(self: *Self) void {
-            self.paused = !self.paused;
-            self.stepping = false;
-        }
-
-        /// Update once more while paused; nothing while running.
-        pub fn step(self: *Self) void {
-            if (self.paused) self.stepping = true;
         }
     };
 }
@@ -369,34 +362,23 @@ const step_time: std.Io.Duration = .fromNanoseconds(16_666_667);
 const view = math.Size2Du{ .width = 1, .height = 1 };
 const press: core.WindowSystem.Event = .{ .key = .{ .window = .{ .value = 0 }, .key = .space, .action = .press, .mods = .{} } };
 
-test "a paused game does not update, and a step updates it exactly once" {
-    var hosted: Hosted(Counter) = .{ .game = .{} };
-    _ = try hosted.tick(step_time, view);
-    hosted.togglePause();
-    _ = try hosted.tick(step_time, view);
-    _ = try hosted.tick(step_time, view);
-    try std.testing.expectEqual(@as(u32, 1), hosted.game.updates);
-    hosted.step();
-    _ = try hosted.tick(step_time, view);
-    _ = try hosted.tick(step_time, view);
-    try std.testing.expectEqual(@as(u32, 2), hosted.game.updates);
-}
-
-test "a press is seen by exactly one update, and one made while paused not after it" {
+test "a press is seen by exactly one update" {
     var hosted: Hosted(Counter) = .{ .game = .{} };
     hosted.feed(press);
     _ = try hosted.tick(step_time, view);
     try std.testing.expect(hosted.game.saw_press);
     _ = try hosted.tick(step_time, view);
     try std.testing.expect(!hosted.game.saw_press);
+}
 
-    // Pressed while paused: gone by the time the game runs again.
-    hosted.togglePause();
+test "an idle step clears edges without updating, so a press made while held still is not seen after" {
+    var hosted: Hosted(Counter) = .{ .game = .{} };
     hosted.feed(.{ .key = .{ .window = .{ .value = 0 }, .key = .space, .action = .release, .mods = .{} } });
     hosted.feed(press);
+    hosted.idle();
+    try std.testing.expectEqual(@as(u32, 0), hosted.game.updates);
     _ = try hosted.tick(step_time, view);
-    hosted.togglePause();
-    _ = try hosted.tick(step_time, view);
+    try std.testing.expectEqual(@as(u32, 1), hosted.game.updates);
     try std.testing.expect(!hosted.game.saw_press);
 }
 

@@ -141,7 +141,7 @@ implements.
     Checked with the 120-frame probe: every moving body and the camera rest exactly where they did.
   - **Crates** are their own entities at `z = 0.5`, dynamic. **Tiles are submitted before entity
     quads**, so at an equal depth a tilemap is the backdrop: a crate on the ground, both at 0.5, is
-    drawn over it whatever order the sort met them in. `engine.SceneDrawing` follows the same order, so
+    drawn over it whatever order the sort met them in. The editor's scene view (`editor/src/SceneDrawing.zig`) follows the same order, so
     the editor's view stacks them as the game does.
   - **The two `bush`es at x = -1 and -0.25, *equal* `z = 0.6`, overlapping on purpose.** `.less`
     would reject the second and make it vanish in the overlap; `.less_or_equal` lets it paint over.

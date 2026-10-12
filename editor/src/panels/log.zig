@@ -32,7 +32,6 @@ const math = engine.math;
 const log = std.log.scoped(.editor);
 
 const Game = Application.Game;
-const Hosted = Application.Hosted;
 const Components = Application.Components;
 const Scene = Application.Scene;
 const Entity = Application.Entity;

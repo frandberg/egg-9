@@ -1,43 +1,46 @@
-//! What an authored scene looks like, drawn from its components rather than from a live world: each
-//! entity's quads, the rectangle it covers, what it collides with, and which one is under a point.
+//! The editor's view of the scene it edits: what each entity draws, the rectangle it covers, what it
+//! collides with, and which one is under a point — read from the authored components every frame,
+//! since the editor shows the scene without running its game.
 //!
-//! **Who this is for:** something that shows a scene without running its game — an editor's view of
-//! the scene it edits, a level preview. A game draws its *live* world, built from the scene at load;
-//! this draws the *authored* one, every frame, from the components as they are now.
+//! **The editor's, not the engine's.** It lived in the engine as `engine.SceneDrawing`, on the argument
+//! that anything showing a scene without its game would want it. But what it does is interpret the
+//! scene a second time, imitating the game's interpretation, and the picking, outlining and caching on
+//! top are editor choices; nothing a game does needs it. It is built on the per-component engine
+//! functions every host shares — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`bounds`,
+//! `BodyDesc.placed`.
 //!
 //! **In the order a game draws, so the two agree.** Tilemaps first, then sprites, each in scene
 //! order — uuid order, which every `Scene` is kept in. The sprite pass sorts farthest first and keeps
 //! submission order between equal depths, so this is what decides which of two equal-depth things is
-//! on top; the sandbox's game submits tiles before entities in the same way (`sandbox/CLAUDE.md`). The
-//! editor drew sprites first, in insertion order, before this existed, and so stacked a crate and the
-//! ground — both at 0.5 — the other way round from Play.
+//! on top; the sandbox's game submits tiles before entities in the same way (`sandbox/CLAUDE.md`).
 //!
-//! The engine's components are found by type (`scene.componentOfType`): a `Transform` is required;
-//! `Sprite`, `Tilemap` and `physics.BodyDesc` are drawn, outlined and collided when the game has them.
-//! Assets come from an `AssetSet` the caller passes in on each call — the caller owns its references,
-//! and this holds no pointer to them.
+//! The engine's components are found by type (`components.zig`): a `Transform` is required; `Sprite`,
+//! `Tilemap` and `physics.BodyDesc` are drawn, outlined and collided when the game has them. Assets come
+//! from an `AssetSet` the caller passes in on each call.
 
 const std = @import("std");
-const math = @import("math");
-const asset = @import("asset");
+const engine = @import("egg-9");
+const components = @import("components.zig");
 
-const scene = @import("scene/scene.zig");
-const AssetSet = @import("AssetSet.zig");
-const Renderer2D = @import("renderer2d/Renderer2D.zig");
-const Sprite = @import("sprite/Sprite.zig");
-const tilemaps = @import("tilemap/tilemaps.zig");
-const physics = @import("physics/physics.zig");
+const math = engine.math;
+const asset = engine.asset;
+const scene = engine.scene;
+const AssetSet = engine.AssetSet;
+const Renderer2D = engine.Renderer2D;
+const Sprite = engine.Sprite;
+const tilemaps = engine.tilemap;
+const physics = engine.physics;
 
 const EntityUuid = scene.EntityUuid;
 const Tilemap = tilemaps.Tilemap;
 
 pub fn SceneDrawing(comptime Components: type) type {
     const Scene = scene.Scene(Components);
-    const transform_component = scene.componentOfType(Components, scene.Transform) orelse
+    const transform_component = components.componentOfType(Components, scene.Transform) orelse
         @compileError("SceneDrawing: the Components need an engine.scene.Transform component");
-    const sprite_component = scene.componentOfType(Components, Sprite);
-    const tilemap_component = scene.componentOfType(Components, Tilemap);
-    const body_component = scene.componentOfType(Components, physics.BodyDesc);
+    const sprite_component = components.componentOfType(Components, Sprite);
+    const tilemap_component = components.componentOfType(Components, Tilemap);
+    const body_component = components.componentOfType(Components, physics.BodyDesc);
 
     const TileQuery = if (tilemap_component) |component| Scene.ConstQuery(&.{ transform_component, component }) else void;
     const SpriteQuery = if (sprite_component) |component| Scene.ConstQuery(&.{ transform_component, component }) else void;

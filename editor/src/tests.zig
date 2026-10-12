@@ -14,4 +14,8 @@ test {
     _ = @import("grid.zig");
     _ = @import("payload.zig");
     _ = @import("TileEdits.zig");
+    _ = @import("SceneDrawing.zig");
+    _ = @import("components.zig");
+    _ = @import("PlaySession.zig");
+    _ = @import("panels/inspector.zig");
 }

@@ -401,27 +401,11 @@ keeps one out: it decides something only the game can — which is why there is 
   part that earns it is turning a parse failure into a log line naming the field and the entity
   (`Diagnostics.format`). `parse` stays the bytes-taking primitive. It unloads the bytes on every path; an app that wants them kept
   calls `parse` itself.
-- **`SceneDrawing.zig` is what an authored scene looks like, drawn from its components** — for
-  something that shows a scene without running its game (the editor's view; a level preview). Each
-  entity's quads, the rectangle it covers (`bounds`), the entity on top at a point (`pick`) and where
-  its bodies would collide (`colliders`), with each tilemap's quads, bodies and bounds cached until its
-  component or transform changes or `invalidate` says its cells did.
-  - **It draws in the order a game draws: tilemaps first, then sprites, each in scene order** (uuid
-    order, which every scene keeps). The sprite pass keeps submission order between equal depths, so
-    this order is what decides which of two is on top; the sandbox's game submits tiles before
-    entities the same way. The editor drew sprites first, in insertion order, before this existed —
-    stacking a crate and the ground, both at 0.5, one way while editing and the other in Play.
-  - **`pick` takes the nearest, and the later-drawn of two at one depth** (`Topmost`), which is what
-    the renderer puts on top. The editor's own picking took the first at a depth, the one underneath.
-  - **It was five copies of one rule in the editor**: drawn corners, box select, framing, picking and
-    the outlines each worked out sprite and tilemap rectangles themselves, picking through a
-    `physics.Collider` built for a point-in-rectangle test (`Transform2D.contains` now), and the
-    collider outlines restated `World.addFromDesc`'s placement (`BodyDesc.placed` now). It takes the
-    `AssetSet` per call rather than holding it, a shape from when an app's state was moved after
-    `onInit` (apps are initialised in place now, `src/application/CLAUDE.md`).
-  - Tests: the walk order (tilemaps before sprites, uuid order) and `Topmost`, each inverted; drawing
-    itself needs atlases and so a device, and was checked by an editor probe painting a cell — the
-    map's drawing went from 69 quads to 70.
+- **There is no engine type for drawing an authored scene without its game.** `SceneDrawing` was one
+  here, and it moved to the editor (`editor/src/SceneDrawing.zig`): it interprets the scene a second
+  time, imitating the game, and its picking, outlining and caching are editor choices. The pieces any
+  host shares stay here, per component — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`bounds`,
+  `BodyDesc.placed`, `Transform2D.contains`.
 - **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
   dependent, overshoots past 1) instead of `1 − exp(−rate·dt)`, and bounds that ignore the view's
@@ -489,16 +473,20 @@ keeps one out: it decides something only the game can — which is why there is 
   `core.Assets` was generic, which made the same game a different type under every config. `Assets`
   is one type now (`src/core/CLAUDE.md`), and what a host's platform must offer is the host's to
   check: the shell refuses a config without rendering and presentation, which `Services` used to.
-- **`Hosted(Game)` is a game as a host runs it**: the game, the input it reads, and whether it is
-  paused. `feed` folds an event the host routed to it into the game's own `InputState`; `tick` updates
-  unless paused (or stepping once) and **clears the edges after every tick, paused or not**; `render`;
-  the game's `Request` comes back to the host.
-  - **Both hosts wrote this, and the clearing is the part that fails silently.** Clearing only when
-    the game updated holds a press made during a pause until the resume and fires it then; clearing
-    before the update hides every press. After the update, before the next events, is
+- **`Hosted(Game)` is a game as a host runs it**: the game and the input it reads. `feed` folds an
+  event the host routed to it into the game's own `InputState`; `tick` updates and **clears the
+  edges**; `idle` clears them without updating, for a host holding its game still; `render`; the
+  game's `Request` comes back to the host.
+  - **Both hosts wrote this, and the clearing is the part that fails silently.** Skipping the clear
+    while the game is held still keeps a press made in the meantime and fires it on the resume;
+    clearing before the update hides every press. After the update, before the next events, is
     `InputState`'s own "clear before the drain" by another route. The editor had it right and the
     shell read the runtime's input instead — the same rule twice by two routes. Tested on a fake game
     (harmless here, as for `check`: the subject is the host's control flow), each rule inverted.
+  - **Pause and step are not here — a reversal.** They were, as `paused`, `stepping`, `togglePause`
+    and `step`; but holding a game still is a host's decision only the editor makes, and the shell
+    never does. The editor's `PlaySession` pauses by calling `idle` instead of `tick`, so the rule
+    that fails silently stays in one place and the policy goes where it is used.
   - **The input is the game's own, not the runtime's**, so a host decides what reaches the game: the
     editor routes only viewport input to it; the shell feeds it every event its window gets.
 - **The default host, `Shell`, is not here**: it is the `shell` module (`src/shell/CLAUDE.md`),
@@ -779,29 +767,26 @@ defines **two** entity types, and `engine.scene` knows only the first:
       removes the difference rather than converting at one of its edges. The test adds out of order
       through `put`, `add` and `replace`, and fails without each re-sort — the `add` case needed its
       own check, since a later `replace` re-sorting the map hid it.
-  - **`canonicalCopy` is the save→parse round trip, as a method** — what the editor plays, so a
-    scene that cannot be saved does not play either, with the save's diagnostics. It was also how
-    play got the file's order; that half is the storage's job now.
-- **`insertCopies` adds copies of a set of entities under fresh uuids** — a paste, a duplicate — and
+- **`insertCopies` adds copies of a set of entities under fresh uuids** — instancing a prefab, a
+  paste, a duplicate — and
   remaps references *within* the set to the copies, leaving references to anything outside it alone:
   a copied door still opens the switch it was wired to unless the switch was copied with it. All or
   nothing. The remap is `values.remapEntityUuids`, a walk over the same type vocabulary as the
   serializer.
-- **`scene.defaultValue` and `scene.copyChanged` are walks over authored values, beside `eql`**: a
-  starting value for a component added or a union variant switched to (each field's own default,
-  the first variant — `std.mem.zeroes` refuses a tagged union), and one value's edit carried to
-  another leaf by leaf — drag one entity's X and every selected entity takes that X and keeps its own
-  Y, as in Unity; a vector or colour is walked so one axis carries alone; a union switched, or edited in
-  a variant the target lacks, is copied whole. Both were written in the ImGui inspector and know
-  nothing of widgets, so they moved here with their tests, each inverted.
+- **`scene.defaultValue` is a walk over authored values, beside `eql`**: a starting value for a
+  component added at run time or a union variant switched to (each field's own default, the first
+  variant — `std.mem.zeroes` refuses a tagged union).
+- **What left for the editor, by the shared-library rule** (root `CLAUDE.md`): `canonicalCopy` (the
+  save→parse round trip play is handed — "a scene that cannot be saved does not play" is the
+  editor's rule), `copyChanged` (one edit carried across a multi-selection leaf by leaf — inspector
+  behaviour) and `componentOfType` (a game names its own components; only a tool hosting any game
+  finds them by type). Each had come here as "a walk over authored values" or "every tool needs it";
+  neither made it something a game would call.
 - **`scene.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
   `BoundedString`'s unused tail is `undefined`, so two names reading the same text could compare
-  unequal — an editor's undo would see an edit where there was none. `eql` compares live contents
+  unequal — a change check, an editor's undo among them, would see an edit where there was none. `eql` compares live contents
   only and walks into containers, since `BoundedArray.eql` compares its items byte-wise too. The test
   fails against `std.meta.eql`.
-- **`scene.componentOfType(Components, T)`** finds a game's component by type — how a tool finds the
-  engine's components among a game's whatever it named them. It was the editor's own helper; every
-  tool needs it.
 - **The engine's standard components** live beside the subsystem that consumes each:
   `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
   the entity draws and collides with, negative to flip; it defaulted in at `{1, 1}`, so files from

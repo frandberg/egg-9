@@ -55,21 +55,9 @@ const values = @import("values.zig");
 /// Whether two authored values — components, whole `Scene.Entity` values — hold the same data. Not
 /// `std.meta.eql`, which compares a `BoundedString`'s undefined tail; see `values.zig`.
 pub const eql = values.eql;
-/// A starting value for a component added or a variant switched to; see `values.zig`.
+/// A starting value for a type: each field's own default, a union's first variant — what a component
+/// added at run time, or a variant switched to, starts as; see `values.zig`.
 pub const defaultValue = values.defaultValue;
-/// One value's edit carried to another, leaf by leaf — an edit applied to a selection; see `values.zig`.
-pub const copyChanged = values.copyChanged;
-
-/// The field of `Components` whose type is `T`, or `null` if the game has none — how a tool finds the
-/// engine's components among a game's, by type rather than by name: a game may call its transform
-/// `place`. The first match, if a game declares two of one type.
-pub fn componentOfType(comptime Components: type, comptime T: type) ?std.meta.FieldEnum(Components) {
-    const info = @typeInfo(Components).@"struct";
-    inline for (info.field_names, info.field_types) |name, Field| {
-        if (Field == T) return @field(std.meta.FieldEnum(Components), name);
-    }
-    return null;
-}
 
 /// An authored entity's identity, and how authored data refers to an entity — in memory and on disk.
 pub const EntityUuid = utils.Uuid(.entity);
@@ -104,7 +92,7 @@ pub const Transform = struct {
     }
 };
 
-/// A label for people: what an editor lists the entity as. It identifies nothing — the uuid does — so
+/// A label for people: what a list, a debugger or an editor shows the entity as. It identifies nothing — the uuid does — so
 /// two entities may share one.
 pub const Name = utils.BoundedString(32);
 
@@ -145,8 +133,8 @@ pub fn Scene(comptime Components: type) type {
         }
 
         /// A whole entity as one plain value: each component, or `null` where the entity has none.
-        /// What an editor's undo snapshot or clipboard holds, and how tests and tools build entities —
-        /// copying one is a `memcpy`, since components are plain data.
+        /// What a snapshot, a copy or a prefab holds, and how code builds an entity to `put` — copying
+        /// one is a `memcpy`, since components are plain data.
         pub const Entity = blk: {
             var field_types: [names.len]type = undefined;
             var field_attrs: [names.len]std.builtin.Type.Struct.FieldAttributes = undefined;
@@ -183,7 +171,8 @@ pub fn Scene(comptime Components: type) type {
             self.entity_set.deinit(self.allocator);
         }
 
-        /// Add an entity under a fresh uuid — an editor or tool creating one.
+        /// Add an entity under a fresh uuid: an authored entity made at run time — spawned by a level
+        /// generator, placed by a tool.
         pub fn create(self: *Self, random: std.Random, entity_value: Entity) !EntityUuid {
             const uuid = EntityUuid.generate(random);
             try self.put(uuid, entity_value);
@@ -414,21 +403,9 @@ pub fn Scene(comptime Components: type) type {
             try jws.endObject();
         }
 
-        /// The scene as a fresh load of its own save: every value as a file would hold it.
-        ///
-        /// What a game playing an editor's scene is handed, so that a scene that cannot be saved
-        /// cannot be played either, and `diagnostics` says why. It was also how play got the file's
-        /// entity order, back when a scene in memory walked in the order its entities were added; every
-        /// scene is kept in uuid order now, so that half is no longer its job.
-        pub fn canonicalCopy(self: *const Self, diagnostics: ?*Diagnostics) !Self {
-            var out: std.Io.Writer.Allocating = .init(self.allocator);
-            defer out.deinit();
-            try self.save(&out.writer, diagnostics);
-            return parse(self.allocator, out.written(), diagnostics);
-        }
-
         /// Add a copy of every entity in `source`, each under a fresh uuid, and return those uuids in
-        /// `source`'s order (caller owns the slice; `self.allocator`). A paste, a duplicate.
+        /// `source`'s order (caller owns the slice; `self.allocator`): instancing a prefab, a paste, a
+        /// duplicate.
         ///
         /// References are remapped like the identities: an `EntityUuid` naming an entity *in* `source`
         /// names its copy, and one naming anything else is kept — a copied door still opens the switch

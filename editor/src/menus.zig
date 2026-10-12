@@ -32,7 +32,6 @@ const math = engine.math;
 const log = std.log.scoped(.editor);
 
 const Game = Application.Game;
-const Hosted = Application.Hosted;
 const Components = Application.Components;
 const Scene = Application.Scene;
 const Entity = Application.Entity;
@@ -57,7 +56,7 @@ pub fn menuBar(self: *Application) !void {
     }
     if (ig.beginMenu("Edit")) {
         defer ig.endMenu();
-        const editing = self.play == null;
+        const editing = !self.play.playing();
         const selected = self.selection.count() > 0;
         if (ig.menuItemEx("Undo", "Ctrl+Z", false, editing and self.history.canUndo())) try document.undo(self);
         if (ig.menuItemEx("Redo", "Ctrl+Shift+Z", false, editing and self.history.canRedo())) try document.redo(self);
@@ -81,11 +80,11 @@ pub fn menuBar(self: *Application) !void {
     }
     if (ig.beginMenu("Play")) {
         defer ig.endMenu();
-        const is_playing = self.play != null;
-        const paused = if (self.play) |play| play.paused else false;
+        const is_playing = self.play.playing();
+        const paused = self.play.paused;
         if (ig.menuItemEx(if (is_playing) "Stop" else "Play", "F5", false, true)) playing.togglePlay(self);
-        if (ig.menuItemEx(if (paused) "Resume" else "Pause", "F6", false, is_playing)) playing.togglePause(self);
-        if (ig.menuItemEx("Step", "F10", false, paused)) playing.stepOnce(self);
+        if (ig.menuItemEx(if (paused) "Resume" else "Pause", "F6", false, is_playing)) self.play.togglePause();
+        if (ig.menuItemEx("Step", "F10", false, paused)) self.play.step();
     }
 }
 
@@ -93,15 +92,15 @@ pub fn menuBar(self: *Application) !void {
 pub fn toolbar(self: *Application) void {
     defer ig.end();
     if (!ig.internal.beginViewportSideBar("##toolbar", ig.getMainViewport().?, .up, ig.getFrameHeight() + 8, .{ .no_scrollbar = true, .no_saved_settings = true })) return;
-    const is_playing = self.play != null;
-    const paused = if (self.play) |play| play.paused else false;
+    const is_playing = self.play.playing();
+    const paused = self.play.paused;
     if (ig.button(if (is_playing) "Stop" else "Play")) playing.togglePlay(self);
     ig.sameLine();
     ig.beginDisabled(!is_playing);
-    if (ig.button(if (paused) "Resume" else "Pause")) playing.togglePause(self);
+    if (ig.button(if (paused) "Resume" else "Pause")) self.play.togglePause();
     ig.sameLine();
     ig.beginDisabled(!paused);
-    if (ig.button("Step")) playing.stepOnce(self);
+    if (ig.button("Step")) self.play.step();
     ig.endDisabled();
     ig.endDisabled();
     ig.sameLine();
@@ -190,8 +189,8 @@ pub fn statusBar(self: *Application) void {
     const modified: [*:0]const u8 = if (self.history.dirty()) " *" else "";
     ig.text("%s%s", std.fs.path.basename(options.scene_path).ptr, modified);
     ig.textDisabled("%d entities", @as(c_int, @intCast(self.scene.count())));
-    if (self.play) |play| {
-        ig.textColored(.{ .x = 0.93, .y = 0.33, .z = 0.33, .w = 1 }, "%s", @as([*:0]const u8, if (play.paused) "paused" else "playing"));
+    if (self.play.playing()) {
+        ig.textColored(.{ .x = 0.93, .y = 0.33, .z = 0.33, .w = 1 }, "%s", @as([*:0]const u8, if (self.play.paused) "paused" else "playing"));
     }
     var text: [161]u8 = undefined;
     @memcpy(text[0..self.status.text().len], self.status.text());
@@ -207,10 +206,10 @@ pub fn shortcuts(self: *Application) !void {
     const ctrl = @intFromEnum(ig.Key.mod_ctrl);
     const shift = @intFromEnum(ig.Key.mod_shift);
     if (ig.shortcut(@intFromEnum(ig.Key.f5), global)) playing.togglePlay(self);
-    if (ig.shortcut(@intFromEnum(ig.Key.f6), global)) playing.togglePause(self);
-    if (ig.shortcut(@intFromEnum(ig.Key.f10), global)) playing.stepOnce(self);
+    if (ig.shortcut(@intFromEnum(ig.Key.f6), global)) self.play.togglePause();
+    if (ig.shortcut(@intFromEnum(ig.Key.f10), global)) self.play.step();
     if (ig.shortcut(ctrl | @intFromEnum(ig.Key.s), global)) try document.save(self);
-    if (self.play != null) return;
+    if (self.play.playing()) return;
     // Nothing else while a field takes text: these are a text field's own keys — its undo, its
     // clipboard, its letters — and a focused field outranks a global route only if it is asked first.
     if (ig.getIO().?.want_text_input) return;

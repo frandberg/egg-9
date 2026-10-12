@@ -2,7 +2,7 @@
 
 const std = @import("std");
 
-/// The per-user directory an application keeps its settings in — an editor's window layout — by each
+/// The per-user directory an application keeps its settings in — key bindings, a window layout — by each
 /// platform's own convention:
 ///
 /// - macOS: `$HOME/Library/Application Support/<app>`

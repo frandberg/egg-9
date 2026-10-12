@@ -86,7 +86,7 @@ pub const Placed = union(enum) {
         axes: [2]Vec2f,
         half_extents: Vec2f,
 
-        /// Its corners, anticlockwise from its own `(-x, -y)` — what an editor outlines it with.
+        /// Its corners, anticlockwise from its own `(-x, -y)` — what an outline of it goes through.
         pub fn corners(self: @This()) [4]Vec2f {
             const signs = [4][2]f32{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 } };
             var result: [4]Vec2f = undefined;

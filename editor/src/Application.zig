@@ -33,6 +33,8 @@ const TileEdits = @import("TileEdits.zig");
 const AssetBrowser = @import("AssetBrowser.zig").AssetBrowser;
 const grid = @import("grid.zig");
 const playing = @import("play.zig");
+const components = @import("components.zig");
+const PlaySession = @import("PlaySession.zig").PlaySession;
 const scene_view = @import("scene_view.zig");
 const tiles = @import("tiles.zig");
 const menus = @import("menus.zig");
@@ -60,20 +62,20 @@ comptime {
 }
 pub const Components = Game.Components;
 pub const Scene = engine.scene.Scene(Components);
-pub const Drawing = engine.SceneDrawing(Components);
+pub const Drawing = @import("SceneDrawing.zig").SceneDrawing(Components);
 pub const Entity = Scene.Entity;
 pub const EntityUuid = engine.scene.EntityUuid;
 
 /// The engine components the editor knows how to draw, found among the game's by **type**, not by
 /// name — a game may call its transform `place`. Transform and sprite are required: without them the
 /// editor has nothing to show. The rest are shown when the game has them.
-pub const transform_component = engine.scene.componentOfType(Components, engine.scene.Transform) orelse
+pub const transform_component = components.componentOfType(Components, engine.scene.Transform) orelse
     @compileError("the game's Components need an engine.scene.Transform component");
-pub const sprite_component = engine.scene.componentOfType(Components, engine.Sprite) orelse
+pub const sprite_component = components.componentOfType(Components, engine.Sprite) orelse
     @compileError("the game's Components need an engine.Sprite component");
-pub const body_component = engine.scene.componentOfType(Components, engine.physics.BodyDesc);
-pub const name_component = engine.scene.componentOfType(Components, engine.scene.Name);
-pub const tilemap_component = engine.scene.componentOfType(Components, engine.Tilemap);
+pub const body_component = components.componentOfType(Components, engine.physics.BodyDesc);
+pub const name_component = components.componentOfType(Components, engine.scene.Name);
+pub const tilemap_component = components.componentOfType(Components, engine.Tilemap);
 
 runtime_ctx: RuntimeContext,
 /// The window and its surface, which only the UI draws to: the scene is in the viewport.
@@ -134,33 +136,22 @@ snap: bool = false,
 /// The grid's step in world units: where its lines are, and what a move snaps to.
 grid_step: f32 = 0.5,
 /// The scene as it draws — quads in the game's order, drawn rectangles, colliders, picking — with
-/// each tilemap's quads cached (`engine.SceneDrawing`).
+/// each tilemap's quads cached (`SceneDrawing.zig`).
 drawing: Drawing,
 /// Each tilemap drawn, as read from its source and painted since (`TileEdits.zig`).
 tile_edits: TileEdits,
 brush: TileEdits.Brush = .{},
 show_demo: bool = false,
-/// The game, while the scene is playing; `null` while editing. Its input is its own
-/// (`engine.game.Hosted`): the runtime's events routed to it as to a consumer with the keyboard while
-/// the viewport window is focused and the pointer while its image is hovered
-/// (`engine.InputState.forwards`), with the cursor
-/// mapped into its view, so keys typed into the inspector never reach it.
-play: ?Hosted = null,
-/// Start or stop, asked for by the UI or a failed frame and applied at the top of the next `onUpdate`.
-///
-/// **Never applied where it is asked for.** The UI is built in `onRender`, while this frame is being
-/// recorded and before it is submitted, and stopping destroys the game's renderer: `destroy*` waits only
-/// for work already submitted, so this frame would run against destroyed pipelines. `onUpdate` is
-/// between frames — the last submitted, the next not begun.
-pending: ?enum { play, stop } = null,
+/// The game playing the scene, while it is (`PlaySession.zig`). Its input is its own: the runtime's
+/// events routed to it as to a consumer with the keyboard while the viewport window is focused and the
+/// pointer while its image is hovered (`engine.InputState.forwards`), with the cursor mapped into its
+/// view, so keys typed into the inspector never reach it.
+play: PlaySession(Game) = .{},
 
 const log = std.log.scoped(.editor);
 
 pub const rotate_snap = 15;
 pub const scale_snap = 0.25;
-
-/// The game playing the scene, its input, and whether it is paused.
-pub const Hosted = engine.game.Hosted(Game);
 
 pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
     const window = try ctx.windowSystem().createWindow(.{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" });
@@ -229,7 +220,7 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
 
 pub fn onDeinit(self: *Application) void {
     // The game first: it renders into the viewport's target, destroyed below.
-    if (self.play) |*play| play.stop();
+    self.play.stop();
     self.viewport.deinit();
     self.drawing.deinit();
     if (self.brush.stroke) |stroke| self.runtime_ctx.allocator.free(stroke.before);
@@ -251,16 +242,16 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     self.dt = engine.time.seconds(time_step);
     // Here, between frames, because recreating the target waits for the device: see `applyResize`.
     self.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
-    if (self.pending) |transition| {
-        self.pending = null;
+    if (self.play.pending) |transition| {
+        self.play.pending = null;
         switch (transition) {
             .play => playing.startPlay(self),
             .stop => playing.stopPlay(self, "stopped", .{}),
         }
     }
 
-    if (self.play) |*play| {
-        const request = play.tick(time_step, self.viewport.size) catch |err| {
+    if (self.play.playing()) {
+        const request = self.play.tick(time_step, self.viewport.size) catch |err| {
             log.err("game update failed: {t}", .{err});
             playing.stopPlay(self, "stopped: the game's update failed ({t})", .{err});
             return;
@@ -271,13 +262,13 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
 
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     self.gui.handleEvent(event);
-    if (self.play) |*play| {
+    if (self.play.playing()) {
         // Not `Gui.captures`: with the scene in a window of the UI, ImGui wants the keyboard whenever that
         // window is focused, and would keep every key from the game. The game has the keyboard while the
         // viewport is focused and the pointer while its image is hovered — last frame's, since events
         // arrive before this frame's UI is built.
         if (engine.InputState.forwards(event, self.viewport.focused, self.viewport.hovered)) {
-            play.feed(playing.forGame(self, event));
+            self.play.feed(playing.forGame(self, event));
         }
     }
     switch (event) {
@@ -310,7 +301,7 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
 
     // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
     // (`InputState.forwards`), and choosing Play from the menu leaves the focus on whatever had it.
-    if (self.pending) |transition| if (transition == .play) ig.setWindowFocusStr(Viewport.window_name);
+    if (self.play.pending) |transition| if (transition == .play) ig.setWindowFocusStr(Viewport.window_name);
     try hierarchy_panel.hierarchyPanel(self);
     inspector_panel.inspectorPanel(self);
     log_panel.logPanel(self);
@@ -328,13 +319,13 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try self.history.commit(&self.scene);
 
     if (self.viewport.output()) |output| {
-        if (self.play) |*play| {
+        if (self.play.playing()) {
             // The game draws itself, through its own camera, into the viewport. The authored scene and
             // its overlays wait until play stops.
-            play.render(frame, output) catch |err| {
+            self.play.render(frame, output) catch |err| {
                 log.err("game render failed: {t}", .{err});
                 self.setStatus("stopping: the game's render failed ({t})", .{err});
-                self.pending = .stop;
+                self.play.pending = .stop;
             };
         } else {
             try self.renderer.render(frame, self.camera, output);

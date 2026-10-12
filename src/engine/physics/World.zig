@@ -50,8 +50,9 @@ pub const BodyDesc = struct {
     linear_damping: f32 = 0,
 
     /// Where this body's collider is for an entity at `position`, turned by `rotation` and scaled by
-    /// `scale`: the collider `World.addFromDesc` makes, placed. What an editor outlines a body with,
-    /// so the outline is where the body collides rather than a second copy of the placement rule.
+    /// `scale`: the collider `World.addFromDesc` makes, placed, without a world — for anything that
+    /// must agree with where the body will collide (a debug outline, a spawn-overlap check) without a
+    /// second copy of the placement rule.
     pub fn placed(self: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f) shapes.Placed {
         return shapes.Placed.place(self.collider.scaled(entity_scale), position, rotation);
     }

@@ -70,9 +70,6 @@ pub const SpritePlacement = @import("sprite/placement.zig").Placement;
 /// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
 /// `AssetSet.zig`.
 pub const AssetSet = @import("AssetSet.zig");
-/// What an authored scene looks like, drawn from its components — for showing a scene without running
-/// its game. See `SceneDrawing.zig`.
-pub const SceneDrawing = @import("SceneDrawing.zig").SceneDrawing;
 /// Tilemaps: a grid of atlas tiles as one authored entity. `Tilemap` is the component; the namespace
 /// turns one into quads and into merged static bodies. See `tilemap/tilemaps.zig`.
 pub const tilemap = @import("tilemap/tilemaps.zig");
@@ -109,7 +106,6 @@ test {
     _ = @import("tilemap/tilemaps.zig");
     _ = @import("sprite/placement.zig");
     _ = @import("AssetSet.zig");
-    _ = @import("SceneDrawing.zig");
     _ = @import("time.zig");
     _ = @import("physics/physics.zig");
     _ = @import("game/game.zig");

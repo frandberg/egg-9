@@ -33,7 +33,6 @@ const math = engine.math;
 const log = std.log.scoped(.editor);
 
 const Game = Application.Game;
-const Hosted = Application.Hosted;
 const Components = Application.Components;
 const Scene = Application.Scene;
 const Entity = Application.Entity;
@@ -57,7 +56,7 @@ pub fn viewportWindow(self: *Application) !void {
     defer ig.end();
     if (!open) return;
     self.viewport.show(self.gui);
-    if (self.play != null) return;
+    if (self.play.playing()) return;
     // An asset dragged from the Assets panel becomes an entity where it is dropped.
     if (ig.beginDragDropTarget()) {
         defer ig.endDragDropTarget();
