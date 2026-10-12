@@ -357,7 +357,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     pinned.** The scene is linear fp16; the output is whatever the device gave us. Against an sRGB
     attachment the hardware encodes on write and the shader must *not*, or the curve is applied
     twice; against any other format the shader must. `FullscreenPass` decides once at `init` from
-    the output's format (`isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling and the
+    the output's format (`Format.Color.isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling and the
     backend maps it by reflection, so an enumerated list would be a second thing to keep in step)
     and passes the answer as a push constant.
     - **`srgb` is matched as a name *segment*, not a suffix.** It was `endsWith(…, "_srgb")`, which

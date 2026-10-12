@@ -58,7 +58,7 @@ pub fn init(gpu: Gpu.Context, output: rendering.RenderTarget) !FullscreenPass {
     const sources = try TextureTable.init(gpu, max_source_slots);
     errdefer sources.deinit(gpu);
 
-    const encode_srgb = !isSrgb(try outputColorFormat(gpu, output));
+    const encode_srgb = !(try outputColorFormat(gpu, output)).isSrgb();
 
     const pipeline_layout = try gpu.createPipelineLayout(.{
         .shader_data_layouts = &.{sources.layout},
@@ -183,38 +183,4 @@ fn outputColorFormat(
         .color => |color| color,
         else => error.UnsupportedRenderTargetFormat,
     };
-}
-
-/// Whether writing to this format applies the sRGB encode in hardware.
-///
-/// By name rather than by an enumerated list: `Format.Color` mirrors Vulkan's naming and the backend
-/// maps it by reflection, so a list here would be a second thing to keep in step.
-///
-/// **`srgb` is a whole name segment, and it is not always the last one.** This tested the *suffix*,
-/// which is right for `b8g8r8a8_srgb` and wrong for `a8b8g8r8_srgb_pack32` — a legal surface format
-/// that `Swapchain.selectSurfaceFormat` can reach through its `formats[0]` fallback. Getting it wrong
-/// in that direction is the bad one: `encode_srgb` goes true, the shader applies the curve, the
-/// hardware applies it again, and the only symptom is a washed-out image.
-fn isSrgb(format: Gpu.Format.Color) bool {
-    var segments = std.mem.splitScalar(u8, @tagName(format), '_');
-    while (segments.next()) |segment| {
-        if (std.mem.eql(u8, segment, "srgb")) return true;
-    }
-    return false;
-}
-
-test "sRGB formats are recognised wherever the segment falls in the name" {
-    // Suffix, which is the common case and the only one the old suffix test handled.
-    try std.testing.expect(isSrgb(.b8g8r8a8_srgb));
-    try std.testing.expect(isSrgb(.r8g8b8a8_srgb));
-    // Not the suffix. A real surface format, and the reason this is not `endsWith`.
-    try std.testing.expect(isSrgb(.a8b8g8r8_srgb_pack32));
-    // Mid-name, in the block-compressed families.
-    try std.testing.expect(isSrgb(.bc1_rgb_srgb_block));
-    try std.testing.expect(isSrgb(.astc_4x_4_srgb_block));
-
-    try std.testing.expect(!isSrgb(.b8g8r8a8_unorm));
-    try std.testing.expect(!isSrgb(.r16g16b16a16_sfloat));
-    // `srgb` must match as a whole segment: this is the engine's own scene format and is linear.
-    try std.testing.expect(!isSrgb(.r8g8b8a8_unorm));
 }

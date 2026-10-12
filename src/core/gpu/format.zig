@@ -1,3 +1,5 @@
+const std = @import("std");
+
 pub const Format = union(enum) {
     color: Color,
     depth: Depth,
@@ -256,6 +258,26 @@ pub const Format = union(enum) {
         r16g16_sfixed5_nv,
         a1b5g5r5_unorm_pack16_khr,
         a8_unorm_khr,
+
+        /// Whether writing to this format applies the sRGB encode in hardware — so a shader writing
+        /// linear colour must *not* encode it itself. Every pass that writes to a surface asks this:
+        /// `FullscreenPass` and the ImGui renderer, which would otherwise each keep a copy.
+        ///
+        /// By name rather than by an enumerated list: this enum mirrors Vulkan's naming and the backend
+        /// maps it by reflection, so a list would be a second thing to keep in step.
+        ///
+        /// **`srgb` is a whole name segment, and it is not always the last one.** `FullscreenPass` once
+        /// tested the *suffix*, which is right for `b8g8r8a8_srgb` and wrong for `a8b8g8r8_srgb_pack32`
+        /// — a legal surface format that `Swapchain.selectSurfaceFormat` can reach through its
+        /// `formats[0]` fallback. Wrong in that direction is the bad one: the shader encodes, the
+        /// hardware encodes again, and the only symptom is a washed-out image.
+        pub fn isSrgb(format: Color) bool {
+            var segments = std.mem.splitScalar(u8, @tagName(format), '_');
+            while (segments.next()) |segment| {
+                if (std.mem.eql(u8, segment, "srgb")) return true;
+            }
+            return false;
+        }
     };
 
     pub const Depth = enum {
@@ -274,3 +296,19 @@ pub const Format = union(enum) {
         d32_sfloat_s8_uint,
     };
 };
+
+test "sRGB formats are recognised wherever the segment falls in the name" {
+    // Suffix, which is the common case and the only one the old suffix test handled.
+    try std.testing.expect(Format.Color.b8g8r8a8_srgb.isSrgb());
+    try std.testing.expect(Format.Color.r8g8b8a8_srgb.isSrgb());
+    // Not the suffix. A real surface format, and the reason this is not `endsWith`.
+    try std.testing.expect(Format.Color.a8b8g8r8_srgb_pack32.isSrgb());
+    // Mid-name, in the block-compressed families.
+    try std.testing.expect(Format.Color.bc1_rgb_srgb_block.isSrgb());
+    try std.testing.expect(Format.Color.astc_4x_4_srgb_block.isSrgb());
+
+    try std.testing.expect(!Format.Color.b8g8r8a8_unorm.isSrgb());
+    try std.testing.expect(!Format.Color.r16g16b16a16_sfloat.isSrgb());
+    // `srgb` must match as a whole segment: this is the engine's own scene format and is linear.
+    try std.testing.expect(!Format.Color.r8g8b8a8_unorm.isSrgb());
+}

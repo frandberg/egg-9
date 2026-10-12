@@ -21,4 +21,5 @@ test {
     // binary builds, reports success and runs nothing — see `src/assets/root.zig`, which carries the
     // same block for the same reason.
     _ = @import("assets/Atlas.zig");
+    _ = @import("gpu/format.zig");
 }
