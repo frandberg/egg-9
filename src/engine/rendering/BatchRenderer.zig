@@ -14,13 +14,12 @@ const TextureTable = @import("TextureTable.zig");
 const BatchRenderer = @This();
 
 pub const Desc = struct {
-    /// How many quads one frame may draw. Sizes the vertex and index buffers, and grows on demand
-    /// rather than capping — see `grow`.
+    /// How many quads one frame may draw. Sizes the quad buffer, and grows on demand rather than
+    /// capping — see `grow`.
     ///
-    /// A quad costs 160 B of vertex data (`@sizeOf(Vertex) * 4`), and the vertex buffer is *dynamic*,
-    /// so that multiplies by `VulkanConfig.max_frames_in_flight`: 1024 quads is 480 KB at the default
-    /// depth of 3, 100k quads is 48 MB. The index buffer is static and costs 24 B per quad. Growth is
-    /// amortised doubling, so this is a starting point rather than a limit.
+    /// A quad costs 64 B (`@sizeOf(GpuQuad)`), and the buffer is *dynamic*, so that multiplies by
+    /// `VulkanConfig.max_frames_in_flight`: 1024 quads is 192 KB at the default depth of 3, 100k quads
+    /// is 19 MB. Growth is amortised doubling, so this is a starting point rather than a limit.
     max_quads: u32 = 1024,
     /// How many distinct textures this renderer can have in its bindless table at once.
     ///
@@ -36,7 +35,7 @@ pub const Desc = struct {
 };
 
 allocator: std.mem.Allocator,
-/// How many quads the buffers currently hold. Raised by `grow`, never lowered — a scene that peaked
+/// How many quads the buffer currently holds. Raised by `grow`, never lowered — a scene that peaked
 /// once will peak again, and shrinking would mean another device stall.
 max_quads: u32,
 /// Where this renderer draws. Borrowed, never owned — several renderers share one scene and one
@@ -46,8 +45,10 @@ max_quads: u32,
 target: *const SceneTarget,
 gpu: Gpu.Context,
 
-vertex_buffer: Gpu.Buffer.Handle,
-index_buffer: Gpu.Buffer.Handle,
+/// One `GpuQuad` per drawn quad, rewritten every frame and read by the vertex shader through its
+/// address — see `batch.vert`. Dynamic, so one allocation per frame slot, and `.storage` so it is
+/// addressable.
+quad_buffer: Gpu.Buffer.Handle,
 
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
@@ -77,8 +78,8 @@ order: std.ArrayList(u32) = .empty,
 /// so the caller keeps no relationship to the renderer once the call returns.
 pub const Quad = struct {
     /// A `Transform2D` rather than the `Mat4f` it becomes: 24 bytes against 64, it is what every
-    /// caller already has (`Atlas.Sprite.transform` returns one), and the matrix is needed exactly
-    /// once per quad in `writeQuadVertices`, amortised over its four vertices.
+    /// caller already has (`Atlas.Sprite.transform` returns one), and its linear part is built once
+    /// per quad in `packQuad`.
     transform: math.Transform2D,
     /// The texture to sample. Resolved to a bindless table index by `render`.
     ///
@@ -129,8 +130,8 @@ const Draw = struct {
     quad_data: QuadData,
 };
 
-/// Everything `writeQuadVertices` reads, and nothing the sort or the batcher does. Kept together so
-/// the vertex write is one access into one column rather than three.
+/// Everything `packQuad` reads, and nothing the sort or the batcher does. Kept together so the quad
+/// write is one access into one column rather than three.
 const QuadData = struct {
     transform: math.Transform2D,
     source: ?math.Rectf,
@@ -138,11 +139,44 @@ const QuadData = struct {
     tint: math.Vec4f,
 };
 
-const Vertex = extern struct {
-    position: math.Vec3f,
-    texcoord: math.Vec2f,
-    texture_index: u32,
-    color: math.Vec4f,
+/// One quad as the vertex shader reads it — `Quad` in `batch.vert`, in std430 layout.
+///
+/// **One record per quad, not four vertices.** The corners are generated in the shader from
+/// `gl_VertexIndex`, so what used to be 160 B of vertices plus 24 B of indices per quad is 64 B, and
+/// the static index buffer — and the transfer upload and flush it needed at every growth — is gone.
+/// The work moved is four multiply-adds per vertex, which a vertex shader does for free.
+///
+/// The transform is stored as its 2D linear part plus a translation rather than a `Mat4f`: the other
+/// eight entries of a 2D transform's matrix are constants, and 64 B is a cache line.
+const GpuQuad = extern struct {
+    /// Columns 0 and 1 of `Transform2D.mat4`, xy only: `(axis_x.x, axis_x.y, axis_y.x, axis_y.y)`.
+    axes: [4]f32,
+    origin: [3]f32,
+    /// The table index, with `rotated_bit` set for a source rect holding the sprite turned clockwise.
+    texture_and_flags: u32,
+    /// `(u, v, width, height)` of the source rect, top-left origin.
+    source: [4]f32,
+    tint: [4]f32,
+
+    const rotated_bit: u32 = 1 << 31;
+
+    comptime {
+        // std430 offsets of `Quad` in `batch.vert`. A field reordered on one side only would draw
+        // garbage with no error anywhere, so this is checked rather than trusted.
+        std.debug.assert(@sizeOf(GpuQuad) == 64);
+        std.debug.assert(@offsetOf(GpuQuad, "axes") == 0);
+        std.debug.assert(@offsetOf(GpuQuad, "origin") == 16);
+        std.debug.assert(@offsetOf(GpuQuad, "texture_and_flags") == 28);
+        std.debug.assert(@offsetOf(GpuQuad, "source") == 32);
+        std.debug.assert(@offsetOf(GpuQuad, "tint") == 48);
+    }
+};
+
+/// What `batch.vert` reads as push constants: the camera, and where this frame's quads are.
+const PushConstants = extern struct {
+    view_projection: math.Mat4f,
+    /// `CommandBuffer.gpuAddress` of this frame's slot of `quad_buffer`.
+    quads: u64,
 };
 
 pub fn init(
@@ -153,10 +187,11 @@ pub fn init(
 ) !BatchRenderer {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
 
-    const buffers = try createQuadBuffers(allocator, gpu, desc.max_quads);
-    errdefer destroyQuadBuffers(gpu, buffers);
-    const vertex_buffer = buffers.vertex;
-    const index_buffer = buffers.index;
+    // The rotated flag takes the top bit of the texture word, so the table must stay below it.
+    if (desc.max_textures > GpuQuad.rotated_bit) return error.TextureTableTooLarge;
+
+    const quad_buffer = try createQuadBuffer(gpu, desc.max_quads);
+    errdefer gpu.destroyBuffer(quad_buffer);
 
     // Validates its own capacity against the device's update-after-bind limit.
     const textures = try TextureTable.init(gpu, desc.max_textures);
@@ -164,7 +199,7 @@ pub fn init(
 
     const shader_constant_range = Gpu.ShaderConstants.Range{
         .offset = 0,
-        .size = @sizeOf(math.Mat4f),
+        .size = @sizeOf(PushConstants),
         .visibility = .{ .vertex = true },
     };
     const pipeline_layout = try gpu.createPipelineLayout(.{
@@ -182,8 +217,7 @@ pub fn init(
         .textures = textures,
         .gpu = gpu,
         .target = target,
-        .vertex_buffer = vertex_buffer,
-        .index_buffer = index_buffer,
+        .quad_buffer = quad_buffer,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
@@ -196,8 +230,7 @@ pub fn deinit(self: *BatchRenderer) void {
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.textures.deinit(self.gpu);
-    self.gpu.destroyBuffer(self.index_buffer);
-    self.gpu.destroyBuffer(self.vertex_buffer);
+    self.gpu.destroyBuffer(self.quad_buffer);
 }
 
 /// This texture's slot in the bindless table, assigning and writing one if it has none yet.
@@ -240,8 +273,8 @@ pub fn draw(self: *BatchRenderer, quad: Quad) !void {
     try self.draws.append(self.allocator, .{
         // The sort key, extracted once here rather than gathered from the transform during the sort.
         // Still *derived* rather than supplied, which is what keeps it in agreement with what the
-        // depth test sees: `writeQuadVertices` gives every local vertex z = 0 and `Transform2D.mat4`
-        // puts translation in column 3, so every vertex of this quad lands on exactly this z.
+        // depth test sees: `batch.vert` gives every local corner z = 0 and adds `origin`, which is
+        // this translation, so every vertex of this quad lands on exactly this z.
         .depth = quad.transform.translation.z,
         .texture = quad.texture,
         .quad_data = .{
@@ -263,7 +296,7 @@ fn reset(self: *BatchRenderer) void {
 
 /// The world-space bounds of the unit quad under `transform`.
 ///
-/// `writeQuadVertices` places the local corners at ±0.5, so the half-extents are the absolute linear
+/// `batch.vert` places the local corners at ±0.5, so the half-extents are the absolute linear
 /// part of the transform applied to that — exact for an unrotated quad, conservative for a rotated
 /// one. Conservative is the only safe direction: keeping an offscreen quad costs one vertex write,
 /// dropping a visible one leaves a hole.
@@ -340,7 +373,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
         self.allocator,
     );
 
-    // One draw against one pair of buffers, so the only limit is their capacity. Counted after
+    // One draw against one buffer, so the only limit is its capacity. Counted after
     // culling, so what is offscreen does not count against it.
     if (self.order.items.len > self.max_quads) try self.grow(@intCast(self.order.items.len));
 
@@ -353,24 +386,19 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     defer cmd_buffer.endRenderPass();
 
     try cmd_buffer.bindPipeline(self.pipeline);
-    try cmd_buffer.bindVertexBuffer(self.vertex_buffer, 0);
-    try cmd_buffer.bindIndexBuffer(self.index_buffer, 0, .u32);
-
-    const view_projection = ortho_camera.viewProjectionMatrix(target_size);
-    try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&view_projection));
 
     // One draw. With no texture-count limit there is nothing to split a batch on any more — the
     // only bound is buffer capacity, and `grow` above has already ensured it fits.
     const quad_count = self.order.items.len;
     if (quad_count == 0) return;
 
-    // Through the command buffer, not the context: the vertex buffer is dynamic, so it is one
+    // Through the command buffer, not the context: the quad buffer is dynamic, so it is one
     // allocation per frame slot and only the recorder knows which slot is recording. The context
     // path would write a slot an earlier frame may still be reading.
     const buffer_write = try cmd_buffer.beginBufferWrite(
-        self.vertex_buffer,
+        self.quad_buffer,
         0,
-        quad_count * 4 * @sizeOf(Vertex),
+        quad_count * @sizeOf(GpuQuad),
     );
     errdefer cmd_buffer.cancelBufferWrite(buffer_write);
 
@@ -380,76 +408,47 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     // and so `draw` stays free of device calls.
     for (self.order.items, 0..) |draw_index, slot| {
         const texture_index = try self.textureIndex(textures[draw_index]);
-        writeQuadVertices(buffer_write, slot * 4, quad_data[draw_index], texture_index);
+        const quad = packQuad(quad_data[draw_index], texture_index);
+        const offset = slot * @sizeOf(GpuQuad);
+        @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(GpuQuad)], std.mem.asBytes(&quad));
     }
 
     try cmd_buffer.endBufferWrite(buffer_write);
 
+    // The address of *this frame's* slot, resolved by the recorder exactly as the write above was.
+    // Pushed with the draw rather than bound, so nothing outlives the frame and nothing goes stale.
+    const push_constants = PushConstants{
+        .view_projection = ortho_camera.viewProjectionMatrix(target_size),
+        .quads = try cmd_buffer.gpuAddress(self.quad_buffer),
+    };
+    try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push_constants));
+
     // The set is already populated — written once per texture by `textureIndex`, never here.
     try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.textures.set);
-    try cmd_buffer.drawIndexed(@intCast(quad_count * 6), 1, 0, 0, 0);
+    // Six vertices per quad and no buffers bound: `batch.vert` derives the quad and the corner from
+    // `gl_VertexIndex`.
+    try cmd_buffer.draw(@intCast(quad_count * 6), 1, 0, 0);
 }
 
-fn writeQuadVertices(buffer_write: Gpu.Buffer.WriteDesc, vertex_slot: usize, quad_data: QuadData, texture_index: u32) void {
-    // Built here rather than stored: the column holds a 24-byte `Transform2D`, and the matrix is
-    // wanted exactly once per quad, amortised over the four vertices below.
-    const transform = quad_data.transform.mat4();
-    const vertex_positions: [4]math.Vec3f = .{
-        .{ .x = -0.5, .y = -0.5, .z = 0.0 },
-        .{ .x = 0.5, .y = -0.5, .z = 0.0 },
-        .{ .x = 0.5, .y = 0.5, .z = 0.0 },
-        .{ .x = -0.5, .y = 0.5, .z = 0.0 },
-    };
-
+/// One quad as `batch.vert` reads it. Everything per-vertex — the corners, the V flip, the rotated
+/// corner shift — happens in the shader; this is only the per-quad half.
+fn packQuad(quad_data: QuadData, texture_index: u32) GpuQuad {
+    // `mat4` rather than re-deriving the linear part here, so this and every other consumer of the
+    // transform (the camera's inverse, the culling bound's tests) agree on one definition of it.
+    const matrix = quad_data.transform.mat4();
     // The sub-rect, or the whole texture.
     const source = quad_data.source orelse math.Rectf{
         .origin = .{ .x = 0, .y = 0 },
         .size = .{ .width = 1, .height = 1 },
     };
-    const u_left = source.origin.x;
-    const u_right = source.origin.x + source.size.width;
-    // V runs opposite to the vertex Y: texel (0,0) is the image's top-left, and with +y up on screen
-    // the quad's top corners are the ones at +0.5. So the rect's *top* edge (smaller v) belongs to
-    // those corners. Assign these the other way round and every sprite renders vertically mirrored —
-    // which a symmetric texture would hide.
-    const v_top = source.origin.y;
-    const v_bottom = source.origin.y + source.size.height;
-
-    // The source rect's corners, in the same order as `vertex_positions`.
-    const corners: [4]math.Vec2f = .{
-        .{ .x = u_left, .y = v_bottom },
-        .{ .x = u_right, .y = v_bottom },
-        .{ .x = u_right, .y = v_top },
-        .{ .x = u_left, .y = v_top },
+    const tint = quad_data.tint;
+    return .{
+        .axes = .{ matrix[0][0], matrix[0][1], matrix[1][0], matrix[1][1] },
+        .origin = .{ matrix[3][0], matrix[3][1], matrix[3][2] },
+        .texture_and_flags = texture_index | (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
+        .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
+        .tint = .{ tint.x, tint.y, tint.z, tint.w },
     };
-
-    // Undoing a clockwise rotation is a shift of the corner assignment, not a change to the rect.
-    //
-    // A sprite turned 90° clockwise into the page puts its top-left corner at the page rect's
-    // *top-right*, its top-right at the bottom-right, and so on — each sprite corner lands one
-    // position clockwise from where it started. Sampling therefore reads the corner one position
-    // anticlockwise, which is `corners[(i + 3) % 4]`.
-    //
-    // The direction is a convention this engine picks: the format records *that* a frame is rotated
-    // but never which way. See `asset.atlas.Frame.rotated`.
-    const texcoords: [4]math.Vec2f = if (quad_data.source_rotated) .{
-        corners[3], corners[0], corners[1], corners[2],
-    } else corners;
-
-    inline for (0..4) |i| {
-        const vertex_index = vertex_slot + i;
-        const offset = vertex_index * @sizeOf(Vertex);
-
-        const vertex_position = math.Matrix.mulVecAffine(transform, vertex_positions[i]);
-        const vertex = Vertex{
-            .position = vertex_position,
-            .texcoord = texcoords[i],
-            .texture_index = texture_index,
-            .color = quad_data.tint,
-        };
-
-        @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(Vertex)], std.mem.asBytes(&vertex));
-    }
 }
 
 fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
@@ -471,100 +470,37 @@ fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
     try cmd_buffer.beginRenderPass(desc);
 }
 
-fn uploadIndexData(
-    allocator: std.mem.Allocator,
-    gpu: Gpu.Context,
-    index_buffer: Gpu.Buffer.Handle,
-    max_quads: u32,
-) !void {
-    const index_data = try allocator.alloc(u32, @as(usize, max_quads) * 6);
-    defer allocator.free(index_data);
-
-    for (0..max_quads) |i| {
-        const base_index: usize = i * 6;
-        const base_vertex: u32 = @intCast(i * 4);
-
-        index_data[base_index + 0] = base_vertex + 0;
-        index_data[base_index + 1] = base_vertex + 1;
-        index_data[base_index + 2] = base_vertex + 2;
-        index_data[base_index + 3] = base_vertex + 2;
-        index_data[base_index + 4] = base_vertex + 3;
-        index_data[base_index + 5] = base_vertex + 0;
-    }
-
-    try gpu.uploadBufferSlice(u32, index_buffer, 0, index_data);
-}
-
-const QuadBuffers = struct {
-    vertex: Gpu.Buffer.Handle,
-    index: Gpu.Buffer.Handle,
-};
-
-/// The vertex and index buffer pair for `max_quads` quads, with the index pattern already uploaded.
+/// The quad buffer for `max_quads` quads.
 ///
-/// One function so `init` and `grow` cannot size them differently — the static index buffer addresses
-/// quad k's vertices at absolute slots k*4, so a pair that disagrees draws from the wrong vertices.
-///
-/// It leaves no staged upload behind, which is a precondition of every `destroyQuadBuffers` that
-/// follows it: `destroyBuffer` refuses to run while any transfer batch is pending, because it cannot
-/// tell our index upload from an asset load mid-flight. Flushing here rather than at each caller is
-/// what makes the errdefers in `init` and `grow` safe — `grow` used to flush on its own, *after*
-/// declaring the errdefer that needed it, and `init` never flushed at all, so any of its later
-/// failures tripped the assert on the way out.
-fn createQuadBuffers(
-    allocator: std.mem.Allocator,
-    gpu: Gpu.Context,
-    max_quads: u32,
-) !QuadBuffers {
-    const vertex_buffer = try gpu.createDynamicBuffer(
-        .vertex,
-        @as(usize, max_quads) * 4 * @sizeOf(Vertex),
-    );
-    errdefer gpu.destroyBuffer(vertex_buffer);
-
-    const index_buffer = try gpu.createStaticBuffer(
-        .index,
-        @as(usize, max_quads) * 6 * @sizeOf(u32),
-    );
-    errdefer gpu.destroyBuffer(index_buffer);
-
-    try uploadIndexData(allocator, gpu, index_buffer, max_quads);
-
-    // Submit it before returning, so no caller — and none of their errdefers — meets a pending batch.
-    try gpu.flushUploads();
-
-    return .{ .vertex = vertex_buffer, .index = index_buffer };
+/// Nothing is staged, unlike the vertex/index pair this replaced: the index pattern now lives in
+/// `batch.vert`, so there is no static upload and no flush that every later `destroyBuffer` had to
+/// wait behind.
+fn createQuadBuffer(gpu: Gpu.Context, max_quads: u32) !Gpu.Buffer.Handle {
+    return gpu.createDynamicBuffer(.storage, @as(usize, max_quads) * @sizeOf(GpuQuad));
 }
 
-fn destroyQuadBuffers(gpu: Gpu.Context, buffers: QuadBuffers) void {
-    gpu.destroyBuffer(buffers.index);
-    gpu.destroyBuffer(buffers.vertex);
-}
-
-/// Resize the buffers to hold at least `needed` quads.
+/// Resize the buffer to hold at least `needed` quads.
 ///
 /// Doubling rather than exact, so a scene that creeps upward does not stall on every frame. The new
-/// pair is built before the old one is destroyed, the same shape `SceneTarget.resize` uses, so a
+/// buffer is built before the old one is destroyed, the same shape `SceneTarget.resize` uses, so a
 /// failure here leaves the renderer able to draw at its previous capacity.
 ///
-/// Destroying the old vertex buffer is only safe because `destroyBuffer` waits for the device — a
-/// dynamic buffer is one allocation per frame slot and frames may still be reading them. See the note
-/// on `ResourceManager.destroyBuffer`.
+/// Destroying the old buffer is only safe because `destroyBuffer` waits for the device — a dynamic
+/// buffer is one allocation per frame slot and frames may still be reading them. See the note on
+/// `ResourceManager.destroyBuffer`. The new buffer has new addresses; nothing holds the old ones,
+/// because `render` resolves the address per frame.
 fn grow(self: *BatchRenderer, needed: u32) !void {
     var next = self.max_quads;
     // Falls back to `needed` exactly if doubling would overflow a `u32`, rather than wrapping. That
     // needs upwards of 2^31 quads in one frame, so it is robustness and not a live bug — but a wrap
     // here would either loop forever or hand back a buffer smaller than `max_quads` then claims, and
     // this stays a growth policy rather than reintroducing a cap: the capacity still ends up at least
-    // `needed`, and an absurd one fails in `createQuadBuffers` where an allocation failure belongs.
+    // `needed`, and an absurd one fails in `createQuadBuffer` where an allocation failure belongs.
     while (next < needed) next = std.math.mul(u32, next, 2) catch needed;
 
-    const buffers = try createQuadBuffers(self.allocator, self.gpu, next);
-    errdefer destroyQuadBuffers(self.gpu, buffers);
-
-    destroyQuadBuffers(self.gpu, .{ .vertex = self.vertex_buffer, .index = self.index_buffer });
-    self.vertex_buffer = buffers.vertex;
-    self.index_buffer = buffers.index;
+    const buffer = try createQuadBuffer(self.gpu, next);
+    self.gpu.destroyBuffer(self.quad_buffer);
+    self.quad_buffer = buffer;
     self.max_quads = next;
 }
 
@@ -573,12 +509,6 @@ fn createPipeline(
     target: *const SceneTarget,
     pipeline_layout: Gpu.PipelineLayout.Handle,
 ) !Gpu.Pipeline.Handle {
-    const vertex_attributes: [4]Gpu.Pipeline.VertexAttribute = .{
-        .{ .location = 0, .data_type = .float3, .offset = @offsetOf(Vertex, "position") },
-        .{ .location = 1, .data_type = .float2, .offset = @offsetOf(Vertex, "texcoord") },
-        .{ .location = 2, .data_type = .uint, .offset = @offsetOf(Vertex, "texture_index") },
-        .{ .location = 3, .data_type = .float4, .offset = @offsetOf(Vertex, "color") },
-    };
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_frag_shader")));
 
@@ -610,10 +540,8 @@ fn createPipeline(
         .blend = .alpha,
         .vertex_shader = vertex_shader,
         .fragment_shader = fragment_shader,
-        .vertex_layout = .{
-            .attributes = &vertex_attributes,
-            .stride = @sizeOf(Vertex),
-        },
+        // No vertex input: `batch.vert` pulls its quads through an address.
+        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     };
     return gpu.createGraphicsPipeline(desc);
 }
@@ -795,7 +723,7 @@ test "a rotated quad's bounds contain its corners" {
     const bounds = quadBounds(transform);
     const matrix = transform.mat4();
 
-    // The same ±0.5 corners `writeQuadVertices` emits. Bounds failing to contain one of these would
+    // The same ±0.5 corners `batch.vert` generates. Bounds failing to contain one of these would
     // cull a quad that is partly on screen — the one direction culling is not allowed to be wrong in.
     for ([_]math.Vec3f{
         .{ .x = -0.5, .y = -0.5, .z = 0.0 },
@@ -876,4 +804,36 @@ test "draws do not survive a frame that failed" {
     );
 
     try std.testing.expectEqual(@as(usize, 0), renderer.draws.len);
+}
+
+test "a packed quad carries the transform's linear part and translation as the shader reads them" {
+    const quad = packQuad(.{
+        .transform = .{ .translation = .{ .x = 1, .y = 2, .z = 0.25 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 3, .y = 5 } },
+        .source = null,
+        .source_rotated = false,
+        .tint = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+    }, 7);
+    // Turned a quarter anticlockwise: the local x axis now points up (scaled by 3), the local y axis
+    // left (scaled by 5). `batch.vert` computes `axes.xy * x + axes.zw * y`.
+    try std.testing.expectApproxEqAbs(@as(f32, 0), quad.axes[0], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 3), quad.axes[1], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, -5), quad.axes[2], 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), quad.axes[3], 1e-6);
+    try std.testing.expectEqual([3]f32{ 1, 2, 0.25 }, quad.origin);
+    // No sub-rect is the whole texture.
+    try std.testing.expectEqual([4]f32{ 0, 0, 1, 1 }, quad.source);
+    try std.testing.expectEqual(@as(u32, 7), quad.texture_and_flags);
+}
+
+test "a rotated source sets the top bit of the texture word and leaves the index intact" {
+    const quad = packQuad(.{
+        .transform = .identity,
+        .source = .{ .origin = .{ .x = 0.25, .y = 0.5 }, .size = .{ .width = 0.125, .height = 0.0625 } },
+        .source_rotated = true,
+        .tint = .{ .x = 0.5, .y = 0.25, .z = 1, .w = 0.75 },
+    }, 4095);
+    try std.testing.expectEqual(@as(u32, 4095) | GpuQuad.rotated_bit, quad.texture_and_flags);
+    try std.testing.expectEqual(@as(u32, 4095), quad.texture_and_flags & ~GpuQuad.rotated_bit);
+    try std.testing.expectEqual([4]f32{ 0.25, 0.5, 0.125, 0.0625 }, quad.source);
+    try std.testing.expectEqual([4]f32{ 0.5, 0.25, 1, 0.75 }, quad.tint);
 }

@@ -95,6 +95,14 @@ Key pieces:
     `flushUploads`, as `AssetManager` does at load time. Read after the flush, it names a submission
     that has not been made, and a loop waiting for `completedUploads` to reach it spins forever — the
     golden test's first draft did exactly that.
+  - **`gpuAddress` exists on both `Context` and `CommandBuffer`, split the way buffer writes are.**
+    A static `.storage` buffer has one address and `Context` hands it out; a dynamic one has one per
+    frame slot and only the recorder can say which, so `Context` rejects it with
+    `error.DynamicBufferNeedsFrameScopedWrite`. The name is backend-neutral on purpose: Vulkan's
+    buffer device address, Metal's `gpuAddress` and D3D12's GPU virtual address are the same idea, and
+    the shader side (`GL_EXT_buffer_reference`) is a pointer, not a binding. Only `.storage` is
+    addressable — every storage buffer is, so there is no second flag that has to agree with the
+    binding.
   - **`allocateShaderDataSet` returns `error.ShaderDataSetPoolFull`, not an absence.** "Pool is full"
     used to travel up as `null`, then a vtab `bool`, then an optional on `Context` — and both engine
     callers wrote `orelse return error.ShaderDataSetPoolFull`. An optional whose every consumer

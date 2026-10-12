@@ -93,9 +93,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 - **`BatchRenderer` is immediate, not retained: `draw` records, `render` consumes and clears.**
   It held a generational slot map of quads addressed by `QuadId`, and that was deleted. A retained
-  store earns its keep by skipping vertex rewrites for unchanged quads, holding persistent GPU-side
+  store earns its keep by skipping rewrites for unchanged quads, holding persistent GPU-side
   data, or amortising a culling structure — and it collected none of them, because `render`
-  rewrites every vertex every frame and must, the vertex buffer being `max_frames_in_flight`
+  rewrites every quad every frame and must, the quad buffer being `max_frames_in_flight`
   separate allocations. What it cost was a second copy of data the entity already owns, a `QuadId` the
   entity had to carry, and a mirroring discipline where an entity mutation that forgot to write
   through left two sources of truth disagreeing. Scene data belongs to whoever owns the entities;
@@ -116,13 +116,13 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     state unrepresentable instead of tested.
   - **Three fields, split by access pattern, not by field.** `depth` is read `O(n log n)` times by
     the sort and by nothing else; `texture` once per quad by the batcher; `quad_data` once per
-    quad by the vertex write. Splitting `quad_data`'s four fields into columns as well would turn
+    quad by the cull and once by `packQuad`. Splitting `quad_data`'s four fields into columns as well would turn
     one random access per quad into four, since the draw order is sorted and the columns are not
     walked in step. `order` stays a separate `ArrayList` because it is a *filtered* subset — its
     length is its own. `items(.field)` recomputes a slice per call, so hoist it out of loops.
   - `Quad.transform` is a **`Transform2D`, not the `Mat4f` it becomes**: 24 bytes against 64, it is
-    what callers already hold (`Atlas.Sprite.transform` returns one), and the matrix is built once
-    per quad in `writeQuadVertices`, amortised over four vertices. The narrowing is deliberate —
+    what callers already hold (`Atlas.Sprite.transform` returns one), and its linear part is built
+    once per quad in `packQuad`. The narrowing is deliberate —
     an arbitrary or skewed matrix is not expressible, which is correct for a 2D quad renderer.
   - `begin`/`draw`/`end` was rejected: three calls with an ordering requirement is a state machine,
     and forgetting `begin` piles quads up across frames silently. A consumer that resets cannot be
@@ -133,9 +133,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     fields and `draw` into a struct and have `render` take it.
 - **Quads are drawn farthest first, by a stable sort, with no knob.** The key is
   `transform.translation.z`, extracted by `draw` into the `depths` column — still *derived* rather
-  than supplied, because it must agree with what the depth test sees: `writeQuadVertices` gives
-  every local vertex `z = 0` and `Transform2D.mat4` puts translation in column 3 — `Mat4f` is
-  `[column_count]@Vector(row_count, T)` — so a quad's vertices all land on exactly that z. Extracting it at submission rather than gathering it during the sort
+  than supplied, because it must agree with what the depth test sees: `batch.vert` gives every
+  local corner `z = 0` and adds the quad's `origin`, which `packQuad` takes from column 3 of
+  `Transform2D.mat4` — `Mat4f` is `[column_count]@Vector(row_count, T)` — so a quad's vertices all
+  land on exactly that z. Extracting it at submission rather than gathering it during the sort
   is what lets the comparator read a contiguous `[]const f32`.
   - **Stability is load-bearing.** Everything at one z is the common 2D case, and an unstable sort
     would let tied quads swap between frames — flicker that is near-impossible to trace back here.
@@ -152,7 +153,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   binding 1 — and `textureIndex` assigns a slot the first time a texture is drawn. It replaced a
   16-slot array that closed a batch whenever a seventeenth texture appeared and rewrote **17
   descriptors per batch every frame**. Now nothing is written per frame, and `render` issues
-  **one** `drawIndexed`. Measured: 41 distinct textures render in 1 draw where the old path needed 3.
+  **one** `draw`. Measured: 41 distinct textures render in 1 draw where the old path needed 3.
   - **The table is *not* on `Gpu.Context`.** A draft put `textureTableLayout()`/
     `textureTableSet()` there; those are Vulkan descriptor concepts on the backend-*agnostic*
     contract and do not survive translation to Metal argument buffers or D3D12 descriptor heaps.
@@ -230,32 +231,44 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     pointed at the missing check.
   - **Per-frame *buffer* descriptors are unsupported**, and deliberately so: a descriptor naming a
     dynamic uniform or storage buffer is frame-scoped for the same reason an offscreen target is,
-    and frame-scoped writes are gone. Nothing needs it — `BatchRenderer`'s dynamic vertex buffer is
-    bound as a vertex buffer, not through a descriptor — and `getBuffer` rejects it explicitly.
-    Restoring it means a bindless *buffer* table, which is this same pattern again.
+    and frame-scoped writes are gone. Nothing needs it — per-frame data reaches a shader through
+    a **GPU address** instead (`CommandBuffer.gpuAddress`, below) — and `getBuffer` rejects it
+    explicitly. Restoring it would mean a bindless *buffer* table, which is this same pattern again.
   - Resolution happens in `render`, not `draw`. `draw` stays a plain append with no device call,
     which is what keeps the ordering and culling logic testable without a GPU, and it means only
     quads that survived culling cost a lookup.
-- **Capacity grows; it is not a cap.** `Desc.max_quads` (default 1024) sizes the vertex and index
-  buffers, and `render` doubles them when a frame submits more rather than returning
-  `error.TooManyQuads`. `draw` already grows its own columns, so the cap was only ever about the GPU
-  buffers. Measured: 100k quads renders from the 1024 default via growth, with no validation
-  complaints. Budget it — a quad is 160 B of vertex data and the vertex buffer is *dynamic*, so
-  100k quads is 48 MB at a frame depth of 3.
-  - **Indices are `u32`, and that is load-bearing.** They were `u16`, which silently capped the
-    renderer at **16383 quads** — `base_vertex` is `quad * 4`, so quad 16384 needs vertex 65536,
-    which is a `@intCast` panic in Debug and a truncation that draws garbage in Release. The
-    ceiling was invisible because the capacity (then `max_batch_size`, now `Desc.max_quads`) was
-    1024, a sixteenth of it. Confirmed by
-    putting `u16` back and watching 20k quads abort with "integer does not fit in destination
-    type". The cost is 24 B of index data per quad instead of 12.
-  - `uploadIndexData` heap-allocates its staging array. At 100k quads it is 2.4 MB, which no stack
-    survives; it was a stack array when the count was fixed at 1024.
-  - **`grow` must `flushUploads` before destroying the old buffers.** `createQuadBuffers` *stages*
-    the new index data, and `destroyBuffer` refuses to run while any transfer batch is pending —
-    it cannot tell our upload from an asset load mid-flight. Without the flush the first growth
-    panics with "Cannot destroy buffer while transfer uploads are pending", which is how this was
-    found. The flush also covers the unrelated-pending-upload case.
+- **Quads are pulled, not streamed as vertices.** No vertex or index buffer is bound: `render`
+  writes one 64-byte `GpuQuad` per surviving quad into a dynamic `.storage` buffer, pushes that
+  buffer's address for the recording frame (`CommandBuffer.gpuAddress`) beside the view-projection,
+  and draws `6 × n` vertices. `batch.vert` derives the quad from `gl_VertexIndex / 6`, the corner from
+  a `{0,1,2,2,3,0}` table, and does the corner placement, the V flip and the rotated-corner shift that
+  `writeQuadVertices` used to do on the CPU.
+  - **A GPU address, not a descriptor, is how the per-frame buffer reaches the shader.** The buffer
+    is one allocation per frame slot, so a descriptor naming it would be frame-scoped — and those are
+    deliberately gone (above). The alternative was a bindless *buffer* table with a per-frame run per
+    buffer, which is the offscreen-target machinery again for a second resource kind. An address is
+    a value pushed with the draw: nothing is written ahead of the frame, nothing goes stale, and
+    `grow` replacing the buffer needs no rebinding because the next frame simply asks again.
+    `Features.buffer_device_address` is required for it, as `descriptor_indexing` is for the table.
+  - **What it bought: 64 B per quad instead of 184** (160 B of vertices plus 24 B of indices), and the
+    static index buffer is gone along with its three hazards — the `u16` index type that silently
+    capped the renderer at 16383 quads, the heap-allocated staging array the index upload needed, and
+    the `flushUploads` every growth had to do before `destroyBuffer` would run. The vertex shader now
+    does four multiply-adds per vertex that the CPU used to; that is free on any GPU.
+  - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
+    `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere, so it is
+    pinned rather than trusted. The rotated flag rides in bit 31 of the texture index, which is what
+    keeps the record at 64 B; `init` rejects a `max_textures` that would reach that bit.
+  - **The golden test passed unchanged on the first run**, all three cases — including depth 3 with a
+    decoy in earlier slots, which is what catches a frame handed another slot's address. Checked by
+    inversion: swapping the V table, reversing the rotation shift, and handing every frame slot 0's
+    address each fail it; the last fails *only* the depth-3 case, which is the decoy doing its job.
+- **Capacity grows; it is not a cap.** `Desc.max_quads` (default 1024) sizes the quad buffer, and
+  `render` doubles it when a frame submits more rather than returning `error.TooManyQuads`. `draw`
+  already grows its own columns, so the cap was only ever about the GPU buffer. Measured: 100k quads
+  renders from the 1024 default via growth, with no validation complaints — re-measured after the
+  move to pulling. Budget it — a quad is 64 B and the buffer is *dynamic*, so 100k quads is 19 MB at
+  a frame depth of 3 (it was 48 MB of vertices before).
   - **Four `destroy*` calls wait for device idle; five do not, and the split is a property of what
     the resource is.** `destroyBuffer`, `destroyTexture`, `destroyOffscreenTarget` and
     `destroySurface` own images or memory an in-flight frame may still be reading, and there is no
@@ -289,7 +302,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     vertices would break the bound — the knob would belong to that pipeline, not to culling.
   - `quadBounds` ignores `source`: it moves texture coordinates, never geometry. It is **exact
     unrotated and conservative rotated**, which is the only safe direction — keeping an offscreen
-    quad costs one vertex write, dropping a visible one leaves a hole. `Orthographic.worldBounds`
+    quad costs one 64-byte write, dropping a visible one leaves a hole. `Orthographic.worldBounds`
     makes the same trade and is derived from `world_matrix` rather than `visibleExtent` alone,
     since the camera's own scale lives in the transform. Tests project the bound's corners through
     the real `viewProjectionMatrix` rather than re-deriving the expected numbers, which is what
@@ -358,7 +371,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - The encode is the exact sRGB transfer function, not a 2.2 gamma approximation — the linear toe
     below 0.0031308 is what keeps darks from crushing, and it is what the hardware path does, so
     the two agree.
-  - Orientation is an identity copy without a flip, unlike `writeQuadVertices`: `uv.y = 0` maps to
+  - Orientation is an identity copy without a flip, unlike `batch.vert`: `uv.y = 0` maps to
     NDC `y = -1`, which is the top in Vulkan, and samples texel row 0, which is also the top. The
     quad path needs its V inversion because `orthographic` negates Y so world +y is up; the
     triangle writes NDC directly and needs none.

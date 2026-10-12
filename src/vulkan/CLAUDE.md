@@ -64,7 +64,7 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
   `createDynamicBuffer` handle `max_frames_in_flight` whole `VkBuffer`s, because "dynamic" means the
   CPU rewrites it every frame through a persistent mapping — a single allocation has frame N
   overwriting bytes frames N-1 and N-2 are still reading, with no copy to order against. So their
-  GPU memory multiplies by the depth (`BatchRenderer`'s vertex buffer: 160 KB → 480 KB at the
+  GPU memory multiplies by the depth (`BatchRenderer`'s quad buffer: 64 KB → 192 KB at the
   default 3). Sizing one for a worst-case batch pays that price once per frame slot.
   `Buffer.Slots.static` keeps a single allocation — nothing rewrites it per frame.
   - Writing one needs the frame's slot, so `beginBufferWrite`/`endBufferWrite`/`cancelBufferWrite`
@@ -72,7 +72,17 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
     forms remain because `uploadBufferSlice` is built on them for static buffers, but they reject a
     per-frame buffer with `error.DynamicBufferNeedsFrameScopedWrite` rather than silently writing
     slot 0. Descriptor writes naming a dynamic uniform or storage buffer are frame-scoped for the
-    same reason, mirroring offscreen targets.
+    same reason, mirroring offscreen targets, and are rejected.
+  - **A shader reaches a dynamic buffer through its address instead.** Every `.storage` buffer is
+    created with `shader_device_address_bit` and its address is read once, at creation, into
+    `Buffer.device_address` — one per slot for a dynamic buffer, since each slot is its own
+    `VkBuffer`. `CommandBuffer.gpuAddress` returns the recording slot's, so the caller pushes it as a
+    constant and no descriptor is involved. Three things have to agree for this to be legal, and
+    missing any one is a validation error rather than a compile error: the device feature
+    (`Features.buffer_device_address`, required unconditionally), VMA's
+    `AllocatorCreateFlags.buffer_device_address` (so the memory is allocated with
+    `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT`), and the buffer usage bit. Pinned by
+    `tests/buffer_address.zig`, whose per-slot test fails when the recorder hands out slot 0.
 - **Uploads are not tied to frames.** Staged copies go to a *transfer queue* on their own
   timeline, submitted by `TransferContext.submit` whenever a batch is ready — never as part of a
   frame. `Backend.submit` is therefore just render work plus presentation sync. This is the
