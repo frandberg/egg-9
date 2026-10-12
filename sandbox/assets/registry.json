@@ -58,5 +58,45 @@
     "metadata": {
       "scene": {}
     }
+  },
+  {
+    "name": "platformer",
+    "uuid": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+    "source_path": "atlases/platformer.json",
+    "metadata": {
+      "atlas": {
+        "color_space": "srgb"
+      }
+    }
+  },
+  {
+    "name": "bg_sky",
+    "uuid": "5d649005-d6df-4c19-afce-cdeec48c9725",
+    "source_path": "textures/bg_sky.png",
+    "metadata": {
+      "texture": {
+        "color_space": "srgb"
+      }
+    }
+  },
+  {
+    "name": "bg_hills_far",
+    "uuid": "7b37c0bd-efb6-4f07-bb79-3568fe0b280a",
+    "source_path": "textures/bg_hills_far.png",
+    "metadata": {
+      "texture": {
+        "color_space": "srgb"
+      }
+    }
+  },
+  {
+    "name": "bg_hills_near",
+    "uuid": "503ed35d-8359-4f9a-ba50-66cf1c525da6",
+    "source_path": "textures/bg_hills_near.png",
+    "metadata": {
+      "texture": {
+        "color_space": "srgb"
+      }
+    }
   }
 ]
