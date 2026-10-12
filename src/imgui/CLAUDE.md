@@ -31,7 +31,19 @@ first user; any app may import it.
     clears focus itself (`ig.setWindowFocusStr(null)`) — the editor does, on Play.
 - **Draw it after the scene, onto the same surface.** `Renderer2D.render` then `Gui.render`: the
   runtime submits command buffers in the order they were vended, so the UI lands on top. The render
-  pass loads rather than clears.
+  pass loads rather than clears — unless `Gui.Desc.clear_color` is set, for an app whose scene lives
+  in a window of the UI (an editor viewport) and so has nothing else drawing to the surface. It
+  clears even on a frame with no UI geometry, or the surface would show a stale image.
+  Golden-tested by a probe of a pixel the UI does not touch.
+- **A theme goes in through `Gui.Desc.style`, never after `create`.** `Gui` keeps a base style that
+  every display-scale change starts again from (`applyScale`), so sizes are scaled once rather than
+  compounded; a theme applied to the live style after `create` is overwritten by the first move to
+  another display. The hook runs on ImGui's dark style before the base is kept. The test applies a
+  theme, rescales, and finds its colour — and fails if the base is kept before the hook.
+- **A font is `Gui.Desc.font`: TTF bytes and a size in points**, rasterized at the display's density
+  so it stays sharp at any scale. The bytes are copied into ImGui's own allocation, which the font
+  atlas owns: the bindings have no `ImFontConfig` constructor to say "not owned", and without one
+  ImGui frees the data it is given — bytes that, from an `@embedFile`, live in the executable.
 - **Vertices and indices are pulled through a GPU address**, as `Renderer2D`'s sprites are: one
   dynamic storage buffer per frame holds both, and `imgui.vert` reads them as 32-bit words —
   `ImDrawVert` is 20 bytes (not an std430 stride) and `ImDrawIdx` is 16-bit, and unpacking words

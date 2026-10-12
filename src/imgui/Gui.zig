@@ -44,6 +44,25 @@ pub const Desc = struct {
     /// How the app's images are filtered — engine textures and offscreen targets shown with
     /// `ig.image`. `.nearest` for pixel art, so a sprite thumbnail and a viewport stay crisp.
     image_filter: Gpu.Sampler.Filter = .linear,
+    /// Clear the output before drawing the UI. `null` draws over the scene already there; an app whose
+    /// scene is in a window of the UI sets this, since nothing else draws to the surface.
+    clear_color: ?rendering.RenderPass.ColorClearValue = null,
+    /// The app's theme: called once on ImGui's dark style, before the style is kept as the base every
+    /// display-scale change starts again from. Set the theme here, not after `create`, or the first
+    /// move to another display brings the stock colours back.
+    style: ?*const fn (*ig.Style) void = null,
+    /// The UI font, or `null` for ImGui's built-in pixel font.
+    font: ?Font = null,
+
+    pub const Font = struct {
+        /// TrueType or OpenType bytes — an `@embedFile`. Copied into ImGui's own allocation, which the
+        /// font atlas owns and frees with the context: without a config ImGui frees the data it is
+        /// given, and these bytes usually live in the executable.
+        ttf: []const u8,
+        /// Size in points at a content scale of 1. Glyphs are rasterized at the display's density
+        /// (`applyScale`), so text stays sharp at any scale.
+        size: f32,
+    };
 };
 
 pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
@@ -60,14 +79,14 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
     io.config_flags.nav_enable_keyboard = true;
     io.config_flags.docking_enable = desc.docking;
 
-    ig.styleColorsDark(ig.getStyle());
+    if (desc.font) |font| try loadFont(font);
 
     self.* = .{
         .allocator = allocator,
         .context = context,
         .platform = .init(desc.window_system, desc.window),
-        .renderer = try .init(allocator, desc.gpu, desc.output, .{ .image_filter = desc.image_filter }),
-        .base_style = ig.getStyle().?.*,
+        .renderer = try .init(allocator, desc.gpu, desc.output, .{ .image_filter = desc.image_filter, .clear_color = desc.clear_color }),
+        .base_style = baseStyle(desc.style),
     };
     self.applyScale(try desc.window_system.contentScale(desc.window));
     self.platform.installClipboard();
@@ -176,11 +195,51 @@ pub fn outputFormat(self: *const Gui) !Gpu.Format.Color {
 ///
 /// The larger of the two axes: displays scale uniformly in practice, and a style has one scale.
 fn applyScale(self: *Gui, scale: math.Vec2f) void {
-    const factor = @max(scale.x, scale.y);
+    ig.getStyle().?.* = scaledStyle(self.base_style, @max(scale.x, scale.y));
+}
+
+/// ImGui's dark style with the app's theme on top: what every display-scale change starts again from.
+/// The theme goes in *before* the copy is kept — set after it, the next rescale would overwrite it.
+fn baseStyle(theme: ?*const fn (*ig.Style) void) ig.Style {
     const style = ig.getStyle().?;
-    style.* = self.base_style;
+    ig.styleColorsDark(style);
+    if (theme) |apply| apply(style);
+    return style.*;
+}
+
+fn scaledStyle(base: ig.Style, factor: f32) ig.Style {
+    var style = base;
     style.scaleAllSizes(factor);
     style.font_scale_dpi = factor;
+    return style;
+}
+
+fn loadFont(font: Desc.Font) !void {
+    const data = ig.memAlloc(font.ttf.len) orelse return error.OutOfMemory;
+    @memcpy(@as([*]u8, @ptrCast(data))[0..font.ttf.len], font.ttf);
+    const atlas: *ig.FontAtlas = ig.getIO().?.fonts;
+    if (atlas.addFontFromMemoryTTF(data, @intCast(font.ttf.len), font.size, null, null) == null) {
+        ig.memFree(data);
+        return error.ImGuiFontLoadFailed;
+    }
+}
+
+test "a theme set by the style hook survives a change of display scale" {
+    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    defer ig.destroyContext(context);
+    const red = ig.Vec4{ .x = 1, .y = 0, .z = 0, .w = 1 };
+    const theme = struct {
+        fn apply(style: *ig.Style) void {
+            style.colors[@intFromEnum(ig.Col.window_bg)] = .{ .x = 1, .y = 0, .z = 0, .w = 1 };
+            style.window_rounding = 3;
+        }
+    }.apply;
+
+    const scaled = scaledStyle(baseStyle(theme), 2);
+    try std.testing.expectEqual(red, scaled.colors[@intFromEnum(ig.Col.window_bg)]);
+    // Sizes scale from the theme's, colours do not.
+    try std.testing.expectApproxEqAbs(@as(f32, 6), scaled.window_rounding, 1e-5);
+    try std.testing.expectEqual(@as(f32, 2), scaled.font_scale_dpi);
 }
 
 const test_window: WindowSystem.WindowHandle = .{ .value = 1 };

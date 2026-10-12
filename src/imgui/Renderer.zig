@@ -44,6 +44,8 @@ sampler: Gpu.Sampler.Handle,
 image_sampler: Gpu.Sampler.Handle,
 /// The offscreen targets this frame's draw data shows, rebuilt each `render`; kept for its capacity.
 sampled: std.ArrayList(Gpu.OffscreenTarget.Handle) = .empty,
+/// Cleared to before drawing, or `null` to draw over what the output holds. See `Options`.
+clear_color: ?rendering.RenderPass.ColorClearValue,
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
 
@@ -80,6 +82,10 @@ comptime {
 pub const Options = struct {
     /// How the app's images are filtered — see `image_sampler`. ImGui's own text stays linear.
     image_filter: Gpu.Sampler.Filter = .linear,
+    /// Clear the output to this before drawing, or `null` to draw over what it holds — the scene a
+    /// `Renderer2D` presented there. An app whose scene is in a window of the UI has nothing else
+    /// drawing to the surface, so the UI must clear it. Linear, like any clear value.
+    clear_color: ?rendering.RenderPass.ColorClearValue = null,
 };
 
 /// Must be called with an ImGui context current — `Gui.init` does that.
@@ -130,6 +136,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
         .decode_srgb = color_format.isSrgb(),
         .sampler = sampler,
         .image_sampler = image_sampler,
+        .clear_color = options.clear_color,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
@@ -195,7 +202,12 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
 
     const fb_width = draw_data.display_size.x * draw_data.framebuffer_scale.x;
     const fb_height = draw_data.display_size.y * draw_data.framebuffer_scale.y;
-    if (fb_width <= 0 or fb_height <= 0 or draw_data.total_vtx_count == 0) return;
+    if (fb_width <= 0 or fb_height <= 0) return;
+    // Nothing to draw still clears, when asked to: the output would otherwise show stale images.
+    if (draw_data.total_vtx_count == 0) {
+        if (self.clear_color != null) try self.clearOnly(frame);
+        return;
+    }
 
     const vertex_bytes = @as(usize, @intCast(draw_data.total_vtx_count)) * @sizeOf(ig.DrawVert);
     // Indices start on a word boundary, since the shader reads them as words.
@@ -241,7 +253,7 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
     const size = try self.output.getSize(self.gpu);
     cmd.beginRenderPass(.{
         // No clear: this draws over the scene already presented to the output.
-        .color_attachments = &.{.{ .target = self.output, .clear_value = null }},
+        .color_attachments = &.{.{ .target = self.output, .clear_value = self.clear_color }},
         .depth_stencil_attachment = null,
         .sampled_targets = self.sampled.items,
         .size = size,
@@ -294,6 +306,19 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
         list_vertex_base += @intCast(list.*.vtx_buffer.size);
         list_index_base += @intCast(list.*.idx_buffer.size);
     }
+}
+
+fn clearOnly(self: *Renderer, frame: Frame) !void {
+    const cmd = try frame.commandBuffer();
+    cmd.beginRenderPass(.{
+        .color_attachments = &.{.{ .target = self.output, .clear_value = self.clear_color }},
+        .depth_stencil_attachment = null,
+        .size = try self.output.getSize(self.gpu),
+    }) catch |err| switch (err) {
+        error.FailedToAcquireAttachment => return,
+        else => return err,
+    };
+    cmd.endRenderPass();
 }
 
 /// An ImGui clip rectangle — display coordinates, as min/max corners — as a scissor in output pixels,

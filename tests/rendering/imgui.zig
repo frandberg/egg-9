@@ -234,6 +234,54 @@ test "an app image is sampled with the app's filter, and nearest keeps a texel b
     });
 }
 
+test "an output the UI is told to clear is cleared before it is drawn" {
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    defer ig.destroyContext(context);
+    const io = ig.getIO().?;
+    io.ini_filename = null;
+    io.display_size = .{ .x = 64, .y = 64 };
+    io.display_framebuffer_scale = .{ .x = 1, .y = 1 };
+    io.delta_time = 1.0 / 60.0;
+
+    const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
+    const output = try gpu.createOffscreenTarget(output_desc);
+    defer gpu.destroyOffscreenTarget(output);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    defer gpu.destroyBuffer(readback);
+
+    // Linear (0, 0.2158, 1), which encodes to (0, 128, 255).
+    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output }, .{ .clear_color = .{ .float = .{ 0, 0.2158, 1, 1 } } });
+    defer renderer.deinit();
+
+    ig.newFrame();
+    rect(ig.getBackgroundDrawListEx(ig.getMainViewport()).?, 8, 8, 24, 24, rgba(255, 0, 0, 255));
+    ig.render();
+
+    const frame = try backend.beginRendering();
+    errdefer vulkan.testing.abandonFrame(backend);
+    const cmd = try frame.commandBuffer();
+    // What a previous frame left there, which the clear must replace.
+    try cmd.beginRenderPass(.{
+        .color_attachments = &.{.{ .target = .{ .offscreen = output }, .clear_value = .{ .float = .{ 1, 0, 1, 1 } } }},
+        .depth_stencil_attachment = null,
+        .size = size,
+    });
+    cmd.endRenderPass();
+    try renderer.render(frame, ig.getDrawData().?);
+    try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
+    try backend.endRendering();
+    try backend.submit();
+
+    try expectPixels(try gpu.readbackBytes(readback), &.{
+        .{ .column = 50, .row = 50, .rgba = .{ 0, 128, 255, 255 }, .what = "untouched by the UI: the clear colour" },
+        .{ .column = 12, .row = 12, .rgba = .{ 255, 0, 0, 255 }, .what = "the UI drawn over the clear" },
+    });
+}
+
 fn expectPixels(pixels: []const u8, probes: []const Probe) !void {
     var failures: usize = 0;
     for (probes) |probe| {
