@@ -34,7 +34,7 @@ pub fn build(b: *std.Build) void {
 
     const engine_modules = modules.createModules(b, target, optimize);
 
-    addTests(b, engine_modules);
+    const test_step = addTests(b, engine_modules);
 
     // The example, built from this same script so engine and app move together. A real project
     // consumes egg-9 as a package instead — see `sandbox/build.zig`'s header.
@@ -42,11 +42,12 @@ pub fn build(b: *std.Build) void {
 
     // The scene editor, built for the sandbox: it edits the sandbox's authored entities and loads its
     // assets. See `editor/build.zig` for why an editor is built per game.
-    editor.add(b, target, optimize, engine_modules, .{
+    const editor_tests = editor.add(b, target, optimize, engine_modules, .{
         .game_module = sandbox_project.game_module,
         .registry_path = sandbox_project.registry_path,
         .scene_path = sandbox_project.scene_path,
     });
+    test_step.dependOn(editor_tests);
 }
 
 /// Only the modules that actually have tests today — the rest of the tree is mid-refactor, and a
@@ -56,7 +57,7 @@ pub fn build(b: *std.Build) void {
 /// Each `addTest` root is a *module*, and a module's tests are not collected by a root that merely
 /// imports it — which is why `asset_ops` needs its own line below even though `asset_tool` imports
 /// it. Miss that and the step builds, reports success and runs nothing.
-fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
+fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
     const test_step = b.step("test", "Run unit tests (asset formats and registry ops, uuids, atlas rects, CLI flags, maths, draw order and culling, scenes, physics, the asset manager, the ImGui integration)");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
     // `utils` for `uuid.zig`, which moved here from `asset` — without this its tests build and
@@ -124,4 +125,6 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
     });
     const bench_physics_step = b.step("bench-physics", "Time World.findContacts on static and moving worlds (use --release=fast)");
     bench_physics_step.dependOn(&b.addRunArtifact(bench_physics).step);
+
+    return test_step;
 }

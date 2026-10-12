@@ -55,16 +55,33 @@ integration's rules.
   with no editor change, and a `Color` gets a picker because of its type.
 - **Entities are listed by their `name` component**, or by uuid when they have none. "New" makes an
   empty entity; "Duplicate" copies the selection's whole `Scene.Entity`.
+- **The scene is in a dockable window, the viewport (`Viewport.zig`)**: an offscreen target the size
+  of the window, which the edit view (and the playing game) renders into and the window shows with
+  `Gui.imageRef`. It used to be drawn to the whole surface behind a passthrough dockspace, so it could
+  not be docked, tabbed or sized, and every mapping was "the window's pixels". Now the UI is the only
+  thing drawing to the surface, so `Gui.Desc.clear_color` clears it.
+  - **Every mapping goes through the image's rectangle and the target's size** (`Viewport.toPixel` /
+    `toScreen`), never the framebuffer scale alone: while a resize settles, the image is the old target
+    stretched, and only rectangle-and-size keeps a click on what it hits. Tested with a stretched rect.
+  - **The target follows the window once its size has held for six frames** (`Viewport.Resize`). Each
+    recreate stalls the device three times — the target and the renderer's own colour and depth images
+    — so following a splitter drag frame by frame would hitch the whole editor; the old image stretches
+    meanwhile. The recreate happens in `onUpdate`, between frames, because destroying the old target
+    waits only for submitted work.
+  - **Overlays draw on the viewport window's draw list**, while the window is current, so they are
+    clipped to it; the scene's quads are submitted there too.
 - **Picking is against the drawn rectangle, nearest `z` wins.** Every entity is drawn, not every one
   collides, so colliders are the wrong thing to click. Smallest `z` is what is on top, since the
-  renderer draws farthest first. The cursor arrives in screen coordinates and is scaled to pixels by
-  the framebuffer scale before `Orthographic.screenToWorld`; selection and collider outlines go the
-  other way through `worldToScreen`, drawn on ImGui's background draw list.
-- **It owns its window, surface and `Renderer2D`**, as the sandbox does, and ImGui draws to the same
-  surface after the renderer. Picking and overlays convert through the window's framebuffer size,
-  which is the size the renderer draws at.
-- **Camera controls belong to ImGui while it wants input.** `PanZoom` runs only when neither
-  `Gui.wantsKeyboard` nor `Gui.wantsMouse` — typing "w" in a field must not pan the view.
+  renderer draws farthest first. A click in the viewport goes through the image to a target pixel, then
+  `Orthographic.screenToWorld`; outlines go the other way through `worldToScreen` and the image.
+- **It owns its window, surface and `Renderer2D`**, as the sandbox does; the renderer draws into the
+  viewport's target.
+- **The camera is the viewport's**: the wheel zooms about the cursor (`PanZoom`'s anchor), a middle- or
+  right-button drag carries the view with the cursor (`PanZoom.drag`), WASD pans while the viewport
+  window has the keyboard, a left click picks. Read from ImGui's own state while the window is current
+  — hovered, focused — rather than gated on `Gui.wantsMouse`, which is always true over a window.
+  Dragging a window's body does not move it (`config_windows_move_from_title_bar_only`): a drag in the
+  viewport is the scene's.
 - **Play runs the game on the scene being edited, unsaved edits included** — the game's own type
   (`Game(config)`, from the `game` module), hosted the way `engine.game.Shell` hosts it alone. Play
   menu, or F5 to play and stop, F6 to pause and resume, F10 to step once while paused; Escape in the
@@ -91,19 +108,22 @@ integration's rules.
     while the frame being recorded still uses it, since `destroy*` waits only for submitted work.
     `onUpdate` is between frames. A failed `update` stops play at once; a failed `render` asks for a
     stop at the next `onUpdate`.
-  - **The game reads its own `InputState`**, fed every event `Gui.captures` lets through — so keys
-    typed into the inspector never reach it, and a key released over a panel still comes up. Its edges
-    are cleared at the end of every `onUpdate`, paused or not: after the game has read them and before
-    the next frame's events, which is the runtime's "before the next drain" by another route.
-  - **Play clears ImGui's focus.** With keyboard navigation on, a focused panel keeps every key, and
-    `EndMainMenuBar` re-focuses one; without clearing it, choosing Play from the menu gave the game no
-    keys until the scene was clicked. The play shortcuts are routed globally so they work while the
-    game has the keyboard — the game sees them too, and ignores them.
-  - **The game draws itself, through its own camera, to the area behind the panels**, where the edit
-    view draws; overlays and picking are off while it plays, and clicks are the game's. The panels stay
-    editable on the authored scene, and edits apply at the next Play. When the viewport window lands
-    (a planned part of the editor round), play moves into it, and the cursor has to be mapped through
-    the image rect — today the game's output is the whole surface, so window coordinates are its own.
+  - **The game reads its own `InputState`, routed by `Viewport.routeToGame`**: key presses and text
+    while the viewport window is focused, button presses and the wheel while the image is under the
+    cursor, and every release, cursor move and focus change — so keys typed into the inspector never
+    reach it, and a key released over a panel still comes up. Not `Gui.captures`: with the scene in a
+    window, ImGui wants the keyboard whenever that window has focus, and would keep every key from the
+    game. The cursor is mapped through the image to the game's own view (`forGame`), in screen
+    coordinates from its top-left as `Input` promises. The routing uses the previous frame's hover and
+    focus, since events arrive before the frame's UI is built. Its edges are cleared at the end of every
+    `onUpdate`, paused or not: after the game has read them and before the next frame's events, which
+    is the runtime's "before the next drain" by another route.
+  - **Play focuses the viewport window**, so the game has the keyboard at once — choosing Play from the
+    menu would otherwise leave the focus wherever it was. The play shortcuts are routed globally so they
+    work while the game has the keyboard — the game sees them too, and ignores them.
+  - **The game draws itself, through its own camera, into the viewport**, where the edit view draws;
+    overlays and picking are off while it plays, and clicks are the game's. The panels stay editable on
+    the authored scene, and edits apply at the next Play.
   - **Limits.** Only the scene's components play unsaved; an asset edit (a future tile brush's cells)
     reaches play after a rebuild, since the game loads built artifacts. Two `Renderer2D`s are live
     while playing, each with full-size scene images per frame in flight (about 150 MB extra at

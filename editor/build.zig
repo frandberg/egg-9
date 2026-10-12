@@ -32,13 +32,15 @@ const mac_os_bundle_config = App.MacOSBundleConfig{
     .bundle_name = "Editor",
 };
 
+/// Adds the editor app and its steps, and returns the step that runs its unit tests, for the root
+/// `test` step to depend on.
 pub fn add(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     engine_modules: modules.Modules,
     project: Project,
-) void {
+) *std.Build.Step {
     const installation_kind = b.option(App.InstallationKind, "EDInstallKind", "How to install the Editor app") orelse .default;
     const scene_path = b.option([]const u8, "EditorScene", "Scene source file the editor opens") orelse project.scene_path;
 
@@ -46,17 +48,29 @@ pub fn add(
     const editor_options = b.addOptions();
     editor_options.addOption([:0]const u8, "scene_path", b.root.joinStringZ(b.allocator, scene_path) catch @panic("OOM"));
 
+    const imports = [_]std.Build.Module.Import{
+        .{ .name = "egg-9", .module = engine_modules.engine },
+        .{ .name = "imgui_integration", .module = engine_modules.imgui },
+        .{ .name = "game", .module = project.game_module },
+    };
     const editor_module = b.createModule(.{
         .root_source_file = b.path("editor/src/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{
-            .{ .name = "egg-9", .module = engine_modules.engine },
-            .{ .name = "imgui_integration", .module = engine_modules.imgui },
-            .{ .name = "game", .module = project.game_module },
-        },
+        .imports = &imports,
     });
     editor_module.addOptions("editor_options", editor_options);
+
+    // The editor's own logic that needs no window or device — viewport mappings, input routing,
+    // selection, history. Its own root: `root.zig` is a whole app, which a test binary cannot be.
+    const tests_module = b.createModule(.{
+        .root_source_file = b.path("editor/src/tests.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &imports,
+    });
+    tests_module.addOptions("editor_options", editor_options);
+    const tests = b.addRunArtifact(b.addTest(.{ .root_module = tests_module }));
 
     const app = App.create(b, .{
         .name = "Editor",
@@ -81,4 +95,6 @@ pub fn add(
     run_cmd.step.dependOn(install_step);
     run_step.dependOn(&run_cmd.step);
     run_cmd.addPassthruArgs();
+
+    return &tests.step;
 }

@@ -3,6 +3,7 @@ const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const game = @import("game");
 const options = @import("editor_options");
+const Viewport = @import("Viewport.zig");
 
 const ig = imgui.ig;
 const math = engine.math;
@@ -38,14 +39,17 @@ const name_component = engine.scene.componentOfType(Components, engine.scene.Nam
 const tilemap_component = engine.scene.componentOfType(Components, engine.Tilemap);
 
 runtime_ctx: RuntimeContext,
-/// The window, its surface and the renderer presenting into it, all owned here. ImGui draws to the
-/// same surface after the renderer.
+/// The window and its surface, which only the UI draws to: the scene is in the viewport.
 window: engine.WindowSystem.WindowHandle,
 surface: engine.Gpu.SurfaceHandle,
+/// Draws the edit view into the viewport's target.
 renderer: engine.Renderer2D,
 gui: *imgui.Gui,
+viewport: Viewport,
 camera: engine.camera.Orthographic,
 camera_control: engine.camera.PanZoom,
+/// A middle- or right-button drag that began over the viewport, carrying the view until released.
+panning: bool = false,
 atlases: engine.AtlasSet(config),
 /// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
 /// the inspector is on screen the same frame with nothing to keep in step.
@@ -80,8 +84,9 @@ const log = std.log.scoped(.editor);
 /// The game playing the scene, and what it reads.
 const Play = struct {
     game: Game,
-    /// The game's own input: the runtime's events less those ImGui keeps (`Gui.captures`), so keys
-    /// typed into the inspector never reach it. Its edges are cleared at the end of every `onUpdate`.
+    /// The game's own input: the runtime's events routed to it by `Viewport.routeToGame`, with the
+    /// cursor mapped into its view, so keys typed into the inspector never reach it. Its edges are cleared
+    /// at the end of every `onUpdate`.
     input: engine.InputState = .{},
     /// The editor decides when to call `update`, so pausing is not calling it.
     paused: bool = false,
@@ -106,14 +111,21 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var renderer = try engine.Renderer2D.init(ctx.allocator, ctx.gpu(), .{ .filter = game.filter });
     errdefer renderer.deinit();
 
-    // Drawn over the scene on the same surface: `renderer.render` first, then this.
+    // The only thing drawing to the surface, so it clears it; the scene is an image in a window.
     const gui = try imgui.Gui.create(ctx.allocator, .{
         .window_system = ctx.windowSystem(),
         .window = window,
         .gpu = ctx.gpu(),
         .output = .{ .surface = surface },
+        .clear_color = .{ .float = .{ 0.02, 0.02, 0.02, 1 } },
+        // Pixel art in a window stays pixel art, as the game shows it.
+        .image_filter = game.filter,
     });
     errdefer gui.destroy();
+    // Dragging inside the viewport is the scene's — a pan, a box select — not a move of its window.
+    ig.getIO().?.config_windows_move_from_title_bar_only = true;
+    var viewport = Viewport.init(ctx.gpu(), try gui.outputFormat());
+    errdefer viewport.deinit();
 
     var atlases: engine.AtlasSet(config) = .init(ctx.allocator, ctx.assets());
     errdefer atlases.deinit();
@@ -132,6 +144,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .surface = surface,
         .renderer = renderer,
         .gui = gui,
+        .viewport = viewport,
         // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
         .camera = .init(.{ .projection = .{ .fixed_scale = game.pixels_per_unit } }),
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ game.pixels_per_unit / 8, game.pixels_per_unit * 8 } },
@@ -145,8 +158,9 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 }
 
 pub fn onDeinit(self: *Application) void {
-    // The game first: its renderer presents to the surface destroyed below.
+    // The game first: it renders into the viewport's target, destroyed below.
     if (self.play) |*play| play.game.deinit();
+    self.viewport.deinit();
     var cached = self.tile_cache.valueIterator();
     while (cached.next()) |entry| self.runtime_ctx.allocator.free(entry.quads);
     self.tile_cache.deinit(self.runtime_ctx.allocator);
@@ -161,6 +175,8 @@ pub fn onDeinit(self: *Application) void {
 
 pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     self.dt = engine.time.seconds(time_step);
+    // Here, between frames, because recreating the target waits for the device: see `applyResize`.
+    self.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     if (self.pending) |transition| {
         self.pending = null;
         switch (transition) {
@@ -172,7 +188,7 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     if (self.play) |*play| {
         if (!play.paused or play.step) {
             play.step = false;
-            const request = play.game.update(play.input.input(), time_step, self.framebufferSize()) catch |err| {
+            const request = play.game.update(play.input.input(), time_step, self.viewport.size) catch |err| {
                 log.err("game update failed: {t}", .{err});
                 self.stopPlay("stopped: the game's update failed ({t})", .{err});
                 return;
@@ -187,13 +203,6 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
         // it" (`src/core/CLAUDE.md`); the next drain is the next frame's events, so clearing here is the
         // same point, not the inversion that rule forbids.
         play.input.beginFrame();
-        return;
-    }
-
-    // The camera keys and wheel belong to ImGui while it is using them — typing "w" into a field must
-    // not pan the view.
-    if (!self.gui.wantsKeyboard() and !self.gui.wantsMouse()) {
-        self.camera_control.update(&self.camera, self.runtime_ctx.input(), self.dt);
     }
 }
 
@@ -253,76 +262,126 @@ fn stepOnce(self: *Application) void {
 
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     self.gui.handleEvent(event);
-    // While playing, everything ImGui does not keep is the game's too. The game draws to the whole
-    // surface, so a cursor position means the same to it as to the window.
     if (self.play) |*play| {
-        if (!self.gui.captures(event)) play.input.apply(event);
+        if (Viewport.routeToGame(event, self.viewport.focused, self.viewport.hovered)) {
+            play.input.apply(self.forGame(event));
+        }
     }
     switch (event) {
-        // The surface's half of a resize; the renderer follows its output by itself.
+        // The surface's half of a resize; the viewport follows its window by itself.
         .window_resized => |resized| if (resized.window.eql(self.window)) try self.runtime_ctx.gpu().resizeSurface(self.surface, resized.size),
         .window_quit => self.runtime_ctx.quit(),
-        .mouse_button => |button| {
-            // Clicks are the game's while it plays.
-            if (self.play == null and button.button == .left and button.action == .press and !self.gui.wantsMouse()) {
-                self.pick(self.runtime_ctx.input().cursorPosition());
-            }
-        },
         else => {},
     }
 }
 
-/// The window's size in pixels: what the scene is rendered at, and what the camera's screen and world
-/// conversions take. A window that cannot report it reads as empty, so nothing is picked.
-fn framebufferSize(self: *Application) math.Size2Du {
-    return self.runtime_ctx.windowSystem().framebufferSize(self.window) catch .{ .width = 0, .height = 0 };
+/// An event as the game in the viewport sees it: a cursor position from its view's top-left, in screen
+/// coordinates (`Input`'s units), through the image wherever the window is.
+fn forGame(self: *const Application, event: engine.WindowSystem.Event) engine.WindowSystem.Event {
+    var mapped = event;
+    switch (mapped) {
+        .cursor_moved => |*moved| {
+            const pixel = self.viewport.pixelAt(moved.position);
+            const scale = ig.getIO().?.display_framebuffer_scale;
+            moved.position = .{ .x = pixel.x / scale.x, .y = pixel.y / scale.y };
+        },
+        else => {},
+    }
+    return mapped;
 }
 
 pub fn onRender(self: *Application, frame: engine.Frame) !void {
     try self.gui.newFrame(self.dt);
-    // Passthrough, so the central area shows the scene behind the docked panels.
-    _ = ig.dockSpaceOverViewportEx(0, ig.getMainViewport(), .{ .passthru_central_node = true }, null);
+    _ = ig.dockSpaceOverViewportEx(0, ig.getMainViewport(), .{}, null);
 
     try self.menuBar();
-    // Starting play hands the game the keyboard. `EndMainMenuBar` re-focuses the topmost panel, and
-    // with keyboard navigation on, a focused panel keeps every key (`src/imgui/CLAUDE.md`) — so without
-    // this the game would get none until the user clicked the scene.
-    if (self.pending) |transition| if (transition == .play) ig.setWindowFocusStr(null);
+    // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
+    // (`Viewport.routeToGame`), and choosing Play from the menu leaves the focus on whatever had it.
+    if (self.pending) |transition| if (transition == .play) ig.setWindowFocusStr(Viewport.window_name);
     try self.entityPanel();
     self.inspectorPanel();
     self.statusPanel();
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
+    try self.viewportWindow();
 
-    if (self.play) |*play| {
-        // The game draws itself, through its own camera, to the area behind the panels. The authored
-        // scene and its overlays wait until play stops.
-        play.game.render(frame, .{ .surface = self.surface }) catch |err| {
-            log.err("game render failed: {t}", .{err});
-            self.setStatus("stopping: the game's render failed ({t})", .{err});
-            self.pending = .stop;
-        };
-        try self.gui.render(frame);
-        return;
+    if (self.viewport.output()) |output| {
+        if (self.play) |*play| {
+            // The game draws itself, through its own camera, into the viewport. The authored scene and
+            // its overlays wait until play stops.
+            play.game.render(frame, output) catch |err| {
+                log.err("game render failed: {t}", .{err});
+                self.setStatus("stopping: the game's render failed ({t})", .{err});
+                self.pending = .stop;
+            };
+        } else {
+            try self.renderer.render(frame, self.camera, output);
+        }
     }
+    try self.gui.render(frame);
+}
 
-    // The scene, redrawn from the authored data every frame.
+/// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays, and
+/// the camera and picking, all through the image's rectangle.
+fn viewportWindow(self: *Application) !void {
+    ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
+    ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
+    const open = ig.begin(Viewport.window_name, null, Viewport.window_flags);
+    ig.popStyleVar();
+    defer ig.end();
+    if (!open) return;
+    self.viewport.show(self.gui);
+    if (self.play != null) return;
+
+    self.viewportInput();
+    // The scene, redrawn from the authored data every frame. Recorded here, while the window is current,
+    // so the overlays land on its draw list and are clipped to it.
+    const draw_list = ig.getWindowDrawList().?;
     var drawn = self.scene.query(&.{ transform_component, sprite_component });
     while (drawn.next()) |item| {
         const quad = self.resolve(item.uuid) catch continue;
         try self.renderer.draw(quad);
-        self.drawOverlay(item.uuid, quad);
+        self.drawOverlay(draw_list, item.uuid, quad);
     }
     if (tilemap_component) |component| {
         var maps = self.scene.query(&.{ transform_component, component });
         while (maps.next()) |item| {
             const cache = try self.tiles(item.uuid);
             for (cache.quads) |quad| try self.renderer.draw(quad);
-            self.drawTilemapOverlay(item.uuid);
+            self.drawTilemapOverlay(draw_list, item.uuid);
         }
     }
+}
 
-    try self.renderer.render(frame, self.camera, .{ .surface = self.surface });
-    try self.gui.render(frame);
+/// The edit view's controls, over the viewport: the wheel zooms about the cursor, a middle- or
+/// right-button drag carries the view with the cursor, WASD pans while the window has the keyboard, and
+/// a left click picks.
+fn viewportInput(self: *Application) void {
+    const io = ig.getIO().?;
+    const mouse = math.Vec2f{ .x = io.mouse_pos.x, .y = io.mouse_pos.y };
+    if (self.viewport.hovered) {
+        if (ig.isMouseClicked(.left)) self.pick(mouse);
+        if (io.mouse_wheel != 0) self.camera_control.apply(&self.camera, .{
+            .scroll = io.mouse_wheel,
+            .anchor = .{ .pixel = self.viewport.pixelAt(mouse), .target_size = self.viewport.size },
+        }, self.dt);
+        if (ig.isMouseClicked(.middle) or ig.isMouseClicked(.right)) self.panning = true;
+    }
+    if (self.panning) {
+        if (!ig.isMouseDown(.middle) and !ig.isMouseDown(.right)) {
+            self.panning = false;
+        } else {
+            const from = math.Vec2f{ .x = mouse.x - io.mouse_delta.x, .y = mouse.y - io.mouse_delta.y };
+            engine.camera.PanZoom.drag(&self.camera, self.viewport.pixelAt(from), self.viewport.pixelAt(mouse), self.viewport.size);
+        }
+    }
+    if (self.viewport.focused) {
+        var intent: engine.camera.PanZoom.Intent = .{};
+        if (ig.isKeyDown(.a)) intent.pan.x -= 1;
+        if (ig.isKeyDown(.d)) intent.pan.x += 1;
+        if (ig.isKeyDown(.s)) intent.pan.y -= 1;
+        if (ig.isKeyDown(.w)) intent.pan.y += 1;
+        self.camera_control.apply(&self.camera, intent, self.dt);
+    }
 }
 
 fn menuBar(self: *Application) !void {
@@ -472,9 +531,8 @@ fn statusPanel(self: *Application) void {
     ig.textDisabled("%s", &text);
 }
 
-/// The selection outline and collider shapes, drawn by ImGui in screen space over the scene.
-fn drawOverlay(self: *Application, uuid: EntityUuid, quad: engine.Renderer2D.Quad) void {
-    const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
+/// The selection outline and collider shapes, drawn by ImGui over the viewport's image.
+fn drawOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityUuid, quad: engine.Renderer2D.Quad) void {
     const selected = if (self.selected) |s| s.eql(uuid) else false;
     if (selected) self.outline(draw_list, quad.transform.corners(), 0xFF00D0FF, 2);
     if (!self.show_colliders) return;
@@ -496,11 +554,10 @@ fn drawOverlay(self: *Application, uuid: EntityUuid, quad: engine.Renderer2D.Qua
 
 /// A tilemap's selection outline and its colliders — the bodies the game makes, from the same
 /// `engine.tilemap.bodies`, so a plank is outlined where it collides.
-fn drawTilemapOverlay(self: *Application, uuid: EntityUuid) void {
+fn drawTilemapOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityUuid) void {
     const component = self.scene.get(uuid, tilemap_component.?).?.*;
     const transform = self.scene.get(uuid, transform_component).?.*;
     const map = self.runtime_ctx.assets().tilemap(component.map) orelse return;
-    const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
     const selected = if (self.selected) |s| s.eql(uuid) else false;
     if (selected) self.outline(draw_list, engine.tilemap.bounds(map, component, transform).corners(), 0xFF00D0FF, 2);
     if (!self.show_colliders) return;
@@ -542,12 +599,10 @@ fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.s
     return engine.tilemap.buildQuads(config, self.runtime_ctx.allocator, &self.atlases, map, component, transform, game.world_per_pixel);
 }
 
-/// World to ImGui's coordinates, which are screen coordinates: through the camera to pixels, then
-/// back down by the framebuffer scale.
+/// World to ImGui's coordinates: through the camera to the target's pixels, then through the image.
 fn toScreen(self: *Application, world: math.Vec2f) ig.Vec2 {
-    const pixel = self.camera.worldToScreen(world, self.framebufferSize());
-    const scale = ig.getIO().?.display_framebuffer_scale;
-    return .{ .x = pixel.x / scale.x, .y = pixel.y / scale.y };
+    const point = self.viewport.screenAt(self.camera.worldToScreen(world, self.viewport.size));
+    return .{ .x = point.x, .y = point.y };
 }
 
 /// Select the nearest sprite under the cursor, or clear the selection over empty space.
@@ -556,9 +611,7 @@ fn toScreen(self: *Application, world: math.Vec2f) ig.Vec2 {
 /// where the click landed. Tested against the sprite's drawn rectangle, not its collider — every
 /// entity is drawn, not every one collides.
 fn pick(self: *Application, cursor: math.Vec2f) void {
-    const scale = ig.getIO().?.display_framebuffer_scale;
-    const pixel = math.Vec2f{ .x = cursor.x * scale.x, .y = cursor.y * scale.y };
-    const world = self.camera.screenToWorld(pixel, self.framebufferSize());
+    const world = self.camera.screenToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
 
     var best: ?EntityUuid = null;
     var best_z = std.math.inf(f32);
