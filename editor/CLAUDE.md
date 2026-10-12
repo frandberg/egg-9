@@ -6,14 +6,32 @@ integration's rules.
 
 - `zig build editor` runs it; `zig build install` installs `zig-out/bin/Editor`. Smoke-test the
   installed binary with the same interrupt-within-seconds rule as the sandbox.
-- **`Application.zig` is the state and the four callbacks; each concern is a file of functions over
-  `*Application`** — `scene_view.zig` (drawing, overlays, grid, gizmo, camera, picking), `tiles.zig`
-  (sources and the brush), `play.zig`, `document.zig` (clipboard, undo, save, revert, reading the
-  scene and registry), `menus.zig`, `panels/`. It was one 1,500-line file with about twenty-two
-  responsibilities. Namespaces rather than types of their own, because every part reads the same
-  state — the scene, the selection, the history — and Zig 0.17 has no `usingnamespace` to spread one
-  type's methods over files. The split was checked by re-running the gizmo-drag, drop and brush
-  probes against it: the same results as before.
+- **The editor is parts that own their state — a reversal.** `Application.zig` is the composition and
+  the four callbacks, holding only what every part shares: the window and the UI, the registry's
+  `Catalog`, the editor's `AssetSet`, the `Status` line. The parts:
+  - `Document` — the scene, the selection, the history, the tilemaps being painted (`TileEdits`) and
+    a brush stroke under way, and what changes them as a whole: the clipboard, undo, redo, save,
+    revert, reading tile sources;
+  - `SceneView` — the viewport and the scene seen through it: the edit view's renderer and drawing,
+    the camera, picking, box selection, the gizmo, the grid, the brush's settings, and the cursor
+    mapped into a playing game's view (`gameEvent`);
+  - `PlaySession(Game)` — the game playing the scene, paused or stepped;
+  - `panels/` — `hierarchy.show(*Document)`, and `Inspector` and `Log`, which own their own state
+    (the sprite filter; the log's lines and its debug toggle);
+  - `menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog, the one
+    part that reaches every other, and so the only one that takes `*Application`.
+  Each part takes what it reads of the others on each call — a panel that edits the scene takes a
+  `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits`, the
+  `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game's types and the
+  engine components the editor knows by type are `components.zig`'s.
+  - **The split before this moved functions, not ownership:** one struct of about forty fields, every
+    concern file a namespace of `fn(self: *Application)` copying a 26-name alias header, every helper
+    `pub`. Its reason — "every part reads the same state" — was true only because nothing owned
+    anything. It was one 1,500-line file before that.
+  - Checked by temporary patches driving ImGui's input on the installed binary: a brush stroke on the
+    ground's empty cell (painted, one undo step, undone), a gizmo drag on the X arrow (moved along X
+    only, one undo step, undone with the scene clean), a save of the unchanged scene (byte-identical),
+    painting then Play (the game's tiles 82 → 83), and Play, pause, step and stop.
 - **`editor/build.zig` owns `Project`, what the editor is built for** — the game module, its
   registry, the scene to open — and the root build assembles one from what the sandbox's build
   produced (`sandbox/build.zig`'s `Built`). The sandbox used to declare the editor's type itself,
@@ -94,7 +112,7 @@ integration's rules.
     the copy.
   - **With several entities selected, the inspector shows the components all of them have**, the
     primary's values in them; an edit is made to the primary and carried to the others leaf by leaf
-    (`copyChanged`, `panels/inspector.zig` — in the engine for a while, but carrying an edit across a
+    (`copyChanged`, `panels/Inspector.zig` — in the engine for a while, but carrying an edit across a
     selection is this inspector's behaviour, not a scene operation), so dragging X moves each to that X
     and leaves its own Y — Unity's rule.
     Closing a header removes the component from all of them, "Add component" adds it to each that lacks
@@ -339,7 +357,7 @@ integration's rules.
     cursor, and every release, cursor move and focus change — so keys typed into the inspector never
     reach it, and a key released over a panel still comes up. Not `Gui.captures`: with the scene in a
     window, ImGui wants the keyboard whenever that window has focus, and would keep every key from the
-    game. The cursor is mapped through the image to the game's own view (`forGame`), in screen
+    game. The cursor is mapped through the image to the game's own view (`SceneView.gameEvent`), in screen
     coordinates from its top-left as `Input` promises. The routing uses the previous frame's hover and
     focus, since events arrive before the frame's UI is built. Its edges are cleared after every tick,
     paused or not (`Hosted.tick` and `Hosted.idle`, `src/engine/CLAUDE.md`).

@@ -63,10 +63,9 @@ pub const Map = struct {
 pub const Brush = struct {
     /// Painting, rather than picking and moving.
     painting: bool = false,
-    /// What a left drag paints: `n` for palette entry `n - 1`. A right drag, or Shift, erases.
+    /// What a left drag paints: `n` for palette entry `n - 1`. A right drag, or Shift, erases. A stroke
+    /// under way is the document's (`Document.stroke`): it is a change to the maps, not a setting.
     tile: u16 = 1,
-    /// The cells when the stroke under way began, until the button comes up.
-    stroke: ?struct { map: Handle, before: []u16 } = null,
 };
 
 allocator: std.mem.Allocator,

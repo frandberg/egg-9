@@ -1,0 +1,287 @@
+//! What the editor edits, and what changes it as a whole: the scene, the selection, the history, the
+//! tilemaps being painted — and the clipboard, undo and redo, saving, reverting, a brush stroke.
+//!
+//! **An owner, not a namespace.** The editor was one 1,500-line file, then a set of files of functions
+//! over the whole `Application`, which moved the code but not the state: every part could reach every
+//! field. This is the state those operations are about, so a panel that edits the scene takes a
+//! `*Document` and nothing else of the editor's.
+
+const std = @import("std");
+const engine = @import("egg-9");
+const options = @import("editor_options");
+const components = @import("components.zig");
+const Selection = @import("Selection.zig");
+const History = @import("History.zig").History(Scene);
+const clipboard = @import("clipboard.zig");
+const Catalog = @import("Catalog.zig");
+const TileEdits = @import("TileEdits.zig");
+const Status = @import("Status.zig");
+
+const math = engine.math;
+const log = std.log.scoped(.editor);
+
+const Scene = components.Scene;
+const Entity = components.Entity;
+const TilemapHandle = engine.asset.TilemapHandle;
+
+const Document = @This();
+
+allocator: std.mem.Allocator,
+io: std.Io,
+/// The window whose system clipboard copied entities go through.
+system_clipboard: struct { window_system: engine.WindowSystem.Context, window: engine.WindowSystem.WindowHandle },
+/// Where each tilemap's source is: the game's registry.
+catalog: *const Catalog,
+status: *Status,
+/// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
+/// the inspector is on screen the same frame with nothing to keep in step.
+scene: Scene,
+selection: Selection = .{},
+/// Every change to the scene, for undo and redo, and whether it differs from what was saved.
+history: History,
+/// Each tilemap drawn, as read from its source and painted since — and served, as painted, to
+/// whatever is handed `tile_edits.assets()`.
+tile_edits: TileEdits,
+/// The brush stroke under way: the map's cells when it began, until the button comes up and it joins
+/// the history as one step.
+stroke: ?struct { map: TilemapHandle, before: []u16 } = null,
+prng: std.Random.DefaultPrng,
+
+/// Where a pasted or duplicated entity lands relative to its original: off to one side, so the copy
+/// is seen rather than hidden exactly on top.
+pub const copy_offset = math.Vec2f{ .x = 0.5, .y = -0.5 };
+
+/// Read the scene source and start editing it. `assets` is what the tile edits serve their maps over:
+/// the runtime's.
+pub fn init(
+    self: *Document,
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    window_system: engine.WindowSystem.Context,
+    window: engine.WindowSystem.WindowHandle,
+    assets: engine.Assets,
+    catalog: *const Catalog,
+    status: *Status,
+) !void {
+    const scene = try readScene(allocator, io);
+    var seed: [8]u8 = undefined;
+    io.random(&seed);
+    self.* = .{
+        .allocator = allocator,
+        .io = io,
+        .system_clipboard = .{ .window_system = window_system, .window = window },
+        .catalog = catalog,
+        .status = status,
+        .scene = scene,
+        .history = .init(allocator),
+        .tile_edits = .init(allocator, assets),
+        .prng = .init(std.mem.readInt(u64, &seed, .little)),
+    };
+}
+
+pub fn deinit(self: *Document) void {
+    if (self.stroke) |stroke| self.allocator.free(stroke.before);
+    self.tile_edits.deinit();
+    self.selection.deinit(self.allocator);
+    self.history.deinit();
+    self.scene.deinit();
+}
+
+/// A new entity, selected, named after what it came from.
+pub fn add(self: *Document, entity: Entity, label: []const u8) !void {
+    const uuid = try self.scene.create(self.prng.random(), entity);
+    try self.selection.set(self.allocator, uuid);
+    self.status.set("placed {s}", .{label});
+}
+
+pub fn copySelection(self: *Document) !void {
+    if (self.selection.count() == 0) return;
+    const text = try clipboard.fragment(Scene, self.allocator, &self.scene, self.selection.uuids());
+    defer self.allocator.free(text);
+    self.system_clipboard.window_system.setClipboardText(self.system_clipboard.window, text);
+    self.status.set("copied {d} entities", .{self.selection.count()});
+}
+
+pub fn cutSelection(self: *Document) !void {
+    try self.copySelection();
+    self.deleteSelection();
+}
+
+pub fn pasteClipboard(self: *Document) !void {
+    // Valid until the next clipboard call, so used before anything else touches it.
+    const text = self.system_clipboard.window_system.clipboardText(self.system_clipboard.window) orelse return;
+    try self.insertFragment(text, "pasted");
+}
+
+/// Copies of the selection beside it, without going through — or disturbing — the system clipboard.
+pub fn duplicateSelection(self: *Document) !void {
+    if (self.selection.count() == 0) return;
+    const text = try clipboard.fragment(Scene, self.allocator, &self.scene, self.selection.uuids());
+    defer self.allocator.free(text);
+    try self.insertFragment(text, "duplicated");
+}
+
+/// Add a fragment's entities as copies, offset beside their originals, and select them.
+fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) !void {
+    var diagnostics: engine.scene.Diagnostics = .{};
+    const copies = clipboard.paste(Scene, &self.scene, self.prng.random(), text, &diagnostics) catch |err| {
+        self.status.set("cannot paste: {t} {f}", .{ err, diagnostics });
+        return;
+    };
+    defer self.allocator.free(copies);
+    for (copies) |uuid| if (self.scene.get(uuid, components.transform)) |transform| {
+        transform.position.x += copy_offset.x;
+        transform.position.y += copy_offset.y;
+    };
+    try self.selection.setMany(self.allocator, copies, false);
+    self.status.set(verb ++ " {d} entities", .{copies.len});
+}
+
+pub fn selectAll(self: *Document) !void {
+    try self.selection.setMany(self.allocator, self.scene.uuids(), false);
+}
+
+pub fn deleteSelection(self: *Document) void {
+    for (self.selection.uuids()) |uuid| _ = self.scene.destroy(uuid);
+    self.selection.clear();
+}
+
+pub fn undo(self: *Document) !void {
+    try self.endStroke();
+    try self.history.undo(&self.scene, &self.tile_edits);
+    self.selection.prune(&self.scene);
+}
+
+pub fn redo(self: *Document) !void {
+    try self.endStroke();
+    try self.history.redo(&self.scene, &self.tile_edits);
+    self.selection.prune(&self.scene);
+}
+
+pub fn save(self: *Document) !void {
+    // An edit still in progress is part of what is saved, and of the save point.
+    try self.history.commit(&self.scene);
+    var out: std.Io.Writer.Allocating = .init(self.allocator);
+    defer out.deinit();
+    var diagnostics: engine.scene.Diagnostics = .{};
+    self.scene.save(&out.writer, &diagnostics) catch |err| {
+        self.status.set("save failed: {t} {f}", .{ err, diagnostics });
+        return;
+    };
+    std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = options.scene_path, .data = out.written() }) catch |err| {
+        self.status.set("save failed: {t}", .{err});
+        return;
+    };
+    // Every painted map to its source, which the next build turns into the artifact the game ships.
+    var maps_saved: usize = 0;
+    for (self.tile_edits.maps.values()) |held| {
+        const map = held orelse continue;
+        if (!map.modified()) continue;
+        var map_out: std.Io.Writer.Allocating = .init(self.allocator);
+        defer map_out.deinit();
+        try map.current().write(&map_out.writer);
+        std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = map.source_path, .data = map_out.written() }) catch |err| {
+            self.status.set("save failed: {s}: {t}", .{ map.source_path, err });
+            return;
+        };
+        map.markSaved();
+        maps_saved += 1;
+    }
+    self.history.markSaved();
+    self.status.set("saved {d} entities and {d} tilemaps", .{ self.scene.count(), maps_saved });
+}
+
+pub fn revert(self: *Document) !void {
+    const reloaded = readScene(self.allocator, self.io) catch |err| {
+        self.status.set("revert failed: {t}", .{err});
+        return;
+    };
+    self.scene.deinit();
+    self.scene = reloaded;
+    self.selection.prune(&self.scene);
+    // The painted maps back to their sources, too: a revert is of everything unsaved.
+    try self.endStroke();
+    for (self.tile_edits.maps.keys()) |handle| self.seedTiles(handle);
+    // A scene reloaded from disk starts a history of its own: undoing into the discarded edits would
+    // apply them to a scene they were not made against.
+    self.history.reset();
+    self.status.set("reverted to {s}", .{options.scene_path});
+}
+
+/// Read each tilemap's source the first time the scene names it: what is shown, painted, played and
+/// saved is then the committed file, whatever the last build made of it (`TileEdits.assets`).
+pub fn seedTilemaps(self: *Document) void {
+    const component = components.tilemap orelse return;
+    var maps = self.scene.constQuery(&.{component});
+    while (maps.next()) |item| {
+        const map = @field(item, @tagName(component)).map;
+        if (!self.tile_edits.known(map)) self.seedTiles(map);
+    }
+}
+
+/// Read `handle`'s source into `tile_edits`. A map whose source cannot be read is drawn from its
+/// artifact and cannot be painted, with a warning saying why.
+fn seedTiles(self: *Document, handle: TilemapHandle) void {
+    self.readTiles(handle) catch |err| {
+        log.warn("tilemap {f}: cannot read its source ({t}); it is drawn as built and cannot be painted", .{ handle, err });
+        self.tile_edits.markUnreadable(handle) catch {};
+    };
+}
+
+fn readTiles(self: *Document, handle: TilemapHandle) !void {
+    const entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, handle) orelse return error.NotInRegistry;
+    const path = try std.fs.path.join(self.allocator, &.{ std.fs.path.dirname(options.registry_path) orelse ".", entry.source_path });
+    defer self.allocator.free(path);
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 << 20));
+    defer self.allocator.free(bytes);
+    try self.tile_edits.seed(handle, path, bytes);
+}
+
+/// A brush stroke on `map` begins: a press. Press to release is one undo step (`endStroke`).
+pub fn beginStroke(self: *Document, map: TilemapHandle) !void {
+    if (self.stroke != null) return;
+    const edited = self.tile_edits.get(map) orelse return;
+    self.stroke = .{ .map = map, .before = try self.allocator.dupe(u16, edited.cells) };
+}
+
+/// Paint cell `(x, y)` of the stroke's map with `value` — 0 erases. Nothing without a stroke.
+pub fn paint(self: *Document, x: u32, y: u32, value: u16) void {
+    const stroke = self.stroke orelse return;
+    _ = self.tile_edits.paint(stroke.map, x, y, value);
+}
+
+/// The stroke under way is over: what it painted joins the open session as one change.
+pub fn endStroke(self: *Document) !void {
+    const stroke = self.stroke orelse return;
+    self.stroke = null;
+    defer self.allocator.free(stroke.before);
+    const map = self.tile_edits.get(stroke.map) orelse return;
+    if (std.mem.eql(u16, stroke.before, map.cells)) return;
+    try self.history.recordTiles(stroke.map, stroke.before, map.cells);
+}
+
+/// The game's registry as a catalog, or an empty one — with a warning, since the editor still edits
+/// without names, showing uuids where they would be.
+pub fn readCatalog(allocator: std.mem.Allocator, io: std.Io) Catalog {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, options.registry_path, allocator, .limited(4 << 20)) catch |err| {
+        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
+        return .empty(allocator);
+    };
+    defer allocator.free(bytes);
+    return Catalog.parse(allocator, bytes) catch |err| {
+        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
+        return .empty(allocator);
+    };
+}
+
+/// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
+/// `zig build` turns it into the artifact the game loads.
+pub fn readScene(allocator: std.mem.Allocator, io: std.Io) !Scene {
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, options.scene_path, allocator, .limited(16 << 20));
+    defer allocator.free(bytes);
+    var diagnostics: engine.scene.Diagnostics = .{};
+    return Scene.parse(allocator, bytes, &diagnostics) catch |err| {
+        log.err("{s}: {t} {f}", .{ options.scene_path, err, diagnostics });
+        return err;
+    };
+}

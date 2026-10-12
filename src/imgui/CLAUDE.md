@@ -102,7 +102,7 @@ first user; any app may import it.
     leaf) and `defaultValue` (a starting value for a component added or a variant switched to) were
     written in this file. `defaultValue` is a walk over authored values, like `scene.eql`, and is
     `engine.scene`'s now; `copyChanged` carries an edit across a selection, which is the editor's
-    behaviour, and is its inspector panel's (`editor/src/panels/inspector.zig`), tests and all. The
+    behaviour, and is its inspector panel's (`editor/src/panels/Inspector.zig`), tests and all. The
     `BoundedString`/`BoundedArray`/`Uuid` identity checks are `utils`', one copy for the serializer, the
     value walks and this file.
   - **The widget tests run a real ImGui frame, headless.** A context with `renderer_has_textures` set

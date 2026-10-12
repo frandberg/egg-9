@@ -17,5 +17,5 @@ test {
     _ = @import("SceneDrawing.zig");
     _ = @import("components.zig");
     _ = @import("PlaySession.zig");
-    _ = @import("panels/inspector.zig");
+    _ = @import("panels/Inspector.zig");
 }

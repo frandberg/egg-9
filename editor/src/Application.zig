@@ -1,50 +1,40 @@
-//! The editor: its state, and the four callbacks the runtime drives (`onInit`, `onUpdate`, `onEvent`,
-//! `onRender`). What it does lives in a file per concern, each a namespace of functions over
-//! `*Application`:
+//! The editor: its parts, and the four callbacks the runtime drives (`onInit`, `onUpdate`, `onEvent`,
+//! `onRender`). Each part owns its state and takes what it reads of the others on each call:
 //!
-//! - `scene_view.zig` — the viewport while editing: drawing, overlays, grid, gizmo, camera, picking;
-//! - `tiles.zig` — tilemaps read from their sources, and the brush;
-//! - `play.zig` — playing the scene with the game's own logic;
-//! - `document.zig` — the clipboard, undo and redo, saving, reverting, reading the scene and registry;
-//! - `menus.zig` — the menu, the toolbar, the status bar, the shortcuts, the confirm dialog;
-//! - `panels/` — the Hierarchy, Inspector and Log panels.
+//! - `Document` — the scene, the selection, the history and the tilemaps being painted, and what
+//!   changes them as a whole: the clipboard, undo and redo, save, revert, a brush stroke;
+//! - `SceneView` — the viewport window and the scene seen through it: drawing, overlays, grid, gizmo,
+//!   camera, picking, the brush;
+//! - `PlaySession` — the game playing the scene, paused or stepped;
+//! - `panels/` — the Hierarchy, Inspector and Log panels;
+//! - `menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog: the one
+//!   part that reaches every other, so the one that takes the application.
 //!
-//! It was one 1,500-line file holding all of that; the state stays here because every part reads it.
+//! What stays here is what they share — the window and the UI, the registry's catalog, the editor's
+//! asset references, the status line — and the composition.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const engine = @import("egg-9");
 const application = @import("application");
 const imgui = @import("imgui_integration");
-const game = @import("game");
 const options = @import("editor_options");
+const components = @import("components.zig");
+const Document = @import("Document.zig");
+const SceneView = @import("SceneView.zig");
+const PlaySession = @import("PlaySession.zig").PlaySession;
+const Status = @import("Status.zig");
+const Catalog = @import("Catalog.zig");
+const AssetBrowser = @import("AssetBrowser.zig").AssetBrowser;
 const Viewport = @import("Viewport.zig");
 const theme = @import("theme.zig");
 const layout = @import("layout.zig");
-const program_log = @import("log.zig");
-const Selection = @import("Selection.zig");
-const History = @import("History.zig").History(Scene);
-const clipboard = @import("clipboard.zig");
-const Catalog = @import("Catalog.zig");
-const Widgets = @import("widgets.zig").Widgets;
-const handles = @import("handles.zig");
-const payload = @import("payload.zig");
-const TileEdits = @import("TileEdits.zig");
-const AssetBrowser = @import("AssetBrowser.zig").AssetBrowser;
-const grid = @import("grid.zig");
-const playing = @import("play.zig");
-const components = @import("components.zig");
-const PlaySession = @import("PlaySession.zig").PlaySession;
-const scene_view = @import("scene_view.zig");
-const tiles = @import("tiles.zig");
 const menus = @import("menus.zig");
-const document = @import("document.zig");
-const hierarchy_panel = @import("panels/hierarchy.zig");
-const inspector_panel = @import("panels/inspector.zig");
-const log_panel = @import("panels/log.zig");
+const hierarchy = @import("panels/hierarchy.zig");
+const Inspector = @import("panels/Inspector.zig");
+const Log = @import("panels/Log.zig");
 
 const ig = imgui.ig;
-const math = engine.math;
+const log = std.log.scoped(.editor);
 
 const Application = @This();
 
@@ -54,41 +44,12 @@ pub const config = application.Config{
 };
 
 pub const RuntimeContext = application.RuntimeContext(config);
-/// The game this editor is built for, on the editor's own platform. Checked against the interface here,
-/// so a game that cannot be hosted fails with a sentence naming what it lacks.
-pub const Game = game.Game;
-comptime {
-    engine.game.validate(Game);
-}
-pub const Components = Game.Components;
-pub const Scene = engine.scene.Scene(Components);
-pub const Drawing = @import("SceneDrawing.zig").SceneDrawing(Components);
-pub const Entity = Scene.Entity;
-pub const EntityUuid = engine.scene.EntityUuid;
-
-/// The engine components the editor knows how to draw, found among the game's by **type**, not by
-/// name — a game may call its transform `place`. Transform and sprite are required: without them the
-/// editor has nothing to show. The rest are shown when the game has them.
-pub const transform_component = components.componentOfType(Components, engine.scene.Transform) orelse
-    @compileError("the game's Components need an engine.scene.Transform component");
-pub const sprite_component = components.componentOfType(Components, engine.Sprite) orelse
-    @compileError("the game's Components need an engine.Sprite component");
-pub const body_component = components.componentOfType(Components, engine.physics.BodyDesc);
-pub const name_component = components.componentOfType(Components, engine.scene.Name);
-pub const tilemap_component = components.componentOfType(Components, engine.Tilemap);
 
 runtime_ctx: RuntimeContext,
 /// The window and its surface, which only the UI draws to: the scene is in the viewport.
 window: engine.WindowSystem.WindowHandle,
 surface: engine.Gpu.SurfaceHandle,
-/// Draws the edit view into the viewport's target.
-renderer: engine.Renderer2D,
 gui: *imgui.Gui,
-viewport: Viewport,
-camera: engine.camera.Orthographic,
-camera_control: engine.camera.PanZoom,
-/// A middle- or right-button drag that began over the viewport, carrying the view until released.
-panning: bool = false,
 /// Where ImGui keeps the window layout between runs — the user's settings directory, versioned by
 /// `layout.version` — or `null` when there is no such directory, and the layout is not remembered.
 ini_path: ?[:0]u8,
@@ -99,69 +60,33 @@ reset_layout: bool = false,
 front_assets: u2 = 0,
 /// An action that would lose unsaved edits, waiting on the user's answer.
 confirm: ?enum { quit, revert } = null,
-/// The Log panel's copy of the program's log, taken under its lock each frame.
-log_lines: [program_log.Buffer.lines_kept]program_log.Buffer.Line = undefined,
-log_show_debug: bool = false,
+/// The last update's step, for ImGui's frame timing and the camera's controls.
+dt: f32 = 1.0 / 60.0,
+show_demo: bool = false,
+status: Status = .{},
+/// The game's atlases and tilemaps by name, from its registry: what the pickers and the Assets panel
+/// offer, and where each tilemap's source is.
+catalog: Catalog,
 /// The editor's own references to what it draws — atlases and tilemaps — never whether something is
 /// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
-/// through `tile_edits.assets()`, so a map being painted is drawn as painted.
+/// through `document.tile_edits.assets()`, so a map being painted is drawn as painted.
 owned: engine.AssetSet,
-/// The game's atlases and tilemaps by name, from its registry: what the inspector's pickers offer.
-catalog: Catalog,
-/// The sprite picker's filter text, kept while the picker is open.
-sprite_filter: [32:0]u8 = @splat(0),
 asset_browser: AssetBrowser = .{},
-/// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
-/// the inspector is on screen the same frame with nothing to keep in step.
-scene: Scene,
-selection: Selection = .{},
-/// A left press in the viewport, until it is released: a click picks, a drag past ImGui's threshold
-/// draws a selection box.
-select_drag: ?struct { start: math.Vec2f, boxing: bool = false } = null,
-/// Every change to the scene, for undo and redo, and whether it differs from what was saved.
-history: History,
-prng: std.Random.DefaultPrng,
-/// The last update's step, for ImGui's frame timing.
-dt: f32 = 1.0 / 60.0,
-status: engine.BoundedString(160) = .{},
-show_colliders: bool = true,
-show_grid: bool = true,
-/// What the gizmo's handles do — W, E and R.
-gizmo_operation: handles.Operation = .translate,
-/// Move and turn along the entity's own axes rather than the world's. A stretch is always along its
-/// own.
-gizmo_local: bool = false,
-/// Moves land on the grid, turns on `rotate_snap` degrees, stretches on `scale_snap`. Holding Ctrl or
-/// Cmd during a drag does the opposite.
-snap: bool = false,
-/// The grid's step in world units: where its lines are, and what a move snaps to.
-grid_step: f32 = 0.5,
-/// The scene as it draws — quads in the game's order, drawn rectangles, colliders, picking — with
-/// each tilemap's quads cached (`SceneDrawing.zig`).
-drawing: Drawing,
-/// Each tilemap drawn, as read from its source and painted since (`TileEdits.zig`).
-tile_edits: TileEdits,
-brush: TileEdits.Brush = .{},
-show_demo: bool = false,
-/// The game playing the scene, while it is (`PlaySession.zig`). Its input is its own: the runtime's
-/// events routed to it as to a consumer with the keyboard while the viewport window is focused and the
-/// pointer while its image is hovered (`engine.InputState.forwards`), with the cursor mapped into its
-/// view, so keys typed into the inspector never reach it.
-play: PlaySession(Game) = .{},
-
-const log = std.log.scoped(.editor);
-
-pub const rotate_snap = 15;
-pub const scale_snap = 0.25;
+document: Document,
+view: SceneView,
+/// The game playing the scene, while it is. Its input is its own: the runtime's events routed to it
+/// as to a consumer with the keyboard while the viewport window is focused and the pointer while its
+/// image is hovered (`engine.InputState.forwards`), with the cursor mapped into its view, so keys
+/// typed into the inspector never reach it.
+play: PlaySession(components.Game) = .{},
+inspector: Inspector = .{},
+log_panel: Log = .{},
 
 pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
     const window = try ctx.windowSystem().createWindow(.{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" });
     errdefer ctx.windowSystem().destroyWindow(window);
     const surface = try ctx.present().createSurfaceForWindow(window);
     errdefer ctx.present().destroySurface(surface);
-    // The game's filter, so the viewport shows its art as the game does.
-    var renderer = try engine.Renderer2D.init(ctx.allocator, ctx.gpu(), .{ .filter = Game.art.filter });
-    errdefer renderer.deinit();
 
     const ini_path = layoutFile(ctx);
     errdefer if (ini_path) |path| ctx.allocator.free(path);
@@ -177,66 +102,50 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
         .style = &theme.apply,
         .font = .{ .ttf = @embedFile("inter_ttf"), .size = theme.font_size },
         // Pixel art in a window stays pixel art, as the game shows it.
-        .image_filter = Game.art.filter,
+        .image_filter = components.Game.art.filter,
     });
     errdefer gui.destroy();
     // Dragging inside the viewport is the scene's — a pan, a box select — not a move of its window.
     ig.getIO().?.config_windows_move_from_title_bar_only = true;
-    var viewport = Viewport.init(ctx.gpu(), try gui.outputFormat());
-    errdefer viewport.deinit();
+    const format = try gui.outputFormat();
 
-    var catalog = document.readCatalog(ctx.allocator, ctx.io);
+    var catalog = Document.readCatalog(ctx.allocator, ctx.io);
     errdefer catalog.deinit();
-
-    var scene = try document.readScene(ctx.allocator, ctx.io);
-    errdefer scene.deinit();
-
-    var seed: [8]u8 = undefined;
-    ctx.io.random(&seed);
 
     self.* = .{
         .runtime_ctx = ctx.*,
         .window = window,
         .surface = surface,
-        .renderer = renderer,
         .gui = gui,
-        .viewport = viewport,
         .ini_path = ini_path,
-        // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
-        .camera = .init(.{ .projection = .{ .fixed_scale = Game.art.pixels_per_unit } }),
-        .camera_control = .{ .pan_speed = 8, .zoom_range = .{ Game.art.pixels_per_unit / 8, Game.art.pixels_per_unit * 8 } },
-        .owned = undefined,
         .catalog = catalog,
-        .scene = scene,
-        .history = .init(ctx.allocator),
-        .tile_edits = .init(ctx.allocator, ctx.assets()),
-        .drawing = undefined,
-        .prng = .init(std.mem.readInt(u64, &seed, .little)),
+        .owned = undefined,
+        .document = undefined,
+        .view = undefined,
     };
+    // The parts point into `self` — the catalog, the status line, the tile edits — which is where it
+    // lives (`application`'s in-place init).
+    try self.document.init(ctx.allocator, ctx.io, ctx.windowSystem(), window, ctx.assets(), &self.catalog, &self.status);
+    errdefer self.document.deinit();
+    try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.status);
+    errdefer self.view.deinit();
     // Through the tile edits, as the game it plays will be: the maps being painted are served as
-    // painted. Both point into `self`, which is where it lives (`application`'s in-place init).
-    self.owned = .init(ctx.allocator, self.tile_edits.assets());
-    self.drawing = .init(ctx.allocator, Game.art.world_per_pixel, &self.tile_edits);
-    self.setStatus("opened {s}", .{options.scene_path});
+    // painted.
+    self.owned = .init(ctx.allocator, self.document.tile_edits.assets());
+    self.status.set("opened {s}", .{options.scene_path});
 }
 
 pub fn onDeinit(self: *Application) void {
-    // The game first: it renders into the viewport's target, destroyed below.
+    // The game first: it renders into the viewport's target.
     self.play.stop();
-    self.viewport.deinit();
-    self.drawing.deinit();
-    if (self.brush.stroke) |stroke| self.runtime_ctx.allocator.free(stroke.before);
+    self.view.deinit();
     // The references before the edits they are served through.
     self.owned.deinit();
-    self.tile_edits.deinit();
-    self.selection.deinit(self.runtime_ctx.allocator);
-    self.history.deinit();
-    self.scene.deinit();
+    self.document.deinit();
     self.catalog.deinit();
     // ImGui writes the layout file as it goes, so the path outlives the context.
     self.gui.destroy();
     if (self.ini_path) |path| self.runtime_ctx.allocator.free(path);
-    self.renderer.deinit();
     self.runtime_ctx.present().destroySurface(self.surface);
     self.runtime_ctx.windowSystem().destroyWindow(self.window);
 }
@@ -244,22 +153,22 @@ pub fn onDeinit(self: *Application) void {
 pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     self.dt = engine.time.seconds(time_step);
     // Here, between frames, because recreating the target waits for the device: see `applyResize`.
-    self.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
+    self.view.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     if (self.play.pending) |transition| {
         self.play.pending = null;
         switch (transition) {
-            .play => playing.startPlay(self),
-            .stop => playing.stopPlay(self, "stopped", .{}),
+            .play => self.startPlay(),
+            .stop => self.stopPlay("stopped", .{}),
         }
     }
 
     if (self.play.playing()) {
-        const request = self.play.tick(time_step, self.viewport.size) catch |err| {
+        const request = self.play.tick(time_step, self.view.viewport.size) catch |err| {
             log.err("game update failed: {t}", .{err});
-            playing.stopPlay(self, "stopped: the game's update failed ({t})", .{err});
+            self.stopPlay("stopped: the game's update failed ({t})", .{err});
             return;
         };
-        if (request == .quit) playing.stopPlay(self, "stopped by the game", .{});
+        if (request == .quit) self.stopPlay("stopped by the game", .{});
     }
 }
 
@@ -270,14 +179,14 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
         // window is focused, and would keep every key from the game. The game has the keyboard while the
         // viewport is focused and the pointer while its image is hovered — last frame's, since events
         // arrive before this frame's UI is built.
-        if (engine.InputState.forwards(event, self.viewport.focused, self.viewport.hovered)) {
-            self.play.feed(playing.forGame(self, event));
+        if (engine.InputState.forwards(event, self.view.viewport.focused, self.view.viewport.hovered)) {
+            self.play.feed(self.view.gameEvent(event));
         }
     }
     switch (event) {
         // Not at once with unsaved edits: the window-system close is only a request, and the editor
-        // answers it once the user has (`confirmDialog`).
-        .window_quit => if (self.history.dirty()) {
+        // answers it once the user has (`menus.confirmDialog`).
+        .window_quit => if (self.document.history.dirty()) {
             self.confirm = .quit;
         } else self.runtime_ctx.quit(),
         else => {},
@@ -288,7 +197,7 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     try self.gui.newFrame(self.dt);
     imgui.gizmo.beginFrame();
     // Every edit this frame — and on until no widget is held — is one session of the history.
-    try self.history.begin(&self.scene);
+    try self.document.history.begin(&self.document.scene);
     try menus.menuBar(self);
     // The bars before the dockspace, which fills what they leave of the window.
     menus.toolbar(self);
@@ -305,9 +214,9 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
     // (`InputState.forwards`), and choosing Play from the menu leaves the focus on whatever had it.
     if (self.play.pending) |transition| if (transition == .play) ig.setWindowFocusStr(Viewport.window_name);
-    try hierarchy_panel.hierarchyPanel(self);
-    inspector_panel.inspectorPanel(self);
-    log_panel.logPanel(self);
+    try hierarchy.show(&self.document);
+    self.inspector.show(self.gui, &self.document, &self.view, &self.catalog, &self.owned);
+    self.log_panel.show(self.runtime_ctx.io);
     if (self.front_assets > 0) {
         self.front_assets -= 1;
         if (self.front_assets == 0) ig.setNextWindowFocus();
@@ -315,26 +224,50 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     self.asset_browser.show(&self.catalog, &self.owned, self.gui);
     try menus.confirmDialog(self);
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
-    try scene_view.viewportWindow(self);
+    try self.view.window(self.gui, &self.document, &self.owned, &self.catalog, self.dt, self.play.playing());
 
     // A gesture ends when nothing is held — no widget, no handle: a drag is one step back, not one per
     // frame. ImGuizmo is not an ImGui item, so its drag is asked about separately.
-    if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try self.history.commit(&self.scene);
+    if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try self.document.history.commit(&self.document.scene);
 
-    if (self.viewport.output()) |output| {
-        if (self.play.playing()) {
-            // The game draws itself, through its own camera, into the viewport. The authored scene and
-            // its overlays wait until play stops.
-            self.play.render(frame, output) catch |err| {
-                log.err("game render failed: {t}", .{err});
-                self.setStatus("stopping: the game's render failed ({t})", .{err});
-                self.play.pending = .stop;
-            };
-        } else {
-            try self.renderer.render(frame, self.camera, output);
-        }
-    }
+    if (self.play.playing()) {
+        // The game draws itself, through its own camera, into the viewport. The authored scene and its
+        // overlays wait until play stops.
+        if (self.view.viewport.output()) |output| self.play.render(frame, output) catch |err| {
+            log.err("game render failed: {t}", .{err});
+            self.status.set("stopping: the game's render failed ({t})", .{err});
+            self.play.pending = .stop;
+        };
+    } else try self.view.render(frame);
     try self.gui.render(frame);
+}
+
+/// Start the game on the scene as it is now, unsaved edits included (`PlaySession.start`), with the
+/// maps being painted served as painted.
+fn startPlay(self: *Application) void {
+    const services: engine.game.Services = .{
+        .allocator = self.runtime_ctx.allocator,
+        .io = self.runtime_ctx.io,
+        .gpu = self.runtime_ctx.gpu(),
+        .assets = self.document.tile_edits.assets(),
+    };
+    var diagnostics: engine.scene.Diagnostics = .{};
+    self.play.start(services, &self.document.scene, &diagnostics) catch |err| {
+        self.status.set("cannot play: {t} {f}", .{ err, diagnostics });
+        return;
+    };
+    self.status.set("playing", .{});
+}
+
+fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void {
+    if (!self.play.playing()) return;
+    self.play.stop();
+    self.status.set(format, args);
+}
+
+/// Play or stop, at the next `onUpdate` (`PlaySession.pending`).
+pub fn togglePlay(self: *Application) void {
+    self.play.pending = if (self.play.playing()) .stop else .play;
 }
 
 /// The settings file for the window layout, in the user's settings directory, which is made if it is
@@ -351,12 +284,4 @@ fn layoutFile(ctx: *RuntimeContext) ?[:0]u8 {
         return null;
     };
     return std.fmt.allocPrintSentinel(ctx.allocator, "{s}/editor-layout-v{d}.ini", .{ dir, layout.version }, 0) catch null;
-}
-
-/// The status bar's message, and a line in the log, so the history is there to scroll back through.
-pub fn setStatus(self: *Application, comptime format: []const u8, args: anytype) void {
-    var buffer: [160]u8 = undefined;
-    const text = std.fmt.bufPrint(&buffer, format, args) catch buffer[0..];
-    self.status.set(text) catch {};
-    log.info("{s}", .{text});
 }

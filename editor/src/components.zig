@@ -1,19 +1,41 @@
-//! How the editor finds the engine's components among a game's: by **type**, not by name — a game may
-//! call its transform `place`. The editor knows how to draw and edit `engine.scene.Transform`,
-//! `engine.Sprite`, `engine.Tilemap`, `physics.BodyDesc` and `engine.scene.Name`; everything else a game
-//! declares it edits by reflection.
+//! The game the editor is built for, its scene type, and the engine's components among the game's,
+//! found by **type**, not by name — a game may call its transform `place`. The editor knows how to draw
+//! and edit `engine.scene.Transform`, `engine.Sprite`, `engine.Tilemap`, `physics.BodyDesc` and
+//! `engine.scene.Name`; everything else a game declares it edits by reflection.
 //!
 //! The editor's own, not `engine.scene`'s, where it was: a game names its own components, so only a
 //! tool that hosts any game has to find them by type.
 
 const std = @import("std");
+const engine = @import("egg-9");
 
-/// The field of `Components` whose type is `T`, or `null` if the game has none. The first match, if a
+/// The game this editor is built for. Checked against the interface here, so a game that cannot be
+/// hosted fails with a sentence naming what it lacks.
+pub const Game = @import("game").Game;
+comptime {
+    engine.game.validate(Game);
+}
+pub const Components = Game.Components;
+pub const Scene = engine.scene.Scene(Components);
+pub const Entity = Scene.Entity;
+pub const EntityUuid = engine.scene.EntityUuid;
+
+/// The engine components the editor knows how to draw and edit. Transform and sprite are required:
+/// without them the editor has nothing to show. The rest are shown when the game has them.
+pub const transform = componentOfType(Components, engine.scene.Transform) orelse
+    @compileError("the game's Components need an engine.scene.Transform component");
+pub const sprite = componentOfType(Components, engine.Sprite) orelse
+    @compileError("the game's Components need an engine.Sprite component");
+pub const body = componentOfType(Components, engine.physics.BodyDesc);
+pub const name = componentOfType(Components, engine.scene.Name);
+pub const tilemap = componentOfType(Components, engine.Tilemap);
+
+/// The field of `Of` whose type is `T`, or `null` if it has none. The first match, if a
 /// game declares two of one type.
-pub fn componentOfType(comptime Components: type, comptime T: type) ?std.meta.FieldEnum(Components) {
-    const info = @typeInfo(Components).@"struct";
-    inline for (info.field_names, info.field_types) |name, Field| {
-        if (Field == T) return @field(std.meta.FieldEnum(Components), name);
+pub fn componentOfType(comptime Of: type, comptime T: type) ?std.meta.FieldEnum(Of) {
+    const info = @typeInfo(Of).@"struct";
+    inline for (info.field_names, info.field_types) |field_name, Field| {
+        if (Field == T) return @field(std.meta.FieldEnum(Of), field_name);
     }
     return null;
 }
@@ -21,7 +43,7 @@ pub fn componentOfType(comptime Components: type, comptime T: type) ?std.meta.Fi
 test "a component is found by its type, whatever the game named it" {
     const Place = struct { x: f32 };
     const Label = struct { text: u8 };
-    const Components = struct { label: Label, place: Place };
-    try std.testing.expectEqual(std.meta.FieldEnum(Components).place, componentOfType(Components, Place).?);
-    try std.testing.expectEqual(@as(?std.meta.FieldEnum(Components), null), componentOfType(Components, struct { y: f32 }));
+    const Set = struct { label: Label, place: Place };
+    try std.testing.expectEqual(std.meta.FieldEnum(Set).place, componentOfType(Set, Place).?);
+    try std.testing.expectEqual(@as(?std.meta.FieldEnum(Set), null), componentOfType(Set, struct { y: f32 }));
 }
