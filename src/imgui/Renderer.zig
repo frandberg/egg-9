@@ -2,7 +2,7 @@ const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 const engine = @import("egg-9");
-const c = @import("cimgui");
+const ig = @import("dear_imgui");
 
 const Gpu = core.Gpu;
 const rendering = core.rendering;
@@ -67,8 +67,8 @@ const PushConstants = extern struct {
 
 comptime {
     // `ImDrawVert` is read as five words and `ImDrawIdx` as half-words by `imgui.vert`.
-    std.debug.assert(@sizeOf(c.ImDrawVert) == 20);
-    std.debug.assert(@sizeOf(c.ImDrawIdx) == 2);
+    std.debug.assert(@sizeOf(ig.DrawVert) == 20);
+    std.debug.assert(@sizeOf(ig.DrawIdx) == 2);
 }
 
 /// Must be called with an ImGui context current — `Gui.init` does that.
@@ -101,9 +101,10 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
     });
     errdefer gpu.destroyPipeline(pipeline);
 
-    const io = c.igGetIO_Nil();
-    io.*.BackendRendererName = "egg-9";
-    io.*.BackendFlags |= c.ImGuiBackendFlags_RendererHasTextures | c.ImGuiBackendFlags_RendererHasVtxOffset;
+    const io = ig.getIO().?;
+    io.backend_renderer_name = "egg-9";
+    io.backend_flags.renderer_has_textures = true;
+    io.backend_flags.renderer_has_vtx_offset = true;
 
     return .{
         .allocator = allocator,
@@ -118,12 +119,11 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
 
 pub fn deinit(self: *Renderer) void {
     // ImGui's own textures, so a later context sees them as gone rather than as dangling ids.
-    const platform_io = c.igGetPlatformIO_Nil();
-    const all = platform_io.*.Textures;
-    for (all.Data[0..@intCast(all.Size)]) |tex| {
-        if (tex.*.Status == c.ImTextureStatus_Destroyed) continue;
-        c.ImTextureData_SetTexID(tex, c.ImTextureID_Invalid);
-        c.ImTextureData_SetStatus(tex, c.ImTextureStatus_Destroyed);
+    const all = ig.getPlatformIO().?.textures;
+    for (all.data[0..@intCast(all.size)]) |tex| {
+        if (tex.*.status == .destroyed) continue;
+        tex.*.setTexID(invalid_texture_id);
+        tex.*.setStatus(.destroyed);
     }
     var it = self.owned.valueIterator();
     while (it.next()) |texture| self.gpu.destroyTexture(texture.*);
@@ -136,12 +136,12 @@ pub fn deinit(self: *Renderer) void {
     self.textures.deinit(self.gpu);
 }
 
-/// The id to hand `igImage` and friends for an engine texture — an atlas page, a loaded sprite.
+/// The id ImGui's draw data uses for an engine texture — an atlas page, a loaded sprite.
 ///
 /// Assigned once per texture and kept: the slot is never reclaimed while this renderer lives, for the
 /// reason `BatchRenderer`'s are not — releasing one safely needs to know no in-flight frame still
 /// samples it, which is eviction's problem. The texture stays owned by whoever created it.
-pub fn textureId(self: *Renderer, texture: Gpu.Texture.Handle) !c.ImTextureID {
+pub fn textureId(self: *Renderer, texture: Gpu.Texture.Handle) !ig.TextureID {
     const entry = try self.registered.getOrPut(self.allocator, texture);
     if (entry.found_existing) return idForSlot(entry.value_ptr.*);
     errdefer _ = self.registered.remove(texture);
@@ -154,28 +154,28 @@ pub fn textureId(self: *Renderer, texture: Gpu.Texture.Handle) !c.ImTextureID {
 
 /// Record `draw_data` into `frame`, drawn over whatever the output already holds.
 ///
-/// Call after `igRender`, and after anything else that draws to the same output this frame — the
+/// Call after `ig.render`, and after anything else that draws to the same output this frame — the
 /// runtime submits command buffers in the order they were vended, so this lands on top.
-pub fn render(self: *Renderer, frame: Frame, draw_data: *c.ImDrawData) !void {
-    if (draw_data.Textures) |textures| {
-        for (textures.*.Data[0..@intCast(textures.*.Size)]) |tex| {
-            if (tex.*.Status != c.ImTextureStatus_OK) try self.updateTexture(tex);
+pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
+    if (draw_data.textures) |textures| {
+        for (textures.*.data[0..@intCast(textures.*.size)]) |tex| {
+            if (tex.*.status != .ok) try self.updateTexture(tex);
         }
     }
 
-    const fb_width = draw_data.DisplaySize.x * draw_data.FramebufferScale.x;
-    const fb_height = draw_data.DisplaySize.y * draw_data.FramebufferScale.y;
-    if (fb_width <= 0 or fb_height <= 0 or draw_data.TotalVtxCount == 0) return;
+    const fb_width = draw_data.display_size.x * draw_data.framebuffer_scale.x;
+    const fb_height = draw_data.display_size.y * draw_data.framebuffer_scale.y;
+    if (fb_width <= 0 or fb_height <= 0 or draw_data.total_vtx_count == 0) return;
 
-    const vertex_bytes = @as(usize, @intCast(draw_data.TotalVtxCount)) * @sizeOf(c.ImDrawVert);
+    const vertex_bytes = @as(usize, @intCast(draw_data.total_vtx_count)) * @sizeOf(ig.DrawVert);
     // Indices start on a word boundary, since the shader reads them as words.
     const index_offset = std.mem.alignForward(usize, vertex_bytes, 4);
-    const index_bytes = @as(usize, @intCast(draw_data.TotalIdxCount)) * @sizeOf(c.ImDrawIdx);
+    const index_bytes = @as(usize, @intCast(draw_data.total_idx_count)) * @sizeOf(ig.DrawIdx);
     const total = std.mem.alignForward(usize, index_offset + index_bytes, 4);
     try self.ensureCapacity(total);
     const buffer = self.buffer.?;
 
-    const lists = draw_data.CmdLists.Data[0..@intCast(draw_data.CmdLists.Size)];
+    const lists = draw_data.cmd_lists.data[0..@intCast(draw_data.cmd_lists.size)];
     const cmd = try frame.commandBuffer();
     // Scoped so the errdefer cannot cancel the write after `endBufferWrite` has closed it.
     {
@@ -184,10 +184,10 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *c.ImDrawData) !void {
         var vertex_cursor: usize = 0;
         var index_cursor: usize = index_offset;
         for (lists) |list| {
-            const vertices = std.mem.sliceAsBytes(list.*.VtxBuffer.Data[0..@intCast(list.*.VtxBuffer.Size)]);
+            const vertices = std.mem.sliceAsBytes(list.*.vtx_buffer.data[0..@intCast(list.*.vtx_buffer.size)]);
             @memcpy(write.bytes[vertex_cursor..][0..vertices.len], vertices);
             vertex_cursor += vertices.len;
-            const indices = std.mem.sliceAsBytes(list.*.IdxBuffer.Data[0..@intCast(list.*.IdxBuffer.Size)]);
+            const indices = std.mem.sliceAsBytes(list.*.idx_buffer.data[0..@intCast(list.*.idx_buffer.size)]);
             @memcpy(write.bytes[index_cursor..][0..indices.len], indices);
             index_cursor += indices.len;
         }
@@ -211,11 +211,11 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *c.ImDrawData) !void {
     try cmd.bindShaderData(self.pipeline_layout, 0, self.textures.set);
 
     const address = try cmd.gpuAddress(buffer);
-    const scale = [2]f32{ 2.0 / draw_data.DisplaySize.x, 2.0 / draw_data.DisplaySize.y };
+    const scale = [2]f32{ 2.0 / draw_data.display_size.x, 2.0 / draw_data.display_size.y };
     var push = PushConstants{
         .scale = scale,
         // ImGui's y grows downward and so does Vulkan's NDC, so there is no flip — only the offset.
-        .translate = .{ -1.0 - draw_data.DisplayPos.x * scale[0], -1.0 - draw_data.DisplayPos.y * scale[1] },
+        .translate = .{ -1.0 - draw_data.display_pos.x * scale[0], -1.0 - draw_data.display_pos.y * scale[1] },
         .vertices = address,
         .indices = address + index_offset,
         .vertex_base = 0,
@@ -226,24 +226,24 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *c.ImDrawData) !void {
     var list_vertex_base: u32 = 0;
     var list_index_base: u32 = 0;
     for (lists) |list| {
-        for (list.*.CmdBuffer.Data[0..@intCast(list.*.CmdBuffer.Size)]) |*draw_cmd| {
-            if (draw_cmd.UserCallback != null) return error.ImGuiDrawCallbackUnsupported;
-            const clip = clipRect(draw_cmd.ClipRect, draw_data.DisplayPos, draw_data.FramebufferScale, size) orelse continue;
+        for (list.*.cmd_buffer.data[0..@intCast(list.*.cmd_buffer.size)]) |*draw_cmd| {
+            if (hasUserCallback(draw_cmd)) return error.ImGuiDrawCallbackUnsupported;
+            const clip = clipRect(draw_cmd.clip_rect, draw_data.display_pos, draw_data.framebuffer_scale, size) orelse continue;
             try cmd.setScissor(clip);
 
-            push.vertex_base = list_vertex_base + draw_cmd.VtxOffset;
-            push.texture_index = try slotForId(c.ImDrawCmd_GetTexID(draw_cmd));
+            push.vertex_base = list_vertex_base + draw_cmd.vtx_offset;
+            push.texture_index = try slotForId(draw_cmd.getTexID());
             try cmd.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push));
-            try cmd.draw(draw_cmd.ElemCount, 1, list_index_base + draw_cmd.IdxOffset, 0);
+            try cmd.draw(draw_cmd.elem_count, 1, list_index_base + draw_cmd.idx_offset, 0);
         }
-        list_vertex_base += @intCast(list.*.VtxBuffer.Size);
-        list_index_base += @intCast(list.*.IdxBuffer.Size);
+        list_vertex_base += @intCast(list.*.vtx_buffer.size);
+        list_index_base += @intCast(list.*.idx_buffer.size);
     }
 }
 
 /// An ImGui clip rectangle — display coordinates, as min/max corners — as a scissor in output pixels,
 /// clamped to the output. `null` when nothing of it is visible, so the command can be skipped.
-fn clipRect(rect: c.ImVec4_c, display_pos: c.ImVec2_c, framebuffer_scale: c.ImVec2_c, output: math.Size2Du) ?math.Recti {
+fn clipRect(rect: ig.Vec4, display_pos: ig.Vec2, framebuffer_scale: ig.Vec2, output: math.Size2Du) ?math.Recti {
     const width: f32 = @floatFromInt(output.width);
     const height: f32 = @floatFromInt(output.height);
     const min_x = std.math.clamp((rect.x - display_pos.x) * framebuffer_scale.x, 0, width);
@@ -270,13 +270,26 @@ fn ensureCapacity(self: *Renderer, needed: usize) !void {
     self.buffer_capacity = capacity;
 }
 
+/// `ImTextureID_Invalid`. The bindings keep it file-private, so it is restated here; zero is part of
+/// ImGui's API contract, not a detail that could change under us.
+const invalid_texture_id: ig.TextureID = 0;
+
+/// Whether ImGui asked for a user callback on this command. Read as a raw word because the bindings
+/// type `user_callback` as a non-optional function pointer while ImGui leaves it null for every
+/// ordinary command: a null check does not compile, and `@intFromPtr` on a non-optional pointer may
+/// be folded to "non-zero". Reading the field's bytes sees what C stored.
+fn hasUserCallback(draw_cmd: *const ig.DrawCmd) bool {
+    const word: *const usize = @ptrCast(&draw_cmd.user_callback);
+    return word.* != 0;
+}
+
 /// One step of ImGui's texture protocol for `tex`.
-fn updateTexture(self: *Renderer, tex: *c.ImTextureData) !void {
-    switch (tex.Status) {
-        c.ImTextureStatus_WantCreate => {
+fn updateTexture(self: *Renderer, tex: *ig.TextureData) !void {
+    switch (tex.status) {
+        .want_create => {
             const slot = try self.createTexture(tex);
-            c.ImTextureData_SetTexID(tex, idForSlot(slot));
-            c.ImTextureData_SetStatus(tex, c.ImTextureStatus_OK);
+            tex.setTexID(idForSlot(slot));
+            tex.setStatus(.ok);
         },
         // **Recreated, not patched.** ImGui only ever writes regions no frame has sampled, so a
         // sub-rect copy would be safe in principle — but the copy runs on the transfer queue while
@@ -285,20 +298,20 @@ fn updateTexture(self: *Renderer, tex: *c.ImTextureData) !void {
         // destroying the old one waits for the device, which is affordable because updates are rare
         // (a new glyph size), not per-frame. A frame-ordered region upload is the fix if they stop
         // being rare.
-        c.ImTextureStatus_WantUpdates => {
-            const old_slot = try slotForId(tex.TexID);
+        .want_updates => {
+            const old_slot = try slotForId(tex.tex_id);
             const slot = try self.createTexture(tex);
-            c.ImTextureData_SetTexID(tex, idForSlot(slot));
-            c.ImTextureData_SetStatus(tex, c.ImTextureStatus_OK);
+            tex.setTexID(idForSlot(slot));
+            tex.setStatus(.ok);
             self.destroySlot(old_slot);
         },
-        c.ImTextureStatus_WantDestroy => {
+        .want_destroy => {
             // `UnusedFrames > 0` is ImGui's own guard; `destroyTexture` waiting for the device covers
             // the frames still in flight.
-            if (tex.UnusedFrames == 0) return;
-            if (tex.TexID != c.ImTextureID_Invalid) self.destroySlot(try slotForId(tex.TexID));
-            c.ImTextureData_SetTexID(tex, c.ImTextureID_Invalid);
-            c.ImTextureData_SetStatus(tex, c.ImTextureStatus_Destroyed);
+            if (tex.unused_frames == 0) return;
+            if (tex.tex_id != invalid_texture_id) self.destroySlot(try slotForId(tex.tex_id));
+            tex.setTexID(invalid_texture_id);
+            tex.setStatus(.destroyed);
         },
         else => {},
     }
@@ -309,9 +322,9 @@ fn updateTexture(self: *Renderer, tex: *c.ImTextureData) !void {
 /// Waits because a frame may sample it the moment this returns, and the frame's only guard against
 /// an unfinished upload is the residency check a caller makes — ImGui makes none. Startup and the
 /// rare glyph-size change are the only times this runs.
-fn createTexture(self: *Renderer, tex: *c.ImTextureData) !u32 {
-    if (tex.Format != c.ImTextureFormat_RGBA32) return error.UnsupportedImGuiTextureFormat;
-    const size = math.Size2Du{ .width = @intCast(tex.Width), .height = @intCast(tex.Height) };
+fn createTexture(self: *Renderer, tex: *ig.TextureData) !u32 {
+    if (tex.format != .rgba32) return error.UnsupportedImGuiTextureFormat;
+    const size = math.Size2Du{ .width = @intCast(tex.width), .height = @intCast(tex.height) };
     // Unorm, not sRGB: the atlas is white glyphs with coverage in alpha, and ImGui's colours are
     // decoded in the vertex shader instead.
     const texture = try self.gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm });
@@ -319,8 +332,8 @@ fn createTexture(self: *Renderer, tex: *c.ImTextureData) !u32 {
 
     const write = try self.gpu.beginTextureWrite(texture, .{ .size = size });
     errdefer self.gpu.cancelTextureWrite(write);
-    const pixels: [*]const u8 = @ptrCast(c.ImTextureData_GetPixels(tex));
-    const pitch: usize = @intCast(c.ImTextureData_GetPitch(tex));
+    const pixels: [*]const u8 = @ptrCast(tex.getPixels());
+    const pitch: usize = @intCast(tex.getPitch());
     const row_bytes = @as(usize, size.width) * 4;
     for (0..size.height) |row| {
         @memcpy(write.bytes[row * write.bytes_per_row ..][0..row_bytes], pixels[row * pitch ..][0..row_bytes]);
@@ -352,12 +365,12 @@ fn takeSlot(self: *Renderer) !u32 {
     return self.next_slot;
 }
 
-fn idForSlot(slot: u32) c.ImTextureID {
-    return @as(c.ImTextureID, slot) + 1;
+fn idForSlot(slot: u32) ig.TextureID {
+    return @as(ig.TextureID, slot) + 1;
 }
 
-fn slotForId(id: c.ImTextureID) !u32 {
-    if (id == c.ImTextureID_Invalid) return error.InvalidImGuiTexture;
+fn slotForId(id: ig.TextureID) !u32 {
+    if (id == invalid_texture_id) return error.InvalidImGuiTexture;
     return @intCast(id - 1);
 }
 
@@ -379,7 +392,7 @@ test "a clip rectangle entirely outside the output, or empty, is skipped" {
 }
 
 test "texture ids keep zero for ImGui's invalid id" {
-    try std.testing.expectEqual(@as(c.ImTextureID, 1), idForSlot(0));
+    try std.testing.expectEqual(@as(ig.TextureID, 1), idForSlot(0));
     try std.testing.expectEqual(@as(u32, 41), try slotForId(idForSlot(41)));
-    try std.testing.expectError(error.InvalidImGuiTexture, slotForId(c.ImTextureID_Invalid));
+    try std.testing.expectError(error.InvalidImGuiTexture, slotForId(invalid_texture_id));
 }

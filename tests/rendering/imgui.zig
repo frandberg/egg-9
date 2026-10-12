@@ -26,7 +26,7 @@ const vulkan = @import("vulkan_api");
 const imgui = @import("imgui_integration");
 const reference = @import("reference.zig");
 
-const c = imgui.c;
+const ig = imgui.ig;
 const math = engine.math;
 const Gpu = engine.Gpu;
 
@@ -59,13 +59,13 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
-    const context = c.igCreateContext(null) orelse return error.ImGuiContextCreationFailed;
-    defer c.igDestroyContext(context);
-    const io = c.igGetIO_Nil();
-    io.*.IniFilename = null;
-    io.*.DisplaySize = .{ .x = 64, .y = 64 };
-    io.*.DisplayFramebufferScale = .{ .x = 1, .y = 1 };
-    io.*.DeltaTime = 1.0 / 60.0;
+    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    defer ig.destroyContext(context);
+    const io = ig.getIO().?;
+    io.ini_filename = null;
+    io.display_size = .{ .x = 64, .y = 64 };
+    io.display_framebuffer_scale = .{ .x = 1, .y = 1 };
+    io.delta_time = 1.0 / 60.0;
 
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = output_format }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
@@ -78,9 +78,9 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 
     for (0..frames) |frame_number| {
         const is_last = frame_number == frames - 1;
-        c.igNewFrame();
+        ig.newFrame();
         if (is_last) drawFrame() else drawDecoy();
-        c.igRender();
+        ig.render();
 
         const frame = try backend.beginRendering();
         errdefer vulkan.testing.abandonFrame(backend);
@@ -93,7 +93,7 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
             .size = size,
         });
         cmd.endRenderPass();
-        try renderer.render(frame, c.igGetDrawData());
+        try renderer.render(frame, ig.getDrawData().?);
         if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
         try backend.endRendering();
         try backend.submit();
@@ -109,25 +109,25 @@ fn rgba(r: u8, g: u8, b: u8, a: u8) u32 {
     return @as(u32, a) << 24 | @as(u32, b) << 16 | @as(u32, g) << 8 | r;
 }
 
-fn rect(draw_list: *c.ImDrawList, x0: f32, y0: f32, x1: f32, y1: f32, colour: u32) void {
-    c.ImDrawList_AddRectFilled(draw_list, .{ .x = x0, .y = y0 }, .{ .x = x1, .y = y1 }, colour, 0, 0);
+fn rect(draw_list: *ig.DrawList, x0: f32, y0: f32, x1: f32, y1: f32, colour: u32) void {
+    draw_list.addRectFilled(.{ .x = x0, .y = y0 }, .{ .x = x1, .y = y1 }, colour);
 }
 
 fn drawFrame() void {
-    const draw_list = c.igGetBackgroundDrawList(c.igGetMainViewport());
+    const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
     rect(draw_list, 8, 8, 24, 24, rgba(255, 0, 0, 255));
     rect(draw_list, 16, 16, 32, 32, rgba(0, 0, 255, 128));
     rect(draw_list, 40, 8, 56, 24, rgba(128, 128, 128, 255));
-    c.ImDrawList_PushClipRect(draw_list, .{ .x = 40, .y = 40 }, .{ .x = 48, .y = 48 }, true);
+    draw_list.pushClipRect(.{ .x = 40, .y = 40 }, .{ .x = 48, .y = 48 }, true);
     rect(draw_list, 32, 32, 64, 64, rgba(0, 255, 0, 255));
-    c.ImDrawList_PopClipRect(draw_list);
+    draw_list.popClipRect();
     // Through the font atlas: the first frame's `WantCreate` is what creates it.
-    c.ImDrawList_AddText_Vec2(draw_list, .{ .x = 4, .y = 48 }, rgba(255, 255, 255, 255), "egg9", null);
+    draw_list.addText(.{ .x = 4, .y = 48 }, rgba(255, 255, 255, 255), "egg9");
 }
 
 /// Different geometry, for the slots the real frame must not be read from.
 fn drawDecoy() void {
-    const draw_list = c.igGetBackgroundDrawList(c.igGetMainViewport());
+    const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
     rect(draw_list, 0, 0, 64, 64, rgba(255, 0, 255, 255));
 }
 

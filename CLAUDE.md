@@ -29,7 +29,7 @@ else. If something the sandbox needs isn't reachable through
 - `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
   `assets/scenes/demo.json` in place; `-DEditorScene=<path>` picks another scene source.
 - `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math`, `asset_tool`/`asset_ops`,
-  asset-manager, `imgui_integration` and `opaque_pointer_fixup` tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
+  asset-manager and `imgui_integration` tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
   conversion, `BatchRenderer`'s draw order, quad packing, view culling and camera bounds, collision
   detection, vector/matrix/transform

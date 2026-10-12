@@ -1,7 +1,7 @@
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
-const c = @import("cimgui");
+const ig = @import("dear_imgui");
 
 const Platform = @import("Platform.zig");
 const Renderer = @import("Renderer.zig");
@@ -23,12 +23,12 @@ const Gui = @This();
 /// its context current before use, which nothing here does yet, and `create` refuses a second rather
 /// than letting two quietly share whichever context was made last.
 allocator: std.mem.Allocator,
-context: *c.ImGuiContext,
+context: *ig.Context,
 platform: Platform,
 renderer: Renderer,
 /// The style before any display scaling, so a scale change starts again from it rather than scaling
 /// an already-scaled style.
-base_style: c.ImGuiStyle,
+base_style: ig.Style,
 
 pub const Desc = struct {
     window_system: WindowSystem.Context,
@@ -45,27 +45,27 @@ pub const Desc = struct {
 };
 
 pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
-    if (c.igGetCurrentContext() != null) return error.ImGuiContextAlreadyExists;
+    if (ig.getCurrentContext() != null) return error.ImGuiContextAlreadyExists;
 
     const self = try allocator.create(Gui);
     errdefer allocator.destroy(self);
 
-    const context = c.igCreateContext(null) orelse return error.ImGuiContextCreationFailed;
-    errdefer c.igDestroyContext(context);
+    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    errdefer ig.destroyContext(context);
 
-    const io = c.igGetIO_Nil();
-    io.*.IniFilename = if (desc.ini_path) |path| path.ptr else null;
-    io.*.ConfigFlags |= c.ImGuiConfigFlags_NavEnableKeyboard;
-    if (desc.docking) io.*.ConfigFlags |= c.ImGuiConfigFlags_DockingEnable;
+    const io = ig.getIO().?;
+    io.ini_filename = if (desc.ini_path) |path| path.ptr else null;
+    io.config_flags.nav_enable_keyboard = true;
+    io.config_flags.docking_enable = desc.docking;
 
-    c.igStyleColorsDark(c.igGetStyle());
+    ig.styleColorsDark(ig.getStyle());
 
     self.* = .{
         .allocator = allocator,
         .context = context,
         .platform = .init(desc.window_system, desc.window),
         .renderer = try .init(allocator, desc.gpu, desc.output, desc.renderer),
-        .base_style = c.igGetStyle().*,
+        .base_style = ig.getStyle().?.*,
     };
     self.applyScale(try desc.window_system.contentScale(desc.window));
     self.platform.installClipboard();
@@ -74,7 +74,7 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
 
 pub fn destroy(self: *Gui) void {
     self.renderer.deinit();
-    c.igDestroyContext(self.context);
+    ig.destroyContext(self.context);
     self.allocator.destroy(self);
 }
 
@@ -92,30 +92,36 @@ pub fn handleEvent(self: *Gui, event: WindowSystem.Event) void {
 /// own mouse controls (a camera) should leave the mouse alone while this is true.
 pub fn wantsMouse(self: *const Gui) bool {
     _ = self;
-    return c.igGetIO_Nil().*.WantCaptureMouse;
+    return ig.getIO().?.want_capture_mouse;
 }
 
 /// Whether ImGui is taking keyboard input this frame — a text field has focus.
 pub fn wantsKeyboard(self: *const Gui) bool {
     _ = self;
-    return c.igGetIO_Nil().*.WantCaptureKeyboard;
+    return ig.getIO().?.want_capture_keyboard;
 }
 
-/// Start a UI frame. Every `ig*` call that builds UI goes between this and `render`.
+/// Start a UI frame. Every `ig.*` call that builds UI goes between this and `render`.
 pub fn newFrame(self: *Gui, dt: f32) !void {
     try self.platform.newFrame(dt);
-    c.igNewFrame();
+    ig.newFrame();
 }
 
 /// Finish the UI frame and record it into `frame`, over whatever the output already holds.
 pub fn render(self: *Gui, frame: rendering.Frame) !void {
-    c.igRender();
-    try self.renderer.render(frame, c.igGetDrawData());
+    ig.render();
+    try self.renderer.render(frame, ig.getDrawData().?);
 }
 
-/// An id for showing an engine texture with `igImage`. See `Renderer.textureId`.
-pub fn textureId(self: *Gui, texture: Gpu.Texture.Handle) !c.ImTextureID {
+/// An id for an engine texture in ImGui's draw data. See `Renderer.textureId`.
+pub fn textureId(self: *Gui, texture: Gpu.Texture.Handle) !ig.TextureID {
     return self.renderer.textureId(texture);
+}
+
+/// The same, as the `TextureRef` that `ig.image` and friends take — an id with no ImGui-owned
+/// texture data behind it, which is what an engine texture is to ImGui.
+pub fn textureRef(self: *Gui, texture: Gpu.Texture.Handle) !ig.TextureRef {
+    return .{ ._tex_data = null, ._tex_id = try self.textureId(texture) };
 }
 
 /// Sizes and fonts scaled for a display. `FontScaleDpi` makes 1.92 rasterize glyphs at the display's
@@ -125,8 +131,8 @@ pub fn textureId(self: *Gui, texture: Gpu.Texture.Handle) !c.ImTextureID {
 /// The larger of the two axes: displays scale uniformly in practice, and a style has one scale.
 fn applyScale(self: *Gui, scale: math.Vec2f) void {
     const factor = @max(scale.x, scale.y);
-    const style = c.igGetStyle();
+    const style = ig.getStyle().?;
     style.* = self.base_style;
-    c.ImGuiStyle_ScaleAllSizes(style, factor);
-    style.*.FontScaleDpi = factor;
+    style.scaleAllSizes(factor);
+    style.font_scale_dpi = factor;
 }

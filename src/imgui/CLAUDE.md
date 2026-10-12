@@ -45,11 +45,21 @@ first user; any app may import it.
   aimed at widgets. Same vocabulary — `BoundedString` and `Uuid` by type identity, tagged unions only,
   pointers rejected at compile time. `defaultValue` exists because `std.mem.zeroes` refuses a tagged
   union, which is exactly what turning on an optional collider produces.
-- **The C API is translated, then fixed up.** cimgui is generated "with imgui_internal.h api", and
-  translate-c demotes about fifteen internal structs to opaque (bitfields) *after* pointers to them
-  were emitted as `[*c]T`, which Zig rejects — so the module would not compile over types nothing
-  reads. `src/tools/opaque_pointer_fixup` rewrites those to `?*T`, the form translate-c emits when it
-  knows up front; see `build/CLAUDE.md`.
+- **The API is `dear_imgui_zig`'s generated Zig bindings**, exported as `imgui_integration.ig`:
+  `ig.begin`, `ig.text`, typed `ig.Key`/`ig.MouseCursor`, packed-struct flags (`.{ .default_open =
+  true }`), methods on the structs (`io.addKeyEvent`, `draw_list.addQuadEx`). Overloads follow
+  dear_bindings: the short name takes the common arguments, `*Ex` the full list. Two places where the
+  generated types needed care, both recorded beside the code:
+  - **`ig.Key` has no `.tab`.** `ImGuiKey_Tab` and `ImGuiKey_NamedKey_BEGIN` are both 512 and the
+    enum keeps only the second name, so Tab maps to `.named_key_begin`. The key mapping is otherwise
+    by name — the engine's `Key` and ImGui's are named after the same positions — with the
+    differences listed explicitly. `"only keys ImGui genuinely lacks map to none"` pins the exact set
+    of unmapped keys, which is how the Tab case was found: a rename missing from the switch falls
+    through to `.none` and grows that set.
+  - **`DrawCmd.user_callback` is typed as a non-optional function pointer**, but ImGui leaves it null
+    for every ordinary command. A null comparison does not compile and `@intFromPtr` of a
+    non-optional pointer may be folded to non-zero, so `hasUserCallback` reads the field's raw word.
+- `Gui.textureRef` wraps a registered engine texture as the `TextureRef` that `ig.image` takes.
 - **Tests**: `zig build test` covers the device-free parts (key and cursor mapping, clip-rect
   conversion, texture ids, inspector type recognition). `zig build test-golden` renders a fixed frame
   — fills, an alpha overlap, a clip, text — through both output encodings and at depth 3 with a decoy,

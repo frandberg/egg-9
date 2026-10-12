@@ -84,13 +84,8 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
     // no device and belongs in `test` rather than beside the device steps below.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_manager_tests })).step);
     // The ImGui integration's device-free parts: key and cursor mapping, clip-rect conversion, texture
-    // ids. Links cimgui, which is what makes the C enums real values rather than names.
+    // ids, inspector type recognition. Links Dear ImGui through `dear_imgui_zig`.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.imgui })).step);
-    // The build-time fixup over cimgui's translate-c output. Host-targeted like every build tool.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/tools/opaque_pointer_fixup/main.zig"),
-        .target = b.graph.host,
-    }) })).step);
 
     // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.

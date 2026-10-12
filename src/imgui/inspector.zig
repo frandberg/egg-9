@@ -12,7 +12,7 @@
 const std = @import("std");
 const math = @import("math");
 const utils = @import("utils");
-const c = @import("cimgui");
+const ig = @import("dear_imgui");
 
 /// Edit `value` in place under `label`. Returns whether anything changed this frame.
 pub fn edit(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
@@ -21,63 +21,63 @@ pub fn edit(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
     if (comptime vectorLength(T)) |n| return editVector(n, label, value);
 
     switch (@typeInfo(T)) {
-        .bool => return c.igCheckbox(label, value),
+        .bool => return ig.checkbox(label, value),
         .float => {
             if (T != f32) @compileError(label ++ ": only f32 floats have a widget");
-            return c.igDragFloat(label, value, 0.01, 0, 0, "%.3f", 0);
+            return ig.dragFloatEx(label, value, 0.01, 0, 0, "%.3f", .{});
         },
-        .int => return c.igInputScalar(label, dataType(T), value, null, null, null, 0),
+        .int => return ig.inputScalar(label, dataType(T), value),
         .@"enum" => |info| {
             var changed = false;
-            if (c.igBeginCombo(label, @tagName(value.*), 0)) {
+            if (ig.beginCombo(label, @tagName(value.*), .{})) {
                 inline for (info.field_names) |field_name| {
                     const selected = value.* == @field(T, field_name);
-                    if (c.igSelectable_Bool(field_name, selected, 0, .{ .x = 0, .y = 0 })) {
+                    if (ig.selectableEx(field_name, selected, .{}, .{ .x = 0, .y = 0 })) {
                         changed = changed or !selected;
                         value.* = @field(T, field_name);
                     }
                 }
-                c.igEndCombo();
+                ig.endCombo();
             }
             return changed;
         },
         .optional => |info| {
-            c.igPushID_Str(label);
-            defer c.igPopID();
+            ig.pushID(label);
+            defer ig.popID();
             var present = value.* != null;
             var changed = false;
-            if (c.igCheckbox(label, &present)) {
+            if (ig.checkbox(label, &present)) {
                 value.* = if (present) defaultValue(info.child) else null;
                 changed = true;
             }
             if (value.*) |*inner| {
-                c.igIndent(0);
+                ig.indent();
                 changed = edit(info.child, label, inner) or changed;
-                c.igUnindent(0);
+                ig.unindent();
             }
             return changed;
         },
         .@"union" => |info| {
             if (info.tag_type == null) @compileError(label ++ ": an untagged union cannot say which field is live");
-            c.igPushID_Str(label);
-            defer c.igPopID();
+            ig.pushID(label);
+            defer ig.popID();
             var changed = false;
-            if (c.igBeginCombo(label, @tagName(std.meta.activeTag(value.*)), 0)) {
+            if (ig.beginCombo(label, @tagName(std.meta.activeTag(value.*)), .{})) {
                 inline for (info.field_names, info.field_types) |field_name, FieldType| {
                     const selected = std.meta.activeTag(value.*) == @field(info.tag_type.?, field_name);
-                    if (c.igSelectable_Bool(field_name, selected, 0, .{ .x = 0, .y = 0 }) and !selected) {
+                    if (ig.selectableEx(field_name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
                         value.* = @unionInit(T, field_name, defaultValue(FieldType));
                         changed = true;
                     }
                 }
-                c.igEndCombo();
+                ig.endCombo();
             }
             switch (value.*) {
                 inline else => |*payload| {
                     if (@TypeOf(payload.*) != void) {
-                        c.igIndent(0);
+                        ig.indent();
                         changed = editFields(@TypeOf(payload.*), payload) or changed;
-                        c.igUnindent(0);
+                        ig.unindent();
                     }
                 },
             }
@@ -85,27 +85,27 @@ pub fn edit(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
         },
         .@"struct" => {
             var changed = false;
-            if (c.igTreeNodeEx_Str(label, c.ImGuiTreeNodeFlags_DefaultOpen)) {
+            if (ig.treeNodeEx(label, .{ .default_open = true })) {
                 changed = editFields(T, value);
-                c.igTreePop();
+                ig.treePop();
             }
             return changed;
         },
         .array => |info| {
             var changed = false;
-            if (c.igTreeNodeEx_Str(label, 0)) {
+            if (ig.treeNodeEx(label, .{})) {
                 for (value, 0..) |*element, index| {
-                    c.igPushID_Int(@intCast(index));
+                    ig.pushIDInt(@intCast(index));
                     changed = edit(info.child, "##element", element) or changed;
-                    c.igPopID();
+                    ig.popID();
                 }
-                c.igTreePop();
+                ig.treePop();
             }
             return changed;
         },
         .pointer => @compileError(label ++ ": a pointer is an address and has no editable representation"),
         else => {
-            c.igTextDisabled("%s: %s (no widget)", label.ptr, @typeName(T).ptr);
+            ig.textDisabled("%s: %s (no widget)", label.ptr, @typeName(T).ptr);
             return false;
         },
     }
@@ -152,7 +152,7 @@ fn editText(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
     const current = value.text();
     @memcpy(buffer[0..current.len], current);
     buffer[current.len] = 0;
-    if (!c.igInputText(label, &buffer, buffer.len, 0, null, null)) return false;
+    if (!ig.inputText(label, &buffer[0], buffer.len, .{})) return false;
     // Cannot overflow: the buffer holds at most `capacity` bytes plus the terminator.
     value.set(std.mem.sliceTo(&buffer, 0)) catch unreachable;
     return true;
@@ -162,7 +162,7 @@ fn editText(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
 fn editUuid(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
     var buffer: [37]u8 = undefined;
     _ = std.fmt.bufPrintSentinel(&buffer, "{f}", .{value.*}, 0) catch unreachable;
-    if (!c.igInputText(label, &buffer, buffer.len, c.ImGuiInputTextFlags_CharsNoBlank, null, null)) return false;
+    if (!ig.inputText(label, &buffer[0], buffer.len, .{ .chars_no_blank = true })) return false;
     const parsed = T.parse(std.mem.sliceTo(&buffer, 0)) catch return false;
     if (parsed.eql(value.*)) return false;
     value.* = parsed;
@@ -170,20 +170,20 @@ fn editUuid(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
 }
 
 fn editVector(comptime n: comptime_int, comptime label: [:0]const u8, value: anytype) bool {
-    const components: [*]f32 = @ptrCast(value);
+    const components: *[n]f32 = @ptrCast(value);
     if (n == 4 and (std.mem.eql(u8, label, "tint") or std.mem.eql(u8, label, "color"))) {
-        return c.igColorEdit4(label, components, 0);
+        return ig.colorEdit4(label, components, .{});
     }
     return switch (n) {
-        2 => c.igDragFloat2(label, components, 0.01, 0, 0, "%.3f", 0),
-        3 => c.igDragFloat3(label, components, 0.01, 0, 0, "%.3f", 0),
-        4 => c.igDragFloat4(label, components, 0.01, 0, 0, "%.3f", 0),
+        2 => ig.dragFloat2Ex(label, components, 0.01, 0, 0, "%.3f", .{}),
+        3 => ig.dragFloat3Ex(label, components, 0.01, 0, 0, "%.3f", .{}),
+        4 => ig.dragFloat4Ex(label, components, 0.01, 0, 0, "%.3f", .{}),
         else => unreachable,
     };
 }
 
 /// 2, 3 or 4 for the engine's `f32` vectors, which are `extern`-compatible structs of consecutive
-/// `x, y[, z[, w]]` fields — so one pointer to `x` is a `float[n]` to ImGui. `null` for anything else.
+/// `x, y[, z[, w]]` fields — so one pointer to `x` is a `[n]f32` to ImGui. `null` for anything else.
 fn vectorLength(comptime T: type) ?comptime_int {
     if (T == math.Vec2f) return 2;
     if (T == math.Vec3f) return 3;
@@ -201,16 +201,16 @@ fn isUuid(comptime T: type) bool {
     return T == utils.Uuid(T.uuid_tag);
 }
 
-fn dataType(comptime T: type) c.ImGuiDataType {
+fn dataType(comptime T: type) ig.DataType {
     return switch (T) {
-        i8 => c.ImGuiDataType_S8,
-        u8 => c.ImGuiDataType_U8,
-        i16 => c.ImGuiDataType_S16,
-        u16 => c.ImGuiDataType_U16,
-        i32 => c.ImGuiDataType_S32,
-        u32 => c.ImGuiDataType_U32,
-        i64 => c.ImGuiDataType_S64,
-        u64 => c.ImGuiDataType_U64,
+        i8 => .s8,
+        u8 => .u8,
+        i16 => .s16,
+        u16 => .u16,
+        i32 => .s32,
+        u32 => .u32,
+        i64 => .s64,
+        u64 => .u64,
         else => @compileError(@typeName(T) ++ " has no ImGui data type"),
     };
 }

@@ -1,6 +1,6 @@
 const std = @import("std");
 const core = @import("core");
-const c = @import("cimgui");
+const ig = @import("dear_imgui");
 
 const WindowSystem = core.WindowSystem;
 
@@ -22,40 +22,40 @@ cursor_hidden: bool = false,
 /// Must be called with an ImGui context current. Stores `self` as the clipboard user data, so it
 /// must not move afterwards — `Gui` holds it by value inside a heap allocation for that reason.
 pub fn init(window_system: WindowSystem.Context, window: WindowSystem.WindowHandle) Platform {
-    const io = c.igGetIO_Nil();
-    io.*.BackendPlatformName = "egg-9";
-    io.*.BackendFlags |= c.ImGuiBackendFlags_HasMouseCursors;
+    const io = ig.getIO().?;
+    io.backend_platform_name = "egg-9";
+    io.backend_flags.has_mouse_cursors = true;
     return .{ .window_system = window_system, .window = window };
 }
 
 /// Point ImGui's clipboard hooks at this platform. Separate from `init` because it stores `self`'s
 /// address, which is only final once the caller has put it where it will stay.
 pub fn installClipboard(self: *Platform) void {
-    const platform_io = c.igGetPlatformIO_Nil();
-    platform_io.*.Platform_ClipboardUserData = self;
-    platform_io.*.Platform_GetClipboardTextFn = &getClipboardText;
-    platform_io.*.Platform_SetClipboardTextFn = &setClipboardText;
+    const platform_io = ig.getPlatformIO().?;
+    platform_io.platform_clipboard_user_data = self;
+    platform_io.platform_get_clipboard_text_fn = &getClipboardText;
+    platform_io.platform_set_clipboard_text_fn = &setClipboardText;
 }
 
 /// Hand ImGui one event. Events for other windows are ignored, so an app can forward everything.
 pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
-    const io = c.igGetIO_Nil();
+    const io = ig.getIO().?;
     switch (event) {
         .key => |key| {
             if (!key.window.eql(self.window)) return;
             if (key.action == .repeat) return; // ImGui does its own repeat from held state.
             const down = key.action == .press;
             // Modifiers first, as ImGui asks: shortcuts read them when the key itself arrives.
-            c.ImGuiIO_AddKeyEvent(io, c.ImGuiMod_Ctrl, key.mods.control);
-            c.ImGuiIO_AddKeyEvent(io, c.ImGuiMod_Shift, key.mods.shift);
-            c.ImGuiIO_AddKeyEvent(io, c.ImGuiMod_Alt, key.mods.alt);
-            c.ImGuiIO_AddKeyEvent(io, c.ImGuiMod_Super, key.mods.super);
+            io.addKeyEvent(.mod_ctrl, key.mods.control);
+            io.addKeyEvent(.mod_shift, key.mods.shift);
+            io.addKeyEvent(.mod_alt, key.mods.alt);
+            io.addKeyEvent(.mod_super, key.mods.super);
             const imgui_key = imguiKey(key.key);
-            if (imgui_key != c.ImGuiKey_None) c.ImGuiIO_AddKeyEvent(io, imgui_key, down);
+            if (imgui_key != .none) io.addKeyEvent(imgui_key, down);
         },
         .char_input => |char| {
             if (!char.window.eql(self.window)) return;
-            c.ImGuiIO_AddInputCharacter(io, char.codepoint);
+            io.addInputCharacter(char.codepoint);
         },
         .mouse_button => |button| {
             if (!button.window.eql(self.window)) return;
@@ -68,20 +68,20 @@ pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
                 // ImGui tracks five buttons.
                 else => return,
             };
-            c.ImGuiIO_AddMouseButtonEvent(io, index, button.action == .press);
+            io.addMouseButtonEvent(index, button.action == .press);
         },
-        // Screen coordinates, which is the space `DisplaySize` is in — see `newFrame`.
+        // Screen coordinates, which is the space `display_size` is in — see `newFrame`.
         .cursor_moved => |moved| {
             if (!moved.window.eql(self.window)) return;
-            c.ImGuiIO_AddMousePosEvent(io, moved.position.x, moved.position.y);
+            io.addMousePosEvent(moved.position.x, moved.position.y);
         },
         .scrolled => |scrolled| {
             if (!scrolled.window.eql(self.window)) return;
-            c.ImGuiIO_AddMouseWheelEvent(io, scrolled.delta.x, scrolled.delta.y);
+            io.addMouseWheelEvent(scrolled.delta.x, scrolled.delta.y);
         },
         .window_focus_changed => |focus| {
             if (!focus.window.eql(self.window)) return;
-            c.ImGuiIO_AddFocusEvent(io, focus.focused);
+            io.addFocusEvent(focus.focused);
         },
         .window_quit, .window_resized, .window_content_scale_changed => {},
     }
@@ -89,31 +89,31 @@ pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
 
 /// Size, scale and time for the frame about to start, and the cursor ImGui chose last frame.
 ///
-/// `DisplaySize` is the window in **screen coordinates** — the space cursor positions arrive in — and
-/// `DisplayFramebufferScale` the ratio to pixels, which is what the renderer scales clip rects by.
-/// Queried every frame rather than tracked from events: the window system reports framebuffer
+/// `display_size` is the window in **screen coordinates** — the space cursor positions arrive in —
+/// and `display_framebuffer_scale` the ratio to pixels, which is what the renderer scales clip rects
+/// by. Queried every frame rather than tracked from events: the window system reports framebuffer
 /// resizes, not screen-coordinate ones, and two queries cost nothing.
 pub fn newFrame(self: *Platform, dt: f32) !void {
-    const io = c.igGetIO_Nil();
+    const io = ig.getIO().?;
     const window_size = try self.window_system.windowSize(self.window);
     const framebuffer_size = try self.window_system.framebufferSize(self.window);
-    io.*.DisplaySize = .{ .x = @floatFromInt(window_size.width), .y = @floatFromInt(window_size.height) };
+    io.display_size = .{ .x = @floatFromInt(window_size.width), .y = @floatFromInt(window_size.height) };
     if (window_size.width > 0 and window_size.height > 0) {
-        io.*.DisplayFramebufferScale = .{
+        io.display_framebuffer_scale = .{
             .x = @as(f32, @floatFromInt(framebuffer_size.width)) / @as(f32, @floatFromInt(window_size.width)),
             .y = @as(f32, @floatFromInt(framebuffer_size.height)) / @as(f32, @floatFromInt(window_size.height)),
         };
     }
     // ImGui asserts a positive step.
-    io.*.DeltaTime = if (dt > 0) dt else 1.0 / 60.0;
+    io.delta_time = if (dt > 0) dt else 1.0 / 60.0;
     try self.updateCursor();
 }
 
 fn updateCursor(self: *Platform) !void {
-    const io = c.igGetIO_Nil();
-    if (io.*.ConfigFlags & c.ImGuiConfigFlags_NoMouseCursorChange != 0) return;
-    const imgui_cursor = c.igGetMouseCursor();
-    if (imgui_cursor == c.ImGuiMouseCursor_None or io.*.MouseDrawCursor) {
+    const io = ig.getIO().?;
+    if (io.config_flags.no_mouse_cursor_change) return;
+    const imgui_cursor = ig.getMouseCursor();
+    if (imgui_cursor == .none or io.mouse_draw_cursor) {
         if (!self.cursor_hidden) try self.window_system.setCursorMode(self.window, .hidden);
         self.cursor_hidden = true;
         return;
@@ -126,111 +126,116 @@ fn updateCursor(self: *Platform) !void {
     self.cursor = shape;
 }
 
-fn cursorShape(cursor: c.ImGuiMouseCursor) WindowSystem.CursorShape {
+fn cursorShape(cursor: ig.MouseCursor) WindowSystem.CursorShape {
     return switch (cursor) {
-        c.ImGuiMouseCursor_TextInput => .text,
-        c.ImGuiMouseCursor_ResizeAll => .resize_all,
-        c.ImGuiMouseCursor_ResizeNS => .resize_ns,
-        c.ImGuiMouseCursor_ResizeEW => .resize_ew,
-        c.ImGuiMouseCursor_ResizeNESW => .resize_nesw,
-        c.ImGuiMouseCursor_ResizeNWSE => .resize_nwse,
-        c.ImGuiMouseCursor_Hand => .hand,
-        c.ImGuiMouseCursor_NotAllowed => .not_allowed,
-        // `Wait` and `Progress` have no standard window-system cursor; the arrow is the honest stand-in.
+        .text_input => .text,
+        .resize_all => .resize_all,
+        .resize_ns => .resize_ns,
+        .resize_ew => .resize_ew,
+        .resize_nesw => .resize_nesw,
+        .resize_nwse => .resize_nwse,
+        .hand => .hand,
+        .not_allowed => .not_allowed,
+        // `wait` and `progress` have no standard window-system cursor; the arrow is the honest stand-in.
         else => .arrow,
     };
 }
 
-fn getClipboardText(ctx: ?*c.ImGuiContext) callconv(.c) [*c]const u8 {
+fn getClipboardText(ctx: ?*ig.Context) callconv(.c) [*c]const u8 {
     _ = ctx;
-    const self: *Platform = @ptrCast(@alignCast(c.igGetPlatformIO_Nil().*.Platform_ClipboardUserData));
+    const self: *Platform = @ptrCast(@alignCast(ig.getPlatformIO().?.platform_clipboard_user_data));
     const text = self.window_system.clipboardText(self.window) orelse return null;
     return text.ptr;
 }
 
-fn setClipboardText(ctx: ?*c.ImGuiContext, text: [*c]const u8) callconv(.c) void {
+fn setClipboardText(ctx: ?*ig.Context, text: [*c]const u8) callconv(.c) void {
     _ = ctx;
-    const self: *Platform = @ptrCast(@alignCast(c.igGetPlatformIO_Nil().*.Platform_ClipboardUserData));
+    const self: *Platform = @ptrCast(@alignCast(ig.getPlatformIO().?.platform_clipboard_user_data));
     self.window_system.setClipboardText(self.window, std.mem.span(text));
 }
 
-/// The engine's positional key as ImGui's. ImGui's keys are positional too (`ImGuiKey_A` is the key
-/// in the A position), so this is a renaming, not a layout translation — text comes through
-/// `char_input`.
-fn imguiKey(key: WindowSystem.Key) c.ImGuiKey {
+/// The engine's positional key as ImGui's. ImGui's keys are positional too (`a` is the key in the A
+/// position), so this is a renaming, not a layout translation — text comes through `char_input`.
+///
+/// **By name, with a short list of renames.** The engine's `Key` and `ig.Key` are both named after
+/// the same US-layout positions, so most keys map to the field of the same name; the switch below
+/// lists only where the spellings differ. A key the engine has and ImGui does not (`f25`, `world_1`)
+/// maps to `.none`, decided at compile time by `@hasField` rather than by a table that could drift.
+fn imguiKey(key: WindowSystem.Key) ig.Key {
     return switch (key) {
-        .tab => c.ImGuiKey_Tab,
-        .left => c.ImGuiKey_LeftArrow,
-        .right => c.ImGuiKey_RightArrow,
-        .up => c.ImGuiKey_UpArrow,
-        .down => c.ImGuiKey_DownArrow,
-        .page_up => c.ImGuiKey_PageUp,
-        .page_down => c.ImGuiKey_PageDown,
-        .home => c.ImGuiKey_Home,
-        .end => c.ImGuiKey_End,
-        .insert => c.ImGuiKey_Insert,
-        .delete => c.ImGuiKey_Delete,
-        .backspace => c.ImGuiKey_Backspace,
-        .space => c.ImGuiKey_Space,
-        .enter => c.ImGuiKey_Enter,
-        .escape => c.ImGuiKey_Escape,
-        .apostrophe => c.ImGuiKey_Apostrophe,
-        .comma => c.ImGuiKey_Comma,
-        .minus => c.ImGuiKey_Minus,
-        .period => c.ImGuiKey_Period,
-        .slash => c.ImGuiKey_Slash,
-        .semicolon => c.ImGuiKey_Semicolon,
-        .equal => c.ImGuiKey_Equal,
-        .left_bracket => c.ImGuiKey_LeftBracket,
-        .backslash => c.ImGuiKey_Backslash,
-        .right_bracket => c.ImGuiKey_RightBracket,
-        .grave_accent => c.ImGuiKey_GraveAccent,
-        .caps_lock => c.ImGuiKey_CapsLock,
-        .scroll_lock => c.ImGuiKey_ScrollLock,
-        .num_lock => c.ImGuiKey_NumLock,
-        .print_screen => c.ImGuiKey_PrintScreen,
-        .pause => c.ImGuiKey_Pause,
-        .kp_decimal => c.ImGuiKey_KeypadDecimal,
-        .kp_divide => c.ImGuiKey_KeypadDivide,
-        .kp_multiply => c.ImGuiKey_KeypadMultiply,
-        .kp_subtract => c.ImGuiKey_KeypadSubtract,
-        .kp_add => c.ImGuiKey_KeypadAdd,
-        .kp_enter => c.ImGuiKey_KeypadEnter,
-        .kp_equal => c.ImGuiKey_KeypadEqual,
-        .left_shift => c.ImGuiKey_LeftShift,
-        .left_control => c.ImGuiKey_LeftCtrl,
-        .left_alt => c.ImGuiKey_LeftAlt,
-        .left_super => c.ImGuiKey_LeftSuper,
-        .right_shift => c.ImGuiKey_RightShift,
-        .right_control => c.ImGuiKey_RightCtrl,
-        .right_alt => c.ImGuiKey_RightAlt,
-        .right_super => c.ImGuiKey_RightSuper,
-        .menu => c.ImGuiKey_Menu,
-        inline .zero, .one, .two, .three, .four, .five, .six, .seven, .eight, .nine => |digit| c.ImGuiKey_0 + @as(c.ImGuiKey, @intCast(@intFromEnum(digit) - @intFromEnum(WindowSystem.Key.zero))),
-        inline .a, .b, .c, .d, .e, .f, .g, .h, .i, .j, .k, .l, .m, .n, .o, .p, .q, .r, .s, .t, .u, .v, .w, .x, .y, .z => |letter| c.ImGuiKey_A + @as(c.ImGuiKey, @intCast(@intFromEnum(letter) - @intFromEnum(WindowSystem.Key.a))),
-        inline .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12, .f13, .f14, .f15, .f16, .f17, .f18, .f19, .f20, .f21, .f22, .f23, .f24 => |function| c.ImGuiKey_F1 + @as(c.ImGuiKey, @intCast(@intFromEnum(function) - @intFromEnum(WindowSystem.Key.f1))),
-        inline .kp_0, .kp_1, .kp_2, .kp_3, .kp_4, .kp_5, .kp_6, .kp_7, .kp_8, .kp_9 => |pad| c.ImGuiKey_Keypad0 + @as(c.ImGuiKey, @intCast(@intFromEnum(pad) - @intFromEnum(WindowSystem.Key.kp_0))),
-        else => c.ImGuiKey_None,
+        // `ImGuiKey_Tab` and `ImGuiKey_NamedKey_BEGIN` are both 512, and the generated enum keeps
+        // only the second name — there is no `.tab`. Without this line Tab silently maps to `.none`;
+        // the "only keys ImGui genuinely lacks" test is what caught it.
+        .tab => .named_key_begin,
+        .left => .left_arrow,
+        .right => .right_arrow,
+        .up => .up_arrow,
+        .down => .down_arrow,
+        .left_control => .left_ctrl,
+        .right_control => .right_ctrl,
+        .zero => .@"0",
+        .one => .@"1",
+        .two => .@"2",
+        .three => .@"3",
+        .four => .@"4",
+        .five => .@"5",
+        .six => .@"6",
+        .seven => .@"7",
+        .eight => .@"8",
+        .nine => .@"9",
+        .kp_0 => .keypad0,
+        .kp_1 => .keypad1,
+        .kp_2 => .keypad2,
+        .kp_3 => .keypad3,
+        .kp_4 => .keypad4,
+        .kp_5 => .keypad5,
+        .kp_6 => .keypad6,
+        .kp_7 => .keypad7,
+        .kp_8 => .keypad8,
+        .kp_9 => .keypad9,
+        .kp_decimal => .keypad_decimal,
+        .kp_divide => .keypad_divide,
+        .kp_multiply => .keypad_multiply,
+        .kp_subtract => .keypad_subtract,
+        .kp_add => .keypad_add,
+        .kp_enter => .keypad_enter,
+        .kp_equal => .keypad_equal,
+        inline else => |same| if (@hasField(ig.Key, @tagName(same))) @field(ig.Key, @tagName(same)) else .none,
     };
 }
 
-test "contiguous key ranges map by offset onto ImGui's contiguous ranges" {
-    // The offset arithmetic is only right if the engine's enum keeps each run contiguous and in
-    // order; these pin both ends of every run.
-    try std.testing.expectEqual(@as(c.ImGuiKey, c.ImGuiKey_A), imguiKey(.a));
-    try std.testing.expectEqual(@as(c.ImGuiKey, c.ImGuiKey_Z), imguiKey(.z));
-    try std.testing.expectEqual(@as(c.ImGuiKey, c.ImGuiKey_0), imguiKey(.zero));
-    try std.testing.expectEqual(@as(c.ImGuiKey, c.ImGuiKey_9), imguiKey(.nine));
-    try std.testing.expectEqual(@as(c.ImGuiKey, c.ImGuiKey_F1), imguiKey(.f1));
-    try std.testing.expectEqual(@as(c.ImGuiKey, c.ImGuiKey_F24), imguiKey(.f24));
-    try std.testing.expectEqual(@as(c.ImGuiKey, c.ImGuiKey_Keypad0), imguiKey(.kp_0));
-    try std.testing.expectEqual(@as(c.ImGuiKey, c.ImGuiKey_Keypad9), imguiKey(.kp_9));
+test "keys map by name, with the renamed ones spelled out" {
+    try std.testing.expectEqual(ig.Key.a, imguiKey(.a));
+    try std.testing.expectEqual(ig.Key.z, imguiKey(.z));
+    try std.testing.expectEqual(ig.Key.@"0", imguiKey(.zero));
+    try std.testing.expectEqual(ig.Key.@"9", imguiKey(.nine));
+    try std.testing.expectEqual(ig.Key.f1, imguiKey(.f1));
+    try std.testing.expectEqual(ig.Key.f24, imguiKey(.f24));
+    try std.testing.expectEqual(ig.Key.keypad0, imguiKey(.kp_0));
+    try std.testing.expectEqual(ig.Key.left_arrow, imguiKey(.left));
+    try std.testing.expectEqual(ig.Key.left_ctrl, imguiKey(.left_control));
+    try std.testing.expectEqual(ig.Key.grave_accent, imguiKey(.grave_accent));
+    try std.testing.expectEqual(@as(c_int, 512), @intFromEnum(imguiKey(.tab)));
     // ImGui has no F25.
-    try std.testing.expectEqual(@as(c.ImGuiKey, c.ImGuiKey_None), imguiKey(.f25));
+    try std.testing.expectEqual(ig.Key.none, imguiKey(.f25));
+}
+
+test "only keys ImGui genuinely lacks map to none" {
+    // The exact set, so a rename missing from the switch fails here: it falls through to the
+    // by-name lookup, finds nothing, and adds itself to this list.
+    const unmapped = [_]WindowSystem.Key{ .unknown, .world_1, .world_2, .f25 };
+    var count: usize = 0;
+    inline for (comptime std.meta.tags(WindowSystem.Key)) |key| {
+        if (imguiKey(key) == .none) {
+            count += 1;
+            try std.testing.expect(std.mem.indexOfScalar(WindowSystem.Key, &unmapped, key) != null);
+        }
+    }
+    try std.testing.expectEqual(unmapped.len, count);
 }
 
 test "every ImGui cursor ImGui can ask for maps to a window-system shape" {
-    try std.testing.expectEqual(WindowSystem.CursorShape.text, cursorShape(c.ImGuiMouseCursor_TextInput));
-    try std.testing.expectEqual(WindowSystem.CursorShape.resize_nwse, cursorShape(c.ImGuiMouseCursor_ResizeNWSE));
-    try std.testing.expectEqual(WindowSystem.CursorShape.arrow, cursorShape(c.ImGuiMouseCursor_Wait));
+    try std.testing.expectEqual(WindowSystem.CursorShape.text, cursorShape(.text_input));
+    try std.testing.expectEqual(WindowSystem.CursorShape.resize_nwse, cursorShape(.resize_nwse));
+    try std.testing.expectEqual(WindowSystem.CursorShape.arrow, cursorShape(.wait));
 }

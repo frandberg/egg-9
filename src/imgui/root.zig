@@ -4,9 +4,10 @@
 //! the engine's interfaces — and belongs to neither. Built on `core` and `egg-9` only, so it runs on
 //! any backend the engine runs on. See `src/imgui/CLAUDE.md`.
 
-/// The cimgui C API (`igBegin`, `igText`, …), translated from `cimgui.h`. UI is built with this
-/// directly; a Zig-flavoured wrapper over all of ImGui is not attempted.
-pub const c = @import("cimgui");
+/// Dear ImGui's API as Zig (`begin`, `text`, typed flags and enums), from `dear_imgui_zig`: generated
+/// from dear_bindings' metadata at build time, so it tracks ImGui without hand-written wrappers. UI
+/// is built with this directly.
+pub const ig = @import("dear_imgui");
 pub const Gui = @import("Gui.zig");
 pub const Platform = @import("Platform.zig");
 pub const Renderer = @import("Renderer.zig");

@@ -25,7 +25,7 @@ pub const Modules = struct {
     /// real `runtime` module is a per-app template that needs `install_options` and an `app`, neither
     /// of which a test has. Covers what works without a GPU — scenes, shaders, the manifest.
     asset_manager_tests: *std.Build.Module,
-    /// Dear ImGui on the engine — `src/imgui/`, with cimgui compiled in. What the editor builds its
+    /// Dear ImGui on the engine — `src/imgui/`, with ImGui from `dear_imgui_zig`. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
     /// Roots for the device-backed test steps. Built here because only `createModules` holds the
@@ -338,14 +338,13 @@ fn attachInternalShaders(
     });
 }
 
-/// Dear ImGui (through cimgui's C API) and the engine's integration of it, as the public
-/// `imgui_integration` module.
+/// Dear ImGui and the engine's integration of it, as the public `imgui_integration` module.
 ///
-/// **Compiled from source**, like glslang and VMA, so nothing has to be installed. cimgui's generated
-/// `cimgui.cpp` includes `./imgui/imgui.h`, but upstream keeps imgui as a git submodule that a
-/// package fetch does not follow — so imgui is its own pinned dependency, and the two are staged into
-/// one directory in the layout `cimgui.cpp` expects. The pins must move together: cimgui's tag names
-/// the imgui version it was generated from (`1.92.9bdock` ↔ `v1.92.9b-docking`).
+/// **ImGui comes from `dear_imgui_zig`**, which compiles it from source and generates Zig bindings
+/// from dear_bindings' metadata: Zig names, typed enums and packed-struct flags, methods on the
+/// structs. It replaced cimgui plus translate-c, which needed imgui and cimgui pinned in lockstep, a
+/// staging directory in the layout cimgui expected, and a fixup tool for translate-c's opaque-type
+/// demotions — all of which the package does for us.
 ///
 /// Engine-owned, so it is resolved against this builder and a consumer reaches it as
 /// `dep.module("imgui_integration")`.
@@ -359,69 +358,13 @@ fn createImgui(
     utils_import: std.Build.Module.Import,
     shader_compiler: *std.Build.Step.Compile,
 ) *std.Build.Module {
-    const imgui_source = b.dependency("imgui", .{}).path(".");
-    const cimgui_source = b.dependency("cimgui", .{}).path(".");
-
-    const staged = b.addWriteFiles();
-    _ = staged.addCopyDirectory(imgui_source, "imgui", .{ .include_extensions = &.{ ".h", ".cpp" }, .exclude_extensions = &.{} });
-    _ = staged.addCopyFile(cimgui_source.path(b, "cimgui.cpp"), "cimgui.cpp");
-    const header = staged.addCopyFile(cimgui_source.path(b, "cimgui.h"), "cimgui.h");
-    const root = staged.getDirectory();
-
-    const library = b.addLibrary(.{
-        .name = "cimgui",
-        .linkage = .static,
-        .root_module = b.createModule(.{
-            .target = target,
-            .optimize = optimize,
-            .link_libc = true,
-            .link_libcpp = true,
-        }),
-    });
-    library.root_module.addCSourceFiles(.{
-        .root = root,
-        .files = &.{
-            "cimgui.cpp",
-            "imgui/imgui.cpp",
-            "imgui/imgui_draw.cpp",
-            "imgui/imgui_tables.cpp",
-            "imgui/imgui_widgets.cpp",
-            // The demo window is ImGui's living reference for every widget; an editor wants it to
-            // hand, and it costs nothing unless `igShowDemoWindow` is called.
-            "imgui/imgui_demo.cpp",
-        },
-        .flags = &.{ "-std=c++17", "-fno-exceptions", "-fno-rtti" },
-    });
-    library.root_module.addIncludePath(root);
-
-    // `CIMGUI_DEFINE_ENUMS_AND_STRUCTS` is what makes the header declare the structs' fields rather
-    // than leave them opaque — the integration reads `ImDrawData` and `ImTextureData` directly.
-    const translate = b.addTranslateC(.{ .root_source_file = header, .target = target, .optimize = optimize });
-    translate.defineCMacro("CIMGUI_DEFINE_ENUMS_AND_STRUCTS", null);
-    // translate-c demotes ImGui's internal bitfield structs to opaque after pointers to them have
-    // already been emitted as `[*c]T`, which Zig rejects. The fixup rewrites those to `?*T` — see
-    // its header. Host-targeted: it runs during the build.
-    const fixup = b.addRunArtifact(b.addExecutable(.{
-        .name = "opaque_pointer_fixup",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("src/tools/opaque_pointer_fixup/main.zig"),
-            .target = b.graph.host,
-            .optimize = .debug,
-        }),
-    }));
-    fixup.addFileArg(translate.getOutput());
-    const cimgui = b.createModule(.{
-        .root_source_file = fixup.addOutputFileArg("cimgui.zig"),
-        .target = target,
-        .optimize = optimize,
-    });
-    cimgui.linkLibrary(library);
+    const dear_imgui = b.dependency("dear_imgui_zig", .{ .target = target, .optimize = optimize }).module("dear_imgui");
 
     const integration = b.addModule("imgui_integration", .{
         .root_source_file = b.path("src/imgui/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ engine_import, core_import, math_import, utils_import, .{ .name = "cimgui", .module = cimgui } },
+        .imports = &.{ engine_import, core_import, math_import, utils_import, .{ .name = "dear_imgui", .module = dear_imgui } },
     });
     integration.addAnonymousImport("imgui_vert_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/shaders/imgui.vert"), .vertex, "imgui.vert.spv"),

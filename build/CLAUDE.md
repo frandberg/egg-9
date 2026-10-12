@@ -136,17 +136,15 @@ second artifact-path scheme.
 
 ## Dear ImGui (`createImgui` in `internal/modules.zig`)
 
-- **imgui and cimgui are two pinned dependencies, staged into one directory.** cimgui's generated
-  `cimgui.cpp` includes `./imgui/imgui.h`, but upstream keeps imgui as a git submodule a package fetch
-  does not follow. A `WriteFile` copies imgui's sources under `imgui/` beside `cimgui.cpp` and the
-  static library compiles from there. **The pins move together**: cimgui's tag names the imgui
-  version it was generated from (`1.92.9bdock` ↔ `v1.92.9b-docking`).
-- **The translate-c output goes through `opaque_pointer_fixup` before it is a module.** Without it the
-  module does not compile: internal structs with bitfields are demoted to opaque after `[*c]` pointers
-  to them were emitted. The fixup is a host-targeted executable in `src/tools/opaque_pointer_fixup/`
-  with its own test in `zig build test`, and rewrites only pointers whose pointee is opaque, matched on
-  identifier boundaries. If a future translate-c knows about demotions up front, the step becomes a
-  no-op and can go.
+- **ImGui comes from `dear_imgui_zig`** (Games-by-Mason), one pinned dependency that compiles Dear
+  ImGui from source and generates Zig bindings from dear_bindings' metadata at build time. It
+  replaced cimgui plus translate-c, which needed two dependencies pinned in lockstep (cimgui's tag
+  names the imgui it was generated from), a `WriteFile` staging imgui's sources in the layout
+  `cimgui.cpp` expected, and an `opaque_pointer_fixup` tool rewriting `[*c]` pointers to the internal
+  structs translate-c demoted to opaque. The package does all of that, and its output is real Zig:
+  typed enums, packed-struct flags, methods on the structs.
+- The package routes ImGui's asserts to `std.debug.assert` and its log to `std.log.scoped(.imgui)`;
+  `[imgui-error]` messages log at `.err`, so a test that provokes one fails, which is the point.
 - Engine-owned, so it resolves against the engine's builder and a consumer reaches it as
   `dep.module("imgui_integration")`.
 
@@ -186,8 +184,8 @@ compile error: some are invariants a copied line silently violates, one is an un
   and a macOS bundle could have been wrapped around a Linux executable. Both are now read through
   the exe, which also makes `install.zig`'s configure-time platform check and
   `vulkan/Loader.zig`'s compile-time `builtin.os.tag` the same value by construction.
-- **Build tools must be host-targeted.** `mr_glsl`, `asset_tool` (with its `clap`), `opaque_pointer_fixup`
-  and vulkan-zig's generator are
+- **Build tools must be host-targeted.** `mr_glsl`, `asset_tool` (with its `clap`) and vulkan-zig's
+  generator are
   built with `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's
   platform makes every cross-compile fail with "unable to execute binaries from the target" before
   any of your own code is compiled. This is easy to reintroduce by copying the surrounding

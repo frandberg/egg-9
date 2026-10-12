@@ -65,13 +65,9 @@
             .url = "git+https://github.com/Hejsil/zig-clap#05faf3905e8548f5cc269a8836e154065e70128d",
             .hash = "clap-0.12.0-oBajB4XpAQCF1WRKnD5KOKPsnwwT_NNdAJ7Ww3irYJac",
         },
-        .imgui = .{
-            .url = "https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b-docking.tar.gz",
-            .hash = "N-V-__8AAAPHhAB86bkFSQlFlaioKXgArks51cXvTB1G5j7F",
-        },
-        .cimgui = .{
-            .url = "https://github.com/cimgui/cimgui/archive/refs/tags/1.92.9bdock.tar.gz",
-            .hash = "N-V-__8AAAzDPgD0obKfELofA5lEpCT_gQZkaEtJdsCHadhm",
+        .dear_imgui_zig = .{
+            .url = "git+https://codeberg.org/Games-by-Mason/dear_imgui_zig#c0930d1db4249dada6a957335a0c576af1e1b332",
+            .hash = "dear_imgui-1.1.0+1.92.5-docking-patched-vUBA9ZXeoAA5FNmNSeS_HhW-5iiOpmjGk3XJio5os4Cw",
         },
     },
     .paths = .{

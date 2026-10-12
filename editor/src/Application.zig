@@ -4,7 +4,7 @@ const imgui = @import("imgui_integration");
 const game = @import("game_scene");
 const options = @import("editor_options");
 
-const c = imgui.c;
+const ig = imgui.ig;
 const math = engine.math;
 
 const Application = @This();
@@ -112,13 +112,13 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
 pub fn onRender(self: *Application, frame: engine.Frame) !void {
     try self.gui.newFrame(self.dt);
     // Passthrough, so the central area shows the scene behind the docked panels.
-    _ = c.igDockSpaceOverViewport(0, c.igGetMainViewport(), c.ImGuiDockNodeFlags_PassthruCentralNode, null);
+    _ = ig.dockSpaceOverViewportEx(0, ig.getMainViewport(), .{ .passthru_central_node = true }, null);
 
     try self.menuBar();
     try self.entityPanel();
     self.inspectorPanel();
     self.statusPanel();
-    if (self.show_demo) c.igShowDemoWindow(&self.show_demo);
+    if (self.show_demo) ig.showDemoWindow(&self.show_demo);
 
     // The scene, redrawn from the authored data every frame.
     for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
@@ -132,30 +132,30 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
 }
 
 fn menuBar(self: *Application) !void {
-    if (c.igShortcut_Nil(c.ImGuiMod_Ctrl | c.ImGuiKey_S, 0)) try self.save();
-    if (!c.igBeginMainMenuBar()) return;
-    defer c.igEndMainMenuBar();
-    if (c.igBeginMenu("File", true)) {
-        defer c.igEndMenu();
-        if (c.igMenuItem_Bool("Save", "Ctrl+S", false, true)) try self.save();
-        if (c.igMenuItem_Bool("Revert", null, false, self.dirty)) try self.revert();
+    if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.s), .{})) try self.save();
+    if (!ig.beginMainMenuBar()) return;
+    defer ig.endMainMenuBar();
+    if (ig.beginMenu("File")) {
+        defer ig.endMenu();
+        if (ig.menuItemEx("Save", "Ctrl+S", false, true)) try self.save();
+        if (ig.menuItemEx("Revert", null, false, self.dirty)) try self.revert();
     }
-    if (c.igBeginMenu("View", true)) {
-        defer c.igEndMenu();
-        _ = c.igMenuItem_BoolPtr("Colliders", null, &self.show_colliders, true);
-        _ = c.igMenuItem_BoolPtr("ImGui demo", null, &self.show_demo, true);
+    if (ig.beginMenu("View")) {
+        defer ig.endMenu();
+        _ = ig.menuItemBoolPtr("Colliders", null, &self.show_colliders, true);
+        _ = ig.menuItemBoolPtr("ImGui demo", null, &self.show_demo, true);
     }
 }
 
 fn entityPanel(self: *Application) !void {
-    defer c.igEnd();
-    if (!c.igBegin("Entities", null, 0)) return;
+    defer ig.end();
+    if (!ig.begin("Entities", null, .{})) return;
 
     // New entities start as a copy of the selection — the only way to get a valid `SpriteRef` without
     // an asset browser — or of the first entity when nothing is selected.
     const template: ?Entity = if (self.selected) |uuid| (if (self.scene.get(uuid)) |e| e.* else null) else if (self.scene.count() > 0) self.scene.entities()[0] else null;
-    c.igBeginDisabled(template == null);
-    if (c.igButton("Duplicate", .{ .x = 0, .y = 0 })) {
+    ig.beginDisabled(template == null);
+    if (ig.button("Duplicate")) {
         var copy = template.?;
         // Offset so the copy is visible rather than exactly on top of its source.
         copy.position.x += 0.1;
@@ -164,63 +164,63 @@ fn entityPanel(self: *Application) !void {
         self.selected = try self.scene.create(self.prng.random(), copy);
         self.markDirty();
     }
-    c.igEndDisabled();
-    c.igSameLine(0, -1);
-    c.igBeginDisabled(self.selected == null);
-    if (c.igButton("Delete", .{ .x = 0, .y = 0 })) {
+    ig.endDisabled();
+    ig.sameLine();
+    ig.beginDisabled(self.selected == null);
+    if (ig.button("Delete")) {
         _ = self.scene.remove(self.selected.?);
         self.selected = null;
         self.markDirty();
     }
-    c.igEndDisabled();
-    c.igSeparator();
+    ig.endDisabled();
+    ig.separator();
 
     for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
         var label: [96]u8 = undefined;
         // The sprite name reads; the uuid after `##` keeps each row's ImGui id unique and stable.
         const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ entity.sprite.name.text(), uuid }, 0) catch continue;
         const is_selected = if (self.selected) |s| s.eql(uuid) else false;
-        if (c.igSelectable_Bool(text, is_selected, 0, .{ .x = 0, .y = 0 })) self.selected = uuid;
+        if (ig.selectableEx(text, is_selected, .{}, .{ .x = 0, .y = 0 })) self.selected = uuid;
     }
 }
 
 fn inspectorPanel(self: *Application) void {
-    defer c.igEnd();
-    if (!c.igBegin("Inspector", null, 0)) return;
+    defer ig.end();
+    if (!ig.begin("Inspector", null, .{})) return;
     const uuid = self.selected orelse {
-        c.igTextDisabled("Nothing selected. Click a sprite, or pick one under Entities.");
+        ig.textDisabled("Nothing selected. Click a sprite, or pick one under Entities.");
         return;
     };
     const entity = self.scene.get(uuid) orelse return;
     var text: [40]u8 = undefined;
-    c.igTextDisabled("%s", (std.fmt.bufPrintSentinel(&text, "{f}", .{uuid}, 0) catch unreachable).ptr);
+    ig.textDisabled("%s", (std.fmt.bufPrintSentinel(&text, "{f}", .{uuid}, 0) catch unreachable).ptr);
     if (imgui.inspector.editFields(Entity, entity)) self.markDirty();
 
     // A typo in a sprite name is the likely edit mistake, and the viewport alone would only show the
     // sprite vanishing.
     if (self.resolve(entity.*)) |_| {} else |err| {
-        c.igTextColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
+        ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
     }
 }
 
 fn statusPanel(self: *Application) void {
-    defer c.igEnd();
-    if (!c.igBegin("Status", null, 0)) return;
+    defer ig.end();
+    if (!ig.begin("Status", null, .{})) return;
     const modified: [*:0]const u8 = if (self.dirty) " (modified)" else "";
-    c.igText("%s%s", options.scene_path.ptr, modified);
+    ig.text("%s%s", options.scene_path.ptr, modified);
     var text: [161]u8 = undefined;
     @memcpy(text[0..self.status.text().len], self.status.text());
     text[self.status.text().len] = 0;
-    c.igTextDisabled("%s", &text);
+    ig.textDisabled("%s", &text);
 }
 
 /// The selection outline and collider shapes, drawn by ImGui in screen space over the scene.
 fn drawOverlay(self: *Application, uuid: EntityUuid, entity: Entity, quad: engine.BatchRenderer.Quad) void {
-    const draw_list = c.igGetBackgroundDrawList(c.igGetMainViewport());
+    const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
     const selected = if (self.selected) |s| s.eql(uuid) else false;
     if (selected) {
         const corners = self.quadCorners(quad.transform);
-        c.ImDrawList_AddQuad(draw_list, corners[0], corners[1], corners[2], corners[3], 0xFF00D0FF, 2);
+        draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], 0xFF00D0FF, 2);
     }
     if (!self.show_colliders) return;
     const collider = game.editorView(entity).collider orelse return;
@@ -230,10 +230,10 @@ fn drawOverlay(self: *Application, uuid: EntityUuid, entity: Entity, quad: engin
         .circle => |circle| {
             const centre = self.toScreen(circle.center);
             const edge = self.toScreen(.{ .x = circle.center.x + circle.radius, .y = circle.center.y });
-            c.ImDrawList_AddCircle(draw_list, centre, @abs(edge.x - centre.x), colour, 0, 1.5);
+            draw_list.addCircleEx(centre, @abs(edge.x - centre.x), colour, 0, 1.5);
         },
         .box => |box| {
-            var corners: [4]c.ImVec2_c = undefined;
+            var corners: [4]ig.Vec2 = undefined;
             const signs = [4][2]f32{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 } };
             for (&corners, signs) |*corner, sign| {
                 corner.* = self.toScreen(.{
@@ -241,17 +241,17 @@ fn drawOverlay(self: *Application, uuid: EntityUuid, entity: Entity, quad: engin
                     .y = box.center.y + box.axes[0].y * box.half_extents.x * sign[0] + box.axes[1].y * box.half_extents.y * sign[1],
                 });
             }
-            c.ImDrawList_AddQuad(draw_list, corners[0], corners[1], corners[2], corners[3], colour, 1.5);
+            draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], colour, 1.5);
         },
     }
 }
 
 /// The unit quad's corners under `transform`, on screen.
-fn quadCorners(self: *Application, transform: math.Transform2D) [4]c.ImVec2_c {
+fn quadCorners(self: *Application, transform: math.Transform2D) [4]ig.Vec2 {
     const signs = [4][2]f32{ .{ -0.5, -0.5 }, .{ 0.5, -0.5 }, .{ 0.5, 0.5 }, .{ -0.5, 0.5 } };
     const cos = @cos(transform.rotation);
     const sin = @sin(transform.rotation);
-    var corners: [4]c.ImVec2_c = undefined;
+    var corners: [4]ig.Vec2 = undefined;
     for (&corners, signs) |*corner, sign| {
         const x = sign[0] * transform.scale.x;
         const y = sign[1] * transform.scale.y;
@@ -265,9 +265,9 @@ fn quadCorners(self: *Application, transform: math.Transform2D) [4]c.ImVec2_c {
 
 /// World to ImGui's coordinates, which are screen coordinates: through the camera to pixels, then
 /// back down by the framebuffer scale.
-fn toScreen(self: *Application, world: math.Vec2f) c.ImVec2_c {
+fn toScreen(self: *Application, world: math.Vec2f) ig.Vec2 {
     const pixel = self.camera.worldToScreen(world, self.view.scene.size());
-    const scale = c.igGetIO_Nil().*.DisplayFramebufferScale;
+    const scale = ig.getIO().?.display_framebuffer_scale;
     return .{ .x = pixel.x / scale.x, .y = pixel.y / scale.y };
 }
 
@@ -277,7 +277,7 @@ fn toScreen(self: *Application, world: math.Vec2f) c.ImVec2_c {
 /// where the click landed. Tested against the sprite's drawn rectangle, not its collider — every
 /// entity is drawn, not every one collides.
 fn pick(self: *Application, cursor: math.Vec2f) void {
-    const scale = c.igGetIO_Nil().*.DisplayFramebufferScale;
+    const scale = ig.getIO().?.display_framebuffer_scale;
     const pixel = math.Vec2f{ .x = cursor.x * scale.x, .y = cursor.y * scale.y };
     const world = self.camera.screenToWorld(pixel, self.view.scene.size());
 
