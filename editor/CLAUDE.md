@@ -55,6 +55,24 @@ integration's rules.
   with no editor change, and a `Color` gets a picker because of its type.
 - **Entities are listed by their `name` component**, or by uuid when they have none. "New" makes an
   empty entity; "Duplicate" copies the selection's whole `Scene.Entity`.
+- **Its look is `theme.zig`: dark grays, red for what is active.** Gray says what is there, red what
+  you are doing — hovered, held, selected, focused, dragged — so the eye finds the active thing without
+  the panels shouting. It goes in through `Gui.Desc.style`, not onto the live style, or a move to
+  another display would restore ImGui's stock colours (`src/imgui/CLAUDE.md`). The font is Inter
+  (`editor/fonts/`, OFL — the licence sits beside it), embedded through an anonymous import because
+  `@embedFile` cannot leave a module's directory, and rasterized at the display's density.
+- **The default layout is three columns** (`layout.zig`): the Hierarchy on the left, the Viewport in
+  the middle, the Inspector on the right, with a toolbar under the menu (play controls, colliders) and
+  a status bar along the bottom (the scene and whether it is saved, the entity count, play state, the
+  last message). Built with ImGui's DockBuilder (`ig.internal`) **only when no saved layout exists**:
+  the user's own arrangement wins, and View → Reset layout rebuilds the default.
+  - **The layout is remembered in the user's settings directory** (`engine.paths.userConfigDir` —
+    Application Support, `%APPDATA%`, XDG), never beside the binary: a signed macOS bundle must not
+    write into itself, and an install directory is a build product. No directory, no memory — with a
+    warning, rather than a file in whatever the working directory happens to be.
+  - **The file's name carries `layout.version`.** A layout saved by an older editor knows nothing of a
+    window added since, which would then float wherever ImGui put it; a new version starts from the
+    default. Bump it when the default gains or loses a window.
 - **The scene is in a dockable window, the viewport (`Viewport.zig`)**: an offscreen target the size
   of the window, which the edit view (and the playing game) renders into and the window shows with
   `Gui.imageRef`. It used to be drawn to the whole surface behind a passthrough dockspace, so it could

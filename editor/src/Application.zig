@@ -1,9 +1,12 @@
 const std = @import("std");
+const builtin = @import("builtin");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const game = @import("game");
 const options = @import("editor_options");
 const Viewport = @import("Viewport.zig");
+const theme = @import("theme.zig");
+const layout = @import("layout.zig");
 
 const ig = imgui.ig;
 const math = engine.math;
@@ -50,6 +53,11 @@ camera: engine.camera.Orthographic,
 camera_control: engine.camera.PanZoom,
 /// A middle- or right-button drag that began over the viewport, carrying the view until released.
 panning: bool = false,
+/// Where ImGui keeps the window layout between runs — the user's settings directory, versioned by
+/// `layout.version` — or `null` when there is no such directory, and the layout is not remembered.
+ini_path: ?[:0]u8,
+/// "Reset layout" was chosen: rebuild the default before the dockspace is next submitted.
+reset_layout: bool = false,
 atlases: engine.AtlasSet(config),
 /// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
 /// the inspector is on screen the same frame with nothing to keep in step.
@@ -111,13 +119,19 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var renderer = try engine.Renderer2D.init(ctx.allocator, ctx.gpu(), .{ .filter = game.filter });
     errdefer renderer.deinit();
 
+    const ini_path = layoutFile(ctx);
+    errdefer if (ini_path) |path| ctx.allocator.free(path);
+
     // The only thing drawing to the surface, so it clears it; the scene is an image in a window.
     const gui = try imgui.Gui.create(ctx.allocator, .{
         .window_system = ctx.windowSystem(),
         .window = window,
         .gpu = ctx.gpu(),
         .output = .{ .surface = surface },
-        .clear_color = .{ .float = .{ 0.02, 0.02, 0.02, 1 } },
+        .ini_path = ini_path,
+        .clear_color = .{ .float = theme.background },
+        .style = &theme.apply,
+        .font = .{ .ttf = @embedFile("inter_ttf"), .size = theme.font_size },
         // Pixel art in a window stays pixel art, as the game shows it.
         .image_filter = game.filter,
     });
@@ -145,6 +159,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .renderer = renderer,
         .gui = gui,
         .viewport = viewport,
+        .ini_path = ini_path,
         // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
         .camera = .init(.{ .projection = .{ .fixed_scale = game.pixels_per_unit } }),
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ game.pixels_per_unit / 8, game.pixels_per_unit * 8 } },
@@ -167,7 +182,9 @@ pub fn onDeinit(self: *Application) void {
     self.tilemaps.deinit();
     self.scene.deinit();
     self.atlases.deinit();
+    // ImGui writes the layout file as it goes, so the path outlives the context.
     self.gui.destroy();
+    if (self.ini_path) |path| self.runtime_ctx.allocator.free(path);
     self.renderer.deinit();
     self.runtime_ctx.present().destroySurface(self.surface);
     self.runtime_ctx.windowSystem().destroyWindow(self.window);
@@ -292,15 +309,23 @@ fn forGame(self: *const Application, event: engine.WindowSystem.Event) engine.Wi
 
 pub fn onRender(self: *Application, frame: engine.Frame) !void {
     try self.gui.newFrame(self.dt);
-    _ = ig.dockSpaceOverViewportEx(0, ig.getMainViewport(), .{}, null);
-
     try self.menuBar();
+    // The bars before the dockspace, which fills what they leave of the window.
+    self.toolbar();
+    self.statusBar();
+    const main_viewport = ig.getMainViewport().?;
+    const dockspace = layout.dockspaceId();
+    if (self.reset_layout) {
+        layout.build(dockspace, main_viewport.work_size);
+        self.reset_layout = false;
+    } else layout.ensure(dockspace, main_viewport.work_size);
+    _ = ig.dockSpaceOverViewportEx(dockspace, main_viewport, .{}, null);
+
     // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
     // (`Viewport.routeToGame`), and choosing Play from the menu leaves the focus on whatever had it.
     if (self.pending) |transition| if (transition == .play) ig.setWindowFocusStr(Viewport.window_name);
-    try self.entityPanel();
+    try self.hierarchyPanel();
     self.inspectorPanel();
-    self.statusPanel();
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     try self.viewportWindow();
 
@@ -401,6 +426,8 @@ fn menuBar(self: *Application) !void {
         defer ig.endMenu();
         _ = ig.menuItemBoolPtr("Colliders", null, &self.show_colliders, true);
         _ = ig.menuItemBoolPtr("ImGui demo", null, &self.show_demo, true);
+        ig.separator();
+        if (ig.menuItem("Reset layout")) self.reset_layout = true;
     }
     if (ig.beginMenu("Play")) {
         defer ig.endMenu();
@@ -412,9 +439,64 @@ fn menuBar(self: *Application) !void {
     }
 }
 
-fn entityPanel(self: *Application) !void {
+/// Under the menu: play controls, and what the viewport shows.
+fn toolbar(self: *Application) void {
     defer ig.end();
-    if (!ig.begin("Entities", null, .{})) return;
+    if (!ig.internal.beginViewportSideBar("##toolbar", ig.getMainViewport().?, .up, ig.getFrameHeight() + 8, .{ .no_scrollbar = true, .no_saved_settings = true })) return;
+    const playing = self.play != null;
+    const paused = if (self.play) |play| play.paused else false;
+    if (ig.button(if (playing) "Stop" else "Play")) self.togglePlay();
+    ig.sameLine();
+    ig.beginDisabled(!playing);
+    if (ig.button(if (paused) "Resume" else "Pause")) self.togglePause();
+    ig.sameLine();
+    ig.beginDisabled(!paused);
+    if (ig.button("Step")) self.stepOnce();
+    ig.endDisabled();
+    ig.endDisabled();
+    ig.sameLine();
+    ig.textDisabled("|");
+    ig.sameLine();
+    _ = ig.checkbox("Colliders", &self.show_colliders);
+}
+
+/// Along the bottom: the scene and whether it is saved, what the editor last did, play state, frame rate.
+fn statusBar(self: *Application) void {
+    defer ig.end();
+    if (!ig.internal.beginViewportSideBar("##status", ig.getMainViewport().?, .down, ig.getFrameHeight(), .{ .no_scrollbar = true, .no_saved_settings = true, .menu_bar = true })) return;
+    if (!ig.beginMenuBar()) return;
+    defer ig.endMenuBar();
+    const modified: [*:0]const u8 = if (self.dirty) " *" else "";
+    ig.text("%s%s", std.fs.path.basename(options.scene_path).ptr, modified);
+    ig.textDisabled("%d entities", @as(c_int, @intCast(self.scene.count())));
+    if (self.play) |play| {
+        ig.textColored(.{ .x = 0.93, .y = 0.33, .z = 0.33, .w = 1 }, "%s", @as([*:0]const u8, if (play.paused) "paused" else "playing"));
+    }
+    var text: [161]u8 = undefined;
+    @memcpy(text[0..self.status.text().len], self.status.text());
+    text[self.status.text().len] = 0;
+    ig.textDisabled("%s", &text);
+}
+
+/// The settings file for the window layout, in the user's settings directory, which is made if it is
+/// missing. `null` — with a warning — when there is none: the editor then works with the default layout
+/// every run rather than writing somewhere arbitrary, like its working directory.
+fn layoutFile(ctx: *RuntimeContext) ?[:0]u8 {
+    const dir = engine.paths.userConfigDir(ctx.allocator, builtin.os.tag, ctx.environ, "egg-9") catch |err| {
+        log.warn("no settings directory ({t}); the window layout will not be remembered", .{err});
+        return null;
+    };
+    defer ctx.allocator.free(dir);
+    std.Io.Dir.cwd().createDirPath(ctx.io, dir) catch |err| {
+        log.warn("cannot create {s} ({t}); the window layout will not be remembered", .{ dir, err });
+        return null;
+    };
+    return std.fmt.allocPrintSentinel(ctx.allocator, "{s}/editor-layout-v{d}.ini", .{ dir, layout.version }, 0) catch null;
+}
+
+fn hierarchyPanel(self: *Application) !void {
+    defer ig.end();
+    if (!ig.begin(layout.hierarchy, null, .{})) return;
 
     // New entities start as a copy of the selection — the only way to get a valid `SpriteRef` without
     // an asset browser — or of the first entity when nothing is selected.
@@ -462,7 +544,7 @@ fn entityPanel(self: *Application) !void {
 
 fn inspectorPanel(self: *Application) void {
     defer ig.end();
-    if (!ig.begin("Inspector", null, .{})) return;
+    if (!ig.begin(layout.inspector, null, .{})) return;
     const uuid = self.selected orelse {
         ig.textDisabled("Nothing selected. Click a sprite, or pick one under Entities.");
         return;
@@ -516,32 +598,17 @@ fn inspectorPanel(self: *Application) void {
     };
 }
 
-fn statusPanel(self: *Application) void {
-    defer ig.end();
-    if (!ig.begin("Status", null, .{})) return;
-    const modified: [*:0]const u8 = if (self.dirty) " (modified)" else "";
-    ig.text("%s%s", options.scene_path.ptr, modified);
-    if (self.play) |play| {
-        const state: [*:0]const u8 = if (play.paused) "Paused - F6 resumes, F10 steps, F5 stops" else "Playing - Esc or F5 stops, F6 pauses";
-        ig.textColored(.{ .x = 0.4, .y = 1, .z = 0.4, .w = 1 }, "%s", state);
-    }
-    var text: [161]u8 = undefined;
-    @memcpy(text[0..self.status.text().len], self.status.text());
-    text[self.status.text().len] = 0;
-    ig.textDisabled("%s", &text);
-}
-
 /// The selection outline and collider shapes, drawn by ImGui over the viewport's image.
 fn drawOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityUuid, quad: engine.Renderer2D.Quad) void {
     const selected = if (self.selected) |s| s.eql(uuid) else false;
-    if (selected) self.outline(draw_list, quad.transform.corners(), 0xFF00D0FF, 2);
+    if (selected) self.outline(draw_list, quad.transform.corners(), theme.selection, 2);
     if (!self.show_colliders) return;
     const component = body_component orelse return;
     const body = self.scene.get(uuid, component) orelse return;
     // Where the game puts the body: at the entity's transform, scaled and turned with it.
     const transform = self.scene.get(uuid, transform_component).?;
     const placed = engine.physics.Placed.place(body.collider.scaled(transform.scale), transform.xy(), transform.rotation);
-    const colour: u32 = if (selected) 0xFF60FF60 else 0x9060FF60;
+    const colour: u32 = if (selected) theme.collider_selected else theme.collider;
     switch (placed) {
         .circle => |circle| {
             const centre = self.toScreen(circle.center);
@@ -559,11 +626,11 @@ fn drawTilemapOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityU
     const transform = self.scene.get(uuid, transform_component).?.*;
     const map = self.runtime_ctx.assets().tilemap(component.map) orelse return;
     const selected = if (self.selected) |s| s.eql(uuid) else false;
-    if (selected) self.outline(draw_list, engine.tilemap.bounds(map, component, transform).corners(), 0xFF00D0FF, 2);
+    if (selected) self.outline(draw_list, engine.tilemap.bounds(map, component, transform).corners(), theme.selection, 2);
     if (!self.show_colliders) return;
     const bodies = engine.tilemap.bodies(self.runtime_ctx.allocator, map, component, transform) catch return;
     defer self.runtime_ctx.allocator.free(bodies);
-    const colour: u32 = if (selected) 0xFF60FF60 else 0x9060FF60;
+    const colour: u32 = if (selected) theme.collider_selected else theme.collider;
     for (bodies) |body| {
         const placed = engine.physics.Placed.place(body.desc.collider.scaled(transform.scale), body.position, transform.rotation);
         self.outline(draw_list, placed.box.corners(), colour, 1.5);
