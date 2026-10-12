@@ -1,0 +1,132 @@
+//! Collider shapes: the authored description, and the world-space form the narrow phase works on.
+
+const std = @import("std");
+const math = @import("math");
+
+const Vec2f = math.Vec2f;
+
+/// A body's shape, in world units, relative to the body's position and rotation.
+///
+/// Plain data, so it serializes in an authored scene by reflection: a game puts a `?Collider` on its
+/// authored entity type and the scene file carries it.
+///
+/// **Independent of the body's scale.** A body's transform is usually a sprite's, and a sprite's scale
+/// is its *visual* size — often padded, trimmed, or animated. Deriving the collider from it would make
+/// art changes move gameplay, which is why physics engines (Box2D, Chipmunk, Godot's 2D server) give
+/// shapes their own dimensions. Rotation does apply: a box turns with its body.
+pub const Collider = struct {
+    shape: Shape,
+    /// Where the shape's centre sits relative to the body, in the body's rotated frame — so an offset
+    /// of `(0, 1)` stays "above" the body as it turns.
+    offset: Vec2f = .{ .x = 0, .y = 0 },
+};
+
+pub const Shape = union(enum) {
+    circle: struct { radius: f32 },
+    /// A rectangle turning with its body. Axis-aligned is the special case of a body at rotation 0;
+    /// there is no separate AABB shape, because one that ignored its body's rotation would disagree
+    /// with the sprite drawn there.
+    box: struct { half_extents: Vec2f },
+};
+
+/// A collider placed in the world: what the narrow phase tests. Resolved once per body per query, so
+/// the trigonometry is paid once rather than once per pair.
+pub const Placed = union(enum) {
+    circle: struct { center: Vec2f, radius: f32 },
+    box: struct {
+        center: Vec2f,
+        /// Unit vectors along the box's local x and y.
+        axes: [2]Vec2f,
+        half_extents: Vec2f,
+    },
+
+    pub fn place(collider: Collider, position: Vec2f, rotation: f32) Placed {
+        const cos = @cos(rotation);
+        const sin = @sin(rotation);
+        const center = Vec2f{
+            .x = position.x + collider.offset.x * cos - collider.offset.y * sin,
+            .y = position.y + collider.offset.x * sin + collider.offset.y * cos,
+        };
+        return switch (collider.shape) {
+            .circle => |circle| .{ .circle = .{ .center = center, .radius = circle.radius } },
+            .box => |box| .{ .box = .{
+                .center = center,
+                .axes = .{ .{ .x = cos, .y = sin }, .{ .x = -sin, .y = cos } },
+                .half_extents = box.half_extents,
+            } },
+        };
+    }
+
+    /// The tightest axis-aligned bounds — exact for a circle and an unrotated box.
+    pub fn bounds(self: Placed) math.AABB2f {
+        switch (self) {
+            .circle => |circle| return .{
+                .min = .{ .x = circle.center.x - circle.radius, .y = circle.center.y - circle.radius },
+                .max = .{ .x = circle.center.x + circle.radius, .y = circle.center.y + circle.radius },
+            },
+            .box => |box| {
+                const half_x = @abs(box.axes[0].x) * box.half_extents.x + @abs(box.axes[1].x) * box.half_extents.y;
+                const half_y = @abs(box.axes[0].y) * box.half_extents.x + @abs(box.axes[1].y) * box.half_extents.y;
+                return .{
+                    .min = .{ .x = box.center.x - half_x, .y = box.center.y - half_y },
+                    .max = .{ .x = box.center.x + half_x, .y = box.center.y + half_y },
+                };
+            },
+        }
+    }
+
+    /// Whether `point` is inside the shape. The boundary counts as inside, so a click exactly on an
+    /// edge selects.
+    pub fn containsPoint(self: Placed, point: Vec2f) bool {
+        switch (self) {
+            .circle => |circle| {
+                const d = sub(point, circle.center);
+                return dot(d, d) <= circle.radius * circle.radius;
+            },
+            .box => |box| {
+                const d = sub(point, box.center);
+                return @abs(dot(d, box.axes[0])) <= box.half_extents.x and
+                    @abs(dot(d, box.axes[1])) <= box.half_extents.y;
+            },
+        }
+    }
+};
+
+pub fn sub(a: Vec2f, b: Vec2f) Vec2f {
+    return .{ .x = a.x - b.x, .y = a.y - b.y };
+}
+
+pub fn dot(a: Vec2f, b: Vec2f) f32 {
+    return a.x * b.x + a.y * b.y;
+}
+
+pub fn scale(v: Vec2f, s: f32) Vec2f {
+    return .{ .x = v.x * s, .y = v.y * s };
+}
+
+test "an offset turns with the body" {
+    const collider = Collider{ .shape = .{ .circle = .{ .radius = 1 } }, .offset = .{ .x = 0, .y = 2 } };
+    // A quarter turn anticlockwise carries "above" to "left".
+    const placed = Placed.place(collider, .{ .x = 10, .y = 0 }, std.math.pi / 2.0);
+    try std.testing.expectApproxEqAbs(@as(f32, 8), placed.circle.center.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), placed.circle.center.y, 1e-5);
+}
+
+test "a rotated box's bounds grow to hold its corners" {
+    const collider = Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
+    const bounds = Placed.place(collider, .{ .x = 0, .y = 0 }, std.math.pi / 4.0).bounds();
+    // A unit-half-extent square at 45° reaches sqrt(2) along each axis — and no further, so the bound
+    // is tight rather than merely containing.
+    try std.testing.expectApproxEqAbs(std.math.sqrt2, bounds.max.x, 1e-5);
+    try std.testing.expectApproxEqAbs(-std.math.sqrt2, bounds.min.y, 1e-5);
+}
+
+test "point containment respects rotation and counts the boundary" {
+    const collider = Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 0.5 } } } };
+    const flat = Placed.place(collider, .{ .x = 0, .y = 0 }, 0);
+    const upright = Placed.place(collider, .{ .x = 0, .y = 0 }, std.math.pi / 2.0);
+    try std.testing.expect(flat.containsPoint(.{ .x = 1.5, .y = 0 }));
+    try std.testing.expect(!upright.containsPoint(.{ .x = 1.5, .y = 0 }));
+    try std.testing.expect(upright.containsPoint(.{ .x = 0, .y = 1.5 }));
+    try std.testing.expect(flat.containsPoint(.{ .x = 2, .y = 0.5 }));
+}

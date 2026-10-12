@@ -65,6 +65,8 @@ pub const BoundedString = @import("utils").BoundedString;
 pub const SpriteRef = @import("sprite/SpriteRef.zig");
 pub const AtlasSet = @import("sprite/AtlasSet.zig").AtlasSet;
 pub const SpritePlacement = @import("sprite/AtlasSet.zig").Placement;
+/// 2D collision detection: colliders, a `World` of bodies, and the contacts between them.
+pub const physics = @import("physics/physics.zig");
 /// Duration-to-seconds for per-second rates in `onUpdate`.
 pub const time = @import("time.zig");
 
@@ -88,4 +90,5 @@ test {
     _ = @import("sprite/SpriteRef.zig");
     _ = @import("sprite/AtlasSet.zig");
     _ = @import("time.zig");
+    _ = @import("physics/physics.zig");
 }
