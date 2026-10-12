@@ -1,4 +1,6 @@
 const std = @import("std");
+const builtin = @import("builtin");
+const utils = @import("utils");
 
 const Frame = @import("../renderer/Frame.zig");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
@@ -37,10 +39,6 @@ pub fn RuntimeContext(comptime config_value: Config) type {
     return struct {
         io: std.Io,
         allocator: std.mem.Allocator,
-        /// The process's environment, read-only. For what an app must find on the user's machine — a
-        /// settings directory (`utils.paths.userConfigDir`) — rather than for configuration the
-        /// runtime should decide.
-        environ: *const std.process.Environ.Map,
         controls: *RuntimeControls,
         services: RuntimeServices(config_value),
 
@@ -79,6 +77,17 @@ pub fn RuntimeContext(comptime config_value: Config) type {
             return self.services.input;
         }
 
+        /// Where this app keeps a user's settings — Application Support on macOS, `%APPDATA%` on
+        /// Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere — as `<that>/<app>`. Caller owns it.
+        ///
+        /// **The runtime reads the environment; an app asks for what it needs from it.** This was
+        /// `environ`, the raw process environment on the context for one caller's settings path, which
+        /// also made the engine re-export `utils.paths` for it. Configuration the runtime decides from
+        /// the environment (`EGG9_TRANSFER_QUEUE`, the Vulkan SDK) stays the runtime's.
+        pub fn userConfigDir(self: *const Self, allocator: std.mem.Allocator, app: []const u8) ![]u8 {
+            return utils.paths.userConfigDir(allocator, builtin.os.tag, self.services.environ, app);
+        }
+
         /// Always available — see `core.Assets`. Without a GPU, texture and atlas loads fail with
         /// `error.NeedsGpu`.
         pub fn assets(self: *Self) Assets {
@@ -101,5 +110,6 @@ fn RuntimeServices(comptime cfg: Config) type {
         present: if (cfg.enablePresentation()) Presentation else void,
         assets: Assets,
         asset_edits: AssetEdits,
+        environ: *const std.process.Environ.Map,
     };
 }

@@ -280,7 +280,7 @@ pub fn Runtime(comptime config: Config) type {
             var ctx: RuntimeContext = undefined;
             ctx.allocator = self.allocator;
             ctx.io = self.io;
-            ctx.environ = self.environ;
+            ctx.services.environ = self.environ;
             ctx.controls = &self.controls;
             if (config.window_system != null) {
                 ctx.services.window_system = self.window_system.context();

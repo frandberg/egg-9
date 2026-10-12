@@ -64,8 +64,6 @@ pub const EntityHandle = @import("entities/entity_store.zig").EntityHandle;
 /// name, a short list. See `scene/serialize.zig` for why entities cannot hold slices.
 pub const BoundedArray = @import("utils").BoundedArray;
 pub const BoundedString = @import("utils").BoundedString;
-/// Where an application keeps a user's settings, per platform — an editor's window layout.
-pub const paths = @import("utils").paths;
 
 /// A sprite named in authored data — atlas plus sprite *name*; `AssetSet.resolveSprite` turns one
 /// into a drawable `Renderer2D.Quad`.

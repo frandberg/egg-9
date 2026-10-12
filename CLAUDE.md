@@ -479,7 +479,8 @@ Also done: **the editor round.**
   - One-way and inset tiles.
   - `Gui.imageRef` for offscreen targets, and `Gui.Desc`'s clear colour, style hook, font and image
     filter.
-  - `RuntimeContext.environ` and `utils.paths.userConfigDir`, and an app's `std_options` forwarded.
+  - `RuntimeContext.userConfigDir` (over `utils.paths.userConfigDir`), and an app's `std_options`
+    forwarded.
   - ImGuizmo behind a C shim.
   - `inspector.Inspector(Overrides)` and `copyChanged`.
   - `Scene.canonicalCopy`/`insertCopies`, `scene.eql`, and `AssetEdits.replaceTilemap`.

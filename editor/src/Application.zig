@@ -842,7 +842,7 @@ fn statusBar(self: *Application) void {
 /// missing. `null` — with a warning — when there is none: the editor then works with the default layout
 /// every run rather than writing somewhere arbitrary, like its working directory.
 fn layoutFile(ctx: *RuntimeContext) ?[:0]u8 {
-    const dir = engine.paths.userConfigDir(ctx.allocator, builtin.os.tag, ctx.environ, "egg-9") catch |err| {
+    const dir = ctx.userConfigDir(ctx.allocator, "egg-9") catch |err| {
         log.warn("no settings directory ({t}); the window layout will not be remembered", .{err});
         return null;
     };

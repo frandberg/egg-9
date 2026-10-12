@@ -163,7 +163,7 @@ integration's rules.
     front whichever was docked first — and a window's tab id is a hash only ImGui computes, so naming
     the tab on the node would be reaching into internals. Found by a probe whose drag from the Assets
     panel landed on the Log instead: the panel had drawn on the first frame and never again.
-  - **The layout is remembered in the user's settings directory** (`engine.paths.userConfigDir` —
+  - **The layout is remembered in the user's settings directory** (`RuntimeContext.userConfigDir` —
     Application Support, `%APPDATA%`, XDG), never beside the binary: a signed macOS bundle must not
     write into itself, and an install directory is a build product. No directory, no memory — with a
     warning, rather than a file in whatever the working directory happens to be.
