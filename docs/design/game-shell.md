@@ -64,7 +64,8 @@ The editor cannot play the scene it is editing with the game's own code.
 
 **The shell** is a thin `Application` (what the runtime calls).
 - It creates the window and surface, loads the scene asset, hosts the game, feeds it the real input,
-  renders it to the surface, and forwards resizes to the surface.
+  renders it to the surface, and forwards resizes to the surface (the runtime does that now, for every
+  app).
 - `Sandbox` becomes exactly this.
 
 **The editor** hosts the same game type. It is already built per game (`editor/build.zig`'s

@@ -314,8 +314,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     There is no `resize` and no event to forward — a window resize and a docked viewport being
     dragged are the same case — and the renderer knows nothing of windows. That retired
     `WindowView`, which bundled a window, its surface and the renderer; the app owns the window and
-    surface now and tells the surface about a resize itself (`Gpu.Context.resizeSurface`, which only
-    Wayland strictly needs — see `src/core/CLAUDE.md`).
+    surface now, and the runtime keeps the surface its window's size (`src/core/CLAUDE.md`).
   - A plain value (`init`/`deinit`): nothing points into it, since the passes take the scene images
     per call.
   - **The scene clear is the first pass's.** The sprite pass loads (`clear_color = null`) and the
@@ -360,8 +359,9 @@ keeps one out: it decides something only the game can — which is why there is 
 
 - **There is no window helper inside an app any more.** `WindowView` bundled a window, its surface,
   the scene images and the passes, and shrank as `Renderer2D` took the renderer's parts; once the
-  renderer was handed its output per frame, what was left was creating a window and a surface and
-  forwarding a resize to the surface — three calls an app makes directly (the editor does). The
+  renderer was handed its output per frame, what was left was creating a window and a surface — two
+  calls an app makes directly (the editor does), now that the runtime keeps a surface its window's
+  size. The
   window came back as a whole program, not a helper: `game.Shell` is the app around a game that has
   no window of its own — see `game/` below for why that is a different thing.
 - **`AssetSet.zig` is asset *ownership*, for every kind.** `Assets` counts loads, so every load needs
@@ -466,7 +466,7 @@ keeps one out: it decides something only the game can — which is why there is 
 - **`Shell` (`game/Shell.zig`) is the default host: the program that runs one game alone.** An
   `Application` owning a window and its surface, which loads the scene asset, lends it to `init`,
   feeds `update` the runtime's input and the window's framebuffer size, renders the game to the
-  surface, forwards resizes to the surface and quits on the window closing or a `.quit` request. The
+  surface and quits on the window closing or a `.quit` request. The
   sandbox's whole program is one `Shell(...)` (`sandbox/src/root.zig`).
   - **A provided default, not a requirement.** It is written against the game's public interface
     only, so a project wanting more of a program — a menu before the game, fullscreen, a second
@@ -474,9 +474,10 @@ keeps one out: it decides something only the game can — which is why there is 
     validates the same game type to play the scene it is editing (`editor/CLAUDE.md`).
   - **It is not `WindowView` again.** That was plumbing *inside* an app, bundling a window with the
     renderer the app drew through, while the app itself was still the game. A shell is the whole
-    program around a game that has no window — the part every game writes identically, including the
-    resize forwarding that silently fails on Wayland when forgotten. It passes the rule this file's
-    helpers section sets: the same code in every app, and getting it wrong fails silently.
+    program around a game that has no window — the part every game writes identically. It passes the
+    rule this file's helpers section sets: the same code in every app, and getting it wrong fails
+    silently. (Forwarding resizes to the surface was its clearest instance; the runtime does that now,
+    for every app.)
   - **It is the only engine code that names `RuntimeContext`.** If root `CLAUDE.md` priority 4 moves
     that type into `runtime`, the engine can no longer name it and `Shell` moves with it; the game
     interface does not change.

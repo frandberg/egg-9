@@ -100,16 +100,23 @@ Key pieces:
     - **What it removed**: `TextureTable` and its slot maps, `writeOffscreenTarget` and the run
       placements, cursors and free lists keyed by set, and every render system's per-texture
       descriptor write. An `ImTextureID` is now just a global index plus one.
-  - **`Context.resizeSurface` is not optional, and looks it on every platform anyone runs.** The
-    swapchain rebuilds itself on `OutOfDateKHR`/`suboptimal` and takes the new extent from
-    `VkSurfaceCapabilitiesKHR.currentExtent`, which is authoritative on macOS, Windows and X11 — so
-    skipping this only delays the rebuild by a frame. On Wayland `currentExtent` is `0xFFFFFFFF` by
-    design and the surface knows nothing but the size it was last told, so a caller that never calls
-    it rebuilds at the original size forever. **Whoever created the surface calls it**, which is
-    the app's own window-resize handling (`engine.game.Shell`'s `onEvent`, and the editor's). The alternative was a window→surface map on the runtime:
-    new runtime state for a platform that cannot be exercised here, where having the owner do it
-    keeps the path live everywhere. It had no caller at all until then, which is how it came to look
-    like dead surface.
+  - **Surfaces are the presentation service's, from creation to destruction — a reversal.** An app
+    creates one for its window (`Presentation.createSurfaceForWindow`) and destroys it
+    (`Presentation.destroySurface`); **the runtime keeps it its window's size**: it records which
+    window each surface shows (`runtime/SurfacePairs.zig`) and resizes the surface on `window_resized`
+    before the app hears of it. `Gpu.Context` has no surface lifecycle any more.
+    - The resize is not optional, though it looks it: the swapchain rebuilds itself on
+      `OutOfDateKHR`/`suboptimal` from `VkSurfaceCapabilitiesKHR.currentExtent`, authoritative on
+      macOS, Windows and X11, but on Wayland that is `0xFFFFFFFF` by design and the surface knows only
+      the size it was last told.
+    - **It used to be the app's** (`Gpu.Context.resizeSurface`, "whoever created the surface calls
+      it"), on the argument that a window→surface map was new runtime state for a platform that could
+      not be exercised here. But the runtime already creates the pairing, two hosts had each repeated
+      the same forwarding line (the shell and the editor), and a third would forget it — silently,
+      except on Wayland. And a surface's lifecycle was split across two services: created through
+      `Presentation`, destroyed through either it or `Gpu.Context`, resized only through the latter —
+      so any holder of the device, a hosted game included, could destroy its host's surface. The
+      table's test fails when its lookup ignores the window and when a destroyed surface is kept.
   - **Readback is `CommandBuffer.copyOffscreenTargetToBuffer` plus `Context.readbackBytes`.** The copy
     is on the recorder for the slot reason above; the read is on `Context` and stalls the device, like
     the stalling `destroy*` calls. `OffscreenTarget.Desc.readable` is opt-in (it adds `transfer_src`

@@ -115,6 +115,19 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             try self.resource_manager.createSurface(surface_handle, surface, size);
         }
 
+        /// Not on `Gpu.Context`: a surface is the presentation service's, which the runtime owns
+        /// (`runtime/presentation.zig`), so a game holding the device cannot destroy or resize its
+        /// host's. Waits for the device, like every destroy that frees what a frame may read.
+        pub fn destroySurface(self: *VulkanBackend, surface_handle: Gpu.SurfaceHandle) void {
+            self.resource_manager.destroySurface(surface_handle);
+        }
+
+        /// The window behind `surface_handle` changed size. The runtime calls this on every
+        /// `window_resized`; see `SurfacePairs` for why that is the runtime's to do.
+        pub fn resizeSurface(self: *VulkanBackend, surface_handle: Gpu.SurfaceHandle, size: math.Size2Du) !void {
+            try self.resource_manager.resizeSurface(surface_handle, size);
+        }
+
         /// The frame submission: render work plus presentation sync. Uploads are deliberately not
         /// part of it — they go to the transfer queue on their own schedule (`flushUploads`).
         pub fn submit(self: *VulkanBackend) !void {
@@ -230,10 +243,6 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             return self.core.limits();
         }
 
-        fn destroySurface(ctx: *anyopaque, surface_handle: Gpu.SurfaceHandle) void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroySurface(surface_handle);
-        }
 
         fn surfaceSize(ctx: *anyopaque, surface_handle: Gpu.SurfaceHandle) anyerror!math.Size2Du {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
@@ -245,10 +254,6 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             return try self.resource_manager.surfaceFormat(surface_handle);
         }
 
-        fn resizeSurface(ctx: *anyopaque, surface_handle: Gpu.SurfaceHandle, size: math.Size2Du) !void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.resizeSurface(surface_handle, size);
-        }
 
         fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, binding: Gpu.Buffer.Binding, size: usize) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
@@ -484,10 +489,8 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
 
         const ctx_vtab = Gpu.Context.VTab{
             .limits = &limits,
-            .destroySurface = &destroySurface,
             .surfaceSize = &surfaceSize,
             .surfaceFormat = &surfaceFormat,
-            .resizeSurface = &resizeSurface,
             .createStaticBuffer = &createStaticBuffer,
             .createDynamicBuffer = &createDynamicBuffer,
             .gpuAddress = &gpuAddress,

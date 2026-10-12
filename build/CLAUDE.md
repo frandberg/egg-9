@@ -15,7 +15,7 @@ by relative path.
   resolves it by name the way a consumer would. Besides the modules an app links (`engine`,
   `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler` and `asset_tool` the asset
   pipeline drives, and test roots that need `createModules`' private imports (`asset_ops`, `math`,
-  `asset_manager_tests`, `gpu_tests`).
+  `runtime_tests`, `gpu_tests`).
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
   input packaging needs (exe, name, asset tree, bundle config) is already a property of the app,
   so `app.install(kind)` is a method rather than a second namespace re-describing the same thing.

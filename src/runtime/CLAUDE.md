@@ -72,7 +72,7 @@ the runtime hands to an app.
     `addReference`, which turns a repeat load into a lookup, and the first load `insert`s with one
     reference; `unload` frees at zero. `deinit` frees everything whatever its count — the owners are
     going away with the manager. See `src/core/CLAUDE.md` for why loads are counted. Rooted
-    in a separate module instance (`Modules.asset_manager_tests`), because the `runtime` module is a
+    in a separate module instance (`Modules.runtime_tests`, rooted at `src/runtime/tests.zig`), because the `runtime` module is a
     per-app template that needs `install_options` and an `app`, which a test has neither of.
 - `Platform/gpu_backend.zig` and `Platform/window_system_backend.zig` select and wrap the
   concrete backend (currently Vulkan / GLFW) behind the same shape the runtime expects.

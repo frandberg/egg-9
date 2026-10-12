@@ -21,10 +21,11 @@ pub const Modules = struct {
     /// Exported only so `build.zig` can give it a test step — `Transform.zig`'s test was being
     /// collected by nothing, which is the hazard the comment on `addTests` warns about.
     math: *std.Build.Module,
-    /// `src/runtime/AssetManager/` under its own module instance, so its headless tests can run: the
-    /// real `runtime` module is a per-app template that needs `install_options` and an `app`, neither
-    /// of which a test has. Covers what works without a GPU — scenes, shaders, the manifest.
-    asset_manager_tests: *std.Build.Module,
+    /// `src/runtime/` under its own module instance, rooted at `tests.zig`, so its headless tests can
+    /// run: the real `runtime` module is a per-app template that needs `install_options` and an `app`,
+    /// neither of which a test has. Covers what works without a GPU or a window — the asset manager's
+    /// scenes, tilemaps and manifest, and the pure pieces the run loop keeps.
+    runtime_tests: *std.Build.Module,
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui from `dear_imgui_zig`. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
@@ -206,8 +207,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     golden_tests.linkLibrary(glfw_lib);
 
-    const asset_manager_tests = b.createModule(.{
-        .root_source_file = b.path("src/runtime/AssetManager/Manager.zig"),
+    const runtime_tests = b.createModule(.{
+        .root_source_file = b.path("src/runtime/tests.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{ core_import, asset_import, math_import, zigimg_import, engine_import },
@@ -225,7 +226,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 
     return .{
         .engine = engine,
-        .asset_manager_tests = asset_manager_tests,
+        .runtime_tests = runtime_tests,
         .imgui = imgui,
         .asset = assets,
         .utils = utils,

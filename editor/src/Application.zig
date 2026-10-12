@@ -338,8 +338,6 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
         }
     }
     switch (event) {
-        // The surface's half of a resize; the viewport follows its window by itself.
-        .window_resized => |resized| if (resized.window.eql(self.window)) try self.runtime_ctx.gpu().resizeSurface(self.surface, resized.size),
         // Not at once with unsaved edits: the window-system close is only a request, and the editor
         // answers it once the user has (`confirmDialog`).
         .window_quit => if (self.history.dirty()) {

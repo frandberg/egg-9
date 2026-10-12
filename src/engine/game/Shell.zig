@@ -27,8 +27,7 @@ pub const Desc = struct {
 ///
 /// **Not the window helper this engine retired.** `WindowView` was plumbing *inside* an app, bundling
 /// a window with the renderer an app drew through; the app it served was still the game. A shell is the
-/// whole program around a game that has no window of its own — the part every game writes identically,
-/// including the resize forwarding that silently fails on Wayland when forgotten.
+/// whole program around a game that has no window of its own — the part every game writes identically.
 ///
 /// Names `RuntimeContext`, which the game interface deliberately does not (`Services` is plain fields):
 /// if root `CLAUDE.md` priority 4 moves that type into `runtime`, this moves with it.
@@ -88,10 +87,6 @@ pub fn Shell(comptime desc: Desc) type {
 
         pub fn onEvent(self: *Self, event: core.WindowSystem.Event) !void {
             switch (event) {
-                // The surface's half of a resize; the game's renderer follows its output by itself. Only
-                // Wayland's swapchain cannot learn the new size on its own, which is why it is easy to
-                // forget — and why it is here rather than in every game.
-                .window_resized => |resized| if (resized.window.eql(self.window)) try self.runtime_ctx.gpu().resizeSurface(self.surface, resized.size),
                 .window_quit => self.runtime_ctx.quit(),
                 else => {},
             }

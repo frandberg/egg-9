@@ -19,10 +19,11 @@ vtab: *const VTab,
 
 /// # Destroying resources
 ///
-/// **Seven `destroy*` calls stall the device; two do not, and the split is Vulkan's rule.** Anything
-/// a submitted command can still refer to must outlive that command, and with no deferred-destruction
-/// queue the only way to be sure is to wait for device idle: `destroyBuffer`, `destroyTexture`,
-/// `destroyOffscreenTarget` and `destroySurface` own memory an in-flight frame may be reading, and
+/// **Six `destroy*` calls here stall the device — seven with `Presentation.destroySurface`; two do
+/// not, and the split is Vulkan's rule.** Anything a submitted command can still refer to must outlive
+/// that command, and with no deferred-destruction queue the only way to be sure is to wait for device
+/// idle: `destroyBuffer`, `destroyTexture`, `destroyOffscreenTarget` and a surface own memory an
+/// in-flight frame may be reading, and
 /// `destroyPipeline`, `destroySampler` and `destroyShaderDataSetPool` (whose sets are bound by that
 /// frame) are named by its commands. `destroyPipelineLayout` and `destroyShaderDataLayout` do not
 /// wait: a layout is consumed when commands are *recorded*, and nothing refers to it at execution.
@@ -44,32 +45,12 @@ pub fn limits(self: Context) Limits {
     return self.vtab.limits(self.ctx);
 }
 
-pub fn destroySurface(self: Context, surface_handle: Surface.Handle) void {
-    self.vtab.destroySurface(self.ctx, surface_handle);
-}
-
 pub fn surfaceSize(self: Context, surface_handle: Surface.Handle) !math.Size2Du {
     return try self.vtab.surfaceSize(self.ctx, surface_handle);
 }
 
 pub fn surfaceFormat(self: Context, surface_handle: Surface.Handle) !Format.Color {
     return try self.vtab.surfaceFormat(self.ctx, surface_handle);
-}
-
-/// Tell a surface its window changed size. Whoever created the surface owns this.
-///
-/// **Not optional, even though it looks it**, which is why this is spelled out. The swapchain rebuilds
-/// itself whenever the driver says `OutOfDateKHR` or `suboptimal`, and on macOS, Windows and X11 it
-/// picks the new extent out of `VkSurfaceCapabilitiesKHR.currentExtent`, so skipping this appears to
-/// work — the only difference is that the rebuild is scheduled a frame later. On Wayland
-/// `currentExtent` is `0xFFFFFFFF` by design and the surface has nothing to go on but the size it was
-/// last told, so a caller that never calls this gets a swapchain that rebuilds at the original size
-/// forever.
-///
-/// This had no caller at all until the sandbox gained one, which is how it came to be mistaken for
-/// dead surface.
-pub fn resizeSurface(self: Context, surface_handle: Surface.Handle, size: math.Size2Du) !void {
-    try self.vtab.resizeSurface(self.ctx, surface_handle, size);
 }
 
 pub fn createStaticBuffer(self: Context, binding: Buffer.Binding, size: usize) !Buffer.Handle {
@@ -309,10 +290,8 @@ pub fn offscreenTargetFormat(self: Context, target_handle: OffscreenTarget.Handl
 
 pub const VTab = struct {
     limits: *const fn (*anyopaque) Limits,
-    destroySurface: *const fn (*anyopaque, Surface.Handle) void,
     surfaceSize: *const fn (*anyopaque, Surface.Handle) anyerror!math.Size2Du,
     surfaceFormat: *const fn (*anyopaque, Surface.Handle) anyerror!Format.Color,
-    resizeSurface: *const fn (*anyopaque, Surface.Handle, math.Size2Du) anyerror!void,
     createStaticBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
     createDynamicBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
     gpuAddress: *const fn (*anyopaque, Buffer.Handle) anyerror!u64,

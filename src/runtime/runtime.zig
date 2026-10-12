@@ -6,6 +6,7 @@ const presentation = @import("presentation.zig");
 const assets = @import("assets.zig");
 const AssetManager = @import("AssetManager/Manager.zig").Manager;
 const shutdown = @import("shutdown.zig");
+const SurfacePairs = @import("SurfacePairs.zig");
 const InputState = core.InputState;
 
 pub const Config = core.Config;
@@ -42,6 +43,9 @@ pub fn Runtime(comptime config: Config) type {
         /// be closed after it.
         gpu_bootstrap: if (config.hasGpu()) gpu_backend.Bootstrap else void,
         asset_manager: AssetManager(config),
+        /// The window each surface the app created shows, so a window's resize reaches its surfaces
+        /// without the app forwarding it (`SurfacePairs`).
+        surfaces: if (config.enablePresentation()) SurfacePairs else void = if (config.enablePresentation()) .{} else {},
 
         pub const Application = core.application.Application(config);
         pub const RuntimeContext = core.RuntimeContext(config);
@@ -147,6 +151,7 @@ pub fn Runtime(comptime config: Config) type {
                 };
             }
             self.deinitApplication();
+            if (comptime config.enablePresentation()) self.surfaces.deinit(self.allocator);
             self.asset_manager.deinit();
             shutdown.uninstall(&self.shutdown, &self.is_running);
             self.frame_arena.deinit();
@@ -207,8 +212,26 @@ pub fn Runtime(comptime config: Config) type {
             const events = self.windowSystemBackend().pollEvents(self.frame_arena.allocator());
             for (events) |event| {
                 self.input_state.apply(event);
+                if (comptime config.enablePresentation()) self.resizeSurfaces(event);
                 self.dispatchEvent(event);
             }
+        }
+
+        /// A window's surfaces follow its size before the app hears of the resize — so a renderer
+        /// sizing itself from its output sees the new size, and no app has to remember to forward it.
+        /// The swapchain would mostly notice on its own (`OutOfDateKHR`); on Wayland it cannot, since
+        /// the surface has nothing to go on but the size it was last told.
+        fn resizeSurfaces(self: *Self, event: core.WindowSystem.Event) void {
+            const resized = switch (event) {
+                .window_resized => |resized| resized,
+                else => return,
+            };
+            var surfaces = self.surfaces.of(resized.window);
+            while (surfaces.next()) |surface| switch (self.gpu) {
+                .vulkan => |*vulkan_backend| vulkan_backend.resizeSurface(surface, resized.size) catch |err| {
+                    std.log.err("resizing {f}: {t}", .{ surface, err });
+                },
+            };
         }
 
         fn initApplication(self: *Self) !void {

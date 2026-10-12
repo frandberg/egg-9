@@ -26,7 +26,7 @@ const Renderer2D = @This();
 /// viewport's offscreen image — `render` takes a `RenderTarget`, and the scene images are recreated
 /// at that target's size whenever it changes. So there is no `resize` to call and no event to
 /// forward: a window resize and a docked viewport being dragged are the same case. The renderer knows
-/// nothing of windows; whoever owns the surface tells the surface about a resize (`Gpu.Context.resizeSurface`).
+/// nothing of windows; the runtime keeps a surface its window's size.
 ///
 /// A plain value: nothing points into it, since the passes take the scene images per call.
 allocator: std.mem.Allocator,

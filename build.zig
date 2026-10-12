@@ -83,7 +83,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.math })).step);
     // The asset manager, headless: everything that does not upload works without a GPU, so this needs
     // no device and belongs in `test` rather than beside the device steps below.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_manager_tests })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.runtime_tests })).step);
     // The ImGui integration's device-free parts: key and cursor mapping, clip-rect conversion, texture
     // ids, inspector type recognition. Links Dear ImGui through `dear_imgui_zig`.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.imgui })).step);

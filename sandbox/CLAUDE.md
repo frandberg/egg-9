@@ -20,7 +20,7 @@ implements.
     `engine.game.Shell` with the platform config, the window and the scene to start in, wrapped as
     `app_desc` for the runtime. The shell owns the window and surface, loads the scene asset, feeds
     the game the runtime's input and the window's framebuffer size, renders it to the surface,
-    forwards resizes and quits. Nothing in it is sandbox-specific beyond those four values, which is
+    and quits. Nothing in it is sandbox-specific beyond those four values, which is
     the point: a game wanting more of a program writes its own shell against the same interface, as
     the editor does to play the scene.
   - **It used to be one `Application.zig`**, which made the game impossible to host: its `onInit`
@@ -85,7 +85,7 @@ implements.
   uneven — mipmaps (a listed priority) are what would make zoomed-out art clean.
 - **The game owns its `Renderer2D` and renders to whatever output it is handed** — the window's
   surface under the shell, the editor's scene area while it plays; the renderer sizes itself from
-  its output. The window and surface are the shell's, which forwards resizes to the surface.
+  its output. The window and surface are the shell's; the runtime keeps the surface its window's size.
 - **The background is three `Renderer2D` background layers**, loaded in `init` and resolved every frame:
   a sky that barely moves and stops at the horizon, and two hill bands at a quarter and half the
   camera's speed. The scene clear is the sky's own top colour in linear space, so the sky has no
