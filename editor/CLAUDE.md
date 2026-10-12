@@ -56,6 +56,29 @@ integration's rules.
 - **Entities are listed by their `name` component**, or by uuid when they have none. "New" makes an
   empty entity; "Duplicate" copies the primary selection's whole `Scene.Entity`; "Delete" takes every
   selected entity.
+- **Every change can be undone (`History.zig`)** — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y
+  (Cmd on a Mac).
+  - **Changes are found by diffing the scene, not reported by whoever made them.** A session snapshots
+    the whole scene and, on commit, records every entity that was created, destroyed or edited as one
+    command of before/after `Scene.Entity` values. Nothing that edits the scene has to remember the
+    history — the inspector, New, Duplicate, Delete, and every editing feature that comes later are
+    undoable by being edits. The cost is a copy and a compare of every entity per gesture, which an
+    editor-sized scene affords many times a frame. The alternative, each action recording itself, is
+    the kind of bookkeeping that is forgotten exactly once per new feature.
+  - **A session is a gesture**: opened as the frame's UI starts, committed once no widget is held
+    (`ig.isAnyItemActive`), so dragging a value for two seconds is one step back. A session that
+    changed nothing records nothing — compared by `scene.eql`, since an unchanged name with a
+    different undefined tail is no change. The test pokes the tail by hand: Debug fills `undefined`
+    with one pattern, so without that it passed against `std.meta.eql` too.
+  - **Undo restores under the same uuid**: a value becomes `replace`, a missing entity `put`, `null`
+    `destroy`. An entity brought back by undo goes to the end of the hierarchy — insertion order —
+    which changes nothing saved (files are uuid-sorted) or played (`canonicalCopy`).
+  - **"Unsaved" is a position in the history, not a flag** — undoing back to the save point makes the
+    scene clean again, past it dirty. A save commits the open gesture first, so the save point
+    includes it. A revert starts a new history: undoing into edits made against the discarded scene
+    would apply them to one they were not made against.
+  - The 256 oldest steps are kept; checked by a scripted edit, delete and two undos whose scene saved
+    byte-identical to the file on disk.
 - **Several entities can be selected (`Selection.zig`)**: an ordered set plus a *primary* — the last
   picked — which the inspector shows and outlines more heavily. In the hierarchy a click selects one,
   Ctrl (Cmd) toggles one and Shift selects the range from the anchor, which stays put so the range can

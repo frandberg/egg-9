@@ -9,6 +9,7 @@ const theme = @import("theme.zig");
 const layout = @import("layout.zig");
 const program_log = @import("log.zig");
 const Selection = @import("Selection.zig");
+const History = @import("History.zig").History(Scene);
 
 const ig = imgui.ig;
 const math = engine.math;
@@ -73,8 +74,8 @@ selection: Selection = .{},
 /// A left press in the viewport, until it is released: a click picks, a drag past ImGui's threshold
 /// draws a selection box.
 select_drag: ?struct { start: math.Vec2f, boxing: bool = false } = null,
-/// Edited since the last save or load.
-dirty: bool = false,
+/// Every change to the scene, for undo and redo, and whether it differs from what was saved.
+history: History,
 prng: std.Random.DefaultPrng,
 /// The last update's step, for ImGui's frame timing.
 dt: f32 = 1.0 / 60.0,
@@ -176,6 +177,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .atlases = atlases,
         .tilemaps = tilemaps,
         .scene = scene,
+        .history = .init(ctx.allocator),
         .prng = .init(std.mem.readInt(u64, &seed, .little)),
     };
     app.setStatus("opened {s}", .{options.scene_path});
@@ -191,6 +193,7 @@ pub fn onDeinit(self: *Application) void {
     self.tile_cache.deinit(self.runtime_ctx.allocator);
     self.tilemaps.deinit();
     self.selection.deinit(self.runtime_ctx.allocator);
+    self.history.deinit();
     self.scene.deinit();
     self.atlases.deinit();
     // ImGui writes the layout file as it goes, so the path outlives the context.
@@ -300,7 +303,7 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
         .window_resized => |resized| if (resized.window.eql(self.window)) try self.runtime_ctx.gpu().resizeSurface(self.surface, resized.size),
         // Not at once with unsaved edits: the window-system close is only a request, and the editor
         // answers it once the user has (`confirmDialog`).
-        .window_quit => if (self.dirty) {
+        .window_quit => if (self.history.dirty()) {
             self.confirm = .quit;
         } else self.runtime_ctx.quit(),
         else => {},
@@ -324,6 +327,8 @@ fn forGame(self: *const Application, event: engine.WindowSystem.Event) engine.Wi
 
 pub fn onRender(self: *Application, frame: engine.Frame) !void {
     try self.gui.newFrame(self.dt);
+    // Every edit this frame — and on until no widget is held — is one session of the history.
+    try self.history.begin(&self.scene);
     try self.menuBar();
     // The bars before the dockspace, which fills what they leave of the window.
     self.toolbar();
@@ -345,6 +350,9 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     try self.confirmDialog();
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     try self.viewportWindow();
+
+    // A gesture ends when nothing is held: a drag of a value is one step back, not one per frame.
+    if (!ig.isAnyItemActive()) try self.history.commit(&self.scene);
 
     if (self.viewport.output()) |output| {
         if (self.play) |*play| {
@@ -428,6 +436,9 @@ fn viewportInput(self: *Application) void {
 
 fn menuBar(self: *Application) !void {
     if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.s), .{})) try self.save();
+    if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.z), .{})) try self.undo();
+    if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.mod_shift) | @intFromEnum(ig.Key.z), .{})) try self.redo();
+    if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.y), .{})) try self.redo();
     // Routed globally, so they work while the game has the keyboard and no panel is focused.
     if (ig.shortcut(@intFromEnum(ig.Key.f5), .{ .route_global = true })) self.togglePlay();
     if (ig.shortcut(@intFromEnum(ig.Key.f6), .{ .route_global = true })) self.togglePause();
@@ -437,7 +448,12 @@ fn menuBar(self: *Application) !void {
     if (ig.beginMenu("File")) {
         defer ig.endMenu();
         if (ig.menuItemEx("Save", "Ctrl+S", false, true)) try self.save();
-        if (ig.menuItemEx("Revert", null, false, self.dirty)) self.confirm = .revert;
+        if (ig.menuItemEx("Revert", null, false, self.history.dirty())) self.confirm = .revert;
+    }
+    if (ig.beginMenu("Edit")) {
+        defer ig.endMenu();
+        if (ig.menuItemEx("Undo", "Ctrl+Z", false, self.history.canUndo())) try self.undo();
+        if (ig.menuItemEx("Redo", "Ctrl+Shift+Z", false, self.history.canRedo())) try self.redo();
     }
     if (ig.beginMenu("View")) {
         defer ig.endMenu();
@@ -523,7 +539,7 @@ fn confirmDialog(self: *Application) !void {
             if (ig.button("Save")) {
                 try self.save();
                 // A failed save keeps the editor open, with the reason in the status bar and the log.
-                if (!self.dirty) self.runtime_ctx.quit();
+                if (!self.history.dirty()) self.runtime_ctx.quit();
                 self.closeConfirm();
             }
             ig.sameLine();
@@ -555,7 +571,7 @@ fn statusBar(self: *Application) void {
     if (!ig.internal.beginViewportSideBar("##status", ig.getMainViewport().?, .down, ig.getFrameHeight(), .{ .no_scrollbar = true, .no_saved_settings = true, .menu_bar = true })) return;
     if (!ig.beginMenuBar()) return;
     defer ig.endMenuBar();
-    const modified: [*:0]const u8 = if (self.dirty) " *" else "";
+    const modified: [*:0]const u8 = if (self.history.dirty()) " *" else "";
     ig.text("%s%s", std.fs.path.basename(options.scene_path).ptr, modified);
     ig.textDisabled("%d entities", @as(c_int, @intCast(self.scene.count())));
     if (self.play) |play| {
@@ -600,13 +616,11 @@ fn hierarchyPanel(self: *Application) !void {
             transform.position.y -= 0.1;
         }
         try self.selection.set(allocator, try self.scene.create(self.prng.random(), copy));
-        self.markDirty();
     }
     ig.endDisabled();
     ig.sameLine();
     if (ig.button("New")) {
         try self.selection.set(allocator, try self.scene.create(self.prng.random(), .{}));
-        self.markDirty();
     }
     ig.sameLine();
     ig.beginDisabled(self.selection.count() == 0);
@@ -639,7 +653,6 @@ fn hierarchyPanel(self: *Application) !void {
 fn deleteSelection(self: *Application) void {
     for (self.selection.uuids()) |uuid| _ = self.scene.destroy(uuid);
     self.selection.clear();
-    self.markDirty();
 }
 
 fn inspectorPanel(self: *Application) void {
@@ -667,11 +680,10 @@ fn inspectorPanel(self: *Application) void {
             defer ig.popID();
             var keep = true;
             if (ig.collapsingHeaderBoolPtr(name, &keep, .{ .default_open = true })) {
-                if (imgui.inspector.editFields(T, value)) self.markDirty();
+                _ = imgui.inspector.editFields(T, value);
             }
             if (!keep) {
                 _ = self.scene.remove(uuid, component);
-                self.markDirty();
             }
         }
     }
@@ -683,7 +695,6 @@ fn inspectorPanel(self: *Application) void {
             const component = @field(Scene.Component, name);
             if (!self.scene.has(uuid, component) and ig.selectable(name)) {
                 self.scene.add(uuid, component, imgui.inspector.defaultValue(T)) catch unreachable;
-                self.markDirty();
             }
         }
     }
@@ -892,11 +903,19 @@ fn resolve(self: *Application, uuid: EntityUuid) !engine.Renderer2D.Quad {
     return self.atlases.resolve(sprite.ref, sprite.placement(transform, game.world_per_pixel));
 }
 
-fn markDirty(self: *Application) void {
-    self.dirty = true;
+fn undo(self: *Application) !void {
+    try self.history.undo(&self.scene);
+    self.selection.prune(&self.scene);
+}
+
+fn redo(self: *Application) !void {
+    try self.history.redo(&self.scene);
+    self.selection.prune(&self.scene);
 }
 
 fn save(self: *Application) !void {
+    // An edit still in progress is part of what is saved, and of the save point.
+    try self.history.commit(&self.scene);
     var out: std.Io.Writer.Allocating = .init(self.runtime_ctx.allocator);
     defer out.deinit();
     var diagnostics: engine.scene.Diagnostics = .{};
@@ -908,7 +927,7 @@ fn save(self: *Application) !void {
         self.setStatus("save failed: {t}", .{err});
         return;
     };
-    self.dirty = false;
+    self.history.markSaved();
     self.setStatus("saved {d} entities", .{self.scene.count()});
 }
 
@@ -920,7 +939,9 @@ fn revert(self: *Application) !void {
     self.scene.deinit();
     self.scene = reloaded;
     self.selection.prune(&self.scene);
-    self.dirty = false;
+    // A scene reloaded from disk starts a history of its own: undoing into the discarded edits would
+    // apply them to a scene they were not made against.
+    self.history.reset();
     self.setStatus("reverted to {s}", .{options.scene_path});
 }
 
