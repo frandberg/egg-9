@@ -12,10 +12,11 @@ const imgui = @import("imgui_integration");
 const ig = imgui.ig;
 const Viewport = @import("Viewport.zig");
 
-pub const version = 1;
+pub const version = 2;
 
 pub const hierarchy = "Hierarchy";
 pub const inspector = "Inspector";
+pub const log = "Log";
 
 /// The dockspace's id, fixed so the layout can be built before the dockspace is submitted each frame.
 pub fn dockspaceId() ig.ID {
@@ -27,8 +28,8 @@ pub fn ensure(id: ig.ID, size: ig.Vec2) void {
     if (ig.internal.dockBuilderGetNode(id) == null) build(id, size);
 }
 
-/// The default: the hierarchy on the left, the viewport in the middle, the inspector on the right.
-/// Replaces whatever the dockspace held.
+/// The default: the hierarchy on the left, the viewport in the middle with the log under it, the
+/// inspector on the right. Replaces whatever the dockspace held.
 pub fn build(id: ig.ID, size: ig.Vec2) void {
     ig.internal.dockBuilderRemoveNode(id);
     // `ImGuiDockNodeFlags_DockSpace` is one of the private flags the bindings' `DockNodeFlags` stops
@@ -40,11 +41,14 @@ pub fn build(id: ig.ID, size: ig.Vec2) void {
     var centre = id;
     var left: ig.ID = undefined;
     var right: ig.ID = undefined;
+    var bottom: ig.ID = undefined;
     _ = ig.internal.dockBuilderSplitNode(centre, .left, 0.18, &left, &centre);
     _ = ig.internal.dockBuilderSplitNode(centre, .right, 0.27, &right, &centre);
+    _ = ig.internal.dockBuilderSplitNode(centre, .down, 0.26, &bottom, &centre);
 
     ig.internal.dockBuilderDockWindow(hierarchy, left);
     ig.internal.dockBuilderDockWindow(inspector, right);
+    ig.internal.dockBuilderDockWindow(log, bottom);
     ig.internal.dockBuilderDockWindow(Viewport.window_name, centre);
     ig.internal.dockBuilderFinish(id);
 }

@@ -7,6 +7,7 @@ const options = @import("editor_options");
 const Viewport = @import("Viewport.zig");
 const theme = @import("theme.zig");
 const layout = @import("layout.zig");
+const program_log = @import("log.zig");
 
 const ig = imgui.ig;
 const math = engine.math;
@@ -58,6 +59,11 @@ panning: bool = false,
 ini_path: ?[:0]u8,
 /// "Reset layout" was chosen: rebuild the default before the dockspace is next submitted.
 reset_layout: bool = false,
+/// An action that would lose unsaved edits, waiting on the user's answer.
+confirm: ?enum { quit, revert } = null,
+/// The Log panel's copy of the program's log, taken under its lock each frame.
+log_lines: [program_log.Buffer.lines_kept]program_log.Buffer.Line = undefined,
+log_show_debug: bool = false,
 atlases: engine.AtlasSet(config),
 /// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
 /// the inspector is on screen the same frame with nothing to keep in step.
@@ -287,7 +293,11 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     switch (event) {
         // The surface's half of a resize; the viewport follows its window by itself.
         .window_resized => |resized| if (resized.window.eql(self.window)) try self.runtime_ctx.gpu().resizeSurface(self.surface, resized.size),
-        .window_quit => self.runtime_ctx.quit(),
+        // Not at once with unsaved edits: the window-system close is only a request, and the editor
+        // answers it once the user has (`confirmDialog`).
+        .window_quit => if (self.dirty) {
+            self.confirm = .quit;
+        } else self.runtime_ctx.quit(),
         else => {},
     }
 }
@@ -326,6 +336,8 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     if (self.pending) |transition| if (transition == .play) ig.setWindowFocusStr(Viewport.window_name);
     try self.hierarchyPanel();
     self.inspectorPanel();
+    self.logPanel();
+    try self.confirmDialog();
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     try self.viewportWindow();
 
@@ -420,7 +432,7 @@ fn menuBar(self: *Application) !void {
     if (ig.beginMenu("File")) {
         defer ig.endMenu();
         if (ig.menuItemEx("Save", "Ctrl+S", false, true)) try self.save();
-        if (ig.menuItemEx("Revert", null, false, self.dirty)) try self.revert();
+        if (ig.menuItemEx("Revert", null, false, self.dirty)) self.confirm = .revert;
     }
     if (ig.beginMenu("View")) {
         defer ig.endMenu();
@@ -461,6 +473,78 @@ fn toolbar(self: *Application) void {
 }
 
 /// Along the bottom: the scene and whether it is saved, what the editor last did, play state, frame rate.
+/// The program's log — the editor's own messages and the engine's — newest at the bottom, following it
+/// while scrolled to the bottom.
+fn logPanel(self: *Application) void {
+    defer ig.end();
+    if (!ig.begin(layout.log, null, .{})) return;
+    if (ig.button("Clear")) program_log.buffer.clear(self.runtime_ctx.io);
+    ig.sameLine();
+    _ = ig.checkbox("Debug", &self.log_show_debug);
+    ig.separator();
+    if (!ig.beginChild("##lines", .{ .x = 0, .y = 0 }, .{}, .{ .horizontal_scrollbar = true })) {
+        ig.endChild();
+        return;
+    }
+    defer ig.endChild();
+    const following = ig.getScrollY() >= ig.getScrollMaxY();
+    for (program_log.buffer.snapshot(self.runtime_ctx.io, &self.log_lines)) |*line| {
+        const colour: ig.Vec4 = switch (line.level) {
+            .err => .{ .x = 0.95, .y = 0.38, .z = 0.38, .w = 1 },
+            .warn => .{ .x = 0.95, .y = 0.75, .z = 0.35, .w = 1 },
+            .info => .{ .x = 0.85, .y = 0.85, .z = 0.85, .w = 1 },
+            .debug => if (self.log_show_debug) .{ .x = 0.55, .y = 0.55, .z = 0.55, .w = 1 } else continue,
+        };
+        ig.pushStyleColorImVec4(.text, colour);
+        ig.textUnformattedEx(line.text().ptr, line.text().ptr + line.text().len);
+        ig.popStyleColor();
+    }
+    if (following) ig.setScrollHereY(1);
+}
+
+/// The answer to an action that would lose unsaved edits — closing the window, reverting the scene —
+/// asked as a modal until the user gives one.
+fn confirmDialog(self: *Application) !void {
+    const action = self.confirm orelse return;
+    const title = "Unsaved changes";
+    if (!ig.isPopupOpen(title, .{})) ig.openPopup(title, .{});
+    if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;
+    defer ig.endPopup();
+    const scene_name = std.fs.path.basename(options.scene_path).ptr;
+    switch (action) {
+        .quit => {
+            ig.text("Save the changes to %s before closing?", scene_name);
+            ig.separator();
+            if (ig.button("Save")) {
+                try self.save();
+                // A failed save keeps the editor open, with the reason in the status bar and the log.
+                if (!self.dirty) self.runtime_ctx.quit();
+                self.closeConfirm();
+            }
+            ig.sameLine();
+            if (ig.button("Don't save")) {
+                self.runtime_ctx.quit();
+                self.closeConfirm();
+            }
+        },
+        .revert => {
+            ig.text("Throw away the changes to %s and reload it?", scene_name);
+            ig.separator();
+            if (ig.button("Revert")) {
+                try self.revert();
+                self.closeConfirm();
+            }
+        },
+    }
+    ig.sameLine();
+    if (ig.button("Cancel")) self.closeConfirm();
+}
+
+fn closeConfirm(self: *Application) void {
+    self.confirm = null;
+    ig.closeCurrentPopup();
+}
+
 fn statusBar(self: *Application) void {
     defer ig.end();
     if (!ig.internal.beginViewportSideBar("##status", ig.getMainViewport().?, .down, ig.getFrameHeight(), .{ .no_scrollbar = true, .no_saved_settings = true, .menu_bar = true })) return;
@@ -765,8 +849,10 @@ fn readScene(allocator: std.mem.Allocator, io: std.Io) !Scene {
     };
 }
 
+/// The status bar's message, and a line in the log, so the history is there to scroll back through.
 fn setStatus(self: *Application, comptime format: []const u8, args: anytype) void {
     var buffer: [160]u8 = undefined;
     const text = std.fmt.bufPrint(&buffer, format, args) catch buffer[0..];
     self.status.set(text) catch {};
+    log.info("{s}", .{text});
 }

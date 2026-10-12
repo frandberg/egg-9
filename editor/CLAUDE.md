@@ -62,7 +62,7 @@ integration's rules.
   (`editor/fonts/`, OFL — the licence sits beside it), embedded through an anonymous import because
   `@embedFile` cannot leave a module's directory, and rasterized at the display's density.
 - **The default layout is three columns** (`layout.zig`): the Hierarchy on the left, the Viewport in
-  the middle, the Inspector on the right, with a toolbar under the menu (play controls, colliders) and
+  the middle with the Log under it, the Inspector on the right, with a toolbar under the menu (play controls, colliders) and
   a status bar along the bottom (the scene and whether it is saved, the entity count, play state, the
   last message). Built with ImGui's DockBuilder (`ig.internal`) **only when no saved layout exists**:
   the user's own arrangement wins, and View → Reset layout rebuilds the default.
@@ -73,6 +73,16 @@ integration's rules.
   - **The file's name carries `layout.version`.** A layout saved by an older editor knows nothing of a
     window added since, which would then float wherever ImGui put it; a new version starts from the
     default. Bump it when the default gains or loses a window.
+- **The Log panel shows what the program logged** — the editor's messages, the engine's, the game's
+  while it plays — coloured by level, debug lines on request, following the newest while scrolled to the
+  bottom. The editor installs a `logFn` through its root's `std_options` (forwarded by the runtime), which
+  writes to stderr as before and keeps the line in `log.buffer`, a ring of the newest 512. That buffer
+  is the editor's one global, because a `logFn` has no context; it is locked, because uploads complete
+  and log off the frame's thread. Every status-bar message is logged too, so the history is there.
+- **Nothing that would lose unsaved edits happens without asking.** Closing the window with unsaved
+  edits opens Save / Don't save / Cancel — the runtime quits only when the app says so, so a
+  `window_quit` is a request the editor can hold — and File → Revert asks before reloading. A failed
+  save keeps the editor open, with the reason in the status bar and the log.
 - **The scene is in a dockable window, the viewport (`Viewport.zig`)**: an offscreen target the size
   of the window, which the edit view (and the playing game) renders into and the window shows with
   `Gui.imageRef`. It used to be drawn to the whole surface behind a passthrough dockspace, so it could
