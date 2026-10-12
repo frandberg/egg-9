@@ -45,10 +45,10 @@ pub const BodyHandle = struct {
 
 /// A 2D physics world: bodies with shapes, the contacts between them, and the step that moves them.
 ///
-/// **One call by default, three phases when the game needs a say.** `step(dt)` is `integrate`, then
-/// `findContacts`, then `resolve`. A game with a rule of its own — a door that lets one team through,
+/// **One call by default, two phases when the game needs a say.** `step(dt)` is `predictContacts`,
+/// then `solve`. A game with a rule of its own — a door that lets one team through,
 /// a platform that ignores a body for a moment — calls the phases itself and clears
-/// `Contact.enabled` on the contacts it wants ignored before `resolve`. No callback per pair: the
+/// `Contact.enabled` on the contacts it wants ignored before `solve`. No callback per pair: the
 /// rule is ordinary game code over an array, with all of the game's state in reach.
 ///
 /// **Common rules are data, not hooks**: `Kind`, `sensor`, `one_way`, layer masks. They keep the
@@ -116,12 +116,19 @@ pub fn World(comptime User: type) type {
             users: [2]User,
             /// Unit vector from `a` toward `b`.
             normal: Vec2f,
-            /// How far apart they must move along `normal` to separate. Always positive — touching is
-            /// not a contact.
+            /// How far apart they must move along `normal` to separate. From `findContacts` always
+            /// positive — touching is not a contact. From `predictContacts` it may be zero or negative:
+            /// the gap of a speculative contact.
             depth: f32,
-            /// Cleared by the game between `findContacts` and `resolve` to have this contact ignored.
-            /// `resolve` clears it too, on a one-way contact it lets through, so the game can see which.
+            /// Cleared by the game between `predictContacts` and `solve` to have this contact ignored.
+            /// `solve` clears it too, on a one-way contact it lets through, so the game can see which.
             enabled: bool = true,
+
+            /// Whether the pair actually overlaps, rather than being a speculative contact — close
+            /// enough that it could meet within the step. A game reacting to touches filters on this.
+            pub fn touching(self: Contact) bool {
+                return self.depth > 0;
+            }
         };
 
         /// What `moveAndSlide` reports.
@@ -165,43 +172,66 @@ pub fn World(comptime User: type) type {
         /// World units per second squared. Down, at a rate that reads as Earth when a unit is a metre;
         /// a game whose unit is a tile will want its own.
         gravity: Vec2f = .{ .x = 0, .y = -9.8 },
-        /// Passes `resolve` makes over the contacts. More converges stacks better and costs linearly.
-        solver_iterations: u32 = 8,
-        /// Penetration `resolve` leaves alone, so a resting body keeps a contact (and its friction)
+        /// **The accuracy knob.** `solve` splits each step into this many sub-steps, each integrating
+        /// and solving every contact again. More holds tall stacks firmer and resolves fast chains more
+        /// exactly; cost is the constraint work times this, while detection still runs once a step.
+        substeps: u32 = 4,
+        /// Solver passes per sub-step. Sub-stepping converges better than iterating for the same
+        /// work — each pass sees positions that have moved — so this stays at one unless measured.
+        solver_iterations: u32 = 1,
+        /// Penetration the solver leaves alone, so a resting body keeps a contact (and its friction)
         /// rather than being pushed clear and falling back every step — the jitter this exists to stop.
         slop: f32 = 0.005,
-        /// Fraction of the remaining penetration corrected per step. Below 1 so corrections from
-        /// several contacts on one body do not overshoot.
-        correction: f32 = 0.8,
+        /// How much of a penetration beyond `slop` each sub-step pushes out, as a fraction. Soft, so a
+        /// deep overlap is resolved over a few sub-steps rather than with one violent shove.
+        push_rate: f32 = 0.2,
+        /// The fastest a penetration is pushed out, in world units per second — the cap that stops a
+        /// body found deep inside another from leaving at an absurd speed.
+        max_push_speed: f32 = 3,
+        /// Extra reach for speculative contacts beyond what bodies can close in a step, so two bodies
+        /// resting exactly touching — gap zero, no overlap — are still constrained.
+        speculative_margin: f32 = 0.02,
         /// Per-query scratch, kept for its capacity. Parallel: entry `i` of each describes one body.
         placed: std.ArrayList(shapes.Placed) = .empty,
         bounds: std.ArrayList(math.AABB2f) = .empty,
+        /// Each static box's internal faces — flush against another static box — found from this
+        /// query's static pairs. See `markInternalFaces`.
+        internal: std.ArrayList(narrow.Faces) = .empty,
         handles: std.ArrayList(BodyHandle) = .empty,
         /// The broad phase, which carries its sort order between calls; see `broad.SweepAndPrune`.
         broad_phase: broad.SweepAndPrune = .{},
         pairs: std.ArrayList(broad.Pair) = .empty,
         contacts: std.ArrayList(Contact) = .empty,
-        /// `resolve`'s per-contact working state, and `moveAndSlide`'s hits. Scratch, like the above.
+        /// `solve`'s per-contact working state, and `moveAndSlide`'s hits. Scratch, like the above.
         solver: std.ArrayList(SolverContact) = .empty,
         hits: std.ArrayList(Hit) = .empty,
 
         const SolverContact = struct {
             a: *Body,
             b: *Body,
-            /// Positions when the contact was detected, so the position passes can tell how much of
-            /// `depth` is left.
+            /// Positions when the contact was detected. Nothing rotates, so the separation at any later
+            /// moment is exactly the detected one plus how far the pair has moved apart along the
+            /// normal — no re-detection between sub-steps.
             a_start: Vec2f,
             b_start: Vec2f,
             normal: Vec2f,
-            depth: f32,
+            /// The detected gap: positive apart (speculative), negative overlapping. `-depth`.
+            separation: f32,
             /// 1 / (inverse mass a + inverse mass b): the effective mass along any direction, since
             /// nothing rotates.
             mass: f32,
             friction: f32,
-            /// The normal velocity the solver aims for: the restitution bounce of the approach speed.
-            target: f32,
+            restitution: f32,
+            /// Relative normal speed when detected; negative approaching. What restitution bounces.
+            approach: f32,
+            /// Accumulated over the whole step, so each sub-step starts from the last one's answer
+            /// (warm starting) rather than from zero.
             normal_impulse: f32 = 0,
             tangent_impulse: f32 = 0,
+
+            fn currentSeparation(c: SolverContact) f32 {
+                return c.separation + dot(sub(sub(c.b.position, c.b_start), sub(c.a.position, c.a_start)), c.normal);
+            }
         };
 
         pub fn init(allocator: std.mem.Allocator) Self {
@@ -212,6 +242,7 @@ pub fn World(comptime User: type) type {
             self.bodies.deinit();
             self.placed.deinit(self.allocator);
             self.bounds.deinit(self.allocator);
+            self.internal.deinit(self.allocator);
             self.handles.deinit(self.allocator);
             self.broad_phase.deinit(self.allocator);
             self.pairs.deinit(self.allocator);
@@ -247,22 +278,55 @@ pub fn World(comptime User: type) type {
         }
 
         /// Every overlapping pair of bodies whose layers allow it, sorted by `(a, b)` handle index.
-        /// Valid until the next call; the world reuses the storage.
+        /// Valid until the next call; the world reuses the storage. Detection only: overlaps, never
+        /// near misses — what a game asking "what touches what" wants.
         ///
         /// Recomputed from scratch each call rather than tracked across calls, so there is no
         /// begin/stay/end bookkeeping to go stale when a body is moved by hand. A game that wants
         /// "started touching" events diffs two calls' results — the sort order is what makes that a
         /// linear merge.
         pub fn findContacts(self: *Self) ![]Contact {
-            try self.placeAll();
+            return self.gatherContacts(0);
+        }
+
+        /// The contacts `solve` works on for a step of `dt`: every overlap, **plus every pair close
+        /// enough to touch within the step** — a *speculative* contact, with a negative `depth` (the
+        /// gap). Sensors report only true overlaps: a coin is collected when touched, not a step
+        /// early. Same order and lifetime as `findContacts`.
+        ///
+        /// **Why speculative.** Two crates that are only touching are not overlapping, so a push on
+        /// the first used to reach the second a step late, after the first had moved into it — and a
+        /// fast body could pass a thin wall between two steps. A speculative contact lets the solver
+        /// close a gap exactly and no further, within the step: chains resolve now, and nothing
+        /// tunnels at any speed the step can see.
+        pub fn predictContacts(self: *Self, dt: f32) ![]Contact {
+            return self.gatherContacts(dt);
+        }
+
+        /// `horizon` 0 is plain detection; otherwise bounds and margins grow by how far each body can
+        /// move in `horizon` seconds, plus `speculative_margin`.
+        fn gatherContacts(self: *Self, horizon: f32) ![]Contact {
+            try self.placeAll(horizon);
             try self.broad_phase.findPairs(self.allocator, self.bounds.items, &self.pairs);
+            self.markInternalFaces();
 
             self.contacts.clearRetainingCapacity();
             for (self.pairs.items) |pair| {
                 const a = self.bodies.get(self.handles.items[pair.a].toEntity()).?;
                 const b = self.bodies.get(self.handles.items[pair.b].toEntity()).?;
                 if (a.layer & b.mask == 0 or b.layer & a.mask == 0) continue;
-                const manifold = narrow.collide(self.placed.items[pair.a], self.placed.items[pair.b]) orelse continue;
+                const margin: f32 = if (horizon == 0 or a.sensor or b.sensor)
+                    0
+                else
+                    self.speculative_margin + (Vector.length(a.velocity) + Vector.length(b.velocity)) * horizon;
+                const manifold = narrow.separationCulled(
+                    self.placed.items[pair.a],
+                    self.placed.items[pair.b],
+                    margin,
+                    self.internal.items[pair.a],
+                    self.internal.items[pair.b],
+                ) orelse continue;
+                if (margin == 0 and manifold.depth <= 0) continue;
                 try self.contacts.append(self.allocator, .{
                     .a = self.handles.items[pair.a],
                     .b = self.handles.items[pair.b],
@@ -274,44 +338,95 @@ pub fn World(comptime User: type) type {
             return self.contacts.items;
         }
 
-        /// Advance the world by `dt` seconds: `integrate`, `findContacts`, `resolve`. Returns this step's
-        /// contacts — sensors and one-way passes included — valid until the next call.
-        pub fn step(self: *Self, dt: f32) ![]Contact {
-            self.integrate(dt);
-            const contacts = try self.findContacts();
-            try self.resolve(contacts, dt);
-            return contacts;
-        }
-
-        /// Gravity, damping and velocity into position, for dynamic bodies only. Semi-implicit Euler:
-        /// velocity first, then position from the new velocity, which is what keeps a resting stack
-        /// from gaining energy.
-        pub fn integrate(self: *Self, dt: f32) void {
-            var it = self.bodies.iterator();
-            while (it.next()) |entry| {
-                const body = entry.entity;
-                if (body.kind != .dynamic) continue;
-                body.velocity = Vector.add(body.velocity, scale(self.gravity, body.gravity_scale * dt));
-                body.velocity = scale(body.velocity, 1 / (1 + body.linear_damping * dt));
-                body.position = Vector.add(body.position, scale(body.velocity, dt));
+        /// Mark the faces two static boxes share, so no contact comes through them.
+        ///
+        /// A floor or wall built from separate tiles is one surface to what slides along it, but each
+        /// tile has side faces, and a body whose corner sits exactly on a seam touches the next tile's
+        /// side as much as its top — a *ghost collision* that stops a sliding crate dead. A face is
+        /// internal when another static box of the same orientation has the opposite face in the same
+        /// plane and covers its whole span; the narrow phase then never reports a normal through it
+        /// (`narrow.separationCulled`). The box version of Box2D's chain-shape ghost vertices.
+        ///
+        /// Found from the static–static pairs the broad phase already reports — it is inclusive on
+        /// touching edges, so flush neighbours are always a pair — so it needs no index of its own and
+        /// no dirty tracking: a static body moved by hand is re-examined on the next query.
+        fn markInternalFaces(self: *Self) void {
+            @memset(self.internal.items, 0);
+            for (self.pairs.items) |pair| {
+                const a = self.bodies.get(self.handles.items[pair.a].toEntity()).?;
+                const b = self.bodies.get(self.handles.items[pair.b].toEntity()).?;
+                if (a.kind != .static or b.kind != .static) continue;
+                const placed_a = self.placed.items[pair.a];
+                const placed_b = self.placed.items[pair.b];
+                if (placed_a != .box or placed_b != .box) continue;
+                self.internal.items[pair.a] |= coveredFaces(placed_a, placed_b, self.slop);
+                self.internal.items[pair.b] |= coveredFaces(placed_b, placed_a, self.slop);
             }
         }
 
-        /// Push apart every enabled contact with a dynamic body in it: sequential impulses on velocity
-        /// (restitution, then Coulomb friction), then a positional correction for what penetration
-        /// remains.
+        /// The faces of `box_shape` that `neighbour` covers: same orientation, the opposite face in
+        /// the same plane (within `tolerance`), and spanning at least the whole face.
+        fn coveredFaces(box_shape: shapes.Placed, neighbour: shapes.Placed, tolerance: f32) narrow.Faces {
+            const box = box_shape.box;
+            const other = neighbour.box;
+            // Same orientation, up to a quarter turn: each of `box`'s axes is parallel to one of
+            // `other`'s.
+            if (@abs(dot(box.axes[0], other.axes[0])) < 0.9999 and @abs(dot(box.axes[0], other.axes[1])) < 0.9999) return 0;
+            const half = [2]f32{ box.half_extents.x, box.half_extents.y };
+            const between = sub(other.center, box.center);
+            var faces: narrow.Faces = 0;
+            for (0..2) |axis_index| {
+                const axis = box.axes[axis_index];
+                const across = box.axes[1 - axis_index];
+                const reach_along = other.half_extents.x * @abs(dot(other.axes[0], axis)) + other.half_extents.y * @abs(dot(other.axes[1], axis));
+                const reach_across = other.half_extents.x * @abs(dot(other.axes[0], across)) + other.half_extents.y * @abs(dot(other.axes[1], across));
+                const along = dot(between, axis);
+                if (@abs(@abs(along) - (half[axis_index] + reach_along)) > tolerance) continue;
+                if (@abs(dot(between, across)) + half[1 - axis_index] > reach_across + tolerance) continue;
+                faces |= @as(narrow.Faces, 1) << @intCast(axis_index * 2 + @intFromBool(along < 0));
+            }
+            return faces;
+        }
+
+        /// Advance the world by `dt` seconds: `predictContacts`, then `solve`. Returns this step's
+        /// contacts — sensors, speculative pairs and one-way passes included; `Contact.touching`
+        /// tells the overlaps apart — valid until the next call.
+        pub fn step(self: *Self, dt: f32) ![]Contact {
+            const contacts = try self.predictContacts(dt);
+            try self.solve(contacts, dt);
+            return contacts;
+        }
+
+        /// Move dynamic bodies through `dt`, in `substeps` sub-steps, honouring `contacts`.
+        ///
+        /// Each sub-step of `h = dt / substeps`:
+        /// 1. **gravity and damping** into velocity;
+        /// 2. **warm start**: re-apply the impulses the last sub-step settled on, so a stack converges
+        ///    across sub-steps instead of restarting from zero each time;
+        /// 3. **solve** every contact (sequential impulses): a speculative contact may close its gap
+        ///    and no more (`vₙ ≥ −s/h`); a penetrating one is pushed out softly, at `push_rate` of the
+        ///    depth beyond `slop` per sub-step, capped at `max_push_speed`; friction is bounded by the
+        ///    normal impulse (Coulomb);
+        /// 4. **integrate positions**, semi-implicit Euler, dynamic bodies only;
+        /// 5. **relax**: solve again without the push-out term, so pushing a body out of an overlap
+        ///    moves it without leaving that speed in its velocity — otherwise every correction is a
+        ///    small bounce, and resting piles jitter.
+        ///
+        /// Then, once: **restitution** against each contact's approach speed at detection, and the
+        /// **static wins** pass (below). The separation at every moment is the detected one plus how
+        /// far the pair has moved apart along the normal — exact without rotation, so contacts are
+        /// detected once per step however many sub-steps there are.
         ///
         /// **Static wins.** Contacts with a static body are solved *after* all the others, in every
-        /// velocity and position pass. The solver works through contacts in order and the last
-        /// correction to touch a body has the final word, so a dynamic body squeezed between a
-        /// kinematic body and a static one ends each pass out of the static one; whatever overlap
-        /// cannot be resolved stays with the kinematic body. Squeezed, never pushed through the floor.
-        /// Within each group contacts keep the order given — handle order from `findContacts` — so the
-        /// same world still gives bit-identical results.
+        /// pass, so the static body's answer is the last word; and a final pass corrects static
+        /// contacts' penetration *fully*, down to `slop`. A dynamic body squeezed between a kinematic
+        /// body and a static one ends out of the static one — squeezed, never pushed through the floor.
         ///
         /// Skips sensors, disabled contacts and pairs with no dynamic body. A one-way contact the
         /// other body is not landing on is skipped and has `enabled` cleared, so the caller can tell.
-        pub fn resolve(self: *Self, contacts: []Contact, dt: f32) !void {
+        /// Within each group contacts keep the order given, so the same world gives bit-identical
+        /// results.
+        pub fn solve(self: *Self, contacts: []Contact, dt: f32) !void {
             self.solver.clearRetainingCapacity();
             try self.solver.ensureTotalCapacity(self.allocator, contacts.len);
             // Two passes over the contacts, so those with a static body land at the end — see above.
@@ -328,85 +443,113 @@ pub fn World(comptime User: type) type {
                     contact.enabled = false;
                     continue;
                 }
-                const approach = dot(sub(b.velocity, a.velocity), contact.normal);
-                const restitution = @max(a.collider.restitution, b.collider.restitution);
                 self.solver.appendAssumeCapacity(.{
                     .a = a,
                     .b = b,
                     .a_start = a.position,
                     .b_start = b.position,
                     .normal = contact.normal,
-                    .depth = contact.depth,
+                    .separation = -contact.depth,
                     .mass = 1 / (inverse_a + inverse_b),
                     .friction = @sqrt(a.collider.friction * b.collider.friction),
-                    // Bounce only off a real approach. Below a small speed, resting contacts would
-                    // otherwise bounce on the velocity gravity added this very step, and never settle.
-                    .target = if (approach < -bounce_threshold) -restitution * approach else 0,
+                    .restitution = @max(a.collider.restitution, b.collider.restitution),
+                    .approach = dot(sub(b.velocity, a.velocity), contact.normal),
                 });
             };
 
-            for (0..self.solver_iterations) |_| {
-                for (self.solver.items) |*c| {
-                    const inverse_a = c.a.inverseMass();
-                    const inverse_b = c.b.inverseMass();
-
-                    // Normal: accumulate, and clamp the total — not each delta — at zero, so a later
-                    // pass can take back what an earlier one over-applied, but contacts never pull.
-                    const normal_speed = dot(sub(c.b.velocity, c.a.velocity), c.normal);
-                    const total = @max(c.normal_impulse + (c.target - normal_speed) * c.mass, 0);
-                    applyImpulse(c, scale(c.normal, total - c.normal_impulse), inverse_a, inverse_b);
-                    c.normal_impulse = total;
-
-                    // Friction along the surface, bounded by the normal impulse (Coulomb's cone).
-                    const tangent = Vec2f{ .x = -c.normal.y, .y = c.normal.x };
-                    const tangent_speed = dot(sub(c.b.velocity, c.a.velocity), tangent);
-                    const limit = c.friction * c.normal_impulse;
-                    const friction = std.math.clamp(c.tangent_impulse - tangent_speed * c.mass, -limit, limit);
-                    applyImpulse(c, scale(tangent, friction - c.tangent_impulse), inverse_a, inverse_b);
-                    c.tangent_impulse = friction;
+            const substeps = @max(self.substeps, 1);
+            const h = dt / @as(f32, @floatFromInt(substeps));
+            for (0..substeps) |_| {
+                var it = self.bodies.iterator();
+                while (it.next()) |entry| {
+                    const body = entry.entity;
+                    if (body.kind != .dynamic) continue;
+                    body.velocity = Vector.add(body.velocity, scale(self.gravity, body.gravity_scale * h));
+                    body.velocity = scale(body.velocity, 1 / (1 + body.linear_damping * h));
                 }
+
+                for (self.solver.items) |*c| {
+                    const tangent = Vec2f{ .x = -c.normal.y, .y = c.normal.x };
+                    applyImpulse(c, Vector.add(scale(c.normal, c.normal_impulse), scale(tangent, c.tangent_impulse)));
+                }
+
+                for (0..@max(self.solver_iterations, 1)) |_| self.solveContacts(h, true);
+
+                it = self.bodies.iterator();
+                while (it.next()) |entry| {
+                    const body = entry.entity;
+                    if (body.kind != .dynamic) continue;
+                    body.position = Vector.add(body.position, scale(body.velocity, h));
+                }
+
+                self.solveContacts(h, false);
             }
 
-            // Velocities alone leave whatever penetration there already was; these passes remove most
-            // of it, leaving `slop` so the contact persists. See `correctPosition`.
-            for (0..position_iterations) |_| {
-                for (self.solver.items) |c| correctPosition(c, self.slop, self.correction);
+            // Restitution once, at the end, against the approach speed at detection: bouncing inside
+            // the sub-steps would re-bounce off the speed the previous sub-step's bounce produced.
+            // Only off a real approach and only where the contact pushed — a speculative contact
+            // that never closed did not hit anything.
+            for (self.solver.items) |*c| {
+                if (c.restitution == 0 or c.normal_impulse == 0 or c.approach >= -bounce_threshold) continue;
+                const normal_speed = dot(sub(c.b.velocity, c.a.velocity), c.normal);
+                const total = @max(c.normal_impulse + (-c.restitution * c.approach - normal_speed) * c.mass, 0);
+                applyImpulse(c, scale(c.normal, total - c.normal_impulse));
+                c.normal_impulse = total;
             }
+
             // Static wins, for positions: one last pass over the static contacts — the tail of the
-            // list — correcting *fully*, down to `slop`. The passes above take 80% of what is left,
-            // so without this a kinematic body pressing a dynamic one into a wall leaves the rest of
-            // its push inside the wall every frame. Leaving exactly `slop` also keeps that contact
-            // alive for the next step's detection, which is what lets the wall answer again.
+            // list — removing *all* penetration beyond `slop`. The soft push-out leaves some each step
+            // by design, and a kinematic body pressing a dynamic one into a wall would otherwise leave
+            // part of its push inside the wall every step.
             for (self.solver.items) |c| {
                 if (c.a.kind != .static and c.b.kind != .static) continue;
-                correctPosition(c, self.slop, 1);
+                const penetration = -c.currentSeparation() - self.slop;
+                if (penetration <= 0) continue;
+                const inverse_a = c.a.inverseMass();
+                const inverse_b = c.b.inverseMass();
+                const push = penetration / (inverse_a + inverse_b);
+                c.a.position = sub(c.a.position, scale(c.normal, push * inverse_a));
+                c.b.position = Vector.add(c.b.position, scale(c.normal, push * inverse_b));
             }
         }
 
-        /// Push a contact's pair apart by `factor` of the depth still left beyond `slop`, shared by
-        /// inverse mass. The depth left is the detected one minus how far the pair has since moved
-        /// apart along the normal — one pass against the detected depth corrects the bottom of a
-        /// stack once and never again, and the stack visibly sinks under its own weight.
-        fn correctPosition(c: SolverContact, slop: f32, factor: f32) void {
-            const inverse_a = c.a.inverseMass();
-            const inverse_b = c.b.inverseMass();
-            const separated = dot(sub(sub(c.b.position, c.b_start), sub(c.a.position, c.a_start)), c.normal);
-            const push = @max(c.depth - separated - slop, 0) * factor / (inverse_a + inverse_b);
-            c.a.position = sub(c.a.position, scale(c.normal, push * inverse_a));
-            c.b.position = Vector.add(c.b.position, scale(c.normal, push * inverse_b));
+        /// One pass of sequential impulses over every constraint, for a sub-step of `h`. `bias` adds
+        /// the soft push-out for penetration; the relax pass runs without it.
+        fn solveContacts(self: *Self, h: f32, bias: bool) void {
+            for (self.solver.items) |*c| {
+                const s = c.currentSeparation();
+                // The slowest the pair may approach (negative) or the speed it must separate at.
+                const target: f32 = if (s > 0)
+                    -s / h
+                else if (bias)
+                    @min(self.push_rate * @max(-s - self.slop, 0) / h, self.max_push_speed)
+                else
+                    0;
+
+                // Accumulate, and clamp the total — not each delta — at zero, so a later pass can take
+                // back what an earlier one over-applied, but contacts never pull.
+                const normal_speed = dot(sub(c.b.velocity, c.a.velocity), c.normal);
+                const total = @max(c.normal_impulse + (target - normal_speed) * c.mass, 0);
+                applyImpulse(c, scale(c.normal, total - c.normal_impulse));
+                c.normal_impulse = total;
+
+                // Friction along the surface, bounded by the normal impulse (Coulomb's cone).
+                const tangent = Vec2f{ .x = -c.normal.y, .y = c.normal.x };
+                const tangent_speed = dot(sub(c.b.velocity, c.a.velocity), tangent);
+                const limit = c.friction * c.normal_impulse;
+                const friction = std.math.clamp(c.tangent_impulse - tangent_speed * c.mass, -limit, limit);
+                applyImpulse(c, scale(tangent, friction - c.tangent_impulse));
+                c.tangent_impulse = friction;
+            }
         }
 
         /// Approach speeds below this do not bounce. Gravity adds 0.16 per step at 60 Hz, so this sits
         /// above what resting contact sees and far below any real impact.
         const bounce_threshold: f32 = 0.5;
 
-        /// Passes of positional correction. Each is cheap — no velocity, no friction — and three is
-        /// enough for a stack of a few bodies to hold its height.
-        const position_iterations = 3;
-
-        fn applyImpulse(c: *SolverContact, impulse: Vec2f, inverse_a: f32, inverse_b: f32) void {
-            c.a.velocity = sub(c.a.velocity, scale(impulse, inverse_a));
-            c.b.velocity = Vector.add(c.b.velocity, scale(impulse, inverse_b));
+        fn applyImpulse(c: *SolverContact, impulse: Vec2f) void {
+            c.a.velocity = sub(c.a.velocity, scale(impulse, c.a.inverseMass()));
+            c.b.velocity = Vector.add(c.b.velocity, scale(impulse, c.b.inverseMass()));
         }
 
         /// Whether a contact between `a` and `b` (normal from `a` to `b`) should block, given one-way
@@ -454,7 +597,7 @@ pub fn World(comptime User: type) type {
         /// *position* out of the way and keep going, which drove a crate the player landed on into the
         /// floor every frame, squeezed between two infinite masses, until past half a tile the narrow
         /// phase said the shortest way out was down. Sensors are ignored. One-way bodies block only
-        /// from above, as in `resolve`, unless `options.pass_one_way`.
+        /// from above, as in `solve`, unless `options.pass_one_way`.
         ///
         /// Sets the body's `velocity` to what it actually moved at, so a later `step` sees a kinematic
         /// body pushing with its real speed. Linear in the number of bodies per sub-step; a level-sized
@@ -507,15 +650,22 @@ pub fn World(comptime User: type) type {
                     // the normal, and let the next `step` move it, where its own contacts — the ground
                     // under it — can refuse what goes into them. Never when standing on it, and never
                     // by position: that is what drove crates through the floor.
-                    if (other.kind == .dynamic and surface.y < floor_cos) {
+                    const pushing = other.kind == .dynamic and surface.y < floor_cos;
+                    if (pushing) {
                         const along = dot(velocity, manifold.normal);
                         const theirs_along = dot(other.velocity, manifold.normal);
                         if (along > theirs_along) other.velocity = Vector.add(other.velocity, scale(manifold.normal, along - theirs_along));
                     }
-                    const into_motion = dot(remaining, manifold.normal);
-                    if (into_motion > 0) remaining = sub(remaining, scale(manifold.normal, into_motion));
-                    const into_velocity = dot(out_velocity, manifold.normal);
-                    if (into_velocity > 0) out_velocity = sub(out_velocity, scale(manifold.normal, into_velocity));
+                    // Velocity is removed only by what cannot move. A body being pushed keeps the
+                    // mover's speed into it: removing it made the player re-accelerate from zero every
+                    // step, pushing at a crawl that two crates' friction could stop. The mover is still
+                    // held back by position, so it advances exactly as fast as what it pushes.
+                    if (!pushing) {
+                        const into_motion = dot(remaining, manifold.normal);
+                        if (into_motion > 0) remaining = sub(remaining, scale(manifold.normal, into_motion));
+                        const into_velocity = dot(out_velocity, manifold.normal);
+                        if (into_velocity > 0) out_velocity = sub(out_velocity, scale(manifold.normal, into_velocity));
+                    }
 
                     if (surface.y >= floor_cos) {
                         slide.on_floor = true;
@@ -566,11 +716,12 @@ pub fn World(comptime User: type) type {
 
         /// Resolve every live body to world space, once, into the parallel scratch lists. Slot order,
         /// which is handle-index order — what makes the broad phase's index pairs handle-ordered.
-        fn placeAll(self: *Self) !void {
+        fn placeAll(self: *Self, horizon: f32) !void {
             self.placed.clearRetainingCapacity();
             self.bounds.clearRetainingCapacity();
             self.handles.clearRetainingCapacity();
             const live = self.bodies.count();
+            try self.internal.resize(self.allocator, live);
             try self.placed.ensureTotalCapacity(self.allocator, live);
             try self.bounds.ensureTotalCapacity(self.allocator, live);
             try self.handles.ensureTotalCapacity(self.allocator, live);
@@ -579,7 +730,15 @@ pub fn World(comptime User: type) type {
             while (it.next()) |entry| {
                 const placed = shapes.Placed.place(entry.entity.collider, entry.entity.position, entry.entity.rotation);
                 self.placed.appendAssumeCapacity(placed);
-                self.bounds.appendAssumeCapacity(placed.bounds());
+                var bounds = placed.bounds();
+                if (horizon > 0) {
+                    // Wide enough to meet anything this body could reach within the step, so the
+                    // broad phase hands the narrow phase every speculative pair.
+                    const reach = self.speculative_margin + Vector.length(entry.entity.velocity) * horizon;
+                    bounds.min = .{ .x = bounds.min.x - reach, .y = bounds.min.y - reach };
+                    bounds.max = .{ .x = bounds.max.x + reach, .y = bounds.max.y + reach };
+                }
+                self.bounds.appendAssumeCapacity(bounds);
                 self.handles.appendAssumeCapacity(.fromEntity(entry.handle));
             }
         }

@@ -38,16 +38,50 @@ pub fn collide(a: Placed, b: Placed) ?Manifold {
 /// the pair close by at most the reported gap — so it never allows an overlap, only a slightly early
 /// stop, which is the standard speculative trade-off. A `margin` of 0 is `collide`.
 pub fn separation(a: Placed, b: Placed, margin: f32) ?Manifold {
+    return separationCulled(a, b, margin, 0, 0);
+}
+
+/// A box's faces, as bits: `+x`, `-x`, `+y`, `-y` in its own frame. A set bit marks an *internal*
+/// face — one flush against a neighbouring static box — which a contact normal must not come from.
+pub const Faces = u4;
+
+/// `separation`, never reporting a contact through an internal face of either box. See `Faces` and
+/// `World`'s internal-face pass.
+///
+/// **Why.** A floor of separate tiles is one surface to whatever slides on it, but each tile is a box
+/// with side faces. A crate whose corner sits exactly at a seam is, to the next tile, touching its
+/// side face — so the separating axis can come out *horizontal*, and the crate stops dead against a
+/// wall that is not there. These are ghost collisions; culling the faces two tiles share leaves only
+/// the real surface. If every candidate face is internal — a body buried inside a solid block of
+/// tiles — the unculled answer stands, so something always pushes it out.
+pub fn separationCulled(a: Placed, b: Placed, margin: f32, internal_a: Faces, internal_b: Faces) ?Manifold {
     return switch (a) {
         .circle => |ca| switch (b) {
             .circle => |cb| circleCircle(ca.center, ca.radius, cb.center, cb.radius, margin),
-            .box => circleBox(ca.center, ca.radius, b, margin),
+            .box => circleBox(ca.center, ca.radius, b, margin, internal_b),
         },
         .box => switch (b) {
-            .circle => |cb| flip(circleBox(cb.center, cb.radius, a, margin)),
-            .box => boxBox(a, b, margin),
+            .circle => |cb| flip(circleBox(cb.center, cb.radius, a, margin, internal_a)),
+            .box => boxBox(a, b, margin, internal_a, internal_b),
         },
     };
+}
+
+/// The face of `box` whose outward normal is `normal`, or `null` if `normal` is not one of its face
+/// normals (a rotated pair, or a corner direction).
+pub fn faceAlong(box_shape: Placed, normal: Vec2f) ?u2 {
+    const box = box_shape.box;
+    for (box.axes, 0..) |axis, index| {
+        const along = dot(normal, axis);
+        if (@abs(along) > 0.9999) return @intCast(index * 2 + @intFromBool(along < 0));
+    }
+    return null;
+}
+
+fn isInternal(box_shape: Placed, faces: Faces, normal: Vec2f) bool {
+    if (faces == 0) return false;
+    const face = faceAlong(box_shape, normal) orelse return false;
+    return faces & (@as(Faces, 1) << face) != 0;
 }
 
 fn flip(manifold: ?Manifold) ?Manifold {
@@ -68,7 +102,7 @@ fn circleCircle(center_a: Vec2f, radius_a: f32, center_b: Vec2f, radius_b: f32, 
 }
 
 /// Circle first, box second; `collide` flips the result for the other order.
-fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32) ?Manifold {
+fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32, internal: Faces) ?Manifold {
     const box = box_shape.box;
     // Into the box's frame, where it is axis-aligned.
     const d = sub(center, box.center);
@@ -80,8 +114,15 @@ fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32) ?Manifo
         // The centre is in the box, so the closest point is on the nearest face, and the circle leaves
         // through that face. The normal points from the circle into the box: *against* the face's
         // outward direction.
-        const to_face_x = half.x - @abs(local.x);
-        const to_face_y = half.y - @abs(local.y);
+        var to_face_x = half.x - @abs(local.x);
+        var to_face_y = half.y - @abs(local.y);
+        // Never out through an internal face — unless both candidates are, when the nearest stands.
+        const x_face: u2 = if (local.x >= 0) 0 else 1;
+        const y_face: u2 = if (local.y >= 0) 2 else 3;
+        const x_internal = internal & (@as(Faces, 1) << x_face) != 0;
+        const y_internal = internal & (@as(Faces, 1) << y_face) != 0;
+        if (x_internal and !y_internal) to_face_x = std.math.inf(f32);
+        if (y_internal and !x_internal) to_face_y = std.math.inf(f32);
         if (to_face_x <= to_face_y) {
             const outward = if (local.x >= 0) box.axes[0] else scale(box.axes[0], -1);
             return .{ .normal = scale(outward, -1), .depth = to_face_x + radius };
@@ -109,13 +150,15 @@ fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32) ?Manifo
 /// Separating axis test over the four face normals. Two convex polygons are apart exactly when one of
 /// their face normals separates them, so for two rectangles four axes are the whole test — not an
 /// approximation. The axis of least overlap is the contact normal.
-fn boxBox(a_shape: Placed, b_shape: Placed, margin: f32) ?Manifold {
+fn boxBox(a_shape: Placed, b_shape: Placed, margin: f32, internal_a: Faces, internal_b: Faces) ?Manifold {
     const a = a_shape.box;
     const b = b_shape.box;
     const between = sub(b.center, a.center);
     const axes = [4]Vec2f{ a.axes[0], a.axes[1], b.axes[0], b.axes[1] };
 
     var best: ?Manifold = null;
+    // The same choice among faces neither box has marked internal; used whenever there is one.
+    var best_external: ?Manifold = null;
     for (axes) |axis| {
         const reach_a = a.half_extents.x * @abs(dot(a.axes[0], axis)) + a.half_extents.y * @abs(dot(a.axes[1], axis));
         const reach_b = b.half_extents.x * @abs(dot(b.axes[0], axis)) + b.half_extents.y * @abs(dot(b.axes[1], axis));
@@ -127,11 +170,13 @@ fn boxBox(a_shape: Placed, b_shape: Placed, margin: f32) ?Manifold {
         if (overlap <= -margin) return null;
         // Strictly smaller, so a tie keeps the earlier axis and the result does not depend on float
         // noise between equal overlaps.
-        if (best == null or overlap < best.?.depth) {
-            best = .{ .normal = if (along >= 0) axis else scale(axis, -1), .depth = overlap };
-        }
+        const candidate = Manifold{ .normal = if (along >= 0) axis else scale(axis, -1), .depth = overlap };
+        if (best == null or overlap < best.?.depth) best = candidate;
+        // The contact face on `a` faces along the normal; on `b`, against it.
+        const internal = isInternal(a_shape, internal_a, candidate.normal) or isInternal(b_shape, internal_b, scale(candidate.normal, -1));
+        if (!internal and (best_external == null or overlap < best_external.?.depth)) best_external = candidate;
     }
-    return best;
+    return best_external orelse best;
 }
 
 const Collider = shapes.Collider;
@@ -237,4 +282,18 @@ test "two separated boxes report the gap along the separating face" {
     // A to the left, B to the right, faces 0.3 apart.
     try expectManifold(.{ .x = 1, .y = 0 }, -0.3, separation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.5));
     try std.testing.expectEqual(@as(?Manifold, null), separation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.2));
+}
+
+test "a contact never comes through an internal face" {
+    // A crate exactly at the seam between two tiles: to the right-hand tile it touches a side face
+    // and a top face at once, and the side face wins the tie — a ghost wall.
+    const crate = testBox(0, 0.5, 0.5, 0.5, 0);
+    const right_tile = testBox(1, -0.5, 0.5, 0.5, 0);
+    try expectManifold(.{ .x = 1, .y = 0 }, 0, separation(crate, right_tile, 0.1));
+    // With the tile's left face (-x, bit 1) marked internal, only the top face remains.
+    try expectManifold(.{ .x = 0, .y = -1 }, 0, separationCulled(crate, right_tile, 0.1, 0, 0b0010));
+    // A circle inside a box nearest an internal face leaves through the other.
+    const inside = testCircle(0.45, 0.2, 0.1);
+    try expectManifold(.{ .x = -1, .y = 0 }, 0.15, separation(inside, testBox(0, 0, 0.5, 0.5, 0), 0));
+    try expectManifold(.{ .x = 0, .y = -1 }, 0.4, separationCulled(inside, testBox(0, 0, 0.5, 0.5, 0), 0, 0, 0b0001));
 }

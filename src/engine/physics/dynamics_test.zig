@@ -42,13 +42,14 @@ test "free fall follows semi-implicit Euler exactly" {
     defer world.deinit();
     const ball = try world.add(circle(0, 100, 0.5, .dynamic));
 
-    // After n steps of v += g·dt; p += v·dt: v = n·g·dt and p = p0 + g·dt²·n(n+1)/2. At n = 60,
-    // g = -9.8: v = -9.8, and the fall is 9.8/3600·1830 = 4.9817 — a little past ½gt² = 4.9, which is
-    // the scheme's known first-order lead.
+    // Sixty steps of four sub-steps: n = 240 updates of v += g·h; p += v·h with h = 1/240, so
+    // v = n·g·h and the fall is g·h²·n(n+1)/2 = 9.8/57600·28920 = 4.9204 — a little past ½gt² = 4.9,
+    // the scheme's known first-order lead, and four times closer to it than one sub-step's 4.9817.
+    try std.testing.expectEqual(@as(u32, 4), world.substeps);
     try stepFor(&world, 60);
     const body = world.get(ball).?;
     try std.testing.expectApproxEqAbs(@as(f32, -9.8), body.velocity.y, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 100 - 4.98167), body.position.y, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 100 - 4.92042), body.position.y, 1e-3);
     try std.testing.expectEqual(@as(f32, 0), body.position.x);
 }
 
@@ -61,12 +62,12 @@ test "gravity scale and damping shape the motion" {
     floating.linear_damping = 1;
     const handle = try world.add(floating);
 
-    // No gravity: y stays put. Damping 1: each step multiplies v by 1/(1 + 1/60), so after 60 steps
-    // v = 2·(60/61)^60 = 0.7426.
+    // No gravity: y stays put. Damping 1: each of the 240 sub-steps (60 steps of 4) multiplies v by
+    // 1/(1 + 1/240), so v = 2·(240/241)^240 = 0.7373 — approaching 2·e⁻¹ = 0.7358 as sub-steps grow.
     try stepFor(&world, 60);
     const body = world.get(handle).?;
     try std.testing.expectEqual(@as(f32, 0), body.position.y);
-    try std.testing.expectApproxEqAbs(@as(f32, 2) * std.math.pow(f32, 60.0 / 61.0, 60), body.velocity.x, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 2) * std.math.pow(f32, 240.0 / 241.0, 240), body.velocity.x, 1e-4);
 }
 
 test "a box dropped on the floor comes to rest on it and stays" {
@@ -227,15 +228,15 @@ test "a contact the game disables between the phases is not resolved" {
     const handle = try world.add(crate);
 
     // Default path pushes it out of the 0.1 overlap...
-    var copy = try world.findContacts();
+    var copy = try world.predictContacts(dt);
     try std.testing.expectEqual(@as(usize, 1), copy.len);
     // ...but the game says no.
     copy[0].enabled = false;
-    try world.resolve(copy, dt);
+    try world.solve(copy, dt);
     try std.testing.expectEqual(@as(f32, 0.4), world.get(handle).?.position.y);
 
-    copy = try world.findContacts();
-    try world.resolve(copy, dt);
+    copy = try world.predictContacts(dt);
+    try world.solve(copy, dt);
     try std.testing.expect(world.get(handle).?.position.y > 0.4);
 }
 
@@ -516,14 +517,150 @@ test "a crate squeezed between a moving kinematic body and a wall stays out of t
         _ = try world.step(dt);
         const body = world.get(crate).?;
         // Pinned or squeezed out backwards, but never into the wall: its right face stays at the
-        // wall's face. The one exception is the step the squeeze begins — the crate only touches the
-        // wall before it, and touching is not a contact, so that step can overlap by its own motion
-        // (0.05 here); the next step corrects it. Without static winning, the face walks through the
-        // wall and out the far side.
-        try std.testing.expect(body.position.x + 0.5 <= 1.5 + 0.05 + 2 * world.slop);
-        if (frame > 2) try std.testing.expect(body.position.x + 0.5 <= 1.5 + 2 * world.slop);
+        // wall's face, from the first step of the squeeze — the crate only touched the wall before
+        // it, and that touch is a speculative contact, so the wall answers at once. Without static
+        // winning, the face walks through the wall and out the far side.
+        try std.testing.expect(body.position.x + 0.5 <= 1.5 + 2 * world.slop);
         // And while pinned it does not report moving into the wall: the wall's contact is solved
         // last, so its velocity answer is the final one.
-        if (frame > 2 and body.position.x > 0.9) try std.testing.expect(body.velocity.x <= 1e-3);
+        if (body.position.x > 0.9) try std.testing.expect(body.velocity.x <= 1e-3);
+    }
+}
+
+test "a push reaches the end of a touching chain in the same step" {
+    // Three crates in a row, touching. Push the first: within ONE step the last must move too. Touching
+    // is not an overlap, so this needs the chain constrained before anything has moved into anything.
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    world.gravity = .{ .x = 0, .y = 0 };
+    var crates: [3]physics.BodyHandle = undefined;
+    for (&crates, 0..) |*c, i| c.* = try world.add(box(@floatFromInt(i), 0, 0.5, 0.5, .dynamic));
+    world.get(crates[0]).?.velocity = .{ .x = 3, .y = 0 };
+    _ = try world.step(dt);
+    for (crates) |c| try std.testing.expect(world.get(c).?.velocity.x > 0.5);
+}
+
+test "a fast dynamic ball does not tunnel through a thin wall" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    world.gravity = .{ .x = 0, .y = 0 };
+    _ = try world.add(box(2, 0, 0.05, 2, .static)); // 0.1 thick, face at 1.95
+    var fast = circle(0, 0, 0.1, .dynamic);
+    // A unit per step at 60 Hz: ten times the wall's thickness plus the ball's diameter.
+    fast.velocity = .{ .x = 60, .y = 0 };
+    const ball = try world.add(fast);
+    try stepFor(&world, 60);
+    try std.testing.expect(world.get(ball).?.position.x < 1.95);
+}
+
+/// A tiled floor like the sandbox's: separate 1x1 static boxes, tops at y = 0, from x = -5 to 30.
+fn addTiledFloor(world: *TestWorld) !void {
+    for (0..36) |i| _ = try world.add(box(@as(f32, @floatFromInt(i)) - 5, -0.5, 0.5, 0.5, .static));
+}
+
+/// The sandbox's player, holding right: run speed 6, ground acceleration 60, gravity 30.
+fn runRight(world: *TestWorld, player: physics.BodyHandle, velocity: *Vec2f) !void {
+    velocity.x = velocity.x + std.math.clamp(6 - velocity.x, -60 * dt, 60 * dt);
+    velocity.y -= 30 * dt;
+    const slide = try world.moveAndSlide(player, velocity.*, dt, .{});
+    velocity.* = slide.velocity;
+    _ = try world.step(dt);
+}
+
+test "pushing two and three crates along tiled ground moves them every time" {
+    for ([_]usize{ 2, 3 }) |count| for (0..10) |trial| {
+        var world = TestWorld.init(std.testing.allocator);
+        defer world.deinit();
+        world.gravity = .{ .x = 0, .y = -30 };
+        try addTiledFloor(&world);
+        // Each trial starts the row a different distance away, so the player arrives at a different
+        // speed and phase against the tile seams.
+        const start = 2 + @as(f32, @floatFromInt(trial)) * 0.137;
+        var crates: [3]physics.BodyHandle = undefined;
+        for (crates[0..count], 0..) |*c, i| c.* = try world.add(box(start + @as(f32, @floatFromInt(i)), 0.5, 0.5, 0.5, .dynamic));
+        const player = try world.add(circle(0, 0.375, 0.375, .kinematic));
+        var velocity = Vec2f{ .x = 0, .y = 0 };
+        for (0..120) |_| try runRight(&world, player, &velocity);
+        // Two seconds of holding right: the row must have been pushed a good way, not stuck.
+        for (crates[0..count], 0..) |c, i| {
+            const moved = world.get(c).?.position.x - (start + @as(f32, @floatFromInt(i)));
+            std.testing.expect(moved > 2) catch |err| {
+                std.debug.print("{} crates, trial {}: crate {} moved only {d:.3}\n", .{ count, trial, i, moved });
+                return err;
+            };
+        }
+    };
+}
+
+test "a crate sliding across tile seams does not snag on them" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    world.gravity = .{ .x = 0, .y = -30 };
+    try addTiledFloor(&world);
+    var sliding = box(0, 0.5, 0.5, 0.5, .dynamic);
+    sliding.collider.friction = 0;
+    sliding.velocity = .{ .x = 3, .y = 0 };
+    const crate = try world.add(sliding);
+    // Frictionless at 3 units/s for two seconds: 6 units, across six seams. A snag on a tile's side
+    // face would stop it dead.
+    try stepFor(&world, 120);
+    try std.testing.expectApproxEqAbs(@as(f32, 6), world.get(crate).?.position.x, 0.05);
+    try std.testing.expectApproxEqAbs(@as(f32, 3), world.get(crate).?.velocity.x, 0.01);
+}
+
+/// The deepest any crate in a settled ten-high stack sits into the one below, at `substeps`.
+fn tallStackPenetration(substeps: u32) !f32 {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    world.substeps = substeps;
+    _ = try addFloor(&world);
+    var crates: [10]physics.BodyHandle = undefined;
+    for (&crates, 0..) |*c, i| c.* = try world.add(box(0, 0.5 + @as(f32, @floatFromInt(i)) * 1.01, 0.5, 0.5, .dynamic));
+    try stepFor(&world, 240);
+    var deepest: f32 = 0;
+    var below: f32 = 0; // the floor's top
+    for (crates) |c| {
+        const y = world.get(c).?.position.y;
+        deepest = @max(deepest, below - (y - 0.5));
+        below = y + 0.5;
+    }
+    return deepest;
+}
+
+test "more substeps hold a tall stack better" {
+    // The knob, measured: the deepest crate sits 0.334 into the one below at one sub-step, 0.011 at
+    // four (the default), 0.006 at eight. One sub-step is squishy but still standing — less than half
+    // a crate, so nothing passes its neighbour's centre and falls through.
+    const coarse = try tallStackPenetration(1);
+    const fine = try tallStackPenetration(8);
+    try std.testing.expect(fine < coarse);
+    try std.testing.expect(fine < 2 * 0.005);
+    try std.testing.expect(coarse < 0.5);
+    // At the default four, three slops at most. Warm starting is what holds it there: without it the
+    // same stack sinks 0.020, nearly twice as far, because each sub-step's solve starts from zero
+    // instead of from the last sub-step's answer.
+    try std.testing.expect(try tallStackPenetration(4) < 3 * 0.005);
+}
+
+test "results are bit-identical between runs at one and at eight substeps" {
+    for ([_]u32{ 1, 8 }) |substeps| {
+        var worlds: [2]TestWorld = .{ .init(std.testing.allocator), .init(std.testing.allocator) };
+        defer for (&worlds) |*w| w.deinit();
+        for (&worlds) |*w| {
+            w.substeps = substeps;
+            try addTiledFloor(w);
+            var prng: std.Random.DefaultPrng = .init(0x5eed + substeps);
+            const random = prng.random();
+            for (0..30) |_| _ = try w.add(box(random.float(f32) * 20 - 5, 1 + random.float(f32) * 8, 0.3, 0.3, .dynamic));
+        }
+        try stepFor(&worlds[0], 200);
+        try stepFor(&worlds[1], 200);
+        var a = worlds[0].bodies.constIterator();
+        var b = worlds[1].bodies.constIterator();
+        while (a.next()) |ea| {
+            const eb = b.next().?;
+            try std.testing.expectEqual(ea.entity.position, eb.entity.position);
+            try std.testing.expectEqual(ea.entity.velocity, eb.entity.velocity);
+        }
     }
 }
