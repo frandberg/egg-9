@@ -28,6 +28,28 @@ pub const Kind = enum {
     dynamic,
 };
 
+/// The authored part of a body: everything a level file says about it, and nothing that only exists
+/// in play — position, rotation and velocity come from the entity or the step, `user` from the game.
+/// An authored entity's `body` component, and `World.addFromDesc` makes it a body.
+///
+/// Its own type rather than `World(User).Body` with fields left out, because `Body` is generic over
+/// the game's `User` and an authored component cannot be: the scene file is written before any live
+/// handle exists. Every field here is also a `Body` field of the same name and type, which
+/// `addFromDesc` relies on and its test pins.
+pub const BodyDesc = struct {
+    collider: shapes.Collider,
+    /// Who moves it: the level is static, crates dynamic, players and moving platforms kinematic.
+    kind: Kind = .static,
+    /// Reported, never pushed: pickups, triggers, hazards.
+    sensor: bool = false,
+    /// Blocks only what arrives from its top side.
+    one_way: bool = false,
+    layer: u32 = 1,
+    mask: u32 = std.math.maxInt(u32),
+    gravity_scale: f32 = 1,
+    linear_damping: f32 = 0,
+};
+
 /// A body's identity in a `World`. Distinct from `EntityHandle` though built the same way, so a body
 /// handle and an entity handle cannot be passed for one another.
 pub const BodyHandle = struct {
@@ -262,6 +284,13 @@ pub fn World(comptime User: type) type {
 
         pub fn add(self: *Self, body: Body) !BodyHandle {
             return .fromEntity(try self.bodies.create(body));
+        }
+
+        /// A body from its authored description, placed where its entity is.
+        pub fn addFromDesc(self: *Self, desc: BodyDesc, position: Vec2f, rotation: f32, user: User) !BodyHandle {
+            var body: Body = .{ .collider = desc.collider, .position = position, .rotation = rotation, .user = user };
+            inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| @field(body, name) = @field(desc, name);
+            return self.add(body);
         }
 
         /// A stale handle is logged and ignored, like `EntityStore.destroy`: this is a cleanup path.
@@ -781,6 +810,30 @@ test "overlapping bodies are reported once, lower handle first, with their users
     try std.testing.expectEqual([2]u32{ 10, 30 }, contacts[0].users);
     try std.testing.expectApproxEqAbs(@as(f32, 1), contacts[0].normal.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 0.5), contacts[0].depth, 1e-6);
+}
+
+test "a body from a description carries every authored field, and its placement and user" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+
+    // Every field away from its default, so a field `addFromDesc` forgot shows up as the default.
+    const desc = BodyDesc{
+        .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 0.5 } } } },
+        .kind = .dynamic,
+        .sensor = true,
+        .one_way = true,
+        .layer = 4,
+        .mask = 6,
+        .gravity_scale = 0.5,
+        .linear_damping = 3,
+    };
+    const body = world.get(try world.addFromDesc(desc, .{ .x = 1, .y = -2 }, 0.25, 77)).?;
+    inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| {
+        try std.testing.expectEqualDeep(@field(desc, name), @field(body.*, name));
+    }
+    try std.testing.expectEqual(Vec2f{ .x = 1, .y = -2 }, body.position);
+    try std.testing.expectEqual(@as(f32, 0.25), body.rotation);
+    try std.testing.expectEqual(@as(u32, 77), body.user);
 }
 
 test "layers filter symmetrically" {

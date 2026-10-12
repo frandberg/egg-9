@@ -12,6 +12,8 @@ pub const collide = @import("narrow.zig").collide;
 pub const World = @import("World.zig").World;
 pub const BodyHandle = @import("World.zig").BodyHandle;
 pub const Kind = @import("World.zig").Kind;
+/// The authored part of a body — an entity's `body` component. `World.addFromDesc` makes it a body.
+pub const BodyDesc = @import("World.zig").BodyDesc;
 
 test {
     _ = @import("shapes.zig");
