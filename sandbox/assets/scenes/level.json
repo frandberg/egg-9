@@ -3,148 +3,6 @@
   "version": 2,
   "entities": [
     {
-      "uuid": "02ecbb06-c370-4daa-83a3-d42f40eba083",
-      "components": {
-        "name": "grass_front",
-        "transform": {
-          "position": {
-            "x": 2,
-            "y": -3,
-            "z": 0.1
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "grass_front"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        }
-      }
-    },
-    {
-      "uuid": "11d3a035-f64b-4233-b33c-d5da6eec866b",
-      "components": {
-        "name": "platform",
-        "transform": {
-          "position": {
-            "x": 1,
-            "y": 1,
-            "z": 0.5
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "platform"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        },
-        "body": {
-          "collider": {
-            "shape": {
-              "box": {
-                "half_extents": {
-                  "x": 0.5,
-                  "y": 0.1875
-                }
-              }
-            },
-            "offset": {
-              "x": 0,
-              "y": 0.3125
-            },
-            "density": 1,
-            "friction": 0.6,
-            "restitution": 0
-          },
-          "kind": "static",
-          "sensor": false,
-          "one_way": true,
-          "layer": 1,
-          "mask": 4294967295,
-          "gravity_scale": 1,
-          "linear_damping": 0
-        }
-      }
-    },
-    {
-      "uuid": "1d9daec0-c0e4-40e4-867b-8028852b5e73",
-      "components": {
-        "name": "platform",
-        "transform": {
-          "position": {
-            "x": -6,
-            "y": -1,
-            "z": 0.5
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "platform"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        },
-        "body": {
-          "collider": {
-            "shape": {
-              "box": {
-                "half_extents": {
-                  "x": 0.5,
-                  "y": 0.1875
-                }
-              }
-            },
-            "offset": {
-              "x": 0,
-              "y": 0.3125
-            },
-            "density": 1,
-            "friction": 0.6,
-            "restitution": 0
-          },
-          "kind": "static",
-          "sensor": false,
-          "one_way": true,
-          "layer": 1,
-          "mask": 4294967295,
-          "gravity_scale": 1,
-          "linear_damping": 0
-        }
-      }
-    },
-    {
       "uuid": "1ed0d802-4684-46e3-be53-a676b54a2137",
       "components": {
         "name": "crate",
@@ -256,124 +114,12 @@
       }
     },
     {
-      "uuid": "321a71f6-b07b-4883-81e2-a4004726f45e",
+      "uuid": "351b3c45-61d2-4829-8b0b-93d6bf8dafd0",
       "components": {
-        "name": "platform",
-        "transform": {
-          "position": {
-            "x": 2,
-            "y": 1,
-            "z": 0.5
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "platform"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        },
-        "body": {
-          "collider": {
-            "shape": {
-              "box": {
-                "half_extents": {
-                  "x": 0.5,
-                  "y": 0.1875
-                }
-              }
-            },
-            "offset": {
-              "x": 0,
-              "y": 0.3125
-            },
-            "density": 1,
-            "friction": 0.6,
-            "restitution": 0
-          },
-          "kind": "static",
-          "sensor": false,
-          "one_way": true,
-          "layer": 1,
-          "mask": 4294967295,
-          "gravity_scale": 1,
-          "linear_damping": 0
-        }
-      }
-    },
-    {
-      "uuid": "3e31e2cc-2c62-4007-ae69-007e8b35e2f9",
-      "components": {
-        "name": "platform",
+        "name": "grass",
         "transform": {
           "position": {
             "x": -3,
-            "y": -1,
-            "z": 0.5
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "platform"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        },
-        "body": {
-          "collider": {
-            "shape": {
-              "box": {
-                "half_extents": {
-                  "x": 0.5,
-                  "y": 0.1875
-                }
-              }
-            },
-            "offset": {
-              "x": 0,
-              "y": 0.3125
-            },
-            "density": 1,
-            "friction": 0.6,
-            "restitution": 0
-          },
-          "kind": "static",
-          "sensor": false,
-          "one_way": true,
-          "layer": 1,
-          "mask": 4294967295,
-          "gravity_scale": 1,
-          "linear_damping": 0
-        }
-      }
-    },
-    {
-      "uuid": "3e66eac3-3331-4c6d-a15e-22dc2df5481a",
-      "components": {
-        "name": "grass_front",
-        "transform": {
-          "position": {
-            "x": 1,
             "y": -3,
             "z": 0.1
           },
@@ -383,17 +129,12 @@
             "y": 1
           }
         },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "grass_front"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
+        "tilemap": {
+          "map": "5d63e0c9-ff7d-439c-b4c4-bb5fdf1c56eb",
+          "cell_size": 1,
+          "layer": 1,
+          "mask": 4294967295,
+          "friction": 0.6
         }
       }
     },
@@ -446,62 +187,6 @@
           "kind": "dynamic",
           "sensor": false,
           "one_way": false,
-          "layer": 1,
-          "mask": 4294967295,
-          "gravity_scale": 1,
-          "linear_damping": 0
-        }
-      }
-    },
-    {
-      "uuid": "6c5d58d5-d2da-4411-8879-d5dfb27abf84",
-      "components": {
-        "name": "platform",
-        "transform": {
-          "position": {
-            "x": -4,
-            "y": -1,
-            "z": 0.5
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "platform"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        },
-        "body": {
-          "collider": {
-            "shape": {
-              "box": {
-                "half_extents": {
-                  "x": 0.5,
-                  "y": 0.1875
-                }
-              }
-            },
-            "offset": {
-              "x": 0,
-              "y": 0.3125
-            },
-            "density": 1,
-            "friction": 0.6,
-            "restitution": 0
-          },
-          "kind": "static",
-          "sensor": false,
-          "one_way": true,
           "layer": 1,
           "mask": 4294967295,
           "gravity_scale": 1,
@@ -565,66 +250,6 @@
             "g": 1,
             "b": 1,
             "a": 0.75
-          }
-        }
-      }
-    },
-    {
-      "uuid": "7eada7ee-4cf0-4c70-bc95-4162069dfb68",
-      "components": {
-        "name": "grass_front",
-        "transform": {
-          "position": {
-            "x": -3,
-            "y": -3,
-            "z": 0.1
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "grass_front"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        }
-      }
-    },
-    {
-      "uuid": "7f7589a6-7a66-4b47-bc27-44c30a5078aa",
-      "components": {
-        "name": "grass_front",
-        "transform": {
-          "position": {
-            "x": 0,
-            "y": -3,
-            "z": 0.1
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "grass_front"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
           }
         }
       }
@@ -765,118 +390,6 @@
           "linear_damping": 0
         },
         "role": "coin"
-      }
-    },
-    {
-      "uuid": "87a59b2f-ff8b-4c57-a81a-7049f246885a",
-      "components": {
-        "name": "platform",
-        "transform": {
-          "position": {
-            "x": 3,
-            "y": 1,
-            "z": 0.5
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "platform"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        },
-        "body": {
-          "collider": {
-            "shape": {
-              "box": {
-                "half_extents": {
-                  "x": 0.5,
-                  "y": 0.1875
-                }
-              }
-            },
-            "offset": {
-              "x": 0,
-              "y": 0.3125
-            },
-            "density": 1,
-            "friction": 0.6,
-            "restitution": 0
-          },
-          "kind": "static",
-          "sensor": false,
-          "one_way": true,
-          "layer": 1,
-          "mask": 4294967295,
-          "gravity_scale": 1,
-          "linear_damping": 0
-        }
-      }
-    },
-    {
-      "uuid": "8df57834-ccfa-43c9-8b4d-fe90047074cd",
-      "components": {
-        "name": "platform",
-        "transform": {
-          "position": {
-            "x": -5,
-            "y": -1,
-            "z": 0.5
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "platform"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        },
-        "body": {
-          "collider": {
-            "shape": {
-              "box": {
-                "half_extents": {
-                  "x": 0.5,
-                  "y": 0.1875
-                }
-              }
-            },
-            "offset": {
-              "x": 0,
-              "y": 0.3125
-            },
-            "density": 1,
-            "friction": 0.6,
-            "restitution": 0
-          },
-          "kind": "static",
-          "sensor": false,
-          "one_way": true,
-          "layer": 1,
-          "mask": 4294967295,
-          "gravity_scale": 1,
-          "linear_damping": 0
-        }
       }
     },
     {
@@ -1024,14 +537,14 @@
       }
     },
     {
-      "uuid": "b6b33cbe-1a7d-42eb-8b29-a339fbc23314",
+      "uuid": "b61a4bea-3225-4efb-afe3-8672c3a6b467",
       "components": {
-        "name": "grass_front",
+        "name": "platforms",
         "transform": {
           "position": {
-            "x": -1,
-            "y": -3,
-            "z": 0.1
+            "x": -6,
+            "y": 1,
+            "z": 0.5
           },
           "rotation": 0,
           "scale": {
@@ -1039,17 +552,12 @@
             "y": 1
           }
         },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "grass_front"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
+        "tilemap": {
+          "map": "4ab7401d-1de6-4e8a-885f-212047676bc6",
+          "cell_size": 1,
+          "layer": 1,
+          "mask": 4294967295,
+          "friction": 0.6
         }
       }
     },
@@ -1247,36 +755,6 @@
           "linear_damping": 0
         },
         "role": "coin"
-      }
-    },
-    {
-      "uuid": "dfbf37f8-9914-4072-b327-d10bd8ffede3",
-      "components": {
-        "name": "grass_front",
-        "transform": {
-          "position": {
-            "x": -2,
-            "y": -3,
-            "z": 0.1
-          },
-          "rotation": 0,
-          "scale": {
-            "x": 1,
-            "y": 1
-          }
-        },
-        "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "grass_front"
-          },
-          "tint": {
-            "r": 1,
-            "g": 1,
-            "b": 1,
-            "a": 1
-          }
-        }
       }
     },
     {

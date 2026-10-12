@@ -96,5 +96,21 @@
     "metadata": {
       "tilemap": {}
     }
+  },
+  {
+    "name": "platforms",
+    "uuid": "4ab7401d-1de6-4e8a-885f-212047676bc6",
+    "source_path": "tilemaps/platforms.json",
+    "metadata": {
+      "tilemap": {}
+    }
+  },
+  {
+    "name": "grass",
+    "uuid": "5d63e0c9-ff7d-439c-b4c4-bb5fdf1c56eb",
+    "source_path": "tilemaps/grass.json",
+    "metadata": {
+      "tilemap": {}
+    }
   }
 ]

@@ -19,6 +19,9 @@ const Physics = engine.physics.World(engine.EntityHandle);
 const Sprite = struct {
     /// `null` for a tilemap, whose quads are in `tiles`.
     quad: ?engine.Renderer2D.Quad,
+    /// A tilemap's quads: where in `tiles` they start, and how many. What the debug view tints when the
+    /// tilemap is in a contact.
+    tiles: ?struct { start: usize, len: usize } = null,
     /// The authored tint, restored every update before the debug view recolours contacts.
     tint: math.Color,
     spin_speed: f32,
@@ -205,7 +208,7 @@ pub fn Game(comptime config: engine.application.Config) type {
                 defer allocator.free(quads);
                 try tiles.appendSlice(allocator, quads);
 
-                const handle = try world.create(.{ .quad = null, .tint = .white, .spin_speed = 0, .body = null, .role = null });
+                const handle = try world.create(.{ .quad = null, .tiles = .{ .start = tiles.items.len - quads.len, .len = quads.len }, .tint = .white, .spin_speed = 0, .body = null, .role = null });
                 const bodies = try engine.tilemap.addBodies(engine.EntityHandle, allocator, &physics, map, component, transform, handle);
                 allocator.free(bodies);
 
@@ -374,6 +377,8 @@ pub fn Game(comptime config: engine.application.Config) type {
             while (it.next()) |entry| if (entry.entity.quad) |*quad| {
                 quad.tint = entry.entity.tint;
             };
+            // A tile's tint is always white: palette entries have none of their own.
+            for (self.tiles.items) |*tile| tile.tint = .white;
 
             for (contacts) |contact| {
                 // Speculative contacts are near misses the solver constrained, not touches; the debug view
@@ -404,8 +409,13 @@ pub fn Game(comptime config: engine.application.Config) type {
         }
 
         fn markContact(self: *Self, contact: Physics.Contact) !void {
-            for (contact.users) |user| if (self.world.get(user)) |sprite| if (sprite.quad) |*quad| {
-                quad.tint = contact_tint;
+            for (contact.users) |user| if (self.world.get(user)) |sprite| {
+                if (sprite.quad) |*quad| quad.tint = contact_tint;
+                // A tilemap is one entity, so the whole map shows the contact — the platforms light up
+                // together, as the one body-owning entity they are.
+                if (sprite.tiles) |range| for (self.tiles.items[range.start..][0..range.len]) |*tile| {
+                    tile.tint = contact_tint;
+                };
             };
             const b = self.physics.get(contact.b) orelse return;
             var bar = self.marker;
@@ -446,11 +456,12 @@ pub fn Game(comptime config: engine.application.Config) type {
                 layer.texture = self.services.assets.texture(background.texture) orelse continue;
                 try self.renderer.drawBackground(layer);
             }
-            // The order quads are handed over in is not the order they are drawn in — `render` sorts by depth
-            // and culls against the camera — so this walks the store however it likes.
+            // `render` sorts by depth and culls against the camera, so the order quads are handed over in
+            // matters only between equal depths, where the sort is stable: tiles go first, so a tilemap is
+            // the backdrop to an entity at its own depth — a crate on the ground, both at 0.5.
+            for (self.tiles.items) |tile| try self.renderer.draw(tile);
             var it = self.world.constIterator();
             while (it.next()) |entry| if (entry.entity.quad) |quad| try self.renderer.draw(quad);
-            for (self.tiles.items) |tile| try self.renderer.draw(tile);
             for (self.contact_markers.items) |bar| try self.renderer.draw(bar);
             try self.renderer.render(frame, self.camera, output);
         }

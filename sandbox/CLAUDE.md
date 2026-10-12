@@ -36,8 +36,8 @@ implements.
   `src/assets/CLAUDE.md`. The entries:
   - `platformer` (atlas) and `bg_sky`/`bg_hills_far`/`bg_hills_near` (textures) are the art,
     **generated** by `sandbox/tools/art.zig` — see below.
-  - `level` is the scene, and `ground` (tilemap) the level's ground, which the scene's `ground`
-    entity points at.
+  - `level` is the scene; `ground`, `platforms` and `grass` are tilemaps, each pointed at by the
+    scene entity of the same name.
   - `test_alpha.png` is RGBA with a left-to-right alpha ramp, so blending is *observable*;
     `test_texture.png` is opaque. Nothing draws either now; they keep the texture pipeline's
     artifact path exercised by the build.
@@ -93,8 +93,9 @@ implements.
 - **The scene is data: `assets/scenes/level.json`, loaded by the shell and lent to the game's
   `init`.** The file holds
   *components* — every drawn entity a `transform` and a `sprite`, some a `body`, a `role` or a
-  `spin`, the ground a `tilemap` — and `Sprite` is the *live* type the frame works on, a fat struct: a
-  resolved `Renderer2D.Quad` (or none, for the tilemap's entity), the spin, the body, the role.
+  `spin`, the ground, the platforms and the foreground grass a `tilemap` each — and `Sprite` is the
+  *live* type the frame works on, a fat struct: a resolved `Renderer2D.Quad` (or, for a tilemap's
+  entity, the range of its quads in `tiles`), the spin, the body, the role.
   The shell loads the scene with `Scene.loadAsset`; the game's `init` walks it with `constQuery`
   (`transform` + `sprite`, with `entity(uuid)` for the optional `role`, `spin` and `body`), resolves
   each sprite through an `AtlasSet` (which holds one reference per atlas and gives them back in
@@ -116,7 +117,8 @@ implements.
     in declaration order, sorted by uuid, no trailing newline — so an editor's first save is a no-op
     diff. It was written by a throwaway script each time the format changed (first written; then
     migrated to components, format 2; then its 69 ground tiles folded into one tilemap entity; then
-    every transform given its `scale`, `{1, 1}`) and checked each time by a temporary patch that parsed
+    every transform given its `scale`, `{1, 1}`; then its 7 planks and 6 grass tiles folded into two
+    more tilemap entities) and checked each time by a temporary patch that parsed
     and re-saved it at startup: byte-identical. The scale migration was also checked by the sandbox's
     120-frame body probe, unchanged.
     Edit it with the editor from here on.
@@ -129,8 +131,17 @@ implements.
     `ground_fill` entities with none. Checked against that version with a temporary probe: the 69 tile
     quads land exactly where the 69 sprites were, and after 120 frames with no input every body rests
     where it did. The fill is solid now, under a solid top, which changes nothing a body can reach.
-  - **Platforms and crates** are their own entities at `z = 0.5`: platforms one-way with the collider
-    offset to the plank, which a whole-cell tile could not express, and crates dynamic.
+  - **The platforms are one entity with a `tilemap`** (`assets/tilemaps/platforms.json`, 10 × 3
+    cells from x = -6, y = 1, at `z = 0.5`: three planks on the top row, four on the bottom, the middle
+    row empty). Each plank is a one-way tile whose collider is inset to the top three eighths of its
+    cell — exactly the collider the planks had as entities. They were seven entities because a
+    whole-cell tile could not say either thing; the tilemap format learned `one_way` and `inset` to
+    replace them (`src/assets/CLAUDE.md`). Each row of planks merges into one body, so the seven
+    bodies became two — and a row of seamless boxes is what a body sliding along it wants anyway.
+    Checked with the 120-frame probe: every moving body and the camera rest exactly where they did.
+  - **Crates** are their own entities at `z = 0.5`, dynamic. **Tiles are submitted before entity
+    quads**, so at an equal depth a tilemap is the backdrop: a crate on the ground, both at 0.5, is
+    drawn over it whatever order the sort met them in.
   - **The two `bush`es at x = -1 and -0.25, *equal* `z = 0.6`, overlapping on purpose.** `.less`
     would reject the second and make it vanish in the overlap; `.less_or_equal` lets it paint over.
     The tie-break is creation order, which is the scene's **uuid order** — the right bush's uuid was
@@ -142,8 +153,10 @@ implements.
     pipeline, and a glow *over* the coin would mean the depth sort did not.
   - **The tinted `crate` at x = 9**: the multiply against the sampled texel, visible against its
     untinted neighbours.
-  - **`grass_front` at `z = 0.1`, in front of the player (`0.3`)**: back-to-front order. The player
-    starts in it, feet hidden; walking out shows them.
+  - **The `grass` tilemap at `z = 0.1`, in front of the player (`0.3`)**: back-to-front order — and
+    why it is a tilemap of its own rather than cells of the ground, since a tilemap has one depth. Six
+    `grass_front` tiles from x = -3, y = -3, none solid. The player starts in it, feet hidden; walking
+    out shows them.
   - **The `saw`, spinning at 3 rad/s with a box collider**: its contacts exercise a *rotating* box
     against the player's circle, and the normal bar visibly turns with it. Without something
     animated, the quad buffer receives identical bytes every frame, which is what once made a
@@ -167,7 +180,8 @@ implements.
     sky above.
   - **F1 is the contact view**: both sprites of every contact tinted red and a bar from the second
     body along the normal — so a normal pointing the wrong way is visible, not just a contact's
-    existence.
+    existence. A tilemap is one entity, so the whole map lights up when any of its bodies is touched:
+    the planks together, the ground under the player.
   - Coins' glows stay when the coin is taken; they are separate entities, and tying them together
     is a parent reference the scene format does not have yet.
   - Checked by a temporary run with no input: the player stands on the floor at exactly its
