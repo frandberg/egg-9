@@ -1,3 +1,4 @@
+const math = @import("math");
 const std = @import("std");
 const vk = @import("vulkan");
 const engine_core = @import("core");
@@ -297,6 +298,10 @@ pub fn RenderContext(comptime frames: u32) type {
             try recorder.resource_manager.copyOffscreenTargetToBuffer(recorder.cmd_buffer, target_handle, buffer_handle, recorder.frame_index);
         }
 
+        fn setScissor(ctx: *anyopaque, rect: math.Recti) anyerror!void {
+            try (try activeRenderPass(ctx)).setScissor(rect);
+        }
+
         fn setShaderConstants(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
             try (try activeRenderPass(ctx)).setShaderConstants(layout_handle, offset, bytes);
         }
@@ -322,6 +327,7 @@ pub fn RenderContext(comptime frames: u32) type {
             .endBufferWrite = &endBufferWrite,
             .cancelBufferWrite = &cancelBufferWrite,
             .copyOffscreenTargetToBuffer = &copyOffscreenTargetToBuffer,
+            .setScissor = &setScissor,
             .setShaderConstants = &setShaderConstants,
             .draw = &draw,
             .drawIndexed = &drawIndexed,

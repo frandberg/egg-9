@@ -38,3 +38,34 @@ test "offscreen frames run headless and validation-clean" {
     try expectCleanOffscreenFrames(1);
     try expectCleanOffscreenFrames(3);
 }
+
+test "a scissor is accepted inside a render pass and a negative origin is rejected" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+
+    const size = math.Size2Du{ .width = 16, .height = 16 };
+    const color = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_unorm } });
+    defer gpu.destroyOffscreenTarget(color);
+
+    const frame = try backend.beginRendering();
+    errdefer harness.abandonFrame(backend);
+    const cmd = try frame.commandBuffer();
+
+    // Outside a pass there is no viewport to clip against.
+    try std.testing.expectError(error.NoActiveRenderPass, cmd.setScissor(.{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 4, .height = 4 } }));
+
+    try cmd.beginRenderPass(.{
+        .color_attachments = &.{.{ .target = .{ .offscreen = color }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
+        .depth_stencil_attachment = null,
+        .size = size,
+    });
+    try cmd.setScissor(.{ .origin = .{ .x = 4, .y = 4 }, .size = .{ .width = 8, .height = 8 } });
+    // Past the attachment's edge is legal — it clips there.
+    try cmd.setScissor(.{ .origin = .{ .x = 8, .y = 8 }, .size = .{ .width = 64, .height = 64 } });
+    try std.testing.expectError(error.InvalidScissor, cmd.setScissor(.{ .origin = .{ .x = -1, .y = 0 }, .size = .{ .width = 4, .height = 4 } }));
+    cmd.endRenderPass();
+
+    try backend.endRendering();
+    try backend.submit();
+    try backend.waitIdle();
+}

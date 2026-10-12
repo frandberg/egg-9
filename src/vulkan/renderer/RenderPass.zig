@@ -176,6 +176,14 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, slot, &.{set.handle}, &.{});
         }
 
+        pub fn setScissor(self: *const Self, rect: math.Recti) !void {
+            if (rect.origin.x < 0 or rect.origin.y < 0) return error.InvalidScissor;
+            self.cmd_buffer.setScissor(0, &.{vk.Rect2D{
+                .offset = .{ .x = rect.origin.x, .y = rect.origin.y },
+                .extent = .{ .width = rect.size.width, .height = rect.size.height },
+            }});
+        }
+
         pub fn setShaderConstants(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
             if (bytes.len == 0) return;
             const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;

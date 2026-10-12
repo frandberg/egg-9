@@ -1,3 +1,4 @@
+const math = @import("math");
 const Gpu = @import("../gpu/gpu.zig");
 
 const Buffer = Gpu.Buffer;
@@ -99,6 +100,17 @@ pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTar
     try self.vtab.copyOffscreenTargetToBuffer(self.ctx, target, buffer);
 }
 
+/// Restrict the draws that follow to `rect`, in pixels from the attachment's top-left, until the next
+/// call or the end of the render pass. `beginRenderPass` resets it to the whole viewport, so a pass
+/// that never calls this draws everywhere.
+///
+/// What a UI clips with: every ImGui draw command carries a clip rectangle. Negative origins are
+/// `error.InvalidScissor` rather than clamped — a caller computing one has a bug worth seeing — but
+/// a rect extending past the attachment is legal and simply clips there.
+pub fn setScissor(self: CommandBuffer, rect: math.Recti) !void {
+    try self.vtab.setScissor(self.ctx, rect);
+}
+
 pub fn setShaderConstants(self: CommandBuffer, layout: PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
     try self.vtab.setShaderConstants(self.ctx, layout, offset, bytes);
 }
@@ -124,6 +136,7 @@ pub const VTab = struct {
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
     copyOffscreenTargetToBuffer: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle, Buffer.Handle) anyerror!void,
+    setScissor: *const fn (*anyopaque, math.Recti) anyerror!void,
     setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) anyerror!void,
     draw: *const fn (*anyopaque, u32, u32, u32, u32) anyerror!void,
     drawIndexed: *const fn (*anyopaque, u32, u32, u32, i32, u32) anyerror!void,
