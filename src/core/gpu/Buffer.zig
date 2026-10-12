@@ -14,5 +14,8 @@ pub const Binding = enum(u8) {
     vertex,
     index,
     uniform,
+    /// Read and written by shaders, and **addressable**: `Context.gpuAddress` and
+    /// `CommandBuffer.gpuAddress` hand out its address for a shader to dereference, which is how
+    /// per-frame data reaches a shader without a descriptor — see `CommandBuffer.gpuAddress`.
     storage,
 };

@@ -23,6 +23,9 @@ host_readable: bool,
 size: u64,
 usage_set: UsageSet,
 current_usage: Usage,
+/// The buffer's GPU address, queried once at creation. Non-null exactly for `.storage` buffers,
+/// which are the addressable ones — see `Gpu.Buffer.Binding.storage`.
+device_address: ?u64,
 
 pub const UsageKind = enum {
     binding,
@@ -174,6 +177,13 @@ pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo)
     else
         null;
 
+    // Once, here: the address is fixed for the buffer's life, so a per-frame query would be a
+    // driver call for a value that never changes.
+    const device_address: ?u64 = if (create_info.usage_set.binding == .storage)
+        core_handles.device.getBufferDeviceAddress(&.{ .buffer = result.buffer })
+    else
+        null;
+
     return .{
         .handle = result.buffer,
         .allocation = result.allocation,
@@ -182,6 +192,7 @@ pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo)
         .size = create_info.size,
         .usage_set = create_info.usage_set,
         .current_usage = create_info.initial_usage,
+        .device_address = device_address,
     };
 }
 
@@ -313,7 +324,12 @@ fn flagsFromUsageSet(usage_set: UsageSet) vk.BufferUsageFlags {
         .vertex => usage_flags.vertex_buffer_bit = true,
         .index => usage_flags.index_buffer_bit = true,
         .uniform => usage_flags.uniform_buffer_bit = true,
-        .storage => usage_flags.storage_buffer_bit = true,
+        // Every storage buffer is addressable. A separate opt-in would be a second flag that has to
+        // agree with the first, for a usage bit that costs nothing on the hardware that has it.
+        .storage => {
+            usage_flags.storage_buffer_bit = true;
+            usage_flags.shader_device_address_bit = true;
+        },
     };
     return usage_flags;
 }

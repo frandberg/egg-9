@@ -78,6 +78,16 @@ pub fn createDynamicBuffer(self: Context, binding: Buffer.Binding, size: usize) 
     return buffer_handle;
 }
 
+/// A static storage buffer's address, for a shader to read through a pointer
+/// (`GL_EXT_buffer_reference`) rather than a descriptor. Stable for the buffer's lifetime.
+///
+/// A dynamic buffer is one allocation per frame slot and so has one address per slot; asking here
+/// is `error.DynamicBufferNeedsFrameScopedWrite`, for the reason `beginBufferWrite` gives it — use
+/// `CommandBuffer.gpuAddress`. Any binding but `.storage` is `error.BufferNotAddressable`.
+pub fn gpuAddress(self: Context, buffer_handle: Buffer.Handle) !u64 {
+    return try self.vtab.gpuAddress(self.ctx, buffer_handle);
+}
+
 pub fn beginBufferWrite(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize) !Buffer.WriteDesc {
     return try self.vtab.beginBufferWrite(self.ctx, buffer_handle, offset, size);
 }
@@ -296,6 +306,7 @@ pub const VTab = struct {
     resizeSurface: *const fn (*anyopaque, Surface.Handle, math.Size2Du) anyerror!void,
     createStaticBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
     createDynamicBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
+    gpuAddress: *const fn (*anyopaque, Buffer.Handle) anyerror!u64,
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,

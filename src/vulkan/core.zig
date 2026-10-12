@@ -198,6 +198,10 @@ pub fn Core(comptime cfg: VulkanConfig) type {
                 .physical_device = physical_device,
                 .device = device.handle,
                 .api_version = vk.API_VERSION_1_3,
+                // Must agree with the device feature, which `requirementsFromConfig` always asks
+                // for: VMA then allocates addressable buffers from memory flagged for it, and
+                // without this flag `vkGetBufferDeviceAddress` on one of them is a validation error.
+                .flags = .{ .buffer_device_address = true },
                 .get_instance_proc_addr = vkb.dispatch.vkGetInstanceProcAddr.?,
                 .get_device_proc_addr = vki.dispatch.vkGetDeviceProcAddr.?,
                 .allocation_callbacks = vk_allocator,
@@ -390,6 +394,7 @@ fn requirementsFromConfig(cfg: VulkanConfig) DeviceRequirements {
             .synchronization_2 = true,
             .timeline_semaphore = true,
             .descriptor_indexing = cfg.enable_rendering,
+            .buffer_device_address = true,
         },
     };
 }
@@ -633,6 +638,14 @@ pub const Features = struct {
     /// non-bindless drawing path to fall back to, and one would never run on a machine that offers
     /// these, so it would rot.
     descriptor_indexing: bool = true,
+    /// `bufferDeviceAddress`, which is how per-frame data reaches a shader: a storage buffer's
+    /// address pushed as a constant, read through `GL_EXT_buffer_reference`. Core in Vulkan 1.2 and
+    /// offered by MoltenVK, so requiring it rules out nothing that runs the rest of the engine.
+    ///
+    /// Required, like `descriptor_indexing`, and for the same reason: `BatchRenderer` pulls its quads
+    /// through an address and has no vertex-buffer path to fall back to. Required even headless,
+    /// because addresses are a property of buffers, not of drawing — compute will want them too.
+    buffer_device_address: bool = true,
 
     fn getSupported(instance: Instance, physical_device: vk.PhysicalDevice) !Features {
         var features_12: vk.PhysicalDeviceVulkan12Features = .{};
@@ -670,6 +683,7 @@ pub const Features = struct {
             features_12.shader_sampled_image_array_non_uniform_indexing == .true and
             features_12.descriptor_binding_sampled_image_update_after_bind == .true and
             features_12.descriptor_binding_update_unused_while_pending == .true;
+        supported_features.buffer_device_address = features_12.buffer_device_address == .true;
         return supported_features;
     }
 
@@ -684,6 +698,9 @@ pub const Features = struct {
             return false;
         }
         if (required.descriptor_indexing and !self.descriptor_indexing) {
+            return false;
+        }
+        if (required.buffer_device_address and !self.buffer_device_address) {
             return false;
         }
         return true;
@@ -710,6 +727,7 @@ pub const Features = struct {
         features12.shader_sampled_image_array_non_uniform_indexing = indexing;
         features12.descriptor_binding_sampled_image_update_after_bind = indexing;
         features12.descriptor_binding_update_unused_while_pending = indexing;
+        features12.buffer_device_address = if (self.buffer_device_address) .true else .false;
 
         if (self.dynamic_rendering) {
             features13.dynamic_rendering = .true;

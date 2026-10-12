@@ -273,6 +273,11 @@ pub fn RenderContext(comptime frames: u32) type {
             );
         }
 
+        fn gpuAddress(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle) anyerror!u64 {
+            const recorder = recorderFrom(ctx);
+            return try recorder.resource_manager.gpuAddress(buffer_handle, recorder.frame_index);
+        }
+
         fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, size: usize) anyerror!Gpu.Buffer.WriteDesc {
             const recorder = recorderFrom(ctx);
             return try recorder.resource_manager.beginFrameBufferWrite(buffer_handle, offset, size, recorder.frame_index);
@@ -312,6 +317,7 @@ pub fn RenderContext(comptime frames: u32) type {
             .bindIndexBuffer = &bindIndexBuffer,
             .bindShaderData = &bindShaderData,
             .offscreenTextureIndex = &offscreenTextureIndex,
+            .gpuAddress = &gpuAddress,
             .beginBufferWrite = &beginBufferWrite,
             .endBufferWrite = &endBufferWrite,
             .cancelBufferWrite = &cancelBufferWrite,

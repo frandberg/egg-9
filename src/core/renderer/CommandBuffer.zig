@@ -52,6 +52,21 @@ pub fn offscreenTextureIndex(
     return try self.vtab.offscreenTextureIndex(self.ctx, set, target);
 }
 
+/// The address of `buffer`'s allocation for the frame being recorded, for a shader to read through a
+/// pointer. Push it as a shader constant.
+///
+/// **This is how per-frame data reaches a shader.** A dynamic buffer is one allocation per frame
+/// slot, so a *descriptor* naming one would be frame-scoped — and frame-scoped descriptor writes are
+/// deliberately unsupported (see `src/engine/CLAUDE.md`). An address is a value, not a binding: it
+/// is pushed fresh with each frame's draws, so there is nothing to go stale and nothing to rewrite.
+/// Here rather than on `Context` because only the recorder knows the slot, as with
+/// `offscreenTextureIndex`. A static buffer has one address and is accepted here too.
+///
+/// Only `.storage` buffers are addressable (`error.BufferNotAddressable`).
+pub fn gpuAddress(self: CommandBuffer, buffer: Buffer.Handle) !u64 {
+    return try self.vtab.gpuAddress(self.ctx, buffer);
+}
+
 /// Lives here rather than on `Context` for the same reason `offscreenTextureIndex` does: a dynamic
 /// buffer is one allocation per frame slot, and only the recorder knows which slot is recording.
 /// Writing one through `Context` would land in a slot an earlier frame may still be reading, which is
@@ -104,6 +119,7 @@ pub const VTab = struct {
     bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) anyerror!void,
     bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) anyerror!void,
     offscreenTextureIndex: *const fn (*anyopaque, ShaderData.SetHandle, Gpu.OffscreenTarget.Handle) anyerror!u32,
+    gpuAddress: *const fn (*anyopaque, Buffer.Handle) anyerror!u64,
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,

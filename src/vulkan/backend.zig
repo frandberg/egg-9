@@ -250,6 +250,11 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             try self.resource_manager.createDynamicBuffer(buffer_handle, binding, size);
         }
 
+        fn gpuAddress(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle) anyerror!u64 {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            return try self.resource_manager.gpuAddress(buffer_handle, null);
+        }
+
         fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, size: usize) anyerror!Gpu.Buffer.WriteDesc {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.lockUploads();
@@ -455,6 +460,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             .resizeSurface = &resizeSurface,
             .createStaticBuffer = &createStaticBuffer,
             .createDynamicBuffer = &createDynamicBuffer,
+            .gpuAddress = &gpuAddress,
             .beginBufferWrite = &beginBufferWrite,
             .endBufferWrite = &endBufferWrite,
             .cancelBufferWrite = &cancelBufferWrite,

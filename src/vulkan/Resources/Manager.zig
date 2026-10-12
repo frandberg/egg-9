@@ -319,6 +319,13 @@ pub fn ResourceManager(comptime frames: u32) type {
             return try slots.forFrame(frame_index);
         }
 
+        /// The address of `buffer_handle`'s allocation for a frame. `null` means "not inside a frame",
+        /// which a dynamic buffer rejects for the reason `getBuffer` does.
+        pub fn gpuAddress(self: *const Self, buffer_handle: BufferHandle, frame_index: ?usize) !u64 {
+            const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
+            return buffer.device_address orelse error.BufferNotAddressable;
+        }
+
         /// `frame_index` names the slot to write. Null means "not inside a frame", which is legal only for
         /// a buffer with a single slot — a per-frame buffer rejects it rather than defaulting to slot 0.
         pub fn beginBufferWrite(self: *Self, transfer_ctx: *TransferContext, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: ?usize) !Gpu.Buffer.WriteDesc {

@@ -39,6 +39,7 @@ test {
     // `RenderContext.zig`.
     _ = @import("tests/harness.zig");
     _ = @import("tests/bindless.zig");
+    _ = @import("tests/buffer_address.zig");
     _ = @import("tests/buffers.zig");
     _ = @import("tests/frames.zig");
     _ = @import("tests/limits.zig");
