@@ -48,6 +48,13 @@ pub const BodyDesc = struct {
     mask: u32 = std.math.maxInt(u32),
     gravity_scale: f32 = 1,
     linear_damping: f32 = 0,
+
+    /// Where this body's collider is for an entity at `position`, turned by `rotation` and scaled by
+    /// `scale`: the collider `World.addFromDesc` makes, placed. What an editor outlines a body with,
+    /// so the outline is where the body collides rather than a second copy of the placement rule.
+    pub fn placed(self: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f) shapes.Placed {
+        return shapes.Placed.place(self.collider.scaled(entity_scale), position, rotation);
+    }
 };
 
 /// A body's identity in a `World`. Distinct from `EntityHandle` though built the same way, so a body
@@ -843,6 +850,17 @@ test "a body from a description carries every authored field, and its placement 
     const big = world.get(try world.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0, .{ .x = 2, .y = -1 }, 78)).?;
     try std.testing.expectEqual(Vec2f{ .x = 4, .y = 0.5 }, big.collider.shape.box.half_extents);
     try std.testing.expectEqual(Vec2f{ .x = 2, .y = 0.5 }, desc.collider.shape.box.half_extents);
+}
+
+test "a description placed is where the body made from it collides" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    const desc = BodyDesc{ .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 0.5 } } }, .offset = .{ .x = 0.5, .y = 0 } } };
+    const position = Vec2f{ .x = 3, .y = -1 };
+    const entity_scale = Vec2f{ .x = -2, .y = 1.5 };
+    const handle = try world.addFromDesc(desc, position, 0.3, entity_scale, 7);
+    const body = world.get(handle).?;
+    try std.testing.expectEqual(shapes.Placed.place(body.collider, body.position, body.rotation), desc.placed(position, 0.3, entity_scale));
 }
 
 test "layers filter symmetrically" {

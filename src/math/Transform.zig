@@ -46,6 +46,21 @@ pub const Transform2D = struct {
         return result;
     }
 
+    /// Whether `point` is on the unit quad under this transform — where a quad drawn with it covers.
+    /// Exact for a turned quad, not its bounding box; a quad with no area contains nothing.
+    pub fn contains(self: Transform2D, point: Vec2f) bool {
+        const c = @cos(self.rotation);
+        const s = @sin(self.rotation);
+        const dx = point.x - self.translation.x;
+        const dy = point.y - self.translation.y;
+        // Turned back, then measured against the half-extents: a negative scale (a flip) covers the
+        // same area as a positive one.
+        const local_x = dx * c + dy * s;
+        const local_y = -dx * s + dy * c;
+        return @abs(local_x) <= @abs(self.scale.x) * 0.5 and @abs(local_y) <= @abs(self.scale.y) * 0.5 and
+            self.scale.x != 0 and self.scale.y != 0;
+    }
+
     pub fn inverseMat4(self: Transform2D) Mat4f {
         const c = @cos(self.rotation);
         const s = @sin(self.rotation);
@@ -80,6 +95,18 @@ test "a transform's corners are where its matrix puts the unit quad's" {
         try std.testing.expectApproxEqAbs(m[0][0] * local[0] + m[1][0] * local[1] + m[3][0], corner.x, 1e-5);
         try std.testing.expectApproxEqAbs(m[0][1] * local[0] + m[1][1] * local[1] + m[3][1], corner.y, 1e-5);
     }
+}
+
+test "a turned quad contains its own area, not its bounding box's corners" {
+    // A unit square turned 45° is the diamond |x| + |y| <= 0.707: (0.6, 0.3) is inside its bounding
+    // box (half-width 0.707) and outside the diamond; (0.3, 0.3) is inside both.
+    const diamond = Transform2D{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi / 4.0, .scale = .{ .x = 1, .y = 1 } };
+    try std.testing.expect(diamond.contains(.{ .x = 0.3, .y = 0.3 }));
+    try std.testing.expect(!diamond.contains(.{ .x = 0.6, .y = 0.3 }));
+    // Flipped, it covers the same place.
+    const flipped = Transform2D{ .translation = .{ .x = 2, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -2, .y = 1 } };
+    try std.testing.expect(flipped.contains(.{ .x = 2.9, .y = 0.4 }));
+    try std.testing.expect(!flipped.contains(.{ .x = 3.1, .y = 0 }));
 }
 
 test "Transform2D inverseMat4" {

@@ -398,6 +398,27 @@ keeps one out: it decides something only the game can — which is why there is 
   part that earns it is turning a parse failure into a log line naming the field and the entity
   (`Diagnostics.format`). `parse` stays the bytes-taking primitive. It unloads the bytes on every path; an app that wants them kept
   calls `parse` itself.
+- **`SceneDrawing.zig` is what an authored scene looks like, drawn from its components** — for
+  something that shows a scene without running its game (the editor's view; a level preview). Each
+  entity's quads, the rectangle it covers (`bounds`), the entity on top at a point (`pick`) and where
+  its bodies would collide (`colliders`), with each tilemap's quads, bodies and bounds cached until its
+  component or transform changes or `invalidate` says its cells did.
+  - **It draws in the order a game draws: tilemaps first, then sprites, each in scene order** (uuid
+    order, which every scene keeps). The sprite pass keeps submission order between equal depths, so
+    this order is what decides which of two is on top; the sandbox's game submits tiles before
+    entities the same way. The editor drew sprites first, in insertion order, before this existed —
+    stacking a crate and the ground, both at 0.5, one way while editing and the other in Play.
+  - **`pick` takes the nearest, and the later-drawn of two at one depth** (`Topmost`), which is what
+    the renderer puts on top. The editor's own picking took the first at a depth, the one underneath.
+  - **It was five copies of one rule in the editor**: drawn corners, box select, framing, picking and
+    the outlines each worked out sprite and tilemap rectangles themselves, picking through a
+    `physics.Collider` built for a point-in-rectangle test (`Transform2D.contains` now), and the
+    collider outlines restated `World.addFromDesc`'s placement (`BodyDesc.placed` now). It takes the
+    `AssetSet` per call rather than holding it: an app's state is moved after `onInit`, so a pointer
+    into it taken there would dangle.
+  - Tests: the walk order (tilemaps before sprites, uuid order) and `Topmost`, each inverted; drawing
+    itself needs atlases and so a device, and was checked by an editor probe painting a cell — the
+    map's drawing went from 69 quads to 70.
 - **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
   dependent, overshoots past 1) instead of `1 − exp(−rate·dt)`, and bounds that ignore the view's
@@ -610,7 +631,9 @@ keeps one out: it decides something only the game can — which is why there is 
   fields left out, because `Body` is generic over the game's `User` and an authored component cannot
   be: the file is written before any live handle exists. `World.addFromDesc(desc, position, rotation,
   scale, user)` copies every field by name; its test sets each one away from its default and fails if a
-  field is dropped.
+  field is dropped. **`BodyDesc.placed(position, rotation, scale)`** is the same collider placed —
+  what an editor outlines, so the outline is where the body collides; its test compares it with the
+  body `addFromDesc` made, and fails if the scale is dropped.
 - **A collider has its own dimensions, never the art's; the entity's authored scale applies — a
   reversal.** A sprite's drawn size is padded, trimmed, animated, and deriving a collider from it would
   let art changes move gameplay, which is why Box2D, Chipmunk and Godot give shapes their own

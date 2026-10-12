@@ -163,7 +163,7 @@ pub const Game = struct {
         var player: ?Player = null;
         var tiles: std.ArrayList(engine.Renderer2D.Quad) = .empty;
         errdefer tiles.deinit(allocator);
-        var level_bounds = math.AABB2f{ .min = .{ .x = std.math.inf(f32), .y = std.math.inf(f32) }, .max = .{ .x = -std.math.inf(f32), .y = -std.math.inf(f32) } };
+        var level_bounds = math.AABB2f.empty;
 
         // Building the live world is game code: what an authored entity becomes is this game's
         // decision. One pass, because no sprite refers to another — the two-pass recipe in
@@ -178,8 +178,7 @@ pub const Game = struct {
             const spin_speed = if (extras.spin) |spin| spin.speed else 0;
             const handle = try world.create(.{ .quad = quad, .tint = authored.sprite.tint, .spin_speed = spin_speed, .body = null, .role = extras.role });
             const position = transform.xy();
-            level_bounds.min = .{ .x = @min(level_bounds.min.x, position.x - 0.5), .y = @min(level_bounds.min.y, position.y - 0.5) };
-            level_bounds.max = .{ .x = @max(level_bounds.max.x, position.x + 0.5), .y = @max(level_bounds.max.y, position.y + 0.5) };
+            level_bounds = level_bounds.extend(.{ .x = position.x - 0.5, .y = position.y - 0.5 }).extend(.{ .x = position.x + 0.5, .y = position.y + 0.5 });
             if (extras.body) |desc| {
                 const body = try physics.addFromDesc(desc, position, transform.rotation, transform.scale, handle);
                 world.get(handle).?.body = body;
@@ -201,12 +200,7 @@ pub const Game = struct {
             const bodies = try engine.tilemap.addBodies(engine.EntityHandle, allocator, &physics, map, component, transform, handle);
             allocator.free(bodies);
 
-            // The far corners of the first and last cells.
-            for ([_][2]f32{ .{ -0.5, -0.5 }, .{ @as(f32, @floatFromInt(map.width)) - 0.5, @as(f32, @floatFromInt(map.height)) - 0.5 } }) |corner| {
-                const point = engine.tilemap.cellToWorld(transform, component.cell_size, corner[0], corner[1]);
-                level_bounds.min = .{ .x = @min(level_bounds.min.x, point.x), .y = @min(level_bounds.min.y, point.y) };
-                level_bounds.max = .{ .x = @max(level_bounds.max.x, point.x), .y = @max(level_bounds.max.y, point.y) };
-            }
+            for (engine.tilemap.bounds(map, component, transform).corners()) |corner| level_bounds = level_bounds.extend(corner);
         }
 
         var poses: [3]?math.Rectf = undefined;

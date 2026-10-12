@@ -33,11 +33,13 @@ integration's rules.
   (`engine.scene.componentOfType`).
   This replaced `editorView`, a per-game function mapping a fat struct to what the editor draws: the
   component types *are* that mapping, and every game would have written the same one.
-  - **Tilemaps are drawn, outlined and picked**: each map's quads are cached per entity and rebuilt
-    only when its component or transform changes, so a bad tileset name is reported once (in the
-    inspector) rather than logged every frame; its merged collider rectangles are outlined like any
-    body; and it is picked anywhere in the rectangle it covers, empty cells included — it is one
-    entity, and selecting it by its gaps would be a hunt for a tile.
+  - **The scene is drawn, outlined and picked through `engine.SceneDrawing`** — in the order the
+    game draws (tilemaps, then sprites, uuid order), so the edit view stacks equal-depth things as
+    Play does. Each map's quads are cached per entity and rebuilt only when its component or
+    transform changes, so a bad tileset name is reported once (in the inspector) rather than logged
+    every frame; its merged collider rectangles are outlined like any body; and it is picked anywhere
+    in the rectangle it covers, empty cells included — it is one entity, and selecting it by its gaps
+    would be a hunt for a tile.
   - **The editor holds a reference to each tilemap it draws** (through an `engine.AssetSet`, with its atlases), and decides
     whether to load by what it holds, not by whether the asset is loaded. Loads are counted
     (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads it, so
@@ -249,8 +251,7 @@ integration's rules.
     warning naming why.
   - **Painted cells reach the viewport, the outlines and Play with no rebuild**: after a stroke, an
     undo or a revert the changed maps are handed to the asset manager, whose `tilemap()` pointer is
-    the same before and after, and the editor's tile cache rebuilds a map's quads when its revision
-    moves. A playing game holds a counted reference to the same loaded map, so it sees the cells too.
+    the same before and after, and the drawing rebuilds that map's quads (`SceneDrawing.invalidate`). A playing game holds a counted reference to the same loaded map, so it sees the cells too.
   - **Save writes every changed map to its source** (`tilemap.write`, one row per line), and Revert
     reads them back. Unsaved is the history's, as for entities: a stroke is a command.
   - `TileEdits` is plain data — no asset manager in it — so what it decides (a palette index it lacks,
@@ -261,9 +262,10 @@ integration's rules.
     wrote `ground.json` with exactly one row changed and `level.json` byte-identical; Undo emptied it
     again in both and left the scene dirty, the save point being after the stroke. The file was restored
     from git afterwards.
-- **Picking is against the drawn rectangle, nearest `z` wins.** Every entity is drawn, not every one
-  collides, so colliders are the wrong thing to click. Smallest `z` is what is on top, since the
-  renderer draws farthest first. A click in the viewport goes through the image to a target pixel, then
+- **Picking is against the drawn rectangle, nearest `z` wins, and the later-drawn of two at one
+  depth** (`SceneDrawing.pick`). Every entity is drawn, not every one collides, so colliders are the
+  wrong thing to click. Smallest `z` is what is on top, since the renderer draws farthest first, and
+  between equal depths the one submitted later. A click in the viewport goes through the image to a target pixel, then
   `Orthographic.screenToWorld`; outlines go the other way through `worldToScreen` and the image.
 - **It owns its window, surface and `Renderer2D`**, as the sandbox does; the renderer draws into the
   viewport's target.

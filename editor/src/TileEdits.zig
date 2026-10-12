@@ -28,10 +28,9 @@ pub const Map = struct {
     saved: []u16,
     /// The source file, absolute.
     source_path: []const u8,
-    /// Changed since the asset manager last got a copy.
+    /// Changed since the asset manager last got a copy — and since what draws it was told
+    /// (`SceneDrawing.invalidate`).
     stale: bool = true,
-    /// Bumped by every change, so whatever caches what the map draws knows to rebuild.
-    revision: u32 = 0,
 
     /// The map as it is now, cells included. Borrowed from this store.
     pub fn current(self: *const Map) Tilemap {
@@ -106,12 +105,6 @@ pub fn get(self: *const TileEdits, handle: Handle) ?*Map {
     return self.maps.get(handle) orelse null;
 }
 
-/// What the map's quads were built from: 0 for one not edited.
-pub fn revision(self: *const TileEdits, handle: Handle) u32 {
-    const map = self.get(handle) orelse return 0;
-    return map.revision;
-}
-
 /// Set cell `(x, y)` to `value` — `n` for palette entry `n - 1`, 0 to clear. Whether anything changed;
 /// a value the palette has no entry for changes nothing.
 pub fn paint(self: *TileEdits, handle: Handle, x: u32, y: u32, value: u16) bool {
@@ -134,7 +127,6 @@ pub fn setCells(self: *TileEdits, handle: Handle, cells: []const u16) void {
 
 fn touch(map: *Map) void {
     map.stale = true;
-    map.revision +%= 1;
 }
 
 fn destroy(self: *TileEdits, map: *Map) void {
@@ -189,7 +181,6 @@ test "a painted cell shows in the map and makes it modified, until saved" {
     try std.testing.expect(map.current().tile(1, 0) != null);
     try std.testing.expect(map.modified());
     try std.testing.expect(map.stale);
-    try std.testing.expectEqual(@as(u32, 1), edits.revision(test_handle));
     // The same value again is no change.
     try std.testing.expect(!edits.paint(test_handle, 1, 0, 1));
     map.markSaved();

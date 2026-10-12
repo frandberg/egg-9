@@ -38,6 +38,7 @@ comptime {
 }
 const Components = Game.Components;
 const Scene = engine.scene.Scene(Components);
+const Drawing = engine.SceneDrawing(Components);
 const Entity = Scene.Entity;
 const EntityUuid = engine.scene.EntityUuid;
 
@@ -110,9 +111,9 @@ gizmo_local: bool = false,
 snap: bool = false,
 /// The grid's step in world units: where its lines are, and what a move snaps to.
 grid_step: f32 = 0.5,
-/// Each tilemap entity's quads, rebuilt only when its component or transform changes — so a bad
-/// sprite name in a tileset is logged once, not every frame.
-tile_cache: std.AutoHashMapUnmanaged(EntityUuid, TileCache) = .empty,
+/// The scene as it draws — quads in the game's order, drawn rectangles, colliders, picking — with
+/// each tilemap's quads cached (`engine.SceneDrawing`).
+drawing: Drawing,
 /// Each tilemap drawn, as read from its source and painted since (`TileEdits.zig`).
 tile_edits: TileEdits,
 brush: TileEdits.Brush = .{},
@@ -143,17 +144,6 @@ const Play = struct {
     paused: bool = false,
     /// While paused, call `update` exactly once more.
     step: bool = false,
-};
-
-const TileCache = struct {
-    component: engine.Tilemap,
-    transform: engine.scene.Transform,
-    /// The map's `TileEdits` revision the quads were built from: a stroke changes the cells and not the
-    /// component.
-    revision: u32,
-    /// Empty when the tilemap could not be built; the error is what `inspectorPanel` shows.
-    quads: []engine.Renderer2D.Quad,
-    failure: ?anyerror,
 };
 
 pub fn onInit(ctx: *RuntimeContext) !Application {
@@ -215,6 +205,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .scene = scene,
         .history = .init(ctx.allocator),
         .tile_edits = .init(ctx.allocator),
+        .drawing = .init(ctx.allocator, Game.art.world_per_pixel),
         .prng = .init(std.mem.readInt(u64, &seed, .little)),
     };
     app.setStatus("opened {s}", .{options.scene_path});
@@ -225,9 +216,7 @@ pub fn onDeinit(self: *Application) void {
     // The game first: it renders into the viewport's target, destroyed below.
     if (self.play) |*play| play.game.deinit();
     self.viewport.deinit();
-    var cached = self.tile_cache.valueIterator();
-    while (cached.next()) |entry| self.runtime_ctx.allocator.free(entry.quads);
-    self.tile_cache.deinit(self.runtime_ctx.allocator);
+    self.drawing.deinit();
     if (self.brush.stroke) |stroke| self.runtime_ctx.allocator.free(stroke.before);
     self.tile_edits.deinit();
     self.selection.deinit(self.runtime_ctx.allocator);
@@ -440,20 +429,9 @@ fn viewportWindow(self: *Application) !void {
     // handles on top, then the selection box.
     const draw_list = ig.getWindowDrawList().?;
     if (self.show_grid) self.drawGrid(draw_list);
-    var drawn = self.scene.query(&.{ transform_component, sprite_component });
-    while (drawn.next()) |item| {
-        const quad = self.resolve(item.uuid) catch continue;
-        try self.renderer.draw(quad);
-        self.drawOverlay(draw_list, item.uuid, quad);
-    }
-    if (tilemap_component) |component| {
-        var maps = self.scene.query(&.{ transform_component, component });
-        while (maps.next()) |item| {
-            const cache = try self.tiles(item.uuid);
-            for (cache.quads) |quad| try self.renderer.draw(quad);
-            self.drawTilemapOverlay(draw_list, item.uuid);
-        }
-    }
+    self.seedTilemaps();
+    try self.drawing.draw(&self.scene, &self.owned, &self.renderer);
+    try self.drawOverlays(draw_list);
     // After the outlines so the handles are on top, and before picking, which asks whether a click
     // was the gizmo's. While the brush is on, the left button is the brush's instead.
     const painting = try self.paintInput(draw_list);
@@ -978,15 +956,12 @@ fn selectAll(self: *Application) !void {
 
 /// Centre the view on the selection, and zoom out — within the zoom range — if it does not fit.
 fn frameSelection(self: *Application) void {
-    var bounds = math.AABB2f{ .min = .{ .x = std.math.inf(f32), .y = std.math.inf(f32) }, .max = .{ .x = -std.math.inf(f32), .y = -std.math.inf(f32) } };
+    var bounds = math.AABB2f.empty;
     for (self.selection.uuids()) |uuid| {
-        const corners = self.drawnCorners(uuid) orelse continue;
-        for (corners) |corner| {
-            bounds.min = .{ .x = @min(bounds.min.x, corner.x), .y = @min(bounds.min.y, corner.y) };
-            bounds.max = .{ .x = @max(bounds.max.x, corner.x), .y = @max(bounds.max.y, corner.y) };
-        }
+        const drawn = self.drawing.bounds(&self.scene, &self.owned, uuid) orelse continue;
+        for (drawn.corners()) |corner| bounds = bounds.extend(corner);
     }
-    if (bounds.min.x > bounds.max.x) return;
+    if (bounds.isEmpty()) return;
     var transform = self.camera.transform();
     transform.translation.x = (bounds.min.x + bounds.max.x) / 2;
     transform.translation.y = (bounds.min.y + bounds.max.y) / 2;
@@ -997,20 +972,6 @@ fn frameSelection(self: *Application) void {
     const needed = @max((bounds.max.x - bounds.min.x) / extent.width, (bounds.max.y - bounds.min.y) / extent.height) * 1.25;
     if (needed > 1) self.camera.zoomBy(1 / needed);
     if (self.camera_control.zoom_range) |range| self.camera.clampZoom(range[0], range[1]);
-}
-
-/// The world corners of what an entity draws: its sprite's quad, or the rectangle its tilemap covers.
-fn drawnCorners(self: *Application, uuid: EntityUuid) ?[4]math.Vec2f {
-    if (self.scene.has(uuid, transform_component) and self.scene.has(uuid, sprite_component)) {
-        const quad = self.resolve(uuid) catch return null;
-        return quad.transform.corners();
-    }
-    if (tilemap_component) |component| if (self.scene.get(uuid, component)) |tilemap| {
-        const transform = self.scene.get(uuid, transform_component) orelse return null;
-        const map = self.owned.tilemap(tilemap.map) orelse return null;
-        return engine.tilemap.bounds(map, tilemap.*, transform.*).corners();
-    };
-    return null;
 }
 
 fn deleteSelection(self: *Application) void {
@@ -1088,14 +1049,14 @@ fn inspectorPanel(self: *Application) void {
     // A name the atlas lacks — from an older export, or typed into the file — would otherwise show only
     // as the sprite vanishing from the viewport.
     if (self.scene.has(primary, transform_component) and self.scene.has(primary, sprite_component)) {
-        if (self.resolve(primary)) |_| {} else |err| {
+        if (self.drawing.sprite(&self.scene, &self.owned, primary)) |_| {} else |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
         }
     }
     if (tilemap_component) |component| if (self.scene.has(primary, component) and self.scene.has(primary, transform_component)) {
-        if (self.tile_cache.get(primary)) |cache| if (cache.failure) |err| {
+        if (self.drawing.failure(primary)) |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw tilemap: %s", @errorName(err).ptr);
-        };
+        }
     };
 }
 
@@ -1109,42 +1070,30 @@ fn selectionHas(self: *Application, comptime component: Scene.Component) enum { 
     return if (with == self.selection.count()) .all else .some;
 }
 
-/// The selection outline and collider shapes, drawn by ImGui over the viewport's image.
-fn drawOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityUuid, quad: engine.Renderer2D.Quad) void {
-    const selected = self.selection.contains(uuid);
-    if (selected) self.outline(draw_list, quad.transform.corners(), theme.selection, self.outlineWidth(uuid));
-    if (!self.show_colliders) return;
-    const component = body_component orelse return;
-    const body = self.scene.get(uuid, component) orelse return;
-    // Where the game puts the body: at the entity's transform, scaled and turned with it.
-    const transform = self.scene.get(uuid, transform_component).?;
-    const placed = engine.physics.Placed.place(body.collider.scaled(transform.scale), transform.xy(), transform.rotation);
-    const colour: u32 = if (selected) theme.collider_selected else theme.collider;
-    switch (placed) {
-        .circle => |circle| {
-            const centre = self.toScreen(circle.center);
-            const edge = self.toScreen(.{ .x = circle.center.x + circle.radius, .y = circle.center.y });
-            draw_list.addCircleEx(centre, @abs(edge.x - centre.x), colour, 0, 1.5);
-        },
-        .box => |box| self.outline(draw_list, box.corners(), colour, 1.5),
-    }
-}
-
-/// A tilemap's selection outline and its colliders — the bodies the game makes, from the same
-/// `engine.tilemap.bodies`, so a plank is outlined where it collides.
-fn drawTilemapOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityUuid) void {
-    const component = self.scene.get(uuid, tilemap_component.?).?.*;
-    const transform = self.scene.get(uuid, transform_component).?.*;
-    const map = self.owned.tilemap(component.map) orelse return;
-    const selected = self.selection.contains(uuid);
-    if (selected) self.outline(draw_list, engine.tilemap.bounds(map, component, transform).corners(), theme.selection, self.outlineWidth(uuid));
-    if (!self.show_colliders) return;
-    const bodies = engine.tilemap.bodies(self.runtime_ctx.allocator, map, component, transform) catch return;
-    defer self.runtime_ctx.allocator.free(bodies);
-    const colour: u32 = if (selected) theme.collider_selected else theme.collider;
-    for (bodies) |body| {
-        const placed = engine.physics.Placed.place(body.desc.collider.scaled(transform.scale), body.position, transform.rotation);
-        self.outline(draw_list, placed.box.corners(), colour, 1.5);
+/// The selection's outlines and every collider, drawn by ImGui over the viewport's image — from
+/// `SceneDrawing`, so an outline is where the entity draws and a collider where the game's body would
+/// be.
+fn drawOverlays(self: *Application, draw_list: *ig.DrawList) !void {
+    var shapes: std.ArrayList(engine.physics.Placed) = .empty;
+    defer shapes.deinit(self.runtime_ctx.allocator);
+    var entities = Drawing.walk(&self.scene);
+    while (entities.next()) |item| {
+        const selected = self.selection.contains(item.uuid);
+        if (selected) if (self.drawing.bounds(&self.scene, &self.owned, item.uuid)) |drawn| {
+            self.outline(draw_list, drawn.corners(), theme.selection, self.outlineWidth(item.uuid));
+        };
+        if (!self.show_colliders) continue;
+        shapes.clearRetainingCapacity();
+        try self.drawing.colliders(&self.scene, &self.owned, item.uuid, &shapes);
+        const colour: u32 = if (selected) theme.collider_selected else theme.collider;
+        for (shapes.items) |shape| switch (shape) {
+            .circle => |circle| {
+                const centre = self.toScreen(circle.center);
+                const edge = self.toScreen(.{ .x = circle.center.x + circle.radius, .y = circle.center.y });
+                draw_list.addCircleEx(centre, @abs(edge.x - centre.x), colour, 0, 1.5);
+            },
+            .box => |box| self.outline(draw_list, box.corners(), colour, 1.5),
+        };
     }
 }
 
@@ -1158,36 +1107,26 @@ fn outline(self: *Application, draw_list: *ig.DrawList, corners: [4]math.Vec2f, 
     draw_list.addQuadEx(self.toScreen(corners[0]), self.toScreen(corners[1]), self.toScreen(corners[2]), self.toScreen(corners[3]), colour, thickness);
 }
 
-/// A tilemap entity's quads, from the cache or rebuilt if its component or transform changed since.
-/// A failure is cached too, with no quads, so it is reported once rather than every frame.
-fn tiles(self: *Application, uuid: EntityUuid) !*TileCache {
-    const allocator = self.runtime_ctx.allocator;
-    const component = self.scene.get(uuid, tilemap_component.?).?.*;
-    const transform = self.scene.get(uuid, transform_component).?.*;
-    const revision = self.tile_edits.revision(component.map);
-    const entry = try self.tile_cache.getOrPut(allocator, uuid);
-    if (entry.found_existing) {
-        const same = std.meta.eql(entry.value_ptr.component, component) and std.meta.eql(entry.value_ptr.transform, transform);
-        if (same and entry.value_ptr.revision == revision) return entry.value_ptr;
-        allocator.free(entry.value_ptr.quads);
+/// Read each tilemap's source the first time the scene names it: its source replaces the loaded
+/// artifact, so what is shown, painted and saved is the committed file, whatever the last build made
+/// of it.
+fn seedTilemaps(self: *Application) void {
+    const component = tilemap_component orelse return;
+    var seeded = false;
+    var maps = self.scene.constQuery(&.{component});
+    while (maps.next()) |item| {
+        const map = @field(item, @tagName(component)).map;
+        if (self.tile_edits.known(map)) continue;
+        // Loaded first: the source replaces what the asset manager holds, which needs it held.
+        _ = self.owned.loadTilemap(map) catch |err| {
+            log.err("tilemap {f}: {t}", .{ map, err });
+            self.tile_edits.markUnreadable(map) catch {};
+            continue;
+        };
+        self.seedTiles(map);
+        seeded = true;
     }
-    entry.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision, .quads = &.{}, .failure = null };
-    entry.value_ptr.quads = self.buildTiles(component, transform) catch |err| {
-        entry.value_ptr.failure = err;
-        return entry.value_ptr;
-    };
-    return entry.value_ptr;
-}
-
-fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.scene.Transform) ![]engine.Renderer2D.Quad {
-    const map = try self.owned.loadTilemap(component.map);
-    // The first time a map is drawn, its source replaces the loaded artifact: what is shown, painted
-    // and saved is the committed file, whatever the last build made of it.
-    if (!self.tile_edits.known(component.map)) {
-        self.seedTiles(component.map);
-        self.syncTiles();
-    }
-    return engine.tilemap.buildQuads(self.runtime_ctx.allocator, &self.owned, map, component, transform, Game.art.world_per_pixel);
+    if (seeded) self.syncTiles();
 }
 
 /// Read `handle`'s source into `tile_edits`. A map whose source cannot be read is drawn from its
@@ -1222,6 +1161,7 @@ fn syncTiles(self: *Application) void {
             continue;
         };
         map.stale = false;
+        self.drawing.invalidate(entry.key_ptr.*);
     }
 }
 
@@ -1276,18 +1216,10 @@ fn inBox(self: *Application, a: math.Vec2f, b: math.Vec2f) ![]EntityUuid {
     const max = math.Vec2f{ .x = @max(a.x, b.x), .y = @max(a.y, b.y) };
     var found: std.ArrayList(EntityUuid) = .empty;
     errdefer found.deinit(self.runtime_ctx.allocator);
-    var drawn = self.scene.query(&.{ transform_component, sprite_component });
-    while (drawn.next()) |item| {
-        const quad = self.resolve(item.uuid) catch continue;
-        if (insideBox(self.toScreen(.{ .x = quad.transform.translation.x, .y = quad.transform.translation.y }), min, max)) try found.append(self.runtime_ctx.allocator, item.uuid);
-    }
-    if (tilemap_component) |component| {
-        var maps = self.scene.query(&.{ transform_component, component });
-        while (maps.next()) |item| {
-            const map = self.owned.tilemap(item.tilemap.map) orelse continue;
-            const centre = engine.tilemap.bounds(map, item.tilemap.*, item.transform.*).translation;
-            if (insideBox(self.toScreen(.{ .x = centre.x, .y = centre.y }), min, max)) try found.append(self.runtime_ctx.allocator, item.uuid);
-        }
+    var entities = Drawing.walk(&self.scene);
+    while (entities.next()) |item| {
+        const drawn = self.drawing.bounds(&self.scene, &self.owned, item.uuid) orelse continue;
+        if (insideBox(self.toScreen(.{ .x = drawn.translation.x, .y = drawn.translation.y }), min, max)) try found.append(self.runtime_ctx.allocator, item.uuid);
     }
     return found.toOwnedSlice(self.runtime_ctx.allocator);
 }
@@ -1296,51 +1228,13 @@ fn insideBox(point: ig.Vec2, min: math.Vec2f, max: math.Vec2f) bool {
     return point.x >= min.x and point.x <= max.x and point.y >= min.y and point.y <= max.y;
 }
 
-/// The nearest entity under a point in ImGui's coordinates, or `null` over empty space.
-///
-/// Nearest is smallest `z`: the renderer draws farthest first, so the smallest `z` is what is on top
-/// where the click landed. Tested against the sprite's drawn rectangle, not its collider — every
-/// entity is drawn, not every one collides.
+/// The entity drawn on top under a point in ImGui's coordinates, or `null` over empty space
+/// (`SceneDrawing.pick`: by drawn rectangle, nearest depth, and the later-drawn of two at one depth).
+/// A tilemap is picked anywhere in the rectangle it covers, empty cells included: it is one entity,
+/// and selecting it by its gaps would be a game of finding a tile.
 fn pick(self: *Application, cursor: math.Vec2f) ?EntityUuid {
     const world = self.camera.screenToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
-
-    var best: ?EntityUuid = null;
-    var best_z = std.math.inf(f32);
-    var drawn = self.scene.query(&.{ transform_component, sprite_component });
-    while (drawn.next()) |item| {
-        const uuid = item.uuid;
-        const quad = self.resolve(uuid) catch continue;
-        const t = quad.transform;
-        const bounds: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = @abs(t.scale.x) * 0.5, .y = @abs(t.scale.y) * 0.5 } } } };
-        if (!engine.physics.Placed.place(bounds, .{ .x = t.translation.x, .y = t.translation.y }, t.rotation).containsPoint(world)) continue;
-        if (t.translation.z < best_z) {
-            best_z = t.translation.z;
-            best = uuid;
-        }
-    }
-    // A tilemap is picked anywhere inside the rectangle it covers, empty cells included: it is one
-    // entity, and selecting it by its gaps would be a game of finding a tile.
-    if (tilemap_component) |component| {
-        var maps = self.scene.query(&.{ transform_component, component });
-        while (maps.next()) |item| {
-            const map = self.owned.tilemap(item.tilemap.map) orelse continue;
-            const t = engine.tilemap.bounds(map, item.tilemap.*, item.transform.*);
-            const bounds: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = @abs(t.scale.x) * 0.5, .y = @abs(t.scale.y) * 0.5 } } } };
-            if (!engine.physics.Placed.place(bounds, .{ .x = t.translation.x, .y = t.translation.y }, t.rotation).containsPoint(world)) continue;
-            if (t.translation.z < best_z) {
-                best_z = t.translation.z;
-                best = item.uuid;
-            }
-        }
-    }
-    return best;
-}
-
-/// The entity's sprite as the game draws it. The entity must have a transform and a sprite.
-fn resolve(self: *Application, uuid: EntityUuid) !engine.Renderer2D.Quad {
-    const transform = self.scene.get(uuid, transform_component).?.*;
-    const sprite = self.scene.get(uuid, sprite_component).?.*;
-    return self.owned.resolveSprite(sprite.ref, sprite.placement(transform, Game.art.world_per_pixel));
+    return self.drawing.pick(&self.scene, &self.owned, world);
 }
 
 fn undo(self: *Application) !void {

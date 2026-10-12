@@ -40,6 +40,28 @@ pub fn AABB2(comptime T: type) type {
             return self.min.x <= other.max.x and self.max.x >= other.min.x and
                 self.min.y <= other.max.y and self.max.y >= other.min.y;
         }
+
+        /// Nothing yet: `extend` by any point makes it that point. Floats only, since only they have an
+        /// infinity to start from.
+        pub const empty: @This() = blk: {
+            if (@typeInfo(T) != .float) @compileError("AABB2.empty needs a float type");
+            const inf = std.math.inf(T);
+            break :blk .{ .min = .{ .x = inf, .y = inf }, .max = .{ .x = -inf, .y = -inf } };
+        };
+
+        /// Whether nothing was ever added — still `empty`.
+        pub fn isEmpty(self: @This()) bool {
+            return self.min.x > self.max.x or self.min.y > self.max.y;
+        }
+
+        /// The box grown to hold `point` too: bounds gathered point by point, the hand-written
+        /// min/max pair every caller wrote.
+        pub fn extend(self: @This(), point: Vec2(T)) @This() {
+            return .{
+                .min = .{ .x = @min(self.min.x, point.x), .y = @min(self.min.y, point.y) },
+                .max = .{ .x = @max(self.max.x, point.x), .y = @max(self.max.y, point.y) },
+            };
+        }
     };
 }
 
@@ -115,4 +137,13 @@ pub fn aabb2FromQuad(quad: Quad2D) AABB2(f32) {
 fn isNumericType(comptime T: type) bool {
     const info = @typeInfo(T);
     return info == .int or info == .float;
+}
+
+test "a box gathered point by point holds every point and nothing more" {
+    var box = AABB2(f32).empty;
+    try std.testing.expect(box.isEmpty());
+    for ([_]Vec2f{ .{ .x = 1, .y = -2 }, .{ .x = -3, .y = 4 }, .{ .x = 0, .y = 0 } }) |point| box = box.extend(point);
+    try std.testing.expect(!box.isEmpty());
+    try std.testing.expectEqual(Vec2f{ .x = -3, .y = -2 }, box.min);
+    try std.testing.expectEqual(Vec2f{ .x = 1, .y = 4 }, box.max);
 }
