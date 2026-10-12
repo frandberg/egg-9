@@ -19,6 +19,9 @@ pub const BoundedString = bounded.BoundedString;
 
 pub const assert = asserts.assert;
 
+/// Where an application keeps a user's settings, per platform. See `paths.zig`.
+pub const paths = @import("paths.zig");
+
 pub fn bytesFromKB(kilobytes: usize) usize {
     return kilobytes * 1024;
 }
@@ -33,4 +36,5 @@ pub fn bytesFromGB(gigabytes: usize) usize {
 test {
     _ = @import("uuid.zig");
     _ = @import("bounded.zig");
+    _ = @import("paths.zig");
 }

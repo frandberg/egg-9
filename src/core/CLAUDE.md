@@ -14,6 +14,11 @@ Key pieces:
   `Application.zig`-style struct (with `onInit`/`onUpdate`/etc. methods) into the
   function-pointer interface. **`onInit` is the only place an app receives services** — everything
   else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.
+  - **`RuntimeContext.environ` is the process environment, read-only.** An app has to find things on
+    the user's machine — the editor's window layout lives in the user's settings directory
+    (`utils.paths.userConfigDir`, which takes the environment as an argument so every platform's
+    rule is testable anywhere). It is not a configuration channel: what the runtime decides from the
+    environment (`EGG9_TRANSFER_QUEUE`, the Vulkan SDK) stays the runtime's.
   - **`onEvent` returns nothing.** It returned a `bool` — "handled", for a layer stack that was never
     built — which the runtime discarded and every app answered `true`. Routing events between the
     things an app composes is the app's job (`Gui.captures` in the editor). An app still declaring

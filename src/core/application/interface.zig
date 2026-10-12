@@ -36,6 +36,10 @@ pub fn RuntimeContext(comptime config_value: Config) type {
     return struct {
         io: std.Io,
         allocator: std.mem.Allocator,
+        /// The process's environment, read-only. For what an app must find on the user's machine — a
+        /// settings directory (`utils.paths.userConfigDir`) — rather than for configuration the
+        /// runtime should decide.
+        environ: *const std.process.Environ.Map,
         controls: *RuntimeControls,
         services: RuntimeServices(config_value),
 

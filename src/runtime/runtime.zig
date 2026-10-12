@@ -23,6 +23,7 @@ pub fn Runtime(comptime config: Config) type {
     return struct {
         allocator: std.mem.Allocator,
         io: std.Io,
+        environ: *const std.process.Environ.Map,
 
         application: Application,
         application_state: ?*anyopaque = null,
@@ -77,6 +78,7 @@ pub fn Runtime(comptime config: Config) type {
             runtime.* = Self{
                 .allocator = allocator,
                 .io = io,
+                .environ = environ,
                 .application = core.application.reflect.applicationFor(config, App),
                 .application_state = null,
                 .frame_arena = undefined,
@@ -255,6 +257,7 @@ pub fn Runtime(comptime config: Config) type {
             var ctx: RuntimeContext = undefined;
             ctx.allocator = self.allocator;
             ctx.io = self.io;
+            ctx.environ = self.environ;
             ctx.controls = &self.controls;
             if (config.window_system != null) {
                 ctx.services.window_system = self.window_system.context();

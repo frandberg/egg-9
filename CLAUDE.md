@@ -34,7 +34,7 @@ else. If something the sandbox needs isn't reachable through
   conversion, the input fold's edges and focus rules, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, component scene save/load round-trips and queries through `engine.scene`, tilemap collider
-  merging and placement, the bounded inline containers, and the asset manager loading a scene and a
+  merging and placement, the bounded inline containers, each platform's settings directory, and the asset manager loading a scene and a
   tilemap headless from a real artifact root). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   modules to `addTests` in `build.zig` as they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it

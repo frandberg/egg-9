@@ -6,6 +6,10 @@ the runtime hands to an app.
 
 - `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc.config)` from the
   `app` module's `app_desc` (an `Application.Desc { application, config }`) and runs it.
+  - **It forwards the app's `std_options`** when the app's root module declares one. Only an
+    executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
+    root, so without the forward no app could see its own log. The editor's log panel is the reason.
+    A `logFn` has no context argument, so whatever it feeds is global by necessity.
 - `runtime.zig` defines `Runtime(comptime config: Config)`, a comptime-specialized struct that
   owns the fixed-timestep main loop: poll events → update → render → submit → present, gated at
   compile time by which services are enabled. It owns program lifecycle only — no game scene data.
