@@ -34,8 +34,8 @@ else. If something the sandbox needs isn't reachable through
   conversion, the input fold's edges and focus rules, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, component scene save/load round-trips and queries through `engine.scene`, tilemap collider
-  merging and placement, the bounded inline containers, each platform's settings directory, and the asset manager loading a scene and a
-  tilemap headless from a real artifact root, the inspector's walk through a headless ImGui frame,
+  merging and placement, the bounded inline containers, each platform's settings directory, the asset manager loading a scene and a
+  tilemap headless from a real artifact root, the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
   and the editor's own logic in `editor/src/tests.zig` — viewport mapping and input routing,
   selection, history, the clipboard, gizmo write-back, the grid, thumbnails, drag payloads and tile
   edits). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
@@ -534,9 +534,11 @@ Undone, roughly in the order they unblock each other:
 4. **Move `Application`/`RuntimeContext` out of `core` into `runtime`.** The asset manager already
    went; this is the obvious next one. It would let `RuntimeContext` hold concrete runtime types
    directly, so `Assets` would no longer need a `core`-level vtable for the sake of one
-   implementation. Pure cleanup — nothing is blocked on it. `engine.game.Shell` is the one engine
-   type that names `RuntimeContext` (`game.Services` deliberately does not); once the engine can no
-   longer see it, the shell moves up with it, and the game interface is untouched.
+   implementation. Pure cleanup — nothing is blocked on it, and since the architecture cleanup no game
+   names a `Config` either. `engine.game.Shell` is the one engine type that names `RuntimeContext`
+   (`game.Services` deliberately does not), so its home is the decision that comes with the move:
+   **a module above both engine and runtime**, not the runtime itself, which would then know game
+   types against its own rule.
 5. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is only a startup transient rather than a steady-state signal.
    - **This is where an `onSceneLoad` callback belongs, and not before.** It was proposed while scenes
@@ -557,6 +559,38 @@ public, its passes private, it owns its scene images and sizes them from the out
 each frame (`render(frame, camera, output)`). `WindowView` and `SceneTarget` are gone; apps own their
 window and surface. See `src/core/CLAUDE.md` (the global tables and why the old decision against
 them reversed) and `src/engine/CLAUDE.md` (`renderer2d/`).
+
+Also done: **an architectural cleanup**, checking that each concern sits in the module whose
+knowledge it is.
+- **Config left game code.** `core.Assets` is one type; GPU-only kinds fail with `error.NeedsGpu`. A
+  game is a plain type, with its art scale declared on it (`game.Art`). GPU capabilities are not
+  Vulkan tuning (`GpuConfig.rendering`/`presentation`).
+- **Ownership:**
+  - `Presentation` owns surfaces, and the runtime keeps them their window's size.
+  - Changing a loaded asset is an app's capability (`AssetEdits`), not a game's.
+  - Apps ask for a settings directory (`userConfigDir`), not the environment.
+  - Handle minting is atomic, and the remaining globals are named.
+- **One drawing of a scene:**
+  - one `AssetSet` for every kind;
+  - scenes kept in uuid order;
+  - `SceneDrawing` for showing an authored scene in the order a game draws it;
+  - `game.Hosted` for a hosted game's input and pause.
+- **Moves:**
+  - value walks to `engine.scene`;
+  - the gizmo's matrices to `imgui.gizmo`;
+  - sprite thumbnails to `Gui.drawSprite`;
+  - one input-routing rule (`InputState.forwards`);
+  - the editor split by concern, owning its build `Project`;
+  - the app's fixed time step.
+
+Every move kept its tests, and the sandbox's 120-frame body probe stayed byte-identical throughout.
+**Not done, and why:**
+- A `vulkan`↔`glfw` integration module: `vulkan_api` imports zglfw for one surface call — mechanical,
+  and low payoff while there is one backend pair.
+- `Input`'s one-implementation vtable: kept for replays, which deterministic physics makes plausible.
+- Moving the editor's `Viewport`, drag payloads and `LogBuffer` into shared modules: no second user
+  yet.
+- Per-game editor settings and bundle id.
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — though
 `AssetEdits.replaceTilemap` is the swap it would call for tilemaps, with nothing yet watching files — and

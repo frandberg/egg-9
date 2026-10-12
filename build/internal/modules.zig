@@ -185,7 +185,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/runtime/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ engine_import, vulkan_api_import, glfw_api_import, core_import, math_import, utils_import, asset_import, zigimg_import },
+        .imports = &.{ vulkan_api_import, glfw_api_import, core_import, math_import, asset_import, zigimg_import },
     });
 
     // `window_system_integration.zig` imports `glfw` unconditionally, and the zglfw *module* carries no

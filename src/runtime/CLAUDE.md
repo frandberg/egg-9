@@ -5,7 +5,11 @@ layering diagram and the project-wide design principles; `src/core/CLAUDE.md` ho
 the runtime hands to an app.
 
 - `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc.config)` from the
-  `app` module's `app_desc` (an `Application.Desc { application, config }`) and runs it.
+  `app` module's `app_desc` (an `Application.Desc { application, config, fixed_time_step }`) and runs
+  it.
+  - **The fixed time step is the app's** (`Desc.fixed_time_step`, 60 Hz by default): a game's physics is
+    tuned to its step. `Runtime.Desc` had the field and `main` always passed the default, so no app
+    could choose.
   - **It forwards the app's `std_options`** when the app's root module declares one. Only an
     executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
     root, so without the forward no app could see its own log. The editor's log panel is the reason.

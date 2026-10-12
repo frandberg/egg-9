@@ -1,7 +1,6 @@
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
-const engine = @import("egg-9");
 const ig = @import("dear_imgui");
 
 const Gpu = core.Gpu;

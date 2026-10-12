@@ -278,7 +278,8 @@ integration's rules.
   wrong thing to click. Smallest `z` is what is on top, since the renderer draws farthest first, and
   between equal depths the one submitted later. A click in the viewport goes through the image to a target pixel, then
   `Orthographic.screenToWorld`; outlines go the other way through `worldToScreen` and the image.
-- **It owns its window, surface and `Renderer2D`**, as the sandbox does; the renderer draws into the
+- **It owns its window, surface and `Renderer2D`**, as `engine.game.Shell` owns a window and surface
+  for a game (whose renderer is the game's); the editor's renderer draws into the
   viewport's target.
 - **The camera is the viewport's**: the wheel zooms about the cursor (`PanZoom`'s anchor), a middle- or
   right-button drag carries the view with the cursor (`PanZoom.drag`), the arrow keys pan while the
