@@ -15,6 +15,7 @@ const Catalog = @import("Catalog.zig");
 const Widgets = @import("widgets.zig").Widgets(config);
 const handles = @import("handles.zig");
 const payload = @import("payload.zig");
+const TileEdits = @import("TileEdits.zig");
 const AssetBrowser = @import("AssetBrowser.zig").AssetBrowser(config);
 const grid = @import("grid.zig");
 
@@ -113,6 +114,9 @@ tile_cache: std.AutoHashMapUnmanaged(EntityUuid, TileCache) = .empty,
 /// The editor's references to the tilemaps it draws — its own, not whether a map is loaded: a map
 /// a hosted game loaded is gone when the game unloads it.
 tilemaps: engine.TilemapSet(config),
+/// Each tilemap drawn, as read from its source and painted since (`TileEdits.zig`).
+tile_edits: TileEdits,
+brush: TileEdits.Brush = .{},
 show_demo: bool = false,
 /// The game, while the scene is playing; `null` while editing.
 play: ?Play = null,
@@ -145,6 +149,9 @@ const Play = struct {
 const TileCache = struct {
     component: engine.Tilemap,
     transform: engine.scene.Transform,
+    /// The map's `TileEdits` revision the quads were built from: a stroke changes the cells and not the
+    /// component.
+    revision: u32,
     /// Empty when the tilemap could not be built; the error is what `inspectorPanel` shows.
     quads: []engine.Renderer2D.Quad,
     failure: ?anyerror,
@@ -211,6 +218,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .tilemaps = tilemaps,
         .scene = scene,
         .history = .init(ctx.allocator),
+        .tile_edits = .init(ctx.allocator),
         .prng = .init(std.mem.readInt(u64, &seed, .little)),
     };
     app.setStatus("opened {s}", .{options.scene_path});
@@ -225,6 +233,8 @@ pub fn onDeinit(self: *Application) void {
     while (cached.next()) |entry| self.runtime_ctx.allocator.free(entry.quads);
     self.tile_cache.deinit(self.runtime_ctx.allocator);
     self.tilemaps.deinit();
+    if (self.brush.stroke) |stroke| self.runtime_ctx.allocator.free(stroke.before);
+    self.tile_edits.deinit();
     self.selection.deinit(self.runtime_ctx.allocator);
     self.history.deinit();
     self.scene.deinit();
@@ -453,9 +463,69 @@ fn viewportWindow(self: *Application) !void {
         }
     }
     // After the outlines so the handles are on top, and before picking, which asks whether a click
-    // was the gizmo's.
-    self.gizmoInput(draw_list);
-    self.viewportInput();
+    // was the gizmo's. While the brush is on, the left button is the brush's instead.
+    const painting = try self.paintInput(draw_list);
+    if (!painting) self.gizmoInput(draw_list);
+    self.viewportInput(painting);
+}
+
+/// The tile brush, on the primary selection's tilemap: the cell under the cursor outlined, a left drag
+/// painting the brush's tile, a right drag or Shift erasing. A stroke — press to release — is one undo
+/// step. Returns whether the brush has the mouse this frame.
+fn paintInput(self: *Application, draw_list: *ig.DrawList) !bool {
+    const target = self.paintTarget() orelse {
+        try self.endStroke();
+        return false;
+    };
+    const map = self.tile_edits.get(target.tilemap.map) orelse return false;
+    const io = ig.getIO().?;
+    const world = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
+    const current = map.current();
+    const cell = engine.tilemap.cellAt(&current, target.transform, target.tilemap.cell_size, world);
+    const erasing = ig.isMouseDown(.right) or io.key_shift;
+
+    if (self.viewport.hovered and (ig.isMouseClicked(.left) or ig.isMouseClicked(.right)) and self.brush.stroke == null) {
+        self.brush.stroke = .{ .map = target.tilemap.map, .before = try self.runtime_ctx.allocator.dupe(u16, map.cells) };
+    }
+    if (self.brush.stroke != null and (ig.isMouseDown(.left) or ig.isMouseDown(.right))) {
+        if (cell) |at| _ = self.tile_edits.paint(target.tilemap.map, at.x, at.y, if (erasing) 0 else self.brush.tile);
+        self.syncTiles();
+    } else try self.endStroke();
+
+    if (cell) |at| {
+        const x: f32 = @floatFromInt(at.x);
+        const y: f32 = @floatFromInt(at.y);
+        const size = target.tilemap.cell_size;
+        const corners = [4]math.Vec2f{
+            engine.tilemap.cellToWorld(target.transform, size, x - 0.5, y - 0.5),
+            engine.tilemap.cellToWorld(target.transform, size, x + 0.5, y - 0.5),
+            engine.tilemap.cellToWorld(target.transform, size, x + 0.5, y + 0.5),
+            engine.tilemap.cellToWorld(target.transform, size, x - 0.5, y + 0.5),
+        };
+        self.outline(draw_list, corners, if (erasing) theme.collider else theme.selection, 2);
+    }
+    return true;
+}
+
+/// The tilemap the brush paints: the primary selection's, while painting is on and it can be painted.
+fn paintTarget(self: *Application) ?struct { tilemap: engine.Tilemap, transform: engine.scene.Transform } {
+    if (!self.brush.painting) return null;
+    const component = tilemap_component orelse return null;
+    const primary = self.selection.primary orelse return null;
+    const tilemap = self.scene.get(primary, component) orelse return null;
+    const transform = self.scene.get(primary, transform_component) orelse return null;
+    if (self.tile_edits.get(tilemap.map) == null) return null;
+    return .{ .tilemap = tilemap.*, .transform = transform.* };
+}
+
+/// The stroke under way is over: what it painted joins the open session as one change.
+fn endStroke(self: *Application) !void {
+    const stroke = self.brush.stroke orelse return;
+    self.brush.stroke = null;
+    defer self.runtime_ctx.allocator.free(stroke.before);
+    const map = self.tile_edits.get(stroke.map) orelse return;
+    if (std.mem.eql(u16, stroke.before, map.cells)) return;
+    try self.history.recordTiles(stroke.map, stroke.before, map.cells);
 }
 
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
@@ -560,16 +630,18 @@ fn drawGrid(self: *Application, draw_list: *ig.DrawList) void {
 /// The edit view's controls, over the viewport: the wheel zooms about the cursor, a middle- or
 /// right-button drag carries the view with the cursor, the arrow keys pan while the window has the
 /// keyboard, and a left click picks.
-fn viewportInput(self: *Application) void {
+fn viewportInput(self: *Application, painting: bool) void {
     const io = ig.getIO().?;
     const mouse = math.Vec2f{ .x = io.mouse_pos.x, .y = io.mouse_pos.y };
-    self.selectInput(mouse);
+    // While painting the left button and the right are the brush's: no picking, and only the middle
+    // button pans.
+    if (!painting) self.selectInput(mouse);
     if (self.viewport.hovered) {
         if (io.mouse_wheel != 0) self.camera_control.apply(&self.camera, .{
             .scroll = io.mouse_wheel,
             .anchor = .{ .pixel = self.viewport.pixelAt(mouse), .target_size = self.viewport.size },
         }, self.dt);
-        if (ig.isMouseClicked(.middle) or ig.isMouseClicked(.right)) self.panning = true;
+        if (ig.isMouseClicked(.middle) or (!painting and ig.isMouseClicked(.right))) self.panning = true;
     }
     if (self.panning) {
         if (!ig.isMouseDown(.middle) and !ig.isMouseDown(.right)) {
@@ -858,6 +930,7 @@ fn shortcuts(self: *Application) !void {
     if (ig.shortcut(@intFromEnum(ig.Key.e), global)) self.gizmo_operation = .rotate;
     if (ig.shortcut(@intFromEnum(ig.Key.r), global)) self.gizmo_operation = .scale;
     if (ig.shortcut(@intFromEnum(ig.Key.g), global)) self.show_grid = !self.show_grid;
+    if (ig.shortcut(@intFromEnum(ig.Key.b), global)) self.brush.painting = !self.brush.painting;
 }
 
 /// Where a pasted or duplicated entity lands relative to its original: off to one side, so the copy
@@ -968,7 +1041,7 @@ fn inspectorPanel(self: *Application) void {
         ig.textDisabled("(%d selected)", @as(c_int, @intCast(self.selection.count())));
     }
 
-    var widgets: Widgets = .{ .catalog = &self.catalog, .atlases = &self.atlases, .gui = self.gui, .filter = &self.sprite_filter };
+    var widgets: Widgets = .{ .catalog = &self.catalog, .atlases = &self.atlases, .gui = self.gui, .filter = &self.sprite_filter, .brush = &self.brush, .tile_edits = &self.tile_edits };
     const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
 
     // One header per component every selected entity has, showing the primary's. An edit is made to
@@ -1099,12 +1172,14 @@ fn tiles(self: *Application, uuid: EntityUuid) !*TileCache {
     const allocator = self.runtime_ctx.allocator;
     const component = self.scene.get(uuid, tilemap_component.?).?.*;
     const transform = self.scene.get(uuid, transform_component).?.*;
+    const revision = self.tile_edits.revision(component.map);
     const entry = try self.tile_cache.getOrPut(allocator, uuid);
     if (entry.found_existing) {
-        if (std.meta.eql(entry.value_ptr.component, component) and std.meta.eql(entry.value_ptr.transform, transform)) return entry.value_ptr;
+        const same = std.meta.eql(entry.value_ptr.component, component) and std.meta.eql(entry.value_ptr.transform, transform);
+        if (same and entry.value_ptr.revision == revision) return entry.value_ptr;
         allocator.free(entry.value_ptr.quads);
     }
-    entry.value_ptr.* = .{ .component = component, .transform = transform, .quads = &.{}, .failure = null };
+    entry.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision, .quads = &.{}, .failure = null };
     entry.value_ptr.quads = self.buildTiles(component, transform) catch |err| {
         entry.value_ptr.failure = err;
         return entry.value_ptr;
@@ -1114,7 +1189,48 @@ fn tiles(self: *Application, uuid: EntityUuid) !*TileCache {
 
 fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.scene.Transform) ![]engine.Renderer2D.Quad {
     const map = try self.tilemaps.load(component.map);
+    // The first time a map is drawn, its source replaces the loaded artifact: what is shown, painted
+    // and saved is the committed file, whatever the last build made of it.
+    if (!self.tile_edits.known(component.map)) {
+        self.seedTiles(component.map);
+        self.syncTiles();
+    }
     return engine.tilemap.buildQuads(config, self.runtime_ctx.allocator, &self.atlases, map, component, transform, game.world_per_pixel);
+}
+
+/// Read `handle`'s source into `tile_edits`. A map whose source cannot be read is drawn from its
+/// artifact and cannot be painted, with a warning saying why.
+fn seedTiles(self: *Application, handle: engine.asset.TilemapHandle) void {
+    self.readTiles(handle) catch |err| {
+        log.warn("tilemap {f}: cannot read its source ({t}); it is drawn as built and cannot be painted", .{ handle, err });
+        self.tile_edits.markUnreadable(handle) catch {};
+    };
+}
+
+fn readTiles(self: *Application, handle: engine.asset.TilemapHandle) !void {
+    const allocator = self.runtime_ctx.allocator;
+    const entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, handle) orelse return error.NotInRegistry;
+    const path = try std.fs.path.join(allocator, &.{ std.fs.path.dirname(options.registry_path) orelse ".", entry.source_path });
+    defer allocator.free(path);
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(self.runtime_ctx.io, path, allocator, .limited(16 << 20));
+    defer allocator.free(bytes);
+    try self.tile_edits.seed(handle, path, bytes);
+}
+
+/// Hand every map changed since — painted, undone, re-read — to the asset manager, so the viewport,
+/// the outlines and a playing game all see it.
+fn syncTiles(self: *Application) void {
+    var it = self.tile_edits.maps.iterator();
+    while (it.next()) |entry| {
+        const map = entry.value_ptr.* orelse continue;
+        if (!map.stale) continue;
+        const current = map.current();
+        self.runtime_ctx.assets().replaceTilemap(entry.key_ptr.*, &current) catch |err| {
+            log.err("tilemap {f}: {t}", .{ entry.key_ptr.*, err });
+            continue;
+        };
+        map.stale = false;
+    }
 }
 
 /// World to ImGui's coordinates: through the camera to the target's pixels, then through the image.
@@ -1236,13 +1352,17 @@ fn resolve(self: *Application, uuid: EntityUuid) !engine.Renderer2D.Quad {
 }
 
 fn undo(self: *Application) !void {
-    try self.history.undo(&self.scene);
+    try self.endStroke();
+    try self.history.undo(&self.scene, &self.tile_edits);
     self.selection.prune(&self.scene);
+    self.syncTiles();
 }
 
 fn redo(self: *Application) !void {
-    try self.history.redo(&self.scene);
+    try self.endStroke();
+    try self.history.redo(&self.scene, &self.tile_edits);
     self.selection.prune(&self.scene);
+    self.syncTiles();
 }
 
 fn save(self: *Application) !void {
@@ -1259,8 +1379,23 @@ fn save(self: *Application) !void {
         self.setStatus("save failed: {t}", .{err});
         return;
     };
+    // Every painted map to its source, which the next build turns into the artifact the game ships.
+    var maps_saved: usize = 0;
+    for (self.tile_edits.maps.values()) |held| {
+        const map = held orelse continue;
+        if (!map.modified()) continue;
+        var map_out: std.Io.Writer.Allocating = .init(self.runtime_ctx.allocator);
+        defer map_out.deinit();
+        try map.current().write(&map_out.writer);
+        std.Io.Dir.cwd().writeFile(self.runtime_ctx.io, .{ .sub_path = map.source_path, .data = map_out.written() }) catch |err| {
+            self.setStatus("save failed: {s}: {t}", .{ map.source_path, err });
+            return;
+        };
+        map.markSaved();
+        maps_saved += 1;
+    }
     self.history.markSaved();
-    self.setStatus("saved {d} entities", .{self.scene.count()});
+    self.setStatus("saved {d} entities and {d} tilemaps", .{ self.scene.count(), maps_saved });
 }
 
 fn revert(self: *Application) !void {
@@ -1271,6 +1406,10 @@ fn revert(self: *Application) !void {
     self.scene.deinit();
     self.scene = reloaded;
     self.selection.prune(&self.scene);
+    // The painted maps back to their sources, too: a revert is of everything unsaved.
+    try self.endStroke();
+    for (self.tile_edits.maps.keys()) |handle| self.seedTiles(handle);
+    self.syncTiles();
     // A scene reloaded from disk starts a history of its own: undoing into the discarded edits would
     // apply them to a scene they were not made against.
     self.history.reset();

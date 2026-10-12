@@ -35,8 +35,10 @@ else. If something the sandbox needs isn't reachable through
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, component scene save/load round-trips and queries through `engine.scene`, tilemap collider
   merging and placement, the bounded inline containers, each platform's settings directory, and the asset manager loading a scene and a
-  tilemap headless from a real artifact root, and the editor's own logic in `editor/src/tests.zig` —
-  viewport mapping and input routing so far). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
+  tilemap headless from a real artifact root, the inspector's walk through a headless ImGui frame,
+  and the editor's own logic in `editor/src/tests.zig` — viewport mapping and input routing,
+  selection, history, the clipboard, gizmo write-back, the grid, thumbnails, drag payloads and tile
+  edits). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   modules to `addTests` in `build.zig` as they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
@@ -426,10 +428,8 @@ engine's components by type and edits each under its own header, and tints becam
 colour is known by type too. A ground of many tiles is one entity with a `Tilemap` component, its
 cells in a new `tilemap` asset kind (validated by the build), drawn as quads and collided as merged
 rectangles — the sandbox's ground went from 69 entities and 23 bodies to one entity and 2 bodies.
-See `src/engine/CLAUDE.md`'s `scene/` and `tilemap/` sections and `src/assets/CLAUDE.md`. **Next:**
-the rest of the editor round on top of components (viewport window — play moves into it —
-undo/redo, multi-select, clipboard, grid and snapping, ImGuizmo gizmos per component, a sprite
-browser and a tile brush). Play mode is done; see the next paragraph.
+See `src/engine/CLAUDE.md`'s `scene/` and `tilemap/` sections and `src/assets/CLAUDE.md`. The editor
+round on top of components is done too; see the editor paragraph below.
 
 Also done: **the game split from the program that hosts it** (`engine.game`; design and rejected
 options in `docs/design/game-shell.md`). A game is `Game(config)`: logic over a live world it
@@ -459,9 +459,39 @@ backends; a reflected inspector; picking; save to the scene source, verified byt
 way the window system gained framebuffer/window size, content scale, cursor shapes and the
 clipboard (and the Retina half-resolution scene target was fixed), `CommandBuffer` gained
 `setScissor`, the camera `screenToWorld`/`worldToScreen`, and each app's default-build manifest its
-own directory. Next for the editor: undo/redo, an asset browser, viewport gizmos — and scene schema
-export, which would let one editor binary open any game's scenes (playing them still needs the
-game, so play stays per-game).
+own directory.
+
+Also done: **the editor round.**
+- **The window:** the scene lives in a dockable viewport window, and play runs inside it. The default
+  layout has three columns, the panels tabbed under the viewport, and is remembered in the user's
+  settings directory. The theme is dark gray with red for whatever is active, and the font is Inter.
+  There is a Log panel, and nothing unsaved is lost without asking.
+- **Editing:**
+  - Undo and redo work by diffing the scene, with tile strokes reported to the history instead.
+  - Selection takes several entities; there are a clipboard of scene fragments and shortcuts.
+  - The inspector has typed panels for the engine's components and pickers for assets, and edits the
+    whole selection leaf by leaf.
+  - ImGuizmo's handles move, turn and scale, with a grid and snapping onto it.
+  - An Assets panel drags sprites and tilemaps into the scene.
+  - A tile brush paints maps read from their sources, and the painted cells play without a rebuild.
+- **The engine features it took:**
+  - `Transform.scale`, applied everywhere.
+  - One-way and inset tiles.
+  - `Gui.imageRef` for offscreen targets, and `Gui.Desc`'s clear colour, style hook, font and image
+    filter.
+  - `RuntimeContext.environ` and `utils.paths.userConfigDir`, and an app's `std_options` forwarded.
+  - ImGuizmo behind a C shim.
+  - `inspector.Inspector(Overrides)` and `copyChanged`.
+  - `Scene.canonicalCopy`/`insertCopies`, `scene.eql`, and `Assets.replaceTilemap`.
+
+The sandbox's platforms and foreground grass became two tilemap entities. See `editor/CLAUDE.md` for
+each piece and how it was checked. **Next for the editor:**
+- scene schema export, which would let one editor binary open any game's scenes (playing them still
+  needs the game, so play stays per-game);
+- prefabs;
+- mixed values shown in a multi-selection;
+- a brush that grows a map;
+- detaching the view to the editor's camera during play.
 
 Also done: `Renderer2D` — the 2D chain owned in one place (since made private; see the rendering
 cleanup below) — and tiled parallax background layers behind the sprites. The sprite pass gained `filter`
@@ -522,7 +552,9 @@ each frame (`render(frame, camera, output)`). `WindowView` and `SceneTarget` are
 window and surface. See `src/core/CLAUDE.md` (the global tables and why the old decision against
 them reversed) and `src/engine/CLAUDE.md` (`renderer2d/`).
 
-Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload, and drawing an offscreen
+Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — though
+`Assets.replaceTilemap` is the swap it would call for tilemaps, with nothing yet watching files — and
+drawing an offscreen
 target as a sprite — every sampled target has global indices now, so it is a quad carrying a target
 handle resolved on the recorder, waiting for a user. Global table elements are reclaimed when a
 texture is destroyed, but nothing decides *when* to destroy — that is eviction, and it belongs with

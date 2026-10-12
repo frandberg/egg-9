@@ -42,10 +42,12 @@ pub fn parse(allocator: std.mem.Allocator, registry_bytes: []const u8) !Catalog 
     var atlases: std.ArrayList(Atlas) = .empty;
     var tilemaps: std.ArrayList(Tilemap) = .empty;
     for (registry.entries.items) |entry| {
+        // Copied, both: a parsed string may point into `registry_bytes`, which the caller frees.
         const name = try arena.dupeSentinel(u8, entry.name, 0);
+        const source_path = try arena.dupe(u8, entry.source_path);
         switch (entry.handle()) {
-            .atlas => |handle| try atlases.append(arena, .{ .name = name, .handle = handle, .source_path = entry.source_path }),
-            .tilemap => |handle| try tilemaps.append(arena, .{ .name = name, .handle = handle, .source_path = entry.source_path }),
+            .atlas => |handle| try atlases.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
+            .tilemap => |handle| try tilemaps.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             else => {},
         }
     }
@@ -84,8 +86,12 @@ test "atlases and tilemaps are listed by name, and nothing else" {
         \\  { "name": "ground", "uuid": "4ab7401d-1de6-4e8a-885f-212047676bc6", "source_path": "tilemaps/ground.json", "metadata": { "tilemap": {} } }
         \\]
     ;
-    var catalog = try Catalog.parse(std.testing.allocator, registry);
+    // From a buffer freed straight after, as the editor reads the file: the catalog must hold nothing
+    // that points into it. (The testing allocator overwrites what is freed.)
+    const bytes = try std.testing.allocator.dupe(u8, registry);
+    var catalog = try Catalog.parse(std.testing.allocator, bytes);
     defer catalog.deinit();
+    std.testing.allocator.free(bytes);
     try std.testing.expectEqual(@as(usize, 2), catalog.atlases.len);
     try std.testing.expectEqualStrings("props", catalog.atlases[0].name);
     try std.testing.expectEqualStrings("tiles", catalog.atlases[1].name);

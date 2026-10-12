@@ -70,6 +70,11 @@ integration's rules.
     maps uuids to files and knows no names. An asset added with `asset-reg` while the editor runs
     appears at the next start, which is also when the build has made its artifact. No registry, no
     names — a warning, and uuids where names would be.
+  - **Every string is copied out of the registry's bytes**, which are freed once parsed: `std.json`'s
+    leaky parse leaves a string pointing into its input wherever it can. The names were copied and the
+    source paths were not, which the tile brush's probe found — every tilemap's source read as
+    `FileNotFound` from a freed path. The test parses from a buffer it frees first, and fails without
+    the copy.
   - **With several entities selected, the inspector shows the components all of them have**, the
     primary's values in them; an edit is made to the primary and carried to the others leaf by leaf
     (`inspector.copyChanged`), so dragging X moves each to that X and leaves its own Y — Unity's rule.
@@ -98,7 +103,7 @@ integration's rules.
     trip.
 - **Shortcuts** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut,
   paste, duplicate; A select all; Delete or Backspace delete; F frames the selection — centres the
-  view on it and zooms out until it fits, never in; W, E, R move, rotate, scale handles; G the grid. All are routed globally (`ImGuiInputFlags_RouteGlobal`),
+  view on it and zooms out until it fits, never in; W, E, R move, rotate, scale handles; G the grid; B the tile brush. All are routed globally (`ImGuiInputFlags_RouteGlobal`),
   so they work wherever the mouse is.
   - **None of them while a field takes text** (`io.want_text_input`): those keys are the field's own —
     its undo, its clipboard, its letters. ImGui's routing already ranks a focused field above a global
@@ -114,6 +119,11 @@ integration's rules.
     undoable by being edits. The cost is a copy and a compare of every entity per gesture, which an
     editor-sized scene affords many times a frame. The alternative, each action recording itself, is
     the kind of bookkeeping that is forgotten exactly once per new feature.
+  - **Tile strokes are the exception: reported, not diffed.** A map's cells live outside the scene
+    (`TileEdits`), and copying every map each gesture to diff it would be the one cost that grows with
+    the level. The brush knows when a stroke starts and ends, so it hands over the cells before and
+    after (`History.recordTiles`) and they join the open session — a stroke is one step, and one that
+    also moved an entity is still one. Undo and redo write them back through `TileEdits.setCells`.
   - **A session is a gesture**: opened as the frame's UI starts, committed once no widget is held
     (`ig.isAnyItemActive`), so dragging a value for two seconds is one step back. A session that
     changed nothing records nothing — compared by `scene.eql`, since an unchanged name with a
@@ -225,6 +235,31 @@ integration's rules.
   - **Checked** by a temporary patch that fed ImGui a press on the crate's tile and a drag into the
     viewport's centre: one crate entity, named "crate", under the drop point (to the point ImGui floors
     a cursor to), selected; one undo removed it and left the scene clean.
+- **Tilemaps are painted in the viewport (`TileEdits.zig`)**: Paint in a tilemap's panel, or B, and
+  the left button paints the tile picked from its palette's thumbnails, the right button or Shift
+  erases, the cell under the cursor outlined in the colour of what a press would do. Picking, the
+  gizmo and right-button panning give way while it is on; the middle button still pans. Painting is
+  inside the map: it does not grow.
+  - **Each map is read from its source file the first time the editor draws it**, and that is what
+    the asset manager then holds (`Assets.replaceTilemap`, `src/core/CLAUDE.md`). The loaded artifact is
+    whatever the last build made, and the source may be newer: painting on the artifact and saving
+    would write the stale copy plus the edits over it. So what is shown, painted, played and saved are
+    the same cells. A map whose source cannot be read is drawn as built and is not paintable, with a
+    warning naming why.
+  - **Painted cells reach the viewport, the outlines and Play with no rebuild**: after a stroke, an
+    undo or a revert the changed maps are handed to the asset manager, whose `tilemap()` pointer is
+    the same before and after, and the editor's tile cache rebuilds a map's quads when its revision
+    moves. A playing game holds a counted reference to the same loaded map, so it sees the cells too.
+  - **Save writes every changed map to its source** (`tilemap.write`, one row per line), and Revert
+    reads them back. Unsaved is the history's, as for entities: a stroke is a command.
+  - `TileEdits` is plain data — no asset manager in it — so what it decides (a palette index it lacks,
+    a cell off the map, modified since saved) is unit-tested, with the history's stroke test running on
+    a real one.
+  - **Checked** by a temporary patch that clicked the ground's empty cell with the brush on: the cell
+    filled in the editor's copy and the asset manager's; Play ran with it filled and Stop left it; Save
+    wrote `ground.json` with exactly one row changed and `level.json` byte-identical; Undo emptied it
+    again in both and left the scene dirty, the save point being after the stroke. The file was restored
+    from git afterwards.
 - **Picking is against the drawn rectangle, nearest `z` wins.** Every entity is drawn, not every one
   collides, so colliders are the wrong thing to click. Smallest `z` is what is on top, since the
   renderer draws farthest first. A click in the viewport goes through the image to a target pixel, then
@@ -280,8 +315,9 @@ integration's rules.
   - **The game draws itself, through its own camera, into the viewport**, where the edit view draws;
     overlays and picking are off while it plays, and clicks are the game's. The panels stay editable on
     the authored scene, and edits apply at the next Play.
-  - **Limits.** Only the scene's components play unsaved; an asset edit (a future tile brush's cells)
-    reaches play after a rebuild, since the game loads built artifacts. Two `Renderer2D`s are live
+  - **Limits.** What plays unsaved is the scene's components and the painted tiles (the brush hands
+    them to the asset manager, below); any other asset edit reaches play after a rebuild, since the
+    game loads built artifacts. Two `Renderer2D`s are live
     while playing, each with full-size scene images per frame in flight (about 150 MB extra at
     2560×1600 and three frames). Stop stalls once, destroying the game's renderer and background
     textures, which is affordable for a button press. Detaching the view to the editor's camera

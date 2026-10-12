@@ -15,6 +15,8 @@ const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Catalog = @import("Catalog.zig");
 const payload = @import("payload.zig");
+const TileEdits = @import("TileEdits.zig");
+const theme = @import("theme.zig");
 
 const ig = imgui.ig;
 const inspector = imgui.inspector;
@@ -31,6 +33,9 @@ pub fn Widgets(comptime config: engine.application.Config) type {
         gui: *imgui.Gui,
         /// What is typed into the sprite picker's filter, kept while it is open.
         filter: *[32:0]u8,
+        /// The tile brush, which a tilemap's panel turns on and chooses the tile of.
+        brush: *TileEdits.Brush,
+        tile_edits: *const TileEdits,
 
         pub fn handles(comptime T: type) bool {
             return T == engine.Sprite or T == engine.SpriteRef or T == engine.Tilemap;
@@ -154,7 +159,44 @@ pub fn Widgets(comptime config: engine.application.Config) type {
             changed = inspector.editBits("##layer", &value.layer) or changed;
             inspector.row("Mask");
             changed = inspector.editBits("##mask", &value.mask) or changed;
+            self.brushRows(value.map);
             return changed;
+        }
+
+        /// The brush: on or off (B), and which palette entry it paints, picked from thumbnails. The
+        /// cells it paints are the map's, not the component's, so none of this is a change to it.
+        fn brushRows(self: *Self, handle: engine.asset.TilemapHandle) void {
+            inspector.row("Paint");
+            const map = self.tile_edits.get(handle) orelse {
+                ig.textDisabled("its source could not be read; see the log");
+                return;
+            };
+            _ = ig.checkbox("##paint", &self.brush.painting);
+            ig.setItemTooltip("B. Left paints, right or Shift erases; a stroke is one undo step.");
+            if (!self.brush.painting) return;
+
+            inspector.row("Tile");
+            const palette = map.parsed.palette;
+            const atlas_handle = engine.asset.AtlasHandle.parse(map.parsed.atlas) catch null;
+            const atlas = if (atlas_handle) |found| self.view(found) else null;
+            const size = 2 * ig.getFrameHeight();
+            const spacing = ig.getStyle().?.item_spacing.x;
+            const per_row: usize = @max(1, @as(usize, @intFromFloat((ig.getContentRegionAvail().x + spacing) / (size + spacing))));
+            const draw_list = ig.getWindowDrawList().?;
+            for (palette, 0..) |entry, index| {
+                const tile: u16 = @intCast(index + 1);
+                ig.pushIDInt(@intCast(index));
+                defer ig.popID();
+                if (index % per_row != 0) ig.sameLine();
+                const origin = ig.getCursorScreenPos();
+                if (ig.invisibleButton("##tile", .{ .x = size, .y = size }, .{})) self.brush.tile = tile;
+                const max = ig.Vec2{ .x = origin.x + size, .y = origin.y + size };
+                draw_list.addRectFilled(origin, max, ig.getColorU32(if (ig.isItemHovered(.{})) .frame_bg_hovered else .frame_bg));
+                if (atlas) |loaded| if (loaded.find(entry.sprite)) |index_in_atlas| drawThumbnail(self.gui, draw_list, loaded, index_in_atlas, origin, size);
+                if (self.brush.tile == tile) draw_list.addRectEx(origin, max, theme.selection, 0, .{}, 2);
+                var name: [name_capacity + 1]u8 = undefined;
+                ig.setItemTooltip("%s%s%s", zeroTerminated(&name, entry.sprite).ptr, if (entry.solid) " — solid".ptr else "".ptr, if (entry.one_way) ", one-way".ptr else "".ptr);
+            }
         }
 
         /// The atlas behind `handle`, loaded if this is the first look — or `null` for one the registry
