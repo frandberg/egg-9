@@ -191,11 +191,32 @@ pub fn Scene(comptime Components: type) type {
         pub fn put(self: *Self, uuid: EntityUuid, entity_value: Entity) !void {
             const entry = try self.entity_set.getOrPut(self.allocator, uuid);
             if (entry.found_existing) return error.DuplicateEntityUuid;
+            keepSorted(&self.entity_set);
             errdefer _ = self.destroy(uuid);
             inline for (names) |name| {
-                if (@field(entity_value, name)) |value| try @field(self.maps, name).put(self.allocator, uuid, value);
+                if (@field(entity_value, name)) |value| {
+                    try @field(self.maps, name).put(self.allocator, uuid, value);
+                    keepSorted(&@field(self.maps, name));
+                }
             }
         }
+
+        /// Restore uuid order after an insertion. A key larger than every other — a file loading, which
+        /// is sorted already — costs one comparison; anything else re-sorts the map, which authored
+        /// scenes are small enough to afford on every edit. See "A scene is kept in uuid order" in
+        /// `src/engine/CLAUDE.md`.
+        fn keepSorted(sorted: anytype) void {
+            const keys = sorted.keys();
+            if (keys.len < 2 or keys[keys.len - 2].value < keys[keys.len - 1].value) return;
+            sorted.sort(UuidOrder{ .keys = keys });
+        }
+
+        const UuidOrder = struct {
+            keys: []const EntityUuid,
+            pub fn lessThan(self: UuidOrder, a: usize, b: usize) bool {
+                return self.keys[a].value < self.keys[b].value;
+            }
+        };
 
         /// Make an existing entity exactly `entity_value`: components it holds are set, the others
         /// removed. What undo applies.
@@ -204,6 +225,7 @@ pub fn Scene(comptime Components: type) type {
             inline for (names) |name| {
                 if (@field(entity_value, name)) |value| {
                     try @field(self.maps, name).put(self.allocator, uuid, value);
+                    keepSorted(&@field(self.maps, name));
                 } else {
                     _ = @field(self.maps, name).orderedRemove(uuid);
                 }
@@ -239,11 +261,13 @@ pub fn Scene(comptime Components: type) type {
             const entry = try self.map(component).getOrPut(self.allocator, uuid);
             if (entry.found_existing) return error.ComponentExists;
             entry.value_ptr.* = value;
+            keepSorted(self.map(component));
         }
 
         pub fn set(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) !void {
             if (!self.contains(uuid)) return error.UnknownEntity;
             try self.map(component).put(self.allocator, uuid, value);
+            keepSorted(self.map(component));
         }
 
         pub fn get(self: *Self, uuid: EntityUuid, comptime component: Component) ?*Type(component) {
@@ -386,15 +410,12 @@ pub fn Scene(comptime Components: type) type {
             try jws.endObject();
         }
 
-        /// The scene as a fresh load of its own save: every value as a file would hold it, and entities
-        /// walked in uuid order.
+        /// The scene as a fresh load of its own save: every value as a file would hold it.
         ///
-        /// What a game playing an editor's scene is handed. A scene in memory walks in the order its
-        /// entities were added — an editor appends new ones — while a loaded file walks in the uuid
-        /// order `save` writes; a game creating live entities as it walks inherits that order, and the
-        /// sprite pass breaks depth ties by it. Copying the maps would keep the editor's order, so two
-        /// sprites at one depth could stack one way in play and the other in the shipped game. A scene
-        /// that cannot be saved cannot be copied either, and `diagnostics` says why.
+        /// What a game playing an editor's scene is handed, so that a scene that cannot be saved
+        /// cannot be played either, and `diagnostics` says why. It was also how play got the file's
+        /// entity order, back when a scene in memory walked in the order its entities were added; every
+        /// scene is kept in uuid order now, so that half is no longer its job.
         pub fn canonicalCopy(self: *const Self, diagnostics: ?*Diagnostics) !Self {
             var out: std.Io.Writer.Allocating = .init(self.allocator);
             defer out.deinit();

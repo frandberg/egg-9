@@ -131,8 +131,8 @@ integration's rules.
     different undefined tail is no change. The test pokes the tail by hand: Debug fills `undefined`
     with one pattern, so without that it passed against `std.meta.eql` too.
   - **Undo restores under the same uuid**: a value becomes `replace`, a missing entity `put`, `null`
-    `destroy`. An entity brought back by undo goes to the end of the hierarchy — insertion order —
-    which changes nothing saved (files are uuid-sorted) or played (`canonicalCopy`).
+    `destroy`. An entity brought back by undo returns to its place: a scene is kept in uuid order
+    (`src/engine/CLAUDE.md`), which is also the Hierarchy's order — stable, and the file's.
   - **"Unsaved" is a position in the history, not a flag** — undoing back to the save point makes the
     scene clean again, past it dirty. A save commits the open gesture first, so the save point
     includes it. A revert starts a new history: undoing into edits made against the discarded scene
@@ -281,12 +281,10 @@ integration's rules.
   `docs/design/game-shell.md`; it replaced an earlier plan for a physics-only preview with no game
   logic at all.
   - **The game is handed a save→parse round trip of the scene (`Scene.canonicalCopy`), not the
-    scene.** A standalone run loads
-    a saved file, which walks entities in uuid order; the editor's own scene walks them in the order
-    they were added, new ones last. The game creates live entities in walk order and the sprite pass
-    breaks depth ties by it, so a copy of the in-memory scene could stack two equal-depth sprites one
-    way in play and the other in the shipped game. The round trip also refuses a scene that could not
-    be saved, with the save's diagnostics in the status line. The game borrows the copy for `init`
+    scene**, so a scene that could not be saved does not play either, with the save's diagnostics in
+    the status line. It also carried the file's entity order to play, while the editor's own scene
+    walked in insertion order; every scene is kept in uuid order now, so the edit view and play agree
+    without it. The game borrows the copy for `init`
     only (`*const`); the authored scene is never the game's to touch.
   - **Pause and step are not calling `update`.** The editor owns the loop the game runs in, so
     there is nothing to add to the game for either.

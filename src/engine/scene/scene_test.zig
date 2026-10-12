@@ -270,6 +270,30 @@ test "a const query walks a lent scene and yields the same entities, read-only" 
     try testing.expectEqualSlices(u8, &.{ 1, 4 }, found[0..n]);
 }
 
+test "a scene walks in uuid order however its entities and components were added" {
+    var authored = SmallScene.init(testing.allocator);
+    defer authored.deinit();
+    // Out of uuid order, as an editor adds them; then a component given to an early entity late, and
+    // one set on it, both after the others had theirs.
+    for ([_]u8{ 3, 1, 4, 2 }) |n| try authored.put(uuid(n), .{ .health = .{ .hp = n } });
+    try authored.add(uuid(4), .tag, try .fromText("four"));
+    try authored.add(uuid(2), .tag, try .fromText("two"));
+    var first = authored.constQuery(&.{.tag});
+    try testing.expectEqualStrings("two", first.next().?.tag.text());
+    try authored.replace(uuid(1), .{ .health = .{ .hp = 1 }, .tag = try .fromText("one") });
+
+    var order: [4]u8 = undefined;
+    for (authored.uuids(), 0..) |id, index| order[index] = @intCast(id.value & 0xff);
+    try testing.expectEqualSlices(u8, &.{ 1, 2, 3, 4 }, &order);
+    var tagged: [3][]const u8 = undefined;
+    var n: usize = 0;
+    var it = authored.constQuery(&.{.tag});
+    while (it.next()) |item| : (n += 1) tagged[n] = item.tag.text();
+    try testing.expectEqualStrings("one", tagged[0]);
+    try testing.expectEqualStrings("two", tagged[1]);
+    try testing.expectEqualStrings("four", tagged[2]);
+}
+
 test "after a save and a parse, entities are walked in uuid order whatever order they were added in" {
     var authored = SmallScene.init(testing.allocator);
     defer authored.deinit();

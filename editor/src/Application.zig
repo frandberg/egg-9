@@ -295,8 +295,7 @@ fn startPlay(self: *Application) void {
 }
 
 /// What the game is handed: `Scene.canonicalCopy`, the scene as a standalone run would load it after a
-/// save — entities in uuid order, which breaks depth ties, not the order they were added here. A scene
-/// that cannot be saved cannot be played either, and says why.
+/// save. A scene that cannot be saved cannot be played either, and says why.
 fn playableScene(self: *Application) !Scene {
     var diagnostics: engine.scene.Diagnostics = .{};
     return self.scene.canonicalCopy(&diagnostics) catch |err| {

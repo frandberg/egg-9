@@ -744,16 +744,22 @@ defines **two** entity types, and `engine.scene` knows only the first:
     implementation serves both, differing only in the pointer types, so the query tests cover it;
     single lookups need nothing extra, since `entity(uuid)` is already const and returns every
     component at once.
-  - **Walk order is insertion order, so a freshly loaded scene walks in uuid order** — the order
-    `save` writes. A game creating live entities as it walks inherits that order, and the sprite
-    pass's stable sort makes it the tie-break between equal depths. So an editor that plays its
-    in-memory scene hands the game a save→parse round trip, not the scene it appended new entities
-    to: `"after a save and a parse, entities are walked in uuid order whatever order they were added
-    in"` pins it, and fails when `save` writes insertion order.
-  - **`canonicalCopy` is that round trip, as a method** — the editor's play wrote it out by hand
-    first, and paste and undo want the same thing. It goes through the file format on purpose:
-    copying the maps would keep the in-memory order, and a scene that cannot be saved should not
-    play either.
+  - **A scene is kept in uuid order — the order `save` writes — however its entities and components
+    were added.** Every insertion that lands out of order re-sorts that map (`keepSorted`); a file
+    loads in order already, so loading never does. The order matters because a game creating live
+    entities as it walks inherits it, and the sprite pass's stable sort makes it the tie-break
+    between equal depths.
+    - **A reversal.** Walk order was insertion order, which a loaded file happened to make uuid
+      order. An editor appending a new, pasted or undo-restored entity got a scene that walked one
+      way while the same scene saved and loaded walked another — so the editor handed play a
+      save→parse round trip, and still drew its own view in insertion order, stacking two
+      equal-depth sprites one way while editing and the other while playing. One order everywhere
+      removes the difference rather than converting at one of its edges. The test adds out of order
+      through `put`, `add` and `replace`, and fails without each re-sort — the `add` case needed its
+      own check, since a later `replace` re-sorting the map hid it.
+  - **`canonicalCopy` is the save→parse round trip, as a method** — what the editor plays, so a
+    scene that cannot be saved does not play either, with the save's diagnostics. It was also how
+    play got the file's order; that half is the storage's job now.
 - **`insertCopies` adds copies of a set of entities under fresh uuids** — a paste, a duplicate — and
   remaps references *within* the set to the copies, leaving references to anything outside it alone:
   a copied door still opens the switch it was wired to unless the switch was copied with it. All or
