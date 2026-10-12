@@ -299,18 +299,27 @@ pub fn World(comptime User: type) type {
 
         /// Push apart every enabled contact with a dynamic body in it: sequential impulses on velocity
         /// (restitution, then Coulomb friction), then a positional correction for what penetration
-        /// remains. Contacts are walked in the order given — handle order from `findContacts` — so
-        /// the same world gives bit-identical results.
+        /// remains.
+        ///
+        /// **Static wins.** Contacts with a static body are solved *after* all the others, in every
+        /// velocity and position pass. The solver works through contacts in order and the last
+        /// correction to touch a body has the final word, so a dynamic body squeezed between a
+        /// kinematic body and a static one ends each pass out of the static one; whatever overlap
+        /// cannot be resolved stays with the kinematic body. Squeezed, never pushed through the floor.
+        /// Within each group contacts keep the order given — handle order from `findContacts` — so the
+        /// same world still gives bit-identical results.
         ///
         /// Skips sensors, disabled contacts and pairs with no dynamic body. A one-way contact the
         /// other body is not landing on is skipped and has `enabled` cleared, so the caller can tell.
         pub fn resolve(self: *Self, contacts: []Contact, dt: f32) !void {
             self.solver.clearRetainingCapacity();
             try self.solver.ensureTotalCapacity(self.allocator, contacts.len);
-            for (contacts) |*contact| {
+            // Two passes over the contacts, so those with a static body land at the end — see above.
+            for ([_]bool{ false, true }) |static_group| for (contacts) |*contact| {
                 if (!contact.enabled) continue;
                 const a = self.get(contact.a) orelse continue;
                 const b = self.get(contact.b) orelse continue;
+                if ((a.kind == .static or b.kind == .static) != static_group) continue;
                 if (a.sensor or b.sensor) continue;
                 const inverse_a = a.inverseMass();
                 const inverse_b = b.inverseMass();
@@ -334,7 +343,7 @@ pub fn World(comptime User: type) type {
                     // otherwise bounce on the velocity gravity added this very step, and never settle.
                     .target = if (approach < -bounce_threshold) -restitution * approach else 0,
                 });
-            }
+            };
 
             for (0..self.solver_iterations) |_| {
                 for (self.solver.items) |*c| {
@@ -359,20 +368,32 @@ pub fn World(comptime User: type) type {
             }
 
             // Velocities alone leave whatever penetration there already was; these passes remove most
-            // of it, shared by inverse mass, leaving `slop` so the contact persists. Iterated, with each
-            // contact's depth updated from how far its bodies have since moved along its normal — one
-            // pass against the detected depth corrects the bottom of a stack once and never again, and
-            // the stack visibly sinks under its own weight.
+            // of it, leaving `slop` so the contact persists. See `correctPosition`.
             for (0..position_iterations) |_| {
-                for (self.solver.items) |c| {
-                    const inverse_a = c.a.inverseMass();
-                    const inverse_b = c.b.inverseMass();
-                    const separated = dot(sub(sub(c.b.position, c.b_start), sub(c.a.position, c.a_start)), c.normal);
-                    const push = @max(c.depth - separated - self.slop, 0) * self.correction / (inverse_a + inverse_b);
-                    c.a.position = sub(c.a.position, scale(c.normal, push * inverse_a));
-                    c.b.position = Vector.add(c.b.position, scale(c.normal, push * inverse_b));
-                }
+                for (self.solver.items) |c| correctPosition(c, self.slop, self.correction);
             }
+            // Static wins, for positions: one last pass over the static contacts — the tail of the
+            // list — correcting *fully*, down to `slop`. The passes above take 80% of what is left,
+            // so without this a kinematic body pressing a dynamic one into a wall leaves the rest of
+            // its push inside the wall every frame. Leaving exactly `slop` also keeps that contact
+            // alive for the next step's detection, which is what lets the wall answer again.
+            for (self.solver.items) |c| {
+                if (c.a.kind != .static and c.b.kind != .static) continue;
+                correctPosition(c, self.slop, 1);
+            }
+        }
+
+        /// Push a contact's pair apart by `factor` of the depth still left beyond `slop`, shared by
+        /// inverse mass. The depth left is the detected one minus how far the pair has since moved
+        /// apart along the normal — one pass against the detected depth corrects the bottom of a
+        /// stack once and never again, and the stack visibly sinks under its own weight.
+        fn correctPosition(c: SolverContact, slop: f32, factor: f32) void {
+            const inverse_a = c.a.inverseMass();
+            const inverse_b = c.b.inverseMass();
+            const separated = dot(sub(sub(c.b.position, c.b_start), sub(c.a.position, c.a_start)), c.normal);
+            const push = @max(c.depth - separated - slop, 0) * factor / (inverse_a + inverse_b);
+            c.a.position = sub(c.a.position, scale(c.normal, push * inverse_a));
+            c.b.position = Vector.add(c.b.position, scale(c.normal, push * inverse_b));
         }
 
         /// Approach speeds below this do not bounce. Gravity adds 0.16 per step at 60 Hz, so this sits

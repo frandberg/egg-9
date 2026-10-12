@@ -494,3 +494,36 @@ test "crates dropped side by side and stacked stay on the floor" {
         try std.testing.expectApproxEqAbs(@as(f32, 3), body.position.x, 1e-3);
     }
 }
+
+test "a crate squeezed between a moving kinematic body and a wall stays out of the wall" {
+    // Static wins: two infinite masses disagree about the crate, and there is no right answer — but
+    // the crate must never be pushed through the static one. The wall is added first so that, in
+    // handle order, its contact with the crate comes *before* the kinematic one.
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    world.gravity = .{ .x = 0, .y = 0 };
+    _ = try world.add(box(2, 0, 0.5, 5, .static)); // face at x = 1.5
+    const crate = try world.add(box(1, 0, 0.5, 0.5, .dynamic)); // touching it
+    var pusher = box(-0.1, 0, 0.5, 0.5, .kinematic);
+    pusher.velocity = .{ .x = 3, .y = 0 };
+    const kinematic = try world.add(pusher);
+
+    // A moving platform's way of moving: the game sets its transform every frame, 3 units a second,
+    // well past where the crate could go.
+    for (0..60) |frame| {
+        const x = -0.1 + 0.05 * @as(f32, @floatFromInt(frame + 1));
+        world.setTransform(kinematic, .{ .translation = .{ .x = x, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
+        _ = try world.step(dt);
+        const body = world.get(crate).?;
+        // Pinned or squeezed out backwards, but never into the wall: its right face stays at the
+        // wall's face. The one exception is the step the squeeze begins — the crate only touches the
+        // wall before it, and touching is not a contact, so that step can overlap by its own motion
+        // (0.05 here); the next step corrects it. Without static winning, the face walks through the
+        // wall and out the far side.
+        try std.testing.expect(body.position.x + 0.5 <= 1.5 + 0.05 + 2 * world.slop);
+        if (frame > 2) try std.testing.expect(body.position.x + 0.5 <= 1.5 + 2 * world.slop);
+        // And while pinned it does not report moving into the wall: the wall's contact is solved
+        // last, so its velocity answer is the final one.
+        if (frame > 2 and body.position.x > 0.9) try std.testing.expect(body.velocity.x <= 1e-3);
+    }
+}
