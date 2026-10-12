@@ -44,7 +44,8 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
     block when checking that a file is collected — `utils` reporting 5 for uuid's 4 is what exposed
     `union_map`'s test as never running.
 - `zig build test-gpu` — the Vulkan backend against a **real headless device**: bindless run
-  reclamation and frame-slot indexing at depths 1/3/4, readback, the update-after-bind limit query,
+  reclamation and frame-slot indexing at depths 1/3/4, per-slot buffer GPU addresses, readback, the
+  update-after-bind limit query,
   the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
   `### Testing` below.
 - `zig build test-golden` — one fixed scene through `BatchRenderer` → `SceneTarget` →
@@ -383,6 +384,12 @@ Also done: the sandbox reduced to engine calls plus game logic — `WindowView`,
 `SpriteRef`, `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` replaced its plumbing (see
 `src/engine/CLAUDE.md`'s helpers section). The sandbox is the engine's feature test bed: a feature
 that needs scaffolding there is a missing engine API.
+
+Also done: vertex pulling. `BatchRenderer` binds no vertex or index buffer; it writes one 64-byte
+record per quad into a per-frame storage buffer and the vertex shader reads it through the buffer's
+GPU address (`CommandBuffer.gpuAddress`), pushed as a constant. That is the engine's answer to
+per-frame data in shaders generally — an address, never a frame-scoped descriptor. See
+`src/engine/CLAUDE.md` (BatchRenderer) and `src/vulkan/CLAUDE.md` (dynamic buffers).
 
 Undone, roughly in the order they unblock each other:
 
