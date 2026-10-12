@@ -55,7 +55,7 @@ pub fn Shell(comptime desc: Desc) type {
         /// The game, fed every event the window gets: alone in its window, everything is its.
         hosted: game.Hosted(Game),
 
-        pub fn onInit(ctx: *RuntimeContext) !Self {
+        pub fn onInit(self: *Self, ctx: *RuntimeContext) !void {
             const window = try ctx.windowSystem().createWindow(desc.window);
             errdefer ctx.windowSystem().destroyWindow(window);
             const surface = try ctx.present().createSurfaceForWindow(window);
@@ -65,13 +65,13 @@ pub fn Shell(comptime desc: Desc) type {
             var level = try scene.Scene(Game.Components).loadAsset(ctx.allocator, ctx.assets(), desc.scene);
             defer level.deinit();
 
-            const hosted = try game.Hosted(Game).start(.{
+            self.* = .{ .runtime_ctx = ctx.*, .window = window, .surface = surface, .hosted = undefined };
+            try self.hosted.start(.{
                 .allocator = ctx.allocator,
                 .io = ctx.io,
                 .gpu = ctx.gpu(),
                 .assets = ctx.assets(),
             }, &level);
-            return .{ .runtime_ctx = ctx.*, .window = window, .surface = surface, .hosted = hosted };
         }
 
         /// The game — whose renderer presents to the surface — before the surface, the surface before

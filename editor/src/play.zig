@@ -57,7 +57,9 @@ pub fn startPlay(self: *Application) void {
         .gpu = self.runtime_ctx.gpu(),
         .assets = self.runtime_ctx.assets(),
     };
-    self.play = Hosted.start(services, &copy) catch |err| {
+    self.play = .{ .game = undefined };
+    self.play.?.start(services, &copy) catch |err| {
+        self.play = null;
         self.setStatus("cannot play: {t}", .{err});
         return;
     };

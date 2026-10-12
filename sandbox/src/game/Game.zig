@@ -144,7 +144,7 @@ pub const Game = struct {
     collected: std.ArrayList(engine.EntityHandle),
 
     /// Build the live world from `level`, which is only lent: nothing here points into it.
-    pub fn init(services: engine.game.Services, level: *const Level) !Self {
+    pub fn init(self: *Self, services: engine.game.Services, level: *const Level) !void {
         const allocator = services.allocator;
 
         var renderer = try engine.Renderer2D.init(allocator, services.gpu, .{ .filter = art.filter, .clear_color = sky_colour });
@@ -219,7 +219,7 @@ pub const Game = struct {
         var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = art.pixels_per_unit } });
         if (player) |p| camera.setTransform(.{ .translation = .{ .x = p.spawn.x, .y = p.spawn.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 
-        return .{
+        self.* = .{
             .services = services,
             .renderer = renderer,
             // `fixed_scale`, so a larger output reveals more of the level rather than rescaling it.

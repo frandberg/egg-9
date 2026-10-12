@@ -45,6 +45,21 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, th
   methods) into the function-pointer interface. **`onInit` is the only place an app receives
   services** — everything else gets `*anyopaque` → `*App`, so the app must copy what it needs out of
   the context.
+- **An app is initialised where it lives: `onInit(self: *App, ctx) !void`** — a reversal. `onInit`
+  returned the app by value and the runtime copied it into the heap slot it allocated, so nothing in
+  an app could point into itself, and breaking that was undefined behaviour with no error: the
+  pointer dangled after the copy. It had already bent an API — the editor's scene drawing took its
+  asset set on every call rather than holding a pointer — and an `Assets` over the editor's own tile
+  edits needs a stable address outright. Now the runtime allocates the slot and `onInit` fills it,
+  and `reflect` refuses the old signature with a sentence. The game interface follows the same rule
+  (`init(self: *Game, …)`, `engine.game`), and so does `Hosted.start`.
+  - **Write the struct whole, then work on it.** `allocator.create` returns undefined memory, so a
+    field-by-field `onInit` silently drops every default (`play: ?Hosted = null` becomes garbage).
+    Build what can fail into locals with their `errdefer`s, then `self.* = .{ … }` once — a literal,
+    which applies the defaults — and never one that reads `self.x`, since a result location may alias
+    what it is built from. A part initialised in place itself (`Hosted.start`) gets `undefined` in the
+    literal and its own call after. `"an app is initialised where it lives, defaults included"` fails
+    both ways: initialised in a local and copied, and assigned field by field.
 - **`RuntimeContext.userConfigDir(allocator, app)` is where an app keeps a user's settings** —
   Application Support, `%APPDATA%`, `$XDG_CONFIG_HOME` — computed by `utils.paths.userConfigDir` from
   the environment the runtime holds. It replaced `RuntimeContext.environ`, the raw process

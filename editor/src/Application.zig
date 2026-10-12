@@ -162,7 +162,7 @@ pub const scale_snap = 0.25;
 /// The game playing the scene, its input, and whether it is paused.
 pub const Hosted = engine.game.Hosted(Game);
 
-pub fn onInit(ctx: *RuntimeContext) !Application {
+pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
     const window = try ctx.windowSystem().createWindow(.{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" });
     errdefer ctx.windowSystem().destroyWindow(window);
     const surface = try ctx.present().createSurfaceForWindow(window);
@@ -205,7 +205,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var seed: [8]u8 = undefined;
     ctx.io.random(&seed);
 
-    var app = Application{
+    self.* = .{
         .runtime_ctx = ctx.*,
         .window = window,
         .surface = surface,
@@ -224,8 +224,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .drawing = .init(ctx.allocator, Game.art.world_per_pixel),
         .prng = .init(std.mem.readInt(u64, &seed, .little)),
     };
-    app.setStatus("opened {s}", .{options.scene_path});
-    return app;
+    self.setStatus("opened {s}", .{options.scene_path});
 }
 
 pub fn onDeinit(self: *Application) void {

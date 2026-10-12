@@ -27,3 +27,9 @@ pub const Desc = struct {
     /// `fromSeconds(1 / 60)` is `0`, both operands being comptime integers (root `CLAUDE.md`).
     fixed_time_step: std.Io.Duration = .fromNanoseconds(@divTrunc(std.time.ns_per_s, 60)),
 };
+
+test {
+    // Zig collects tests only from files the root pulls in for analysis; a `pub const` alone is not
+    // enough (root `CLAUDE.md`).
+    _ = @import("reflect.zig");
+}

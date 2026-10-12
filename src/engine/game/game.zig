@@ -11,7 +11,7 @@
 //! ```zig
 //! pub const Components = …; // what its scenes' entities hold: `scene.Scene(Components)`
 //! pub const art: game.Art = …; // how its art is shown: scale and filter
-//! pub fn init(services: game.Services, scene: *const scene.Scene(Components)) !Game
+//! pub fn init(self: *Game, services: game.Services, scene: *const scene.Scene(Components)) !void
 //! pub fn deinit(self: *Game) void
 //! pub fn update(self: *Game, input: Input, time_step: std.Io.Duration, view_size: math.Size2Du) !game.Request
 //! pub fn render(self: *Game, frame: Frame, output: rendering.RenderTarget) !void
@@ -96,8 +96,12 @@ pub fn Hosted(comptime Game: type) type {
         stepping: bool = false,
 
         /// Start `Game` on a scene it is lent for `init` only.
-        pub fn start(services: Services, authored: *const scene.Scene(Game.Components)) !Self {
-            return .{ .game = try Game.init(services, authored) };
+        ///
+        /// In place, like the game's own `init`: the game may keep pointers into itself, so it is
+        /// initialised where it will live rather than returned and moved.
+        pub fn start(self: *Self, services: Services, authored: *const scene.Scene(Game.Components)) !void {
+            self.* = .{ .game = undefined };
+            try Game.init(&self.game, services, authored);
         }
 
         pub fn stop(self: *Self) void {
@@ -151,7 +155,7 @@ pub fn check(comptime Game: type) ?[]const u8 {
         return "engine.game: " ++ @typeName(Game) ++ " must declare `pub const art: engine.game.Art`, how its art is shown — the scale its sprites are drawn at, its starting zoom and its filter";
     }
     const Scene = scene.Scene(Game.Components);
-    if (checkMethod(Game, "init", &.{ Services, *const Scene }, Game, .fallible, "pub fn init(services: engine.game.Services, scene: *const engine.scene.Scene(Components)) !Self")) |message| return message;
+    if (checkMethod(Game, "init", &.{ *Game, Services, *const Scene }, void, .fallible, "pub fn init(self: *Self, services: engine.game.Services, scene: *const engine.scene.Scene(Components)) !void")) |message| return message;
     if (checkMethod(Game, "deinit", &.{*Game}, void, .infallible, "pub fn deinit(self: *Self) void")) |message| return message;
     if (checkMethod(Game, "update", &.{ *Game, core.Input, std.Io.Duration, math.Size2Du }, Request, .fallible, "pub fn update(self: *Self, input: engine.Input, time_step: std.Io.Duration, view_size: math.Size2Du) !engine.game.Request")) |message| return message;
     if (checkMethod(Game, "render", &.{ *Game, core.rendering.Frame, core.rendering.RenderTarget }, void, .fallible, "pub fn render(self: *Self, frame: engine.Frame, output: engine.rendering.RenderTarget) !void")) |message| return message;
@@ -204,7 +208,7 @@ const test_art: Art = .{ .world_per_pixel = 1, .pixels_per_unit = 1, .filter = .
 const Complete = struct {
     pub const Components = TestComponents;
     pub const art = test_art;
-    pub fn init(_: Services, _: *const TestScene) !Complete {
+    pub fn init(_: *Complete, _: Services, _: *const TestScene) !void {
         return error.NeverCalled;
     }
     pub fn deinit(_: *Complete) void {}
@@ -238,7 +242,7 @@ test "a game without Components is told to declare them" {
 test "a game that does not say how its art is shown is told to, by name" {
     const NoArt = struct {
         pub const Components = TestComponents;
-        pub fn init(_: Services, _: *const TestScene) !@This() {
+        pub fn init(_: *@This(), _: Services, _: *const TestScene) !void {
             return error.NeverCalled;
         }
         pub fn deinit(_: *@This()) void {}
@@ -256,7 +260,7 @@ test "an init that may edit the scene it is lent is rejected, by name" {
     const EditsScene = struct {
         pub const Components = TestComponents;
     pub const art = test_art;
-        pub fn init(_: Services, _: *TestScene) !@This() {
+        pub fn init(_: *@This(), _: Services, _: *TestScene) !void {
             return error.NeverCalled;
         }
         pub fn deinit(_: *@This()) void {}
@@ -270,11 +274,29 @@ test "an init that may edit the scene it is lent is rejected, by name" {
     try expectNamed(comptime check(EditsScene), ".init takes the wrong parameter types");
 }
 
+test "an init that returns the game to be moved is rejected, by name" {
+    const ByValue = struct {
+        pub const Components = TestComponents;
+        pub const art = test_art;
+        pub fn init(_: Services, _: *const TestScene) !@This() {
+            return error.NeverCalled;
+        }
+        pub fn deinit(_: *@This()) void {}
+        pub fn update(_: *@This(), _: core.Input, _: std.Io.Duration, _: math.Size2Du) !Request {
+            return error.NeverCalled;
+        }
+        pub fn render(_: *@This(), _: core.rendering.Frame, _: core.rendering.RenderTarget) !void {
+            return error.NeverCalled;
+        }
+    };
+    try expectNamed(comptime check(ByValue), "pub fn init(self: *Self,");
+}
+
 test "a deinit that can fail is rejected, by name" {
     const FallibleDeinit = struct {
         pub const Components = TestComponents;
     pub const art = test_art;
-        pub fn init(_: Services, _: *const TestScene) !@This() {
+        pub fn init(_: *@This(), _: Services, _: *const TestScene) !void {
             return error.NeverCalled;
         }
         pub fn deinit(_: *@This()) !void {
@@ -294,7 +316,7 @@ test "an update that cannot ask its host anything is rejected, by name" {
     const NoRequest = struct {
         pub const Components = TestComponents;
     pub const art = test_art;
-        pub fn init(_: Services, _: *const TestScene) !@This() {
+        pub fn init(_: *@This(), _: Services, _: *const TestScene) !void {
             return error.NeverCalled;
         }
         pub fn deinit(_: *@This()) void {}
@@ -312,7 +334,7 @@ test "a game that cannot render is told so, by name" {
     const NoRender = struct {
         pub const Components = TestComponents;
     pub const art = test_art;
-        pub fn init(_: Services, _: *const TestScene) !@This() {
+        pub fn init(_: *@This(), _: Services, _: *const TestScene) !void {
             return error.NeverCalled;
         }
         pub fn deinit(_: *@This()) void {}
@@ -331,8 +353,8 @@ const Counter = struct {
     updates: u32 = 0,
     saw_press: bool = false,
     quit_next: bool = false,
-    pub fn init(_: Services, _: *const TestScene) !Counter {
-        return .{};
+    pub fn init(self: *Counter, _: Services, _: *const TestScene) !void {
+        self.* = .{};
     }
     pub fn deinit(_: *Counter) void {}
     pub fn update(self: *Counter, input: core.Input, _: std.Io.Duration, _: math.Size2Du) !Request {
