@@ -6,8 +6,9 @@
 //! - **moving** — every body drifts a little between queries, as in a running game. This is the case
 //!   temporal coherence is about: bodies barely move between frames, so last frame's sort order is
 //!   nearly right;
-//! - **step** — the same bodies made dynamic, with their drift as velocity and no gravity, timed through
-//!   `World.step`: integration, detection and the solver together.
+//! - **step @N** — the same bodies made dynamic, with their drift as velocity and no gravity, timed
+//!   through `World.step` at N sub-steps: prediction, integration and the solver together. The
+//!   sub-step count is the physics accuracy knob, so its cost is measured at three settings.
 //!
 //! Bodies are a seeded random mix of circles and rotated boxes, spread so density (and so contacts
 //! per body) stays roughly constant as the count grows. The static figure is the fastest of several
@@ -41,7 +42,7 @@ pub fn main(init: std.process.Init) !void {
 
     const allocator = init.gpa;
     try out.print("World.findContacts: static is the fastest of {d} runs, moving the mean over {d} frames\n\n", .{ static_runs, moving_frames });
-    try out.print("{s: >7} {s: >9} | {s: >12} | {s: >12} | {s: >12}\n", .{ "bodies", "contacts", "static", "moving", "step" });
+    try out.print("{s: >7} {s: >9} | {s: >12} | {s: >12} | {s: >12} | {s: >12} | {s: >12}\n", .{ "bodies", "contacts", "static", "moving", "step @1", "step @4", "step @8" });
 
     for (counts) |count| {
         var prng: std.Random.DefaultPrng = .init(0x9e3779b9 + count);
@@ -100,19 +101,26 @@ pub fn main(init: std.process.Init) !void {
             body.kind = .dynamic;
             body.velocity = .{ .x = velocity.x * 60, .y = velocity.y * 60 };
         }
-        var step_total: u64 = 0;
-        for (0..moving_frames) |_| {
-            const start = std.Io.Timestamp.now(io, .awake);
-            std.mem.doNotOptimizeAway((try world.step(1.0 / 60.0)).len);
-            step_total += elapsed(io, start);
+        var step_means: [3]f64 = undefined;
+        for ([_]u32{ 1, 4, 8 }, &step_means) |substeps, *mean| {
+            world.substeps = substeps;
+            var step_total: u64 = 0;
+            for (0..moving_frames) |_| {
+                const start = std.Io.Timestamp.now(io, .awake);
+                std.mem.doNotOptimizeAway((try world.step(1.0 / 60.0)).len);
+                step_total += elapsed(io, start);
+            }
+            mean.* = micros(step_total / moving_frames);
         }
 
-        try out.print("{d: >7} {d: >9} | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us\n", .{
+        try out.print("{d: >7} {d: >9} | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us\n", .{
             count,
             contacts,
             micros(static_best),
             micros(moving_total / moving_frames),
-            micros(step_total / moving_frames),
+            step_means[0],
+            step_means[1],
+            step_means[2],
         });
     }
 }

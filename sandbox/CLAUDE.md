@@ -111,7 +111,8 @@ implements.
     animated, the quad buffer receives identical bytes every frame, which is what once made a
     single-buffered write race invisible.
 - **It plays as a platformer: arrows or A/D run, Space/Up/W jumps, Down + jump drops through a
-  plank, the scroll wheel zooms, F1 shows contacts.** The authored type carries the physics —
+  plank, the scroll wheel zooms, F1 shows contacts, `[` / `]` halve and double the physics sub-steps
+  (logged).** The authored type carries the physics —
   `collider`, `body` (kind), `sensor`, `one_way` — and a `role`: `player`, `coin`, `hazard` or
   `scenery`. The physics fields say how a thing moves; the role says what touching it does, which is
   game logic in `handleContacts`.

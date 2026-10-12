@@ -229,6 +229,12 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     const input = self.runtime_ctx.input();
     self.zoom.apply(&self.camera, .{ .scroll = input.scrollDelta().y }, dt);
     if (input.wasKeyPressed(.f1)) self.debug = !self.debug;
+    // The physics accuracy knob, live: fewer sub-steps is cheaper and squishier, more is firmer.
+    if (input.wasKeyPressed(.left_bracket) or input.wasKeyPressed(.right_bracket)) {
+        const substeps = self.physics.substeps;
+        self.physics.substeps = if (input.wasKeyPressed(.right_bracket)) @min(substeps * 2, 16) else @max(substeps / 2, 1);
+        std.log.info("physics: {} sub-steps per step", .{self.physics.substeps});
+    }
 
     // The player first, so the step's contacts see where it moved to; then everything the physics
     // moves; then what touching things means.
@@ -340,7 +346,9 @@ fn handleContacts(self: *Application, contacts: []const Physics.Contact) !void {
     while (it.next()) |entry| entry.entity.quad.tint = entry.entity.tint;
 
     for (contacts) |contact| {
-        if (self.debug) try self.markContact(contact);
+        // Speculative contacts are near misses the solver constrained, not touches; the debug view
+        // shows what actually overlaps.
+        if (self.debug and contact.touching()) try self.markContact(contact);
         const player = self.player orelse continue;
         const other = if (contact.users[0].eql(player.entity))
             contact.users[1]

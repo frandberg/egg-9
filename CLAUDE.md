@@ -32,7 +32,7 @@ else. If something the sandbox needs isn't reachable through
   asset-manager and `imgui_integration` tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
   conversion, `BatchRenderer`'s draw order, quad packing, view culling and camera bounds, collision
-  detection, dynamics and `moveAndSlide`, the follow camera, vector/matrix/transform
+  detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, scene save/load round-trips through `engine.scene`, the bounded inline containers, and the
   asset manager loading a scene headless from a real artifact root). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   modules to `addTests` in `build.zig` as they gain tests. **A module needs a
@@ -53,7 +53,8 @@ else. If something the sandbox needs isn't reachable through
   the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
-  static and a moving world, and `World.step` with every body dynamic (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
+  static and a moving world, and `World.step` with every body dynamic at 1, 4 and 8 sub-steps
+  (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `Renderer2D` (and through its pieces assembled by
   hand) → readback, compared against `tests/rendering/references/scene.png` and against
@@ -437,8 +438,9 @@ veto, a sequential-impulse solver with friction and restitution, sensors, one-wa
 `moveAndSlide` for characters. `camera.Follow` joined `PanZoom`. The sandbox plays as a platformer
 on it. See `src/engine/CLAUDE.md`'s `physics/` section. **Next for physics:** rotation (contact
 points, inertia, warm starting), raycasts and shape casts, interpolating rendered positions
-between fixed steps for displays faster than the step rate, crush reporting once a moving platform
-exists, and speculative contacts (the one-step overlap left where a squeeze begins).
+between fixed steps for displays faster than the step rate, and crush reporting once a moving
+platform exists. Speculative contacts, sub-stepping (`substeps`, the accuracy knob), internal-face
+culling for tiled floors and a randomized invariant suite are done.
 
 Undone, roughly in the order they unblock each other:
 

@@ -501,84 +501,115 @@ keeps one out: it decides something only the game can — which is why there is 
   every overlapping pair with a unit normal (from `a` toward `b`) and a penetration depth; it was the
   whole subsystem first, and the normal and depth are what the solver now consumes. What a contact
   *means* beyond a push — a trigger, damage, a pickup — stays the game's call.
-- **`step(dt)` is one call by default and three public phases when the game needs a say:**
-  `integrate`, `findContacts`, `resolve`. A game with a rule of its own clears `Contact.enabled`
-  between the last two. That is the flexibility point instead of a per-pair callback: the rule is
-  ordinary game code over an array with all of the game's state in reach, and the solver stays a
-  plain loop. The rules every game wants are **data** instead — `Kind`, `sensor`, `one_way`, layer
-  masks — so they cost a field, not a hook.
-- **Three kinds: static, kinematic, dynamic.** A kinematic body is moved only by the game and has
-  infinite mass *by kind* (not by a large density), so it pushes dynamic bodies and is never pushed.
-  A player is usually kinematic, because physically correct motion feels wrong to play: the game owns
-  its movement and asks the world where it can go.
+- **`step(dt)` is one call by default and two public phases when the game needs a say:**
+  `predictContacts`, then `solve`. A game with a rule of its own clears `Contact.enabled` between
+  them. That is the flexibility point instead of a per-pair callback: the rule is ordinary game code
+  over an array with all of the game's state in reach, and the solver stays a plain loop. The rules
+  every game wants are **data** instead — `Kind`, `sensor`, `one_way`, layer masks — so they cost a
+  field, not a hook.
+- **Three kinds: static, kinematic, dynamic.** A kinematic body has infinite mass *by kind* (not by
+  a large density), so it pushes dynamic bodies and is never pushed. Its `velocity` means one thing:
+  **what `step` moves it by** — a moving platform sets a velocity and the solver knows where it is
+  going. A character moved by `moveAndSlide` has already moved, so `moveAndSlide` leaves its velocity
+  at zero. It used to leave the speed it had just moved at, and the randomized suite caught the
+  consequence: the solver treated a player landing on two stacked crates as an infinite mass still
+  falling, and drove the top crate 0.29 into the bottom one.
 - **No rotation under dynamics yet, deliberately.** Bodies have linear velocity only, which is
-  exactly what one normal and depth per pair supports. Rotation needs contact *points* (box-box
-  clipping), inertia, and warm starting to keep stacks stable; it comes with all three, not before.
-- **The solver: sequential impulses, then iterated positional correction.**
-  - Velocity: per contact, a normal impulse accumulated and clamped at zero *in total* (so later
-    passes can take back what earlier ones over-applied, and contacts never pull), then Coulomb
-    friction bounded by it. Restitution sets the target normal speed, and only above
-    `bounce_threshold` — below it, resting contacts would bounce on the speed gravity added that step.
-  - Position: three passes that push apart by `correction · (depth − slop)`, each recomputing the
-    depth from how far the pair has since moved along its normal. A single pass against the
-    detected depth was the first version, and `"a stack of three settles without sinking"` caught it:
-    the bottom crate sat 0.013 deep, since one pass corrects a stack's base once and never again.
-  - Semi-implicit Euler (velocity, then position from the new velocity), which keeps resting stacks
-    from gaining energy. `"free fall follows semi-implicit Euler exactly"` pins the scheme's own
-    numbers, so swapping the order fails it.
-  - Pair material: friction is the geometric mean (ice stays ice), restitution the maximum (a ball
+  exactly what one normal and depth per pair supports — and what makes the separation at any moment
+  exact from the detected one plus the pair's displacement, so contacts are detected once per step.
+  Rotation needs contact *points*, inertia and that re-detection; it comes with all three.
+- **Speculative contacts: chains and fast bodies resolve within the step.** `predictContacts`
+  reports every overlap plus every pair close enough to meet within the step (negative `depth`, the
+  gap; `Contact.touching` tells them apart). The solver lets a speculative pair close exactly its gap
+  and no further. Before, touching was not a contact, so a push reached a touching crate a step late —
+  which is what made pushing two crates sometimes stick — and a fast body could pass a thin wall
+  between steps. `"a push reaches the end of a touching chain in the same step"` and `"a fast dynamic
+  ball does not tunnel through a thin wall"` failed before and fail again without the speculative
+  term. Sensors stay overlap-only: a coin is collected when touched, not a step early. This is Box2D
+  v3's approach; the alternative was event-ordered simulation (advance to each time of impact in
+  turn), which is exact but needs special handling for resting contact and costs per *event*, so a
+  busy pile's frame time is unpredictable.
+- **Two accuracy knobs that multiply: `substeps` (default 4) and `solver_iterations` (default 2).**
+  Each step is `substeps` sub-steps of: gravity and damping; warm start (re-apply the impulses the
+  last sub-step settled on); `solver_iterations` passes of sequential impulses with a soft push-out;
+  integrate positions; a relax pass without the push-out. Then restitution once, and static wins.
+  - **Sub-steps** firm up stacks: the deepest crate in a ten-high stack sits 0.334 into the one below
+    at 1, 0.011 at 4, 0.006 at 8 (`"more substeps hold a tall stack better"`).
+  - **Warm starting** is what holds the default there: without it, 0.020 at 4.
+  - **Passes** carry an answer along a chain of contacts, about one link per pass, more with mass
+    ratios. At one pass the randomized suite caught a heavy box landing on a light ball on the floor
+    sinking 0.26 into it — the floor's "no" never reached the box. At two, every seed holds.
+  - **The soft push-out** corrects `push_rate` (0.2) of the penetration beyond `slop` per sub-step,
+    capped at `max_push_speed`, so a deep overlap resolves over a few sub-steps instead of with one
+    violent shove; **the relax pass** then removes that push-out speed, so correcting an overlap
+    does not leave a bounce in the velocity. Removing the relax pass fails the momentum, no-pull and
+    stack tests.
+  - **Restitution** is applied once after the sub-steps, against the approach speed at detection —
+    bouncing inside them would re-bounce off the previous sub-step's bounce — and only where the
+    contact actually pushed and above `bounce_threshold`.
+  - Semi-implicit Euler (velocity, then position) per sub-step. `"free fall follows semi-implicit
+    Euler exactly"` derives the numbers for 240 sub-steps of 1/240 s.
+  - Pair material: friction the geometric mean (ice stays ice), restitution the maximum (a ball
     bounces off any floor) — Box2D's choices.
+  - **Measured** (`zig build bench-physics --release=fast`, M4, moving world): 16k bodies step in
+    2.69 ms at 1 sub-step, 4.29 at 4, 6.42 at 8, against 1.93 ms for detection alone; 4k bodies in
+    0.47, 0.77 and 1.18. The sandbox's `[`/`]` change the sub-step count live.
+- **Internal faces: no ghost collisions on tiled floors.** A crate whose corner sits exactly on the
+  seam between two floor tiles touches the next tile's *side* as much as its top, and a horizontal
+  normal there stopped a sliding crate dead — measured, after exactly one tile. Faces two static
+  boxes share (same orientation, coplanar, covering the whole face) are marked internal from the
+  broad phase's static pairs each query, and the narrow phase never reports a normal through one
+  (`narrow.separationCulled`); if every candidate face is internal, the unculled answer stands, so a
+  body buried in a block is still pushed out. No dirty tracking: a static body moved by hand is
+  re-examined on the next query. `"a crate sliding across tile seams does not snag on them"` fails
+  without it. The box version of Box2D's chain-shape ghost vertices.
 - **Static wins.** When infinite masses disagree about a dynamic body — a kinematic platform
   pressing a crate into a wall — there is no right answer, but through the level is the worst one.
-  `resolve` therefore (1) solves contacts with a static body after all others in every velocity and
-  position pass, so the static body's answer is the last word, and (2) ends with one more pass over
-  the static contacts correcting *fully*, down to `slop`. The ordering alone only slows the creep —
-  the ordinary passes take 80% of what is left, so the kinematic push leaks in a little every frame;
-  the full pass alone leaves the crate reporting the platform's velocity into a wall it cannot enter.
-  Measured on `"a crate squeezed between a moving kinematic body and a wall stays out of the wall"`:
-  with neither, the crate's face walks from 1.5 to 5.2, through the wall and out; with both, it holds
-  at exactly one slop and is eventually squeezed out *backwards*. Removing either fails the test.
-  - **One step of overlap is still possible**, where a squeeze begins within a single step: before
-    it the crate only *touched* the wall, and touching is not a contact, so the wall has no say until
-    the next step. It is bounded by one step's motion and corrected the step after. Speculative
-    contacts (reporting near-misses for the solver) are what would close it.
+  `solve` therefore solves contacts with a static body after all others in every pass, so the static
+  body's answer is the last word, and ends with a pass correcting static contacts' penetration
+  *fully*, down to `slop`. Measured on `"a crate squeezed between a moving kinematic body and a wall
+  stays out of the wall"`: with neither, the crate's face walks from 1.5 to 5.2, through the wall and
+  out; with both it holds at one slop from the first step — the touch before the squeeze is a
+  speculative contact now, so the one step of overlap that used to be possible there is gone — and is
+  eventually squeezed out *backwards*. Removing either fails the test.
   - **Crush reporting is not done.** A dynamic body with opposing infinite-mass contacts is crushed;
     what that means — the player dies, the platform stops, the crate breaks — is the game's decision,
     so the engine would report it rather than act. It waits for a moving platform to test it with.
 - **One-way bodies block only what arrives from above:** the other body on the top side, not
-  rising, and penetrating no deeper than this step's fall plus four slops. The depth bound is what
-  stops a body that rose halfway through and started falling from being snapped up on top. It once
-  was two slops, and a crate landing hard fell straight through on the next step — the leftover
-  penetration after a landing exceeded it; iterated correction plus four slops fixed both.
+  rising, and penetrating no deeper than this step's fall plus four slops (a speculative contact's
+  negative depth always qualifies). The depth bound is what stops a body that rose halfway through
+  and started falling from being snapped up on top.
 - **`moveAndSlide` is the character controller, and it is not the solver.** Sub-steps no longer
   than half the body's smallest extent (so the centre never crosses a surface within one, and
   nothing is tunnelled through), push out along each contact normal, remove the motion and velocity
-  into it. That is the slide; the returned velocity has the blocked part removed, so landing zeroes
-  a player's fall for free. It reports floor, wall and ceiling by normal angle, and the floor's
-  velocity.
-  - **A kinematic body influences dynamic ones only through velocity.** Dynamic bodies block the
-    mover like anything else; walking or jumping into one from the side or below hands it the
-    mover's speed along the normal, and the next `step` moves it — where its own contacts, the floor
-    under a crate, can refuse what goes into them. Standing on one never pushes it.
-  - **It used to move the dynamic body's position and keep going**, and that was a real bug: a
-    crate the player landed on was driven into the floor every frame, squeezed between two infinite
-    masses, until past half a tile the narrow phase said the shortest way out was *down* and it fell
-    through; landing near an edge tilted the normal and shoved it sideways. The tests for an
-    off-centre landing, a hard landing across three crates and a side push all fail against that
-    version. `"crates dropped side by side and stacked stay on the floor"` is the matching baseline:
-    the solver alone was never the problem.
-  - **Not shape casts.** A cast stops exactly at first contact and is more precise at extreme
-    speeds, but needs swept-shape maths per shape pair; step-and-push reuses the narrow phase. A
-    raycast and shape-cast API is a listed next step.
-  - Linear in body count per sub-step. A level is cheap; a spatial index is the change when not.
-- **Measured** (`zig build bench-physics --release=fast`, M4): `step` costs about 30% over detection
-  alone on the moving world — 2,267 µs against 1,708 µs at 16k bodies, 405 against 306 at 4k.
-- **Tests derive their expectations by hand** (`dynamics_test.zig`): Euler's exact free-fall
-  numbers, the friction stopping distance, momentum exchange at equal and 1000:1 masses, resting
-  heights within slop. Every mechanism was broken once to see a test fail — position iterations,
-  friction, restitution, the no-pull clamp (which fails by panic: a negative normal impulse gives
-  friction a negative bound), the one-way check, sub-stepping, pushing, Euler order, the slide,
-  floor detection and `pass_one_way`.
+  into what cannot move. That is the slide; the returned velocity has the blocked part removed, so
+  landing zeroes a player's fall for free. It reports floor, wall and ceiling by normal angle, and the
+  floor's velocity.
+  - **A kinematic mover influences dynamic bodies only through a velocity hand-off.** Dynamic
+    bodies block it like anything else; walking or jumping into one from the side or below hands it
+    the mover's speed along the normal, and the next `step` moves it — where its own contacts, the
+    floor under a crate, can refuse what goes into them. Standing on one never pushes it.
+  - **Velocity is removed only by what cannot move.** Pushing a crate keeps the mover's speed into
+    it; the mover is still held back by position, so it advances as fast as what it pushes. Removing
+    that speed made the player re-accelerate from zero each step and push at a crawl two crates'
+    friction could stop. `"pushing two and three crates along tiled ground moves them every time"`
+    covers ten start offsets with the sandbox's own numbers.
+  - **It used to move the dynamic body's position and keep going**, which drove a crate the player
+    landed on into the floor every frame, squeezed between two infinite masses, until past half a
+    tile the narrow phase said the shortest way out was *down*. The off-centre landing, hard landing
+    and side-push tests fail against that version.
+  - **Not shape casts.** A cast stops exactly at first contact, but needs swept-shape maths per
+    shape pair; step-and-push reuses the narrow phase. A raycast and shape-cast API is a listed next
+    step. Linear in body count per sub-step; a spatial index is the change when a level is not cheap.
+- **Two kinds of test.** `dynamics_test.zig` derives its expectations by hand — Euler's exact
+  free-fall numbers, the friction stopping distance, momentum exchange at equal and 1000:1 masses,
+  resting heights within slop — and every mechanism has been broken once to see one fail.
+  `invariants_test.zig` covers what nobody thought of: 64 seeded scenes (tiled floor, walls, ledges,
+  crates and balls, a randomly driven player, 1–8 sub-steps) checked after every frame for non-finite
+  values, nothing through the floor or a wall, no overlap deeper than 0.25, resting depth once
+  settled, and a bit-identical replay. A failure prints the seed, frame and pair, and replays exactly.
+  It found the falling-player and one-pass bugs above on its first runs. `runScenario` takes only a
+  seed, the shape Zig's `--fuzz` can drive.
 - **A subsystem-local store**, per the root `CLAUDE.md`. The world keeps its own position and shape
   per body, and the game writes positions in with `setTransform` each frame. Reading a game's entity
   store directly would tie physics to one entity layout. `User` is what comes back with a contact —
@@ -593,8 +624,9 @@ keeps one out: it decides something only the game can — which is why there is 
 - **Two shapes, circle and box.** A box turns with its body; there is no separate AABB shape, because
   one ignoring its body's rotation would disagree with the sprite drawn there. Polygons and capsules
   slot into `Shape` and `narrow.collide` when something needs them.
-- **Touching is not a contact.** The narrow phase demands positive depth, so boxes resting edge to edge
-  report nothing — no flicker at exactly zero, and what a resting stack wants. The broad phase is
+- **Touching is not a contact — for detection.** `findContacts` and the queries demand positive
+  depth, so boxes resting edge to edge report nothing there — no flicker at exactly zero. The solver
+  sees touches anyway, as speculative contacts with a depth of zero or less. The broad phase is
   inclusive on touching edges, so it never drops a pair the narrow phase would accept.
 - **Box-box is SAT over all four face normals**, which for two rectangles is the exact test, not an
   approximation. Testing only one box's axes misses a diamond off a square's corner — overlapping
