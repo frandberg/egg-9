@@ -367,7 +367,7 @@ keeps one out: it decides something only the game can — which is why there is 
   size. The
   window came back as a whole program, not a helper: the `shell` module's `Shell` is the app around a
   game that has no window of its own — see `src/shell/CLAUDE.md` for why that is a different thing.
-- **`AssetSet.zig` is asset *ownership*, for every kind.** `Assets` counts loads, so every load needs
+- **`assets/AssetSet.zig` is asset *ownership*, for every kind, and nothing else.** `Assets` counts loads, so every load needs
   exactly one unload, and an extra one frees an asset another owner is using (`src/core/CLAUDE.md`).
   The set holds one reference per asset however often it is loaded through it, and `deinit` gives back
   exactly those. A reference is recorded only once its load succeeded, and given back on a later
@@ -378,18 +378,26 @@ keeps one out: it decides something only the game can — which is why there is 
   - **One set, not one per kind — a merge.** It was `AtlasSet` and `TilemapSet`, the same list twice,
     while the sandbox counted its background textures by hand with an errdefer of its own; the rules
     are the count's, which knows no kinds.
-  - `resolveSprite(SpriteRef, Placement)` does load → `find` → `sprite` → size from the **untrimmed**
-    bounds → `Atlas.Sprite.transform`, and logs the unknown name, since the error alone cannot say
-    which. The placement and `quadFor` are `sprite/placement.zig`.
-  - **It returns a `Renderer2D.Quad`, not a drawable sprite type of its own.** A drawable sprite
+  - **Sprite resolution left it for `sprite/sprites.zig`** (`engine.sprite`): the set resolved sprites
+    into quads as `resolveSprite`, which had it importing the renderer and logging under `.sprite` —
+    two jobs in one type.
+- **`engine.sprite` turns a named sprite into something drawable.** `lookup(set, ref)` loads the
+  atlas through the set, finds the name and logs an unknown one (the error alone cannot say which);
+  `resolve(set, ref, placement)` is `lookup` plus `quadFor`: size from the **untrimmed** bounds →
+  `Atlas.Sprite.transform`. `lookup` alone is for what needs a sprite's rects without a quad — the
+  sandbox swaps its player's pose by source rect, and used to resolve three whole quads to read
+  `.source` off them.
+  - **`resolve` returns a `Renderer2D.Quad`, not a drawable sprite type of its own.** A drawable sprite
     *is* a quad — the same five fields — and a second struct with identical fields would be a mirror
     to keep in step. (`engine.Sprite` is the *authored* component, which names a sprite rather than
     drawing one.) The day a sprite needs more than a quad (animation frames), that is a new type with a
     reason to exist.
   - `quadFor` is the pure part and is what the unit tests drive, with a hand-built `Atlas.Sprite`;
-    `resolveSprite` needs a loaded atlas and so a device.
+    `lookup` and `resolve` need a loaded atlas and so a device, and log at `.err` on an unknown name,
+    which a unit test cannot (it would fail the test); both compose tested parts — the set's loads and
+    `Atlas.find`. The split was checked by a probe diffing the sandbox's first-frame quads: identical.
 - **`sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
-  `placement(transform, world_per_pixel)` the `Placement` that `AssetSet.resolveSprite` takes. **Tints are
+  `placement(transform, world_per_pixel)` the `Placement` that `sprite.resolve` takes. **Tints are
   `math.Color` (`engine.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
   so a reflected editor knows a colour by its type. The inspector used to guess one from a field called
   `tint` or `color`.

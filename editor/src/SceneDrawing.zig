@@ -122,7 +122,7 @@ pub fn SceneDrawing(comptime Components: type) type {
             const entity = of.entity(uuid) orelse return error.UnknownEntity;
             const transform = @field(entity, @tagName(transform_component)) orelse return error.NoTransform;
             const authored = @field(entity, @tagName(component)) orelse return error.NoSprite;
-            return assets.resolveSprite(authored.ref, authored.placement(transform, self.world_per_pixel));
+            return engine.sprite.resolve(assets, authored.ref, authored.placement(transform, self.world_per_pixel));
         }
 
         /// A tilemap entity's quads, bodies and bounds, cached. Its map is loaded into `assets` the

@@ -1,11 +1,50 @@
-//! Where a resolved sprite is drawn, and the quad that draws it — the pure half of resolving a
-//! `SpriteRef`, which `AssetSet.resolveSprite` does with a loaded atlas.
+//! Sprites named in authored data, made drawable: `lookup` finds one in its atlas, `resolve` builds the
+//! quad that draws it, `quadFor` is the pure half of that.
+//!
+//! **Its own namespace, apart from the asset set** whose `resolveSprite` this was: owning loaded assets
+//! and turning a sprite name into a quad are two jobs, and the second needs the renderer.
+//!
+//! `sprites.zig`, not `sprite.zig`, beside `Sprite.zig`, because the disk this was written on does not
+//! tell the two apart — as `tilemap/tilemaps.zig` beside `Tilemap.zig`.
 
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 
 const Renderer2D = @import("../renderer2d/Renderer2D.zig");
+const AssetSet = @import("../assets/AssetSet.zig");
+const SpriteRef = @import("SpriteRef.zig");
+
+const log = std.log.scoped(.sprite);
+
+/// A sprite found in its atlas: the loaded atlas, and the sprite's rects in it.
+pub const Found = struct {
+    atlas: core.Atlas,
+    sprite: core.Atlas.Sprite,
+};
+
+/// `ref`'s sprite, its atlas loaded into `set` if it was not — for what needs the sprite's rects
+/// without a quad: an animation swapping the source rect of a quad it already has, a UI thumbnail.
+/// An unknown name is logged, since the error alone cannot say *which* name, and a typo in a scene
+/// file is the usual cause.
+pub fn lookup(set: *AssetSet, ref: SpriteRef) !Found {
+    const atlas = try set.loadAtlas(ref.atlas);
+    const index = atlas.find(ref.name.text()) orelse {
+        log.err("atlas {f} has no sprite named '{s}'", .{ ref.atlas, ref.name.text() });
+        return error.UnknownAtlasSprite;
+    };
+    return .{ .atlas = atlas, .sprite = atlas.sprite(index) orelse return error.UnknownAtlasSprite };
+}
+
+/// The quad that draws `ref`'s sprite at `placement`, its atlas loaded into `set` if it was not.
+///
+/// The quad holds the page's *resource* handle, resolved here once. That is the right trade for a
+/// sprite that lives as long as its atlas does; one that must survive an unload should keep the
+/// `SpriteRef` and resolve per frame instead.
+pub fn resolve(set: *AssetSet, ref: SpriteRef, placement: Placement) !Renderer2D.Quad {
+    const found = try lookup(set, ref);
+    return quadFor(found.atlas.page, found.sprite, placement);
+}
 
 /// Where and how large to draw a resolved sprite.
 pub const Placement = struct {

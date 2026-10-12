@@ -131,7 +131,7 @@ pub const Game = struct {
     physics: Physics,
     player: ?Player,
     /// The atlas rects of the player's three poses, swapped onto its quad by state.
-    poses: [3]?math.Rectf,
+    poses: [3]math.Rectf,
     /// Below this the player has fallen out of the level and respawns.
     kill_y: f32,
     /// F1: tint sprites in contact and draw each contact's normal as a bar.
@@ -174,7 +174,7 @@ pub const Game = struct {
         while (drawn.next()) |authored| {
             const transform = authored.transform.*;
             const extras = level.entity(authored.uuid).?;
-            const quad = try owned.resolveSprite(authored.sprite.ref, authored.sprite.placement(transform, art.world_per_pixel));
+            const quad = try engine.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform, art.world_per_pixel));
             const spin_speed = if (extras.spin) |spin| spin.speed else 0;
             const handle = try world.create(.{ .quad = quad, .tint = authored.sprite.tint, .spin_speed = spin_speed, .body = null, .role = extras.role });
             const position = transform.xy();
@@ -203,15 +203,12 @@ pub const Game = struct {
             for (engine.tilemap.bounds(map, component, transform).corners()) |corner| level_bounds = level_bounds.extend(corner);
         }
 
-        var poses: [3]?math.Rectf = undefined;
+        var poses: [3]math.Rectf = undefined;
         for (&poses, [_][]const u8{ "player_idle", "player_run", "player_jump" }) |*pose, name| {
-            pose.* = (try owned.resolveSprite(.{ .atlas = asset_names.platformer, .name = try .fromText(name) }, .{
-                .position = .{ .x = 0, .y = 0, .z = 0 },
-                .world_per_pixel = art.world_per_pixel,
-            })).source;
+            pose.* = (try engine.sprite.lookup(&owned, .{ .atlas = asset_names.platformer, .name = try .fromText(name) })).sprite.uv;
         }
 
-        const marker = try owned.resolveSprite(.{ .atlas = asset_names.platformer, .name = try .fromText("pixel") }, .{
+        const marker = try engine.sprite.resolve(&owned, .{ .atlas = asset_names.platformer, .name = try .fromText("pixel") }, .{
             .position = .{ .x = 0, .y = 0, .z = 0 },
             .world_per_pixel = art.world_per_pixel,
         });

@@ -1,6 +1,7 @@
 //! The assets one owner has loaded — one reference each, of any kind, however often it is loaded
-//! through the set, given back together in `deinit` — and the step from an authored sprite to a
-//! drawable quad.
+//! through the set, given back together in `deinit`. Ownership and nothing else: it also turned sprite
+//! names into quads once, which made the set import the renderer; that is `engine.sprite`'s now
+//! (`sprite/sprites.zig`), built on this.
 //!
 //! **Ownership is the point.** `Assets` counts loads (`src/core/CLAUDE.md`), so every load must be
 //! balanced by exactly one unload — an extra one frees an asset another owner is still using, since the
@@ -20,12 +21,6 @@
 const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
-
-const Renderer2D = @import("renderer2d/Renderer2D.zig");
-const SpriteRef = @import("sprite/SpriteRef.zig");
-const placement_mod = @import("sprite/placement.zig");
-
-const log = std.log.scoped(.sprite);
 
 const AssetSet = @This();
 
@@ -85,23 +80,6 @@ pub fn atlas(self: *const AssetSet, handle: asset.AtlasHandle) ?core.Atlas {
 pub fn tilemap(self: *const AssetSet, handle: asset.TilemapHandle) ?*const asset.tilemap {
     if (!self.holds(.{ .tilemap = handle })) return null;
     return self.assets.tilemap(handle);
-}
-
-/// Load `ref`'s atlas if needed and build the quad that draws its sprite at `placement`.
-///
-/// The quad holds the page's *resource* handle, resolved here once. That is the right trade for a
-/// sprite that lives as long as its atlas does; one that must survive an unload should keep the
-/// `SpriteRef` and resolve per frame instead.
-pub fn resolveSprite(self: *AssetSet, ref: SpriteRef, placement: placement_mod.Placement) !Renderer2D.Quad {
-    const loaded = try self.loadAtlas(ref.atlas);
-    const index = loaded.find(ref.name.text()) orelse {
-        // Logged because the error alone cannot say *which* name, and a typo in a scene file is the
-        // usual cause.
-        log.err("atlas {f} has no sprite named '{s}'", .{ ref.atlas, ref.name.text() });
-        return error.UnknownAtlasSprite;
-    };
-    const sprite = loaded.sprite(index) orelse return error.UnknownAtlasSprite;
-    return placement_mod.quadFor(loaded.page, sprite, placement);
 }
 
 /// Load `handle` and wait for it unless this set already holds it, recording the reference only once

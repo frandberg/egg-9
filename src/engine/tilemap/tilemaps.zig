@@ -26,7 +26,8 @@ const core = @import("core");
 const asset = @import("asset");
 
 const Renderer2D = @import("../renderer2d/Renderer2D.zig");
-const AssetSet = @import("../AssetSet.zig");
+const AssetSet = @import("../assets/AssetSet.zig");
+const sprites = @import("../sprite/sprites.zig");
 const physics = @import("../physics/physics.zig");
 const scene = @import("../scene/scene.zig");
 
@@ -228,7 +229,7 @@ pub fn buildQuads(
     // Resolved at the map's scale, so each palette quad is already the size — and, flipped, the
     // mirror — of a tile on this map; `placeTile` only moves and turns it.
     for (palette, map.palette) |*quad, tile| {
-        quad.* = try assets.resolveSprite(.{ .atlas = atlas, .name = try .fromText(tile.sprite) }, .{
+        quad.* = try sprites.resolve(assets, .{ .atlas = atlas, .name = try .fromText(tile.sprite) }, .{
             .position = .{ .x = 0, .y = 0, .z = 0 },
             .world_per_pixel = world_per_pixel,
             .scale = transform.scale,

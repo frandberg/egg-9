@@ -64,16 +64,17 @@ pub const EntityHandle = @import("entities/entity_store.zig").EntityHandle;
 pub const BoundedArray = @import("utils").BoundedArray;
 pub const BoundedString = @import("utils").BoundedString;
 
-/// A sprite named in authored data — atlas plus sprite *name*; `AssetSet.resolveSprite` turns one
+/// A sprite named in authored data — atlas plus sprite *name*; `sprite.resolve` turns one
 /// into a drawable `Renderer2D.Quad`.
 pub const SpriteRef = @import("sprite/SpriteRef.zig");
 /// The standard sprite component of an authored entity: a `SpriteRef` and a tint, placed by the
 /// entity's `scene.Transform`.
 pub const Sprite = @import("sprite/Sprite.zig");
-pub const SpritePlacement = @import("sprite/placement.zig").Placement;
+/// Sprites made drawable: `lookup` in an atlas, `resolve` to a quad, `Placement`. See `sprite/sprites.zig`.
+pub const sprite = @import("sprite/sprites.zig");
 /// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
-/// `AssetSet.zig`.
-pub const AssetSet = @import("AssetSet.zig");
+/// `assets/AssetSet.zig`.
+pub const AssetSet = @import("assets/AssetSet.zig");
 /// Tilemaps: a grid of atlas tiles as one authored entity. `Tilemap` is the component; the namespace
 /// turns one into quads and into merged static bodies. See `tilemap/tilemaps.zig`.
 pub const tilemap = @import("tilemap/tilemaps.zig");
@@ -108,8 +109,8 @@ test {
     _ = @import("sprite/SpriteRef.zig");
     _ = @import("sprite/Sprite.zig");
     _ = @import("tilemap/tilemaps.zig");
-    _ = @import("sprite/placement.zig");
-    _ = @import("AssetSet.zig");
+    _ = @import("sprite/sprites.zig");
+    _ = @import("assets/AssetSet.zig");
     _ = @import("time.zig");
     _ = @import("physics/physics.zig");
     _ = @import("game/game.zig");
