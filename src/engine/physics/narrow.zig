@@ -25,14 +25,27 @@ pub const Manifold = struct {
 /// contact needs positive depth, so two boxes resting edge to edge report nothing — what a resting
 /// stack wants, and the only answer that does not flicker with float noise at exactly zero.
 pub fn collide(a: Placed, b: Placed) ?Manifold {
+    return separation(a, b, 0);
+}
+
+/// Like `collide`, but also reports pairs that are *apart by less than `margin`*, with a negative
+/// `depth`: the gap. What the solver's speculative contacts are built from — a pair that will close
+/// within the step is constrained this step, so a push reaches a crate that was only touching.
+///
+/// The normal of a separated pair is the direction the gap is measured along: exact for circles and
+/// for a circle against a box face; for two boxes, the separating axis with the largest gap, which
+/// can underestimate a corner-to-corner distance. That direction is conservative — the solver lets
+/// the pair close by at most the reported gap — so it never allows an overlap, only a slightly early
+/// stop, which is the standard speculative trade-off. A `margin` of 0 is `collide`.
+pub fn separation(a: Placed, b: Placed, margin: f32) ?Manifold {
     return switch (a) {
         .circle => |ca| switch (b) {
-            .circle => |cb| circleCircle(ca.center, ca.radius, cb.center, cb.radius),
-            .box => circleBox(ca.center, ca.radius, b),
+            .circle => |cb| circleCircle(ca.center, ca.radius, cb.center, cb.radius, margin),
+            .box => circleBox(ca.center, ca.radius, b, margin),
         },
         .box => switch (b) {
-            .circle => |cb| flip(circleBox(cb.center, cb.radius, a)),
-            .box => boxBox(a, b),
+            .circle => |cb| flip(circleBox(cb.center, cb.radius, a, margin)),
+            .box => boxBox(a, b, margin),
         },
     };
 }
@@ -42,11 +55,11 @@ fn flip(manifold: ?Manifold) ?Manifold {
     return .{ .normal = scale(m.normal, -1), .depth = m.depth };
 }
 
-fn circleCircle(center_a: Vec2f, radius_a: f32, center_b: Vec2f, radius_b: f32) ?Manifold {
+fn circleCircle(center_a: Vec2f, radius_a: f32, center_b: Vec2f, radius_b: f32, margin: f32) ?Manifold {
     const d = sub(center_b, center_a);
     const distance_squared = dot(d, d);
     const reach = radius_a + radius_b;
-    if (distance_squared >= reach * reach) return null;
+    if (distance_squared >= (reach + margin) * (reach + margin)) return null;
     const distance = @sqrt(distance_squared);
     // Coincident centres have no direction between them. Any unit vector is a correct answer; a fixed
     // one keeps the result deterministic.
@@ -55,7 +68,7 @@ fn circleCircle(center_a: Vec2f, radius_a: f32, center_b: Vec2f, radius_b: f32) 
 }
 
 /// Circle first, box second; `collide` flips the result for the other order.
-fn circleBox(center: Vec2f, radius: f32, box_shape: Placed) ?Manifold {
+fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32) ?Manifold {
     const box = box_shape.box;
     // Into the box's frame, where it is axis-aligned.
     const d = sub(center, box.center);
@@ -83,7 +96,7 @@ fn circleBox(center: Vec2f, radius: f32, box_shape: Placed) ?Manifold {
     };
     const offset_local = sub(local, closest);
     const distance_squared = dot(offset_local, offset_local);
-    if (distance_squared >= radius * radius) return null;
+    if (distance_squared >= (radius + margin) * (radius + margin)) return null;
     const distance = @sqrt(distance_squared);
     // From the circle toward the box: the reverse of the closest point's offset, back in world space.
     const away = Vec2f{
@@ -96,7 +109,7 @@ fn circleBox(center: Vec2f, radius: f32, box_shape: Placed) ?Manifold {
 /// Separating axis test over the four face normals. Two convex polygons are apart exactly when one of
 /// their face normals separates them, so for two rectangles four axes are the whole test — not an
 /// approximation. The axis of least overlap is the contact normal.
-fn boxBox(a_shape: Placed, b_shape: Placed) ?Manifold {
+fn boxBox(a_shape: Placed, b_shape: Placed, margin: f32) ?Manifold {
     const a = a_shape.box;
     const b = b_shape.box;
     const between = sub(b.center, a.center);
@@ -106,13 +119,16 @@ fn boxBox(a_shape: Placed, b_shape: Placed) ?Manifold {
     for (axes) |axis| {
         const reach_a = a.half_extents.x * @abs(dot(a.axes[0], axis)) + a.half_extents.y * @abs(dot(a.axes[1], axis));
         const reach_b = b.half_extents.x * @abs(dot(b.axes[0], axis)) + b.half_extents.y * @abs(dot(b.axes[1], axis));
-        const separation = dot(between, axis);
-        const overlap = reach_a + reach_b - @abs(separation);
-        if (overlap <= 0) return null;
+        const along = dot(between, axis);
+        const overlap = reach_a + reach_b - @abs(along);
+        // Apart along this axis by more than the margin: no contact. Apart by less, and this is a
+        // speculative contact whose gap is the largest separation over the axes — which is the
+        // smallest (most negative) overlap, so the same minimum below picks it.
+        if (overlap <= -margin) return null;
         // Strictly smaller, so a tie keeps the earlier axis and the result does not depend on float
         // noise between equal overlaps.
         if (best == null or overlap < best.?.depth) {
-            best = .{ .normal = if (separation >= 0) axis else scale(axis, -1), .depth = overlap };
+            best = .{ .normal = if (along >= 0) axis else scale(axis, -1), .depth = overlap };
         }
     }
     return best;
@@ -197,4 +213,28 @@ test "a diamond off a square's corner is separated by the diamond's own face" {
     const m = collide(square, touching) orelse return error.TestExpectedContact;
     try std.testing.expectApproxEqAbs(std.math.sqrt1_2, m.normal.x, 1e-5);
     try std.testing.expectApproxEqAbs(std.math.sqrt1_2, m.normal.y, 1e-5);
+}
+
+test "separation reports a gap under the margin, with a negative depth, and nothing beyond it" {
+    // Circles 0.5 apart edge to edge.
+    try expectManifold(.{ .x = 1, .y = 0 }, -0.5, separation(testCircle(0, 0, 1), testCircle(2.5, 0, 1), 1));
+    try std.testing.expectEqual(@as(?Manifold, null), separation(testCircle(0, 0, 1), testCircle(2.5, 0, 1), 0.4));
+    // Touching exactly: depth 0 with any margin, still nothing from `collide`.
+    try expectManifold(.{ .x = 1, .y = 0 }, 0, separation(testCircle(0, 0, 1), testCircle(2, 0, 1), 0.1));
+    try std.testing.expectEqual(@as(?Manifold, null), collide(testCircle(0, 0, 1), testCircle(2, 0, 1)));
+}
+
+test "a circle's gap to a box is measured to the face, or to the corner" {
+    // Above the top face (at y = 1) by 0.25: normal straight down into the box.
+    try expectManifold(.{ .x = 0, .y = -1 }, -0.25, separation(testCircle(0, 1.75, 0.5), testBox(0, 0, 1, 1, 0), 1));
+    // Off the corner (1, 1) diagonally: the closest point is the corner, at distance sqrt(2)·0.5.
+    const d = std.math.sqrt1_2;
+    // Gap: 0.5·sqrt(2) − 0.5 = 0.2071.
+    try expectManifold(.{ .x = -d, .y = -d }, 0.5 - 0.5 * std.math.sqrt2, separation(testCircle(1.5, 1.5, 0.5), testBox(0, 0, 1, 1, 0), 1));
+}
+
+test "two separated boxes report the gap along the separating face" {
+    // A to the left, B to the right, faces 0.3 apart.
+    try expectManifold(.{ .x = 1, .y = 0 }, -0.3, separation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.5));
+    try std.testing.expectEqual(@as(?Manifold, null), separation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.2));
 }
