@@ -95,6 +95,7 @@ test {
     _ = @import("camera/Follow.zig");
     _ = @import("sprite/SpriteRef.zig");
     _ = @import("sprite/Sprite.zig");
+    _ = @import("tilemap/tilemaps.zig");
     _ = @import("sprite/AtlasSet.zig");
     _ = @import("time.zig");
     _ = @import("physics/physics.zig");
