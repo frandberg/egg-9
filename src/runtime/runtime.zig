@@ -247,10 +247,7 @@ pub fn Runtime(comptime config: Config) type {
             }
             const state = self.application_state orelse return;
             if (self.application.on_event) |on_event| {
-                _ = on_event(state, event) catch |err| {
-                    std.log.err("application event failed: {}", .{err});
-                    return;
-                };
+                on_event(state, event) catch |err| std.log.err("application event failed: {}", .{err});
             }
         }
 

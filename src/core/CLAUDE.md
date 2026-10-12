@@ -14,6 +14,11 @@ Key pieces:
   `Application.zig`-style struct (with `onInit`/`onUpdate`/etc. methods) into the
   function-pointer interface. **`onInit` is the only place an app receives services** — everything
   else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.
+  - **`onEvent` returns nothing.** It returned a `bool` — "handled", for a layer stack that was never
+    built — which the runtime discarded and every app answered `true`. Routing events between the
+    things an app composes is the app's job (`Gui.captures` in the editor). An app still declaring
+    `!bool` fails in the reflect thunk (`value of type 'bool' ignored`) rather than having its answer
+    dropped silently.
 - `gpu/` — `Gpu.Context` (the backend-agnostic GPU abstraction: buffers, textures,
   pipelines, samplers, shader data, offscreen render targets).
   - **There is no `CommandPool` handle.** It was one

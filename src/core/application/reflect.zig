@@ -57,8 +57,8 @@ fn GenThunks(comptime config: interface.Config, comptime App: type) type {
             try app(state).onRender(frame);
         }
 
-        fn onEvent(state: *anyopaque, event: WindowSystem.Event) anyerror!bool {
-            return try app(state).onEvent(event);
+        fn onEvent(state: *anyopaque, event: WindowSystem.Event) anyerror!void {
+            try app(state).onEvent(event);
         }
     };
 }

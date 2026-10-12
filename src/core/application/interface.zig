@@ -20,7 +20,7 @@ pub fn CreateFn(comptime config_value: Config) type {
 pub const DestroyFn = fn (*anyopaque, std.mem.Allocator) void;
 pub const UpdateFn = fn (*anyopaque, std.Io.Duration) anyerror!void;
 pub const RenderFn = fn (*anyopaque, Frame) anyerror!void;
-pub const EventFn = fn (*anyopaque, WindowSystem.Event) anyerror!bool;
+pub const EventFn = fn (*anyopaque, WindowSystem.Event) anyerror!void;
 
 pub fn Application(comptime cfg: Config) type {
     return struct {

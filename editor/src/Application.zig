@@ -265,7 +265,7 @@ fn stepOnce(self: *Application) void {
     if (play.paused) play.step = true;
 }
 
-pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
+pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     self.gui.handleEvent(event);
     // While playing, everything ImGui does not keep is the game's too. The game draws to the whole
     // surface, so a cursor position means the same to it as to the window.
@@ -284,7 +284,6 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
         },
         else => {},
     }
-    return true;
 }
 
 /// The window's size in pixels: what the scene is rendered at, and what the camera's screen and world

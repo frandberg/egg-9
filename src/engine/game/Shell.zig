@@ -83,7 +83,7 @@ pub fn Shell(comptime desc: Desc) type {
             }
         }
 
-        pub fn onEvent(self: *Self, event: core.WindowSystem.Event) !bool {
+        pub fn onEvent(self: *Self, event: core.WindowSystem.Event) !void {
             switch (event) {
                 // The surface's half of a resize; the game's renderer follows its output by itself. Only
                 // Wayland's swapchain cannot learn the new size on its own, which is why it is easy to
@@ -92,7 +92,6 @@ pub fn Shell(comptime desc: Desc) type {
                 .window_quit => self.runtime_ctx.quit(),
                 else => {},
             }
-            return true;
         }
 
         pub fn onRender(self: *Self, frame: core.rendering.Frame) !void {

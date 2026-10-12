@@ -286,8 +286,18 @@ made, and add a line here with it.
 ### Design principles
 
 - Ownership stays explicit; no hidden global state, no engine-wide scene graph.
-- `Runtime` owns the main loop and layer orchestration only; scene/game data belongs to the
-  game/layer that uses it (e.g. a future `SceneRenderer`), not the runtime or engine core.
+- `Runtime` owns the main loop only: it calls the app's `on*` callbacks and knows no game types.
+  Scene and game data belong to whoever uses them — the game, or the host running it — never the
+  runtime or engine core.
+- **Composition is explicit; there is no layer stack.** A host calls what it hosts (`engine.game`)
+  and decides when it updates, which events reach it and where it draws — the editor's pause, step
+  and input routing are exactly those decisions. A stack of peer layers hands every layer every frame
+  and every event in order, so each of them becomes a special case on the stack, and its usual
+  "handled" flag stops a key release reaching what is beneath, leaving the key held there
+  (`Gui.captures` lets releases through for that reason). This line used to say the runtime owned
+  "layer orchestration", and `onEvent` returned a "handled" `bool` the runtime discarded; neither
+  described anything that existed. A stack would earn a place for several independent overlays that
+  nothing controls — a console, a profiler — and then as an opt-in engine helper, not in the runtime.
 - Subsystems may keep their own subsystem-local data stores instead of a central ECS.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
