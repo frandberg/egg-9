@@ -17,7 +17,7 @@ const modules = @import("../build/internal/modules.zig");
 
 /// The game the editor is built for.
 pub const Project = struct {
-    /// Exports `Entity` and `editorView` — see `editor/CLAUDE.md` for the contract.
+    /// Exports `Components` and how the art is shown — see `editor/CLAUDE.md` for the contract.
     scene_module: *std.Build.Module,
     registry_path: []const u8,
     /// The scene source file opened at startup, relative to the build root. The editor saves back to

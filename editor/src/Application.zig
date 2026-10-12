@@ -15,9 +15,28 @@ pub const config = engine.application.Config{
 };
 
 const RuntimeContext = engine.application.RuntimeContext(config);
-const Entity = game.Entity;
-const Scene = engine.scene.Scene(Entity);
+const Components = game.Components;
+const Scene = engine.scene.Scene(Components);
+const Entity = Scene.Entity;
 const EntityUuid = engine.scene.EntityUuid;
+
+/// The engine components the editor knows how to draw, found among the game's by **type**, not by
+/// name — a game may call its transform `place`. Transform and sprite are required: without them the
+/// editor has nothing to show. The rest are shown when the game has them.
+const transform_component = componentOfType(engine.scene.Transform) orelse
+    @compileError("game_scene.Components needs an engine.scene.Transform component");
+const sprite_component = componentOfType(engine.Sprite) orelse
+    @compileError("game_scene.Components needs an engine.Sprite component");
+const body_component = componentOfType(engine.physics.BodyDesc);
+const name_component = componentOfType(engine.scene.Name);
+
+fn componentOfType(comptime T: type) ?Scene.Component {
+    const info = @typeInfo(Components).@"struct";
+    for (info.field_names, info.field_types) |name, FieldType| {
+        if (FieldType == T) return @field(Scene.Component, name);
+    }
+    return null;
+}
 
 runtime_ctx: RuntimeContext,
 /// The window, its surface and the renderer presenting into it, all owned here. ImGui draws to the
@@ -140,10 +159,11 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
 
     // The scene, redrawn from the authored data every frame.
-    for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
-        const quad = self.resolve(entity) catch continue;
+    var drawn = self.scene.query(&.{ transform_component, sprite_component });
+    while (drawn.next()) |item| {
+        const quad = self.resolve(item.uuid) catch continue;
         try self.renderer.draw(quad);
-        self.drawOverlay(uuid, entity, quad);
+        self.drawOverlay(item.uuid, quad);
     }
 
     try self.renderer.render(frame, self.camera, .{ .surface = self.surface });
@@ -172,31 +192,43 @@ fn entityPanel(self: *Application) !void {
 
     // New entities start as a copy of the selection — the only way to get a valid `SpriteRef` without
     // an asset browser — or of the first entity when nothing is selected.
-    const template: ?Entity = if (self.selected) |uuid| (if (self.scene.get(uuid)) |e| e.* else null) else if (self.scene.count() > 0) self.scene.entities()[0] else null;
+    const template: ?Entity = if (self.selected) |uuid| self.scene.entity(uuid) else if (self.scene.count() > 0) self.scene.entity(self.scene.uuids()[0]) else null;
     ig.beginDisabled(template == null);
     if (ig.button("Duplicate")) {
         var copy = template.?;
         // Offset so the copy is visible rather than exactly on top of its source.
-        copy.position.x += 0.1;
-        copy.position.y -= 0.1;
+        if (@field(copy, @tagName(transform_component))) |*transform| {
+            transform.position.x += 0.1;
+            transform.position.y -= 0.1;
+        }
         self.selected = try self.scene.create(self.prng.random(), copy);
         self.markDirty();
     }
     ig.endDisabled();
     ig.sameLine();
+    if (ig.button("New")) {
+        self.selected = try self.scene.create(self.prng.random(), .{});
+        self.markDirty();
+    }
+    ig.sameLine();
     ig.beginDisabled(self.selected == null);
     if (ig.button("Delete")) {
-        _ = self.scene.remove(self.selected.?);
+        _ = self.scene.destroy(self.selected.?);
         self.selected = null;
         self.markDirty();
     }
     ig.endDisabled();
     ig.separator();
 
-    for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
+    for (self.scene.uuids()) |uuid| {
         var label: [96]u8 = undefined;
-        // The sprite name reads; the uuid after `##` keeps each row's ImGui id unique and stable.
-        const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ entity.sprite.name.text(), uuid }, 0) catch continue;
+        // The name reads; the uuid after `##` keeps each row's ImGui id unique and stable. Unnamed
+        // entities show their uuid.
+        const name: ?[]const u8 = if (name_component) |c| (if (self.scene.get(uuid, c)) |n| n.text() else null) else null;
+        const text = (if (name) |n|
+            std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ n, uuid }, 0)
+        else
+            std.fmt.bufPrintSentinel(&label, "{f}", .{uuid}, 0)) catch continue;
         const is_selected = if (self.selected) |s| s.eql(uuid) else false;
         if (ig.selectableEx(text, is_selected, .{}, .{ .x = 0, .y = 0 })) self.selected = uuid;
     }
@@ -209,15 +241,47 @@ fn inspectorPanel(self: *Application) void {
         ig.textDisabled("Nothing selected. Click a sprite, or pick one under Entities.");
         return;
     };
-    const entity = self.scene.get(uuid) orelse return;
+    if (!self.scene.contains(uuid)) return;
     var text: [40]u8 = undefined;
     ig.textDisabled("%s", (std.fmt.bufPrintSentinel(&text, "{f}", .{uuid}, 0) catch unreachable).ptr);
-    if (imgui.inspector.editFields(Entity, entity)) self.markDirty();
+
+    // One header per component the entity has, each edited by reflection; closing a header removes
+    // the component.
+    const info = @typeInfo(Components).@"struct";
+    inline for (info.field_names, info.field_types) |name, T| {
+        const component = @field(Scene.Component, name);
+        if (self.scene.get(uuid, component)) |value| {
+            ig.pushID(name);
+            defer ig.popID();
+            var keep = true;
+            if (ig.collapsingHeaderBoolPtr(name, &keep, .{ .default_open = true })) {
+                if (imgui.inspector.editFields(T, value)) self.markDirty();
+            }
+            if (!keep) {
+                _ = self.scene.remove(uuid, component);
+                self.markDirty();
+            }
+        }
+    }
+
+    ig.separator();
+    if (ig.beginCombo("##add", "Add component", .{})) {
+        defer ig.endCombo();
+        inline for (info.field_names, info.field_types) |name, T| {
+            const component = @field(Scene.Component, name);
+            if (!self.scene.has(uuid, component) and ig.selectable(name)) {
+                self.scene.add(uuid, component, imgui.inspector.defaultValue(T)) catch unreachable;
+                self.markDirty();
+            }
+        }
+    }
 
     // A typo in a sprite name is the likely edit mistake, and the viewport alone would only show the
     // sprite vanishing.
-    if (self.resolve(entity.*)) |_| {} else |err| {
-        ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
+    if (self.scene.has(uuid, transform_component) and self.scene.has(uuid, sprite_component)) {
+        if (self.resolve(uuid)) |_| {} else |err| {
+            ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
+        }
     }
 }
 
@@ -233,7 +297,7 @@ fn statusPanel(self: *Application) void {
 }
 
 /// The selection outline and collider shapes, drawn by ImGui in screen space over the scene.
-fn drawOverlay(self: *Application, uuid: EntityUuid, entity: Entity, quad: engine.Renderer2D.Quad) void {
+fn drawOverlay(self: *Application, uuid: EntityUuid, quad: engine.Renderer2D.Quad) void {
     const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
     const selected = if (self.selected) |s| s.eql(uuid) else false;
     if (selected) {
@@ -241,8 +305,11 @@ fn drawOverlay(self: *Application, uuid: EntityUuid, entity: Entity, quad: engin
         draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], 0xFF00D0FF, 2);
     }
     if (!self.show_colliders) return;
-    const collider = game.editorView(entity).collider orelse return;
-    const placed = engine.physics.Placed.place(collider, .{ .x = quad.transform.translation.x, .y = quad.transform.translation.y }, quad.transform.rotation);
+    const component = body_component orelse return;
+    const body = self.scene.get(uuid, component) orelse return;
+    // Where the game puts the body: at the entity's transform, turned with it.
+    const transform = self.scene.get(uuid, transform_component).?;
+    const placed = engine.physics.Placed.place(body.collider, transform.xy(), transform.rotation);
     const colour: u32 = if (selected) 0xFF60FF60 else 0x9060FF60;
     switch (placed) {
         .circle => |circle| {
@@ -301,8 +368,10 @@ fn pick(self: *Application, cursor: math.Vec2f) void {
 
     var best: ?EntityUuid = null;
     var best_z = std.math.inf(f32);
-    for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
-        const quad = self.resolve(entity) catch continue;
+    var drawn = self.scene.query(&.{ transform_component, sprite_component });
+    while (drawn.next()) |item| {
+        const uuid = item.uuid;
+        const quad = self.resolve(uuid) catch continue;
         const t = quad.transform;
         const bounds: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = @abs(t.scale.x) * 0.5, .y = @abs(t.scale.y) * 0.5 } } } };
         if (!engine.physics.Placed.place(bounds, .{ .x = t.translation.x, .y = t.translation.y }, t.rotation).containsPoint(world)) continue;
@@ -314,9 +383,11 @@ fn pick(self: *Application, cursor: math.Vec2f) void {
     self.selected = best;
 }
 
-fn resolve(self: *Application, entity: Entity) !engine.Renderer2D.Quad {
-    const view = game.editorView(entity);
-    return self.atlases.resolve(view.sprite, view.placement);
+/// The entity's sprite as the game draws it. The entity must have a transform and a sprite.
+fn resolve(self: *Application, uuid: EntityUuid) !engine.Renderer2D.Quad {
+    const transform = self.scene.get(uuid, transform_component).?.*;
+    const sprite = self.scene.get(uuid, sprite_component).?.*;
+    return self.atlases.resolve(sprite.ref, sprite.placement(transform, game.world_per_pixel));
 }
 
 fn markDirty(self: *Application) void {
@@ -346,7 +417,7 @@ fn revert(self: *Application) !void {
     };
     self.scene.deinit();
     self.scene = reloaded;
-    if (self.selected) |uuid| if (self.scene.get(uuid) == null) {
+    if (self.selected) |uuid| if (!self.scene.contains(uuid)) {
         self.selected = null;
     };
     self.dirty = false;

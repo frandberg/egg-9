@@ -62,6 +62,9 @@ pub const BoundedString = @import("utils").BoundedString;
 /// A sprite named in authored data — atlas plus sprite *name* — and the set of atlases an owner has
 /// loaded, which resolves one into a drawable `Renderer2D.Quad`. See `sprite/AtlasSet.zig`.
 pub const SpriteRef = @import("sprite/SpriteRef.zig");
+/// The standard sprite component of an authored entity: a `SpriteRef` and a tint, placed by the
+/// entity's `scene.Transform`.
+pub const Sprite = @import("sprite/Sprite.zig");
 pub const AtlasSet = @import("sprite/AtlasSet.zig").AtlasSet;
 pub const SpritePlacement = @import("sprite/AtlasSet.zig").Placement;
 /// 2D collision detection: colliders, a `World` of bodies, and the contacts between them.
@@ -89,6 +92,7 @@ test {
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
     _ = @import("sprite/SpriteRef.zig");
+    _ = @import("sprite/Sprite.zig");
     _ = @import("sprite/AtlasSet.zig");
     _ = @import("time.zig");
     _ = @import("physics/physics.zig");

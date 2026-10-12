@@ -19,66 +19,79 @@ fn uuid(n: u8) EntityUuid {
     return EntityUuid.fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
 }
 
-fn saveToString(comptime Entity: type, authored: *const scene.Scene(Entity)) ![]u8 {
+fn saveToString(comptime Components: type, authored: *const scene.Scene(Components)) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     errdefer out.deinit();
     try authored.save(&out.writer, null);
     return out.toOwnedSlice();
 }
 
-fn loadFromString(comptime Entity: type, bytes: []const u8) !scene.Scene(Entity) {
+fn loadFromString(comptime Components: type, bytes: []const u8) !scene.Scene(Components) {
     var reader: std.Io.Reader = .fixed(bytes);
-    return scene.Scene(Entity).load(testing.allocator, &reader, null);
+    return scene.Scene(Components).load(testing.allocator, &reader, null);
 }
 
-/// Small enough to write out by hand, and covering what the format has to decide: a default, and a
-/// union with a `void` variant and a variant holding a reference.
+/// Small enough to write out by hand, and covering what the format has to decide: a default, a union
+/// with a `void` variant and a variant holding a reference, and a component an entity may lack.
 const Small = struct {
-    hp: u8,
-    speed: f32 = 1.5,
+    health: struct { hp: u8, speed: f32 = 1.5 },
     mode: union(enum) {
         idle,
         chase: ?EntityUuid,
     },
+    tag: utils.BoundedString(8),
 };
 
-// Entities are added out of uuid order and come out sorted, the reference is the target's uuid, and
-// the `void` variant is `{}`.
+const SmallScene = scene.Scene(Small);
+
+// Entities are added out of uuid order and come out sorted; components come out in declaration order
+// whatever order they were added in; the reference is the target's uuid; the `void` variant is `{}`;
+// and an entity with no components is still written.
 const small_scene =
     \\{
     \\  "format": "egg9.scene",
-    \\  "version": 1,
+    \\  "version": 2,
     \\  "entities": [
     \\    {
     \\      "uuid": "00000000-0000-4000-8000-000000000001",
-    \\      "data": {
-    \\        "hp": 3,
-    \\        "speed": 0.1,
+    \\      "components": {
+    \\        "health": {
+    \\          "hp": 3,
+    \\          "speed": 0.1
+    \\        },
     \\        "mode": {
     \\          "chase": "00000000-0000-4000-8000-000000000002"
-    \\        }
+    \\        },
+    \\        "tag": "boss"
     \\      }
     \\    },
     \\    {
     \\      "uuid": "00000000-0000-4000-8000-000000000002",
-    \\      "data": {
-    \\        "hp": 10,
-    \\        "speed": 1.5,
+    \\      "components": {
     \\        "mode": {
     \\          "idle": {}
     \\        }
     \\      }
+    \\    },
+    \\    {
+    \\      "uuid": "00000000-0000-4000-8000-000000000003",
+    \\      "components": {}
     \\    }
     \\  ]
     \\}
 ;
 
 test "a scene is written in the documented format" {
-    var authored = scene.Scene(Small).init(testing.allocator);
+    var authored = SmallScene.init(testing.allocator);
     defer authored.deinit();
 
-    try authored.put(uuid(2), .{ .hp = 10, .mode = .idle });
-    try authored.put(uuid(1), .{ .hp = 3, .speed = 0.1, .mode = .{ .chase = uuid(2) } });
+    try authored.put(uuid(3), .{});
+    try authored.put(uuid(2), .{ .mode = .idle });
+    try authored.put(uuid(1), .{});
+    // Added in reverse declaration order, so the file's order can only come from the declaration.
+    try authored.add(uuid(1), .tag, try .fromText("boss"));
+    try authored.add(uuid(1), .mode, .{ .chase = uuid(2) });
+    try authored.add(uuid(1), .health, .{ .hp = 3, .speed = 0.1 });
 
     const written = try saveToString(Small, &authored);
     defer testing.allocator.free(written);
@@ -88,30 +101,103 @@ test "a scene is written in the documented format" {
 test "loading then saving a scene reproduces it byte for byte" {
     var authored = try loadFromString(Small, small_scene);
     defer authored.deinit();
+    try testing.expectEqual(@as(usize, 3), authored.count());
 
     const again = try saveToString(Small, &authored);
     defer testing.allocator.free(again);
     try testing.expectEqualStrings(small_scene, again);
 }
 
-test "create mints a uuid, put refuses a duplicate, and remove takes an entity out" {
-    var prng = std.Random.DefaultPrng.init(1);
-    var authored = scene.Scene(Small).init(testing.allocator);
+test "one component of each type: add refuses a second, set replaces, remove takes one out" {
+    var authored = SmallScene.init(testing.allocator);
     defer authored.deinit();
 
-    const made = try authored.create(prng.random(), .{ .hp = 1, .mode = .idle });
-    try testing.expectEqual(@as(u8, 1), authored.get(made).?.hp);
-    try testing.expectError(error.DuplicateEntityUuid, authored.put(made, .{ .hp = 2, .mode = .idle }));
-    try testing.expectEqual(@as(u8, 1), authored.get(made).?.hp);
+    try authored.put(uuid(1), .{ .health = .{ .hp = 1 } });
+    try testing.expectError(error.ComponentExists, authored.add(uuid(1), .health, .{ .hp = 2 }));
+    try testing.expectEqual(@as(u8, 1), authored.get(uuid(1), .health).?.hp);
 
-    try testing.expect(authored.remove(made));
-    try testing.expectEqual(null, authored.get(made));
-    try testing.expect(!authored.remove(made));
+    try authored.set(uuid(1), .health, .{ .hp = 2 });
+    try testing.expectEqual(@as(u8, 2), authored.get(uuid(1), .health).?.hp);
+
+    try testing.expect(authored.remove(uuid(1), .health));
+    try testing.expect(!authored.has(uuid(1), .health));
+    try testing.expect(!authored.remove(uuid(1), .health));
+    // The entity outlives its last component.
+    try testing.expect(authored.contains(uuid(1)));
+
+    try testing.expectError(error.UnknownEntity, authored.add(uuid(9), .health, .{ .hp = 1 }));
+    try testing.expectError(error.UnknownEntity, authored.set(uuid(9), .health, .{ .hp = 1 }));
+}
+
+test "create mints a uuid, put refuses a duplicate, and destroy takes every component with it" {
+    var prng = std.Random.DefaultPrng.init(1);
+    var authored = SmallScene.init(testing.allocator);
+    defer authored.deinit();
+
+    const made = try authored.create(prng.random(), .{ .health = .{ .hp = 1 }, .mode = .idle, .tag = try .fromText("a") });
+    try testing.expectError(error.DuplicateEntityUuid, authored.put(made, .{ .health = .{ .hp = 2 } }));
+    try testing.expectEqual(@as(u8, 1), authored.get(made, .health).?.hp);
+
+    try testing.expect(authored.destroy(made));
+    try testing.expect(!authored.contains(made));
+    // Every map, not just the entity set: a component left behind would be found by `all` and `query`
+    // and saved by nobody.
+    try testing.expectEqual(@as(usize, 0), authored.all(.health).uuids.len);
+    try testing.expectEqual(@as(usize, 0), authored.all(.mode).uuids.len);
+    try testing.expectEqual(@as(usize, 0), authored.all(.tag).uuids.len);
+    try testing.expect(!authored.destroy(made));
+}
+
+test "a whole entity reads out and writes back as one value" {
+    var authored = SmallScene.init(testing.allocator);
+    defer authored.deinit();
+
+    const original = SmallScene.Entity{ .health = .{ .hp = 4 }, .mode = .{ .chase = uuid(5) } };
+    try authored.put(uuid(1), original);
+    const read = authored.entity(uuid(1)).?;
+    try testing.expectEqualDeep(original.health, read.health);
+    try testing.expectEqualDeep(original.mode, read.mode);
+    try testing.expectEqual(null, read.tag);
+    try testing.expectEqual(null, authored.entity(uuid(2)));
+
+    // `replace` makes it exactly the value: `mode` goes because the value has none, `tag` arrives.
+    try authored.replace(uuid(1), .{ .health = .{ .hp = 9 }, .tag = try .fromText("x") });
+    try testing.expectEqual(@as(u8, 9), authored.get(uuid(1), .health).?.hp);
+    try testing.expect(!authored.has(uuid(1), .mode));
+    try testing.expectEqualStrings("x", authored.get(uuid(1), .tag).?.text());
+    try testing.expectError(error.UnknownEntity, authored.replace(uuid(2), .{}));
+}
+
+test "a query yields exactly the entities with every wanted component" {
+    var authored = SmallScene.init(testing.allocator);
+    defer authored.deinit();
+
+    try authored.put(uuid(1), .{ .health = .{ .hp = 1 }, .mode = .idle });
+    try authored.put(uuid(2), .{ .health = .{ .hp = 2 } });
+    try authored.put(uuid(3), .{ .mode = .idle });
+    try authored.put(uuid(4), .{ .health = .{ .hp = 4 }, .mode = .idle, .tag = try .fromText("t") });
+
+    var found: [4]u8 = undefined;
+    var n: usize = 0;
+    var it = authored.query(&.{ .health, .mode });
+    while (it.next()) |item| {
+        try testing.expect(item.uuid.eql(uuid(item.health.hp)));
+        try testing.expect(item.mode.* == .idle);
+        found[n] = item.health.hp;
+        n += 1;
+    }
+    try testing.expectEqualSlices(u8, &.{ 1, 4 }, found[0..n]);
+
+    // The pointers are into the scene: writing through one edits it.
+    var edit = authored.query(&.{ .tag, .health });
+    edit.next().?.health.hp = 40;
+    try testing.expect(edit.next() == null);
+    try testing.expectEqual(@as(u8, 40), authored.get(uuid(4), .health).?.hp);
 }
 
 const Team = enum { red, blue };
 
-/// A fat authored entity with one of every kind of leaf the format supports.
+/// One component with one of every kind of leaf the format supports.
 const Fat = struct {
     id_number: u32,
     big: u64,
@@ -128,8 +214,10 @@ const Fat = struct {
     nested: struct { a: u8, b: struct { c: bool } },
 };
 
+const FatComponents = struct { fat: Fat, place: scene.Transform };
+
 test "every supported field kind survives a round trip" {
-    var authored = scene.Scene(Fat).init(testing.allocator);
+    var authored = scene.Scene(FatComponents).init(testing.allocator);
     defer authored.deinit();
 
     const original = Fat{
@@ -147,18 +235,19 @@ test "every supported field kind survives a round trip" {
         .waypoints = .{ .{ .x = 1, .y = 2 }, .{ .x = 3, .y = 4 }, .{ .x = 5, .y = 6 } },
         .nested = .{ .a = 9, .b = .{ .c = true } },
     };
-    try authored.put(uuid(8), original);
+    const place = scene.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25 };
+    try authored.put(uuid(8), .{ .fat = original, .place = place });
 
-    const written = try saveToString(Fat, &authored);
+    const written = try saveToString(FatComponents, &authored);
     defer testing.allocator.free(written);
-    var loaded = try loadFromString(Fat, written);
+    var loaded = try loadFromString(FatComponents, written);
     defer loaded.deinit();
 
-    try testing.expectEqualDeep(original, loaded.get(uuid(8)).?.*);
+    try testing.expectEqualDeep(original, loaded.get(uuid(8), .fat).?.*);
+    try testing.expectEqualDeep(place, loaded.get(uuid(8), .place).?.*);
 }
 
-const Hybrid = struct {
-    position: math.Vec2f,
+const Kinds = struct {
     kind: union(enum) {
         player: struct { lives: u8 },
         door: struct { locked: bool, opens: ?EntityUuid },
@@ -166,83 +255,65 @@ const Hybrid = struct {
     },
 };
 
-test "a struct with a kind union round-trips every variant" {
-    var authored = scene.Scene(Hybrid).init(testing.allocator);
+test "a union component round-trips every variant" {
+    var authored = scene.Scene(Kinds).init(testing.allocator);
     defer authored.deinit();
 
-    try authored.put(uuid(1), .{ .position = .{ .x = 0, .y = 0 }, .kind = .marker });
-    try authored.put(uuid(2), .{ .position = .{ .x = 1, .y = 1 }, .kind = .{ .player = .{ .lives = 3 } } });
-    try authored.put(uuid(3), .{ .position = .{ .x = 2, .y = 2 }, .kind = .{ .door = .{ .locked = true, .opens = uuid(1) } } });
+    try authored.put(uuid(1), .{ .kind = .marker });
+    try authored.put(uuid(2), .{ .kind = .{ .player = .{ .lives = 3 } } });
+    try authored.put(uuid(3), .{ .kind = .{ .door = .{ .locked = true, .opens = uuid(1) } } });
 
-    const written = try saveToString(Hybrid, &authored);
+    const written = try saveToString(Kinds, &authored);
     defer testing.allocator.free(written);
-    var loaded = try loadFromString(Hybrid, written);
+    var loaded = try loadFromString(Kinds, written);
     defer loaded.deinit();
 
     try testing.expectEqual(@as(usize, 3), loaded.count());
-    for (authored.uuids(), authored.entities()) |id, entity| {
-        try testing.expectEqualDeep(entity, loaded.get(id).?.*);
+    const column = authored.all(.kind);
+    for (column.uuids, column.values) |id, kind| {
+        try testing.expectEqualDeep(kind, loaded.get(id, .kind).?.*);
     }
 }
 
-/// An authored entity that is nothing but a union: identity lives in the scene's keys, so no id field
-/// has to be repeated in every variant.
-const Bare = union(enum) {
-    rock: struct { mass: f32 },
-    spawner: struct { spawns: ?EntityUuid },
-};
-
-test "a bare union entity round-trips" {
-    var authored = scene.Scene(Bare).init(testing.allocator);
-    defer authored.deinit();
-
-    try authored.put(uuid(1), .{ .rock = .{ .mass = 2.5 } });
-    try authored.put(uuid(2), .{ .spawner = .{ .spawns = uuid(1) } });
-
-    const written = try saveToString(Bare, &authored);
-    defer testing.allocator.free(written);
-    var loaded = try loadFromString(Bare, written);
-    defer loaded.deinit();
-
-    try testing.expectEqual(@as(f32, 2.5), loaded.get(uuid(1)).?.rock.mass);
-    try testing.expect(loaded.get(uuid(2)).?.spawner.spawns.?.eql(uuid(1)));
-}
-
 const Evolving = struct {
-    kept: u8,
-    added_with_default: u8 = 5,
+    stats: struct {
+        kept: u8,
+        added_with_default: u8 = 5,
+    },
 };
 
-test "a file from an older or newer version of the type still loads" {
-    // `removed` is a field the type no longer has; `added_with_default` is one the file predates.
+test "a file from an older or newer version of the game's components still loads" {
+    // `removed` is a field the component no longer has; `gone` a component the game no longer has;
+    // `added_with_default` a field the file predates.
     var authored = try loadFromString(Evolving,
-        \\{"format":"egg9.scene","version":1,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"kept":1,"removed":true}}
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"stats":{"kept":1,"removed":true},"gone":{"x":1}}}
         \\]}
     );
     defer authored.deinit();
-    try testing.expectEqual(Evolving{ .kept = 1, .added_with_default = 5 }, authored.get(uuid(1)).?.*);
+    try testing.expectEqual(@as(u8, 1), authored.get(uuid(1), .stats).?.kept);
+    try testing.expectEqual(@as(u8, 5), authored.get(uuid(1), .stats).?.added_with_default);
 }
 
-test "a missing field with no default fails, and says which field" {
+test "a missing field with no default fails, and says which component and field" {
     var diagnostics: scene.Diagnostics = .{};
     var reader: std.Io.Reader = .fixed(
-        \\{"format":"egg9.scene","version":1,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"kept":1}},
-        \\  {"uuid":"00000000-0000-4000-8000-000000000003","data":{"added_with_default":1}}
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"stats":{"kept":1}}},
+        \\  {"uuid":"00000000-0000-4000-8000-000000000003","components":{"stats":{"added_with_default":1}}}
         \\]}
     );
     // The first entity is already in the scene being built when the second fails; the testing
     // allocator's leak check is what proves a failed load frees it.
     try testing.expectError(error.MissingField, scene.Scene(Evolving).load(testing.allocator, &reader, &diagnostics));
-    try testing.expectEqualStrings("data.kept", diagnostics.path);
+    try testing.expectEqualStrings("components.stats.kept", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(3)));
 
     // What `Scene.loadAsset` logs, so a failure in a real file reads as a location rather than a bare
     // error name.
     var line: [128]u8 = undefined;
     try testing.expectEqualStrings(
-        "at 'data.kept' in entity 00000000-0000-4000-8000-000000000003",
+        "at 'components.stats.kept' in entity 00000000-0000-4000-8000-000000000003",
         try std.fmt.bufPrint(&line, "{f}", .{diagnostics}),
     );
 }
@@ -250,26 +321,30 @@ test "a missing field with no default fails, and says which field" {
 test "diagnostics print only what they know" {
     var line: [128]u8 = undefined;
     try testing.expectEqualStrings("", try std.fmt.bufPrint(&line, "{f}", .{scene.Diagnostics{}}));
-    try testing.expectEqualStrings("at 'data.x'", try std.fmt.bufPrint(&line, "{f}", .{scene.Diagnostics{ .path = "data.x" }}));
+    try testing.expectEqualStrings("at 'components.x'", try std.fmt.bufPrint(&line, "{f}", .{scene.Diagnostics{ .path = "components.x" }}));
 }
 
 test "a uuid that appears twice in a file fails" {
     try testing.expectError(error.DuplicateEntityUuid, loadFromString(Evolving,
-        \\{"format":"egg9.scene","version":1,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"kept":1}},
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"kept":2}}
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{}},
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{}}
         \\]}
     ));
 }
 
 test "something that is not a scene file of this version is rejected by name" {
-    try testing.expectError(error.NotASceneFile, loadFromString(Evolving, "{\"format\":\"egg9.registry\",\"version\":1,\"entities\":[]}"));
+    try testing.expectError(error.NotASceneFile, loadFromString(Evolving, "{\"format\":\"egg9.registry\",\"version\":2,\"entities\":[]}"));
     try testing.expectError(error.NotASceneFile, loadFromString(Evolving, "[]"));
-    try testing.expectError(error.UnsupportedSceneVersion, loadFromString(Evolving, "{\"format\":\"egg9.scene\",\"version\":2,\"entities\":[]}"));
+    // Version 1 held a fat struct per entity under `"data"`; there is no reading it as components.
+    try testing.expectError(error.UnsupportedSceneVersion, loadFromString(Evolving, "{\"format\":\"egg9.scene\",\"version\":1,\"entities\":[]}"));
+    try testing.expectError(error.MissingField, loadFromString(Evolving,
+        \\{"format":"egg9.scene","version":2,"entities":[{"uuid":"00000000-0000-4000-8000-000000000001","data":{}}]}
+    ));
 }
 
 const Named = struct {
-    name: utils.BoundedString(16),
+    name: scene.Name,
     tags: utils.BoundedArray(u8, 4),
 };
 
@@ -286,11 +361,11 @@ test "bounded strings and arrays are written as a string and as only their live 
     try testing.expectEqualStrings(
         \\{
         \\  "format": "egg9.scene",
-        \\  "version": 1,
+        \\  "version": 2,
         \\  "entities": [
         \\    {
         \\      "uuid": "00000000-0000-4000-8000-000000000001",
-        \\      "data": {
+        \\      "components": {
         \\        "name": "crate",
         \\        "tags": [
         \\          7,
@@ -327,52 +402,52 @@ test "bounded containers round-trip, including text that needs escaping and refe
     var loaded = try loadFromString(Rich, written);
     defer loaded.deinit();
 
-    const entity = loaded.get(uuid(3)).?;
-    try testing.expectEqualStrings(label, entity.label.text());
-    try testing.expect(entity.links.eql(authored.get(uuid(3)).?.links));
-    try testing.expect(entity.route.eql(authored.get(uuid(3)).?.route));
+    try testing.expectEqualStrings(label, loaded.get(uuid(3), .label).?.text());
+    try testing.expect(loaded.get(uuid(3), .links).?.eql(authored.get(uuid(3), .links).?.*));
+    try testing.expect(loaded.get(uuid(3), .route).?.eql(authored.get(uuid(3), .route).?.*));
 }
 
-test "text or a list longer than the field's capacity fails the load, and says which field" {
+test "text or a list longer than the field's capacity fails the load, and says which component" {
     var diagnostics: scene.Diagnostics = .{};
     var reader: std.Io.Reader = .fixed(
-        \\{"format":"egg9.scene","version":1,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"name":"seventeen bytes!!","tags":[]}}
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"name":"thirty-three bytes is one too many"}}
         \\]}
     );
     try testing.expectError(error.CapacityExceeded, scene.Scene(Named).load(testing.allocator, &reader, &diagnostics));
-    try testing.expectEqualStrings("data.name", diagnostics.path);
+    try testing.expectEqualStrings("components.name", diagnostics.path);
 
     diagnostics = .{};
     reader = .fixed(
-        \\{"format":"egg9.scene","version":1,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"name":"ok","tags":[1,2,3,4,5]}}
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tags":[1,2,3,4,5]}}
         \\]}
     );
     try testing.expectError(error.CapacityExceeded, scene.Scene(Named).load(testing.allocator, &reader, &diagnostics));
-    try testing.expectEqualStrings("data.tags", diagnostics.path);
+    try testing.expectEqualStrings("components.tags", diagnostics.path);
 }
 
-test "saving text that is not UTF-8 fails, and says which field" {
+test "saving text that is not UTF-8 fails, and says which component" {
     var authored = scene.Scene(Named).init(testing.allocator);
     defer authored.deinit();
-    try authored.put(uuid(1), .{ .name = try .fromText("bad \xff byte"), .tags = .{} });
+    try authored.put(uuid(1), .{ .name = try .fromText("bad \xff byte") });
 
     var diagnostics: scene.Diagnostics = .{};
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
     try testing.expectError(error.InvalidUtf8, authored.save(&out.writer, &diagnostics));
-    try testing.expectEqualStrings("data.name", diagnostics.path);
+    try testing.expectEqualStrings("components.name", diagnostics.path);
 }
 
 // ---------------------------------------------------------------------------------------------------
 // The pattern a game uses to turn a loaded scene into its live world. Game code, not engine code: the
 // engine never sees `Live`, and nothing here is a library call the engine provides.
 
-/// What the level file holds. `target` points at an entity that comes *later* in the file.
+/// What the level file holds: two components. `target` points at an entity that comes *later* in the
+/// file.
 const Guard = struct {
-    hp: u8,
-    target: ?EntityUuid,
+    health: struct { hp: u8 },
+    aim: struct { target: ?EntityUuid },
 };
 
 /// What the game plays with: a handle instead of a uuid, and a pointer the scene file could never
@@ -385,9 +460,9 @@ const Live = struct {
 
 test "a live world is built from a loaded scene" {
     var authored = try loadFromString(Guard,
-        \\{"format":"egg9.scene","version":1,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"hp":10,"target":"00000000-0000-4000-8000-000000000002"}},
-        \\  {"uuid":"00000000-0000-4000-8000-000000000002","data":{"hp":20,"target":null}}
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"health":{"hp":10},"aim":{"target":"00000000-0000-4000-8000-000000000002"}}},
+        \\  {"uuid":"00000000-0000-4000-8000-000000000002","components":{"health":{"hp":20},"aim":{"target":null}}}
         \\]}
     );
     defer authored.deinit();
@@ -405,10 +480,11 @@ test "a live world is built from a loaded scene" {
     }
     // 2. Build each live entity, resolving uuid references to handles. An unknown uuid is the game's
     //    to decide about; here it is an error.
-    for (authored.uuids(), authored.entities()) |id, guard| {
-        world.get(handles.get(id).?).?.* = .{
-            .hp = guard.hp,
-            .target = if (guard.target) |target| handles.get(target) orelse return error.UnknownEntity else null,
+    var guards = authored.query(&.{ .health, .aim });
+    while (guards.next()) |guard| {
+        world.get(handles.get(guard.uuid).?).?.* = .{
+            .hp = guard.health.hp,
+            .target = if (guard.aim.target) |target| handles.get(target) orelse return error.UnknownEntity else null,
             .scratch = &shared_scratch,
         };
     }

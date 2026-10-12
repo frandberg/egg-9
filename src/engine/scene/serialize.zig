@@ -54,12 +54,12 @@ pub const ReadError = std.json.ParseFromValueError || error{
 };
 
 /// Where a save or load failed, since a Zig error carries no payload. `path` is the field's path
-/// from the entity's root (`data.kind.door.target`); `entity` is the entity being written or read.
+/// from the entity's root (`components.door.target`); `entity` is the entity being written or read.
 pub const Diagnostics = struct {
     path: []const u8 = "",
     entity: ?EntityUuid = null,
 
-    /// `"at 'data.kind.door.opens' in entity <uuid>"`, or as much of it as is known — for a log line
+    /// `"at 'components.door.opens' in entity <uuid>"`, or as much of it as is known — for a log line
     /// after a failed `save` or `load`, with `{f}`.
     pub fn format(self: Diagnostics, writer: *std.Io.Writer) std.Io.Writer.Error!void {
         if (self.path.len != 0) try writer.print("at '{s}'", .{self.path});

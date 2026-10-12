@@ -46,8 +46,8 @@ marker: engine.Renderer2D.Quad,
 /// Coins touched this update, removed after the contact loop.
 collected: std.ArrayList(engine.EntityHandle),
 
-/// The **authored** sprite, in its own file so the editor can read it too.
-const SceneSprite = scene_types.Entity;
+/// The **authored** scene: components, in their own file so the editor can read them too.
+const Level = engine.scene.Scene(scene_types.Components);
 
 /// A **live** sprite: what the frame works on. The engine never sees this type — `onRender` hands the
 /// renderer a copy of `quad`.
@@ -57,7 +57,7 @@ const Sprite = struct {
     tint: math.Color,
     spin_speed: f32,
     body: ?engine.physics.BodyHandle,
-    role: scene_types.Role,
+    role: ?scene_types.Role,
 };
 
 /// The player's movement state. Game code, not engine: how a character feels is the game's call, and
@@ -157,25 +157,24 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     // Building the live world is game code: what an authored entity becomes is this app's decision.
     // One pass, because no sprite refers to another — the two-pass recipe in
     // `src/engine/scene/scene_test.zig` is what to copy the day one does.
-    var level = try engine.scene.Scene(SceneSprite).loadAsset(config, ctx.allocator, ctx.assets(), asset_names.level);
+    //
+    // Every drawn entity is a transform and a sprite; a body, a role and a spin are optional extras.
+    var level = try Level.loadAsset(config, ctx.allocator, ctx.assets(), asset_names.level);
     defer level.deinit();
-    for (level.entities()) |authored| {
-        const quad = try atlases.resolve(authored.sprite, scene_types.placement(authored));
-        const handle = try world.create(.{ .quad = quad, .tint = authored.tint, .spin_speed = authored.spin_speed, .body = null, .role = authored.role });
-        const position = math.Vec2f{ .x = quad.transform.translation.x, .y = quad.transform.translation.y };
+    var drawn = level.query(&.{ .transform, .sprite });
+    while (drawn.next()) |authored| {
+        const transform = authored.transform.*;
+        const quad = try atlases.resolve(authored.sprite.ref, authored.sprite.placement(transform, scene_types.world_per_pixel));
+        const role = if (level.get(authored.uuid, .role)) |role| role.* else null;
+        const spin_speed = if (level.get(authored.uuid, .spin)) |spin| spin.speed else 0;
+        const handle = try world.create(.{ .quad = quad, .tint = authored.sprite.tint, .spin_speed = spin_speed, .body = null, .role = role });
+        const position = transform.xy();
         level_bounds.min = .{ .x = @min(level_bounds.min.x, position.x - 0.5), .y = @min(level_bounds.min.y, position.y - 0.5) };
         level_bounds.max = .{ .x = @max(level_bounds.max.x, position.x + 0.5), .y = @max(level_bounds.max.y, position.y + 0.5) };
-        if (authored.collider) |collider| {
-            const body = try physics.add(.{
-                .collider = collider,
-                .position = position,
-                .kind = authored.body,
-                .sensor = authored.sensor,
-                .one_way = authored.one_way,
-                .user = handle,
-            });
+        if (level.get(authored.uuid, .body)) |desc| {
+            const body = try physics.addFromDesc(desc.*, position, transform.rotation, handle);
             world.get(handle).?.body = body;
-            if (authored.role == .player and player == null) player = .{ .entity = handle, .body = body, .spawn = position };
+            if (role == .player and player == null) player = .{ .entity = handle, .body = body, .spawn = position };
         }
     }
 
@@ -367,10 +366,10 @@ fn handleContacts(self: *Application, contacts: []const Physics.Contact) !void {
         else
             continue;
         const sprite = self.world.get(other) orelse continue;
-        switch (sprite.role) {
+        switch (sprite.role orelse continue) {
             .coin => try self.collected.append(allocator, other),
             .hazard => hit_hazard = true,
-            .scenery, .player => {},
+            .player => {},
         }
     }
 

@@ -13,8 +13,8 @@ const Manager = @import("Manager.zig").Manager;
 const testing = std.testing;
 
 const scene_bytes =
-    \\{"format":"egg9.scene","version":1,"entities":[
-    \\  {"uuid":"00000000-0000-4000-8000-000000000001","data":{"hp":7}}
+    \\{"format":"egg9.scene","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"health":{"hp":7}}}
     \\]}
 ;
 
@@ -63,7 +63,7 @@ test "a scene asset is read on load, resident until unload, and parses into auth
     try testing.expectEqual(first, manager.sceneBytes(demo).?.ptr);
 
     // The whole chain: what the loader hands back is what `Scene.parse` reads.
-    const Authored = struct { hp: u8 };
+    const Authored = struct { health: struct { hp: u8 } };
     var level = try engine.scene.Scene(Authored).parse(testing.allocator, manager.sceneBytes(demo).?, null);
     defer level.deinit();
     manager.unload(.{ .scene = demo });
@@ -71,7 +71,7 @@ test "a scene asset is read on load, resident until unload, and parses into auth
     // `parse` copied what it needed, so the scene outlives the bytes.
     try testing.expectEqual(null, manager.sceneBytes(demo));
     try testing.expectEqual(@as(usize, 1), level.count());
-    try testing.expectEqual(@as(u8, 7), level.entities()[0].hp);
+    try testing.expectEqual(@as(u8, 7), level.all(.health).values[0].hp);
 }
 
 test "a scene the manifest does not name is not found" {

@@ -1,14 +1,32 @@
 //! Scenes: a game's **authored** entities, and the JSON format they are saved and loaded in.
 //!
-//! A game defines two entity types, and this namespace knows only the first:
+//! An authored entity is a **uuid plus components**, at most one of each type. The game declares
+//! which components exist as a struct type — field name for the key on disk, field type for the
+//! component — mixing the engine's (`Transform`, `Name`, `engine.Sprite`, `physics.BodyDesc`,
+//! `engine.Tilemap`) with its own:
 //!
-//! - **Authored** — plain data, a fat struct (or a `union(enum)` of kinds, or a struct with a kind
-//!   union inside). What a level file holds and what an editor edits. It refers to other entities by
-//!   `EntityUuid`, in memory as well as on disk, so there is nothing to translate when saving.
-//! - **Live** — whatever the game plays with: pointers, handles into systems, caches, a layout of its
-//!   own choosing, in an `EntityStore` or anything else. The engine never sees it.
+//! ```zig
+//! pub const Components = struct {
+//!     name: engine.scene.Name,
+//!     transform: engine.scene.Transform,
+//!     sprite: engine.Sprite,
+//!     role: Role,
+//! };
+//! var level = try engine.scene.Scene(Components).loadAsset(config, gpa, assets, asset_names.level);
+//! ```
 //!
-//! Turning one into the other is game logic. The game loads a `Scene`, walks it, and builds its live
+//! This is the authored side only, and it is **not a runtime ECS**. A game defines two entity types,
+//! and this namespace knows only the first:
+//!
+//! - **Authored** — these components: plain data, what a level file holds and what an editor edits.
+//!   Components are what let an editor know what a thing *is* — a transform to put a gizmo on, a
+//!   colour to pick, a tilemap to paint — where a fat struct only had field names. Entities refer to
+//!   each other by `EntityUuid`, in memory as well as on disk, so there is nothing to translate when
+//!   saving.
+//! - **Live** — whatever the game plays with: a fat struct, pointers, handles into systems, caches, a
+//!   layout of its own choosing, in an `EntityStore` or anything else. The engine never sees it.
+//!
+//! Turning one into the other is game logic. The game loads a `Scene`, queries it, and builds its live
 //! world — the `src/runtime/` module plays no part, and the engine offers no `instantiate`, because
 //! what an authored entity becomes is the decision the game exists to make. The "a live world is
 //! built from a loaded scene" test in `scene_test.zig` is the pattern, including the one subtle part:
@@ -18,19 +36,12 @@
 //! This is Handmade Hero's stored/sim entity split: compact stored entities, unpacked into the form
 //! the frame works on, references remapped on the way.
 //!
-//! A scene reaches a game as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes:
-//!
-//! ```zig
-//! try assets.loadScene(asset_names.level_one);
-//! var level = try engine.scene.Scene(Authored).parse(gpa, assets.sceneBytes(asset_names.level_one).?, null);
-//! defer level.deinit();
-//! assets.unload(.{ .scene = asset_names.level_one }); // `parse` copied everything it needs
-//! ```
-//!
-//! Bytes because `core.Assets` cannot see this module, and because only the game's `Authored` type
-//! says what the fields are.
+//! A scene reaches a game as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes —
+//! `Scene.loadAsset` is the one-call path, `parse` the primitive under it. Bytes because `core.Assets`
+//! cannot see this module, and because only the game's `Components` say what the fields are.
 
 const std = @import("std");
+const math = @import("math");
 const utils = @import("utils");
 const core = @import("core");
 const asset = @import("asset");
@@ -46,75 +57,261 @@ pub const EntityUuid = utils.Uuid(.entity);
 
 /// The `"format"` every scene file carries, so a file that is merely JSON is rejected by name.
 pub const format_name = "egg9.scene";
-/// The engine's format version. A game's own schema is not versioned here — it evolves through
-/// field names and defaults, which is what `load`'s missing/unknown field rules are for.
-pub const format_version = 1;
+/// The engine's format version: 2 since entities became components. A game's own schema is not
+/// versioned here — it evolves through component and field names and defaults, which is what
+/// `load`'s missing/unknown rules are for.
+pub const format_version = 2;
+
+/// Where an entity is: the engine's standard placement component. `z` is depth — farther is larger,
+/// and `Renderer2D` draws farthest first.
+///
+/// No scale, deliberately: a sprite's size comes from its art and a collider's from its own shape (see
+/// `physics/`), so there is nothing a scale would mean yet. A field added later loads every existing
+/// file through its default.
+pub const Transform = struct {
+    position: math.Vec3f,
+    /// Radians, anticlockwise.
+    rotation: f32 = 0,
+
+    pub fn xy(self: Transform) math.Vec2f {
+        return .{ .x = self.position.x, .y = self.position.y };
+    }
+};
+
+/// A label for people: what an editor lists the entity as. It identifies nothing — the uuid does — so
+/// two entities may share one.
+pub const Name = utils.BoundedString(32);
 
 pub const SaveError = serialize.WriteError || std.mem.Allocator.Error;
 
-/// A game's authored entities, keyed by uuid.
+/// A game's authored entities: an entity set keyed by uuid, and one sparse map per component type.
 ///
-/// One `ArrayHashMap`: uuid lookup for an editor or for resolving references, and dense parallel
-/// slices for walking the whole scene, in one structure with no second index to keep in step. The
-/// order is insertion order and means nothing — `save` writes by uuid.
-pub fn Scene(comptime Entity: type) type {
+/// `Components` is a struct type whose fields are the components: the field name is the key on disk
+/// and in every call here (`get(id, .transform)`), the field type the component. A struct rather than
+/// a list of types so the on-disk names are chosen, not derived from type names that a rename would
+/// change.
+///
+/// **One map per component, each an `ArrayHashMap` keyed by uuid**: a hash lookup for an editor or a
+/// query, and dense slices for walking one component type (`all`). The entity set exists apart from
+/// the maps because an entity with no components is still an entity — an editor creates one empty and
+/// then adds to it. Every order here is insertion order and means nothing to the file — `save` writes
+/// by uuid — but removal is ordered, so walking a freshly loaded scene follows the file.
+pub fn Scene(comptime Components: type) type {
+    const component_info = switch (@typeInfo(Components)) {
+        .@"struct" => |info| info,
+        else => @compileError("Scene(Components): Components must be a struct whose fields are the component types"),
+    };
+    if (component_info.is_tuple) @compileError("Scene(Components): Components needs field names — they are the keys on disk");
+    for (component_info.field_attrs, component_info.field_names) |attrs, name| {
+        if (attrs.@"comptime") @compileError("Scene(Components): '" ++ name ++ "' is a comptime field, not a component");
+    }
+    const names = component_info.field_names;
+    const types = component_info.field_types;
+
     return struct {
         const Self = @This();
 
+        /// A component's name, as an enum: `.transform`, `.sprite`.
+        pub const Component = std.meta.FieldEnum(Components);
+
+        pub fn Type(comptime component: Component) type {
+            return @FieldType(Components, @tagName(component));
+        }
+
+        /// A whole entity as one plain value: each component, or `null` where the entity has none.
+        /// What an editor's undo snapshot or clipboard holds, and how tests and tools build entities —
+        /// copying one is a `memcpy`, since components are plain data.
+        pub const Entity = blk: {
+            var field_types: [names.len]type = undefined;
+            var field_attrs: [names.len]std.builtin.Type.Struct.FieldAttributes = undefined;
+            for (types, &field_types, &field_attrs) |T, *field_type, *attrs| {
+                field_type.* = ?T;
+                const none: ?T = null;
+                attrs.* = .{ .default_value_ptr = &none };
+            }
+            break :blk @Struct(.auto, null, names, &field_types, &field_attrs);
+        };
+
+        const Maps = blk: {
+            var field_types: [names.len]type = undefined;
+            var field_attrs: [names.len]std.builtin.Type.Struct.FieldAttributes = undefined;
+            for (types, &field_types, &field_attrs) |T, *field_type, *attrs| {
+                const Map = std.AutoArrayHashMapUnmanaged(EntityUuid, T);
+                field_type.* = Map;
+                const empty: Map = .empty;
+                attrs.* = .{ .default_value_ptr = &empty };
+            }
+            break :blk @Struct(.auto, null, names, &field_types, &field_attrs);
+        };
+
         allocator: std.mem.Allocator,
-        map: std.AutoArrayHashMapUnmanaged(EntityUuid, Entity) = .empty,
+        entity_set: std.AutoArrayHashMapUnmanaged(EntityUuid, void) = .empty,
+        maps: Maps = .{},
 
         pub fn init(allocator: std.mem.Allocator) Self {
             return .{ .allocator = allocator };
         }
 
         pub fn deinit(self: *Self) void {
-            self.map.deinit(self.allocator);
+            inline for (names) |name| @field(self.maps, name).deinit(self.allocator);
+            self.entity_set.deinit(self.allocator);
         }
 
         /// Add an entity under a fresh uuid — an editor or tool creating one.
-        pub fn create(self: *Self, random: std.Random, entity: Entity) !EntityUuid {
+        pub fn create(self: *Self, random: std.Random, entity_value: Entity) !EntityUuid {
             const uuid = EntityUuid.generate(random);
-            try self.put(uuid, entity);
+            try self.put(uuid, entity_value);
             return uuid;
         }
 
-        /// Add an entity under an identity it already has.
-        pub fn put(self: *Self, uuid: EntityUuid, entity: Entity) !void {
-            const entry = try self.map.getOrPut(self.allocator, uuid);
+        /// Add an entity under an identity it already has, with the components `entity_value` holds.
+        /// All or nothing: a failure part-way leaves no trace of it.
+        pub fn put(self: *Self, uuid: EntityUuid, entity_value: Entity) !void {
+            const entry = try self.entity_set.getOrPut(self.allocator, uuid);
             if (entry.found_existing) return error.DuplicateEntityUuid;
-            entry.value_ptr.* = entity;
+            errdefer _ = self.destroy(uuid);
+            inline for (names) |name| {
+                if (@field(entity_value, name)) |value| try @field(self.maps, name).put(self.allocator, uuid, value);
+            }
         }
 
-        pub fn get(self: *Self, uuid: EntityUuid) ?*Entity {
-            return self.map.getPtr(uuid);
+        /// Make an existing entity exactly `entity_value`: components it holds are set, the others
+        /// removed. What undo applies.
+        pub fn replace(self: *Self, uuid: EntityUuid, entity_value: Entity) !void {
+            if (!self.contains(uuid)) return error.UnknownEntity;
+            inline for (names) |name| {
+                if (@field(entity_value, name)) |value| {
+                    try @field(self.maps, name).put(self.allocator, uuid, value);
+                } else {
+                    _ = @field(self.maps, name).orderedRemove(uuid);
+                }
+            }
         }
 
+        /// Take an entity and every component it has out of the scene.
+        ///
         /// References to it elsewhere in the scene are left as they are: whether they still name
         /// something is the game's question when it builds its live world, and an editor's when it
         /// deletes.
-        pub fn remove(self: *Self, uuid: EntityUuid) bool {
-            return self.map.orderedRemove(uuid);
+        pub fn destroy(self: *Self, uuid: EntityUuid) bool {
+            inline for (names) |name| _ = @field(self.maps, name).orderedRemove(uuid);
+            return self.entity_set.orderedRemove(uuid);
         }
 
+        pub fn contains(self: *const Self, uuid: EntityUuid) bool {
+            return self.entity_set.contains(uuid);
+        }
+
+        /// The whole entity, by value, or `null` if there is none.
+        pub fn entity(self: *const Self, uuid: EntityUuid) ?Entity {
+            if (!self.contains(uuid)) return null;
+            var result: Entity = .{};
+            inline for (names) |name| @field(result, name) = @field(self.maps, name).get(uuid);
+            return result;
+        }
+
+        /// Give an entity a component it does not have. One of each type per entity, so a second is
+        /// `error.ComponentExists` — `set` is the call that means "add or replace".
+        pub fn add(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) !void {
+            if (!self.contains(uuid)) return error.UnknownEntity;
+            const entry = try self.map(component).getOrPut(self.allocator, uuid);
+            if (entry.found_existing) return error.ComponentExists;
+            entry.value_ptr.* = value;
+        }
+
+        pub fn set(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) !void {
+            if (!self.contains(uuid)) return error.UnknownEntity;
+            try self.map(component).put(self.allocator, uuid, value);
+        }
+
+        pub fn get(self: *Self, uuid: EntityUuid, comptime component: Component) ?*Type(component) {
+            return self.map(component).getPtr(uuid);
+        }
+
+        pub fn has(self: *const Self, uuid: EntityUuid, comptime component: Component) bool {
+            return @field(self.maps, @tagName(component)).contains(uuid);
+        }
+
+        pub fn remove(self: *Self, uuid: EntityUuid, comptime component: Component) bool {
+            return self.map(component).orderedRemove(uuid);
+        }
+
+        /// Every entity, components or not.
         pub fn count(self: *const Self) usize {
-            return self.map.count();
+            return self.entity_set.count();
         }
 
-        /// Parallel to `entities()`: index `i` of each describes the same entity.
         pub fn uuids(self: *const Self) []const EntityUuid {
-            return self.map.keys();
+            return self.entity_set.keys();
         }
 
-        pub fn entities(self: *const Self) []Entity {
-            return self.map.values();
+        /// Every entity with `component`, as parallel slices: index `i` of each is the same entity.
+        pub fn all(self: *Self, comptime component: Component) Column(component) {
+            const m = self.map(component);
+            return .{ .uuids = m.keys(), .values = m.values() };
+        }
+
+        pub fn Column(comptime component: Component) type {
+            return struct { uuids: []const EntityUuid, values: []Type(component) };
+        }
+
+        /// Every entity that has all of `wanted`, as a uuid and a pointer to each wanted component —
+        /// `query(&.{ .transform, .sprite })` yields `.{ .uuid, .transform, .sprite }`.
+        ///
+        /// Walks the first wanted component's map and looks the rest up, in that map's order. Put the
+        /// rarest first if it matters; for authored data, walked once at load and by an editor per
+        /// frame, it does not.
+        pub fn query(self: *Self, comptime wanted: []const Component) Query(wanted) {
+            return .{ .scene = self };
+        }
+
+        pub fn Query(comptime wanted: []const Component) type {
+            if (wanted.len == 0) @compileError("query: name at least one component");
+            return struct {
+                scene: *Self,
+                index: usize = 0,
+
+                pub const Item = blk: {
+                    var item_names: [wanted.len + 1][]const u8 = undefined;
+                    var item_types: [wanted.len + 1]type = undefined;
+                    var item_attrs: [wanted.len + 1]std.builtin.Type.Struct.FieldAttributes = @splat(.{});
+                    item_names[0] = "uuid";
+                    item_types[0] = EntityUuid;
+                    for (wanted, 1..) |component, i| {
+                        item_names[i] = @tagName(component);
+                        item_types[i] = *Type(component);
+                    }
+                    break :blk @Struct(.auto, null, &item_names, &item_types, &item_attrs);
+                };
+
+                pub fn next(it: *@This()) ?Item {
+                    const first = it.scene.map(wanted[0]);
+                    candidates: while (it.index < first.count()) {
+                        const i = it.index;
+                        it.index += 1;
+                        var item: Item = undefined;
+                        item.uuid = first.keys()[i];
+                        @field(item, @tagName(wanted[0])) = &first.values()[i];
+                        inline for (wanted[1..]) |component| {
+                            @field(item, @tagName(component)) = it.scene.get(item.uuid, component) orelse continue :candidates;
+                        }
+                        return item;
+                    }
+                    return null;
+                }
+            };
+        }
+
+        fn map(self: *Self, comptime component: Component) *std.AutoArrayHashMapUnmanaged(EntityUuid, Type(component)) {
+            return &@field(self.maps, @tagName(component));
         }
 
         /// Write every entity as a scene file. Does not flush `writer`.
         ///
-        /// Entities are written **sorted by uuid**, not in insertion order, so an unchanged scene
-        /// always saves to the same bytes: load-then-save is byte-identical, and a version-control
-        /// diff shows only what an edit touched.
+        /// Entities are written **sorted by uuid**, not in insertion order, and each entity's
+        /// components **in `Components`' declaration order**, so an unchanged scene always saves to
+        /// the same bytes: load-then-save is byte-identical, and a version-control diff shows only
+        /// what an edit touched.
         pub fn save(self: *const Self, writer: *std.Io.Writer, diagnostics: ?*Diagnostics) SaveError!void {
             const order = try self.allocator.alloc(u32, self.count());
             defer self.allocator.free(order);
@@ -134,9 +331,16 @@ pub fn Scene(comptime Entity: type) type {
                 try jws.beginObject();
                 try jws.objectField("uuid");
                 try jws.write(uuid);
-                try jws.objectField("data");
+                try jws.objectField("components");
                 if (diagnostics) |d| d.entity = uuid;
-                try serialize.writeValue(Entity, "data", self.entities()[index], &jws, diagnostics);
+                try jws.beginObject();
+                inline for (names, types) |name, T| {
+                    if (@field(self.maps, name).get(uuid)) |value| {
+                        try jws.objectField(name);
+                        try serialize.writeValue(T, "components." ++ name, value, &jws, diagnostics);
+                    }
+                }
+                try jws.endObject();
                 try jws.endObject();
             }
             try jws.endArray();
@@ -185,7 +389,9 @@ pub fn Scene(comptime Entity: type) type {
         /// Read a scene file into a new `Scene`. A failed load returns the error and nothing else.
         ///
         /// One pass: references are uuids and are read as themselves, so there is nothing to resolve
-        /// against the rest of the file.
+        /// against the rest of the file. A component key `Components` does not have is ignored, by the
+        /// same rule as an unknown field: removing a component type from a game must not turn every
+        /// level into a migration.
         pub fn load(allocator: std.mem.Allocator, reader: *std.Io.Reader, diagnostics: ?*Diagnostics) !Self {
             var arena_state = std.heap.ArenaAllocator.init(allocator);
             defer arena_state.deinit();
@@ -213,7 +419,7 @@ pub fn Scene(comptime Entity: type) type {
 
             var result = Self.init(allocator);
             errdefer result.deinit();
-            try result.map.ensureTotalCapacity(allocator, items.len);
+            try result.entity_set.ensureTotalCapacity(allocator, items.len);
 
             for (items) |item| {
                 if (item != .object) return error.NotASceneFile;
@@ -221,8 +427,17 @@ pub fn Scene(comptime Entity: type) type {
                 if (uuid_json != .string) return error.InvalidEntityUuid;
                 const uuid = EntityUuid.parse(uuid_json.string) catch return error.InvalidEntityUuid;
                 if (diagnostics) |d| d.entity = uuid;
-                const data = item.object.get("data") orelse return error.MissingField;
-                try result.put(uuid, try serialize.readValue(Entity, "data", arena, data, diagnostics));
+                const components = switch (item.object.get("components") orelse return error.MissingField) {
+                    .object => |object| object,
+                    else => return error.NotASceneFile,
+                };
+                var value: Entity = .{};
+                inline for (names, types) |name, T| {
+                    if (components.get(name)) |json| {
+                        @field(value, name) = try serialize.readValue(T, "components." ++ name, arena, json, diagnostics);
+                    }
+                }
+                try result.put(uuid, value);
             }
             return result;
         }

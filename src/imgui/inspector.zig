@@ -119,8 +119,9 @@ pub fn edit(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
 /// or a union payload already introduced by its combo.
 pub fn editFields(comptime T: type, value: *T) bool {
     const info = @typeInfo(T);
-    if (info != .@"struct") {
-        // A union payload that is not a struct (`circle: f32`) is edited as itself.
+    if (info != .@"struct" or comptime special(T) != .none) {
+        // A union payload or a component that is not a plain struct — `circle: f32`, an enum, a
+        // `BoundedString` name, a colour — is edited as itself, not walked field by field.
         return edit(T, "value", value);
     }
     var changed = false;
@@ -135,7 +136,7 @@ pub fn editFields(comptime T: type, value: *T) bool {
 /// A starting value for a field turned on or a union variant switched to: each struct field's own
 /// default where it declares one, the first variant of a union, `null`, and zero for the rest — an
 /// empty string, 0.0, `false`. `std.mem.zeroes` refuses a tagged union, which is the common case here.
-fn defaultValue(comptime T: type) T {
+pub fn defaultValue(comptime T: type) T {
     switch (@typeInfo(T)) {
         .@"struct" => |info| {
             var value: T = undefined;
