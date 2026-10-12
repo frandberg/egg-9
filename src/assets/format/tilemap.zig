@@ -8,7 +8,7 @@
 //!   "width": 3,
 //!   "height": 2,
 //!   "palette": [
-//!     { "sprite": "ground_top", "solid": true }
+//!     { "sprite": "ground_top", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } }
 //!   ],
 //!   "cells": [
 //!     1, 1, 0,
@@ -23,8 +23,11 @@
 //!   survives the atlas being re-exported in another order, an index silently draws something else.
 //!   Names are checked against the atlas when the tilemap is drawn, which needs the atlas loaded; the
 //!   build checks everything else.
-//! - **`solid` is per palette entry**, because whether a tile blocks is a property of the tile, not of
-//!   each cell that uses it.
+//! - **`solid`, `one_way` and `inset` are per palette entry**, because how a tile collides is a property
+//!   of the tile, not of each cell that uses it. `inset` moves the collider's edges in from the cell's,
+//!   in cells — a plank is the top few pixels of its cell; `one_way` lets things pass up through it.
+//!   Both mean nothing without `solid`, and a non-solid entry that sets them is rejected rather than
+//!   silently ignored.
 //! - **The atlas is named inside the file, not in the registry's metadata.** This file is what an
 //!   editor's tile brush writes, cells and tileset together, and the registry entry stays as empty as
 //!   a scene's. Pure `std` here, so the reference is the uuid's text; `engine.Tilemap` turns it into an
@@ -50,6 +53,28 @@ pub const Tile = struct {
     sprite: []const u8,
     /// Collides. Solid cells are merged into as few rectangles as cover them exactly.
     solid: bool = false,
+    /// Blocks only what arrives from above, like a one-way physics body: a platform to jump up through.
+    one_way: bool = false,
+    /// How far the collider's edges sit inside the cell's, in cells. All zero is the whole cell.
+    inset: Inset = .{},
+
+    /// Whether two tiles collide alike — the same collider in their cells — so neighbouring cells of
+    /// the two may share one body.
+    pub fn collidesLike(self: Tile, other: Tile) bool {
+        return self.solid == other.solid and self.one_way == other.one_way and std.meta.eql(self.inset, other.inset);
+    }
+};
+
+/// A collider's edges in from its cell's, in cells: `.{ .bottom = 0.625 }` keeps the top three eighths.
+pub const Inset = struct {
+    left: f32 = 0,
+    right: f32 = 0,
+    top: f32 = 0,
+    bottom: f32 = 0,
+
+    pub fn isZero(self: Inset) bool {
+        return self.left == 0 and self.right == 0 and self.top == 0 and self.bottom == 0;
+    }
 };
 
 const Tilemap = @This();
@@ -107,6 +132,13 @@ pub fn validate(self: Tilemap) !void {
     if (self.palette.len == 0) return error.TilemapEmptyPalette;
     for (self.palette) |entry| {
         if (entry.sprite.len == 0) return error.TilemapEmptySpriteName;
+        if (!entry.solid and (entry.one_way or !entry.inset.isZero())) return error.TilemapCollisionWithoutSolid;
+        const inset = entry.inset;
+        for ([_]f32{ inset.left, inset.right, inset.top, inset.bottom }) |edge| {
+            if (!std.math.isFinite(edge) or edge < 0) return error.TilemapInsetInvalid;
+        }
+        // Something has to be left of the cell to collide with.
+        if (inset.left + inset.right >= 1 or inset.top + inset.bottom >= 1) return error.TilemapInsetInvalid;
     }
     for (self.cells) |cell| {
         if (cell > self.palette.len) return error.TilemapPaletteIndex;
@@ -121,7 +153,17 @@ pub fn write(self: Tilemap, writer: *std.Io.Writer) !void {
     for (self.palette, 0..) |entry, index| {
         try writer.writeAll("    { \"sprite\": ");
         try std.json.Stringify.encodeJsonString(entry.sprite, .{}, writer);
-        try writer.print(", \"solid\": {} }}{s}\n", .{ entry.solid, if (index + 1 < self.palette.len) "," else "" });
+        // Every field, defaults included, as a scene writes its components: the file says everything
+        // about a tile, and the line a field lives on never moves.
+        try writer.print(", \"solid\": {}, \"one_way\": {}, \"inset\": {{ \"left\": {d}, \"right\": {d}, \"top\": {d}, \"bottom\": {d} }} }}{s}\n", .{
+            entry.solid,
+            entry.one_way,
+            entry.inset.left,
+            entry.inset.right,
+            entry.inset.top,
+            entry.inset.bottom,
+            if (index + 1 < self.palette.len) "," else "",
+        });
     }
     try writer.writeAll("  ],\n  \"cells\": [\n");
     for (0..self.height) |y| {
@@ -157,12 +199,13 @@ const test_tilemap =
     \\  "width": 3,
     \\  "height": 2,
     \\  "palette": [
-    \\    { "sprite": "ground_top", "solid": true },
-    \\    { "sprite": "flower \"quoted\"", "solid": false }
+    \\    { "sprite": "ground_top", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } },
+    \\    { "sprite": "flower \"quoted\"", "solid": false, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } },
+    \\    { "sprite": "plank", "solid": true, "one_way": true, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0.625 } }
     \\  ],
     \\  "cells": [
     \\    1, 2, 0,
-    \\    0, 1, 1
+    \\    0, 1, 3
     \\  ]
     \\}
     \\
@@ -180,6 +223,8 @@ test "a tilemap parses, reads by cell, and writes back byte for byte" {
     try std.testing.expectEqual(null, map.tile(2, 0));
     try std.testing.expectEqual(null, map.tile(0, 1));
     try std.testing.expect(map.tile(2, 1).?.solid);
+    try std.testing.expect(map.tile(2, 1).?.one_way);
+    try std.testing.expectEqual(@as(f32, 0.625), map.tile(2, 1).?.inset.bottom);
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -193,6 +238,17 @@ fn expectRejected(expected: anyerror, bytes: []const u8) !void {
     try std.testing.expectError(expected, parse(arena_state.allocator(), bytes));
 }
 
+test "a tilemap written before one-way tiles reads them as solid whole cells" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const map = try parse(arena_state.allocator(),
+        \\{"format":"egg9.tilemap","version":1,"atlas":"23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8","width":1,"height":1,
+        \\ "palette":[{"sprite":"ground_top","solid":true}],"cells":[1]}
+    );
+    const entry = map.tile(0, 0).?;
+    try std.testing.expect(entry.solid and !entry.one_way and entry.inset.isZero());
+}
+
 test "a malformed tilemap is rejected by name" {
     const atlas = "\"atlas\":\"23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8\"";
     const palette = "\"palette\":[{\"sprite\":\"a\"}]";
@@ -204,6 +260,10 @@ test "a malformed tilemap is rejected by name" {
     try expectRejected(error.TilemapCellCount, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":2,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapEmptyPalette, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[],\"cells\":[0]}");
     try expectRejected(error.TilemapEmptySpriteName, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[{\"sprite\":\"\"}],\"cells\":[1]}");
+    // One-way and an inset describe a collider, so a tile without one cannot have them.
+    try expectRejected(error.TilemapCollisionWithoutSolid, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[{\"sprite\":\"a\",\"one_way\":true}],\"cells\":[1]}");
+    // Insets that meet leave nothing to collide with.
+    try expectRejected(error.TilemapInsetInvalid, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[{\"sprite\":\"a\",\"solid\":true,\"inset\":{\"top\":0.5,\"bottom\":0.5}}],\"cells\":[1]}");
     // One past the palette: index n names palette[n - 1], so 2 is out of range for one entry.
     try expectRejected(error.TilemapPaletteIndex, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[2]}");
     try expectRejected(error.Overflow, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[-1]}");

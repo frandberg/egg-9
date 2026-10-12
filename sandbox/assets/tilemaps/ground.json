@@ -5,8 +5,8 @@
   "width": 25,
   "height": 3,
   "palette": [
-    { "sprite": "ground_top", "solid": true },
-    { "sprite": "ground_fill", "solid": true }
+    { "sprite": "ground_top", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } },
+    { "sprite": "ground_fill", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } }
   ],
   "cells": [
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1,

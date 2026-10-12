@@ -848,9 +848,22 @@ defines **two** entity types, and `engine.scene` knows only the first:
   - Tested by painting the rectangles and checking every solid cell is covered once and nothing else
     is — on fixed maps and 200 random ones — rather than by restating the algorithm. Inverted: no
     vertical extension, a run one cell too long, and a rectangle centre off by half a cell each fail.
-- **`addBodies`** makes one static box per rectangle through the transform, every body carrying the
-  game's `user`, so a contact names the tilemap's entity. Layer, mask and friction are on the
-  component.
+- **Only cells that collide alike merge, and only along an axis their colliders fill.** A side inset
+  leaves a gap between neighbours that one wide box would close; a top or bottom inset a gap between
+  rows. One-way cells never merge downward even without an inset: stacked one-way rows are separate
+  ledges, each passable from below, where one tall one-way box would let a body up through the lower
+  and stand it on the upper. So a plank row is one box and two plank rows two. Each rule has a test
+  that fails without it — the whole-cell one-way case needed its own, since a plank's inset already
+  stops it merging down and hid the missing check.
+- **`bodies` describes the boxes; `addBodies` adds them.** One static box per rectangle, inset and
+  one-way as its tiles are, every body carrying the game's `user` so a contact names the tilemap's
+  entity. Layer, mask and friction are on the component. `bodies` is separate so an editor outlines
+  exactly what the game collides with — it used to outline whole cells. Its collider is in the map's
+  own frame and unscaled; `addFromDesc` applies the transform's scale and turn as for any entity.
+- **`worldToCell`/`cellAt` invert `cellToWorld`** — what a tile brush needs to find the cell under the
+  cursor, through a moved, turned, scaled or flipped map. **`bounds`** is the rectangle the whole map
+  covers, empty cells included, as a unit-quad transform: what an editor outlines and picks against.
+  Both were editor code first.
 - **`buildQuads`** resolves each palette entry once through an `AtlasSet` and places a copy per cell —
   one lookup per tile kind rather than per cell, and an unknown sprite name logged once. Tiles are
   drawn at the game's art scale (`world_per_pixel`), like every other sprite. The quads are live data:

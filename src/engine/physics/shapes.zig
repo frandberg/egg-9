@@ -85,6 +85,21 @@ pub const Placed = union(enum) {
         /// Unit vectors along the box's local x and y.
         axes: [2]Vec2f,
         half_extents: Vec2f,
+
+        /// Its corners, anticlockwise from its own `(-x, -y)` — what an editor outlines it with.
+        pub fn corners(self: @This()) [4]Vec2f {
+            const signs = [4][2]f32{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 } };
+            var result: [4]Vec2f = undefined;
+            for (&result, signs) |*corner, sign| {
+                const x = self.half_extents.x * sign[0];
+                const y = self.half_extents.y * sign[1];
+                corner.* = .{
+                    .x = self.center.x + self.axes[0].x * x + self.axes[1].x * y,
+                    .y = self.center.y + self.axes[0].y * x + self.axes[1].y * y,
+                };
+            }
+            return result;
+        }
     },
 
     pub fn place(collider: Collider, position: Vec2f, rotation: f32) Placed {
@@ -149,6 +164,18 @@ test "a scaled box scales per axis, a circle by its larger axis, and an offset m
 
     const circle = Collider{ .shape = .{ .circle = .{ .radius = 1 } } };
     try std.testing.expectEqual(@as(f32, 3), circle.scaled(.{ .x = 2, .y = -3 }).shape.circle.radius);
+}
+
+test "a box's corners are on its boundary" {
+    const collider = Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 1 } } }, .offset = .{ .x = 0.5, .y = 0 } };
+    const placed = Placed.place(collider, .{ .x = 1, .y = -1 }, 0.4);
+    for (placed.box.corners()) |corner| {
+        // Inside, as the boundary counts, and a hair further out is not: each is a corner, not merely
+        // a point within the box.
+        try std.testing.expect(placed.containsPoint(corner));
+        const outward = Vec2f{ .x = corner.x + (corner.x - placed.box.center.x) * 1e-3, .y = corner.y + (corner.y - placed.box.center.y) * 1e-3 };
+        try std.testing.expect(!placed.containsPoint(outward));
+    }
 }
 
 test "an offset turns with the body" {

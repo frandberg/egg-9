@@ -46,7 +46,17 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - **A tilemap is a grid of atlas sprites in a format of its own** (`format/tilemap.zig`):
   `{"format":"egg9.tilemap","version":1,"atlas":"<uuid>","width","height","palette","cells"}`, cells
   row-major and top row first, `0` empty and `n` naming `palette[n-1]`, each palette entry a sprite
-  *name* and whether it is solid. It is what an `engine.Tilemap` component points at.
+  *name*, whether it is solid, whether it is one-way, and its collider's `inset` from the cell's edges
+  in cells. It is what an `engine.Tilemap` component points at.
+  - **`one_way` and `inset` arrived so a row of platforms could be one tilemap entity.** A plank's
+    collider is the top three eighths of its cell and lets bodies jump up through it; whole-cell solid
+    tiles could not say either, which is why the sandbox's planks used to be seven entities. Both are
+    per palette entry, like `solid`, and both mean nothing without it — a non-solid entry setting them
+    is `TilemapCollisionWithoutSolid`, not silently ignored. Insets must be finite, non-negative and
+    leave something of the cell (`TilemapInsetInvalid`). An older file reads them as defaults.
+  - **`write` emits every palette field, defaults included**, as `Scene.save` writes every component
+    field: the file says everything about a tile, and a field's place on its line never moves. Adding
+    the fields therefore migrated `ground.json` once.
   - **Unlike a scene, the build checks it**: the format is pure `std`, so `addArtifacts` parses each
     tilemap at configure time and a malformed one fails `zig build` with the format's own error name.
     The runtime parses it too and hands back the parsed map. What neither checks is that the palette's

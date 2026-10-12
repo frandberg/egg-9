@@ -31,6 +31,21 @@ pub const Transform2D = struct {
         };
     }
 
+    /// The unit quad's corners — `(±0.5, ±0.5)` — under this transform, anticlockwise from the bottom
+    /// left: where a quad drawn with it lands. What an editor outlines a sprite with.
+    pub fn corners(self: Transform2D) [4]Vec2f {
+        const c = @cos(self.rotation);
+        const s = @sin(self.rotation);
+        const signs = [4][2]f32{ .{ -0.5, -0.5 }, .{ 0.5, -0.5 }, .{ 0.5, 0.5 }, .{ -0.5, 0.5 } };
+        var result: [4]Vec2f = undefined;
+        for (&result, signs) |*corner, sign| {
+            const x = sign[0] * self.scale.x;
+            const y = sign[1] * self.scale.y;
+            corner.* = .{ .x = self.translation.x + x * c - y * s, .y = self.translation.y + x * s + y * c };
+        }
+        return result;
+    }
+
     pub fn inverseMat4(self: Transform2D) Mat4f {
         const c = @cos(self.rotation);
         const s = @sin(self.rotation);
@@ -50,6 +65,22 @@ pub const Transform2D = struct {
         };
     }
 };
+
+test "a transform's corners are where its matrix puts the unit quad's" {
+    const transform = Transform2D{
+        .translation = .{ .x = 1, .y = -2, .z = 0.5 },
+        .scale = .{ .x = 2, .y = -0.5 },
+        .rotation = 0.6,
+    };
+    // Through the matrix the shader uses, not the same arithmetic again: the outline must agree with
+    // what is drawn.
+    const m = transform.mat4();
+    const unit = [4][2]f32{ .{ -0.5, -0.5 }, .{ 0.5, -0.5 }, .{ 0.5, 0.5 }, .{ -0.5, 0.5 } };
+    for (transform.corners(), unit) |corner, local| {
+        try std.testing.expectApproxEqAbs(m[0][0] * local[0] + m[1][0] * local[1] + m[3][0], corner.x, 1e-5);
+        try std.testing.expectApproxEqAbs(m[0][1] * local[0] + m[1][1] * local[1] + m[3][1], corner.y, 1e-5);
+    }
+}
 
 test "Transform2D inverseMat4" {
     const transform = Transform2D{

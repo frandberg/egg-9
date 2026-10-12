@@ -473,14 +473,11 @@ fn statusPanel(self: *Application) void {
 fn drawOverlay(self: *Application, uuid: EntityUuid, quad: engine.Renderer2D.Quad) void {
     const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
     const selected = if (self.selected) |s| s.eql(uuid) else false;
-    if (selected) {
-        const corners = self.quadCorners(quad.transform);
-        draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], 0xFF00D0FF, 2);
-    }
+    if (selected) self.outline(draw_list, quad.transform.corners(), 0xFF00D0FF, 2);
     if (!self.show_colliders) return;
     const component = body_component orelse return;
     const body = self.scene.get(uuid, component) orelse return;
-    // Where the game puts the body: at the entity's transform, turned with it.
+    // Where the game puts the body: at the entity's transform, scaled and turned with it.
     const transform = self.scene.get(uuid, transform_component).?;
     const placed = engine.physics.Placed.place(body.collider.scaled(transform.scale), transform.xy(), transform.rotation);
     const colour: u32 = if (selected) 0xFF60FF60 else 0x9060FF60;
@@ -490,65 +487,32 @@ fn drawOverlay(self: *Application, uuid: EntityUuid, quad: engine.Renderer2D.Qua
             const edge = self.toScreen(.{ .x = circle.center.x + circle.radius, .y = circle.center.y });
             draw_list.addCircleEx(centre, @abs(edge.x - centre.x), colour, 0, 1.5);
         },
-        .box => |box| {
-            var corners: [4]ig.Vec2 = undefined;
-            const signs = [4][2]f32{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 } };
-            for (&corners, signs) |*corner, sign| {
-                corner.* = self.toScreen(.{
-                    .x = box.center.x + box.axes[0].x * box.half_extents.x * sign[0] + box.axes[1].x * box.half_extents.y * sign[1],
-                    .y = box.center.y + box.axes[0].y * box.half_extents.x * sign[0] + box.axes[1].y * box.half_extents.y * sign[1],
-                });
-            }
-            draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], colour, 1.5);
-        },
+        .box => |box| self.outline(draw_list, box.corners(), colour, 1.5),
     }
 }
 
-/// A tilemap's selection outline and its merged collider rectangles.
+/// A tilemap's selection outline and its colliders — the bodies the game makes, from the same
+/// `engine.tilemap.bodies`, so a plank is outlined where it collides.
 fn drawTilemapOverlay(self: *Application, uuid: EntityUuid) void {
     const component = self.scene.get(uuid, tilemap_component.?).?.*;
     const transform = self.scene.get(uuid, transform_component).?.*;
     const map = self.runtime_ctx.assets().tilemap(component.map) orelse return;
     const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
     const selected = if (self.selected) |s| s.eql(uuid) else false;
-    if (selected) {
-        const corners = self.quadCorners(tilemapBounds(map, component, transform));
-        draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], 0xFF00D0FF, 2);
-    }
+    if (selected) self.outline(draw_list, engine.tilemap.bounds(map, component, transform).corners(), 0xFF00D0FF, 2);
     if (!self.show_colliders) return;
-    const rects = engine.tilemap.solidRects(self.runtime_ctx.allocator, map) catch return;
-    defer self.runtime_ctx.allocator.free(rects);
+    const bodies = engine.tilemap.bodies(self.runtime_ctx.allocator, map, component, transform) catch return;
+    defer self.runtime_ctx.allocator.free(bodies);
     const colour: u32 = if (selected) 0xFF60FF60 else 0x9060FF60;
-    for (rects) |rect| {
-        const centre = engine.tilemap.cellToWorld(
-            transform,
-            component.cell_size,
-            @as(f32, @floatFromInt(rect.x)) + @as(f32, @floatFromInt(rect.w - 1)) / 2,
-            @as(f32, @floatFromInt(rect.y)) + @as(f32, @floatFromInt(rect.h - 1)) / 2,
-        );
-        const corners = self.quadCorners(.{
-            .translation = .{ .x = centre.x, .y = centre.y, .z = 0 },
-            .rotation = transform.rotation,
-            .scale = .{ .x = @as(f32, @floatFromInt(rect.w)) * component.cell_size * transform.scale.x, .y = @as(f32, @floatFromInt(rect.h)) * component.cell_size * transform.scale.y },
-        });
-        draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], colour, 1.5);
+    for (bodies) |body| {
+        const placed = engine.physics.Placed.place(body.desc.collider.scaled(transform.scale), body.position, transform.rotation);
+        self.outline(draw_list, placed.box.corners(), colour, 1.5);
     }
 }
 
-/// The rectangle a tilemap covers, as the transform of a unit quad — what picking and the selection
-/// outline test against.
-fn tilemapBounds(map: *const engine.asset.tilemap, component: engine.Tilemap, transform: engine.scene.Transform) math.Transform2D {
-    const centre = engine.tilemap.cellToWorld(
-        transform,
-        component.cell_size,
-        @as(f32, @floatFromInt(map.width - 1)) / 2,
-        @as(f32, @floatFromInt(map.height - 1)) / 2,
-    );
-    return .{
-        .translation = .{ .x = centre.x, .y = centre.y, .z = transform.position.z },
-        .rotation = transform.rotation,
-        .scale = .{ .x = @as(f32, @floatFromInt(map.width)) * component.cell_size * transform.scale.x, .y = @as(f32, @floatFromInt(map.height)) * component.cell_size * transform.scale.y },
-    };
+/// A closed outline through four world-space corners.
+fn outline(self: *Application, draw_list: *ig.DrawList, corners: [4]math.Vec2f, colour: u32, thickness: f32) void {
+    draw_list.addQuadEx(self.toScreen(corners[0]), self.toScreen(corners[1]), self.toScreen(corners[2]), self.toScreen(corners[3]), colour, thickness);
 }
 
 /// A tilemap entity's quads, from the cache or rebuilt if its component or transform changed since.
@@ -586,23 +550,6 @@ fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.s
 fn holdsTilemap(self: *const Application, handle: engine.asset.TilemapHandle) bool {
     for (self.loaded_tilemaps.items) |held| if (held.eql(handle)) return true;
     return false;
-}
-
-/// The unit quad's corners under `transform`, on screen.
-fn quadCorners(self: *Application, transform: math.Transform2D) [4]ig.Vec2 {
-    const signs = [4][2]f32{ .{ -0.5, -0.5 }, .{ 0.5, -0.5 }, .{ 0.5, 0.5 }, .{ -0.5, 0.5 } };
-    const cos = @cos(transform.rotation);
-    const sin = @sin(transform.rotation);
-    var corners: [4]ig.Vec2 = undefined;
-    for (&corners, signs) |*corner, sign| {
-        const x = sign[0] * transform.scale.x;
-        const y = sign[1] * transform.scale.y;
-        corner.* = self.toScreen(.{
-            .x = transform.translation.x + x * cos - y * sin,
-            .y = transform.translation.y + x * sin + y * cos,
-        });
-    }
-    return corners;
 }
 
 /// World to ImGui's coordinates, which are screen coordinates: through the camera to pixels, then
@@ -643,7 +590,7 @@ fn pick(self: *Application, cursor: math.Vec2f) void {
         var maps = self.scene.query(&.{ transform_component, component });
         while (maps.next()) |item| {
             const map = self.runtime_ctx.assets().tilemap(item.tilemap.map) orelse continue;
-            const t = tilemapBounds(map, item.tilemap.*, item.transform.*);
+            const t = engine.tilemap.bounds(map, item.tilemap.*, item.transform.*);
             const bounds: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = @abs(t.scale.x) * 0.5, .y = @abs(t.scale.y) * 0.5 } } } };
             if (!engine.physics.Placed.place(bounds, .{ .x = t.translation.x, .y = t.translation.y }, t.rotation).containsPoint(world)) continue;
             if (t.translation.z < best_z) {

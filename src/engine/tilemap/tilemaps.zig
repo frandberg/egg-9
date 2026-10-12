@@ -6,8 +6,11 @@
 //!
 //! - `solidRects` merges solid cells into as few rectangles as cover them **exactly** — greedy: the
 //!   widest run along a row, extended down while the rows below match. Not minimal (that is NP-hard in
-//!   general), but exact, deterministic, and one rectangle for a flat floor however long it is.
-//! - `addBodies` makes one static box per rectangle, through the entity's transform.
+//!   general), but exact, deterministic, and one rectangle for a flat floor however long it is. Only
+//!   cells that collide alike merge, and only where their colliders meet: a plank row is one box, two
+//!   stacked plank rows are two.
+//! - `bodies` describes one static box per rectangle, inset as its tiles are; `addBodies` adds them to
+//!   a world, through the entity's transform.
 //! - `buildQuads` resolves each palette entry once and places a copy per cell.
 //!
 //! Merged colliders remove seams at the source; the narrow phase's internal-face culling
@@ -30,11 +33,26 @@ const scene = @import("../scene/scene.zig");
 pub const Tilemap = @import("Tilemap.zig");
 const Map = asset.tilemap;
 
-/// A rectangle of cells: columns `x..x+w`, rows `y..y+h`.
-pub const CellRect = struct { x: u32, y: u32, w: u32, h: u32 };
+/// A rectangle of cells that collide alike: columns `x..x+w`, rows `y..y+h`, and how its cells collide.
+pub const CellRect = struct {
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    one_way: bool = false,
+    /// The collider's inset from the rectangle's edges, in cells. A rectangle wider than one cell has no
+    /// side inset and one taller no top or bottom inset, since those never merge (`solidRects`).
+    inset: Map.Inset = .{},
+};
 
 /// The solid cells, merged into rectangles that cover each exactly once and nothing else. Caller owns
 /// the slice.
+///
+/// **Only cells that collide alike merge** (`Tile.collidesLike`), and only along an axis their colliders
+/// fill: a side inset leaves a gap between neighbours that one wide box would close, a top or bottom
+/// inset a gap between rows. One-way cells never merge downward either — stacked planks are separate
+/// ledges, each passable from below, and one tall one-way box would let a body through the lower ledge
+/// and stand it on the upper.
 pub fn solidRects(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
     var covered = try std.DynamicBitSetUnmanaged.initEmpty(allocator, map.cells.len);
     defer covered.deinit(allocator);
@@ -42,26 +60,31 @@ pub fn solidRects(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
     errdefer rects.deinit(allocator);
 
     const free = struct {
-        fn at(m: *const Map, done: *const std.DynamicBitSetUnmanaged, x: u32, y: u32) bool {
+        fn at(m: *const Map, done: *const std.DynamicBitSetUnmanaged, x: u32, y: u32, like: Map.Tile) bool {
             const index = @as(usize, y) * m.width + x;
             const tile = m.tile(x, y) orelse return false;
-            return tile.solid and !done.isSet(index);
+            return tile.solid and tile.collidesLike(like) and !done.isSet(index);
         }
     }.at;
 
     for (0..map.height) |row| for (0..map.width) |column| {
         const x: u32 = @intCast(column);
         const y: u32 = @intCast(row);
-        if (!free(map, &covered, x, y)) continue;
+        const start = map.tile(x, y) orelse continue;
+        if (!free(map, &covered, x, y, start)) continue;
         // The widest run along this row, then as many rows below as match it all the way across.
         var w: u32 = 1;
-        while (x + w < map.width and free(map, &covered, x + w, y)) w += 1;
+        if (start.inset.left == 0 and start.inset.right == 0) {
+            while (x + w < map.width and free(map, &covered, x + w, y, start)) w += 1;
+        }
         var h: u32 = 1;
-        extend: while (y + h < map.height) : (h += 1) {
-            for (x..x + w) |i| if (!free(map, &covered, @intCast(i), y + h)) break :extend;
+        if (start.inset.top == 0 and start.inset.bottom == 0 and !start.one_way) {
+            extend: while (y + h < map.height) : (h += 1) {
+                for (x..x + w) |i| if (!free(map, &covered, @intCast(i), y + h, start)) break :extend;
+            }
         }
         for (y..y + h) |cy| covered.setRangeValue(.{ .start = cy * map.width + x, .end = cy * map.width + x + w }, true);
-        try rects.append(allocator, .{ .x = x, .y = y, .w = w, .h = h });
+        try rects.append(allocator, .{ .x = x, .y = y, .w = w, .h = h, .one_way = start.one_way, .inset = start.inset });
     };
     return rects.toOwnedSlice(allocator);
 }
@@ -78,8 +101,93 @@ pub fn cellToWorld(transform: scene.Transform, cell_size: f32, x: f32, y: f32) m
     };
 }
 
-/// One static box body per merged rectangle of solid tiles, each carrying `user` so a contact names
-/// the tilemap's entity. Caller owns the returned handles.
+/// Where a world point lands in cells — fractional, cell centres on whole numbers, row 0 at the top:
+/// `cellToWorld` inverted. A tile brush rounds it to find the cell under the cursor (`cellAt`).
+pub fn worldToCell(transform: scene.Transform, cell_size: f32, point: math.Vec2f) math.Vec2f {
+    const dx = point.x - transform.position.x;
+    const dy = point.y - transform.position.y;
+    const cos = @cos(transform.rotation);
+    const sin = @sin(transform.rotation);
+    // Undo the turn, then the scale and the cell size; y counts down in cells.
+    const local_x = dx * cos + dy * sin;
+    const local_y = -dx * sin + dy * cos;
+    return .{ .x = local_x / (cell_size * transform.scale.x), .y = -local_y / (cell_size * transform.scale.y) };
+}
+
+/// The cell under a world point, or `null` outside the map.
+pub fn cellAt(map: *const Map, transform: scene.Transform, cell_size: f32, point: math.Vec2f) ?struct { x: u32, y: u32 } {
+    const cell = worldToCell(transform, cell_size, point);
+    const x = @round(cell.x);
+    const y = @round(cell.y);
+    if (!(x >= 0 and y >= 0 and x < @as(f32, @floatFromInt(map.width)) and y < @as(f32, @floatFromInt(map.height)))) return null;
+    return .{ .x = @intFromFloat(x), .y = @intFromFloat(y) };
+}
+
+/// The rectangle a tilemap covers, as the transform of a unit quad — what an editor outlines and picks
+/// against. Empty cells included: the map is one entity, and picking it by its gaps would be a hunt.
+pub fn bounds(map: *const Map, component: Tilemap, transform: scene.Transform) math.Transform2D {
+    const centre = cellToWorld(
+        transform,
+        component.cell_size,
+        @as(f32, @floatFromInt(map.width - 1)) / 2,
+        @as(f32, @floatFromInt(map.height - 1)) / 2,
+    );
+    return .{
+        .translation = .{ .x = centre.x, .y = centre.y, .z = transform.position.z },
+        .rotation = transform.rotation,
+        .scale = .{
+            .x = @as(f32, @floatFromInt(map.width)) * component.cell_size * transform.scale.x,
+            .y = @as(f32, @floatFromInt(map.height)) * component.cell_size * transform.scale.y,
+        },
+    };
+}
+
+/// A body one merged rectangle of tiles makes: its authored description, and where in the world its
+/// centre lands. The collider is in the map's own frame and unscaled — `World.addFromDesc` (or
+/// `Collider.scaled`) applies the transform's scale and turn, as for any entity.
+pub const TileBody = struct {
+    desc: physics.BodyDesc,
+    position: math.Vec2f,
+};
+
+/// The bodies a tilemap's solid tiles make — one static box per merged rectangle, inset and one-way as
+/// its tiles are — without a world. What `addBodies` adds and what an editor outlines, so the two cannot
+/// disagree about where a plank's collider is. Caller owns the slice.
+pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: Tilemap, transform: scene.Transform) ![]TileBody {
+    const rects = try solidRects(allocator, map);
+    defer allocator.free(rects);
+    const result = try allocator.alloc(TileBody, rects.len);
+    for (rects, result) |rect, *body| {
+        const w: f32 = @floatFromInt(rect.w);
+        const h: f32 = @floatFromInt(rect.h);
+        const inset = rect.inset;
+        // A rectangle's centre in cells is halfway along it, counted from its first cell's centre.
+        body.* = .{
+            .position = cellToWorld(transform, component.cell_size, @as(f32, @floatFromInt(rect.x)) + (w - 1) / 2, @as(f32, @floatFromInt(rect.y)) + (h - 1) / 2),
+            .desc = .{
+                .collider = .{
+                    .shape = .{ .box = .{ .half_extents = .{
+                        .x = (w - inset.left - inset.right) * component.cell_size / 2,
+                        .y = (h - inset.top - inset.bottom) * component.cell_size / 2,
+                    } } },
+                    // In the map's frame, y up: an inset from the bottom lifts the collider's centre.
+                    .offset = .{
+                        .x = (inset.left - inset.right) * component.cell_size / 2,
+                        .y = (inset.bottom - inset.top) * component.cell_size / 2,
+                    },
+                    .friction = component.friction,
+                },
+                .one_way = rect.one_way,
+                .layer = component.layer,
+                .mask = component.mask,
+            },
+        };
+    }
+    return result;
+}
+
+/// One static body per merged rectangle of solid tiles (`bodies`), each carrying `user` so a contact
+/// names the tilemap's entity. Caller owns the returned handles.
 pub fn addBodies(
     comptime User: type,
     allocator: std.mem.Allocator,
@@ -89,31 +197,14 @@ pub fn addBodies(
     transform: scene.Transform,
     user: User,
 ) ![]physics.BodyHandle {
-    const rects = try solidRects(allocator, map);
-    defer allocator.free(rects);
-    const handles = try allocator.alloc(physics.BodyHandle, rects.len);
+    const descs = try bodies(allocator, map, component, transform);
+    defer allocator.free(descs);
+    const handles = try allocator.alloc(physics.BodyHandle, descs.len);
     errdefer allocator.free(handles);
 
-    for (rects, handles, 0..) |rect, *handle, added| {
+    for (descs, handles, 0..) |body, *handle, added| {
         errdefer for (handles[0..added]) |h| world.remove(h);
-        // A rectangle's centre in cells is halfway along it, counted from its first cell's centre.
-        const centre = cellToWorld(
-            transform,
-            component.cell_size,
-            @as(f32, @floatFromInt(rect.x)) + @as(f32, @floatFromInt(rect.w - 1)) / 2,
-            @as(f32, @floatFromInt(rect.y)) + @as(f32, @floatFromInt(rect.h - 1)) / 2,
-        );
-        handle.* = try world.addFromDesc(.{
-            .collider = .{
-                .shape = .{ .box = .{ .half_extents = .{
-                    .x = @as(f32, @floatFromInt(rect.w)) * component.cell_size / 2,
-                    .y = @as(f32, @floatFromInt(rect.h)) * component.cell_size / 2,
-                } } },
-                .friction = component.friction,
-            },
-            .layer = component.layer,
-            .mask = component.mask,
-        }, centre, transform.rotation, transform.scale, user);
+        handle.* = try world.addFromDesc(body.desc, body.position, transform.rotation, transform.scale, user);
     }
     return handles;
 }
@@ -170,6 +261,16 @@ fn placeTile(base: Renderer2D.Quad, transform: scene.Transform, cell_size: f32, 
     return quad;
 }
 
+/// `#` is solid, `~` drawn but not solid, `=` a one-way plank (the top three eighths of its cell),
+/// `|` a post inset from both sides, `^` a whole cell that is one-way.
+const test_palette = [_]Map.Tile{
+    .{ .sprite = "ground", .solid = true },
+    .{ .sprite = "grass", .solid = false },
+    .{ .sprite = "plank", .solid = true, .one_way = true, .inset = .{ .bottom = 0.625 } },
+    .{ .sprite = "post", .solid = true, .inset = .{ .left = 0.25, .right = 0.25 } },
+    .{ .sprite = "ledge", .solid = true, .one_way = true },
+};
+
 fn testMap(comptime rows: []const []const u8) Map {
     const width = rows[0].len;
     const cells = comptime blk: {
@@ -178,6 +279,9 @@ fn testMap(comptime rows: []const []const u8) Map {
             result[y * width + x] = switch (char) {
                 '#' => 1,
                 '~' => 2,
+                '=' => 3,
+                '|' => 4,
+                '^' => 5,
                 else => 0,
             };
         };
@@ -187,14 +291,13 @@ fn testMap(comptime rows: []const []const u8) Map {
         .atlas = "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
         .width = width,
         .height = rows.len,
-        // `#` is solid, `~` is drawn but not solid.
-        .palette = &.{ .{ .sprite = "ground", .solid = true }, .{ .sprite = "grass", .solid = false } },
+        .palette = &test_palette,
         .cells = &cells,
     };
 }
 
-/// Every solid cell covered exactly once, nothing else covered: checked by painting the rectangles,
-/// not by restating how they were found.
+/// Every solid cell covered exactly once, nothing else covered, and every rectangle's cells colliding
+/// as the rectangle says: checked by painting the rectangles, not by restating how they were found.
 fn expectExactCover(map: *const Map, rects: []const CellRect) !void {
     const counts = try std.testing.allocator.alloc(u8, map.cells.len);
     defer std.testing.allocator.free(counts);
@@ -204,6 +307,10 @@ fn expectExactCover(map: *const Map, rects: []const CellRect) !void {
         try std.testing.expect(rect.x + rect.w <= map.width and rect.y + rect.h <= map.height);
         for (rect.y..rect.y + rect.h) |y| for (rect.x..rect.x + rect.w) |x| {
             counts[y * map.width + x] += 1;
+            if (map.tile(@intCast(x), @intCast(y))) |tile| {
+                try std.testing.expectEqual(rect.one_way, tile.one_way);
+                try std.testing.expectEqual(rect.inset, tile.inset);
+            }
         };
     }
     for (0..map.height) |y| for (0..map.width) |x| {
@@ -237,18 +344,76 @@ test "random maps are covered exactly" {
     const random = prng.random();
     var cells: [12 * 9]u16 = undefined;
     for (0..200) |_| {
-        for (&cells) |*cell| cell.* = random.uintLessThan(u16, 3);
+        for (&cells) |*cell| cell.* = random.uintLessThan(u16, test_palette.len + 1);
         const map = Map{
             .atlas = "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
             .width = 12,
             .height = 9,
-            .palette = &.{ .{ .sprite = "ground", .solid = true }, .{ .sprite = "grass", .solid = false } },
+            .palette = &test_palette,
             .cells = &cells,
         };
         const rects = try solidRects(std.testing.allocator, &map);
         defer std.testing.allocator.free(rects);
         try expectExactCover(&map, rects);
     }
+}
+
+test "planks merge along a row only, and side-inset posts only downward" {
+    const map = testMap(&.{ "====", "====", "|||.", "|||." });
+    const rects = try solidRects(std.testing.allocator, &map);
+    defer std.testing.allocator.free(rects);
+    try expectExactCover(&map, rects);
+    // Two plank rows, not one block: stacked planks are separate ledges. Three posts, each two tall:
+    // their side insets leave gaps between neighbours that one wide box would close, but nothing
+    // between a post and the post below it.
+    try std.testing.expectEqual(@as(usize, 5), rects.len);
+    for (rects[0..2]) |plank| {
+        try std.testing.expectEqual(@as(u32, 4), plank.w);
+        try std.testing.expectEqual(@as(u32, 1), plank.h);
+    }
+    for (rects[2..]) |post| {
+        try std.testing.expectEqual(@as(u32, 1), post.w);
+        try std.testing.expectEqual(@as(u32, 2), post.h);
+    }
+}
+
+test "whole one-way cells merge along a row but never down" {
+    // No inset to stop it, yet two rows of one-way cells are two ledges: one tall one-way box would let
+    // a body up through the lower and stand it on the upper.
+    const map = testMap(&.{ "^^^", "^^^" });
+    const rects = try solidRects(std.testing.allocator, &map);
+    defer std.testing.allocator.free(rects);
+    try expectExactCover(&map, rects);
+    try std.testing.expectEqual(@as(usize, 2), rects.len);
+    try std.testing.expectEqual(@as(u32, 3), rects[0].w);
+}
+
+test "a plank's body is the top of its cell and lets things up through it" {
+    const map = testMap(&.{"=="});
+    const descs = try bodies(std.testing.allocator, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, .{ .position = .{ .x = 0, .y = 0, .z = 0 } });
+    defer std.testing.allocator.free(descs);
+    try std.testing.expectEqual(@as(usize, 1), descs.len);
+    const collider = descs[0].desc.collider;
+    // The sandbox's planks as entities had exactly this collider: half a cell wide per cell, 3/16 tall,
+    // its centre 5/16 above the cell's.
+    try std.testing.expectEqual(math.Vec2f{ .x = 1, .y = 0.1875 }, collider.shape.box.half_extents);
+    try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0.3125 }, collider.offset);
+    try std.testing.expect(descs[0].desc.one_way);
+    try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0 }, descs[0].position);
+}
+
+test "a world point maps back to its cell under a moved, turned, scaled and flipped map" {
+    const transform = scene.Transform{ .position = .{ .x = 3, .y = -2, .z = 0 }, .rotation = 0.7, .scale = .{ .x = -1.5, .y = 2 } };
+    const point = cellToWorld(transform, 0.5, 4, 2);
+    const back = worldToCell(transform, 0.5, point);
+    try std.testing.expectApproxEqAbs(@as(f32, 4), back.x, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 2), back.y, 1e-4);
+
+    const map = testMap(&.{ "#####", "#####", "#####" });
+    const cell = cellAt(&map, transform, 0.5, point).?;
+    try std.testing.expectEqual(@as(u32, 4), cell.x);
+    try std.testing.expectEqual(@as(u32, 2), cell.y);
+    try std.testing.expectEqual(null, cellAt(&map, transform, 0.5, cellToWorld(transform, 0.5, 5, 0)));
 }
 
 test "bodies sit on their cells under a moved and turned map" {
