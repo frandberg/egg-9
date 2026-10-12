@@ -27,11 +27,11 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   alternative considered was relative-importing `src/utils/uuid.zig` from build scripts, which
   works — but only by moving the "must never gain a named import" constraint onto that file
   forever, where nobody would expect it.
-- `Kind` (texture/shader/atlas/scene); `Uuid` (a kind-less asset id, what the file format stores)
-  and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/`SceneHandle` built from
-  it (`Handle.fromUuid`), which exist for type safety at *use* sites rather than in the file format;
+- `Kind` (texture/shader/atlas/scene/tilemap); `Uuid` (a kind-less asset id, what the file format stores)
+  and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/`SceneHandle`/`TilemapHandle`
+  built from it (`Handle.fromUuid`), which exist for type safety at *use* sites rather than in the file format;
   per-kind `MetaData` (`shader.zig`: stage/entry_point; `texture.zig` and `atlas.zig`: color_space;
-  `scene.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
+  `scene.zig` and `tilemap.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
 - **A scene is an asset copied as authored, and its metadata is empty on purpose.** The format —
   `{"format":"egg9.scene",…}` — belongs to `engine.scene`, which reads it; the asset pipeline only
   registers, copies and names the file, and the game reads it as bytes through
@@ -43,6 +43,25 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **Empty rather than speculative**, because the two directions are not symmetric: adding a field
     later costs nothing, removing one breaks every registry that carries it (see `Registry.parse`
     below). `{"scene": {}}` is what an entry looks like, pinned by the registry round-trip test.
+- **A tilemap is a grid of atlas sprites in a format of its own** (`format/tilemap.zig`):
+  `{"format":"egg9.tilemap","version":1,"atlas":"<uuid>","width","height","palette","cells"}`, cells
+  row-major and top row first, `0` empty and `n` naming `palette[n-1]`, each palette entry a sprite
+  *name* and whether it is solid. It is what an `engine.Tilemap` component points at.
+  - **Unlike a scene, the build checks it**: the format is pure `std`, so `addArtifacts` parses each
+    tilemap at configure time and a malformed one fails `zig build` with the format's own error name.
+    The runtime parses it too and hands back the parsed map. What neither checks is that the palette's
+    sprite names exist in the atlas — that needs the atlas's layout, and is reported (once per name)
+    when the tilemap is drawn.
+  - **The atlas is named inside the file, not in the registry metadata**, which stays empty like a
+    scene's. Against the reference rule below this is the "genuinely share a third" case — one
+    tileset, many maps — but the reference belongs with the cells because the file is what an
+    editor's tile brush writes, cells and tileset together, and a metadata field would be a second
+    place to keep in step with it. The cost is the one stated below: nothing validates the uuid
+    resolves to an atlas until the tilemap is drawn. The format checks only that it is uuid-shaped.
+  - **Names, not atlas indices, in the palette**, by `SpriteRef`'s rule: a name survives a re-export
+    in another order.
+  - **`write` puts one grid row per line**, so painting a tile is a one-line diff, and parse-then-write
+    is byte-identical (tested).
 - `registry.zig` — `Registry`/`Registry.Entry`, the one definition of what a registry entry is.
   **There is no separate `JsonEntry` and no hand-written serialization anywhere in this module**:
   `MetaData` is a `union(Kind)`, which `std.json` reflects over in both directions, and `Uuid`

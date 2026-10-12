@@ -20,7 +20,8 @@ implements.
     `src/assets/CLAUDE.md`. The entries:
     - `platformer` (atlas) and `bg_sky`/`bg_hills_far`/`bg_hills_near` (textures) are the art,
       **generated** by `sandbox/tools/art.zig` — see below.
-    - `level` is the scene.
+    - `level` is the scene, and `ground` (tilemap) the level's ground, which the scene's `ground`
+      entity points at.
     - `test_alpha.png` is RGBA with a left-to-right alpha ramp, so blending is *observable*;
       `test_texture.png` is opaque. Nothing draws either now; they keep the texture pipeline's
       artifact path exercised by the build.
@@ -55,11 +56,12 @@ implements.
     `TEMPORARY` constant that was 0. A benchmark is not a feature test, and the numbers it produced
     are recorded in `src/engine/CLAUDE.md`; re-measuring means writing a benchmark, not reviving a
     switch in the sample app.
-- **`src/scene_types.zig` holds the authored type and is also the editor's view of the game.** Two
-  programs read it — the sandbox, by relative import, and the editor, as the `game_scene` module
-  `sandbox/build.zig` returns — so it imports only `egg-9`. It exports `Entity`, `world_per_pixel`,
-  `pixels_per_unit`, `filter`, `placement` and `editorView`; the editor contract in
-  `editor/CLAUDE.md` is `Entity`, `editorView`, `pixels_per_unit` and `filter`.
+- **`src/scene_types.zig` holds the authored components and is also the editor's view of the game.**
+  Two programs read it — the sandbox, by relative import, and the editor, as the `game_scene` module
+  `sandbox/build.zig` returns — so it imports only `egg-9`. It exports `Components` (the engine's
+  `name`, `transform`, `sprite`, `body` and `tilemap`, and the game's own `role` and `spin`),
+  `world_per_pixel`, `pixels_per_unit` and `filter` — exactly the editor contract in
+  `editor/CLAUDE.md`.
 - **Scale: 16 art pixels to a world unit, 48 screen pixels to a world unit, nearest filtering.** A
   tile is one unit, so the level sits on a whole-number grid, and three screen pixels per art pixel
   is a whole multiple, so pixels stay square at the starting zoom. Zooming is allowed and goes
@@ -71,13 +73,17 @@ implements.
   a sky that barely moves and stops at the horizon, and two hill bands at a quarter and half the
   camera's speed. The scene clear is the sky's own top colour in linear space, so the sky has no
   visible top edge. Running through the level, with the camera following, is the parallax check.
-- **The scene is data: `assets/scenes/level.json`, loaded in `onInit` by game code.** `SceneSprite`
-  is the *authored* type the file holds — position, a `SpriteRef` (atlas + sprite *name*), tint,
-  spin speed, collider, body kind, sensor, one-way, role — and `Sprite` is the *live* type the frame works on: a resolved
-  `Renderer2D.Quad` plus the spin. `onInit` loads the scene with `Scene.loadAsset`, resolves each
-  `SpriteRef` through an `AtlasSet` (which loads each atlas once and unloads them all in
-  `onDeinit`), and creates the live sprite in an `engine.EntityStore`. It is the full example of the
-  authored → live pattern described in `src/engine/CLAUDE.md`.
+- **The scene is data: `assets/scenes/level.json`, loaded in `onInit` by game code.** The file holds
+  *components* — every drawn entity a `transform` and a `sprite`, some a `body`, a `role` or a
+  `spin`, the ground a `tilemap` — and `Sprite` is the *live* type the frame works on, a fat struct: a
+  resolved `Renderer2D.Quad` (or none, for the tilemap's entity), the spin, the body, the role.
+  `onInit` loads the scene with `Scene.loadAsset`, queries `transform` + `sprite` and resolves each
+  through an `AtlasSet` (which loads each atlas once and unloads them all in `onDeinit`), makes
+  bodies with `World.addFromDesc`, and builds the tilemap's quads and merged bodies with
+  `engine.tilemap`. It is the full example of the authored → live pattern described in
+  `src/engine/CLAUDE.md` — components in the file, whatever shape the game likes at run time.
+  - **A role and a spin are absent rather than defaulted**: scenery has no `role` component, and only
+    the saw has a `spin`. Absence is the default a component scene gives for free.
   - **No `onSceneLoad` callback, deliberately.** The game asks for the scene and has it on the next
     line, because `loadScene` is synchronous; a callback fired from inside that call would hand back
     what the game just asked for. A load callback belongs with *asynchronous* scene requests, where
@@ -86,16 +92,23 @@ implements.
     re-exported in another order.
   - **One spawn pass**, because no sprite refers to another. The two-pass recipe in
     `src/engine/scene/scene_test.zig` is what to copy the day one does.
-  - **`level.json` is in exactly the shape `Scene.save` produces** — every field present,
-    `null`/`false` explicit, sorted by uuid, no trailing newline — so an editor's first save is a
-    no-op diff. It was written once by a throwaway script and checked by a temporary patch that
-    parsed and re-saved it at startup: byte-identical. Edit it with the editor from here on.
+  - **`level.json` is in exactly the shape `Scene.save` produces** — every field present, components
+    in declaration order, sorted by uuid, no trailing newline — so an editor's first save is a no-op
+    diff. It was written by a throwaway script each time the format changed (first written; then
+    migrated to components, format 2; then its 69 ground tiles folded into one tilemap entity) and
+    checked each time by a temporary patch that parsed and re-saved it at startup: byte-identical.
+    Edit it with the editor from here on.
 - **What the level's entities are for** — JSON has nowhere to say it, and several are fixtures, not
   decoration. All are on the one `platformer` page, so the whole level is one bound texture and one
   draw.
-  - **Ground, platforms, crates**: terrain at `z = 0.5`, with box colliders on the ground tops,
-    platforms (offset to the plank) and crates. The ground fill below has none, which keeps
-    `collider: null` exercised in the file. The gap at x = 4..5 holds the saw.
+  - **The ground is one entity with a `tilemap`** (`assets/tilemaps/ground.json`, 25 × 3 cells from
+    x = -12, y = -4, at `z = 0.5`), its solid cells merged into two static boxes either side of the gap
+    at x = 4..5, which holds the saw. It was 23 `ground_top` entities with a box each and 46
+    `ground_fill` entities with none. Checked against that version with a temporary probe: the 69 tile
+    quads land exactly where the 69 sprites were, and after 120 frames with no input every body rests
+    where it did. The fill is solid now, under a solid top, which changes nothing a body can reach.
+  - **Platforms and crates** are their own entities at `z = 0.5`: platforms one-way with the collider
+    offset to the plank, which a whole-cell tile could not express, and crates dynamic.
   - **The two `bush`es at x = -1 and -0.25, *equal* `z = 0.6`, overlapping on purpose.** `.less`
     would reject the second and make it vanish in the overlap; `.less_or_equal` lets it paint over.
     The tie-break is creation order, which is the scene's **uuid order** — the right bush's uuid was
@@ -115,10 +128,9 @@ implements.
     single-buffered write race invisible.
 - **It plays as a platformer: arrows or A/D run, Space/Up/W jumps, Down + jump drops through a
   plank, the scroll wheel zooms, F1 shows contacts, `[` / `]` halve and double the physics sub-steps
-  (logged).** The authored type carries the physics —
-  `collider`, `body` (kind), `sensor`, `one_way` — and a `role`: `player`, `coin`, `hazard` or
-  `scenery`. The physics fields say how a thing moves; the role says what touching it does, which is
-  game logic in `handleContacts`.
+  (logged).** The `body` component carries the physics — collider, kind, sensor, one-way — and the
+  `role` component says what touching a thing does: `player`, `coin` or `hazard`. How a thing moves is
+  data; what touching it means is game logic in `handleContacts`.
   - **The player is kinematic and its movement is game code** over one engine call,
     `moveAndSlide`: acceleration on the ground and less in the air, gravity applied by the game,
     **coyote time** and a **jump buffer** (0.1 s each — the grace frames that make jumps feel fair),

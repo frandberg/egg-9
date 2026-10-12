@@ -43,8 +43,13 @@ first user; any app may import it.
   test keeps a reference per output encoding, and its probes derive both.
 - **`inspector.zig` edits any plain-data value by reflection**: the scene serializer's type walk,
   aimed at widgets. Same vocabulary — `BoundedString` and `Uuid` by type identity, tagged unions only,
-  pointers rejected at compile time. `defaultValue` exists because `std.mem.zeroes` refuses a tagged
-  union, which is exactly what turning on an optional collider produces.
+  pointers rejected at compile time. **A colour is a `math.Color`, recognised by type**, and gets a
+  picker; a `Vec4f` is four sliders whatever its field is called. It used to be a name guess — a
+  `Vec4f` called `tint` or `color` — which is exactly the knowledge a component type now carries.
+  `special` is the one classifier for these, and its test fails without the `Color` arm. `editFields`
+  edits a component that is not a plain struct (an enum, a name, a colour) as itself. `defaultValue` exists because `std.mem.zeroes` refuses a tagged
+  union, which is exactly what turning on an optional collider produces; it is public because the
+  editor's "Add component" fills a new component with it.
 - **The API is `dear_imgui_zig`'s generated Zig bindings**, exported as `imgui_integration.ig`:
   `ig.begin`, `ig.text`, typed `ig.Key`/`ig.MouseCursor`, packed-struct flags (`.{ .default_open =
   true }`), methods on the structs (`io.addKeyEvent`, `draw_list.addQuadEx`). Overloads follow

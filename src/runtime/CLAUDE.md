@@ -58,7 +58,8 @@ the runtime hands to an app.
   - **The manager has headless tests** (`AssetManager/manager_test.zig`, in `zig build test`):
     `Manager(.{})` with no GPU, against a real artifact root in `std.testing.tmpDir` whose manifest is
     written with `asset.Manifest`'s own `write`, so the test cannot drift from the format. They cover
-    what works without a GPU — scenes today, and the place shader and manifest tests belong. Rooted
+    what works without a GPU — scenes and tilemaps today, and the place shader and manifest tests
+    belong. Rooted
     in a separate module instance (`Modules.asset_manager_tests`), because the `runtime` module is a
     per-app template that needs `install_options` and an `app`, which a test has neither of.
 - `Platform/gpu_backend.zig` and `Platform/window_system_backend.zig` select and wrap the

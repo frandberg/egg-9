@@ -1,11 +1,12 @@
 # src/engine/
 
-Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in six
+Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in seven
 directories: `camera/` (the camera and the opt-in `PanZoom` and `Follow` controllers);
 `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`, `BackgroundPass`,
-`BlitPass`), its `SceneImages` and its shaders private; `scene/`, authored scene data and its file
-format; `entities/`, the optional `EntityStore` for live entities; `sprite/`, `SpriteRef` and
-`AtlasSet`; and `physics/`, 2D physics. `time.zig` holds `seconds`. The engine re-exports `core`'s
+`BlitPass`), its `SceneImages` and its shaders private; `scene/`, authored scene data — components —
+and its file format; `entities/`, the optional `EntityStore` for live entities; `sprite/`,
+`SpriteRef`, the `Sprite` component and `AtlasSet`; `tilemap/`, the `Tilemap` component and what turns
+one into quads and bodies; and `physics/`, 2D physics. `time.zig` holds `seconds`. The engine re-exports `core`'s
 interfaces alongside its own.
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
@@ -365,12 +366,18 @@ keeps one out: it decides something only the game can — which is why there is 
   set and `deinit` unloads only what this set loaded. `resolve(SpriteRef, Placement)` does
   load → `find` → `sprite` → size from the **untrimmed** bounds → `Atlas.Sprite.transform`, and logs
   the unknown name, since the error alone cannot say which.
-  - **It returns a `Renderer2D.Quad`, not an `engine.Sprite`.** A drawable sprite *is* a quad —
-    the same five fields — and a second struct with identical fields would be a mirror to keep in
-    step. The day a sprite needs more than a quad (animation frames), that is a new type with a
+  - **It returns a `Renderer2D.Quad`, not a drawable sprite type of its own.** A drawable sprite
+    *is* a quad — the same five fields — and a second struct with identical fields would be a mirror
+    to keep in step. (`engine.Sprite` is the *authored* component, which names a sprite rather than
+    drawing one.) The day a sprite needs more than a quad (animation frames), that is a new type with a
     reason to exist.
   - `quadFor` is the pure part and is what the unit tests drive, with a hand-built `Atlas.Sprite`;
     `resolve` needs a loaded atlas and so a device.
+- **`sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
+  `placement(transform, world_per_pixel)` the `Placement` that `AtlasSet.resolve` takes. **Tints are
+  `math.Color` (`engine.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
+  so a reflected editor knows a colour by its type. The inspector used to guess one from a field called
+  `tint` or `color`.
 - **`sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus `BoundedString(32)`
   name, which serializes by reflection as a nested object with no code of its own. Named, not
   indexed, for the reason in `sandbox/CLAUDE.md`.
@@ -513,11 +520,17 @@ keeps one out: it decides something only the game can — which is why there is 
   the sandbox uses `EntityHandle` — so the game needs no reverse map. Bodies live in an
   `EntityStore(Body)` for the generational handles, behind a distinct `BodyHandle` type so a body
   handle and an entity handle cannot be swapped.
+- **`BodyDesc` is the authored part of a body** — collider, kind, sensor, one-way, layer, mask,
+  gravity scale, damping — and an entity's `body` component. Its own type rather than `Body` with
+  fields left out, because `Body` is generic over the game's `User` and an authored component cannot
+  be: the file is written before any live handle exists. `World.addFromDesc(desc, position, rotation,
+  user)` copies every field by name; its test sets each one away from its default and fails if a field
+  is dropped.
 - **Colliders ignore the body's scale; rotation applies.** A body's transform is usually a sprite's,
   and a sprite's scale is its *visual* size — padded, trimmed, animated. Deriving the collider from it
   would let art changes move gameplay, which is why Box2D, Chipmunk and Godot give shapes their own
-  dimensions. `Collider` is plain data (`shape` union plus a rotated `offset`), so it sits on an
-  authored entity type as a `?Collider` and serializes by reflection.
+  dimensions. `Collider` is plain data (`shape` union plus a rotated `offset`), so it sits in an
+  authored `BodyDesc` component and serializes by reflection.
 - **Two shapes, circle and box.** A box turns with its body; there is no separate AABB shape, because
   one ignoring its body's rotation would disagree with the sprite drawn there. Polygons and capsules
   slot into `Shape` and `narrow.collide` when something needs them.
@@ -598,94 +611,141 @@ keeps one out: it decides something only the game can — which is why there is 
 
 ## scene/
 
-A game defines **two** entity types, and `engine.scene` knows only the first:
+**An authored entity is a uuid plus components, at most one of each type.** The game declares its
+component set as a struct type — field name for the key on disk and in every call (`get(id,
+.transform)`), field type for the component — and `scene.Scene(Components)` holds them. A game still
+defines **two** entity types, and `engine.scene` knows only the first:
 
-- **Authored** — plain data: a fat struct, a `union(enum)` of kinds, or a struct with a kind union
-  inside. What a level file holds and what an editor edits. `scene.Scene(Authored)` holds it keyed by
-  `EntityUuid`, and `Scene.save`/`Scene.load` write and read it as JSON through
-  `std.Io.Writer`/`std.Io.Reader`, by reflection, so the game writes no serialization code.
-- **Live** — whatever the game plays with: pointers, handles into systems, caches, its own layout. The
-  engine never sees it.
+- **Authored** — the components: plain data, what a level file holds and what an editor edits.
+- **Live** — whatever the game plays with: a fat struct, pointers, handles into systems, caches, its
+  own layout. The engine never sees it.
 
+- **Components, because an editor has to know what things *are*.** The authored side used to be one
+  game-defined fat struct, and an editor saw it only by reflection plus a hand-written `editorView`:
+  a transform was a field named `position`, a colour a `Vec4f` the inspector guessed from the name
+  `tint`, a collider an optional buried in the struct. Gizmos, colour pickers and tile brushes each
+  need to recognise a *kind* of data, and a component type is that kind. The editor finds the
+  engine's components among the game's **by type**, so a game may name its transform anything.
+  - **It is not a runtime ECS**, and that is deliberate: no systems, no archetypes, no iteration
+    order anyone depends on. The sandbox still builds a fat live struct from it. A game wanting an ECS
+    at run time builds that from the components the same way.
+  - **One of each type per entity.** Two sprites on one entity raise "which one does the gizmo move",
+    and the answer is two entities. The case that looked like it needed many — a ground of hundreds
+    of tiles — is one entity with one `Tilemap` component (below).
+  - **Why a struct of components rather than a list of types**: the names on disk are chosen, not
+    derived from type names a rename would change, and one comptime type drives storage, the file
+    format and the editor.
+- **Storage is an entity set plus one sparse `ArrayHashMap` per component type**, keyed by uuid:
+  a hash lookup for a query or an editor, dense slices for walking one type (`all`). The entity set
+  is separate because an entity with no components is still an entity — an editor creates one empty
+  and adds to it. Removal is ordered, so walking a freshly loaded scene follows the file.
+- **`Scene.Entity` is the whole entity as one value** — a generated struct with a `?T` per
+  component. `entity(id)` reads it, `put` adds one, `replace` makes an existing entity exactly it. It
+  is what an undo snapshot or a clipboard holds, and how tests build entities; copying it is a
+  `memcpy`, because components are plain data.
+- **`query(&.{ .transform, .sprite })`** yields the uuid and a pointer to each named component, for
+  every entity that has all of them. It walks the first named component's map and looks the rest up —
+  enough for authored data, which is walked at load and by an editor per frame. `"a query yields
+  exactly the entities with every wanted component"` fails if only the first is checked.
+- **The engine's standard components** live beside the subsystem that consumes each:
+  `scene.Transform` (`position` with `z` as depth, `rotation`; no scale, because a sprite's size is
+  its art and a collider's its own shape), `scene.Name` (a label for people; the uuid identifies),
+  `engine.Sprite` (a `SpriteRef` and a `Color` tint, placed by the transform at the game's one
+  `world_per_pixel`), `physics.BodyDesc` (below) and `engine.Tilemap` (below).
 - **A scene reaches the game as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
-  turned into authored entities with `Scene(Authored).parse(gpa, assets.sceneBytes(handle).?, &diag)`
-  — `parse` is `load` over a fixed reader. `parse` takes bytes rather than an `Assets`, so the
-  primitive does not depend on the asset service; `Scene.loadAsset` is the one-call path on top (see
-  the helpers section above). The result borrows nothing from the bytes, so the game can `unload`
-  them straight after.
+  turned into components with `Scene(Components).parse(gpa, assets.sceneBytes(handle).?, &diag)` —
+  `parse` is `load` over a fixed reader. `Scene.loadAsset` is the one-call path on top (see the
+  helpers section above). The result borrows nothing from the bytes.
+- **Format version 2**: `{"uuid": …, "components": {"transform": {…}, "sprite": {…}}}`. Version 1 —
+  a fat struct under `"data"` — is rejected with `UnsupportedSceneVersion`; there is no reading it as
+  components, and the one real file was migrated by a script and checked byte-stable.
+- **Entities are written sorted by uuid, and each entity's components in `Components`' declaration
+  order**, so an unchanged scene saves to the same bytes whatever order things were added in, and a
+  diff shows only what an edit touched. Writing components in map order fails the byte-format test.
 - **Two types, not one with transient fields.** It was one type, and keeping in-play state in it
   needed `scene_transient`, a handle↔uuid translation context threaded through the serializer, a uuid
   side table in the store and a two-pass load — all to let one struct be both the file and the game.
   Splitting them is Handmade Hero's stored/sim entity design: compact stored entities, unpacked into
-  the form the frame works on, references remapped on the way. It is the fat-struct approach at scale,
-  not a retreat from it — both types are fat structs. The cost is a second type per game, which is a
-  few lines when the two overlap; a live type may simply embed its authored one.
+  the form the frame works on, references remapped on the way.
 - **Authored references are `EntityUuid`, in memory as well as on disk.** A uuid serializes as
   itself, so the serializer translates nothing, and it is what an editor needs anyway: stable across
-  save, load, copy-paste, undo and prefab overrides. Lookup is a hash, which is fine off the hot path.
-  Live references are `EntityHandle`s, and the two being different types is what makes mixing them a
-  compile error.
+  save, load, copy-paste, undo and prefab overrides. Live references are `EntityHandle`s, and the two
+  being different types is what makes mixing them a compile error.
 - **An `EntityHandle` in authored data is a compile error with its own message**
-  (`data.owner: EntityHandle is a live-entity handle — authored data refers to entities by
-  EntityUuid`). Without it a handle would serialize silently as `{ index, generation }` — verified by
-  removing the guard and watching a probe compile and save.
+  (`components.aim.owner: EntityHandle is a live-entity handle — authored data refers to entities by
+  EntityUuid`). Without it a handle would serialize silently as `{ index, generation }`.
 - **Building the live world is game logic, and the engine offers no `instantiate`.** The game loads a
-  `Scene`, walks `uuids()`/`entities()`, and builds its live world. The one subtle part — reserve a live
-  slot for every entity before building any, so a reference may point at an entity later in the file —
-  is about fifteen lines, and is pinned by `"a live world is built from a loaded scene"` in
-  `scene_test.zig`, which fails if the reservation pass is folded into the build pass. The sandbox
-  (`sandbox/src/Application.zig`, `onInit`) is the full working example, end to end from the
-  scene asset to a live `EntityStore`. A helper would
-  have had to grow options for streaming, partial loads and merging, which is a library turning into a
-  framework. The `src/runtime/` module plays no part either way.
+  `Scene`, queries it, and builds its live world. The one subtle part — reserve a live slot for every
+  entity before building any, so a reference may point at an entity later in the file — is pinned by
+  `"a live world is built from a loaded scene"` in `scene_test.zig`, which fails if the reservation
+  pass is folded into the build pass. The sandbox (`onInit`) is the full working example. The
+  `src/runtime/` module plays no part either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the game while building its
-  live world (the recipe test makes it an error), or a future editor when an entity is deleted.
-  `save` and `load` do not check, and cannot: a reference may legitimately point outside the file once
-  scenes link to each other.
-- **`load` returns a new `Scene`**, so a failed load returns an error and nothing else — there is no
-  half-loaded state to clean up, and no "load into a non-empty container" case. The testing
+  live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
+  reference may legitimately point outside the file once scenes link to each other.
+- **`load` returns a new `Scene`**, so a failed load returns an error and nothing else; the testing
   allocator's leak check is what proves the partly built scene is freed.
-- **Entities are written sorted by uuid, not in insertion order**, so an unchanged scene saves to the
-  same bytes: load-then-save is byte-identical, and a diff shows only what an edit touched.
-- **Fields are matched by name, so the authored type can evolve under existing files.** A field the
-  file lacks takes its default, or fails with `error.MissingField` if it has none; a field the type no
-  longer has is ignored, because refusing it would turn every field removal into a migration. A union
-  variant the type no longer has is an error — there is nothing to fall back to.
+- **Fields and components are matched by name, so the game's types can evolve under existing
+  files.** A field the file lacks takes its default, or fails with `error.MissingField`; a field or a
+  whole component the game no longer has is ignored, because refusing it would turn every removal into
+  a migration. A union variant the type no longer has is an error — there is nothing to fall back to.
 - **Numbers are parsed in the field's own type.** `load` asks `std.json` to keep numbers as text
   (`parse_numbers = false`), so an `f32` is parsed as an `f32` and a `u64` as a `u64`, never through
-  an `f64`. Floats are *written* with `{d}` in their own width for the same reason: `Stringify.write`
-  widens to `f64` and prints an `f32` 0.1 as `1.0000000149011612e-1`, which no editor or diff wants.
-- `Diagnostics` exists because a Zig error carries no payload, and "`MissingField`" with no field name
-  is useless in a real file. It records the innermost failing path (`data.kind.door.opens`) and the
-  entity's uuid. Logging the path instead was not an option: an `.err` log fails the very tests that
-  check those errors.
+  an `f64`. Floats are *written* with `{d}` in their own width for the same reason.
+- `Diagnostics` exists because a Zig error carries no payload. It records the innermost failing path
+  (`components.door.opens`) and the entity's uuid. Logging the path instead was not an option: an
+  `.err` log fails the very tests that check those errors.
 - **Unsupported types are compile errors naming the field path**, not silent skips: untagged unions,
   non-exhaustive enums, tuples. These cannot be unit tests in Zig; each was checked once by hand.
 - **Pointers and slices are rejected for good, and the error says what to use instead:**
-  `data.owner: *u32 cannot be saved in a scene — for owned data use BoundedString(N) or
-  BoundedArray(T, N); to refer to an entity use EntityUuid, to an asset an asset handle; in-play state
-  belongs in the game's live entity type`.
+  `components.owner: *u32 cannot be saved in a scene — for owned data use BoundedString(N) or
+  BoundedArray(T, N); to refer to an entity use EntityUuid, to an asset an asset handle; in-play
+  state belongs in the game's live entity type`.
   - **A pointer is an address, meaningless on disk**, and every legitimate reference already has a
     type that serializes: `EntityUuid` for entities, asset handles for assets.
-  - **An owned slice was the convenient answer for strings, and the wrong one.** It gives an entity
-    ownership semantics: copying an entity makes two owners of the same bytes, every edit has to go
-    through an allocator, and every destroy path has to remember a free.
+  - **An owned slice was the convenient answer for strings, and the wrong one.** It gives a component
+    ownership semantics: copying it makes two owners of the same bytes, every edit has to go through
+    an allocator, and every destroy path has to remember a free.
   - **Strings and short lists are `BoundedString(N)` / `BoundedArray(T, N)`** (`src/utils/bounded.zig`,
-    re-exported as `engine.BoundedString`/`engine.BoundedArray`), stored inline so an entity stays a
-    plain value — copying it is a `memcpy`. Overflow is `error.CapacityExceeded`, never truncation:
-    cutting text at a byte limit can split a UTF-8 character. The length is the smallest integer that
-    counts to N, so a `BoundedString(32)` is 33 bytes.
+    re-exported as `engine.BoundedString`/`engine.BoundedArray`), stored inline so a component stays a
+    plain value. Overflow is `error.CapacityExceeded`, never truncation: cutting text at a byte limit
+    can split a UTF-8 character.
   - The serializer recognises both by **type identity**, ahead of the `jsonStringify` check, and the
     containers deliberately have no `jsonStringify` of their own: their elements are walked by the
     scene code, so every rule — the `EntityHandle` guard included — applies inside one too. A
-    `BoundedString` is written as a JSON string and must be valid UTF-8 to save
-    (`error.InvalidUtf8`); on load `std.json` has already validated it.
-  - **Their unused tail is `undefined`, so compare with `eql`, not `==`.** Zeroing the tail would make
-    byte equality work only for element types with a valid zero value, and cost a write per `pop`.
+    `BoundedString` must be valid UTF-8 to save (`error.InvalidUtf8`).
+  - **Their unused tail is `undefined`, so compare with `eql`, not `==`.**
   - **Long text — dialogue, anything translated — belongs in assets**, referenced by handle, not in
-    entities. Interned `StringId`s (fast comparison, stored once) are deferred until something
-    compares names often enough to need them.
+    components; so does bulk data, which is why a tilemap's cells are an asset.
+
+## tilemap/
+
+- **A ground of many tiles is one entity with a `Tilemap` component**, whose cells live in a
+  `tilemap` asset (`src/assets/format/tilemap.zig`). One thing to select, move and delete; one place
+  the tiles live, which a tile brush will write. Inline in the scene, hundreds of cells would bury
+  every other change in a diff, and two scenes sharing a ground would hold two copies.
+  - The entity's `Transform` places the **centre of the top-left cell**; cell `(x, y)` is `(x, -y) ·
+    cell_size` from it, turned with it — row 0 at the top, the file's order. `cell_size` is authored
+    on the component, not in the asset, because scale is the game's decision.
+- **`solidRects` merges solid cells into rectangles covering each exactly once**: the widest run
+  along a row, extended down while the rows below match. Not minimal (that is hard in general), but
+  exact, deterministic, and one box for a flat floor however long. A body per tile put a seam between
+  every pair for a sliding body to catch on; merging removes them at the source, and the narrow
+  phase's internal-face culling still covers seams between separate bodies. The sandbox's ground went
+  from 23 boxes to 2.
+  - Tested by painting the rectangles and checking every solid cell is covered once and nothing else
+    is — on fixed maps and 200 random ones — rather than by restating the algorithm. Inverted: no
+    vertical extension, a run one cell too long, and a rectangle centre off by half a cell each fail.
+- **`addBodies`** makes one static box per rectangle through the transform, every body carrying the
+  game's `user`, so a contact names the tilemap's entity. Layer, mask and friction are on the
+  component.
+- **`buildQuads`** resolves each palette entry once through an `AtlasSet` and places a copy per cell —
+  one lookup per tile kind rather than per cell, and an unknown sprite name logged once. Tiles are
+  drawn at the game's art scale (`world_per_pixel`), like every other sprite. The quads are live data:
+  the game keeps them and draws them each frame.
+- **Helpers by the rule above**: every tiled game writes these, and getting them wrong fails quietly.
+  What the tilemap *means* — that the ground kills nothing and stops everything — is still the game's.
 
 ## entities/
 

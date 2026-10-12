@@ -139,11 +139,17 @@ Key pieces:
     deliberate addition with an accessor.
   - **Scenes follow the shader pattern: `loadScene` reads, `sceneBytes` hands back bytes.** Both work
     without a GPU. Bytes, not a parsed scene, because `core` cannot see `engine.scene` and only the
-    game's authored type says what a scene's fields are — the game calls
-    `engine.scene.Scene(Authored).parse` on them. Bytes, not a `*std.Io.Reader`, because an accessor
+    game's components say what a scene's fields are — the game calls
+    `engine.scene.Scene(Components).parse` on them. Bytes, not a `*std.Io.Reader`, because an accessor
     that may be called any number of times must not hand out a shared, stateful cursor. `parse`
     copies everything it needs, so a game can `unload` the bytes straight after; they stay resident
     otherwise, like shader code, for a re-parse or a later hot-reload.
+  - **Tilemaps are parsed here, unlike scenes: `loadTilemap` reads and parses, `tilemap` hands back
+    the parsed `*const asset.tilemap`.** The difference is where the format lives: a tilemap's is
+    `asset`'s own (`format/tilemap.zig`, pure `std`), so `core` can read it and the build has already
+    validated it, where a scene's belongs to `engine`. Headless like scenes. The tileset atlas it
+    names is *not* loaded with it — whoever draws the tilemap loads that through an `AtlasSet`, which
+    owns the atlas's lifetime.
   - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`) so the GPU gate stays a
     `@compileError`; a union-taking `load` would carry the kind as a runtime value and a headless
     build could only reject `.texture` at runtime.

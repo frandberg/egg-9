@@ -29,12 +29,13 @@ else. If something the sandbox needs isn't reachable through
 - `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
   `assets/scenes/level.json` in place; `-DEditorScene=<path>` picks another scene source.
 - `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math`, `asset_tool`/`asset_ops`,
-  asset-manager and `imgui_integration` tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
+  asset-manager and `imgui_integration` tests (registry/manifest/atlas/tilemap JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
   conversion, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
-  maths, scene save/load round-trips through `engine.scene`, the bounded inline containers, and the
-  asset manager loading a scene headless from a real artifact root). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
+  maths, component scene save/load round-trips and queries through `engine.scene`, tilemap collider
+  merging and placement, the bounded inline containers, and the asset manager loading a scene and a
+  tilemap headless from a real artifact root). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   modules to `addTests` in `build.zig` as they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
@@ -70,6 +71,7 @@ else. If something the sandbox needs isn't reachable through
   ```sh
   zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb
   zig build asset-reg -- add --shader=shaders/post.frag --stage=fragment
+  zig build asset-reg -- add --tilemap=tilemaps/ground.json
   zig build asset-reg -- set --name=hero --color-space=srgb
   zig build asset-reg -- remove --name=hero
   zig build asset-reg -- list
@@ -228,8 +230,8 @@ and nothing else — **read the ones your change touches before you edit anythin
   the hazards that are not compile errors.
 - `sandbox/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
   rather than arbitrary.
-- `editor/CLAUDE.md` — the scene editor app: the per-game contract (`Entity`, `editorView`), saving
-  to the scene source, picking.
+- `editor/CLAUDE.md` — the scene editor app: the per-game contract (`Components`), the engine
+  components it knows by type, saving to the scene source, picking.
 - `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and
   texture protocol, the reflected inspector.
 
@@ -404,6 +406,18 @@ by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loa
 and the sandbox builds its live world from one (`sandbox/assets/scenes/level.json`). Next for scenes:
 schema export for an editor, and prefabs.
 
+Also done: **authored entities are components** — a uuid plus at most one component of each type,
+the game declaring its set as a struct (`scene.Scene(Components)`, format version 2), with the
+engine's `Transform`, `Name`, `Sprite`, `physics.BodyDesc` and `Tilemap` beside the game's own. It
+is not a runtime ECS: the sandbox still builds a fat live struct from it. The editor knows the
+engine's components by type and edits each under its own header, and tints became `math.Color` so a
+colour is known by type too. A ground of many tiles is one entity with a `Tilemap` component, its
+cells in a new `tilemap` asset kind (validated by the build), drawn as quads and collided as merged
+rectangles — the sandbox's ground went from 69 entities and 23 bodies to one entity and 2 bodies.
+See `src/engine/CLAUDE.md`'s `scene/` and `tilemap/` sections and `src/assets/CLAUDE.md`. **Next:**
+the editor round on top of components (viewport window, undo/redo, multi-select, clipboard, grid and
+snapping, ImGuizmo gizmos per component, a sprite browser and a tile brush, play mode).
+
 Also done: the sandbox reduced to engine calls plus game logic — `WindowView`, `AtlasSet`,
 `SpriteRef`, `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` replaced its plumbing (see
 `src/engine/CLAUDE.md`'s helpers section). The sandbox is the engine's feature test bed: a feature
@@ -468,8 +482,8 @@ Undone, roughly in the order they unblock each other:
      information. An `on*` callback exists for a moment only the runtime can know — init, a tick, an
      event, a frame — and an *asynchronous* scene request is such a moment: the game requests, keeps
      running frames, and is told when the scene is ready. When that arrives, the runtime can also
-     parse it, since it knows the app's type at comptime: the app declares its authored entity type
-     and `onSceneLoad` receives a parsed `Scene(App.SceneEntity)` plus the asset handle. Until then the
+     parse it, since it knows the app's type at comptime: the app declares its components and
+     `onSceneLoad` receives a parsed `Scene(App.Components)` plus the asset handle. Until then the
      runtime stays the run loop, and building the live world stays game code.
 
 Also done: the rendering cleanup. The device owns **one global bindless table** — every texture and
