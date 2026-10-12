@@ -51,9 +51,6 @@ pub const Options = struct {
     filter: Gpu.Sampler.Filter = .linear,
     /// See `BatchRenderer.Desc`.
     max_quads: u32 = 1024,
-    max_textures: u32 = 4096,
-    /// See `BackgroundPass.Desc`.
-    max_background_textures: u32 = 64,
 };
 
 pub fn create(
@@ -77,7 +74,6 @@ pub fn create(
 
     // The first pass into the scene, so it is the one that clears.
     self.background = try BackgroundPass.init(allocator, gpu, &self.scene, .{
-        .max_textures = options.max_background_textures,
         .filter = options.filter,
         .clear_color = options.clear_color,
     });
@@ -86,7 +82,6 @@ pub fn create(
     // Loads what the background drew; clears only depth.
     self.sprites = try BatchRenderer.init(allocator, gpu, &self.scene, .{
         .max_quads = options.max_quads,
-        .max_textures = options.max_textures,
         .filter = options.filter,
         .clear_color = null,
     });

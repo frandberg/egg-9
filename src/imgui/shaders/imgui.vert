@@ -25,6 +25,8 @@ layout(push_constant) uniform PushConstants {
   // Non-zero when the output is an sRGB format: ImGui's colours are display (sRGB) values, and the
   // hardware will encode on write, so they are decoded to linear first or they come out washed out.
   uint decode_srgb;
+  // Read by `imgui.frag`; declared here too so both stages see one block.
+  uint sampler_index;
 } push_constants;
 
 layout(location = 0) out vec2 out_texcoord;

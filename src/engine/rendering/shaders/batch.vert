@@ -12,7 +12,7 @@ struct Quad {
   // The transform's linear part as two columns: (axis_x.xy, axis_y.xy).
   vec4 axes;
   vec3 origin;
-  // Low 31 bits: the bindless table index. Bit 31: the source rect holds the sprite turned 90°
+  // Low 31 bits: the texture's index in the device's global table. Bit 31: the source rect holds the sprite turned 90°
   // clockwise. One word rather than two keeps the record at 64 bytes.
   uint texture_and_flags;
   // The source rect in texture space: origin (u, v of its top-left) and size.
@@ -27,6 +27,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Qu
 layout(push_constant) uniform PushConstants {
   mat4 view_projection;
   Quads quads;
+  // Read by `batch.frag`; declared here too so both stages see one block.
+  uint sampler_index;
 } push_constants;
 
 layout(location = 0) out vec2 out_texcoord;

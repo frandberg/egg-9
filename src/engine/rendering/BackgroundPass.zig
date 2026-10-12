@@ -8,7 +8,6 @@ const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const OrthographicCamera = @import("../camera/camera.zig").Orthographic;
 const SceneTarget = @import("SceneTarget.zig");
-const TextureTable = @import("TextureTable.zig");
 
 const BackgroundPass = @This();
 
@@ -30,9 +29,9 @@ target: *const SceneTarget,
 /// `Desc.clear_color`.
 clear_color: ?rendering.RenderPass.ColorClearValue,
 
-/// The layers' textures, sampled with `repeat`.
-textures: TextureTable,
-texture_slots: TextureTable.Slots = .{},
+/// `repeat` on both axes — what lets a layer tile — with `Desc.filter`. Each layer pushes its
+/// texture's global index and this sampler's; there is no table here.
+sampler: Gpu.Sampler.Handle,
 
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
@@ -41,9 +40,6 @@ pipeline: Gpu.Pipeline.Handle,
 layers: std.ArrayList(Layer) = .empty,
 
 pub const Desc = struct {
-    /// Distinct layer textures this pass can hold. A background is a handful of images, so this is
-    /// small; exhausting it is `error.TextureTableFull`.
-    max_textures: u32 = 64,
     /// `.nearest` for pixel art, as for `BatchRenderer.Desc.filter`.
     filter: Gpu.Sampler.Filter = .linear,
     /// What the scene's colour is cleared to before the layers, or `null` to keep it. This pass runs
@@ -80,6 +76,7 @@ const PushConstants = extern struct {
     tint: [4]f32,
     texture_index: u32,
     flags: u32,
+    sampler_index: u32,
 
     const repeat_y_bit: u32 = 1;
 
@@ -90,22 +87,20 @@ const PushConstants = extern struct {
         std.debug.assert(@offsetOf(PushConstants, "parallax") == 40);
         std.debug.assert(@offsetOf(PushConstants, "tint") == 48);
         std.debug.assert(@offsetOf(PushConstants, "flags") == 68);
-        std.debug.assert(@sizeOf(PushConstants) == 72);
+        std.debug.assert(@offsetOf(PushConstants, "sampler_index") == 72);
+        std.debug.assert(@sizeOf(PushConstants) == 76);
     }
 };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, target: *const SceneTarget, desc: Desc) !BackgroundPass {
-    // `repeat` on both axes — the reason this pass has a table of its own. A band that does not
-    // repeat vertically is cut off in the shader rather than by clamping, which would smear its
-    // edge row across the rest of the screen.
-    const textures = try TextureTable.init(gpu, desc.max_textures, .{
-        .min_filter = desc.filter,
-        .mag_filter = desc.filter,
-    });
-    errdefer textures.deinit(gpu);
+    // `repeat` on both axes, the `Sampler.Desc` default. A band that does not repeat vertically is cut
+    // off in the shader rather than by clamping, which would smear its edge row across the rest of the
+    // screen.
+    const sampler = try gpu.createSampler(.{ .min_filter = desc.filter, .mag_filter = desc.filter });
+    errdefer gpu.destroySampler(sampler);
 
     const pipeline_layout = try gpu.createPipelineLayout(.{
-        .shader_data_layouts = &.{textures.layout},
+        .global_tables = true,
         .shader_constants = &.{.{
             .offset = 0,
             .size = @sizeOf(PushConstants),
@@ -122,7 +117,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, target: *const Scene
         .gpu = gpu,
         .target = target,
         .clear_color = desc.clear_color,
-        .textures = textures,
+        .sampler = sampler,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
@@ -130,10 +125,9 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, target: *const Scene
 
 pub fn deinit(self: *BackgroundPass) void {
     self.layers.deinit(self.allocator);
-    self.texture_slots.deinit(self.allocator);
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
-    self.textures.deinit(self.gpu);
+    self.gpu.destroySampler(self.sampler);
 }
 
 /// Records a layer for the next `render`, in front of the ones already recorded.
@@ -162,7 +156,7 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera) !
     if (self.layers.items.len == 0) return;
 
     try cmd_buffer.bindPipeline(self.pipeline);
-    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.textures.set);
+    const sampler_index = try self.gpu.samplerIndex(self.sampler);
 
     const view = ndcToWorld(camera, self.target.size());
     for (self.layers.items) |layer| {
@@ -174,8 +168,9 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera) !
             .tile_size = .{ layer.tile_size.x, layer.tile_size.y },
             .parallax = .{ layer.parallax.x, layer.parallax.y },
             .tint = .{ layer.tint.x, layer.tint.y, layer.tint.z, layer.tint.w },
-            .texture_index = try self.texture_slots.index(self.allocator, self.gpu, self.textures, layer.texture),
+            .texture_index = try self.gpu.textureIndex(layer.texture),
             .flags = if (layer.repeat_y) PushConstants.repeat_y_bit else 0,
+            .sampler_index = sampler_index,
         };
         try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
         // Three vertices, no buffers: `fullscreen.vert`'s triangle, shared with `FullscreenPass`.

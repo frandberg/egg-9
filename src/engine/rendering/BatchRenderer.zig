@@ -9,7 +9,6 @@ const CommandBuffer = rendering.CommandBuffer;
 const camera = @import("../camera/camera.zig");
 const OrthographicCamera = camera.Orthographic;
 const SceneTarget = @import("SceneTarget.zig");
-const TextureTable = @import("TextureTable.zig");
 
 const BatchRenderer = @This();
 
@@ -21,20 +20,9 @@ pub const Desc = struct {
     /// `VulkanConfig.max_frames_in_flight`: 1024 quads is 192 KB at the default depth of 3, 100k quads
     /// is 19 MB. Growth is amortised doubling, so this is a starting point rather than a limit.
     max_quads: u32 = 1024,
-    /// How many distinct textures this renderer can have in its bindless table at once.
-    ///
-    /// Roughly 100 KB of descriptors, and partially-bound means the unwritten ones cost nothing at
-    /// draw time — so this is sized generously rather than tuned. Exhausting it is
-    /// `error.TextureTableFull` rather than a silent cap.
-    ///
-    /// Checked against `Gpu.Limits.max_bindless_textures` at `init`. The default fits every
-    /// device that meets the engine's requirements by a wide margin — the update-after-bind limit is
-    /// 1,000,000 on an M4 Pro — but a larger value asked for here would otherwise fail inside
-    /// descriptor-set-layout creation, where the number no longer appears.
-    max_textures: u32 = 4096,
     /// How textures are filtered when magnified or minified. `.nearest` is what pixel art wants: a
     /// texel magnified 3× stays a hard-edged square instead of a blur. Applies to every texture this
-    /// renderer draws — one sampler per table, so mixing filters means two renderers.
+    /// renderer draws: one sampler, pushed per draw.
     filter: Gpu.Sampler.Filter = .linear,
     /// What the colour attachment is cleared to, or `null` to keep what an earlier pass drew there —
     /// a background, say. Depth is always cleared: this is the pass that uses it.
@@ -62,13 +50,11 @@ quad_buffer: Gpu.Buffer.Handle,
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
 
-/// The bindless table this renderer owns: the sampler at binding 0, every texture it has drawn at
-/// binding 1. Written once per *texture*, never per frame and never per batch — the whole difference
-/// from the 16-slot array it replaced, which rewrote 17 descriptors for every batch of every frame.
-textures: TextureTable,
-/// Which table element each texture occupies. Owned by this renderer rather than shared
-/// engine-wide: see the note in CLAUDE.md for what would force a global table.
-texture_slots: TextureTable.Slots = .{},
+/// Clamped, with `Desc.filter`: under linear filtering, repeat would wrap a sprite's edge into its
+/// opposite one. Its index in the device's global sampler table rides in the push constants; each
+/// quad carries its texture's global index (`Gpu.Context.textureIndex`), so nothing is written
+/// per frame, per batch or per texture — there is no table here at all.
+sampler: Gpu.Sampler.Handle,
 
 /// This frame's recorded draws.
 ///
@@ -187,6 +173,12 @@ const PushConstants = extern struct {
     view_projection: [4][4]f32,
     /// `CommandBuffer.gpuAddress` of this frame's slot of `quad_buffer`.
     quads: u64,
+    /// `sampler`'s global index, read by `batch.frag` at this offset.
+    sampler_index: u32,
+
+    comptime {
+        std.debug.assert(@offsetOf(PushConstants, "sampler_index") == 72);
+    }
 };
 
 pub fn init(
@@ -197,29 +189,24 @@ pub fn init(
 ) !BatchRenderer {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
 
-    // The rotated flag takes the top bit of the texture word, so the table must stay below it.
-    if (desc.max_textures > GpuQuad.rotated_bit) return error.TextureTableTooLarge;
-
     const quad_buffer = try createQuadBuffer(gpu, desc.max_quads);
     errdefer gpu.destroyBuffer(quad_buffer);
 
-    // Validates its own capacity against the device's update-after-bind limit.
-    // Clamped: under linear filtering, repeat would wrap a sprite's edge into its opposite one.
-    const textures = try TextureTable.init(gpu, desc.max_textures, .{
+    const sampler = try gpu.createSampler(.{
         .min_filter = desc.filter,
         .mag_filter = desc.filter,
         .address_u = .clamp_to_edge,
         .address_v = .clamp_to_edge,
     });
-    errdefer textures.deinit(gpu);
+    errdefer gpu.destroySampler(sampler);
 
     const shader_constant_range = Gpu.ShaderConstants.Range{
         .offset = 0,
         .size = @sizeOf(PushConstants),
-        .visibility = .{ .vertex = true },
+        .visibility = .{ .vertex = true, .fragment = true },
     };
     const pipeline_layout = try gpu.createPipelineLayout(.{
-        .shader_data_layouts = &.{textures.layout},
+        .global_tables = true,
         .shader_constants = &.{shader_constant_range},
     });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
@@ -231,7 +218,7 @@ pub fn init(
         .allocator = allocator,
         .max_quads = desc.max_quads,
         .clear_color = desc.clear_color,
-        .textures = textures,
+        .sampler = sampler,
         .gpu = gpu,
         .target = target,
         .quad_buffer = quad_buffer,
@@ -243,10 +230,9 @@ pub fn init(
 pub fn deinit(self: *BatchRenderer) void {
     self.order.deinit(self.allocator);
     self.draws.deinit(self.allocator);
-    self.texture_slots.deinit(self.allocator);
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
-    self.textures.deinit(self.gpu);
+    self.gpu.destroySampler(self.sampler);
     self.gpu.destroyBuffer(self.quad_buffer);
 }
 
@@ -399,7 +385,9 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
         // Resolved here rather than in `draw`, so only the quads that survived culling cost a lookup —
         // and so `draw` stays free of device calls.
         for (self.order.items, 0..) |draw_index, slot| {
-            const texture_index = try self.texture_slots.index(self.allocator, self.gpu, self.textures, textures[draw_index]);
+            const texture_index = try self.gpu.textureIndex(textures[draw_index]);
+            // The rotated flag takes the top bit; a table that large is not a real configuration.
+            if (texture_index >= GpuQuad.rotated_bit) return error.TextureIndexTooLarge;
             const quad = packQuad(quad_data[draw_index], texture_index);
             const offset = slot * @sizeOf(GpuQuad);
             @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(GpuQuad)], std.mem.asBytes(&quad));
@@ -413,11 +401,10 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     const push_constants = PushConstants{
         .view_projection = @bitCast(ortho_camera.viewProjectionMatrix(target_size)),
         .quads = try cmd_buffer.gpuAddress(self.quad_buffer),
+        .sampler_index = try self.gpu.samplerIndex(self.sampler),
     };
+    // The global tables came with the pipeline; there is nothing else to bind.
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push_constants));
-
-    // The set is already populated — written once per texture by `texture_slots`, never here.
-    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.textures.set);
     // Six vertices per quad and no buffers bound: `batch.vert` derives the quad and the corner from
     // `gl_VertexIndex`.
     try cmd_buffer.draw(@intCast(quad_count * 6), 1, 0, 0);

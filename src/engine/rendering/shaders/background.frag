@@ -1,15 +1,12 @@
 #version 450
-// Required to index a runtime-sized descriptor array at all. The index is a push constant, so it is
-// uniform across the draw and `nonuniformEXT` is not needed — see `fullscreen.frag`.
-#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_ARB_shading_language_include : require
+// The indices are push constants, uniform across the draw, so `nonuniformEXT` is not needed.
+#include "bindless.glsl"
 
 // From `fullscreen.vert`: 0..1 across the target, top-left origin.
 layout(location = 0) in vec2 v_texcoord;
 
 layout(location = 0) out vec4 frag_color;
-
-layout(binding = 0) uniform sampler u_sampler;
-layout(binding = 1) uniform texture2D u_textures[];
 
 // One layer. Must match `BackgroundPass.PushConstants` byte for byte; the Zig side asserts the
 // offsets.
@@ -26,6 +23,7 @@ layout(push_constant) uniform Layer {
   uint texture_index;
   // Bit 0: repeat vertically. Without it the layer is one band of tiles, transparent above and below.
   uint flags;
+  uint sampler_index;
 } layer;
 
 void main() {
@@ -40,5 +38,5 @@ void main() {
   // World +y is up and texel row 0 is the top, so V runs against y. Not wrapped here: the sampler
   // repeats, and a continuous coordinate keeps the derivatives smooth across each seam.
   vec2 uv = vec2(tiles.x, 1.0 - tiles.y);
-  frag_color = texture(sampler2D(u_textures[layer.texture_index], u_sampler), uv) * layer.tint;
+  frag_color = texture(sampler2D(u_textures[layer.texture_index], u_samplers[layer.sampler_index]), uv) * layer.tint;
 }

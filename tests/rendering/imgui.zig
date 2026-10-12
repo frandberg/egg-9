@@ -73,7 +73,7 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
-    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output }, .{});
+    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output });
     defer renderer.deinit();
 
     for (0..frames) |frame_number| {

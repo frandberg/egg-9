@@ -23,13 +23,16 @@ const Renderer = @This();
 ///
 /// **Textures follow ImGui 1.92's protocol** (`ImGuiBackendFlags_RendererHasTextures`): ImGui asks
 /// for textures to be created, updated and destroyed, and the font atlas is just one of them. An
-/// `ImTextureID` here is a slot in this renderer's bindless table, plus one so that zero stays
-/// `ImTextureID_Invalid`.
+/// `ImTextureID` here is the texture's index in the device's global table (`Gpu.Context.textureIndex`),
+/// plus one so that zero stays `ImTextureID_Invalid`. So any engine texture already has an id, with
+/// nothing registered.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 output: rendering.RenderTarget,
 decode_srgb: bool,
-textures: engine.TextureTable,
+/// Clamped and linear: ImGui's glyphs and images are sampled inside their rects, and its own
+/// anti-aliasing assumes bilinear filtering of the font atlas.
+sampler: Gpu.Sampler.Handle,
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
 
@@ -37,21 +40,8 @@ pipeline: Gpu.Pipeline.Handle,
 buffer: ?Gpu.Buffer.Handle = null,
 buffer_capacity: usize = 0,
 
-/// Table slots never handed out, and slots whose texture has been destroyed. A slot is reused only
-/// after its texture's `destroyTexture`, which waits for the device — so no in-flight frame can still
-/// be sampling it when a new texture is written there.
-free_slots: std.ArrayList(u32) = .empty,
-next_slot: u32 = 0,
-/// Textures this renderer created for ImGui, by slot, so `deinit` and `WantDestroy` can free them.
-owned: std.AutoHashMapUnmanaged(u32, Gpu.Texture.Handle) = .empty,
-/// Engine textures the app registered with `textureId`, so a second call returns the same id.
-registered: std.AutoHashMapUnmanaged(Gpu.Texture.Handle, u32) = .empty,
-
-pub const Desc = struct {
-    /// Bindless slots: the font atlas plus whatever the app shows with `textureId`. Every slot costs
-    /// one descriptor, and partially-bound means unused ones cost nothing at draw time.
-    max_textures: u32 = 256,
-};
+/// Textures this renderer created for ImGui, by id, so `deinit` and `WantDestroy` can free them.
+owned: std.AutoHashMapUnmanaged(ig.TextureID, Gpu.Texture.Handle) = .empty,
 
 /// What `imgui.vert` reads as push constants. Pushed per draw command.
 const PushConstants = extern struct {
@@ -62,7 +52,12 @@ const PushConstants = extern struct {
     vertex_base: u32,
     texture_index: u32,
     decode_srgb: u32,
-    _padding: u32 = 0,
+    /// `sampler`'s global index, read by `imgui.frag` at this offset.
+    sampler_index: u32,
+
+    comptime {
+        std.debug.assert(@offsetOf(PushConstants, "sampler_index") == 44);
+    }
 };
 
 comptime {
@@ -72,14 +67,9 @@ comptime {
 }
 
 /// Must be called with an ImGui context current — `Gui.init` does that.
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.RenderTarget, desc: Desc) !Renderer {
-    // Clamped and linear: ImGui's glyphs and images are sampled inside their rects, and its own
-    // anti-aliasing assumes bilinear filtering of the font atlas.
-    const textures = try engine.TextureTable.init(gpu, desc.max_textures, .{
-        .address_u = .clamp_to_edge,
-        .address_v = .clamp_to_edge,
-    });
-    errdefer textures.deinit(gpu);
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.RenderTarget) !Renderer {
+    const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
+    errdefer gpu.destroySampler(sampler);
 
     const color_format = switch (try output.getFormat(gpu)) {
         .color => |color| color,
@@ -87,8 +77,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
     };
 
     const pipeline_layout = try gpu.createPipelineLayout(.{
-        .shader_data_layouts = &.{textures.layout},
-        .shader_constants = &.{.{ .size = @sizeOf(PushConstants), .visibility = .{ .vertex = true } }},
+        .global_tables = true,
+        .shader_constants = &.{.{ .size = @sizeOf(PushConstants), .visibility = .{ .vertex = true, .fragment = true } }},
     });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
 
@@ -116,7 +106,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
         .gpu = gpu,
         .output = output,
         .decode_srgb = color_format.isSrgb(),
-        .textures = textures,
+        .sampler = sampler,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
@@ -133,28 +123,17 @@ pub fn deinit(self: *Renderer) void {
     var it = self.owned.valueIterator();
     while (it.next()) |texture| self.gpu.destroyTexture(texture.*);
     self.owned.deinit(self.allocator);
-    self.registered.deinit(self.allocator);
-    self.free_slots.deinit(self.allocator);
     if (self.buffer) |buffer| self.gpu.destroyBuffer(buffer);
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
-    self.textures.deinit(self.gpu);
+    self.gpu.destroySampler(self.sampler);
 }
 
-/// The id ImGui's draw data uses for an engine texture — an atlas page, a loaded sprite.
-///
-/// Assigned once per texture and kept: the slot is never reclaimed while this renderer lives, for the
-/// reason `BatchRenderer`'s are not — releasing one safely needs to know no in-flight frame still
-/// samples it, which is eviction's problem. The texture stays owned by whoever created it.
+/// The id ImGui's draw data uses for an engine texture — an atlas page, a loaded sprite: its global
+/// table index plus one. Nothing is registered or written; the texture stays owned by whoever
+/// created it, and the id is valid until it is destroyed.
 pub fn textureId(self: *Renderer, texture: Gpu.Texture.Handle) !ig.TextureID {
-    const entry = try self.registered.getOrPut(self.allocator, texture);
-    if (entry.found_existing) return idForSlot(entry.value_ptr.*);
-    errdefer _ = self.registered.remove(texture);
-    const slot = try self.takeSlot();
-    errdefer self.free_slots.appendAssumeCapacity(slot);
-    try self.textures.writeTexture(self.gpu, slot, texture);
-    entry.value_ptr.* = slot;
-    return idForSlot(slot);
+    return idForIndex(try self.gpu.textureIndex(texture));
 }
 
 /// Record `draw_data` into `frame`, drawn over whatever the output already holds.
@@ -212,8 +191,8 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
     };
     defer cmd.endRenderPass();
 
+    // The global tables come with the pipeline.
     try cmd.bindPipeline(self.pipeline);
-    try cmd.bindShaderData(self.pipeline_layout, 0, self.textures.set);
 
     const address = try cmd.gpuAddress(buffer);
     const scale = [2]f32{ 2.0 / draw_data.display_size.x, 2.0 / draw_data.display_size.y };
@@ -226,6 +205,7 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
         .vertex_base = 0,
         .texture_index = 0,
         .decode_srgb = @intFromBool(self.decode_srgb),
+        .sampler_index = try self.gpu.samplerIndex(self.sampler),
     };
 
     var list_vertex_base: u32 = 0;
@@ -237,7 +217,7 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
             try cmd.setScissor(clip);
 
             push.vertex_base = list_vertex_base + draw_cmd.vtx_offset;
-            push.texture_index = try slotForId(draw_cmd.getTexID());
+            push.texture_index = try indexForId(draw_cmd.getTexID());
             try cmd.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push));
             try cmd.draw(draw_cmd.elem_count, 1, list_index_base + draw_cmd.idx_offset, 0);
         }
@@ -292,29 +272,27 @@ fn hasUserCallback(draw_cmd: *const ig.DrawCmd) bool {
 fn updateTexture(self: *Renderer, tex: *ig.TextureData) !void {
     switch (tex.status) {
         .want_create => {
-            const slot = try self.createTexture(tex);
-            tex.setTexID(idForSlot(slot));
+            tex.setTexID(try self.createTexture(tex));
             tex.setStatus(.ok);
         },
         // **Recreated, not patched.** ImGui only ever writes regions no frame has sampled, so a
         // sub-rect copy would be safe in principle — but the copy runs on the transfer queue while
         // in-flight frames sample the same image on the graphics queue, and the image cannot change
-        // layout for the copy without racing them. A fresh texture in a fresh slot races nothing;
+        // layout for the copy without racing them. A fresh texture races nothing;
         // destroying the old one waits for the device, which is affordable because updates are rare
         // (a new glyph size), not per-frame. A frame-ordered region upload is the fix if they stop
         // being rare.
         .want_updates => {
-            const old_slot = try slotForId(tex.tex_id);
-            const slot = try self.createTexture(tex);
-            tex.setTexID(idForSlot(slot));
+            const old_id = tex.tex_id;
+            tex.setTexID(try self.createTexture(tex));
             tex.setStatus(.ok);
-            self.destroySlot(old_slot);
+            self.destroyOwned(old_id);
         },
         .want_destroy => {
             // `UnusedFrames > 0` is ImGui's own guard; `destroyTexture` waiting for the device covers
             // the frames still in flight.
             if (tex.unused_frames == 0) return;
-            if (tex.tex_id != invalid_texture_id) self.destroySlot(try slotForId(tex.tex_id));
+            if (tex.tex_id != invalid_texture_id) self.destroyOwned(tex.tex_id);
             tex.setTexID(invalid_texture_id);
             tex.setStatus(.destroyed);
         },
@@ -322,12 +300,12 @@ fn updateTexture(self: *Renderer, tex: *ig.TextureData) !void {
     }
 }
 
-/// Create a GPU texture holding `tex`'s pixels, wait until it is resident, and put it in a slot.
+/// Create a GPU texture holding `tex`'s pixels, wait until it is resident, and return its id.
 ///
 /// Waits because a frame may sample it the moment this returns, and the frame's only guard against
 /// an unfinished upload is the residency check a caller makes — ImGui makes none. Startup and the
 /// rare glyph-size change are the only times this runs.
-fn createTexture(self: *Renderer, tex: *ig.TextureData) !u32 {
+fn createTexture(self: *Renderer, tex: *ig.TextureData) !ig.TextureID {
     if (tex.format != .rgba32) return error.UnsupportedImGuiTextureFormat;
     const size = math.Size2Du{ .width = @intCast(tex.width), .height = @intCast(tex.height) };
     // Unorm, not sRGB: the atlas is white glyphs with coverage in alpha, and ImGui's colours are
@@ -347,34 +325,23 @@ fn createTexture(self: *Renderer, tex: *ig.TextureData) !u32 {
     const ticket = self.gpu.pendingUploadTicket();
     try self.gpu.waitForUploads(ticket);
 
-    const slot = try self.takeSlot();
-    errdefer self.free_slots.appendAssumeCapacity(slot);
-    try self.textures.writeTexture(self.gpu, slot, texture);
-    try self.owned.put(self.allocator, slot, texture);
-    return slot;
+    const id = idForIndex(try self.gpu.textureIndex(texture));
+    try self.owned.put(self.allocator, id, texture);
+    return id;
 }
 
-fn destroySlot(self: *Renderer, slot: u32) void {
-    const texture = self.owned.fetchRemove(slot) orelse return;
+/// Destroy a texture this renderer created for ImGui. Its global index goes back to the device's
+/// table after `destroyTexture`'s device-idle wait, so no in-flight frame can still be sampling it.
+fn destroyOwned(self: *Renderer, id: ig.TextureID) void {
+    const texture = self.owned.fetchRemove(id) orelse return;
     self.gpu.destroyTexture(texture.value);
-    // Capacity was reserved by `takeSlot`, so this cannot fail.
-    self.free_slots.appendAssumeCapacity(slot);
 }
 
-/// A free slot, reserving room on the free list so returning it later cannot fail.
-fn takeSlot(self: *Renderer) !u32 {
-    try self.free_slots.ensureTotalCapacity(self.allocator, self.next_slot + 1);
-    if (self.free_slots.pop()) |slot| return slot;
-    if (self.next_slot >= self.textures.capacity) return error.TextureTableFull;
-    defer self.next_slot += 1;
-    return self.next_slot;
+fn idForIndex(index: u32) ig.TextureID {
+    return @as(ig.TextureID, index) + 1;
 }
 
-fn idForSlot(slot: u32) ig.TextureID {
-    return @as(ig.TextureID, slot) + 1;
-}
-
-fn slotForId(id: ig.TextureID) !u32 {
+fn indexForId(id: ig.TextureID) !u32 {
     if (id == invalid_texture_id) return error.InvalidImGuiTexture;
     return @intCast(id - 1);
 }
@@ -397,7 +364,7 @@ test "a clip rectangle entirely outside the output, or empty, is skipped" {
 }
 
 test "texture ids keep zero for ImGui's invalid id" {
-    try std.testing.expectEqual(@as(ig.TextureID, 1), idForSlot(0));
-    try std.testing.expectEqual(@as(u32, 41), try slotForId(idForSlot(41)));
-    try std.testing.expectError(error.InvalidImGuiTexture, slotForId(invalid_texture_id));
+    try std.testing.expectEqual(@as(ig.TextureID, 1), idForIndex(0));
+    try std.testing.expectEqual(@as(u32, 41), try indexForId(idForIndex(41)));
+    try std.testing.expectError(error.InvalidImGuiTexture, indexForId(invalid_texture_id));
 }

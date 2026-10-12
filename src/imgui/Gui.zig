@@ -36,7 +36,6 @@ pub const Desc = struct {
     gpu: Gpu.Context,
     /// Where the UI is drawn — normally the window's surface, after the scene (`WindowView.surfaceTarget`).
     output: rendering.RenderTarget,
-    renderer: Renderer.Desc = .{},
     /// Where ImGui keeps window positions and docking layout between runs, or `null` for none.
     /// `null` by default: a file written into the working directory by a library is a surprise.
     ini_path: ?[:0]const u8 = null,
@@ -64,7 +63,7 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
         .allocator = allocator,
         .context = context,
         .platform = .init(desc.window_system, desc.window),
-        .renderer = try .init(allocator, desc.gpu, desc.output, desc.renderer),
+        .renderer = try .init(allocator, desc.gpu, desc.output),
         .base_style = ig.getStyle().?.*,
     };
     self.applyScale(try desc.window_system.contentScale(desc.window));
