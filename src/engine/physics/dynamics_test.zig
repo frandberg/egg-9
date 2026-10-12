@@ -421,3 +421,27 @@ test "a contact never pulls: a body leaving a surface keeps its speed" {
     try std.testing.expectEqual(@as(usize, 1), (try world.step(dt)).len);
     try std.testing.expectApproxEqAbs(@as(f32, 1), world.get(ball).?.velocity.y, 1e-4);
 }
+
+test "crates dropped side by side and stacked stay on the floor" {
+    // The solver on its own, no player: the baseline that says crates sinking in the sandbox came from
+    // somewhere else. Four touching crates dropped together, and a stack of three beside them.
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    _ = try addFloor(&world);
+    var row: [4]physics.BodyHandle = undefined;
+    for (&row, 0..) |*c, i| c.* = try world.add(box(@as(f32, @floatFromInt(i)) - 4, 2, 0.5, 0.5, .dynamic));
+    var stack: [3]physics.BodyHandle = undefined;
+    for (&stack, 0..) |*c, i| c.* = try world.add(box(3, 0.5 + @as(f32, @floatFromInt(i)) * 1.05, 0.5, 0.5, .dynamic));
+
+    try stepFor(&world, 600);
+    for (row, 0..) |c, i| {
+        const body = world.get(c).?;
+        try std.testing.expectApproxEqAbs(@as(f32, 0.5), body.position.y, 2 * world.slop);
+        try std.testing.expectApproxEqAbs(@as(f32, @floatFromInt(i)) - 4, body.position.x, 1e-3);
+    }
+    for (stack, 0..) |c, i| {
+        const body = world.get(c).?;
+        try std.testing.expectApproxEqAbs(0.5 + @as(f32, @floatFromInt(i)), body.position.y, @as(f32, @floatFromInt(i + 1)) * 2 * world.slop);
+        try std.testing.expectApproxEqAbs(@as(f32, 3), body.position.x, 1e-3);
+    }
+}
