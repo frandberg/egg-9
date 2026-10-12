@@ -379,6 +379,11 @@ by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loa
 and the sandbox builds its live world from one (`sandbox/assets/scenes/demo.json`). Next for scenes:
 schema export for an editor, and prefabs.
 
+Also done: the sandbox reduced to engine calls plus game logic — `WindowView`, `AtlasSet`,
+`SpriteRef`, `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` replaced its plumbing (see
+`src/engine/CLAUDE.md`'s helpers section). The sandbox is the engine's feature test bed: a feature
+that needs scaffolding there is a missing engine API.
+
 Undone, roughly in the order they unblock each other:
 
 1. **Text**, which is an atlas plus glyph metrics plus a layout pass. The atlas half now exists.
