@@ -426,9 +426,14 @@ pub fn World(comptime User: type) type {
         /// overlaps along the contact normal, and the part of the remaining motion and velocity going
         /// into that surface is removed. That is the slide. No shape casts; the narrow phase is reused.
         ///
-        /// Dynamic bodies it overlaps are pushed, never pushing back: their position is corrected and
-        /// they take on the mover's speed along the normal. Sensors are ignored. One-way bodies block
-        /// only from above, as in `resolve`, unless `options.pass_one_way`.
+        /// **Dynamic bodies block like anything else, and are pushed only by velocity.** Walking or
+        /// jumping into one from the side or below hands it the mover's speed along the contact
+        /// normal; the next `step` moves it, and its contacts — the floor under a crate — can refuse
+        /// what goes into them. Standing on one never pushes it. This used to move the dynamic body's
+        /// *position* out of the way and keep going, which drove a crate the player landed on into the
+        /// floor every frame, squeezed between two infinite masses, until past half a tile the narrow
+        /// phase said the shortest way out was down. Sensors are ignored. One-way bodies block only
+        /// from above, as in `resolve`, unless `options.pass_one_way`.
         ///
         /// Sets the body's `velocity` to what it actually moved at, so a later `step` sees a kinematic
         /// body pushing with its real speed. Linear in the number of bodies per sub-step; a level-sized
@@ -472,17 +477,20 @@ pub fn World(comptime User: type) type {
                         if (falling < 0 or manifold.depth > falling + one_way_tolerance_slops * self.slop) continue;
                     }
 
-                    if (other.kind == .dynamic) {
-                        // Shove it clear, and give it at least this body's speed along the normal.
-                        other.position = Vector.add(other.position, scale(manifold.normal, manifold.depth));
+                    // Everything solid blocks, dynamic bodies included: the mover is pushed out, never
+                    // the other body. A dynamic body is pushed only by velocity, below.
+                    body.position = sub(body.position, scale(manifold.normal, manifold.depth));
+                    const surface = scale(manifold.normal, -1);
+
+                    // Walked or jumped into from the side or below: hand it the mover's speed along
+                    // the normal, and let the next `step` move it, where its own contacts — the ground
+                    // under it — can refuse what goes into them. Never when standing on it, and never
+                    // by position: that is what drove crates through the floor.
+                    if (other.kind == .dynamic and surface.y < floor_cos) {
                         const along = dot(velocity, manifold.normal);
                         const theirs_along = dot(other.velocity, manifold.normal);
                         if (along > theirs_along) other.velocity = Vector.add(other.velocity, scale(manifold.normal, along - theirs_along));
-                        continue;
                     }
-
-                    body.position = sub(body.position, scale(manifold.normal, manifold.depth));
-                    const surface = scale(manifold.normal, -1);
                     const into_motion = dot(remaining, manifold.normal);
                     if (into_motion > 0) remaining = sub(remaining, scale(manifold.normal, into_motion));
                     const into_velocity = dot(out_velocity, manifold.normal);

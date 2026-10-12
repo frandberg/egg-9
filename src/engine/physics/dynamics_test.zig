@@ -323,19 +323,68 @@ test "moveAndSlide does not tunnel through a thin wall at speed" {
     try std.testing.expectApproxEqAbs(@as(f32, 5 - 0.05 - 0.25), world.get(player).?.position.x, 1e-3);
 }
 
-test "moveAndSlide pushes a dynamic crate and is not pushed back" {
+test "moveAndSlide pushes a dynamic crate from the side by velocity, and the step moves it" {
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
-    world.gravity = .{ .x = 0, .y = 0 };
-    const player = try world.add(box(0, 0, 0.5, 0.5, .kinematic));
-    const crate = try world.add(box(1.2, 0, 0.5, 0.5, .dynamic));
+    _ = try addFloor(&world);
+    const player = try world.add(box(0, 0.5, 0.5, 0.5, .kinematic));
+    const crate = try world.add(box(1.2, 0.5, 0.5, 0.5, .dynamic));
 
-    const slide = try world.moveAndSlide(player, .{ .x = 1, .y = 0 }, 1, .{});
-    // The player went the whole way; the crate was shoved ahead, its face kept at the player's.
-    try std.testing.expectApproxEqAbs(@as(f32, 1), world.get(player).?.position.x, 1e-3);
-    try std.testing.expect(!slide.on_wall);
-    try std.testing.expect(world.get(crate).?.position.x >= 2 - 1e-3);
-    try std.testing.expect(world.get(crate).?.velocity.x >= 1 - 1e-3);
+    // Walking into it: blocked at its face like a wall, and the crate is handed the walking speed.
+    const slide = try world.moveAndSlide(player, .{ .x = 3, .y = 0 }, 0.1, .{});
+    try std.testing.expect(slide.on_wall);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2), world.get(player).?.position.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 3), world.get(crate).?.velocity.x, 1e-3);
+    // Not moved by position — that is the step's job, where its ground contact gets a say.
+    try std.testing.expectEqual(@as(f32, 1.2), world.get(crate).?.position.x);
+    _ = try world.step(dt);
+    try std.testing.expect(world.get(crate).?.position.x > 1.2);
+}
+
+/// One frame of a platformer, as the sandbox runs it: the game's gravity into `moveAndSlide`, then
+/// the world's step.
+fn playerFrame(world: *TestWorld, player: physics.BodyHandle, velocity: *Vec2f) !TestWorld.Slide {
+    velocity.y -= 9.8 * dt;
+    const slide = try world.moveAndSlide(player, velocity.*, dt, .{});
+    velocity.* = slide.velocity;
+    _ = try world.step(dt);
+    return slide;
+}
+
+test "a player landing off-centre on a crate stands on it without moving it" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    _ = try addFloor(&world);
+    const crate = try world.add(box(0, 0.5, 0.5, 0.5, .dynamic));
+    // Dropped 0.3 off-centre: the landing normal tilts, which used to shove the crate sideways, and
+    // every frame of standing used to drive it into the floor.
+    const player = try world.add(circle(0.3, 3, 0.375, .kinematic));
+    var velocity = Vec2f{ .x = 0, .y = 0 };
+    var slide: TestWorld.Slide = undefined;
+    for (0..180) |_| slide = try playerFrame(&world, player, &velocity);
+
+    try std.testing.expect(slide.on_floor);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), world.get(crate).?.position.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), world.get(crate).?.position.y, 2 * world.slop);
+    // Crate top at 1, plus the radius.
+    try std.testing.expectApproxEqAbs(@as(f32, 1.375), world.get(player).?.position.y, 2 * world.slop);
+}
+
+test "a hard landing across several crates does not push them through the floor" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    _ = try addFloor(&world);
+    var crates: [3]physics.BodyHandle = undefined;
+    for (&crates, 0..) |*c, i| c.* = try world.add(box(@as(f32, @floatFromInt(i)) - 1, 0.5, 0.5, 0.5, .dynamic));
+    // A wide player arriving fast across the seam between the first two.
+    const player = try world.add(box(-0.5, 4, 0.6, 0.4, .kinematic));
+    var velocity = Vec2f{ .x = 0, .y = -15 };
+    for (0..240) |_| _ = try playerFrame(&world, player, &velocity);
+
+    for (crates, 0..) |c, i| {
+        try std.testing.expectApproxEqAbs(@as(f32, 0.5), world.get(c).?.position.y, 2 * world.slop);
+        try std.testing.expectApproxEqAbs(@as(f32, @floatFromInt(i)) - 1, world.get(c).?.position.x, 1e-3);
+    }
 }
 
 test "moveAndSlide lands on a one-way platform from above, rises through it, and can drop through" {
