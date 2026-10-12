@@ -495,19 +495,20 @@ pub fn Manager(comptime config: Config) type {
         /// reach `runtime.asset_manager` through it. That tied every `Assets` to a whole runtime: a
         /// headless test holding only a manager had no way to hand an engine helper (`TilemapSet`) the
         /// real interface, and would have needed a fake of all twelve entries.
-        pub fn assets(self: *Self) core.Assets(config) {
+        pub fn assets(self: *Self) core.Assets {
             return .{ .ctx = self, .vtab = &Adapter.vtab };
         }
 
         const Adapter = struct {
-            const vtab = core.Assets(config).VTab{
-                // Without a GPU there are no texture entries to fill — the manager's own are compile
-                // errors there, so their addresses cannot be taken either.
-                .loadTexture = if (config.hasGpu()) &Adapter.loadTexture else {},
-                .texture = if (config.hasGpu()) &Adapter.texture else {},
-                .waitUntilResident = if (config.hasGpu()) &Adapter.waitUntilResident else {},
-                .loadAtlas = if (config.hasGpu()) &Adapter.loadAtlas else {},
-                .atlas = if (config.hasGpu()) &Adapter.atlas else {},
+            const vtab = core.Assets.VTab{
+                // Without a GPU the manager's own texture and atlas operations are compile errors, so
+                // the interface's entries are `NoGpu`'s instead: the interface is one type for every
+                // config, and what a GPU-less app gets for those kinds is a named error at the load.
+                .loadTexture = if (config.hasGpu()) &Adapter.loadTexture else &NoGpu.loadTexture,
+                .texture = if (config.hasGpu()) &Adapter.texture else &NoGpu.texture,
+                .waitUntilResident = if (config.hasGpu()) &Adapter.waitUntilResident else &NoGpu.waitUntilResident,
+                .loadAtlas = if (config.hasGpu()) &Adapter.loadAtlas else &NoGpu.loadAtlas,
+                .atlas = if (config.hasGpu()) &Adapter.atlas else &NoGpu.atlas,
                 .loadShader = &Adapter.loadShader,
                 .shaderCode = &Adapter.shaderCode,
                 .loadScene = &Adapter.loadScene,
@@ -559,6 +560,29 @@ pub fn Manager(comptime config: Config) type {
             }
             fn unload(ctx: *anyopaque, handle: asset.Handle) void {
                 from(ctx).unload(handle);
+            }
+        };
+
+        /// What a manager without a GPU answers for the kinds that need one: `error.NeedsGpu` at the
+        /// load, and nothing resident. A wait on a kind with no upload succeeds, as with a GPU.
+        const NoGpu = struct {
+            fn loadTexture(_: *anyopaque, _: asset.TextureHandle) anyerror!void {
+                return error.NeedsGpu;
+            }
+            fn texture(_: *anyopaque, _: asset.TextureHandle) ?Gpu.Texture.Handle {
+                return null;
+            }
+            fn waitUntilResident(_: *anyopaque, handle: asset.Handle) anyerror!void {
+                return switch (handle) {
+                    .texture, .atlas => error.NeedsGpu,
+                    .shader, .scene, .tilemap => {},
+                };
+            }
+            fn loadAtlas(_: *anyopaque, _: asset.AtlasHandle) anyerror!void {
+                return error.NeedsGpu;
+            }
+            fn atlas(_: *anyopaque, _: asset.AtlasHandle) ?core.Atlas {
+                return null;
             }
         };
 

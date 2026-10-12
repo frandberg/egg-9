@@ -103,6 +103,30 @@ test "a scene the manifest does not name is not found" {
 
 const ground: asset.TilemapHandle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2a3b4c5d);
 
+test "without a GPU, texture and atlas loads fail by name and nothing is resident" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    const assets = manager.assets();
+
+    // Through the one `Assets` type every config shares: an error at the load, not a compile error.
+    const texture: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_000000000011);
+    const atlas: asset.AtlasHandle = .fromInt(0x00000000_0000_4000_8000_000000000012);
+    try testing.expectError(error.NeedsGpu, assets.loadTexture(texture));
+    try testing.expectError(error.NeedsGpu, assets.loadAtlas(atlas));
+    try testing.expectError(error.NeedsGpu, assets.waitUntilResident(.{ .atlas = atlas }));
+    try testing.expectEqual(null, assets.texture(texture));
+    try testing.expect(assets.atlas(atlas) == null);
+    // A kind with no upload has nothing to wait for, with a GPU or without.
+    try assets.loadTilemap(ground);
+    defer assets.unload(.{ .tilemap = ground });
+    try assets.waitUntilResident(.{ .tilemap = ground });
+}
+
 test "a tilemap asset is parsed on load, resident until its last unload, and missing when unnamed" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -218,9 +242,9 @@ test "two tilemap sets share a map: it outlives the set that goes first, and goe
     defer manager.deinit();
 
     // The editor's set, and a game's it hosts. The game's asks twice — one reference all the same.
-    var editors: engine.TilemapSet(.{}) = .init(testing.allocator, manager.assets());
+    var editors: engine.TilemapSet = .init(testing.allocator, manager.assets());
     defer editors.deinit();
-    var games: engine.TilemapSet(.{}) = .init(testing.allocator, manager.assets());
+    var games: engine.TilemapSet = .init(testing.allocator, manager.assets());
     const map = try editors.load(ground);
     _ = try games.load(ground);
     try testing.expectEqual(map, try games.load(ground));
@@ -232,7 +256,7 @@ test "two tilemap sets share a map: it outlives the set that goes first, and goe
 
     // A set holds its own references, not whatever is loaded: one that never asked holds nothing,
     // with the map resident all along — which is what the editor's "already loaded?" check got wrong.
-    var bystander: engine.TilemapSet(.{}) = .init(testing.allocator, manager.assets());
+    var bystander: engine.TilemapSet = .init(testing.allocator, manager.assets());
     defer bystander.deinit();
     try testing.expect(!bystander.holds(ground));
 }

@@ -12,7 +12,7 @@
 //!     sprite: engine.Sprite,
 //!     role: Role,
 //! };
-//! var level = try engine.scene.Scene(Components).loadAsset(config, gpa, assets, asset_names.level);
+//! var level = try engine.scene.Scene(Components).loadAsset(gpa, assets, asset_names.level);
 //! ```
 //!
 //! This is the authored side only, and it is **not a runtime ECS**. A game defines two entity types,
@@ -442,16 +442,11 @@ pub fn Scene(comptime Components: type) type {
         /// service. This exists because every game wrote the same seven lines around it: load,
         /// parse, unload, and — the part that earns a helper — turn a failure into a log line that
         /// names the field and the entity, since a bare `error.MissingField` is useless in a real
-        /// file. Generic over the app's `Config` only because `Assets` is.
+        /// file.
         ///
         /// The bytes are unloaded on every path: `parse` copies what it keeps, and an app that wants
         /// them resident (for a re-parse, a later hot-reload) calls `parse` itself.
-        pub fn loadAsset(
-            comptime config: core.Config,
-            allocator: std.mem.Allocator,
-            assets: core.Assets(config),
-            handle: asset.SceneHandle,
-        ) !Self {
+        pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !Self {
             try assets.loadScene(handle);
             defer assets.unload(.{ .scene = handle });
             const bytes = assets.sceneBytes(handle) orelse return error.AssetNotLoaded;

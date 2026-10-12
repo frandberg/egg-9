@@ -432,7 +432,7 @@ See `src/engine/CLAUDE.md`'s `scene/` and `tilemap/` sections and `src/assets/CL
 round on top of components is done too; see the editor paragraph below.
 
 Also done: **the game split from the program that hosts it** (`engine.game`; design and rejected
-options in `docs/design/game-shell.md`). A game is `Game(config)`: logic over a live world it
+options in `docs/design/game-shell.md`). A game is a type: logic over a live world it
 builds from a scene it is lent, handed `Services` (allocator, io, device, assets — no window system),
 an `Input` and an output, and asking its host for what it cannot do (`Request.quit`). Its default
 host is `engine.game.Shell`, the whole sandbox program now; the editor is a second host and plays

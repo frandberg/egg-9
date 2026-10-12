@@ -18,7 +18,7 @@ const modules = @import("../build/internal/modules.zig");
 
 /// The game the editor is built for.
 pub const Project = struct {
-    /// Exports `Game` — the function from a `Config` to the game type, which names its `Components` —
+    /// Exports `Game` — the game type, which names its `Components` —
     /// and how the art is shown. See `editor/CLAUDE.md` for the contract.
     game_module: *std.Build.Module,
     registry_path: []const u8,

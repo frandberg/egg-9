@@ -215,9 +215,8 @@ pub fn addBodies(
 /// through `atlases` — loading its atlas if needed, and logging an unknown name once rather than once
 /// per cell. Caller owns the slice; it is live data to keep and `draw` each frame.
 pub fn buildQuads(
-    comptime config: core.Config,
     allocator: std.mem.Allocator,
-    atlases: *AtlasSet(config),
+    atlases: *AtlasSet,
     map: *const Map,
     component: Tilemap,
     transform: scene.Transform,

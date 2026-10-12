@@ -1,7 +1,7 @@
 # Design: the game as a hostable piece, separate from the app that hosts it
 
 **Status:** implemented (2026-10-12): `engine.game` with its default `Shell`, the sandbox as
-`Game(config)` in a game module, and the editor's play mode. The rationale now lives beside the code
+`Game` in a game module (once `Game(config)`; the config went with `Assets`'s genericity), and the editor's play mode. The rationale now lives beside the code
 — `src/engine/CLAUDE.md` (`game/`), `editor/CLAUDE.md` (play), `src/core/CLAUDE.md` (counted asset
 loads, `InputState` in `core`) and `src/imgui/CLAUDE.md` (`Gui.captures`); this file is the record of
 the options weighed. How the "work this implies" questions were settled:

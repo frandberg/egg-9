@@ -12,11 +12,11 @@ const Selection = @import("Selection.zig");
 const History = @import("History.zig").History(Scene);
 const clipboard = @import("clipboard.zig");
 const Catalog = @import("Catalog.zig");
-const Widgets = @import("widgets.zig").Widgets(config);
+const Widgets = @import("widgets.zig").Widgets;
 const handles = @import("handles.zig");
 const payload = @import("payload.zig");
 const TileEdits = @import("TileEdits.zig");
-const AssetBrowser = @import("AssetBrowser.zig").AssetBrowser(config);
+const AssetBrowser = @import("AssetBrowser.zig").AssetBrowser;
 const grid = @import("grid.zig");
 
 const ig = imgui.ig;
@@ -32,9 +32,9 @@ pub const config = engine.application.Config{
 const RuntimeContext = engine.application.RuntimeContext(config);
 /// The game this editor is built for, on the editor's own platform. Checked against the interface here,
 /// so a game that cannot be hosted fails with a sentence naming what it lacks.
-const Game = game.Game(config);
+const Game = game.Game;
 comptime {
-    engine.game.validate(config, Game);
+    engine.game.validate(Game);
 }
 const Components = Game.Components;
 const Scene = engine.scene.Scene(Components);
@@ -77,7 +77,7 @@ confirm: ?enum { quit, revert } = null,
 /// The Log panel's copy of the program's log, taken under its lock each frame.
 log_lines: [program_log.Buffer.lines_kept]program_log.Buffer.Line = undefined,
 log_show_debug: bool = false,
-atlases: engine.AtlasSet(config),
+atlases: engine.AtlasSet,
 /// The game's atlases and tilemaps by name, from its registry: what the inspector's pickers offer.
 catalog: Catalog,
 /// The sprite picker's filter text, kept while the picker is open.
@@ -113,7 +113,7 @@ grid_step: f32 = 0.5,
 tile_cache: std.AutoHashMapUnmanaged(EntityUuid, TileCache) = .empty,
 /// The editor's references to the tilemaps it draws — its own, not whether a map is loaded: a map
 /// a hosted game loaded is gone when the game unloads it.
-tilemaps: engine.TilemapSet(config),
+tilemaps: engine.TilemapSet,
 /// Each tilemap drawn, as read from its source and painted since (`TileEdits.zig`).
 tile_edits: TileEdits,
 brush: TileEdits.Brush = .{},
@@ -188,9 +188,9 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var viewport = Viewport.init(ctx.gpu(), try gui.outputFormat());
     errdefer viewport.deinit();
 
-    var atlases: engine.AtlasSet(config) = .init(ctx.allocator, ctx.assets());
+    var atlases: engine.AtlasSet = .init(ctx.allocator, ctx.assets());
     errdefer atlases.deinit();
-    var tilemaps: engine.TilemapSet(config) = .init(ctx.allocator, ctx.assets());
+    var tilemaps: engine.TilemapSet = .init(ctx.allocator, ctx.assets());
     errdefer tilemaps.deinit();
 
     var catalog = readCatalog(ctx.allocator, ctx.io);
@@ -285,7 +285,7 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
 fn startPlay(self: *Application) void {
     var copy = self.playableScene() catch return;
     defer copy.deinit();
-    const services: engine.game.Services(config) = .{
+    const services: engine.game.Services = .{
         .allocator = self.runtime_ctx.allocator,
         .io = self.runtime_ctx.io,
         .gpu = self.runtime_ctx.gpu(),
@@ -1195,7 +1195,7 @@ fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.s
         self.seedTiles(component.map);
         self.syncTiles();
     }
-    return engine.tilemap.buildQuads(config, self.runtime_ctx.allocator, &self.atlases, map, component, transform, game.world_per_pixel);
+    return engine.tilemap.buildQuads(self.runtime_ctx.allocator, &self.atlases, map, component, transform, game.world_per_pixel);
 }
 
 /// Read `handle`'s source into `tile_edits`. A map whose source cannot be read is drawn from its

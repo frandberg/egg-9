@@ -5,7 +5,7 @@ const WindowSystem = @import("../window_system/WindowSystem.zig");
 const Gpu = @import("../gpu/gpu.zig");
 const Presentation = @import("../presentation/Presentation.zig");
 const Input = @import("../input/Input.zig");
-const Assets = @import("../assets/Assets.zig").Assets;
+const Assets = @import("../assets/Assets.zig");
 const config = @import("config");
 
 pub const Config = config.Config;
@@ -78,9 +78,9 @@ pub fn RuntimeContext(comptime config_value: Config) type {
             return self.services.input;
         }
 
-        /// Always available — see `core.Assets`. Individual operations are gated instead:
-        /// `texture` is a compile error in a build without a GPU.
-        pub fn assets(self: *Self) Assets(config_value) {
+        /// Always available — see `core.Assets`. Without a GPU, texture and atlas loads fail with
+        /// `error.NeedsGpu`.
+        pub fn assets(self: *Self) Assets {
             return self.services.assets;
         }
     };
@@ -92,6 +92,6 @@ fn RuntimeServices(comptime cfg: Config) type {
         input: if (cfg.window_system != null) Input else void,
         gpu: if (cfg.gpu != null) Gpu.Context else void,
         present: if (cfg.enablePresentation()) Presentation else void,
-        assets: Assets(cfg),
+        assets: Assets,
     };
 }

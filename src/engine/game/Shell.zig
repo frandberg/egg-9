@@ -6,10 +6,10 @@ const scene = @import("../scene/scene.zig");
 
 /// What a shell runs and how.
 pub const Desc = struct {
-    /// The game, as the function from the app's `Config` to the game type — `Game`, not `Game(config)`
-    /// — so the shell instantiates it with the `config` below.
-    game: fn (comptime core.Config) type,
-    /// The app's platform: a window system, and a GPU with rendering and presentation.
+    /// The game type: see `engine.game` for what it declares.
+    game: type,
+    /// The app's platform: a window system, and a GPU with rendering and presentation — a game draws,
+    /// so a shell refuses a config without them.
     config: core.Config,
     window: core.WindowSystem.WindowSpec,
     /// The scene the game starts in, loaded from the built assets.
@@ -33,8 +33,11 @@ pub const Desc = struct {
 /// Names `RuntimeContext`, which the game interface deliberately does not (`Services` is plain fields):
 /// if root `CLAUDE.md` priority 4 moves that type into `runtime`, this moves with it.
 pub fn Shell(comptime desc: Desc) type {
-    const Game = desc.game(desc.config);
-    comptime game.validate(desc.config, Game);
+    const Game = desc.game;
+    comptime game.validate(Game);
+    if (comptime !(desc.config.enableRendering() and desc.config.enablePresentation())) {
+        @compileError("engine.game.Shell: a game draws to its window, so the config needs a GPU with rendering and presentation");
+    }
     const RuntimeContext = core.RuntimeContext(desc.config);
 
     return struct {
@@ -54,7 +57,7 @@ pub fn Shell(comptime desc: Desc) type {
             errdefer ctx.present().destroySurface(surface);
 
             // Lent to the game for `init` only; it builds its live world and keeps nothing of this.
-            var level = try scene.Scene(Game.Components).loadAsset(desc.config, ctx.allocator, ctx.assets(), desc.scene);
+            var level = try scene.Scene(Game.Components).loadAsset(ctx.allocator, ctx.assets(), desc.scene);
             defer level.deinit();
 
             const hosted = try Game.init(.{

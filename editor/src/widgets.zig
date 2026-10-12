@@ -1,5 +1,5 @@
 //! The editor's own inspector widgets: types whose editing needs the game's assets, which the
-//! inspector (`imgui_integration.inspector`) cannot see. Handed to it as `Inspector(Widgets(config))`'s
+//! inspector (`imgui_integration.inspector`) cannot see. Handed to it as `Inspector(Widgets)`'s
 //! overrides, so a `SpriteRef` gets a picker wherever one is — the engine's `Sprite`, or inside a
 //! game's own component.
 //!
@@ -24,198 +24,196 @@ const math = engine.math;
 
 const name_capacity = @FieldType(engine.SpriteRef, "name").capacity;
 
-pub fn Widgets(comptime config: engine.application.Config) type {
-    return struct {
-        const Self = @This();
+pub const Widgets = struct {
+    const Self = @This();
 
-        catalog: *const Catalog,
-        atlases: *engine.AtlasSet(config),
-        gui: *imgui.Gui,
-        /// What is typed into the sprite picker's filter, kept while it is open.
-        filter: *[32:0]u8,
-        /// The tile brush, which a tilemap's panel turns on and chooses the tile of.
-        brush: *TileEdits.Brush,
-        tile_edits: *const TileEdits,
+    catalog: *const Catalog,
+    atlases: *engine.AtlasSet,
+    gui: *imgui.Gui,
+    /// What is typed into the sprite picker's filter, kept while it is open.
+    filter: *[32:0]u8,
+    /// The tile brush, which a tilemap's panel turns on and chooses the tile of.
+    brush: *TileEdits.Brush,
+    tile_edits: *const TileEdits,
 
-        pub fn handles(comptime T: type) bool {
-            return T == engine.Sprite or T == engine.SpriteRef or T == engine.Tilemap;
-        }
+    pub fn handles(comptime T: type) bool {
+        return T == engine.Sprite or T == engine.SpriteRef or T == engine.Tilemap;
+    }
 
-        pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
-            if (!inspector.beginGroup(label)) return false;
-            defer inspector.endGroup(label);
-            return switch (T) {
-                engine.Sprite => self.sprite(value),
-                engine.SpriteRef => self.spriteRef(value),
-                engine.Tilemap => self.tilemap(value),
-                else => comptime unreachable,
-            };
-        }
+    pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
+        if (!inspector.beginGroup(label)) return false;
+        defer inspector.endGroup(label);
+        return switch (T) {
+            engine.Sprite => self.sprite(value),
+            engine.SpriteRef => self.spriteRef(value),
+            engine.Tilemap => self.tilemap(value),
+            else => comptime unreachable,
+        };
+    }
 
-        /// The engine's sprite component flat — the picker's rows, then the tint — rather than the
-        /// picker folded under a row called "Ref".
-        fn sprite(self: *Self, value: *engine.Sprite) bool {
-            const changed = self.spriteRef(&value.ref);
-            return inspector.edit(math.Color, "Tint", &value.tint) or changed;
-        }
+    /// The engine's sprite component flat — the picker's rows, then the tint — rather than the
+    /// picker folded under a row called "Ref".
+    fn sprite(self: *Self, value: *engine.Sprite) bool {
+        const changed = self.spriteRef(&value.ref);
+        return inspector.edit(math.Color, "Tint", &value.tint) or changed;
+    }
 
-        fn spriteRef(self: *Self, ref: *engine.SpriteRef) bool {
-            var changed = false;
-            inspector.row("Atlas");
-            var uuid_text: [37]u8 = undefined;
-            const atlas_entry = Catalog.find(Catalog.Atlas, self.catalog.atlases, ref.atlas);
-            const atlas_preview = if (atlas_entry) |entry| entry.name else uuidText(&uuid_text, ref.atlas);
-            if (ig.beginCombo("##atlas", atlas_preview, .{})) {
-                defer ig.endCombo();
-                for (self.catalog.atlases) |entry| {
-                    const selected = entry.handle.eql(ref.atlas);
-                    if (ig.selectableEx(entry.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                        ref.atlas = entry.handle;
-                        changed = true;
-                        // A name the new atlas lacks would draw nothing; its first sprite at least draws.
-                        if (self.view(ref.atlas)) |atlas| if (atlas.find(ref.name.text()) == null and atlas.layout.frames.len > 0) {
-                            ref.name.set(atlas.layout.frames[0].filename) catch {};
-                        };
-                    }
+    fn spriteRef(self: *Self, ref: *engine.SpriteRef) bool {
+        var changed = false;
+        inspector.row("Atlas");
+        var uuid_text: [37]u8 = undefined;
+        const atlas_entry = Catalog.find(Catalog.Atlas, self.catalog.atlases, ref.atlas);
+        const atlas_preview = if (atlas_entry) |entry| entry.name else uuidText(&uuid_text, ref.atlas);
+        if (ig.beginCombo("##atlas", atlas_preview, .{})) {
+            defer ig.endCombo();
+            for (self.catalog.atlases) |entry| {
+                const selected = entry.handle.eql(ref.atlas);
+                if (ig.selectableEx(entry.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
+                    ref.atlas = entry.handle;
+                    changed = true;
+                    // A name the new atlas lacks would draw nothing; its first sprite at least draws.
+                    if (self.view(ref.atlas)) |atlas| if (atlas.find(ref.name.text()) == null and atlas.layout.frames.len > 0) {
+                        ref.name.set(atlas.layout.frames[0].filename) catch {};
+                    };
                 }
             }
-            changed = dropSprite(ref) or changed;
-
-            inspector.row("Sprite");
-            const atlas = self.view(ref.atlas);
-            var name_text: [name_capacity + 1]u8 = undefined;
-            ig.beginDisabled(atlas == null);
-            if (ig.beginCombo("##sprite", zeroTerminated(&name_text, ref.name.text()), .{ .height_large = true })) {
-                defer ig.endCombo();
-                if (atlas) |loaded| changed = self.pickSprite(loaded, ref) or changed;
-            }
-            ig.endDisabled();
-            changed = dropSprite(ref) or changed;
-
-            if (atlas) |loaded| if (loaded.find(ref.name.text())) |index| {
-                inspector.row("Preview");
-                self.thumbnail(loaded, index, 4 * ig.getFrameHeight());
-                changed = dropSprite(ref) or changed;
-            };
-            return changed;
         }
+        changed = dropSprite(ref) or changed;
 
-        /// The sprite combo's list: a filter field, then every sprite whose name holds what is typed,
-        /// each with its thumbnail.
-        fn pickSprite(self: *Self, atlas: engine.Atlas, ref: *engine.SpriteRef) bool {
-            if (ig.isWindowAppearing()) {
-                self.filter[0] = 0;
-                ig.setKeyboardFocusHere();
+        inspector.row("Sprite");
+        const atlas = self.view(ref.atlas);
+        var name_text: [name_capacity + 1]u8 = undefined;
+        ig.beginDisabled(atlas == null);
+        if (ig.beginCombo("##sprite", zeroTerminated(&name_text, ref.name.text()), .{ .height_large = true })) {
+            defer ig.endCombo();
+            if (atlas) |loaded| changed = self.pickSprite(loaded, ref) or changed;
+        }
+        ig.endDisabled();
+        changed = dropSprite(ref) or changed;
+
+        if (atlas) |loaded| if (loaded.find(ref.name.text())) |index| {
+            inspector.row("Preview");
+            self.thumbnail(loaded, index, 4 * ig.getFrameHeight());
+            changed = dropSprite(ref) or changed;
+        };
+        return changed;
+    }
+
+    /// The sprite combo's list: a filter field, then every sprite whose name holds what is typed,
+    /// each with its thumbnail.
+    fn pickSprite(self: *Self, atlas: engine.Atlas, ref: *engine.SpriteRef) bool {
+        if (ig.isWindowAppearing()) {
+            self.filter[0] = 0;
+            ig.setKeyboardFocusHere();
+        }
+        ig.setNextItemWidth(inspector.fill_width);
+        _ = ig.inputTextWithHint("##filter", "Filter", &self.filter[0], self.filter.len + 1, .{});
+        const filter = std.mem.sliceTo(self.filter, 0);
+        var changed = false;
+        const size = ig.getFrameHeight();
+        for (atlas.layout.frames, 0..) |frame, index| {
+            if (filter.len > 0 and std.ascii.findIgnoreCase(frame.filename, filter) == null) continue;
+            ig.pushIDInt(@intCast(index));
+            defer ig.popID();
+            self.thumbnail(atlas, @intCast(index), size);
+            ig.sameLine();
+            var text: [name_capacity + 1]u8 = undefined;
+            const selected = std.mem.eql(u8, frame.filename, ref.name.text());
+            if (ig.selectableEx(zeroTerminated(&text, frame.filename), selected, .{}, .{ .x = 0, .y = size }) and !selected) {
+                ref.name.set(frame.filename) catch {};
+                changed = true;
             }
-            ig.setNextItemWidth(inspector.fill_width);
-            _ = ig.inputTextWithHint("##filter", "Filter", &self.filter[0], self.filter.len + 1, .{});
-            const filter = std.mem.sliceTo(self.filter, 0);
-            var changed = false;
-            const size = ig.getFrameHeight();
-            for (atlas.layout.frames, 0..) |frame, index| {
-                if (filter.len > 0 and std.ascii.findIgnoreCase(frame.filename, filter) == null) continue;
-                ig.pushIDInt(@intCast(index));
-                defer ig.popID();
-                self.thumbnail(atlas, @intCast(index), size);
-                ig.sameLine();
-                var text: [name_capacity + 1]u8 = undefined;
-                const selected = std.mem.eql(u8, frame.filename, ref.name.text());
-                if (ig.selectableEx(zeroTerminated(&text, frame.filename), selected, .{}, .{ .x = 0, .y = size }) and !selected) {
-                    ref.name.set(frame.filename) catch {};
+        }
+        return changed;
+    }
+
+    fn tilemap(self: *Self, value: *engine.Tilemap) bool {
+        var changed = false;
+        inspector.row("Map");
+        var uuid_text: [37]u8 = undefined;
+        const map_entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, value.map);
+        if (ig.beginCombo("##map", if (map_entry) |entry| entry.name else uuidText(&uuid_text, value.map), .{})) {
+            defer ig.endCombo();
+            for (self.catalog.tilemaps) |entry| {
+                const selected = entry.handle.eql(value.map);
+                if (ig.selectableEx(entry.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
+                    value.map = entry.handle;
                     changed = true;
                 }
             }
-            return changed;
         }
-
-        fn tilemap(self: *Self, value: *engine.Tilemap) bool {
-            var changed = false;
-            inspector.row("Map");
-            var uuid_text: [37]u8 = undefined;
-            const map_entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, value.map);
-            if (ig.beginCombo("##map", if (map_entry) |entry| entry.name else uuidText(&uuid_text, value.map), .{})) {
-                defer ig.endCombo();
-                for (self.catalog.tilemaps) |entry| {
-                    const selected = entry.handle.eql(value.map);
-                    if (ig.selectableEx(entry.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                        value.map = entry.handle;
-                        changed = true;
-                    }
-                }
-            }
-            if (ig.beginDragDropTarget()) {
-                defer ig.endDragDropTarget();
-                if (payload.accept(engine.asset.TilemapHandle, payload.tilemap)) |map| {
-                    value.map = map;
-                    changed = true;
-                }
-            }
-            inspector.row("Cell size");
-            // Never zero: every cell would land on one point and the bodies with it.
-            changed = ig.dragFloatEx("##cell_size", &value.cell_size, 0.01, 0.01, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
-            inspector.row("Friction");
-            changed = ig.dragFloatEx("##friction", &value.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
-            inspector.row("Layer");
-            changed = inspector.editBits("##layer", &value.layer) or changed;
-            inspector.row("Mask");
-            changed = inspector.editBits("##mask", &value.mask) or changed;
-            self.brushRows(value.map);
-            return changed;
-        }
-
-        /// The brush: on or off (B), and which palette entry it paints, picked from thumbnails. The
-        /// cells it paints are the map's, not the component's, so none of this is a change to it.
-        fn brushRows(self: *Self, handle: engine.asset.TilemapHandle) void {
-            inspector.row("Paint");
-            const map = self.tile_edits.get(handle) orelse {
-                ig.textDisabled("its source could not be read; see the log");
-                return;
-            };
-            _ = ig.checkbox("##paint", &self.brush.painting);
-            ig.setItemTooltip("B. Left paints, right or Shift erases; a stroke is one undo step.");
-            if (!self.brush.painting) return;
-
-            inspector.row("Tile");
-            const palette = map.parsed.palette;
-            const atlas_handle = engine.asset.AtlasHandle.parse(map.parsed.atlas) catch null;
-            const atlas = if (atlas_handle) |found| self.view(found) else null;
-            const size = 2 * ig.getFrameHeight();
-            const spacing = ig.getStyle().?.item_spacing.x;
-            const per_row: usize = @max(1, @as(usize, @intFromFloat((ig.getContentRegionAvail().x + spacing) / (size + spacing))));
-            const draw_list = ig.getWindowDrawList().?;
-            for (palette, 0..) |entry, index| {
-                const tile: u16 = @intCast(index + 1);
-                ig.pushIDInt(@intCast(index));
-                defer ig.popID();
-                if (index % per_row != 0) ig.sameLine();
-                const origin = ig.getCursorScreenPos();
-                if (ig.invisibleButton("##tile", .{ .x = size, .y = size }, .{})) self.brush.tile = tile;
-                const max = ig.Vec2{ .x = origin.x + size, .y = origin.y + size };
-                draw_list.addRectFilled(origin, max, ig.getColorU32(if (ig.isItemHovered(.{})) .frame_bg_hovered else .frame_bg));
-                if (atlas) |loaded| if (loaded.find(entry.sprite)) |index_in_atlas| drawThumbnail(self.gui, draw_list, loaded, index_in_atlas, origin, size);
-                if (self.brush.tile == tile) draw_list.addRectEx(origin, max, theme.selection, 0, .{}, 2);
-                var name: [name_capacity + 1]u8 = undefined;
-                ig.setItemTooltip("%s%s%s", zeroTerminated(&name, entry.sprite).ptr, if (entry.solid) " — solid".ptr else "".ptr, if (entry.one_way) ", one-way".ptr else "".ptr);
+        if (ig.beginDragDropTarget()) {
+            defer ig.endDragDropTarget();
+            if (payload.accept(engine.asset.TilemapHandle, payload.tilemap)) |map| {
+                value.map = map;
+                changed = true;
             }
         }
+        inspector.row("Cell size");
+        // Never zero: every cell would land on one point and the bodies with it.
+        changed = ig.dragFloatEx("##cell_size", &value.cell_size, 0.01, 0.01, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
+        inspector.row("Friction");
+        changed = ig.dragFloatEx("##friction", &value.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
+        inspector.row("Layer");
+        changed = inspector.editBits("##layer", &value.layer) or changed;
+        inspector.row("Mask");
+        changed = inspector.editBits("##mask", &value.mask) or changed;
+        self.brushRows(value.map);
+        return changed;
+    }
 
-        /// The atlas behind `handle`, loaded if this is the first look — or `null` for one the registry
-        /// does not list, which is never loaded: the editor would only be told it does not exist, every
-        /// frame.
-        fn view(self: *Self, handle: engine.asset.AtlasHandle) ?engine.Atlas {
-            _ = Catalog.find(Catalog.Atlas, self.catalog.atlases, handle) orelse return null;
-            self.atlases.load(handle) catch return null;
-            return self.atlases.assets.atlas(handle);
-        }
+    /// The brush: on or off (B), and which palette entry it paints, picked from thumbnails. The
+    /// cells it paints are the map's, not the component's, so none of this is a change to it.
+    fn brushRows(self: *Self, handle: engine.asset.TilemapHandle) void {
+        inspector.row("Paint");
+        const map = self.tile_edits.get(handle) orelse {
+            ig.textDisabled("its source could not be read; see the log");
+            return;
+        };
+        _ = ig.checkbox("##paint", &self.brush.painting);
+        ig.setItemTooltip("B. Left paints, right or Shift erases; a stroke is one undo step.");
+        if (!self.brush.painting) return;
 
-        /// Sprite `index` of `atlas` as an item of `size` points square at the cursor.
-        fn thumbnail(self: *Self, atlas: engine.Atlas, index: u32, size: f32) void {
+        inspector.row("Tile");
+        const palette = map.parsed.palette;
+        const atlas_handle = engine.asset.AtlasHandle.parse(map.parsed.atlas) catch null;
+        const atlas = if (atlas_handle) |found| self.view(found) else null;
+        const size = 2 * ig.getFrameHeight();
+        const spacing = ig.getStyle().?.item_spacing.x;
+        const per_row: usize = @max(1, @as(usize, @intFromFloat((ig.getContentRegionAvail().x + spacing) / (size + spacing))));
+        const draw_list = ig.getWindowDrawList().?;
+        for (palette, 0..) |entry, index| {
+            const tile: u16 = @intCast(index + 1);
+            ig.pushIDInt(@intCast(index));
+            defer ig.popID();
+            if (index % per_row != 0) ig.sameLine();
             const origin = ig.getCursorScreenPos();
-            ig.dummy(.{ .x = size, .y = size });
-            drawThumbnail(self.gui, ig.getWindowDrawList().?, atlas, index, origin, size);
+            if (ig.invisibleButton("##tile", .{ .x = size, .y = size }, .{})) self.brush.tile = tile;
+            const max = ig.Vec2{ .x = origin.x + size, .y = origin.y + size };
+            draw_list.addRectFilled(origin, max, ig.getColorU32(if (ig.isItemHovered(.{})) .frame_bg_hovered else .frame_bg));
+            if (atlas) |loaded| if (loaded.find(entry.sprite)) |index_in_atlas| drawThumbnail(self.gui, draw_list, loaded, index_in_atlas, origin, size);
+            if (self.brush.tile == tile) draw_list.addRectEx(origin, max, theme.selection, 0, .{}, 2);
+            var name: [name_capacity + 1]u8 = undefined;
+            ig.setItemTooltip("%s%s%s", zeroTerminated(&name, entry.sprite).ptr, if (entry.solid) " — solid".ptr else "".ptr, if (entry.one_way) ", one-way".ptr else "".ptr);
         }
-    };
-}
+    }
+
+    /// The atlas behind `handle`, loaded if this is the first look — or `null` for one the registry
+    /// does not list, which is never loaded: the editor would only be told it does not exist, every
+    /// frame.
+    fn view(self: *Self, handle: engine.asset.AtlasHandle) ?engine.Atlas {
+        _ = Catalog.find(Catalog.Atlas, self.catalog.atlases, handle) orelse return null;
+        self.atlases.load(handle) catch return null;
+        return self.atlases.assets.atlas(handle);
+    }
+
+    /// Sprite `index` of `atlas` as an item of `size` points square at the cursor.
+    fn thumbnail(self: *Self, atlas: engine.Atlas, index: u32, size: f32) void {
+        const origin = ig.getCursorScreenPos();
+        ig.dummy(.{ .x = size, .y = size });
+        drawThumbnail(self.gui, ig.getWindowDrawList().?, atlas, index, origin, size);
+    }
+};
 
 /// A sprite dragged from the Assets panel and dropped on the last item, written into `ref`.
 fn dropSprite(ref: *engine.SpriteRef) bool {

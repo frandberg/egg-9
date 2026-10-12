@@ -389,8 +389,7 @@ keeps one out: it decides something only the game can — which is why there is 
 - **`Scene.loadAsset` was declined once and admitted later; the reason changed.** It was declined
   because "coupling `engine.scene` to the asset service buys two lines". It buys seven, and the
   part that earns it is turning a parse failure into a log line naming the field and the entity
-  (`Diagnostics.format`). `parse` stays the bytes-taking primitive, and the helper is generic over
-  `Config` only because `Assets` is. It unloads the bytes on every path; an app that wants them kept
+  (`Diagnostics.format`). `parse` stays the bytes-taking primitive. It unloads the bytes on every path; an app that wants them kept
   calls `parse` itself.
 - **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
@@ -453,8 +452,10 @@ keeps one out: it decides something only the game can — which is why there is 
   fail at the host's door rather than three generics deep. `check` returns the message instead of
   failing so it is testable: `game.zig`'s tests run fake games through it — faking is harmless here,
   since a check reads types and calls nothing — and each was inverted by dropping the check it pins.
-- **A game is generic over the app's `Config`** (`Game(config)`, like `AtlasSet(config)`), because
-  `Assets` is; each host instantiates it with its own.
+- **A game is one type, not a function of the app's `Config`.** It was `Game(config)`, only because
+  `core.Assets` was generic, which made the same game a different type under every config. `Assets`
+  is one type now (`src/core/CLAUDE.md`), and what a host's platform must offer is the host's to
+  check: `Shell` refuses a config without rendering and presentation, which `Services` used to.
 - **`Shell` (`game/Shell.zig`) is the default host: the program that runs one game alone.** An
   `Application` owning a window and its surface, which loads the scene asset, lends it to `init`,
   feeds `update` the runtime's input and the window's framebuffer size, renders the game to the

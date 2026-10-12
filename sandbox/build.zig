@@ -29,7 +29,7 @@ const registry_path_str = "sandbox/assets/registry.json";
 
 /// What the sandbox hands the editor: the game's side of the editor contract.
 pub const Project = struct {
-    /// The game as a module — `Game(config)` and how its art is shown. See `editor/CLAUDE.md`.
+    /// The game as a module — `Game` and how its art is shown. See `editor/CLAUDE.md`.
     game_module: *std.Build.Module,
     registry_path: []const u8,
     scene_path: []const u8,

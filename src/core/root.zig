@@ -8,10 +8,9 @@ pub const Input = @import("input/Input.zig");
 /// The fold from window events to `Input`'s state. Public so a host — an editor running a game — can
 /// keep its own, fed with only the events meant for what it hosts.
 pub const InputState = @import("input/InputState.zig");
-pub const Assets = @import("assets/Assets.zig").Assets;
-/// A loaded sprite atlas — the page texture plus its layout resolved into normalised rects. A
-/// sibling of `Assets` rather than a member, since `Assets` is a function of `Config`.
-pub const Atlas = @import("assets/Atlas.zig");
+pub const Assets = @import("assets/Assets.zig");
+/// A loaded sprite atlas — the page texture plus its layout resolved into normalised rects.
+pub const Atlas = Assets.Atlas;
 
 pub const Config = application.Config;
 pub const GpuApi = application.GpuApi;

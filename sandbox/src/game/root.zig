@@ -1,7 +1,7 @@
 //! The sandbox's game, as a module: what its shell runs and what the editor hosts.
 //!
-//! The editor contract (`editor/CLAUDE.md`): `Game`, the function from an app's `Config` to the game
-//! type — which names the scene components as `Components` — and how the art is shown.
+//! The editor contract (`editor/CLAUDE.md`): `Game`, the game type — which names the scene components
+//! as `Components` — and how the art is shown.
 
 const scene_types = @import("scene_types.zig");
 

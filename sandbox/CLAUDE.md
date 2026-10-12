@@ -10,7 +10,7 @@ implements.
   `build/`, it is in the wrong file.
 - **`sandbox/` is a game and a shell, apart** (`engine.game`; design in
   `docs/design/game-shell.md`).
-  - **The game is `src/game/`, a module of its own** (`game`): `Game(config)` in `Game.zig`, the
+  - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, the
     components in `scene_types.zig`, and `root.zig` exporting `Game` plus how the art is shown. It
     is handed `Services`, an `Input` and an output by whoever hosts it, never creates a window and
     never quits — Escape returns `.quit` from `update`, and the host decides what that means. Game data
@@ -75,7 +75,7 @@ implements.
 - **`src/game/scene_types.zig` holds the authored components and how the art is shown**:
   `Components` (the engine's `name`, `transform`, `sprite`, `body` and `tilemap`, and the game's own
   `role` and `spin`), `world_per_pixel`, `pixels_per_unit` and `filter`. The editor reaches them
-  through the game module (`Game(config).Components`, and the module root's re-exports) — the editor
+  through the game module (`Game.Components`, and the module root's re-exports) — the editor
   contract in `editor/CLAUDE.md`. It was a module of its own while the editor took only the
   components; now that it takes the game, nothing imports it alone, but it still imports only
   `egg-9`, so it can be a module again the day something wants the components without the game.

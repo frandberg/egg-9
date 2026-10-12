@@ -6,16 +6,20 @@
 //! scene, whose input, when to call `update`. `Shell` is the host every game can run in alone; the
 //! editor is another, playing the scene it is editing, paused or stepped as it likes.
 //!
-//! A game is a struct type — usually `Game(config)`, generic over the app's `Config` the way `AtlasSet`
-//! is — declaring:
+//! A game is a struct type declaring:
 //!
 //! ```zig
 //! pub const Components = …; // what its scenes' entities hold: `scene.Scene(Components)`
-//! pub fn init(services: game.Services(config), scene: *const scene.Scene(Components)) !Game
+//! pub fn init(services: game.Services, scene: *const scene.Scene(Components)) !Game
 //! pub fn deinit(self: *Game) void
 //! pub fn update(self: *Game, input: Input, time_step: std.Io.Duration, view_size: math.Size2Du) !game.Request
 //! pub fn render(self: *Game, frame: Frame, output: rendering.RenderTarget) !void
 //! ```
+//!
+//! **Not generic over the app's `Config`.** It was — `Game(config)` — only because `Assets` was, and
+//! that made the same game a different type under every config that differed in anything. A game is
+//! one type now; what a host's platform can do is the host's to check (`Shell` refuses a config
+//! without rendering), and an asset kind the platform lacks fails at its load (`core.Assets`).
 //!
 //! **Plain verbs, not `on*`.** The prefix is reserved for what the runtime invokes through
 //! `core/application/reflect.zig`; a host calls these directly, and when — or whether — is its call.
@@ -35,17 +39,12 @@ pub const ShellDesc = @import("Shell.zig").Desc;
 /// A plain struct the host fills in, rather than something built from a `RuntimeContext`: the shell is
 /// then the only engine code that names the context, and a host that is not an app at all — a test, a
 /// replay tool — can run a game too.
-pub fn Services(comptime config: core.Config) type {
-    if (comptime !config.enableRendering()) {
-        @compileError("engine.game.Services: a game draws, so its config needs a GPU with rendering enabled");
-    }
-    return struct {
-        allocator: std.mem.Allocator,
-        io: std.Io,
-        gpu: core.Gpu.Context,
-        assets: core.Assets(config),
-    };
-}
+pub const Services = struct {
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    gpu: core.Gpu.Context,
+    assets: core.Assets,
+};
 
 /// What `update` asks of its host. The game asks; the host decides what it means — the shell quits the
 /// process, the editor stops playing.
@@ -60,7 +59,7 @@ pub const Request = enum {
 /// A message rather than a compile error so it can be tested; `validate` is the compile error, and is
 /// what a host calls. Two hosts call the same methods, so a mismatch should fail at the host's door
 /// with a sentence, not three generics deep.
-pub fn check(comptime config: core.Config, comptime Game: type) ?[]const u8 {
+pub fn check(comptime Game: type) ?[]const u8 {
     if (@typeInfo(Game) != .@"struct") return "engine.game: a game is a struct type, not " ++ @typeName(Game);
     if (!@hasDecl(Game, "Components") or @TypeOf(Game.Components) != type) {
         return "engine.game: " ++ @typeName(Game) ++ " must declare `pub const Components`, the struct of components its scenes hold";
@@ -69,7 +68,7 @@ pub fn check(comptime config: core.Config, comptime Game: type) ?[]const u8 {
         return "engine.game: " ++ @typeName(Game) ++ ".Components must be a struct, one field per component";
     }
     const Scene = scene.Scene(Game.Components);
-    if (checkMethod(Game, "init", &.{ Services(config), *const Scene }, Game, .fallible, "pub fn init(services: engine.game.Services(config), scene: *const engine.scene.Scene(Components)) !Self")) |message| return message;
+    if (checkMethod(Game, "init", &.{ Services, *const Scene }, Game, .fallible, "pub fn init(services: engine.game.Services, scene: *const engine.scene.Scene(Components)) !Self")) |message| return message;
     if (checkMethod(Game, "deinit", &.{*Game}, void, .infallible, "pub fn deinit(self: *Self) void")) |message| return message;
     if (checkMethod(Game, "update", &.{ *Game, core.Input, std.Io.Duration, math.Size2Du }, Request, .fallible, "pub fn update(self: *Self, input: engine.Input, time_step: std.Io.Duration, view_size: math.Size2Du) !engine.game.Request")) |message| return message;
     if (checkMethod(Game, "render", &.{ *Game, core.rendering.Frame, core.rendering.RenderTarget }, void, .fallible, "pub fn render(self: *Self, frame: engine.Frame, output: engine.rendering.RenderTarget) !void")) |message| return message;
@@ -77,8 +76,8 @@ pub fn check(comptime config: core.Config, comptime Game: type) ?[]const u8 {
 }
 
 /// `check` as a compile error. Called by every host on the game type it runs.
-pub fn validate(comptime config: core.Config, comptime Game: type) void {
-    if (comptime check(config, Game)) |message| @compileError(message);
+pub fn validate(comptime Game: type) void {
+    if (comptime check(Game)) |message| @compileError(message);
 }
 
 fn checkMethod(
@@ -115,13 +114,12 @@ fn checkMethod(
 // Fake games for `check`. None of their methods is ever called — the check reads only types — which
 // is what makes faking them harmless here, unlike `Gpu.Context` (root `CLAUDE.md`).
 
-const test_config = core.Config{ .gpu = .{ .vulkan = .{ .enable_rendering = true, .enable_presentation = false } } };
 const TestComponents = struct { health: struct { hp: u8 } };
 const TestScene = scene.Scene(TestComponents);
 
 const Complete = struct {
     pub const Components = TestComponents;
-    pub fn init(_: Services(test_config), _: *const TestScene) !Complete {
+    pub fn init(_: Services, _: *const TestScene) !Complete {
         return error.NeverCalled;
     }
     pub fn deinit(_: *Complete) void {}
@@ -142,20 +140,20 @@ fn expectNamed(comptime message: ?[]const u8, comptime needle: []const u8) !void
 }
 
 test "a game with the whole interface passes the check" {
-    try std.testing.expectEqual(@as(?[]const u8, null), comptime check(test_config, Complete));
+    try std.testing.expectEqual(@as(?[]const u8, null), comptime check(Complete));
 }
 
 test "a game without Components is told to declare them" {
     const NoComponents = struct {
         pub fn deinit(_: *@This()) void {}
     };
-    try expectNamed(comptime check(test_config, NoComponents), "pub const Components");
+    try expectNamed(comptime check(NoComponents), "pub const Components");
 }
 
 test "an init that may edit the scene it is lent is rejected, by name" {
     const EditsScene = struct {
         pub const Components = TestComponents;
-        pub fn init(_: Services(test_config), _: *TestScene) !@This() {
+        pub fn init(_: Services, _: *TestScene) !@This() {
             return error.NeverCalled;
         }
         pub fn deinit(_: *@This()) void {}
@@ -166,13 +164,13 @@ test "an init that may edit the scene it is lent is rejected, by name" {
             return error.NeverCalled;
         }
     };
-    try expectNamed(comptime check(test_config, EditsScene), ".init takes the wrong parameter types");
+    try expectNamed(comptime check(EditsScene), ".init takes the wrong parameter types");
 }
 
 test "a deinit that can fail is rejected, by name" {
     const FallibleDeinit = struct {
         pub const Components = TestComponents;
-        pub fn init(_: Services(test_config), _: *const TestScene) !@This() {
+        pub fn init(_: Services, _: *const TestScene) !@This() {
             return error.NeverCalled;
         }
         pub fn deinit(_: *@This()) !void {
@@ -185,13 +183,13 @@ test "a deinit that can fail is rejected, by name" {
             return error.NeverCalled;
         }
     };
-    try expectNamed(comptime check(test_config, FallibleDeinit), ".deinit returns the wrong type");
+    try expectNamed(comptime check(FallibleDeinit), ".deinit returns the wrong type");
 }
 
 test "an update that cannot ask its host anything is rejected, by name" {
     const NoRequest = struct {
         pub const Components = TestComponents;
-        pub fn init(_: Services(test_config), _: *const TestScene) !@This() {
+        pub fn init(_: Services, _: *const TestScene) !@This() {
             return error.NeverCalled;
         }
         pub fn deinit(_: *@This()) void {}
@@ -202,13 +200,13 @@ test "an update that cannot ask its host anything is rejected, by name" {
             return error.NeverCalled;
         }
     };
-    try expectNamed(comptime check(test_config, NoRequest), ".update returns the wrong type");
+    try expectNamed(comptime check(NoRequest), ".update returns the wrong type");
 }
 
 test "a game that cannot render is told so, by name" {
     const NoRender = struct {
         pub const Components = TestComponents;
-        pub fn init(_: Services(test_config), _: *const TestScene) !@This() {
+        pub fn init(_: Services, _: *const TestScene) !@This() {
             return error.NeverCalled;
         }
         pub fn deinit(_: *@This()) void {}
@@ -216,5 +214,5 @@ test "a game that cannot render is told so, by name" {
             return error.NeverCalled;
         }
     };
-    try expectNamed(comptime check(test_config, NoRender), ".render is missing");
+    try expectNamed(comptime check(NoRender), ".render is missing");
 }

@@ -13,10 +13,9 @@ integration's rules.
 - **An editor is built per game, because the game's components and logic are Zig code.** The game
   hands the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports
   as `game`. That module is the whole contract, and it must export:
-  - `Game` — the function from a `Config` to the game type, as `engine.game` defines one. The editor
-    instantiates it with its own config and checks it with `engine.game.validate`, so a game that
-    cannot be hosted fails with a sentence naming what it lacks. `Game(config).Components` is what the
-    editor edits — the components a scene entity may have, as `engine.scene.Scene` takes them;
+  - `Game` — the game type, as `engine.game` defines one. The editor checks it with
+    `engine.game.validate`, so a game that cannot be hosted fails with a sentence naming what it lacks.
+    `Game.Components` is what the editor edits — the components a scene entity may have, as `engine.scene.Scene` takes them;
   - `world_per_pixel: f32` — the game's art scale, so sprites and tiles are drawn at its size;
   - `pixels_per_unit: f32` and `filter: engine.Gpu.Sampler.Filter` — the starting zoom and the
     texture filtering the game shows its art with. Required, not defaulted: when the sandbox moved to
@@ -274,7 +273,7 @@ integration's rules.
   Dragging a window's body does not move it (`config_windows_move_from_title_bar_only`): a drag in the
   viewport is the scene's.
 - **Play runs the game on the scene being edited, unsaved edits included** — the game's own type
-  (`Game(config)`, from the `game` module), hosted the way `engine.game.Shell` hosts it alone. Play
+  (`Game`, from the `game` module), hosted the way `engine.game.Shell` hosts it alone. Play
   menu, or F5 to play and stop, F6 to pause and resume, F10 to step once while paused; Escape in the
   game stops it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
   `docs/design/game-shell.md`; it replaced an earlier plan for a physics-only preview with no game

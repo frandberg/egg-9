@@ -1,7 +1,7 @@
 //! The sandbox's authored components, and how its art is shown.
 //!
-//! Part of the game module (`root.zig` beside it), which is what the editor imports: `Game(config)`
-//! names `Components` as the type its scenes hold, and the module root re-exports how the art is
+//! Part of the game module (`root.zig` beside it), which is what the editor imports: `Game` names
+//! `Components` as the type its scenes hold, and the module root re-exports how the art is
 //! shown — the editor contract in `editor/CLAUDE.md`:
 //!
 //! - `Components`, the components a scene entity may have — the engine's, which the editor knows how

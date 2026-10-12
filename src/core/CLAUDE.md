@@ -8,8 +8,7 @@ Key pieces:
 
 - `application/` — the `Application(config)` interface (create/destroy/update/on_event/on_render
   function pointers) and `RuntimeContext(config)`, which is how an app reaches runtime services.
-  The comptime parameter is `Config` from `src/config/root.zig` (`window_system`, `gpu`,
-  `assets`); it gates which fields and accessors exist, so calling a service that isn't enabled is
+  The comptime parameter is `Config` from `src/config/root.zig` (`window_system`, `gpu`); it gates which fields and accessors exist, so calling a service that isn't enabled is
   a `@compileError`, not a runtime failure. `application/reflect.zig` adapts a concrete
   `Application.zig`-style struct (with `onInit`/`onUpdate`/etc. methods) into the
   function-pointer interface. **`onInit` is the only place an app receives services** — everything
@@ -133,9 +132,20 @@ Key pieces:
     used to travel up as `null`, then a vtab `bool`, then an optional on `Context` — and both engine
     callers wrote `orelse return error.ShaderDataSetPoolFull`. An optional whose every consumer
     converts it to an error is an error.
-- `assets/` — `Assets(config)`, the asset service an app sees. A fat-pointer interface whose only
-  implementation lives in `src/runtime/` — `core` cannot import `runtime`, so the interface has to
-  live here. Same shape as `Presentation`.
+- `assets/` — `Assets`, the asset service an app sees and a hosted game is handed. A fat-pointer
+  interface whose only implementation lives in `src/runtime/` — `core` cannot import `runtime`, so the
+  interface has to live here. Same shape as `Presentation`.
+  - **One type for every config — a reversal.** It was `Assets(config)`, so that a texture or atlas
+    operation in an app without a GPU was a compile error. The gate read one bit of the config, and
+    the type it made forced the config onto everything holding one: `AtlasSet`, `TilemapSet`,
+    `Scene.loadAsset`, `tilemap.buildQuads`, the game interface's `Services` and so every game
+    (`Game(config)`), which became a different type under two configs that differed in anything —
+    window size limits, frames in flight. Without a GPU the texture and atlas loads now fail with
+    **`error.NeedsGpu`** and their accessors return `null`; the manager fills those entries
+    (`Manager.NoGpu`). A named error rather than a no-op: a game run by a GPU-less host has to know it
+    is headless anyway — it creates renderers and is handed a device — and one that forgot would pass
+    a no-op load and fail later in `resolve`, far from the cause. Headless-tested, both entries
+    inverted.
   - **Loading and access are separate, deliberately.** `loadTexture`/`loadShader` carry the cost
     and the failure (decode, GPU upload, missing file). `texture`/`shaderCode` never load and never
     fail — they return `null` when the asset isn't resident. Don't "helpfully" make access lazy again: that is what forces callers to resolve
@@ -169,9 +179,9 @@ Key pieces:
     not an owner. It is the swap a hot reload will call, not hot reload itself — nothing watches
     files. Headless tests cover the swap through the same pointer, the count, a refused map keeping
     the old one, and an unloaded handle; each was inverted.
-  - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`) so the GPU gate stays a
-    `@compileError`; a union-taking `load` would carry the kind as a runtime value and a headless
-    build could only reject `.texture` at runtime.
+  - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`), so a load names what it returns and
+    takes the handle of its own kind. They were kind-typed also so the GPU gate could be a
+    `@compileError`; that gate is a named error now (above).
   - **Loads are counted — a reversal.** The first load does the work, each later one takes another
     reference and returns at once, and `unload` drops one; the asset is freed with the last. Loads
     used to be idempotent with no count, so whoever loaded had to unload exactly once *and* never
