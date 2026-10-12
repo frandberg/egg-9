@@ -80,6 +80,28 @@ first user; any app may import it.
     for every ordinary command. A null comparison does not compile and `@intFromPtr` of a
     non-optional pointer may be folded to non-zero, so `hasUserCallback` reads the field's raw word.
 - `Gui.textureRef` wraps a registered engine texture as the `TextureRef` that `ig.image` takes.
+- **An offscreen target is an image too: `Gui.imageRef(target)`** — how an editor shows its scene in
+  a dockable window. Its id is the target's *handle* with the top bit set (`Renderer.offscreenTextureId`),
+  not a table index, because a sampled target has one table element per frame slot and which one this
+  frame reads is known only while recording. `Renderer.render` resolves it there through
+  `CommandBuffer.offscreenTextureIndex`, and lists every target the frame shows in the pass's
+  `sampled_targets`, which moves it out of its attachment layout before the pass begins — the only
+  point dynamic rendering allows. A texture id never reaches the tag bit (`max_textures` is far below
+  it), so the two cannot collide.
+  - **The target must be in the output's colour encoding** (`Gui.outputFormat`): `imgui.frag` passes
+    samples through, so a unorm target holding display values shown on an sRGB output is encoded
+    twice and washes out.
+  - **Golden-tested at depth 3 with a decoy**: each frame clears the target, earlier frames to
+    magenta, and only the last frame's colour may show. Reading slot 0 instead fails it (and the scene
+    golden at depth 3 with it). **Leaving the target out of `sampled_targets` does not fail here** —
+    MoltenVK ignores image layouts, and the validation layer cannot see which element of a bindless
+    table a shader samples — so that listing is argued from the spec, not pinned. A driver that
+    honours layouts would show garbage without it.
+- **App images have their own sampler and filter** (`Gui.Desc.image_filter`): engine textures and
+  offscreen targets are sampled with the app's choice — `.nearest` for pixel art, so a 16 px sprite
+  thumbnail and a pixel-art viewport stay crisp — while ImGui's own textures (the font atlas, the ones
+  it asked the renderer to make) keep the linear sampler their anti-aliasing assumes. Golden-tested by
+  a probe either side of a texel boundary, which the linear sampler fails.
 - **Tests**: `zig build test` covers the device-free parts (key and cursor mapping, clip-rect
   conversion, texture ids, inspector type recognition, which events ImGui keeps). `zig build test-golden` renders a fixed frame
   — fills, an alpha overlap, a clip, text — through both output encodings and at depth 3 with a decoy,

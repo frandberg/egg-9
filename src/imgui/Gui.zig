@@ -41,6 +41,9 @@ pub const Desc = struct {
     ini_path: ?[:0]const u8 = null,
     /// Dockable windows. On by default, since a tool UI is what this is for.
     docking: bool = true,
+    /// How the app's images are filtered — engine textures and offscreen targets shown with
+    /// `ig.image`. `.nearest` for pixel art, so a sprite thumbnail and a viewport stay crisp.
+    image_filter: Gpu.Sampler.Filter = .linear,
 };
 
 pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
@@ -63,7 +66,7 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
         .allocator = allocator,
         .context = context,
         .platform = .init(desc.window_system, desc.window),
-        .renderer = try .init(allocator, desc.gpu, desc.output),
+        .renderer = try .init(allocator, desc.gpu, desc.output, .{ .image_filter = desc.image_filter }),
         .base_style = ig.getStyle().?.*,
     };
     self.applyScale(try desc.window_system.contentScale(desc.window));
@@ -149,6 +152,22 @@ pub fn textureId(self: *Gui, texture: Gpu.Texture.Handle) !ig.TextureID {
 /// texture data behind it, which is what an engine texture is to ImGui.
 pub fn textureRef(self: *Gui, texture: Gpu.Texture.Handle) !ig.TextureRef {
     return .{ ._tex_data = null, ._tex_id = try self.textureId(texture) };
+}
+
+/// A sampled offscreen target as the `TextureRef` that `ig.image` takes — a scene rendered for a
+/// dockable window. The frame slot it reads is resolved when the UI is recorded; see
+/// `Renderer.offscreenTextureId` for what the target must be.
+pub fn imageRef(self: *Gui, target: Gpu.OffscreenTarget.Handle) ig.TextureRef {
+    _ = self;
+    return .{ ._tex_data = null, ._tex_id = Renderer.offscreenTextureId(target) };
+}
+
+/// The colour format the UI is drawn in — what an offscreen target shown with `imageRef` should match.
+pub fn outputFormat(self: *const Gui) !Gpu.Format.Color {
+    return switch (try self.renderer.output.getFormat(self.renderer.gpu)) {
+        .color => |color| color,
+        else => error.UnsupportedRenderTargetFormat,
+    };
 }
 
 /// Sizes and fonts scaled for a display. `FontScaleDpi` makes 1.92 rasterize glyphs at the display's

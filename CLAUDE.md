@@ -61,7 +61,8 @@ else. If something the sandbox needs isn't reachable through
 - `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
   `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
   through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest filtering at a texel boundary; and one fixed ImGui frame through `imgui_integration.Renderer`, against
-  `references/imgui_{srgb,unorm}.png` and its own probes. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+  `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
+  image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build sandbox-art` — regenerate the sandbox's placeholder pixel art (`sandbox/tools/art.zig`):
   the `platformer` atlas and the `bg_*` background layers, drawn from code and byte-identical on
   every run. **Opt-in, like `asset-reg`**: it writes committed sources. It never touches a scene or

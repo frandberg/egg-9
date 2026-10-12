@@ -26,13 +26,24 @@ const Renderer = @This();
 /// `ImTextureID` here is the texture's index in the device's global table (`Gpu.Context.textureIndex`),
 /// plus one so that zero stays `ImTextureID_Invalid`. So any engine texture already has an id, with
 /// nothing registered.
+///
+/// **An offscreen target is an image too** (`offscreenTextureId`), which is how an editor shows its
+/// scene in a dockable window. Its id carries the target's *handle*, tagged in the top bit, because
+/// its table index depends on the frame slot and is known only while recording — `render` resolves it
+/// there (`CommandBuffer.offscreenTextureIndex`) and lists the target in the pass's `sampled_targets`,
+/// which is what moves it out of its attachment layout before the pass samples it.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 output: rendering.RenderTarget,
 decode_srgb: bool,
-/// Clamped and linear: ImGui's glyphs and images are sampled inside their rects, and its own
-/// anti-aliasing assumes bilinear filtering of the font atlas.
+/// Clamped and linear: ImGui's glyphs are sampled inside their rects, and its own anti-aliasing
+/// assumes bilinear filtering of the font atlas. For ImGui's own textures only.
 sampler: Gpu.Sampler.Handle,
+/// For the app's images — engine textures and offscreen targets — with the app's filter: pixel art
+/// shown in a panel wants `.nearest`, or a 16 px sprite thumbnail and a viewport blur. Clamped.
+image_sampler: Gpu.Sampler.Handle,
+/// The offscreen targets this frame's draw data shows, rebuilt each `render`; kept for its capacity.
+sampled: std.ArrayList(Gpu.OffscreenTarget.Handle) = .empty,
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
 
@@ -66,10 +77,22 @@ comptime {
     std.debug.assert(@sizeOf(ig.DrawIdx) == 2);
 }
 
+pub const Options = struct {
+    /// How the app's images are filtered — see `image_sampler`. ImGui's own text stays linear.
+    image_filter: Gpu.Sampler.Filter = .linear,
+};
+
 /// Must be called with an ImGui context current — `Gui.init` does that.
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.RenderTarget) !Renderer {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.RenderTarget, options: Options) !Renderer {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
+    const image_sampler = try gpu.createSampler(.{
+        .min_filter = options.image_filter,
+        .mag_filter = options.image_filter,
+        .address_u = .clamp_to_edge,
+        .address_v = .clamp_to_edge,
+    });
+    errdefer gpu.destroySampler(image_sampler);
 
     const color_format = switch (try output.getFormat(gpu)) {
         .color => |color| color,
@@ -106,6 +129,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
         .output = output,
         .decode_srgb = color_format.isSrgb(),
         .sampler = sampler,
+        .image_sampler = image_sampler,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
@@ -122,9 +146,11 @@ pub fn deinit(self: *Renderer) void {
     var it = self.owned.valueIterator();
     while (it.next()) |texture| self.gpu.destroyTexture(texture.*);
     self.owned.deinit(self.allocator);
+    self.sampled.deinit(self.allocator);
     if (self.buffer) |buffer| self.gpu.destroyBuffer(buffer);
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
+    self.gpu.destroySampler(self.image_sampler);
     self.gpu.destroySampler(self.sampler);
 }
 
@@ -133,6 +159,27 @@ pub fn deinit(self: *Renderer) void {
 /// created it, and the id is valid until it is destroyed.
 pub fn textureId(self: *Renderer, texture: Gpu.Texture.Handle) !ig.TextureID {
     return idForIndex(try self.gpu.textureIndex(texture));
+}
+
+/// The id ImGui's draw data uses for a sampled offscreen target: its handle, tagged in the top bit. A
+/// texture id is a table index plus one and never reaches that bit (`max_textures` is far below it),
+/// so the two cannot collide. The target must be created `sampled`, in the output's colour encoding
+/// — an `_srgb` target for an sRGB output — or the image shows washed out.
+pub fn offscreenTextureId(target: Gpu.OffscreenTarget.Handle) ig.TextureID {
+    return offscreen_tag | @as(ig.TextureID, target.value);
+}
+
+const offscreen_tag: ig.TextureID = 1 << 63;
+
+const Source = union(enum) {
+    /// An index in the device's global texture table.
+    texture: u32,
+    offscreen: Gpu.OffscreenTarget.Handle,
+};
+
+fn sourceOf(id: ig.TextureID) !Source {
+    if (id & offscreen_tag != 0) return .{ .offscreen = .{ .value = @intCast(id & ~offscreen_tag) } };
+    return .{ .texture = try indexForId(id) };
 }
 
 /// Record `draw_data` into `frame`, drawn over whatever the output already holds.
@@ -177,11 +224,26 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
         try cmd.endBufferWrite(write);
     }
 
+    // Every offscreen target the frame shows, once each: the pass lists them so they are moved to
+    // `shader_read` before it begins, the only point dynamic rendering allows.
+    self.sampled.clearRetainingCapacity();
+    for (lists) |list| for (list.*.cmd_buffer.data[0..@intCast(list.*.cmd_buffer.size)]) |*draw_cmd| {
+        switch (try sourceOf(draw_cmd.getTexID())) {
+            .offscreen => |target| {
+                for (self.sampled.items) |listed| {
+                    if (listed.eql(target)) break;
+                } else try self.sampled.append(self.allocator, target);
+            },
+            .texture => {},
+        }
+    };
+
     const size = try self.output.getSize(self.gpu);
     cmd.beginRenderPass(.{
         // No clear: this draws over the scene already presented to the output.
         .color_attachments = &.{.{ .target = self.output, .clear_value = null }},
         .depth_stencil_attachment = null,
+        .sampled_targets = self.sampled.items,
         .size = size,
     }) catch |err| switch (err) {
         // A surface out of date mid-resize, as in the blit pass (`renderer2d/BlitPass.zig`): skip the frame, it rebuilds.
@@ -204,8 +266,10 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
         .vertex_base = 0,
         .texture_index = 0,
         .decode_srgb = @intFromBool(self.decode_srgb),
-        .sampler_index = try self.gpu.samplerIndex(self.sampler),
+        .sampler_index = 0,
     };
+    const imgui_sampler = try self.gpu.samplerIndex(self.sampler);
+    const app_sampler = try self.gpu.samplerIndex(self.image_sampler);
 
     var list_vertex_base: u32 = 0;
     var list_index_base: u32 = 0;
@@ -216,7 +280,14 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
             try cmd.setScissor(clip);
 
             push.vertex_base = list_vertex_base + draw_cmd.vtx_offset;
-            push.texture_index = try indexForId(draw_cmd.getTexID());
+            const id = draw_cmd.getTexID();
+            push.texture_index = switch (try sourceOf(id)) {
+                .texture => |index| index,
+                // Resolved here, while recording: which frame slot's image this frame reads.
+                .offscreen => |target| try cmd.offscreenTextureIndex(target),
+            };
+            // ImGui's own textures — the font atlas — are the ones it asked this renderer to make.
+            push.sampler_index = if (self.owned.contains(id)) imgui_sampler else app_sampler;
             try cmd.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push));
             try cmd.draw(draw_cmd.elem_count, 1, list_index_base + draw_cmd.idx_offset, 0);
         }
@@ -360,6 +431,15 @@ test "a clip rectangle entirely outside the output, or empty, is skipped" {
     const output = math.Size2Du{ .width = 200, .height = 100 };
     try std.testing.expectEqual(@as(?math.Recti, null), clipRect(.{ .x = -50, .y = 0, .z = -10, .w = 50 }, .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 1 }, output));
     try std.testing.expectEqual(@as(?math.Recti, null), clipRect(.{ .x = 30, .y = 30, .z = 30, .w = 60 }, .{ .x = 0, .y = 0 }, .{ .x = 1, .y = 1 }, output));
+}
+
+test "an offscreen target's id carries its handle and never reads as a texture's" {
+    const target: Gpu.OffscreenTarget.Handle = .{ .value = 5 };
+    const id = offscreenTextureId(target);
+    try std.testing.expect((try sourceOf(id)).offscreen.eql(target));
+    // A texture's id is untouched by the tag, at the top of what a table could hold and beyond.
+    try std.testing.expectEqual(@as(u32, 41), (try sourceOf(idForIndex(41))).texture);
+    try std.testing.expectEqual(@as(u32, std.math.maxInt(u32) - 1), (try sourceOf(idForIndex(std.math.maxInt(u32) - 1))).texture);
 }
 
 test "texture ids keep zero for ImGui's invalid id" {

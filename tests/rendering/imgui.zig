@@ -73,7 +73,7 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
-    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output });
+    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output }, .{});
     defer renderer.deinit();
 
     for (0..frames) |frame_number| {
@@ -103,6 +103,147 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     try expectProbes(pixels, output_format.isSrgb());
     const reference_path, const actual_path = referencePaths(output_format.isSrgb());
     try reference.expect(allocator, size, pixels, reference_path, actual_path);
+}
+
+test "an offscreen target drawn as an ImGui image shows the frame that rendered it, at depth 3" {
+    try expectImage(3);
+}
+
+/// A scene rendered into a sampled offscreen target and shown with `addImage` — the editor's viewport.
+///
+/// Each frame clears the target, as a scene renders into it, then draws it as an image over a black
+/// output. Earlier frames clear it to a magenta decoy in their own slots; only the last frame's colour
+/// may come back. That catches a renderer that reads another frame slot's image (the id resolved
+/// outside `offscreenTextureIndex`), and one that never moves the target out of its attachment layout
+/// (left out of `sampled_targets`) on a driver that cares.
+fn expectImage(comptime frames: u32) !void {
+    const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    defer ig.destroyContext(context);
+    const io = ig.getIO().?;
+    io.ini_filename = null;
+    io.display_size = .{ .x = 64, .y = 64 };
+    io.display_framebuffer_scale = .{ .x = 1, .y = 1 };
+    io.delta_time = 1.0 / 60.0;
+
+    const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
+    const output = try gpu.createOffscreenTarget(output_desc);
+    defer gpu.destroyOffscreenTarget(output);
+    // In the output's encoding, as an image shown on it must be.
+    const image = try gpu.createOffscreenTarget(.{ .size = .{ .width = 8, .height = 8 }, .format = .{ .color = .r8g8b8a8_srgb }, .sampled = true });
+    defer gpu.destroyOffscreenTarget(image);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    defer gpu.destroyBuffer(readback);
+
+    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output }, .{});
+    defer renderer.deinit();
+
+    for (0..frames) |frame_number| {
+        const is_last = frame_number == frames - 1;
+        ig.newFrame();
+        const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
+        draw_list.addImage(.{ ._tex_data = null, ._tex_id = imgui.Renderer.offscreenTextureId(image) }, .{ .x = 8, .y = 8 }, .{ .x = 40, .y = 40 });
+        ig.render();
+
+        const frame = try backend.beginRendering();
+        errdefer vulkan.testing.abandonFrame(backend);
+        const cmd = try frame.commandBuffer();
+        // The "scene": linear (1, 0.2158, 0) on the real frame, which encodes to (255, 128, 0).
+        const scene_colour: [4]f32 = if (is_last) .{ 1, 0.2158, 0, 1 } else .{ 1, 0, 1, 1 };
+        try cmd.beginRenderPass(.{
+            .color_attachments = &.{.{ .target = .{ .offscreen = image }, .clear_value = .{ .float = scene_colour } }},
+            .depth_stencil_attachment = null,
+            .size = .{ .width = 8, .height = 8 },
+        });
+        cmd.endRenderPass();
+        try cmd.beginRenderPass(.{
+            .color_attachments = &.{.{ .target = .{ .offscreen = output }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
+            .depth_stencil_attachment = null,
+            .size = size,
+        });
+        cmd.endRenderPass();
+        try renderer.render(frame, ig.getDrawData().?);
+        if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
+        try backend.endRendering();
+        try backend.submit();
+    }
+
+    const pixels = try gpu.readbackBytes(readback);
+    try expectPixels(pixels, &.{
+        .{ .column = 24, .row = 24, .rgba = .{ 255, 128, 0, 255 }, .what = "the image shows this frame's scene" },
+        .{ .column = 50, .row = 50, .rgba = .{ 0, 0, 0, 255 }, .what = "outside the image" },
+    });
+}
+
+test "an app image is sampled with the app's filter, and nearest keeps a texel boundary hard" {
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    defer ig.destroyContext(context);
+    const io = ig.getIO().?;
+    io.ini_filename = null;
+    io.display_size = .{ .x = 64, .y = 64 };
+    io.display_framebuffer_scale = .{ .x = 1, .y = 1 };
+    io.delta_time = 1.0 / 60.0;
+
+    const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
+    const output = try gpu.createOffscreenTarget(output_desc);
+    defer gpu.destroyOffscreenTarget(output);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    defer gpu.destroyBuffer(readback);
+
+    // Two texels, red then blue.
+    const texture = try gpu.createTexture(.{ .size = .{ .width = 2, .height = 1 }, .format = .r8g8b8a8_srgb });
+    defer gpu.destroyTexture(texture);
+    try gpu.uploadTextureSlice(texture, .{ .size = .{ .width = 2, .height = 1 } }, &.{ 255, 0, 0, 255, 0, 0, 255, 255 });
+
+    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output }, .{ .image_filter = .nearest });
+    defer renderer.deinit();
+
+    ig.newFrame();
+    const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
+    // Each texel 16 px wide: columns 8..23 red, 24..39 blue.
+    draw_list.addImage(.{ ._tex_data = null, ._tex_id = try renderer.textureId(texture) }, .{ .x = 8, .y = 8 }, .{ .x = 40, .y = 24 });
+    ig.render();
+
+    const frame = try backend.beginRendering();
+    errdefer vulkan.testing.abandonFrame(backend);
+    const cmd = try frame.commandBuffer();
+    try cmd.beginRenderPass(.{
+        .color_attachments = &.{.{ .target = .{ .offscreen = output }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
+        .depth_stencil_attachment = null,
+        .size = size,
+    });
+    cmd.endRenderPass();
+    try renderer.render(frame, ig.getDrawData().?);
+    try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
+    try backend.endRendering();
+    try backend.submit();
+
+    const pixels = try gpu.readbackBytes(readback);
+    // Column 22 samples u = 14.5 / 32, a texel coordinate of 0.906 — under linear, 41% of the way to
+    // the blue texel's centre, so purple. Nearest keeps it red, and column 25 blue.
+    try expectPixels(pixels, &.{
+        .{ .column = 22, .row = 16, .rgba = .{ 255, 0, 0, 255 }, .what = "red, right up to the boundary" },
+        .{ .column = 25, .row = 16, .rgba = .{ 0, 0, 255, 255 }, .what = "blue, right after it" },
+    });
+}
+
+fn expectPixels(pixels: []const u8, probes: []const Probe) !void {
+    var failures: usize = 0;
+    for (probes) |probe| {
+        const got = pixels[(probe.row * size.width + probe.column) * 4 ..][0..4];
+        if (!reference.withinTolerance(got, &probe.rgba)) {
+            failures += 1;
+            std.debug.print("probe '{s}' at ({}, {}): got {any}, expected {any}\n", .{ probe.what, probe.column, probe.row, got.*, probe.rgba });
+        }
+    }
+    if (failures > 0) return error.ProbeMismatch;
 }
 
 fn rgba(r: u8, g: u8, b: u8, a: u8) u32 {
