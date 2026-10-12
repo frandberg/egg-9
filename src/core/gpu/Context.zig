@@ -171,6 +171,14 @@ pub fn uploadTextureSlice(self: Context, texture_handle: Texture.Handle, desc: T
     try self.endTextureWrite(write);
 }
 
+/// The texture's element in the device's global texture table: what a shader indexes
+/// `u_textures[]` with (`src/core/gpu/bindless.glsl`). Assigned at `createTexture`, stable until
+/// `destroyTexture`, and the same for every pipeline — there is one table per device, not one per
+/// render system. Push it as a shader constant or store it in per-draw data.
+pub fn textureIndex(self: Context, texture_handle: Texture.Handle) !u32 {
+    return try self.vtab.textureIndex(self.ctx, texture_handle);
+}
+
 pub fn destroyTexture(self: Context, texture_handle: Texture.Handle) void {
     self.vtab.destroyTexture(self.ctx, texture_handle);
 }
@@ -179,6 +187,11 @@ pub fn createSampler(self: Context, desc: Sampler.Desc) !Sampler.Handle {
     const sampler_handle = Sampler.Handle.next();
     try self.vtab.createSampler(self.ctx, sampler_handle, desc);
     return sampler_handle;
+}
+
+/// The sampler's element in the device's global sampler table, `u_samplers[]`. As `textureIndex`.
+pub fn samplerIndex(self: Context, sampler_handle: Sampler.Handle) !u32 {
+    return try self.vtab.samplerIndex(self.ctx, sampler_handle);
 }
 
 pub fn destroySampler(self: Context, sampler_handle: Sampler.Handle) void {
@@ -216,24 +229,6 @@ pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandl
 
 pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: []const ShaderData.Write) !void {
     try self.vtab.writeShaderData(self.ctx, set_handle, writes);
-}
-
-/// Put every one of `target`'s per-frame images into a bindless binding, as one run.
-///
-/// An offscreen target is one image per frame in flight, so a single descriptor cannot name it —
-/// which is why a plain `writeShaderData` rejects one. All of them go into the table instead, and
-/// `CommandBuffer.offscreenTextureIndex` says which element the recording frame should sample.
-///
-/// **The backend chooses where.** A caller naming an element would have to know how many the run
-/// consumes, and the frame depth is deliberately invisible up here. Idempotent, so this can be
-/// called every frame without tracking anything.
-pub fn writeOffscreenTarget(
-    self: Context,
-    set_handle: ShaderData.SetHandle,
-    binding: u32,
-    target: OffscreenTarget.Handle,
-) !void {
-    try self.vtab.writeOffscreenTarget(self.ctx, set_handle, binding, target);
 }
 
 pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
@@ -331,8 +326,10 @@ pub const VTab = struct {
     beginTextureWrite: *const fn (*anyopaque, Texture.Handle, Texture.UploadDesc) anyerror!Texture.WriteDesc,
     endTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) anyerror!void,
     cancelTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) void,
+    textureIndex: *const fn (*anyopaque, Texture.Handle) anyerror!u32,
     destroyTexture: *const fn (*anyopaque, Texture.Handle) void,
     createSampler: *const fn (*anyopaque, Sampler.Handle, Sampler.Desc) anyerror!void,
+    samplerIndex: *const fn (*anyopaque, Sampler.Handle) anyerror!u32,
     destroySampler: *const fn (*anyopaque, Sampler.Handle) void,
     createShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutHandle, ShaderData.LayoutDesc) anyerror!void,
     destroyShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutHandle) void,
@@ -340,7 +337,6 @@ pub const VTab = struct {
     destroyShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle) void,
     allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!void,
     writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
-    writeOffscreenTarget: *const fn (*anyopaque, ShaderData.SetHandle, u32, OffscreenTarget.Handle) anyerror!void,
     freeShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle) void,
     createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle, PipelineLayout.Desc) anyerror!void,
     destroyPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle) void,

@@ -6,7 +6,6 @@ const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const SceneTarget = @import("SceneTarget.zig");
-const TextureTable = @import("TextureTable.zig");
 
 const FullscreenPass = @This();
 
@@ -31,42 +30,34 @@ output: rendering.RenderTarget,
 /// shader must. `Swapchain` prefers an sRGB surface and virtually every device offers one, which is
 /// exactly why the other branch would rot untested if it were implicit — so it is explicit.
 encode_srgb: bool,
-/// The persistent set: sampler at binding 0, a small bindless table at binding 1.
+/// Clamped and linear: a 1:1 copy samples texel centres, where linear and nearest agree, and
+/// clamping keeps the far edge from wrapping into the boundary row.
 ///
-/// This used to be a transient set allocated and written every frame, because the source is an
-/// offscreen target — one image per frame slot — and a plain persistent descriptor would have pinned
-/// one frame's image. The table holds every slot's image and the recorder picks between them, which
-/// is what let the whole transient-descriptor path go.
-sources: TextureTable,
+/// The source itself needs nothing written: a sampled offscreen target has a run in the device's
+/// global texture table from creation, one element per frame slot, and the recorder says which is
+/// current (`CommandBuffer.offscreenTextureIndex`).
+sampler: Gpu.Sampler.Handle,
 
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
-
-/// Table elements. Each source costs `max_frames_in_flight` of them, so this holds several distinct
-/// sources at any sane frame depth — more than a scene-to-screen blit will ever want.
-const max_source_slots = 32;
 
 /// What the fragment shader reads as a push constant.
 const Params = extern struct {
     /// Non-zero when the output is not an sRGB format and this pass must encode itself.
     encode_srgb: u32,
-    /// Which table element to sample — the source's base slot plus the recording frame's.
+    /// Which global table element to sample — the source's run plus the recording frame's slot.
     source_index: u32,
+    sampler_index: u32,
 };
 
 pub fn init(gpu: Gpu.Context, output: rendering.RenderTarget) !FullscreenPass {
-    // Clamped, so the edges of a 1:1 blit never wrap; linear, which a texel-centred 1:1 copy does
-    // not distinguish from nearest.
-    const sources = try TextureTable.init(gpu, max_source_slots, .{
-        .address_u = .clamp_to_edge,
-        .address_v = .clamp_to_edge,
-    });
-    errdefer sources.deinit(gpu);
+    const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
+    errdefer gpu.destroySampler(sampler);
 
     const encode_srgb = !(try outputColorFormat(gpu, output)).isSrgb();
 
     const pipeline_layout = try gpu.createPipelineLayout(.{
-        .shader_data_layouts = &.{sources.layout},
+        .global_tables = true,
         .shader_constants = &.{.{
             .offset = 0,
             .size = @sizeOf(Params),
@@ -82,7 +73,7 @@ pub fn init(gpu: Gpu.Context, output: rendering.RenderTarget) !FullscreenPass {
         .gpu = gpu,
         .output = output,
         .encode_srgb = encode_srgb,
-        .sources = sources,
+        .sampler = sampler,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
@@ -91,7 +82,7 @@ pub fn init(gpu: Gpu.Context, output: rendering.RenderTarget) !FullscreenPass {
 pub fn deinit(self: *FullscreenPass) void {
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
-    self.sources.deinit(self.gpu);
+    self.gpu.destroySampler(self.sampler);
 }
 
 /// Copy `source`'s colour image over the whole output.
@@ -113,19 +104,12 @@ pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !
 
     try cmd_buffer.bindPipeline(self.pipeline);
 
-    // Already populated: the sampler at `init`, and each source's images the first time it is seen.
-    try cmd_buffer.bindShaderData(self.pipeline_layout, 0, self.sources.set);
-
-    // Idempotent, so this needs no tracking here: the backend places a target's run once and keeps
-    // it until the target is destroyed, at which point the run goes back on its free list — which is
-    // what stops a window drag from exhausting the table. A `SceneTarget` resize yields a new handle, which simply gets a run of its own.
-    try self.gpu.writeOffscreenTarget(self.sources.set, 1, source.color);
-
     const params = Params{
         .encode_srgb = @intFromBool(self.encode_srgb),
         // Resolved fresh every frame from the *current* handle, which is why a `SceneTarget` resize
-        // needs nothing here: a new handle simply gets a new run of slots above.
-        .source_index = try cmd_buffer.offscreenTextureIndex(self.sources.set, source.color),
+        // needs nothing here: the new images got a run of their own when they were created.
+        .source_index = try cmd_buffer.offscreenTextureIndex(source.color),
+        .sampler_index = try self.gpu.samplerIndex(self.sampler),
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
 

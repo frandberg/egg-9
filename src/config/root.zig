@@ -18,6 +18,15 @@ pub const VulkanConfig = struct {
     /// Marking the field `comptime` would pin it to this default and no app could pick 1, 2 or 4 —
     /// the opposite of the point.
     max_frames_in_flight: u32 = 3,
+    /// Elements in the device's global texture table: every texture takes one, every sampled
+    /// offscreen target one per frame in flight. About 16 bytes of descriptor each, and unwritten
+    /// elements cost nothing at draw time, so this is sized generously rather than tuned. Exhausting
+    /// it is `error.TextureTableFull` at creation, never a silent cap. Checked against the device's
+    /// update-after-bind limit when the backend starts.
+    max_textures: u32 = 16384,
+    /// Elements in the global sampler table. A renderer needs a handful (linear and nearest, clamped
+    /// and repeating); this leaves room for systems that want their own.
+    max_samplers: u32 = 64,
 };
 
 pub const GlfwConfig = struct {};

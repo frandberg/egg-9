@@ -6,6 +6,8 @@ const core = @import("../core.zig");
 const Gpu = engine_core.Gpu;
 
 handle: vk.Sampler,
+/// Its element in the global sampler table (`GlobalTables`), set by `ResourceManager` once written.
+table_index: u32 = undefined,
 
 const Sampler = @This();
 

@@ -60,7 +60,16 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             var transfer_ctx = try TransferContext.init(allocator, core_handles, .{});
             errdefer transfer_ctx.deinit();
 
-            var resource_manager = ResourceManager(frames).init(allocator, core_handles);
+            // The global tables are sized here, once, and checked against what the device can bind:
+            // asking for more would otherwise fail inside descriptor-set-layout creation, where the
+            // numbers no longer appear.
+            const device_limits = vulkan_core.limits();
+            if (cfg.max_textures > device_limits.max_bindless_textures) return error.TextureTableTooLarge;
+            if (cfg.max_samplers > device_limits.max_bindless_samplers) return error.SamplerTableTooLarge;
+            var resource_manager = try ResourceManager(frames).init(allocator, core_handles, .{
+                .textures = cfg.max_textures,
+                .samplers = cfg.max_samplers,
+            });
             errdefer resource_manager.deinit();
 
             var render_ctx: if (cfg.enable_rendering) RenderContext(frames) else void = if (cfg.enable_rendering)
@@ -335,6 +344,11 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             self.resource_manager.cancelTextureWrite(&self.transfer_ctx, write);
         }
 
+        fn textureIndex(ctx: *anyopaque, texture_handle: Gpu.Texture.Handle) anyerror!u32 {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            return try self.resource_manager.textureIndex(texture_handle);
+        }
+
         fn destroyTexture(ctx: *anyopaque, texture_handle: Gpu.Texture.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             self.lockUploads();
@@ -355,6 +369,11 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         fn createSampler(ctx: *anyopaque, sampler_handle: Gpu.Sampler.Handle, desc: Gpu.Sampler.Desc) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.createSampler(sampler_handle, desc);
+        }
+
+        fn samplerIndex(ctx: *anyopaque, sampler_handle: Gpu.Sampler.Handle) anyerror!u32 {
+            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            return try self.resource_manager.samplerIndex(sampler_handle);
         }
 
         fn destroySampler(ctx: *anyopaque, sampler_handle: Gpu.Sampler.Handle) void {
@@ -390,11 +409,6 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
         fn writeShaderData(ctx: *anyopaque, set_handle: Gpu.ShaderData.SetHandle, writes: []const Gpu.ShaderData.Write) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             try self.resource_manager.writeShaderData(set_handle, writes);
-        }
-
-        fn writeOffscreenTarget(ctx: *anyopaque, set_handle: Gpu.ShaderData.SetHandle, binding: u32, target: Gpu.OffscreenTarget.Handle) anyerror!void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.writeOffscreenTarget(set_handle, binding, target);
         }
 
         fn freeShaderDataSet(ctx: *anyopaque, set_handle: Gpu.ShaderData.SetHandle) void {
@@ -484,11 +498,13 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             .createReadbackBuffer = &createReadbackBuffer,
             .readbackBytes = &readbackBytes,
             .createTexture = &createTexture,
+            .textureIndex = &textureIndex,
             .beginTextureWrite = &beginTextureWrite,
             .endTextureWrite = &endTextureWrite,
             .cancelTextureWrite = &cancelTextureWrite,
             .destroyTexture = &destroyTexture,
             .createSampler = &createSampler,
+            .samplerIndex = &samplerIndex,
             .destroySampler = &destroySampler,
             .createShaderDataLayout = &createShaderDataLayout,
             .destroyShaderDataLayout = &destroyShaderDataLayout,
@@ -496,7 +512,6 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             .destroyShaderDataSetPool = &destroyShaderDataSetPool,
             .allocateShaderDataSet = &allocateShaderDataSet,
             .writeShaderData = &writeShaderData,
-            .writeOffscreenTarget = &writeOffscreenTarget,
             .freeShaderDataSet = &freeShaderDataSet,
             .createPipelineLayout = &createPipelineLayout,
             .destroyPipelineLayout = &destroyPipelineLayout,

@@ -13,6 +13,7 @@ const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
 const ShaderData = @import("ShaderData.zig");
 const Target = @import("Target.zig");
+const GlobalTables = @import("GlobalTables.zig");
 const Queue = @import("../Queue.zig");
 const TransferContext = @import("../TransferContext.zig");
 const Swapchain = @import("Swapchain.zig").Swapchain;
@@ -42,39 +43,6 @@ pub fn ResourceManager(comptime frames: u32) type {
         const SwapchainMap = std.AutoHashMapUnmanaged(Gpu.Surface.Handle, Swapchain(frames));
         const OffscreenTargetMap = std.AutoHashMapUnmanaged(Gpu.OffscreenTarget.Handle, Target.OffscreenTarget(frames));
 
-        /// An offscreen target is one image *per frame in flight*, so putting one into a bindless
-        /// binding consumes `frames` consecutive elements rather than one. These three track that:
-        /// which run a target was given, how far each binding's high-water mark has advanced, and
-        /// which runs destroyed targets handed back.
-        const OffscreenPlacementKey = struct {
-            set: Gpu.ShaderData.SetHandle,
-            target: Gpu.OffscreenTarget.Handle,
-        };
-        /// The binding travels with the base because giving a run back needs to know whose space it
-        /// came from.
-        const OffscreenPlacement = struct {
-            base: u32,
-            binding: u32,
-        };
-        const OffscreenPlacementMap = std.AutoArrayHashMapUnmanaged(OffscreenPlacementKey, OffscreenPlacement);
-        /// Where the next *fresh* run may start, per binding. Runs below it that nothing holds are on
-        /// `offscreen_free_runs`.
-        const OffscreenBindingKey = struct {
-            set: Gpu.ShaderData.SetHandle,
-            binding: u32,
-        };
-        const OffscreenNextSlotMap = std.AutoArrayHashMapUnmanaged(OffscreenBindingKey, u32);
-        /// Runs handed back by destroyed targets, reused before the cursor advances. Without this a
-        /// window resize leaks a run per recreation and eventually exhausts the binding.
-        ///
-        /// A flat list rather than a list per binding: there is one entry per live target per set, so
-        /// a scan costs nothing, and a single `ensureUnusedCapacity` up front is what lets a release
-        /// hand a run back without being able to fail.
-        const OffscreenFreeRun = struct {
-            key: OffscreenBindingKey,
-            base: u32,
-        };
-
         const BufferHandle = Gpu.Buffer.Handle;
 
         allocator: std.mem.Allocator,
@@ -91,14 +59,15 @@ pub fn ResourceManager(comptime frames: u32) type {
         pipeline_layouts: PipelineLayoutMap = .empty,
         pipelines: PipelineMap = .empty,
         offscreen_targets: OffscreenTargetMap = .empty,
-        offscreen_placements: OffscreenPlacementMap = .empty,
-        offscreen_next_slot: OffscreenNextSlotMap = .empty,
-        offscreen_free_runs: std.ArrayListUnmanaged(OffscreenFreeRun) = .empty,
+        /// Every texture, sampler and sampled offscreen target has an element here — see
+        /// `GlobalTables`.
+        global_tables: GlobalTables,
 
-        pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) Self {
+        pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles, capacity: GlobalTables.Capacity) !Self {
             return .{
                 .allocator = allocator,
                 .core_handles = core_handles,
+                .global_tables = try .init(&core_handles, capacity),
             };
         }
 
@@ -110,9 +79,6 @@ pub fn ResourceManager(comptime frames: u32) type {
                 kv.value_ptr.destroy(&self.core_handles);
             }
             self.offscreen_targets.deinit(self.allocator);
-            self.offscreen_placements.deinit(self.allocator);
-            self.offscreen_next_slot.deinit(self.allocator);
-            self.offscreen_free_runs.deinit(self.allocator);
 
             var swapchain_it = self.swapchains.iterator();
             while (swapchain_it.next()) |kv| {
@@ -164,6 +130,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
             self.buffers.deinit(self.allocator);
             self.active_writes.deinit(self.allocator);
+            self.global_tables.deinit(self.allocator, &self.core_handles);
         }
 
         /// One allocation, written through the transfer queue and shared by every frame. Nothing rewrites
@@ -434,10 +401,21 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn createTexture(self: *Self, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.Desc) !void {
             if (self.textures.contains(texture_handle)) return error.TextureAlreadyExists;
 
-            const texture = try Texture.create(&self.core_handles, desc);
+            var texture = try Texture.create(&self.core_handles, desc);
             errdefer texture.destroy(&self.core_handles);
 
-            try self.textures.put(self.allocator, texture_handle, texture);
+            // Reserve, write, commit: the map slot and the table element are bought first, so nothing
+            // after the descriptor write can fail and leave an element written with no owner.
+            try self.textures.ensureUnusedCapacity(self.allocator, 1);
+            texture.table_index = self.global_tables.textures.take(1) catch return error.TextureTableFull;
+            self.global_tables.writeTextures(&self.core_handles, texture.table_index, &.{texture.image.view});
+            self.textures.putAssumeCapacity(texture_handle, texture);
+        }
+
+        /// The texture's element in the global table, stable from creation to destruction.
+        pub fn textureIndex(self: *const Self, texture_handle: Gpu.Texture.Handle) !u32 {
+            const texture = self.textures.getPtr(texture_handle) orelse return error.TextureNotFound;
+            return texture.table_index;
         }
 
         pub fn getTexture(self: *const Self, texture_handle: Gpu.Texture.Handle) ?*Texture {
@@ -470,6 +448,12 @@ pub fn ResourceManager(comptime frames: u32) type {
                 log.err("failed to wait for device idle before destroying texture: {}", .{err});
             };
 
+            // After the wait, so no frame can still sample the element when it is handed out again.
+            // The descriptor is left naming the destroyed view: harmless, since the binding is
+            // partially bound and nothing samples an element it was not given.
+            self.global_tables.textures.give(self.allocator, texture.table_index, 1) catch |err| {
+                log.err("texture table element {} not reclaimed: {}", .{ texture.table_index, err });
+            };
             texture.destroy(&self.core_handles);
         }
 
@@ -528,10 +512,19 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn createSampler(self: *Self, sampler_handle: Gpu.Sampler.Handle, desc: Gpu.Sampler.Desc) !void {
             if (self.samplers.contains(sampler_handle)) return error.SamplerAlreadyExists;
 
-            const sampler = try Sampler.create(&self.core_handles, desc);
+            var sampler = try Sampler.create(&self.core_handles, desc);
             errdefer sampler.destroy(&self.core_handles);
 
-            try self.samplers.put(self.allocator, sampler_handle, sampler);
+            try self.samplers.ensureUnusedCapacity(self.allocator, 1);
+            sampler.table_index = self.global_tables.samplers.take(1) catch return error.SamplerTableFull;
+            self.global_tables.writeSampler(&self.core_handles, sampler.table_index, sampler.handle);
+            self.samplers.putAssumeCapacity(sampler_handle, sampler);
+        }
+
+        /// The sampler's element in the global sampler table, stable from creation to destruction.
+        pub fn samplerIndex(self: *const Self, sampler_handle: Gpu.Sampler.Handle) !u32 {
+            const sampler = self.samplers.getPtr(sampler_handle) orelse return error.SamplerNotFound;
+            return sampler.table_index;
         }
 
         pub fn getSampler(self: *const Self, sampler_handle: Gpu.Sampler.Handle) ?*Sampler {
@@ -549,6 +542,9 @@ pub fn ResourceManager(comptime frames: u32) type {
             // holds it is read by in-flight frames. See `destroyPipeline`.
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying sampler: {}", .{err});
+            };
+            self.global_tables.samplers.give(self.allocator, sampler.table_index, 1) catch |err| {
+                log.err("sampler table element {} not reclaimed: {}", .{ sampler.table_index, err });
             };
             sampler.destroy(&self.core_handles);
         }
@@ -651,108 +647,26 @@ pub fn ResourceManager(comptime frames: u32) type {
             try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved.items);
         }
 
-        /// Put every one of `target`'s per-frame images into a bindless binding, as one run.
+        /// The global table element naming `target`'s image for the frame recording in slot
+        /// `frame_index`: the run's base plus the slot.
         ///
-        /// **The backend picks where.** The caller never names an element, which is what keeps the
-        /// frame depth invisible above this boundary — a caller choosing a base would have to know
-        /// how many elements the run consumes. Idempotent: a target already in this binding is left
-        /// where it is, so callers can call this every frame without tracking anything.
-        pub fn writeOffscreenTarget(
-            self: *Self,
-            set_handle: Gpu.ShaderData.SetHandle,
-            binding_index: u32,
-            target_handle: Gpu.OffscreenTarget.Handle,
-        ) !void {
-            const set = self.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
-            const layout = self.getShaderDataLayout(set.layout_handle) orelse return error.ShaderDataLayoutNotFound;
-            const binding = layout.binding(binding_index) orelse return error.ShaderDataBindingNotFound;
-            if (!binding.bindless) return error.OffscreenTargetNeedsBindlessBinding;
-
+        /// The run was placed when the target was created; the backend adds the frame slot here.
+        /// Doing that addition below the interface rather than handing the caller a slot number is
+        /// what keeps the app from ever learning how many frames are in flight.
+        pub fn offscreenTextureIndex(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, frame_index: usize) !u32 {
             const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
-            if (!target.sampled) return error.OffscreenTargetNotSampled;
-
-            const placement_key = OffscreenPlacementKey{ .set = set_handle, .target = target_handle };
-            if (self.offscreen_placements.contains(placement_key)) return;
-
-            const binding_key = OffscreenBindingKey{ .set = set_handle, .binding = binding_index };
-
-            // A run handed back by a destroyed target first; only then fresh ground. Noted, not taken:
-            // the descriptor write below can fail, and taking it here is how the earlier version lost
-            // a run when it did.
-            var free_index: ?usize = null;
-            var base: u32 = self.offscreen_next_slot.get(binding_key) orelse 0;
-            for (self.offscreen_free_runs.items, 0..) |free_run, i| {
-                if (std.meta.eql(free_run.key, binding_key)) {
-                    free_index = i;
-                    base = free_run.base;
-                    break;
-                }
-            }
-            if (base + frames > binding.count) return error.OffscreenTableFull;
-
-            // Bought before anything is recorded, so the bookkeeping at the end cannot fail — and
-            // neither can the `releaseOffscreenRuns` that eventually hands this run back. A recycled
-            // run already occupies a free-list slot, so it does not need another.
-            try self.offscreen_placements.ensureUnusedCapacity(self.allocator, 1);
-            try self.offscreen_next_slot.ensureUnusedCapacity(self.allocator, 1);
-            if (free_index == null) try self.offscreen_free_runs.ensureUnusedCapacity(self.allocator, 1);
-
-            var arena_state = std.heap.ArenaAllocator.init(self.allocator);
-            defer arena_state.deinit();
-            const arena = arena_state.allocator();
-
-            const resolved = try arena.alloc(ShaderData.ResolvedWrite, frames);
-            for (resolved, 0..) |*write, slot| {
-                write.* = .{
-                    .binding = binding_index,
-                    .array_element = base + @as(u32, @intCast(slot)),
-                    .value = .{ .texture = .{ .image_view = target.imageForFrame(slot).view } },
-                };
-            }
-
-            // The only fallible step past this point, and nothing has been recorded yet, so a failure
-            // here leaves the run exactly as available as it was.
-            try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved);
-
-            if (free_index) |index| {
-                _ = self.offscreen_free_runs.swapRemove(index);
-            } else {
-                self.offscreen_next_slot.putAssumeCapacity(binding_key, base + frames);
-            }
-            self.offscreen_placements.putAssumeCapacity(placement_key, .{ .base = base, .binding = binding_index });
-        }
-
-        /// The table element naming `target`'s image for the frame currently recording.
-        ///
-        /// The base element came from the write; the backend adds the frame slot. Doing that addition
-        /// here rather than handing the caller a slot number is what keeps the app from ever learning
-        /// how many frames are in flight.
-        pub fn offscreenTextureIndex(
-            self: *const Self,
-            set_handle: Gpu.ShaderData.SetHandle,
-            target_handle: Gpu.OffscreenTarget.Handle,
-            frame_index: usize,
-        ) !u32 {
-            const placement = self.offscreen_placements.get(.{
-                .set = set_handle,
-                .target = target_handle,
-            }) orelse return error.OffscreenTargetNotInShaderData;
-            return placement.base + @as(u32, @intCast(frame_index));
+            const base = target.table_base orelse return error.OffscreenTargetNotSampled;
+            return base + @as(u32, @intCast(frame_index));
         }
 
         /// The one place a sampled-image binding becomes a view.
         ///
-        /// An offscreen target is rejected rather than resolved: it is one image per frame slot, and a
-        /// descriptor write is not frame-scoped, so there is no single view to return.
-        /// `writeOffscreenTarget` is what puts every slot's image into a bindless run instead.
-        fn resolveTextureSourceView(self: *Self, source: Gpu.ShaderData.TextureSource) !vk.ImageView {
-            return switch (source) {
-                .texture => |texture_handle| blk: {
-                    const texture = self.textures.getPtr(texture_handle) orelse return error.TextureNotFound;
-                    break :blk texture.image.view;
-                },
-                .offscreen => error.OffscreenTargetNeedsBindlessBinding,
-            };
+        /// An offscreen target cannot be named here: it is one image per frame slot, and a descriptor
+        /// write is not frame-scoped. Shaders reach one through its global table run instead
+        /// (`offscreenTextureIndex`).
+        fn resolveTextureSourceView(self: *Self, texture_handle: Gpu.Texture.Handle) !vk.ImageView {
+            const texture = self.textures.getPtr(texture_handle) orelse return error.TextureNotFound;
+            return texture.image.view;
         }
 
         fn resolveShaderDataValue(self: *Self, value: Gpu.ShaderData.Value) !ShaderData.ResolvedValue {
@@ -809,17 +723,28 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            self.releaseOffscreenRunsForSet(set_handle);
             pool.free(&self.core_handles, set.handle, set.cost);
         }
 
         pub fn createOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) !void {
             if (self.offscreen_targets.contains(target_handle)) return error.OffscreenTargetAlreadyExists;
 
-            const target = try Target.OffscreenTarget(frames).create(&self.core_handles, desc);
+            var target = try Target.OffscreenTarget(frames).create(&self.core_handles, desc);
             errdefer target.destroy(&self.core_handles);
 
-            try self.offscreen_targets.put(self.allocator, target_handle, target);
+            // A sampled target goes into the global table now, as one run of `frames` elements — one
+            // per frame slot, which is what lets `offscreenTextureIndex` add the slot to a base. At
+            // creation rather than on first use, so a shader can sample it the first frame and no
+            // caller has anything to call.
+            try self.offscreen_targets.ensureUnusedCapacity(self.allocator, 1);
+            if (target.sampled) {
+                const base = self.global_tables.textures.take(frames) catch return error.TextureTableFull;
+                var views: [frames]vk.ImageView = undefined;
+                for (&views, 0..) |*view, slot| view.* = target.imageForFrame(slot).view;
+                self.global_tables.writeTextures(&self.core_handles, base, &views);
+                target.table_base = base;
+            }
+            self.offscreen_targets.putAssumeCapacity(target_handle, target);
         }
 
         pub fn destroyOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle) void {
@@ -835,87 +760,28 @@ pub fn ResourceManager(comptime frames: u32) type {
                 log.err("failed to wait for device idle before destroying offscreen target: {}", .{err});
             };
 
-            self.releaseOffscreenRunsForTarget(target_handle);
+            // Handed back after the wait, for the same reason as a texture's element. A resized scene
+            // target recreates its images, so without this every resize would walk the run further
+            // up the table until it filled.
+            if (target.table_base) |base| {
+                self.global_tables.textures.give(self.allocator, base, frames) catch |err| {
+                    log.err("offscreen table run at {} not reclaimed: {}", .{ base, err });
+                };
+            }
             target.destroy(&self.core_handles);
-        }
-
-        /// Give back every table run this target held, so a resize does not leak one per recreation.
-        ///
-        /// The descriptors are left pointing at the destroyed views. That is safe only because the
-        /// binding is partially-bound and nothing samples an element it was not handed an index for —
-        /// and the run is overwritten before it is handed out again.
-        /// Hand back every run `target` holds, in every set, for reuse.
-        ///
-        /// `SceneTarget.resize` destroys and recreates its target, so without this each resize leaks a
-        /// run and a handful of them exhaust the binding. The appends cannot fail: capacity for each
-        /// was reserved when the placement was made. The descriptors are left pointing at destroyed
-        /// views, which is safe only because the binding is partially-bound, nothing samples an
-        /// element it was not handed an index for, and a run is overwritten before it is handed out
-        /// again.
-        fn releaseOffscreenRunsForTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle) void {
-            var index = self.offscreen_placements.count();
-            while (index > 0) {
-                index -= 1;
-                const key = self.offscreen_placements.keys()[index];
-                if (!key.target.eql(target_handle)) continue;
-
-                const placement = self.offscreen_placements.values()[index];
-                self.offscreen_placements.swapRemoveAt(index);
-                self.offscreen_free_runs.appendAssumeCapacity(.{
-                    .key = .{ .set = key.set, .binding = placement.binding },
-                    .base = placement.base,
-                });
-            }
-        }
-
-        /// Forget everything recorded against `set`, without recycling: the set is gone, so its table
-        /// space goes with it.
-        ///
-        /// Nothing did this before, so entries keyed by a freed set handle survived for the rest of the
-        /// process — and `FullscreenPass.deinit` destroys its pool with a live placement every run.
-        fn releaseOffscreenRunsForSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle) void {
-            var index = self.offscreen_placements.count();
-            while (index > 0) {
-                index -= 1;
-                if (self.offscreen_placements.keys()[index].set.eql(set_handle)) {
-                    self.offscreen_placements.swapRemoveAt(index);
-                }
-            }
-
-            var slot_index = self.offscreen_next_slot.count();
-            while (slot_index > 0) {
-                slot_index -= 1;
-                if (self.offscreen_next_slot.keys()[slot_index].set.eql(set_handle)) {
-                    self.offscreen_next_slot.swapRemoveAt(slot_index);
-                }
-            }
-
-            var free_index: usize = 0;
-            while (free_index < self.offscreen_free_runs.items.len) {
-                if (self.offscreen_free_runs.items[free_index].key.set.eql(set_handle)) {
-                    _ = self.offscreen_free_runs.swapRemove(free_index);
-                } else {
-                    free_index += 1;
-                }
-            }
         }
 
         pub fn getOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle) ?*Target.OffscreenTarget(frames) {
             return self.offscreen_targets.getPtr(target_handle);
         }
 
-        /// Drop every set the pool owned, and the table runs recorded against them.
-        ///
-        /// Those runs used to survive here: `FullscreenPass.deinit` destroys its pool with a live
-        /// placement every run, and the entries stayed keyed by a freed set handle for the rest of the
-        /// process.
+        /// Drop every set the pool owned.
         fn removeShaderDataSetsForPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle) void {
             var index = self.shader_data_sets.count();
             while (index > 0) {
                 index -= 1;
                 if (!self.shader_data_sets.values()[index].pool_handle.eql(pool_handle)) continue;
 
-                self.releaseOffscreenRunsForSet(self.shader_data_sets.keys()[index]);
                 self.shader_data_sets.swapRemoveAt(index);
             }
         }
@@ -923,9 +789,12 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn createPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) !void {
             if (self.pipeline_layouts.contains(layout_handle)) return error.PipelineLayoutAlreadyExists;
 
-            const shader_data_layouts = try self.allocator.alloc(vk.DescriptorSetLayout, desc.shader_data_layouts.len);
+            // The global tables are set 0 when asked for, and the caller's sets follow them.
+            const first: usize = @intFromBool(desc.global_tables);
+            const shader_data_layouts = try self.allocator.alloc(vk.DescriptorSetLayout, first + desc.shader_data_layouts.len);
             defer self.allocator.free(shader_data_layouts);
-            for (desc.shader_data_layouts, shader_data_layouts) |shader_data_layout_handle, *out_layout| {
+            if (desc.global_tables) shader_data_layouts[0] = self.global_tables.layout;
+            for (desc.shader_data_layouts, shader_data_layouts[first..]) |shader_data_layout_handle, *out_layout| {
                 const layout = self.getShaderDataLayout(shader_data_layout_handle) orelse return error.ShaderDataLayoutNotFound;
                 out_layout.* = layout.handle;
             }
@@ -933,6 +802,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const pipeline_layout = try PipelineLayout.create(self.allocator, self.core_handles.device, .{
                 .shader_data_layouts = shader_data_layouts,
                 .shader_constants = desc.shader_constants,
+                .global_tables = desc.global_tables,
             }, self.core_handles.vk_allocator);
             errdefer pipeline_layout.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
 

@@ -100,16 +100,10 @@ pub const BufferRange = struct {
     size: u64,
 };
 
-/// What a sampled-image binding reads.
-///
-/// An offscreen target is one image *per frame slot*, so no single descriptor can name it.
-/// `writeShaderData` rejects the `.offscreen` variant; use `Context.writeOffscreenTarget`, which puts
-/// every frame's image into a bindless binding at once, and `CommandBuffer.offscreenTextureIndex` to
-/// pick the one the recording frame should sample.
-pub const TextureSource = union(enum) {
-    texture: Texture.Handle,
-    offscreen: OffscreenTarget.Handle,
-};
+/// What a sampled-image binding reads: a texture. An offscreen target cannot be named here — it is
+/// one image *per frame slot*, and a descriptor write is not frame-scoped. Shaders reach one through
+/// the global texture table instead (`CommandBuffer.offscreenTextureIndex`).
+pub const TextureSource = Texture.Handle;
 
 pub const TextureSampler = struct {
     texture: TextureSource,

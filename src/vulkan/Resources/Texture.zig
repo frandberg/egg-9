@@ -13,6 +13,8 @@ const Texture = @This();
 image: Image,
 allocation: vma.Allocation,
 format: Gpu.Format.Color,
+/// Its element in the global texture table (`GlobalTables`), set by `ResourceManager` once written.
+table_index: u32 = undefined,
 
 pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Texture {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;

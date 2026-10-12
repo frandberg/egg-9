@@ -197,6 +197,7 @@ fn addArtifacts(
                     source,
                     shader_metadata.stage,
                     std.fs.path.basename(artifact_path),
+                    &.{},
                 );
                 _ = merged.addCopyFile(spirv, artifact_path);
             },

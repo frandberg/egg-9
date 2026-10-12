@@ -306,6 +306,10 @@ fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice) Limits {
             indexing.max_per_stage_descriptor_update_after_bind_sampled_images,
             indexing.max_descriptor_set_update_after_bind_sampled_images,
         ),
+        .max_bindless_samplers = @min(
+            indexing.max_per_stage_descriptor_update_after_bind_samplers,
+            indexing.max_descriptor_set_update_after_bind_samplers,
+        ),
         .min_uniform_buffer_offset_alignment = l.min_uniform_buffer_offset_alignment,
         .min_storage_buffer_offset_alignment = l.min_storage_buffer_offset_alignment,
         .max_uniform_buffer_range = l.max_uniform_buffer_range,

@@ -7,12 +7,15 @@ const Gpu = engine_core.Gpu;
 
 handle: vk.PipelineLayout,
 shader_constants: []const Gpu.ShaderConstants.Range,
+/// Whether set 0 is the global tables, which binding the pipeline then binds too.
+global_tables: bool,
 
 const PipelineLayout = @This();
 
 pub const Desc = struct {
     shader_data_layouts: []const vk.DescriptorSetLayout = &.{},
     shader_constants: []const Gpu.ShaderConstants.Range = &.{},
+    global_tables: bool = false,
 };
 
 pub fn create(
@@ -49,6 +52,7 @@ pub fn create(
     return .{
         .handle = handle,
         .shader_constants = shader_constants,
+        .global_tables = desc.global_tables,
     };
 }
 

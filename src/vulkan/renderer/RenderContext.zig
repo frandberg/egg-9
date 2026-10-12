@@ -262,17 +262,9 @@ pub fn RenderContext(comptime frames: u32) type {
         /// Lives on the recorder because only it knows the frame. The addition happens in the
         /// backend rather than the caller so the app never learns a slot number, which is what keeps
         /// the frame depth invisible above this boundary.
-        fn offscreenTextureIndex(
-            ctx: *anyopaque,
-            set_handle: Gpu.ShaderData.SetHandle,
-            target_handle: Gpu.OffscreenTarget.Handle,
-        ) anyerror!u32 {
+        fn offscreenTextureIndex(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle) anyerror!u32 {
             const recorder = recorderFrom(ctx);
-            return try recorder.resource_manager.offscreenTextureIndex(
-                set_handle,
-                target_handle,
-                recorder.frame_index,
-            );
+            return try recorder.resource_manager.offscreenTextureIndex(target_handle, recorder.frame_index);
         }
 
         fn gpuAddress(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle) anyerror!u64 {

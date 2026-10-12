@@ -26,6 +26,9 @@ pub fn OffscreenTarget(comptime frames: u32) type {
         size: math.Size2Du,
         sampled: bool,
         readable: bool,
+        /// The first of `frames` consecutive elements in the global texture table, one per frame
+        /// slot, when `sampled`. Set by `ResourceManager` once written.
+        table_base: ?u32 = null,
 
         const Self = @This();
 

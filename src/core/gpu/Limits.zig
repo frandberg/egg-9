@@ -22,6 +22,9 @@ max_shader_constants_size: u32,
 /// those are 1,000,000 and 256 respectively, so sizing a table against the wrong one is the
 /// difference between a 4096-entry array working and failing to allocate.
 max_bindless_textures: u32,
+/// Elements a `bindless` sampler binding may hold — the update-after-bind sampler limit, by the same
+/// reasoning. Bounds the global sampler table.
+max_bindless_samplers: u32,
 /// Alignment a uniform buffer binding's offset must satisfy.
 min_uniform_buffer_offset_alignment: u64,
 /// Alignment a storage buffer binding's offset must satisfy.

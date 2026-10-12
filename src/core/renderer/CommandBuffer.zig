@@ -39,18 +39,15 @@ pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: 
 /// The bindless table element naming `target`'s image for the frame being recorded.
 ///
 /// An offscreen target is one image per frame slot, so sampling one means picking the right element
-/// of the table it was written into. `Context.writeOffscreenTarget` puts all of them there at once;
-/// this says which is current. Push the result as a shader constant and index the table with it.
+/// of the global texture table. A target created `sampled` holds a run of them, one per slot, from
+/// creation; this says which is current. Push the result as a shader constant and index the table
+/// with it. `error.OffscreenTargetNotSampled` for a target that is not.
 ///
 /// Lives here rather than on `Context` because only the recorder knows the frame — the same reason
 /// `beginBufferWrite` does. The addition is done in the backend, so the caller never sees a slot
 /// number and the frame depth stays invisible.
-pub fn offscreenTextureIndex(
-    self: CommandBuffer,
-    set: ShaderData.SetHandle,
-    target: Gpu.OffscreenTarget.Handle,
-) !u32 {
-    return try self.vtab.offscreenTextureIndex(self.ctx, set, target);
+pub fn offscreenTextureIndex(self: CommandBuffer, target: Gpu.OffscreenTarget.Handle) !u32 {
+    return try self.vtab.offscreenTextureIndex(self.ctx, target);
 }
 
 /// The address of `buffer`'s allocation for the frame being recorded, for a shader to read through a
@@ -130,7 +127,7 @@ pub const VTab = struct {
     bindVertexBuffer: *const fn (*anyopaque, Buffer.Handle, u64) anyerror!void,
     bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) anyerror!void,
     bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) anyerror!void,
-    offscreenTextureIndex: *const fn (*anyopaque, ShaderData.SetHandle, Gpu.OffscreenTarget.Handle) anyerror!u32,
+    offscreenTextureIndex: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle) anyerror!u32,
     gpuAddress: *const fn (*anyopaque, Buffer.Handle) anyerror!u64,
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,

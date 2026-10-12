@@ -324,20 +324,22 @@ fn attachInternalShaders(
     shader_compiler: *std.Build.Step.Compile,
     optimize: std.builtin.OptimizeMode,
 ) void {
+    // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes.
+    const engine_includes = [_]std.Build.LazyPath{b.path("src/core/gpu")};
     engine.addAnonymousImport("batch_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/batch.vert"), .vertex, "batch.vert.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/batch.vert"), .vertex, "batch.vert.spv", &engine_includes),
     });
     engine.addAnonymousImport("batch_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/batch.frag"), .fragment, "batch.frag.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/batch.frag"), .fragment, "batch.frag.spv", &engine_includes),
     });
     engine.addAnonymousImport("fullscreen_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/fullscreen.vert"), .vertex, "fullscreen.vert.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/fullscreen.vert"), .vertex, "fullscreen.vert.spv", &engine_includes),
     });
     engine.addAnonymousImport("fullscreen_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/fullscreen.frag"), .fragment, "fullscreen.frag.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/fullscreen.frag"), .fragment, "fullscreen.frag.spv", &engine_includes),
     });
     engine.addAnonymousImport("background_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/background.frag"), .fragment, "background.frag.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/background.frag"), .fragment, "background.frag.spv", &engine_includes),
     });
 }
 
@@ -369,11 +371,12 @@ fn createImgui(
         .optimize = optimize,
         .imports = &.{ engine_import, core_import, math_import, utils_import, .{ .name = "dear_imgui", .module = dear_imgui } },
     });
+    const engine_includes = [_]std.Build.LazyPath{b.path("src/core/gpu")};
     integration.addAnonymousImport("imgui_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/shaders/imgui.vert"), .vertex, "imgui.vert.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/shaders/imgui.vert"), .vertex, "imgui.vert.spv", &engine_includes),
     });
     integration.addAnonymousImport("imgui_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/shaders/imgui.frag"), .fragment, "imgui.frag.spv"),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/shaders/imgui.frag"), .fragment, "imgui.frag.spv", &engine_includes),
     });
     return integration;
 }

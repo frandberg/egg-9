@@ -93,7 +93,7 @@ pub fn deinit(self: TextureTable, gpu: Gpu.Context) void {
 pub fn writeTexture(self: TextureTable, gpu: Gpu.Context, element: u32, texture: Gpu.Texture.Handle) !void {
     try gpu.writeShaderData(self.set, &.{.{
         .binding = 1,
-        .value = .{ .texture = .{ .texture = texture } },
+        .value = .{ .texture = texture },
         .array_element = element,
     }});
 }
