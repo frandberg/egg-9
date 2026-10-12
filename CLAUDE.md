@@ -73,7 +73,8 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
   `cd sandbox/assets && ../../zig-out/bin/asset_tool list` works, which is also the route where the
   shell can complete the anchor-relative paths the registry stores.
 - `zig build install` — builds and installs the app and its assets, into
-  `<install-root>/Resources/Assets/`. For a `.default` build that is `manifest.json` alone beside
+  `<install-root>/Resources/<app>/Assets/` for a `.default` build (per app, so two apps in one
+  `zig-out` do not overwrite each other's manifest) and `Resources/Assets/` inside a packaged one. For a `.default` build that is `manifest.json` alone beside
   the executable; the artifacts stay in the build cache and the manifest names them absolutely. For
   `portable`/`dist` the artifacts are installed beside it. Asset *sources* are not installed for any
   kind. There is deliberately no separate "build the assets" step — installing is what produces

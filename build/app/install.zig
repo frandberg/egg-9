@@ -93,13 +93,25 @@ fn targetOs(info: InstallInfo) std.Target.Os.Tag {
 /// No `artifacts/` level: that existed only to separate built artifacts from the installed asset
 /// *sources*, and nothing installs sources any more.
 fn assetsSubpath(info: InstallInfo, kind: InstallationKind) []const u8 {
-    const nested_exe = switch (kind) {
-        // `zig-out/bin/<exe>` against `zig-out/Resources/...`
-        .default => true,
+    return switch (kind) {
+        // `zig-out/bin/<exe>` against `zig-out/Resources/<app>/Assets`.
+        .default => info.b.fmt("../{s}", .{assetsDir(info, kind)}),
         // macOS puts the exe in `Contents/MacOS/`; Linux/Windows put it at the install root.
-        .portable, .dist => targetOs(info) == .macos,
+        .portable, .dist => if (targetOs(info) == .macos) "../" ++ paths.assets else paths.assets,
     };
-    return if (nested_exe) "../" ++ paths.assets else paths.assets;
+}
+
+/// Where the assets are installed, relative to the install root.
+///
+/// **Per app for a `.default` install**, because every app in one build graph shares the same
+/// `zig-out`: two apps both writing `Resources/Assets/manifest.json` meant whichever installed last
+/// won, and the other app loaded the wrong registry's uuids. Packaged kinds already install each app
+/// into its own root (a `.app` bundle, or a directory named for the app), so they keep the plain path.
+fn assetsDir(info: InstallInfo, kind: InstallationKind) []const u8 {
+    return switch (kind) {
+        .default => info.b.fmt("{s}/{s}/Assets", .{ paths.resources, info.app_name }),
+        .portable, .dist => paths.assets,
+    };
 }
 
 fn installDefaultApp(step: *std.Build.Step, info: InstallInfo) void {
@@ -111,7 +123,7 @@ fn installDefaultApp(step: *std.Build.Step, info: InstallInfo) void {
     // Manifest only: the artifacts stay in the build cache and the manifest names them absolutely,
     // so `zig-out` holds the executable and that one file.
     const artifacts = assetArtifacts(info);
-    installAssetManifest(step, b, .prefix, info.assets, artifacts);
+    installAssetManifest(step, b, .prefix, assetsDir(info, .default), info.assets, artifacts);
 }
 
 fn installPortableApp(step: *std.Build.Step, info: InstallInfo, kind: InstallationKind, macos_info_plist: ?MacOSInfoPlist) void {
@@ -144,7 +156,7 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, kind: Install
     step.dependOn(&install_exe.step);
 
     const artifacts = assetArtifacts(info);
-    installAssetManifest(step, b, install_root, info.assets, null);
+    installAssetManifest(step, b, install_root, paths.assets, info.assets, null);
     installAssetTree(step, b, install_root, artifacts);
 
     installInfoPlist(step, b, info, install_root, macos_info_plist);
@@ -197,7 +209,7 @@ fn installPortableAppWindowLinux(step: *std.Build.Step, info: InstallInfo) void 
     step.dependOn(&install_exe.step);
 
     const artifacts = assetArtifacts(info);
-    installAssetManifest(step, b, install_root, info.assets, null);
+    installAssetManifest(step, b, install_root, paths.assets, info.assets, null);
     installAssetTree(step, b, install_root, artifacts);
 }
 
@@ -329,6 +341,7 @@ fn installAssetManifest(
     step: *std.Build.Step,
     b: *std.Build,
     install_root: std.Build.InstallDir,
+    assets_dir: []const u8,
     asset_info: AssetInfo,
     artifact_root: ?std.Build.LazyPath,
 ) void {
@@ -341,7 +354,7 @@ fn installAssetManifest(
     step.dependOn(&b.addInstallFileWithDir(
         manifest,
         install_root,
-        paths.assets ++ "/" ++ assets.manifest_file_name,
+        b.fmt("{s}/{s}", .{ assets_dir, assets.manifest_file_name }),
     ).step);
 }
 

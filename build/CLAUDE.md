@@ -57,6 +57,14 @@ by relative path.
     be collected, and it stops finding its assets. That is correct for a dev build and is exactly
     what `.portable` exists to be the opposite of.
 
+- **A `.default` install puts each app's manifest under `Resources/<app>/Assets/`.** Every app in
+  one graph shares one `zig-out`, and both the sandbox and the editor writing
+  `Resources/Assets/manifest.json` meant the last to install won — the other app then looked up its
+  uuids in the wrong registry. `assetsDir` is the single definition and `assetsSubpath` derives the
+  runtime's relative path from it. Packaged kinds keep `Resources/Assets`: each already installs
+  into a root of its own (a `.app` bundle, or a directory named for the app), so there is nothing to
+  collide with.
+
 ## assets/ — the asset build graph
 
 The build-graph side, and the payoff for the pure-`std` invariant in `src/assets/CLAUDE.md`:
