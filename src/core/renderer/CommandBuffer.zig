@@ -101,7 +101,7 @@ pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTar
 }
 
 /// Restrict the draws that follow to `rect`, in pixels from the attachment's top-left, until the next
-/// call or the end of the render pass. `beginRenderPass` resets it to the whole viewport, so a pass
+/// call or the end of the render pass. `beginRenderPass` resets it to the whole render area, so a pass
 /// that never calls this draws everywhere.
 ///
 /// What a UI clips with: every ImGui draw command carries a clip rectangle. Negative origins are

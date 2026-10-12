@@ -77,6 +77,7 @@ pub fn RenderPass(comptime frames: u32) type {
                 };
             }
 
+            var depth_aspects: Aspects = .{ .depth = false, .stencil = false };
             const depth_attachment: ?vk.RenderingAttachmentInfo = if (desc.depth_stencil_attachment) |attachment| blk: {
                 const acquired = (try acquireAttachment(
                     resource_manager,
@@ -93,6 +94,7 @@ pub fn RenderPass(comptime frames: u32) type {
                     else => return error.NotADepthStencilAttachment,
                 }
                 acquired.image.transition(cmd_buffer, acquired.attachment_usage);
+                depth_aspects = aspectsOf(acquired.image.format);
 
                 break :blk vk.RenderingAttachmentInfo{
                     .image_view = acquired.image.view,
@@ -119,8 +121,10 @@ pub fn RenderPass(comptime frames: u32) type {
                 .view_mask = 0,
                 .color_attachment_count = @intCast(color_attachments.len),
                 .p_color_attachments = if (color_attachments.len == 0) null else @ptrCast(color_attachments.ptr),
-                .p_depth_attachment = if (depth_attachment) |*attachment| attachment else null,
-                .p_stencil_attachment = null,
+                // By the image's aspects, not by which `Desc` slot named it: a stencil-only view is not
+                // a valid depth attachment, and a combined format attaches the same view as both.
+                .p_depth_attachment = if (depth_attachment) |*attachment| (if (depth_aspects.depth) attachment else null) else null,
+                .p_stencil_attachment = if (depth_attachment) |*attachment| (if (depth_aspects.stencil) attachment else null) else null,
             };
 
             cmd_buffer.beginRendering(&rendering_info);
@@ -145,13 +149,10 @@ pub fn RenderPass(comptime frames: u32) type {
                 .max_depth = viewport.depth.max,
             };
             cmd_buffer.setViewport(0, &.{vk_viewport});
-            cmd_buffer.setScissor(0, &.{vk.Rect2D{
-                .offset = .{ .x = @intFromFloat(viewport.area.origin.x), .y = @intFromFloat(viewport.area.origin.y) },
-                .extent = .{
-                    .width = @intFromFloat(viewport.area.size.width),
-                    .height = @intFromFloat(viewport.area.size.height),
-                },
-            }});
+            // The whole render area, not the viewport: a viewport may legally have a negative origin
+            // or a flipped (negative) height, which as a scissor is a validation error or a panic in
+            // the integer conversion. Rasterization already clips to the viewport.
+            cmd_buffer.setScissor(0, &.{render_area});
 
             return Self{
                 .cmd_buffer = cmd_buffer,
@@ -282,4 +283,21 @@ pub fn RenderPass(comptime frames: u32) type {
             };
         }
     };
+}
+
+const Aspects = struct { depth: bool, stencil: bool };
+
+/// Which aspects a depth/stencil format has, so it is attached in the right `RenderingInfo` slots.
+fn aspectsOf(format: vk.Format) Aspects {
+    return switch (format) {
+        .s8_uint => .{ .depth = false, .stencil = true },
+        .d16_unorm_s8_uint, .d24_unorm_s8_uint, .d32_sfloat_s8_uint => .{ .depth = true, .stencil = true },
+        else => .{ .depth = true, .stencil = false },
+    };
+}
+
+test "a stencil-only format attaches as stencil, a combined one as both" {
+    try @import("std").testing.expectEqual(Aspects{ .depth = false, .stencil = true }, aspectsOf(.s8_uint));
+    try @import("std").testing.expectEqual(Aspects{ .depth = true, .stencil = true }, aspectsOf(.d24_unorm_s8_uint));
+    try @import("std").testing.expectEqual(Aspects{ .depth = true, .stencil = false }, aspectsOf(.d32_sfloat));
 }

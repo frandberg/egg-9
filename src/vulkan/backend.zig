@@ -284,7 +284,15 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             self.lockUploads();
             defer self.unlockUploads();
 
-            assert(!self.transfer_ctx.hasPendingBatch(), "Cannot destroy buffer {f} while transfer uploads are pending", .{buffer_handle});
+            // An unsubmitted batch may hold a copy into this buffer, and the destroy must not race it. A
+            // caller can reach this legitimately — stage an upload, fail, unwind — so it is handled,
+            // not asserted: submit the batch, and the device-idle wait inside the destroy covers it.
+            if (self.transfer_ctx.hasPendingBatch()) {
+                self.transfer_ctx.submit(self.core.transferQueue()) catch |err| {
+                    log.err("could not submit pending uploads before destroying buffer {f}: {t}; leaking it rather than racing the copy", .{ buffer_handle, err });
+                    return;
+                };
+            }
             self.resource_manager.destroyBuffer(buffer_handle);
         }
 
@@ -332,7 +340,15 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             self.lockUploads();
             defer self.unlockUploads();
 
-            assert(!self.transfer_ctx.hasPendingBatch(), "Cannot destroy texture {f} while transfer uploads are pending", .{texture_handle});
+            // An unsubmitted batch may hold a copy into this texture, and the destroy must not race it. A
+            // caller can reach this legitimately — stage an upload, fail, unwind — so it is handled,
+            // not asserted: submit the batch, and the device-idle wait inside the destroy covers it.
+            if (self.transfer_ctx.hasPendingBatch()) {
+                self.transfer_ctx.submit(self.core.transferQueue()) catch |err| {
+                    log.err("could not submit pending uploads before destroying texture {f}: {t}; leaking it rather than racing the copy", .{ texture_handle, err });
+                    return;
+                };
+            }
             self.resource_manager.destroyTexture(texture_handle);
         }
 

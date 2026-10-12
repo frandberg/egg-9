@@ -552,7 +552,8 @@ fn createLogicalDevice(
     const indices = try Queue.uniqueFamilyIndices(info.queue_family_indices, requirements.queue_roles, allocator);
     defer allocator.free(indices);
 
-    var queue_create_info_buffer: [2]vk.DeviceQueueCreateInfo = undefined;
+    // Up to three families: graphics, a separate present family, and a dedicated transfer family.
+    var queue_create_info_buffer: [3]vk.DeviceQueueCreateInfo = undefined;
     var queue_create_infos: std.ArrayList(vk.DeviceQueueCreateInfo) = .initBuffer(&queue_create_info_buffer);
 
     const queue_priority: f32 = 1.0;

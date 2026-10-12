@@ -292,7 +292,12 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn destroyBuffer(self: *Self, buffer_handle: BufferHandle) void {
-            assert(!self.active_writes.hasBuffer(buffer_handle), "Cannot destroy buffer {f} while it has active writes", .{buffer_handle});
+            // A caller can break this, so it is a logged refusal rather than an assert — in ReleaseFast
+            // an assert is nothing, and destroying here would leave the open write's bytes dangling.
+            if (self.active_writes.hasBuffer(buffer_handle)) {
+                log.err("cannot destroy buffer {f} while it has an open write; end or cancel the write first", .{buffer_handle});
+                return;
+            }
 
             const buffer = if (self.buffers.fetchRemove(buffer_handle)) |kv|
                 kv.value
@@ -440,7 +445,10 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn destroyTexture(self: *Self, texture_handle: Gpu.Texture.Handle) void {
-            assert(!self.active_writes.hasTexture(texture_handle), "Cannot destroy texture {f} while it has active writes", .{texture_handle});
+            if (self.active_writes.hasTexture(texture_handle)) {
+                log.err("cannot destroy texture {f} while it has an open write; end or cancel the write first", .{texture_handle});
+                return;
+            }
 
             const texture = if (self.textures.fetchRemove(texture_handle)) |kv| kv.value else {
                 log.err("Trying to destroy non-existent texture: {f}", .{texture_handle});
@@ -924,7 +932,10 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn destroyPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle) void {
-            assert(!self.pipelineLayoutInUse(layout_handle), "Cannot destroy pipeline layout {f} while pipelines still reference it", .{layout_handle});
+            if (self.pipelineLayoutInUse(layout_handle)) {
+                log.err("cannot destroy pipeline layout {f} while pipelines still reference it; destroy them first", .{layout_handle});
+                return;
+            }
 
             const layout = if (self.pipeline_layouts.fetchRemove(layout_handle)) |kv| kv.value else {
                 log.err("Trying to destroy non-existent pipeline layout: {f}", .{layout_handle});

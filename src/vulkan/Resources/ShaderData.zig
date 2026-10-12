@@ -1,4 +1,6 @@
 const std = @import("std");
+
+const log = std.log.scoped(.vk_shader_data);
 const vk = @import("vulkan");
 const engine_core = @import("core");
 
@@ -119,7 +121,12 @@ pub const PersistentSetPool = struct {
 
     pub fn free(self: *PersistentSetPool, core_handles: *const core.Handles, set: vk.DescriptorSet, cost: Gpu.ShaderData.SetPoolCapacity) void {
         const sets = [_]vk.DescriptorSet{set};
-        core_handles.device.freeDescriptorSets(self.pool, &sets) catch return;
+        core_handles.device.freeDescriptorSets(self.pool, &sets) catch |err| {
+            // A void cleanup path logs rather than swallowing. `used` is left as it is: the set may
+            // still occupy the pool, and under-counting would let an allocation fail mysteriously.
+            log.err("freeing a descriptor set failed: {t}", .{err});
+            return;
+        };
         self.used.sub(cost);
     }
 };

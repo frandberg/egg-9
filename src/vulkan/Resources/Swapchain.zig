@@ -414,11 +414,19 @@ pub fn Swapchain(comptime frames: u32) type {
 
                 var image_available: [frames]vk.Semaphore = undefined;
                 var render_finished: [max_swapchain_images]vk.Semaphore = undefined;
+                var available_created: usize = 0;
+                var finished_created: usize = 0;
+                errdefer {
+                    for (image_available[0..available_created]) |semaphore| device.destroySemaphore(semaphore, vk_allocator);
+                    for (render_finished[0..finished_created]) |semaphore| device.destroySemaphore(semaphore, vk_allocator);
+                }
                 for (&image_available) |*semaphore| {
                     semaphore.* = try device.createSemaphore(&create_info, vk_allocator);
+                    available_created += 1;
                 }
                 for (&render_finished) |*semaphore| {
                     semaphore.* = try device.createSemaphore(&create_info, vk_allocator);
+                    finished_created += 1;
                 }
 
                 return .{
