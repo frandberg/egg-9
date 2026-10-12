@@ -2,6 +2,9 @@ const Core = @import("core");
 const asset_module = @import("asset");
 
 pub const math = @import("math");
+/// A linear RGBA colour — a tint, a clear colour. Its own type rather than a `Vec4f`, so an editor
+/// knows a colour when it sees one (`imgui_integration.inspector` shows a picker for it).
+pub const Color = math.Color;
 pub const WindowSystem = Core.WindowSystem;
 /// The polled input state `ctx.input()` returns. Exported because engine APIs take it
 /// (`camera.PanZoom.update`) and a game passing it to its own functions has to name it.

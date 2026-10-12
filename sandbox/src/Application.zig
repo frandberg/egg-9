@@ -54,7 +54,7 @@ const SceneSprite = scene_types.Entity;
 const Sprite = struct {
     quad: engine.Renderer2D.Quad,
     /// The authored tint, restored every update before the debug view recolours contacts.
-    tint: math.Vec4f,
+    tint: math.Color,
     spin_speed: f32,
     body: ?engine.physics.BodyHandle,
     role: scene_types.Role,
@@ -97,7 +97,7 @@ const jump_buffer_time: f32 = 0.1;
 const drop_time: f32 = 0.2;
 
 /// What a sprite in contact is tinted in the debug view.
-const contact_tint = math.Vec4f{ .x = 1, .y = 0.3, .z = 0.3, .w = 1 };
+const contact_tint = math.Color{ .r = 1, .g = 0.3, .b = 0.3, .a = 1 };
 
 /// What shows above the sky layer: its own top colour (sRGB 74, 128, 214), in the scene's linear
 /// space, so the sky has no edge to find.

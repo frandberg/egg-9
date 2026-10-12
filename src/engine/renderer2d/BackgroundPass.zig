@@ -60,7 +60,7 @@ pub const Layer = struct {
     /// at `offset.y`, transparent above and below, so the layers behind show through.
     repeat_y: bool = true,
     /// Multiplied in, as `SpritePass.Quad.tint`: dim or fade a layer without new art.
-    tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+    tint: math.Color = .white,
 };
 
 /// What `background.frag` reads, one per layer.
@@ -168,7 +168,7 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
             .offset = .{ layer.offset.x, layer.offset.y },
             .tile_size = .{ layer.tile_size.x, layer.tile_size.y },
             .parallax = .{ layer.parallax.x, layer.parallax.y },
-            .tint = .{ layer.tint.x, layer.tint.y, layer.tint.z, layer.tint.w },
+            .tint = .{ layer.tint.r, layer.tint.g, layer.tint.b, layer.tint.a },
             .texture_index = try self.gpu.textureIndex(layer.texture),
             .flags = if (layer.repeat_y) PushConstants.repeat_y_bit else 0,
             .sampler_index = sampler_index,

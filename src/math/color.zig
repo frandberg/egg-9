@@ -1,3 +1,5 @@
+/// A linear RGBA colour. Distinct from `Vec4f` by type, which is how a reflected editor tells a
+/// tint from four unrelated numbers.
 pub const Color = extern struct {
     r: f32,
     g: f32,

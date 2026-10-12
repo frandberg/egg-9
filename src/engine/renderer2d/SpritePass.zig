@@ -92,7 +92,7 @@ pub const Quad = struct {
     source_rotated: bool = false,
     /// Multiplied with the sampled texel. White leaves the texture as it is; alpha scales the whole
     /// sprite's opacity.
-    tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+    tint: math.Color = .white,
 };
 
 /// One submitted quad, stored column-wise.
@@ -123,7 +123,7 @@ const QuadData = struct {
     transform: math.Transform2D,
     source: ?math.Rectf,
     source_rotated: bool,
-    tint: math.Vec4f,
+    tint: math.Color,
 };
 
 /// One quad as the vertex shader reads it — `Quad` in `batch.vert`, in std430 layout.
@@ -424,7 +424,7 @@ fn packQuad(quad_data: QuadData, texture_index: u32) GpuQuad {
         .origin = .{ matrix[3][0], matrix[3][1], matrix[3][2] },
         .texture_and_flags = texture_index | (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
-        .tint = .{ tint.x, tint.y, tint.z, tint.w },
+        .tint = .{ tint.r, tint.g, tint.b, tint.a },
     };
 }
 
@@ -784,7 +784,7 @@ test "a packed quad carries the transform's linear part and translation as the s
         .transform = .{ .translation = .{ .x = 1, .y = 2, .z = 0.25 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 3, .y = 5 } },
         .source = null,
         .source_rotated = false,
-        .tint = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+        .tint = .white,
     }, 7);
     // Turned a quarter anticlockwise: the local x axis now points up (scaled by 3), the local y axis
     // left (scaled by 5). `batch.vert` computes `axes.xy * x + axes.zw * y`.
@@ -803,7 +803,7 @@ test "a rotated source sets the top bit of the texture word and leaves the index
         .transform = .identity,
         .source = .{ .origin = .{ .x = 0.25, .y = 0.5 }, .size = .{ .width = 0.125, .height = 0.0625 } },
         .source_rotated = true,
-        .tint = .{ .x = 0.5, .y = 0.25, .z = 1, .w = 0.75 },
+        .tint = .{ .r = 0.5, .g = 0.25, .b = 1, .a = 0.75 },
     }, 4095);
     try std.testing.expectEqual(@as(u32, 4095) | GpuQuad.rotated_bit, quad.texture_and_flags);
     try std.testing.expectEqual(@as(u32, 4095), quad.texture_and_flags & ~GpuQuad.rotated_bit);

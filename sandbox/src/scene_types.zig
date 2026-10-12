@@ -20,7 +20,7 @@ pub const Entity = struct {
     /// `z` is depth: farther is larger, and `Renderer2D` draws farthest first.
     position: math.Vec3f,
     sprite: engine.SpriteRef,
-    tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+    tint: engine.Color = .white,
     /// Radians per second.
     spin_speed: f32 = 0,
     /// Shape for physics, or `null` for decoration. Exercises a `union(enum)` inside an optional in a

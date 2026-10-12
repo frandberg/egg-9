@@ -5,9 +5,9 @@
 //! game writing UI for it. The two agree on the vocabulary: `BoundedString` and `Uuid` are recognised
 //! by type identity, unions must be tagged, and pointers have no representation.
 //!
-//! Not a schema system. A field's widget comes from its type alone, plus one naming convention: a
-//! `Vec4f` called `tint` or `color` gets a colour picker. Ranges, tooltips and hiding a field are what
-//! schema export (a listed next step for scenes) would add.
+//! Not a schema system. A field's widget comes from its type alone — a `math.Color` gets a colour
+//! picker because it is a `Color`, never because of what the field is called. Ranges, tooltips and
+//! hiding a field are what schema export (a listed next step for scenes) would add.
 
 const std = @import("std");
 const math = @import("math");
@@ -16,9 +16,13 @@ const ig = @import("dear_imgui");
 
 /// Edit `value` in place under `label`. Returns whether anything changed this frame.
 pub fn edit(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
-    if (comptime isBoundedString(T)) return editText(T, label, value);
-    if (comptime isUuid(T)) return editUuid(T, label, value);
-    if (comptime vectorLength(T)) |n| return editVector(n, label, value);
+    switch (comptime special(T)) {
+        .text => return editText(T, label, value),
+        .uuid => return editUuid(T, label, value),
+        .color => return ig.colorEdit4(label, @ptrCast(value), .{}),
+        .vector => return editVector(comptime vectorLength(T).?, label, value),
+        .none => {},
+    }
 
     switch (@typeInfo(T)) {
         .bool => return ig.checkbox(label, value),
@@ -171,15 +175,24 @@ fn editUuid(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
 
 fn editVector(comptime n: comptime_int, comptime label: [:0]const u8, value: anytype) bool {
     const components: *[n]f32 = @ptrCast(value);
-    if (n == 4 and (std.mem.eql(u8, label, "tint") or std.mem.eql(u8, label, "color"))) {
-        return ig.colorEdit4(label, components, .{});
-    }
     return switch (n) {
         2 => ig.dragFloat2Ex(label, components, 0.01, 0, 0, "%.3f", .{}),
         3 => ig.dragFloat3Ex(label, components, 0.01, 0, 0, "%.3f", .{}),
         4 => ig.dragFloat4Ex(label, components, 0.01, 0, 0, "%.3f", .{}),
         else => unreachable,
     };
+}
+
+/// The types with a widget of their own, recognised by identity before the structural walk — each is
+/// a struct, and would otherwise be edited field by field.
+const Special = enum { none, text, uuid, color, vector };
+
+fn special(comptime T: type) Special {
+    if (isBoundedString(T)) return .text;
+    if (isUuid(T)) return .uuid;
+    if (T == math.Color) return .color;
+    if (vectorLength(T) != null) return .vector;
+    return .none;
 }
 
 /// 2, 3 or 4 for the engine's `f32` vectors, which are `extern`-compatible structs of consecutive
@@ -220,6 +233,17 @@ test "vectors are recognised by type, and their components are consecutive" {
     try std.testing.expectEqual(@as(?comptime_int, null), comptime vectorLength(struct { x: f32, y: f32 }));
     // The `[*]f32` cast in `editVector` is only sound if the fields sit back to back.
     try std.testing.expectEqual(@as(usize, 12), @offsetOf(math.Vec4f, "w"));
+}
+
+test "a colour is a `Color`, not a four-vector with a colour's name" {
+    // A `Vec4f` stays a vector whatever its field is called — the name guess this replaced turned any
+    // `Vec4f` named `tint` into a colour and any other into four sliders. And the picker is handed a
+    // `Color` as the `[4]f32` it takes, so the layout is pinned too.
+    try std.testing.expectEqual(Special.color, comptime special(math.Color));
+    try std.testing.expectEqual(Special.vector, comptime special(math.Vec4f));
+    try std.testing.expectEqual(Special.none, comptime special(struct { r: f32, g: f32, b: f32, a: f32 }));
+    try std.testing.expectEqual(@as(usize, 16), @sizeOf(math.Color));
+    try std.testing.expectEqual(@as(usize, 12), @offsetOf(math.Color, "a"));
 }
 
 test "bounded strings and uuids are recognised by identity, not by shape" {

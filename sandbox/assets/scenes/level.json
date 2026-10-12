@@ -15,10 +15,10 @@
           "name": "grass_front"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -41,10 +41,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -83,10 +83,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -109,10 +109,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -135,10 +135,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -161,10 +161,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -187,10 +187,10 @@
           "name": "platform"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -229,10 +229,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -255,10 +255,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -281,10 +281,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -307,10 +307,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -333,10 +333,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -359,10 +359,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -401,10 +401,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -443,10 +443,10 @@
           "name": "platform"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -485,10 +485,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -511,10 +511,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -553,10 +553,10 @@
           "name": "crate"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -595,10 +595,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -621,10 +621,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -647,10 +647,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -689,10 +689,10 @@
           "name": "flower"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -715,10 +715,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -757,10 +757,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -799,10 +799,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -841,10 +841,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -867,10 +867,10 @@
           "name": "platform"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -909,10 +909,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -935,10 +935,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -977,10 +977,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1003,10 +1003,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1045,10 +1045,10 @@
           "name": "platform"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1087,10 +1087,10 @@
           "name": "grass_front"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1113,10 +1113,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1139,10 +1139,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1165,10 +1165,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1207,10 +1207,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1233,10 +1233,10 @@
           "name": "crate"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1275,10 +1275,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1301,10 +1301,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1343,10 +1343,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1369,10 +1369,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1411,10 +1411,10 @@
           "name": "platform"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1453,10 +1453,10 @@
           "name": "glow"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 0.75
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 0.75
         },
         "spin_speed": 0,
         "collider": null,
@@ -1479,10 +1479,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1505,10 +1505,10 @@
           "name": "glow"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 0.75
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 0.75
         },
         "spin_speed": 0,
         "collider": null,
@@ -1531,10 +1531,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1557,10 +1557,10 @@
           "name": "grass_front"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1583,10 +1583,10 @@
           "name": "grass_front"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1609,10 +1609,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1635,10 +1635,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1677,10 +1677,10 @@
           "name": "glow"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 0.75
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 0.75
         },
         "spin_speed": 0,
         "collider": null,
@@ -1703,10 +1703,10 @@
           "name": "coin"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1742,10 +1742,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1768,10 +1768,10 @@
           "name": "coin"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1807,10 +1807,10 @@
           "name": "platform"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1849,10 +1849,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -1875,10 +1875,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1917,10 +1917,10 @@
           "name": "platform"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1959,10 +1959,10 @@
           "name": "player_idle"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -1998,10 +1998,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2040,10 +2040,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2082,10 +2082,10 @@
           "name": "saw"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 3,
         "collider": {
@@ -2124,10 +2124,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2150,10 +2150,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2192,10 +2192,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2234,10 +2234,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2260,10 +2260,10 @@
           "name": "bush"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2286,10 +2286,10 @@
           "name": "grass_front"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2312,10 +2312,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2338,10 +2338,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2380,10 +2380,10 @@
           "name": "bush"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2406,10 +2406,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2432,10 +2432,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2458,10 +2458,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2484,10 +2484,10 @@
           "name": "crate"
         },
         "tint": {
-          "x": 0.5,
-          "y": 0.75,
-          "z": 1,
-          "w": 1
+          "r": 0.5,
+          "g": 0.75,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2526,10 +2526,10 @@
           "name": "crate"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2568,10 +2568,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2594,10 +2594,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2636,10 +2636,10 @@
           "name": "coin"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2675,10 +2675,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2701,10 +2701,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2727,10 +2727,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -2769,10 +2769,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2795,10 +2795,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2821,10 +2821,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2847,10 +2847,10 @@
           "name": "grass_front"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2873,10 +2873,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2899,10 +2899,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2925,10 +2925,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2951,10 +2951,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -2977,10 +2977,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -3003,10 +3003,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -3029,10 +3029,10 @@
           "name": "ground_top"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -3071,10 +3071,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -3097,10 +3097,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -3123,10 +3123,10 @@
           "name": "ground_fill"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": null,
@@ -3149,10 +3149,10 @@
           "name": "coin"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {
@@ -3188,10 +3188,10 @@
           "name": "coin"
         },
         "tint": {
-          "x": 1,
-          "y": 1,
-          "z": 1,
-          "w": 1
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
         },
         "spin_speed": 0,
         "collider": {

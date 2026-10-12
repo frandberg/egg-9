@@ -150,7 +150,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
         .parallax = .{ .x = 0.5, .y = 1 },
         .offset = .{ .x = 0, .y = -24 },
         .repeat_y = false,
-        .tint = .{ .x = 1, .y = 1, .z = 1, .w = 0.5 },
+        .tint = .{ .r = 1, .g = 1, .b = 1, .a = 0.5 },
     });
 
     const frame = try backend.beginRendering();
@@ -336,18 +336,18 @@ fn drawScene(batch: *engine.Renderer2D, fixtures: Fixtures) !void {
     // Bottom left: two half-transparent quads, the *near* one handed over first. Blending is not
     // commutative, so the overlap's colour says which was drawn last. Red columns 12..27, rows
     // 44..59; blue columns 4..19, rows 36..51.
-    try batch.draw(.{ .transform = quad(-12, -20, 0.25, 16), .texture = fixtures.solid, .tint = .{ .x = 1, .y = 0, .z = 0, .w = 0.5 } });
-    try batch.draw(.{ .transform = quad(-20, -12, 0.75, 16), .texture = fixtures.solid, .tint = .{ .x = 0, .y = 0, .z = 1, .w = 0.5 } });
+    try batch.draw(.{ .transform = quad(-12, -20, 0.25, 16), .texture = fixtures.solid, .tint = .{ .r = 1, .g = 0, .b = 0, .a = 0.5 } });
+    try batch.draw(.{ .transform = quad(-20, -12, 0.75, 16), .texture = fixtures.solid, .tint = .{ .r = 0, .g = 0, .b = 1, .a = 0.5 } });
 
     // Bottom right: a flat linear tint, chosen so each channel encodes to near a whole byte. Columns
     // 32..47, rows 32..47.
-    try batch.draw(.{ .transform = quad(8, -8, 0.5, 16), .texture = fixtures.solid, .tint = .{ .x = 0.314, .y = 0.153, .z = 0.107, .w = 1 } });
+    try batch.draw(.{ .transform = quad(8, -8, 0.5, 16), .texture = fixtures.solid, .tint = .{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 } });
 
     // Bottom right corner: two opaque quads at *equal* depth, green handed over first. A stable sort
     // keeps that order and `less_or_equal` lets the second pass the depth test, so yellow wins the
     // overlap. Green columns 49..58, rows 49..58; yellow columns 54..63, rows 54..63.
-    try batch.draw(.{ .transform = quad(22, -22, 0.5, 10), .texture = fixtures.solid, .tint = .{ .x = 0, .y = 1, .z = 0, .w = 1 } });
-    try batch.draw(.{ .transform = quad(27, -27, 0.5, 10), .texture = fixtures.solid, .tint = .{ .x = 1, .y = 1, .z = 0, .w = 1 } });
+    try batch.draw(.{ .transform = quad(22, -22, 0.5, 10), .texture = fixtures.solid, .tint = .{ .r = 0, .g = 1, .b = 0, .a = 1 } });
+    try batch.draw(.{ .transform = quad(27, -27, 0.5, 10), .texture = fixtures.solid, .tint = .{ .r = 1, .g = 1, .b = 0, .a = 1 } });
 }
 
 /// Something visibly not the scene, for the slots the real frame must not be read from.

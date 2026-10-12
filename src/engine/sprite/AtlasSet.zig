@@ -81,7 +81,7 @@ pub const Placement = struct {
     /// World units per atlas pixel, so sprites keep their relative sizes from the art. One factor
     /// for every sprite in a scene is what makes a 48px sprite twice the size of a 24px one.
     world_per_pixel: f32,
-    tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
+    tint: math.Color = .white,
 };
 
 /// The quad that draws `sprite` from `page` at `placement`.
@@ -138,7 +138,7 @@ test "a rotated sprite passes its rotation flag and the placement's tint through
         .size = .{ .width = 10, .height = 20 },
         .rotated = true,
     };
-    const tint = math.Vec4f{ .x = 0.2, .y = 1, .z = 0.2, .w = 1 };
+    const tint = math.Color{ .r = 0.2, .g = 1, .b = 0.2, .a = 1 };
     const quad = quadFor(.next(), sprite, .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .world_per_pixel = 0.1, .tint = tint });
     try std.testing.expect(quad.source_rotated);
     try std.testing.expectEqual(tint, quad.tint);
