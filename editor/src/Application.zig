@@ -20,7 +20,11 @@ const Scene = engine.scene.Scene(Entity);
 const EntityUuid = engine.scene.EntityUuid;
 
 runtime_ctx: RuntimeContext,
-view: *engine.WindowView,
+/// The window, its surface and the renderer presenting into it, all owned here. ImGui draws to the
+/// same surface after the renderer.
+window: engine.WindowSystem.WindowHandle,
+surface: engine.Gpu.SurfaceHandle,
+renderer: engine.Renderer2D,
 gui: *imgui.Gui,
 camera: engine.camera.Orthographic,
 camera_control: engine.camera.PanZoom,
@@ -41,19 +45,20 @@ show_demo: bool = false,
 const log = std.log.scoped(.editor);
 
 pub fn onInit(ctx: *RuntimeContext) !Application {
-    const view = try engine.WindowView.create(config, ctx, .{
-        .window = .{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" },
-        // The game's choice, so the viewport shows its art as the game does.
-        .renderer = .{ .filter = game.filter },
-    });
-    errdefer view.destroy();
+    const window = try ctx.windowSystem().createWindow(.{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" });
+    errdefer ctx.windowSystem().destroyWindow(window);
+    const surface = try ctx.present().createSurfaceForWindow(window);
+    errdefer ctx.present().destroySurface(surface);
+    // The game's filter, so the viewport shows its art as the game does.
+    var renderer = try engine.Renderer2D.init(ctx.allocator, ctx.gpu(), .{ .filter = game.filter });
+    errdefer renderer.deinit();
 
-    // Drawn over the scene on the same surface: `view.renderer.render` first, then this.
+    // Drawn over the scene on the same surface: `renderer.render` first, then this.
     const gui = try imgui.Gui.create(ctx.allocator, .{
         .window_system = ctx.windowSystem(),
-        .window = view.window,
+        .window = window,
         .gpu = ctx.gpu(),
-        .output = view.surfaceTarget(),
+        .output = .{ .surface = surface },
     });
     errdefer gui.destroy();
 
@@ -68,7 +73,9 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 
     var app = Application{
         .runtime_ctx = ctx.*,
-        .view = view,
+        .window = window,
+        .surface = surface,
+        .renderer = renderer,
         .gui = gui,
         // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
         .camera = .init(.{ .projection = .{ .fixed_scale = game.pixels_per_unit } }),
@@ -85,7 +92,9 @@ pub fn onDeinit(self: *Application) void {
     self.scene.deinit();
     self.atlases.deinit();
     self.gui.destroy();
-    self.view.destroy();
+    self.renderer.deinit();
+    self.runtime_ctx.present().destroySurface(self.surface);
+    self.runtime_ctx.windowSystem().destroyWindow(self.window);
 }
 
 pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
@@ -99,8 +108,9 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
 
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
     self.gui.handleEvent(event);
-    try self.view.handleEvent(event);
     switch (event) {
+        // The surface's half of a resize; the renderer follows its output by itself.
+        .window_resized => |resized| if (resized.window.eql(self.window)) try self.runtime_ctx.gpu().resizeSurface(self.surface, resized.size),
         .window_quit => self.runtime_ctx.quit(),
         .mouse_button => |button| {
             if (button.button == .left and button.action == .press and !self.gui.wantsMouse()) {
@@ -115,7 +125,7 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
 /// The window's size in pixels: what the scene is rendered at, and what the camera's screen and world
 /// conversions take. A window that cannot report it reads as empty, so nothing is picked.
 fn framebufferSize(self: *Application) math.Size2Du {
-    return self.view.window_system.framebufferSize(self.view.window) catch .{ .width = 0, .height = 0 };
+    return self.runtime_ctx.windowSystem().framebufferSize(self.window) catch .{ .width = 0, .height = 0 };
 }
 
 pub fn onRender(self: *Application, frame: engine.Frame) !void {
@@ -132,11 +142,11 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     // The scene, redrawn from the authored data every frame.
     for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
         const quad = self.resolve(entity) catch continue;
-        try self.view.renderer.draw(quad);
+        try self.renderer.draw(quad);
         self.drawOverlay(uuid, entity, quad);
     }
 
-    try self.view.renderer.render(frame, self.camera, self.view.surfaceTarget());
+    try self.renderer.render(frame, self.camera, .{ .surface = self.surface });
     try self.gui.render(frame);
 }
 

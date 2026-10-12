@@ -34,7 +34,7 @@ pub const Desc = struct {
     window_system: WindowSystem.Context,
     window: WindowSystem.WindowHandle,
     gpu: Gpu.Context,
-    /// Where the UI is drawn — normally the window's surface, after the scene (`WindowView.surfaceTarget`).
+    /// Where the UI is drawn — normally the window's surface, after the scene (`Renderer2D.render`).
     output: rendering.RenderTarget,
     /// Where ImGui keeps window positions and docking layout between runs, or `null` for none.
     /// `null` by default: a file written into the working directory by a library is a surprise.

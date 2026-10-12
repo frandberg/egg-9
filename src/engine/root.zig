@@ -44,8 +44,6 @@ pub const Atlas = Core.Atlas;
 /// The engine's 2D renderer: background layers, then depth-sorted sprites, into scene images it owns,
 /// copied to whatever output `render` is handed. Its passes are private; see `renderer2d/`.
 pub const Renderer2D = @import("renderer2d/Renderer2D.zig");
-/// A window, its surface and a `Renderer2D` presenting into it, created and torn down together.
-pub const WindowView = @import("rendering/WindowView.zig");
 /// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
 /// and loaded in. See `scene/scene.zig` for the authored/live split.
 pub const scene = @import("scene/scene.zig");
@@ -80,7 +78,6 @@ test {
     _ = @import("renderer2d/BackgroundPass.zig");
     _ = @import("renderer2d/BlitPass.zig");
     _ = @import("renderer2d/SceneImages.zig");
-    _ = @import("rendering/WindowView.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("scene/scene.zig");

@@ -15,7 +15,11 @@ const RuntimeContext = engine.application.RuntimeContext(config);
 const Physics = engine.physics.World(engine.EntityHandle);
 
 runtime_ctx: RuntimeContext,
-view: *engine.WindowView,
+/// The window, its surface and the renderer presenting into it. The app owns all three: the renderer
+/// is handed the surface each frame and knows nothing of windows.
+window: engine.WindowSystem.WindowHandle,
+surface: engine.Gpu.SurfaceHandle,
+renderer: engine.Renderer2D,
 camera: engine.camera.Orthographic,
 /// The scroll wheel zooms; the camera otherwise follows the player.
 zoom: engine.camera.PanZoom,
@@ -127,11 +131,12 @@ const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engi
 };
 
 pub fn onInit(ctx: *RuntimeContext) !Application {
-    const view = try engine.WindowView.create(config, ctx, .{
-        .window = .{ .size = .{ .width = 960, .height = 540 }, .title = "sandbox" },
-        .renderer = .{ .filter = scene_types.filter, .clear_color = sky_colour },
-    });
-    errdefer view.destroy();
+    const window = try ctx.windowSystem().createWindow(.{ .size = .{ .width = 960, .height = 540 }, .title = "sandbox" });
+    errdefer ctx.windowSystem().destroyWindow(window);
+    const surface = try ctx.present().createSurfaceForWindow(window);
+    errdefer ctx.present().destroySurface(surface);
+    var renderer = try engine.Renderer2D.init(ctx.allocator, ctx.gpu(), .{ .filter = scene_types.filter, .clear_color = sky_colour });
+    errdefer renderer.deinit();
 
     var atlases: engine.AtlasSet(config) = .init(ctx.allocator, ctx.assets());
     errdefer atlases.deinit();
@@ -192,7 +197,9 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 
     return .{
         .runtime_ctx = ctx.*,
-        .view = view,
+        .window = window,
+        .surface = surface,
+        .renderer = renderer,
         // `fixed_scale`, so resizing the window reveals more or less of the level rather than
         // rescaling it.
         .camera = camera,
@@ -221,7 +228,10 @@ pub fn onDeinit(self: *Application) void {
     self.world.deinit();
     self.atlases.deinit();
     for (backgrounds) |background| self.runtime_ctx.assets().unload(.{ .texture = background.texture });
-    self.view.destroy();
+    // The renderer before the surface it presents to, the surface before its window.
+    self.renderer.deinit();
+    self.runtime_ctx.present().destroySurface(self.surface);
+    self.runtime_ctx.windowSystem().destroyWindow(self.window);
 }
 
 pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
@@ -245,7 +255,7 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     self.syncSprites();
 
     if (self.player) |player| if (self.physics.get(player.body)) |body| {
-        self.follow.update(&self.camera, body.position, try self.view.window_system.framebufferSize(self.view.window), dt);
+        self.follow.update(&self.camera, body.position, try self.runtime_ctx.windowSystem().framebufferSize(self.window), dt);
     };
 }
 
@@ -407,8 +417,10 @@ fn syncSprites(self: *Application) void {
 }
 
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
-    try self.view.handleEvent(event);
     switch (event) {
+        // The surface's half of a resize; the renderer follows its output by itself. Only Wayland's
+        // swapchain cannot learn the new size on its own, which is why it is easy to forget.
+        .window_resized => |resized| if (resized.window.eql(self.window)) try self.runtime_ctx.gpu().resizeSurface(self.surface, resized.size),
         .window_quit => self.runtime_ctx.quit(),
         // A discrete action, so it reads the event rather than the held state.
         .key => |key| if (key.key == .escape and key.action == .press) self.runtime_ctx.quit(),
@@ -423,12 +435,12 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     for (backgrounds) |background| {
         var layer = background.layer;
         layer.texture = self.runtime_ctx.assets().texture(background.texture) orelse continue;
-        try self.view.renderer.drawBackground(layer);
+        try self.renderer.drawBackground(layer);
     }
     // The order quads are handed over in is not the order they are drawn in — `render` sorts by depth
     // and culls against the camera — so this walks the store however it likes.
     var it = self.world.constIterator();
-    while (it.next()) |entry| try self.view.renderer.draw(entry.entity.quad);
-    for (self.contact_markers.items) |bar| try self.view.renderer.draw(bar);
-    try self.view.renderer.render(frame, self.camera, self.view.surfaceTarget());
+    while (it.next()) |entry| try self.renderer.draw(entry.entity.quad);
+    for (self.contact_markers.items) |bar| try self.renderer.draw(bar);
+    try self.renderer.render(frame, self.camera, .{ .surface = self.surface });
 }
