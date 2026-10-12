@@ -32,6 +32,13 @@ pub const Desc = struct {
     /// 1,000,000 on an M4 Pro — but a larger value asked for here would otherwise fail inside
     /// descriptor-set-layout creation, where the number no longer appears.
     max_textures: u32 = 4096,
+    /// How textures are filtered when magnified or minified. `.nearest` is what pixel art wants: a
+    /// texel magnified 3× stays a hard-edged square instead of a blur. Applies to every texture this
+    /// renderer draws — one sampler per table, so mixing filters means two renderers.
+    filter: Gpu.Sampler.Filter = .linear,
+    /// What the colour attachment is cleared to, or `null` to keep what an earlier pass drew there —
+    /// a background, say. Depth is always cleared: this is the pass that uses it.
+    clear_color: ?rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
 };
 
 allocator: std.mem.Allocator,
@@ -44,6 +51,8 @@ max_quads: u32,
 /// is what keeps `pipeline` valid across one.
 target: *const SceneTarget,
 gpu: Gpu.Context,
+/// `Desc.clear_color`: what the scene's colour is cleared to, or `null` to load it.
+clear_color: ?rendering.RenderPass.ColorClearValue,
 
 /// One `GpuQuad` per drawn quad, rewritten every frame and read by the vertex shader through its
 /// address — see `batch.vert`. Dynamic, so one allocation per frame slot, and `.storage` so it is
@@ -196,7 +205,13 @@ pub fn init(
     errdefer gpu.destroyBuffer(quad_buffer);
 
     // Validates its own capacity against the device's update-after-bind limit.
-    const textures = try TextureTable.init(gpu, desc.max_textures);
+    // Clamped: under linear filtering, repeat would wrap a sprite's edge into its opposite one.
+    const textures = try TextureTable.init(gpu, desc.max_textures, .{
+        .min_filter = desc.filter,
+        .mag_filter = desc.filter,
+        .address_u = .clamp_to_edge,
+        .address_v = .clamp_to_edge,
+    });
     errdefer textures.deinit(gpu);
 
     const shader_constant_range = Gpu.ShaderConstants.Range{
@@ -216,6 +231,7 @@ pub fn init(
     return BatchRenderer{
         .allocator = allocator,
         .max_quads = desc.max_quads,
+        .clear_color = desc.clear_color,
         .textures = textures,
         .gpu = gpu,
         .target = target,
@@ -460,7 +476,7 @@ fn packQuad(quad_data: QuadData, texture_index: u32) GpuQuad {
 fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
     const color_attachment = rendering.RenderPass.ColorAttachment{
         .target = self.target.colorTarget(),
-        .clear_value = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
+        .clear_value = self.clear_color,
     };
 
     const desc = rendering.RenderPass.Desc{

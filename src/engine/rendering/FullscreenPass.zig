@@ -55,7 +55,12 @@ const Params = extern struct {
 };
 
 pub fn init(gpu: Gpu.Context, output: rendering.RenderTarget) !FullscreenPass {
-    const sources = try TextureTable.init(gpu, max_source_slots);
+    // Clamped, so the edges of a 1:1 blit never wrap; linear, which a texel-centred 1:1 copy does
+    // not distinguish from nearest.
+    const sources = try TextureTable.init(gpu, max_source_slots, .{
+        .address_u = .clamp_to_edge,
+        .address_v = .clamp_to_edge,
+    });
     errdefer sources.deinit(gpu);
 
     const encode_srgb = !(try outputColorFormat(gpu, output)).isSrgb();

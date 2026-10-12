@@ -59,6 +59,53 @@ test "the readback is of the frame that drew the scene, at depth 3" {
     try expectScene(3, .r8g8b8a8_srgb);
 }
 
+test "nearest filtering keeps a magnified texel hard-edged" {
+    // A 2x2 texture on a 16x16 quad, so each texel covers 8x8 pixels. Pixel column 7's centre is at
+    // u = 7.5/16, texel coordinate 0.9375: linear filtering takes 44% of the next texel there
+    // (0.9375 - 0.5), nearest takes none. Column 8 is just past the boundary, the mirror case. No
+    // reference image: these two probes are the whole subject, and both fail under `.linear`.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const small = math.Size2Du{ .width = 16, .height = 16 };
+
+    const checker = try Fixtures.texture(gpu, 2, 2, struct {
+        fn at(x: usize, y: usize) [4]u8 {
+            return if ((x + y) % 2 == 0) Fixtures.black else Fixtures.white;
+        }
+    }.at);
+    defer gpu.destroyTexture(checker);
+    const ticket = gpu.pendingUploadTicket();
+    try gpu.flushUploads();
+    while (try gpu.completedUploads() < ticket) std.atomic.spinLoopHint();
+
+    var scene = try engine.SceneTarget.init(gpu, .{ .size = small, .depth_format = .d32_sfloat });
+    defer scene.deinit();
+    var batch = try engine.BatchRenderer.init(allocator, gpu, &scene, .{ .filter = .nearest });
+    defer batch.deinit();
+    const output_desc = Gpu.OffscreenTarget.Desc{ .size = small, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
+    const output = try gpu.createOffscreenTarget(output_desc);
+    defer gpu.destroyOffscreenTarget(output);
+    var blit = try engine.FullscreenPass.init(gpu, .{ .offscreen = output });
+    defer blit.deinit();
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    defer gpu.destroyBuffer(readback);
+
+    try batch.draw(.{ .transform = quad(0, 0, 0.5, 16), .texture = checker });
+    const frame = try backend.beginRendering();
+    errdefer vulkan.testing.abandonFrame(backend);
+    try batch.render(frame, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }));
+    try blit.render(frame, &scene);
+    try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
+    try backend.endRendering();
+    try backend.submit();
+
+    const pixels = try gpu.readbackBytes(readback);
+    // Row 3 is in the top texel row: black on the left, white on the right.
+    try std.testing.expectEqualSlices(u8, &Fixtures.black, pixels[(3 * small.width + 7) * 4 ..][0..4]);
+    try std.testing.expectEqualSlices(u8, &Fixtures.white, pixels[(3 * small.width + 8) * 4 ..][0..4]);
+}
+
 fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
     const gpu = backend.gpuContext();

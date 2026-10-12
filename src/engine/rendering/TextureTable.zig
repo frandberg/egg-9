@@ -6,8 +6,8 @@
 //! translation to Metal argument buffers or D3D12 heaps, and a shared table would mean a shared
 //! index space. Nothing here changes that — each owner still gets its own layout, pool, set and
 //! index space. What is shared is the *construction and teardown*, which were byte-identical in
-//! `BatchRenderer` and `FullscreenPass` down to the sampler's address modes and the order of the
-//! five `destroy` calls.
+//! `BatchRenderer` and `FullscreenPass` down to the order of the five `destroy` calls. The sampler
+//! is the one thing owners choose, and `init` takes it. The sampler is the one thing owners choose, and `init` takes it.
 //!
 //! The capacity is the other reason this is one type. It has to agree in two places — the binding's
 //! `count` and the pool's `textures` — and both consumers declared it twice, with nothing checking
@@ -38,7 +38,13 @@ sampler: Gpu.Sampler.Handle,
 /// `capacity` is checked against the device: a bindless binding is bounded by the
 /// *update-after-bind* sampled-image limit, not the ordinary one, and asking for more than that
 /// would otherwise fail inside layout creation where the number no longer appears.
-pub fn init(gpu: Gpu.Context, capacity: u32) !TextureTable {
+///
+/// `sampler` is the owner's, because owners differ: sprites and blits want `clamp_to_edge` (repeat
+/// wraps each edge into the opposite one under linear filtering, so a sprite's left edge blends with
+/// its right, and a 1:1 blit folds the far edge into the boundary row), a tiling background wants
+/// `repeat`, and pixel art wants `nearest` where everything else wants `linear`. It was hardcoded
+/// while every owner agreed; `BackgroundPass` was the first that did not.
+pub fn init(gpu: Gpu.Context, capacity: u32, sampler_desc: Gpu.Sampler.Desc) !TextureTable {
     if (capacity == 0) return error.EmptyTextureTable;
     if (capacity > gpu.limits().max_bindless_textures) return error.TextureTableTooLarge;
 
@@ -46,15 +52,7 @@ pub fn init(gpu: Gpu.Context, capacity: u32) !TextureTable {
     const layout = try gpu.createShaderDataLayout(.{ .bindings = &bindings });
     errdefer gpu.destroyShaderDataLayout(layout);
 
-    // `clamp_to_edge`, not the `.repeat` default. For sprites: repeat wraps each edge into the
-    // opposite one under linear filtering, so a sprite's left edge blends with its right — on a
-    // texture with an alpha ramp that shows up as the transparent edge never quite disappearing. For
-    // a 1:1 blit: the same wrap would fold the far edge into the boundary row and column. Both
-    // consumers want exactly this; a sampler that needed to differ would arrive as a parameter.
-    const sampler = try gpu.createSampler(.{
-        .address_u = .clamp_to_edge,
-        .address_v = .clamp_to_edge,
-    });
+    const sampler = try gpu.createSampler(sampler_desc);
     errdefer gpu.destroySampler(sampler);
 
     // One set, for the owner's whole life: nothing here is rebuilt per frame. The sampler is written

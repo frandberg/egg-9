@@ -73,7 +73,12 @@ comptime {
 
 /// Must be called with an ImGui context current — `Gui.init` does that.
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.RenderTarget, desc: Desc) !Renderer {
-    const textures = try engine.TextureTable.init(gpu, desc.max_textures);
+    // Clamped and linear: ImGui's glyphs and images are sampled inside their rects, and its own
+    // anti-aliasing assumes bilinear filtering of the font atlas.
+    const textures = try engine.TextureTable.init(gpu, desc.max_textures, .{
+        .address_u = .clamp_to_edge,
+        .address_v = .clamp_to_edge,
+    });
     errdefer textures.deinit(gpu);
 
     const color_format = switch (try output.getFormat(gpu)) {
