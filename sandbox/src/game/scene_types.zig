@@ -1,15 +1,16 @@
 //! The sandbox's authored components, and how its art is shown.
 //!
-//! Its own file, and its own build module, because two programs read it: the sandbox builds its live
-//! world from it, and the editor (`editor/`) edits scenes of it. This is the whole contract between a
-//! game and the editor — see `editor/CLAUDE.md`:
+//! Part of the game module (`root.zig` beside it), which is what the editor imports: `Game(config)`
+//! names `Components` as the type its scenes hold, and the module root re-exports how the art is
+//! shown — the editor contract in `editor/CLAUDE.md`:
 //!
 //! - `Components`, the components a scene entity may have — the engine's, which the editor knows how
 //!   to draw and edit, and the game's own, which it edits by reflection;
 //! - `world_per_pixel`, `pixels_per_unit` and `filter`, how the art is shown, so the editor's viewport
 //!   matches the game.
 //!
-//! Imports only `egg-9`, so the editor can take it as a module without taking the rest of the game.
+//! Imports only `egg-9`, so it can become a module of its own again the day something wants the
+//! components without the game — a schema exporter, a converter. Nothing does yet.
 
 const engine = @import("egg-9");
 

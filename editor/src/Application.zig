@@ -1,7 +1,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
-const game = @import("game_scene");
+const game = @import("game");
 const options = @import("editor_options");
 
 const ig = imgui.ig;
@@ -15,7 +15,13 @@ pub const config = engine.application.Config{
 };
 
 const RuntimeContext = engine.application.RuntimeContext(config);
-const Components = game.Components;
+/// The game this editor is built for, on the editor's own platform. Checked against the interface here,
+/// so a game that cannot be hosted fails with a sentence naming what it lacks.
+const Game = game.Game(config);
+comptime {
+    engine.game.validate(config, Game);
+}
+const Components = Game.Components;
 const Scene = engine.scene.Scene(Components);
 const Entity = Scene.Entity;
 const EntityUuid = engine.scene.EntityUuid;
@@ -24,9 +30,9 @@ const EntityUuid = engine.scene.EntityUuid;
 /// name — a game may call its transform `place`. Transform and sprite are required: without them the
 /// editor has nothing to show. The rest are shown when the game has them.
 const transform_component = componentOfType(engine.scene.Transform) orelse
-    @compileError("game_scene.Components needs an engine.scene.Transform component");
+    @compileError("the game's Components need an engine.scene.Transform component");
 const sprite_component = componentOfType(engine.Sprite) orelse
-    @compileError("game_scene.Components needs an engine.Sprite component");
+    @compileError("the game's Components need an engine.Sprite component");
 const body_component = componentOfType(engine.physics.BodyDesc);
 const name_component = componentOfType(engine.scene.Name);
 const tilemap_component = componentOfType(engine.Tilemap);

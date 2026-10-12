@@ -29,7 +29,8 @@ const registry_path_str = "sandbox/assets/registry.json";
 
 /// What the sandbox hands the editor: the game's side of the editor contract.
 pub const Project = struct {
-    scene_module: *std.Build.Module,
+    /// The game as a module — `Game(config)` and how its art is shown. See `editor/CLAUDE.md`.
+    game_module: *std.Build.Module,
     registry_path: []const u8,
     scene_path: []const u8,
 };
@@ -42,13 +43,6 @@ pub fn add(
 ) Project {
     const installation_kind = b.option(App.InstallationKind, "SBInstallKind", "How to install the Sandbox app") orelse .default;
 
-    const sandbox_module = b.createModule(.{
-        .root_source_file = b.path("sandbox/src/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "egg-9", .module = engine_modules.engine }},
-    });
-
     // Artifacts and the manifest are produced and installed by `addInstallApp` below — there is no
     // separate asset step to keep in step with it. What *is* installed differs by kind: a default
     // build installs only `manifest.json` and leaves the artifacts in the build cache.
@@ -60,9 +54,37 @@ pub fn add(
 
     // Names every registry asset as a typed handle, so `asset_names.test_texture` is a compile
     // error if the asset is renamed or removed — rather than an `AssetNotFound` at run time.
-    sandbox_module.addAnonymousImport("asset_names", .{
+    //
+    // **One module, imported by both the game and the program.** Two `addAnonymousImport`s of the same
+    // generated file would make two modules with one root file, which is a compile error in any
+    // compilation that reaches both — the sandbox's, and the editor's through the game.
+    const asset_names = b.createModule(.{
         .root_source_file = assets.assetNames(b, tools.asset_tool, registry_path_str),
         .imports = &.{.{ .name = "asset", .module = engine_modules.asset }},
+    });
+
+    // The game, apart from the program: what the shell below runs, and what the editor hosts to play
+    // the scene it is editing. See `engine.game`.
+    const game_module = b.createModule(.{
+        .root_source_file = b.path("sandbox/src/game/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "egg-9", .module = engine_modules.engine },
+            .{ .name = "asset_names", .module = asset_names },
+        },
+    });
+
+    // The program: the engine's default shell around the game.
+    const sandbox_module = b.createModule(.{
+        .root_source_file = b.path("sandbox/src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "egg-9", .module = engine_modules.engine },
+            .{ .name = "game", .module = game_module },
+            .{ .name = "asset_names", .module = asset_names },
+        },
     });
 
     // The registry is authored here, not declared in Zig — `zig build asset-reg -- add …`. Opt-in
@@ -115,15 +137,8 @@ pub fn add(
 
     run_cmd.addPassthruArgs();
 
-    // The authored entity type as a module of its own, so the editor can take it without the rest of
-    // the game. The sandbox itself reaches the same file by relative import.
     return .{
-        .scene_module = b.createModule(.{
-            .root_source_file = b.path("sandbox/src/scene_types.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{.{ .name = "egg-9", .module = engine_modules.engine }},
-        }),
+        .game_module = game_module,
         .registry_path = registry_path_str,
         .scene_path = "sandbox/assets/scenes/level.json",
     };

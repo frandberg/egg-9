@@ -295,13 +295,17 @@ pub fn createManifest(
 ///
 /// Returned as a `LazyPath` rather than a module so the caller decides where it lands:
 /// ```zig
-/// app_module.addAnonymousImport("asset_names", .{
+/// const asset_names = b.createModule(.{
 ///     .root_source_file = assets.assetNames(b, tools.asset_tool, registry_path),
 ///     .imports = &.{.{ .name = "asset", .module = asset_module }},
 /// });
+/// game_module.addImport("asset_names", asset_names);
+/// app_module.addImport("asset_names", asset_names);
 /// ```
-/// The generated file does `@import("asset")`, so that import must be supplied — it is not
-/// inherited from the importing module.
+/// Make it **one** module and import that wherever it is needed: two `addAnonymousImport`s of this
+/// file are two modules with one root file, a compile error in any compilation reaching both. The
+/// generated file does `@import("asset")`, so that import must be supplied — it is not inherited
+/// from the importing module.
 pub fn assetNames(
     b: *std.Build,
     asset_tool: *std.Build.Step.Compile,

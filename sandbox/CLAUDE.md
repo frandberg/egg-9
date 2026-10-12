@@ -8,47 +8,63 @@ implements.
   sandbox-specific value lives here and nowhere else: the registry/source paths, the bundle config,
   the `"Sandbox"` name, `SBInstallKind`. If one of those appears under
   `build/`, it is in the wrong file.
-- **`sandbox/`** — a concrete `Application` (`sandbox/src/Application.zig`) declaring its
-  `config` (an `engine.application.Config` value) and implementing `onInit`/`onDeinit`/`onUpdate`/`onEvent`/`onRender` (the method set
-  `src/core/application/reflect.zig` expects — `onInit`/`onDeinit` are required unconditionally,
-  `onEvent`/`onRender` only when the corresponding service is enabled). `root.zig` wraps it as
-  `app_desc` for the runtime to consume. Game/scene data (camera, view, live world) lives here, owned
-  by the app. The asset *manager* does not: the app names assets by uuid and gets them from
-  `ctx.assets()`.
-  - **`sandbox/assets/` is the asset tree with `registry.json` at its root**, which is what makes
-    the registry's own directory the single anchor for every `source_path` — see
-    `src/assets/CLAUDE.md`. The entries:
-    - `platformer` (atlas) and `bg_sky`/`bg_hills_far`/`bg_hills_near` (textures) are the art,
-      **generated** by `sandbox/tools/art.zig` — see below.
-    - `level` is the scene, and `ground` (tilemap) the level's ground, which the scene's `ground`
-      entity points at.
-    - `test_alpha.png` is RGBA with a left-to-right alpha ramp, so blending is *observable*;
-      `test_texture.png` is opaque. Nothing draws either now; they keep the texture pipeline's
-      artifact path exercised by the build.
-    - `triangle_vert`/`triangle_frag` are the only shader-kind assets, kept for the same reason
-      though nothing loads them at run time.
-    - Every one declares `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
-      why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
-  - **The art is drawn from code: `zig build sandbox-art`.** `sandbox/tools/art.zig` writes the
-    atlas PNG and its Aseprite-array JSON, and the three background PNGs, through `zigimg`. Its
-    "noise" is a hash of the coordinates, so a re-run is byte-identical — checked by hashing before
-    and after — and a change to the art is a diff of that file. It is placeholder art: a real
-    export with the same frame names drops in with no other change.
-    - **Opt-in**, like `asset-reg`, because it writes committed sources. It never touches the
-      registry or a scene; registering a new frame's atlas is still `asset-reg`.
-    - **16 px cells on a 20 px grid, edges extruded 2 px into the gaps.** Nearest filtering at a
-      fractional camera position can sample one texel past a quad's edge; without extrusion that is
-      the neighbouring sprite, a seam between ground tiles.
-    - `pixel` is one white texel, stretched by the contact markers.
-    - The old `test_atlas` (48 px shapes) and `demo.json` went when the level replaced them; the
-      checks they carried moved into the level, listed below. Rotated and trimmed frames are still
-      covered by `src/core/assets/frame_shapes_test_atlas.json`.
-- **The sandbox is the engine's feature test bed, and its app code is only engine calls plus game
+- **`sandbox/` is a game and a shell, apart** (`engine.game`; design in
+  `docs/design/game-shell.md`).
+  - **The game is `src/game/`, a module of its own** (`game`): `Game(config)` in `Game.zig`, the
+    components in `scene_types.zig`, and `root.zig` exporting `Game` plus how the art is shown. It
+    is handed `Services`, an `Input` and an output by whoever hosts it, never creates a window and
+    never quits — Escape returns `.quit` from `update`, and the host decides what that means. Game data
+    (camera, live world, physics, renderer) lives here, owned by the game. The asset *manager* does
+    not: the game names assets by uuid and reaches them through `services.assets`.
+  - **The program is `src/root.zig`: the engine's default shell around the game** —
+    `engine.game.Shell` with the platform config, the window and the scene to start in, wrapped as
+    `app_desc` for the runtime. The shell owns the window and surface, loads the scene asset, feeds
+    the game the runtime's input and the window's framebuffer size, renders it to the surface,
+    forwards resizes and quits. Nothing in it is sandbox-specific beyond those four values, which is
+    the point: a game wanting more of a program writes its own shell against the same interface, as
+    the editor does to play the scene.
+  - **It used to be one `Application.zig`**, which made the game impossible to host: its `onInit`
+    created the window and loaded the *built* scene, so the editor could not play its unsaved edits
+    with the game's own logic. The split was checked by a temporary probe logging every body after
+    120 frames with no input, before and after: byte-identical.
+  - **`asset_names` is one module imported by both the game and the program**, not an anonymous
+    import on each: two anonymous imports of one generated file are two modules with one root file,
+    a compile error in any compilation reaching both — the sandbox's, and the editor's through the
+    game.
+- **`sandbox/assets/` is the asset tree with `registry.json` at its root**, which is what makes
+  the registry's own directory the single anchor for every `source_path` — see
+  `src/assets/CLAUDE.md`. The entries:
+  - `platformer` (atlas) and `bg_sky`/`bg_hills_far`/`bg_hills_near` (textures) are the art,
+    **generated** by `sandbox/tools/art.zig` — see below.
+  - `level` is the scene, and `ground` (tilemap) the level's ground, which the scene's `ground`
+    entity points at.
+  - `test_alpha.png` is RGBA with a left-to-right alpha ramp, so blending is *observable*;
+    `test_texture.png` is opaque. Nothing draws either now; they keep the texture pipeline's
+    artifact path exercised by the build.
+  - `triangle_vert`/`triangle_frag` are the only shader-kind assets, kept for the same reason
+    though nothing loads them at run time.
+  - Every one declares `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
+    why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
+- **The art is drawn from code: `zig build sandbox-art`.** `sandbox/tools/art.zig` writes the
+  atlas PNG and its Aseprite-array JSON, and the three background PNGs, through `zigimg`. Its
+  "noise" is a hash of the coordinates, so a re-run is byte-identical — checked by hashing before
+  and after — and a change to the art is a diff of that file. It is placeholder art: a real
+  export with the same frame names drops in with no other change.
+  - **Opt-in**, like `asset-reg`, because it writes committed sources. It never touches the
+    registry or a scene; registering a new frame's atlas is still `asset-reg`.
+  - **16 px cells on a 20 px grid, edges extruded 2 px into the gaps.** Nearest filtering at a
+    fractional camera position can sample one texel past a quad's edge; without extrusion that is
+    the neighbouring sprite, a seam between ground tiles.
+  - `pixel` is one white texel, stretched by the contact markers.
+  - The old `test_atlas` (48 px shapes) and `demo.json` went when the level replaced them; the
+    checks they carried moved into the level, listed below. Rotated and trimmed frames are still
+    covered by `src/core/assets/frame_shapes_test_atlas.json`.
+- **The sandbox is the engine's feature test bed, and its code is only engine calls plus game
   logic.** Every new engine feature gets exercised here, through the same public surface a game
   would use. Anything an app would otherwise write as plumbing — the window/surface/target/renderer
-  chain, atlas ownership, sprite resolution, scene loading, camera control — belongs in the engine,
-  and this file's `Application.zig` is the check: if a feature needs scaffolding here, the engine is
-  missing an API. It went from 398 lines to 125 (before physics was added to it) when a window helper, `AtlasSet`, `SpriteRef`,
+  chain, atlas ownership, sprite resolution, scene loading, camera control, the program around the
+  game — belongs in the engine, and `src/game/Game.zig` is the check: if a feature needs scaffolding
+  here, the engine is missing an API. It went from 398 lines to 125 (before physics was added to it) when a window helper, `AtlasSet`, `SpriteRef`,
   `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` arrived, and the first frame's quads
   (transform, source rect, rotation flag, tint) were diffed identical against the version it
   replaced.
@@ -56,38 +72,42 @@ implements.
     `TEMPORARY` constant that was 0. A benchmark is not a feature test, and the numbers it produced
     are recorded in `src/engine/CLAUDE.md`; re-measuring means writing a benchmark, not reviving a
     switch in the sample app.
-- **`src/scene_types.zig` holds the authored components and is also the editor's view of the game.**
-  Two programs read it — the sandbox, by relative import, and the editor, as the `game_scene` module
-  `sandbox/build.zig` returns — so it imports only `egg-9`. It exports `Components` (the engine's
-  `name`, `transform`, `sprite`, `body` and `tilemap`, and the game's own `role` and `spin`),
-  `world_per_pixel`, `pixels_per_unit` and `filter` — exactly the editor contract in
-  `editor/CLAUDE.md`.
+- **`src/game/scene_types.zig` holds the authored components and how the art is shown**:
+  `Components` (the engine's `name`, `transform`, `sprite`, `body` and `tilemap`, and the game's own
+  `role` and `spin`), `world_per_pixel`, `pixels_per_unit` and `filter`. The editor reaches them
+  through the game module (`Game(config).Components`, and the module root's re-exports) — the editor
+  contract in `editor/CLAUDE.md`. It was a module of its own while the editor took only the
+  components; now that it takes the game, nothing imports it alone, but it still imports only
+  `egg-9`, so it can be a module again the day something wants the components without the game.
 - **Scale: 16 art pixels to a world unit, 48 screen pixels to a world unit, nearest filtering.** A
   tile is one unit, so the level sits on a whole-number grid, and three screen pixels per art pixel
   is a whole multiple, so pixels stay square at the starting zoom. Zooming is allowed and goes
   uneven — mipmaps (a listed priority) are what would make zoomed-out art clean.
-- **It owns its window, surface and `Renderer2D` directly** (`onInit`), renders to
-  `.{ .surface = surface }` each frame, and forwards its window's resize to the surface
-  (`gpu.resizeSurface`, in `onEvent`); the renderer sizes itself from its output.
-- **The background is three `Renderer2D` background layers**, loaded in `onInit` and resolved every frame:
+- **The game owns its `Renderer2D` and renders to whatever output it is handed** — the window's
+  surface under the shell, the editor's scene area while it plays; the renderer sizes itself from
+  its output. The window and surface are the shell's, which forwards resizes to the surface.
+- **The background is three `Renderer2D` background layers**, loaded in `init` and resolved every frame:
   a sky that barely moves and stops at the horizon, and two hill bands at a quarter and half the
   camera's speed. The scene clear is the sky's own top colour in linear space, so the sky has no
   visible top edge. Running through the level, with the camera following, is the parallax check.
-- **The scene is data: `assets/scenes/level.json`, loaded in `onInit` by game code.** The file holds
+- **The scene is data: `assets/scenes/level.json`, loaded by the shell and lent to the game's
+  `init`.** The file holds
   *components* — every drawn entity a `transform` and a `sprite`, some a `body`, a `role` or a
   `spin`, the ground a `tilemap` — and `Sprite` is the *live* type the frame works on, a fat struct: a
   resolved `Renderer2D.Quad` (or none, for the tilemap's entity), the spin, the body, the role.
-  `onInit` loads the scene with `Scene.loadAsset`, queries `transform` + `sprite` and resolves each
-  through an `AtlasSet` (which loads each atlas once and unloads them all in `onDeinit`), makes
+  The shell loads the scene with `Scene.loadAsset`; the game's `init` walks it with `constQuery`
+  (`transform` + `sprite`, with `entity(uuid)` for the optional `role`, `spin` and `body`), resolves
+  each sprite through an `AtlasSet` (which holds one reference per atlas and gives them back in
+  `deinit`), makes
   bodies with `World.addFromDesc`, and builds the tilemap's quads and merged bodies with
   `engine.tilemap`. It is the full example of the authored → live pattern described in
   `src/engine/CLAUDE.md` — components in the file, whatever shape the game likes at run time.
   - **A role and a spin are absent rather than defaulted**: scenery has no `role` component, and only
     the saw has a `spin`. Absence is the default a component scene gives for free.
-  - **No `onSceneLoad` callback, deliberately.** The game asks for the scene and has it on the next
+  - **No `onSceneLoad` callback, deliberately.** The shell asks for the scene and has it on the next
     line, because `loadScene` is synchronous; a callback fired from inside that call would hand back
-    what the game just asked for. A load callback belongs with *asynchronous* scene requests, where
-    only the runtime knows when a load finishes — see the root `CLAUDE.md`.
+    what it just asked for. A load callback belongs with *asynchronous* scene requests, where only the
+    runtime knows when a load finishes — see the root `CLAUDE.md`.
   - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
     re-exported in another order.
   - **One spawn pass**, because no sprite refers to another. The two-pass recipe in

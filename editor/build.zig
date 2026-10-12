@@ -3,11 +3,12 @@
 //! Like `sandbox/build.zig`, built by the engine's own `build.zig` and only through its public build
 //! API — `App` and `assets` — plus `Modules` passed in where a consumer would call `b.dependency`.
 //!
-//! **An editor is built per game.** It edits a game's authored entity type, which is Zig code, so the
-//! game hands its scene module in at build time (`Project.scene_module`) — the editor imports it as
-//! `game_scene`. A schema-driven editor that could open any game's scenes without rebuilding is what
-//! scene schema export, a listed next step, would allow. The game's registry is the editor's too, so
-//! the editor loads and draws the same atlases the game does.
+//! **An editor is built per game.** It edits a game's authored components and plays its scenes with
+//! the game's own logic, both of which are Zig code, so the game hands its module in at build time
+//! (`Project.game_module`) — the editor imports it as `game`. A schema-driven editor that could open
+//! any game's scenes without rebuilding is what scene schema export, a listed next step, would allow
+//! (playing them would still need the game). The game's registry is the editor's too, so the editor
+//! loads and draws the same atlases the game does.
 
 const std = @import("std");
 
@@ -17,8 +18,9 @@ const modules = @import("../build/internal/modules.zig");
 
 /// The game the editor is built for.
 pub const Project = struct {
-    /// Exports `Components` and how the art is shown — see `editor/CLAUDE.md` for the contract.
-    scene_module: *std.Build.Module,
+    /// Exports `Game` — the function from a `Config` to the game type, which names its `Components` —
+    /// and how the art is shown. See `editor/CLAUDE.md` for the contract.
+    game_module: *std.Build.Module,
     registry_path: []const u8,
     /// The scene source file opened at startup, relative to the build root. The editor saves back to
     /// it, so it is the committed source, not the built artifact.
@@ -51,7 +53,7 @@ pub fn add(
         .imports = &.{
             .{ .name = "egg-9", .module = engine_modules.engine },
             .{ .name = "imgui_integration", .module = engine_modules.imgui },
-            .{ .name = "game_scene", .module = project.scene_module },
+            .{ .name = "game", .module = project.game_module },
         },
     });
     editor_module.addOptions("editor_options", editor_options);

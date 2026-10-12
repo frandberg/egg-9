@@ -25,6 +25,10 @@ const math = @import("math");
 const core = @import("core");
 const scene = @import("../scene/scene.zig");
 
+/// The default host: an `Application` that runs one game alone in a window. See `Shell.zig`.
+pub const Shell = @import("Shell.zig").Shell;
+pub const ShellDesc = @import("Shell.zig").Desc;
+
 /// What a game may use: memory, I/O, the device and the assets. Deliberately not the window system or
 /// presentation — a game that could open a window or quit the process could not be hosted.
 ///

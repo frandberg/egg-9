@@ -97,7 +97,7 @@ Key pieces:
     skipping this only delays the rebuild by a frame. On Wayland `currentExtent` is `0xFFFFFFFF` by
     design and the surface knows nothing but the size it was last told, so a caller that never calls
     it rebuilds at the original size forever. **Whoever created the surface calls it**, which is
-    the app's own window-resize handling (the sandbox's `onEvent`). The alternative was a window→surface map on the runtime:
+    the app's own window-resize handling (`engine.game.Shell`'s `onEvent`, and the editor's). The alternative was a window→surface map on the runtime:
     new runtime state for a platform that cannot be exercised here, where having the owner do it
     keeps the path live everywhere. It had no caller at all until then, which is how it came to look
     like dead surface.

@@ -10,16 +10,21 @@ integration's rules.
   (`-DEditorScene=…`, default `sandbox/assets/scenes/level.json`, made absolute so the binary finds it
   from wherever it runs). Loading the built artifact through `Assets` would edit a copy in the build
   cache; the next `zig build` turns the saved source into the artifact the game loads.
-- **An editor is built per game, because the game's components are Zig code.** The game hands the
-  editor a module (`editor/build.zig`'s `Project.scene_module`) that the editor imports as
-  `game_scene`. That module is the whole contract, and it must export:
-  - `Components` — the components a scene entity may have, as `engine.scene.Scene` takes them;
+- **An editor is built per game, because the game's components and logic are Zig code.** The game
+  hands the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports
+  as `game`. That module is the whole contract, and it must export:
+  - `Game` — the function from a `Config` to the game type, as `engine.game` defines one. The editor
+    instantiates it with its own config and checks it with `engine.game.validate`, so a game that
+    cannot be hosted fails with a sentence naming what it lacks. `Game(config).Components` is what the
+    editor edits — the components a scene entity may have, as `engine.scene.Scene` takes them;
   - `world_per_pixel: f32` — the game's art scale, so sprites and tiles are drawn at its size;
   - `pixels_per_unit: f32` and `filter: engine.Gpu.Sampler.Filter` — the starting zoom and the
     texture filtering the game shows its art with. Required, not defaulted: when the sandbox moved to
     16 px pixel art, the editor's hardcoded 300 px per unit drew every tile 300 px wide and blurred
     it, and a default would have hidden that the editor had to be told.
-  The sandbox's is `sandbox/src/scene_types.zig`.
+  The sandbox's is `sandbox/src/game/root.zig`. It used to be only the components module
+  (`game_scene`); the editor takes the whole game now, so it can play the scene with the game's own
+  logic.
 - **The editor knows the engine's components by type, among whatever the game declares.**
   `engine.scene.Transform` and `engine.Sprite` are required — a compile error names the missing one,
   since without them there is nothing to show — and `physics.BodyDesc`, `engine.Tilemap` and

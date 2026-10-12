@@ -193,8 +193,8 @@ math, utils                     leaf modules — no engine dependencies
   └─ core                       backend-agnostic interfaces (src/core/)
        └─ engine ("egg-9")      camera/rendering/scenes/physics, built on core interfaces
             └─ imgui_integration Dear ImGui on core + engine (src/imgui/)
-            └─ sandbox          sample Application implementing the core.Application interface
-            └─ editor           scene editor app, on imgui_integration and the sandbox's scene types
+            └─ sandbox          sample game (engine.game), run alone by the engine's default shell
+            └─ editor           scene editor app, on imgui_integration; hosts the sandbox's game
 
 glfw_api, vulkan_api            concrete backend implementations of core interfaces
        └─ runtime                glues backends + core + an Application into one executable
@@ -213,7 +213,7 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `src/engine/CLAUDE.md` — `Renderer2D` and its private passes in `renderer2d/` (immediate sprite
   submission, the depth sort, capacity growth, view culling, background layers, the blit, the scene
   images it owns and sizes from its output), the cameras and controllers, scenes, entities, physics,
-  and what the engine facade exports. The largest of these; read it before touching any
+  the hostable-game interface and its default shell (`game/`), and what the engine facade exports. The largest of these; read it before touching any
   render path.
 - `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
   residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
@@ -230,7 +230,7 @@ and nothing else — **read the ones your change touches before you edit anythin
   the hazards that are not compile errors.
 - `sandbox/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
   rather than arbitrary.
-- `editor/CLAUDE.md` — the scene editor app: the per-game contract (`Components`), the engine
+- `editor/CLAUDE.md` — the scene editor app: the per-game contract (the `game` module), the engine
   components it knows by type, saving to the scene source, picking.
 - `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and
   texture protocol, the reflected inspector.
@@ -473,12 +473,14 @@ Undone, roughly in the order they unblock each other:
 4. **Move `Application`/`RuntimeContext` out of `core` into `runtime`.** The asset manager already
    went; this is the obvious next one. It would let `RuntimeContext` hold concrete runtime types
    directly, so `Assets` would no longer need a `core`-level vtable for the sake of one
-   implementation. Pure cleanup — nothing is blocked on it.
+   implementation. Pure cleanup — nothing is blocked on it. `engine.game.Shell` is the one engine
+   type that names `RuntimeContext` (`game.Services` deliberately does not); once the engine can no
+   longer see it, the shell moves up with it, and the game interface is untouched.
 5. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is only a startup transient rather than a steady-state signal.
    - **This is where an `onSceneLoad` callback belongs, and not before.** It was proposed while scenes
-     became assets and declined: `loadScene` is synchronous, so the game has the scene on the line
-     after it asks, and a callback fired from inside that call adds a callback without adding
+     became assets and declined: `loadScene` is synchronous, so whoever asks — the game's shell, now
+     — has the scene on the line after, and a callback fired from inside that call adds a callback without adding
      information. An `on*` callback exists for a moment only the runtime can know — init, a tick, an
      event, a frame — and an *asynchronous* scene request is such a moment: the game requests, keeps
      running frames, and is told when the scene is ready. When that arrives, the runtime can also

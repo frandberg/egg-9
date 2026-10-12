@@ -108,8 +108,11 @@ second artifact-path scheme.
   artifacts exist or what they're named.
 - `assetNames` renders a Zig file of kind-typed handle constants
   (`pub const test_texture: asset.TextureHandle = .fromInt(0x…);`) and returns it as a
-  `LazyPath`; the sandbox adds it as the `asset_names` anonymous import (`sandbox/build.zig`), so
-  renaming or deleting an asset breaks the build instead of failing at run time. Kind-typed rather
+  `LazyPath`; the sandbox makes it **one** `asset_names` module, imported by both its game and its
+  program (`sandbox/build.zig`), so renaming or deleting an asset breaks the build instead of failing
+  at run time. One module, never an `addAnonymousImport` on each importer: two anonymous imports of
+  one generated file are two modules with one root file, a compile error in any compilation that
+  reaches both — which the editor's does, through the game. Kind-typed rather
   than the `Handle` union, so names pass straight into `Assets.texture`/`shaderCode` and using a
   shader name where a texture is wanted is a compile error. Lives here, **not** in `src/assets/`:
   nothing at runtime consumes it, unlike the registry and manifest formats. The generated file

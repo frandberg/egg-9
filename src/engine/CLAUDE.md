@@ -85,7 +85,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   separate allocations. What it cost was a second copy of data the entity already owns, a `QuadId` the
   entity had to carry, and a mirroring discipline where an entity mutation that forgot to write
   through left two sources of truth disagreeing. Scene data belongs to whoever owns the entities;
-  see `sandbox/src/Application.zig`, whose live sprites in an `EntityStore` each hold the `Quad`
+  see `sandbox/src/game/Game.zig`, whose live sprites in an `EntityStore` each hold the `Quad`
   they submit.
   - **The draw buffer is scratch, not storage.** `draws` lives on the renderer only to
     keep its capacity across frames, exactly as `order` does. Nothing holds an index into it past a
@@ -352,16 +352,18 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## Helpers an app would otherwise write: `AtlasSet`, `SpriteRef`, `PanZoom`, `Follow`
 
-The sandbox is the check on these: its `Application.zig` is meant to be engine calls plus game logic,
+The sandbox is the check on these: its `game/Game.zig` is meant to be engine calls plus game logic,
 and every one of these replaced code that was plumbing there (see `sandbox/CLAUDE.md`). The rule that
 admits one: **it is the same code in every app, and getting it wrong fails silently.** The rule that
 keeps one out: it decides something only the game can — which is why there is still no
 `instantiate`, and why the authored → live loop stays in game code.
 
-- **There is no window helper any more.** `WindowView` bundled a window, its surface, the scene
-  images and the passes, and shrank as `Renderer2D` took the renderer's parts; once the renderer was
-  handed its output per frame, what was left was creating a window and a surface and forwarding a
-  resize to the surface — three calls the app makes directly (see the sandbox's `onInit`/`onEvent`).
+- **There is no window helper inside an app any more.** `WindowView` bundled a window, its surface,
+  the scene images and the passes, and shrank as `Renderer2D` took the renderer's parts; once the
+  renderer was handed its output per frame, what was left was creating a window and a surface and
+  forwarding a resize to the surface — three calls an app makes directly (the editor does). The
+  window came back as a whole program, not a helper: `game.Shell` is the app around a game that has
+  no window of its own — see `game/` below for why that is a different thing.
 - **`sprite/AtlasSet.zig` is atlas *ownership*.** `Assets` counts loads, so every load needs exactly
   one unload, and an extra one frees an atlas another owner is drawing with (`src/core/CLAUDE.md`).
   The set holds one reference per atlas however often `load` is called, and `deinit` gives back
@@ -443,6 +445,25 @@ keeps one out: it decides something only the game can — which is why there is 
   since a check reads types and calls nothing — and each was inverted by dropping the check it pins.
 - **A game is generic over the app's `Config`** (`Game(config)`, like `AtlasSet(config)`), because
   `Assets` is; each host instantiates it with its own.
+- **`Shell` (`game/Shell.zig`) is the default host: the program that runs one game alone.** An
+  `Application` owning a window and its surface, which loads the scene asset, lends it to `init`,
+  feeds `update` the runtime's input and the window's framebuffer size, renders the game to the
+  surface, forwards resizes to the surface and quits on the window closing or a `.quit` request. The
+  sandbox's whole program is one `Shell(...)` (`sandbox/src/root.zig`).
+  - **A provided default, not a requirement.** It is written against the game's public interface
+    only, so a project wanting more of a program — a menu before the game, fullscreen, a second
+    window — writes its own the same way. The editor is the second host: it instantiates and
+    validates the same game type to play the scene it is editing (`editor/CLAUDE.md`).
+  - **It is not `WindowView` again.** That was plumbing *inside* an app, bundling a window with the
+    renderer the app drew through, while the app itself was still the game. A shell is the whole
+    program around a game that has no window — the part every game writes identically, including the
+    resize forwarding that silently fails on Wayland when forgotten. It passes the rule this file's
+    helpers section sets: the same code in every app, and getting it wrong fails silently.
+  - **It is the only engine code that names `RuntimeContext`.** If root `CLAUDE.md` priority 4 moves
+    that type into `runtime`, the engine can no longer name it and `Shell` moves with it; the game
+    interface does not change.
+  - Smoke-tested through the sandbox, and by a temporary probe in the game returning `.quit` after
+    120 frames — the program exited through the request.
 
 ## physics/
 
@@ -735,7 +756,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
   `Scene`, queries it, and builds its live world. The one subtle part — reserve a live slot for every
   entity before building any, so a reference may point at an entity later in the file — is pinned by
   `"a live world is built from a loaded scene"` in `scene_test.zig`, which fails if the reservation
-  pass is folded into the build pass. The sandbox (`onInit`) is the full working example. The
+  pass is folded into the build pass. The sandbox's game (`init`) is the full working example. The
   `src/runtime/` module plays no part either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the game while building its
   live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
