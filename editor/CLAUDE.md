@@ -98,7 +98,7 @@ integration's rules.
     trip.
 - **Shortcuts** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut,
   paste, duplicate; A select all; Delete or Backspace delete; F frames the selection — centres the
-  view on it and zooms out until it fits, never in. All are routed globally (`ImGuiInputFlags_RouteGlobal`),
+  view on it and zooms out until it fits, never in; W, E, R move, rotate, scale handles; G the grid. All are routed globally (`ImGuiInputFlags_RouteGlobal`),
   so they work wherever the mouse is.
   - **None of them while a field takes text** (`io.want_text_input`): those keys are the field's own —
     its undo, its clipboard, its letters. ImGui's routing already ranks a focused field above a global
@@ -142,7 +142,7 @@ integration's rules.
   (`editor/fonts/`, OFL — the licence sits beside it), embedded through an anonymous import because
   `@embedFile` cannot leave a module's directory, and rasterized at the display's density.
 - **The default layout is three columns** (`layout.zig`): the Hierarchy on the left, the Viewport in
-  the middle with the Log under it, the Inspector on the right, with a toolbar under the menu (play controls, colliders) and
+  the middle with the Log under it, the Inspector on the right, with a toolbar under the menu (play controls, the gizmo's handles, grid and snapping, colliders) and
   a status bar along the bottom (the scene and whether it is saved, the entity count, play state, the
   last message). Built with ImGui's DockBuilder (`ig.internal`) **only when no saved layout exists**:
   the user's own arrangement wins, and View → Reset layout rebuilds the default.
@@ -178,6 +178,31 @@ integration's rules.
     waits only for submitted work.
   - **Overlays draw on the viewport window's draw list**, while the window is current, so they are
     clipped to it; the scene's quads are submitted there too.
+- **The primary selection has a gizmo** — ImGuizmo's move, rotate or scale handles (`imgui.gizmo`,
+  `src/imgui/CLAUDE.md`), chosen in the toolbar or with W, E, R; moving and turning along the world's
+  axes or, with "Local", the entity's own. A drag of the primary carries the rest of the selection
+  with it, moved by as much or turned and stretched about the primary's position (`handles.carry`).
+  - **Only what the drag changes is written, and never z (`handles.zig`).** ImGuizmo hands back a whole
+    matrix; decomposing it would round every field each frame and lose two things a matrix cannot
+    hold. A flip: it is handed the scale's magnitudes and the sign goes back on, so a mirrored sprite
+    stays mirrored when turned. Turns past a circle: the drag's change is added, since the angle read
+    back is in (−π, π] and 7 rad would come back as 0.72. Depth is draw order, not something a 2D
+    handle moves. Each rule is tested, each test inverted.
+  - **ImGuizmo activates only where no ImGui item is hovered**, so the viewport is a plain `ig.image`,
+    which is not an item; an `invisibleButton` there would keep every handle dead. A click on a handle
+    is not a pick (`gizmo.isOver`), and the gesture ends when the handle is let go (`gizmo.isUsing`) as
+    well as when no widget is held — ImGuizmo is not an ImGui item, so `isAnyItemActive` cannot see it.
+  - **The grid is drawn at the snapping step, and thinned by doubling** as the view zooms out
+    (`grid.spacing`: lines at least ten points apart), so every line shown is one a move can land on.
+    The lines through the origin are in the axis colours. G toggles it.
+  - **Snapping puts a move on the grid, not a step from where it started.** ImGuizmo's own snapping
+    counts steps from the drag's start, so an entity at 0.3 went to 0.8 — never onto a line the grid
+    shows. Moves are handed to it unsnapped and snapped here, on the axes they moved: a drag along X
+    leaves Y alone. Turns snap to 15° and stretches to 0.25 through ImGuizmo, which counts those from
+    the start, as a step of either means. Holding Ctrl or Cmd during a drag inverts the toggle.
+  - **Checked** by a temporary patch that fed ImGui a press on the X handle and a 60-point drag with
+    snapping on: the crate went from −10 to −9 with y and z untouched, the selection stayed as it was,
+    and one undo put it back with the scene clean — one step for the whole drag.
 - **Picking is against the drawn rectangle, nearest `z` wins.** Every entity is drawn, not every one
   collides, so colliders are the wrong thing to click. Smallest `z` is what is on top, since the
   renderer draws farthest first. A click in the viewport goes through the image to a target pixel, then
@@ -185,8 +210,9 @@ integration's rules.
 - **It owns its window, surface and `Renderer2D`**, as the sandbox does; the renderer draws into the
   viewport's target.
 - **The camera is the viewport's**: the wheel zooms about the cursor (`PanZoom`'s anchor), a middle- or
-  right-button drag carries the view with the cursor (`PanZoom.drag`), WASD pans while the viewport
-  window has the keyboard, a left click picks. Read from ImGui's own state while the window is current
+  right-button drag carries the view with the cursor (`PanZoom.drag`), the arrow keys pan while the
+  viewport window has the keyboard, a left click picks. Not WASD, which it was: W, E and R choose the
+  gizmo's handles, as in every editor that has them. Read from ImGui's own state while the window is current
   — hovered, focused — rather than gated on `Gui.wantsMouse`, which is always true over a window.
   Dragging a window's body does not move it (`config_windows_move_from_title_bar_only`): a drag in the
   viewport is the scene's.
@@ -247,5 +273,5 @@ integration's rules.
   deterministic and the file was normalised to its output), and changing one tint then saving diffs
   exactly that one line. Both were checked with a temporary patch that saved at startup.
 - Not yet: an asset browser to drag sprites from (sprites are picked in the inspector meanwhile),
-  multiple scenes, gizmos for dragging in the viewport, and a "Run standalone" button
+  multiple scenes, and a "Run standalone" button
   launching the shell as its own process.

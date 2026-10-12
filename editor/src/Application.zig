@@ -13,6 +13,8 @@ const History = @import("History.zig").History(Scene);
 const clipboard = @import("clipboard.zig");
 const Catalog = @import("Catalog.zig");
 const Widgets = @import("widgets.zig").Widgets(config);
+const handles = @import("handles.zig");
+const grid = @import("grid.zig");
 
 const ig = imgui.ig;
 const math = engine.math;
@@ -88,6 +90,17 @@ prng: std.Random.DefaultPrng,
 dt: f32 = 1.0 / 60.0,
 status: engine.BoundedString(160) = .{},
 show_colliders: bool = true,
+show_grid: bool = true,
+/// What the gizmo's handles do — W, E and R.
+gizmo_operation: handles.Operation = .translate,
+/// Move and turn along the entity's own axes rather than the world's. A stretch is always along its
+/// own.
+gizmo_local: bool = false,
+/// Moves land on the grid, turns on `rotate_snap` degrees, stretches on `scale_snap`. Holding Ctrl or
+/// Cmd during a drag does the opposite.
+snap: bool = false,
+/// The grid's step in world units: where its lines are, and what a move snaps to.
+grid_step: f32 = 0.5,
 /// Each tilemap entity's quads, rebuilt only when its component or transform changes — so a bad
 /// sprite name in a tileset is logged once, not every frame.
 tile_cache: std.AutoHashMapUnmanaged(EntityUuid, TileCache) = .empty,
@@ -106,6 +119,9 @@ play: ?Play = null,
 pending: ?enum { play, stop } = null,
 
 const log = std.log.scoped(.editor);
+
+const rotate_snap = 15;
+const scale_snap = 0.25;
 
 /// The game playing the scene, and what it reads.
 const Play = struct {
@@ -339,6 +355,7 @@ fn forGame(self: *const Application, event: engine.WindowSystem.Event) engine.Wi
 
 pub fn onRender(self: *Application, frame: engine.Frame) !void {
     try self.gui.newFrame(self.dt);
+    imgui.gizmo.beginFrame();
     // Every edit this frame — and on until no widget is held — is one session of the history.
     try self.history.begin(&self.scene);
     try self.menuBar();
@@ -363,8 +380,9 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     try self.viewportWindow();
 
-    // A gesture ends when nothing is held: a drag of a value is one step back, not one per frame.
-    if (!ig.isAnyItemActive()) try self.history.commit(&self.scene);
+    // A gesture ends when nothing is held — no widget, no handle: a drag is one step back, not one per
+    // frame. ImGuizmo is not an ImGui item, so its drag is asked about separately.
+    if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try self.history.commit(&self.scene);
 
     if (self.viewport.output()) |output| {
         if (self.play) |*play| {
@@ -394,10 +412,11 @@ fn viewportWindow(self: *Application) !void {
     self.viewport.show(self.gui);
     if (self.play != null) return;
 
-    self.viewportInput();
     // The scene, redrawn from the authored data every frame. Recorded here, while the window is current,
-    // so the overlays land on its draw list and are clipped to it.
+    // so the overlays land on its draw list and are clipped to it: the grid, then outlines, then the
+    // handles on top, then the selection box.
     const draw_list = ig.getWindowDrawList().?;
+    if (self.show_grid) self.drawGrid(draw_list);
     var drawn = self.scene.query(&.{ transform_component, sprite_component });
     while (drawn.next()) |item| {
         const quad = self.resolve(item.uuid) catch continue;
@@ -412,11 +431,84 @@ fn viewportWindow(self: *Application) !void {
             self.drawTilemapOverlay(draw_list, item.uuid);
         }
     }
+    // After the outlines so the handles are on top, and before picking, which asks whether a click
+    // was the gizmo's.
+    self.gizmoInput(draw_list);
+    self.viewportInput();
+}
+
+/// The handles on the primary selection. A drag moves, turns or stretches it, and the rest of the
+/// selection with it about its position (`handles.carry`).
+fn gizmoInput(self: *Application, draw_list: *ig.DrawList) void {
+    const rect = self.viewport.rect;
+    imgui.gizmo.setDrawList(draw_list);
+    imgui.gizmo.setRect(.{ .x = rect.min.x, .y = rect.min.y }, .{ .x = rect.size.x, .y = rect.size.y });
+    if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
+    const primary = self.selection.primary orelse return;
+    const transform = self.scene.get(primary, transform_component) orelse return;
+
+    const io = ig.getIO().?;
+    const snapping = self.snap != (io.key_ctrl or io.key_super);
+    const operation = self.gizmo_operation;
+    // A move is snapped to the grid by `handles.apply`, not by ImGuizmo, which counts steps from where
+    // the drag began.
+    const step: f32 = switch (operation) {
+        .translate => 0,
+        .rotate => rotate_snap,
+        .scale => scale_snap,
+    };
+    const snap = [3]f32{ step, step, step };
+    const view = imgui.gizmo.matrices(self.camera, self.viewport.size);
+    const handed = handles.compose(transform.*);
+    var matrix = handed;
+    const changed = imgui.gizmo.manipulate(
+        &view,
+        switch (operation) {
+            .translate => .translate,
+            .rotate => .rotate,
+            .scale => .scale,
+        },
+        if (self.gizmo_local or operation == .scale) .local else .world,
+        &matrix,
+        if (snapping and operation != .translate) &snap else null,
+    );
+    if (!changed) return;
+    const before = transform.*;
+    transform.* = handles.apply(operation, before, handed, matrix, if (snapping) self.grid_step else null);
+    for (self.selection.uuids()) |uuid| {
+        if (uuid.eql(primary)) continue;
+        const other = self.scene.get(uuid, transform_component) orelse continue;
+        other.* = handles.carry(operation, before, transform.*, other.*);
+    }
+}
+
+/// World-aligned lines on the grid's step, thinned as the view zooms out (`grid.spacing`), with the
+/// lines through the origin in the axis colours.
+fn drawGrid(self: *Application, draw_list: *ig.DrawList) void {
+    if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
+    const bounds = self.camera.worldBounds(self.viewport.size);
+    // How far apart one unit is on screen, measured rather than derived, so the camera's zoom, scale
+    // and the image's stretch while a resize settles all count.
+    const origin = self.toScreen(.{ .x = 0, .y = 0 });
+    const unit = self.toScreen(.{ .x = 1, .y = 0 });
+    const gap = grid.spacing(self.grid_step, std.math.hypot(unit.x - origin.x, unit.y - origin.y));
+    const columns = grid.lines(bounds.min.x, bounds.max.x, gap);
+    const rows = grid.lines(bounds.min.y, bounds.max.y, gap);
+    var index = columns.first;
+    while (index <= columns.last) : (index += 1) {
+        const x = @as(f32, @floatFromInt(index)) * gap;
+        draw_list.addLine(self.toScreen(.{ .x = x, .y = bounds.min.y }), self.toScreen(.{ .x = x, .y = bounds.max.y }), if (index == 0) theme.grid_y_axis else theme.grid);
+    }
+    index = rows.first;
+    while (index <= rows.last) : (index += 1) {
+        const y = @as(f32, @floatFromInt(index)) * gap;
+        draw_list.addLine(self.toScreen(.{ .x = bounds.min.x, .y = y }), self.toScreen(.{ .x = bounds.max.x, .y = y }), if (index == 0) theme.grid_x_axis else theme.grid);
+    }
 }
 
 /// The edit view's controls, over the viewport: the wheel zooms about the cursor, a middle- or
-/// right-button drag carries the view with the cursor, WASD pans while the window has the keyboard, and
-/// a left click picks.
+/// right-button drag carries the view with the cursor, the arrow keys pan while the window has the
+/// keyboard, and a left click picks.
 fn viewportInput(self: *Application) void {
     const io = ig.getIO().?;
     const mouse = math.Vec2f{ .x = io.mouse_pos.x, .y = io.mouse_pos.y };
@@ -438,10 +530,11 @@ fn viewportInput(self: *Application) void {
     }
     if (self.viewport.focused) {
         var intent: engine.camera.PanZoom.Intent = .{};
-        if (ig.isKeyDown(.a)) intent.pan.x -= 1;
-        if (ig.isKeyDown(.d)) intent.pan.x += 1;
-        if (ig.isKeyDown(.s)) intent.pan.y -= 1;
-        if (ig.isKeyDown(.w)) intent.pan.y += 1;
+        // Not WASD: W, E and R choose the gizmo's handles, as in every editor that has them.
+        if (ig.isKeyDown(.left_arrow)) intent.pan.x -= 1;
+        if (ig.isKeyDown(.right_arrow)) intent.pan.x += 1;
+        if (ig.isKeyDown(.down_arrow)) intent.pan.y -= 1;
+        if (ig.isKeyDown(.up_arrow)) intent.pan.y += 1;
         self.camera_control.apply(&self.camera, intent, self.dt);
     }
 }
@@ -474,6 +567,7 @@ fn menuBar(self: *Application) !void {
     if (ig.beginMenu("View")) {
         defer ig.endMenu();
         _ = ig.menuItemBoolPtr("Colliders", null, &self.show_colliders, true);
+        _ = ig.menuItemBoolPtr("Grid", "G", &self.show_grid, true);
         _ = ig.menuItemBoolPtr("ImGui demo", null, &self.show_demo, true);
         ig.separator();
         if (ig.menuItem("Reset layout")) self.reset_layout = true;
@@ -506,7 +600,36 @@ fn toolbar(self: *Application) void {
     ig.sameLine();
     ig.textDisabled("|");
     ig.sameLine();
+    // The gizmo's handles; the current one is drawn pressed.
+    inline for (.{ .{ "Move", "W", handles.Operation.translate }, .{ "Rotate", "E", handles.Operation.rotate }, .{ "Scale", "R", handles.Operation.scale } }) |tool| {
+        if (modeButton(tool[0], self.gizmo_operation == tool[2])) self.gizmo_operation = tool[2];
+        ig.setItemTooltip(tool[0] ++ " (" ++ tool[1] ++ ")");
+        ig.sameLine();
+    }
+    _ = ig.checkbox("Local", &self.gizmo_local);
+    ig.setItemTooltip("Move and turn along the entity's own axes rather than the world's");
+    ig.sameLine();
+    ig.textDisabled("|");
+    ig.sameLine();
+    _ = ig.checkbox("Grid", &self.show_grid);
+    ig.sameLine();
+    _ = ig.checkbox("Snap", &self.snap);
+    ig.setItemTooltip("Moves land on the grid, turns on 15 degrees, stretches on 0.25. Hold Ctrl or Cmd to do the opposite.");
+    ig.sameLine();
+    ig.setNextItemWidth(4 * ig.getFrameHeight());
+    _ = ig.dragFloatEx("##step", &self.grid_step, 0.05, 0.05, 64, "step %.2f", .{ .clamp_on_input = true });
+    ig.setItemTooltip("The grid's step in world units");
+    ig.sameLine();
+    ig.textDisabled("|");
+    ig.sameLine();
     _ = ig.checkbox("Colliders", &self.show_colliders);
+}
+
+/// A toolbar button for a mode, drawn pressed while it is the current one.
+fn modeButton(label: [:0]const u8, on: bool) bool {
+    if (on) ig.pushStyleColorImVec4(.button, ig.getStyle().?.colors[@intFromEnum(ig.Col.button_active)]);
+    defer if (on) ig.popStyleColor();
+    return ig.button(label);
 }
 
 /// Along the bottom: the scene and whether it is saved, what the editor last did, play state, frame rate.
@@ -680,6 +803,10 @@ fn shortcuts(self: *Application) !void {
     if (ig.shortcut(ctrl | @intFromEnum(ig.Key.a), global)) try self.selectAll();
     if (ig.shortcut(@intFromEnum(ig.Key.delete), global) or ig.shortcut(@intFromEnum(ig.Key.backspace), global)) self.deleteSelection();
     if (ig.shortcut(@intFromEnum(ig.Key.f), global)) self.frameSelection();
+    if (ig.shortcut(@intFromEnum(ig.Key.w), global)) self.gizmo_operation = .translate;
+    if (ig.shortcut(@intFromEnum(ig.Key.e), global)) self.gizmo_operation = .rotate;
+    if (ig.shortcut(@intFromEnum(ig.Key.r), global)) self.gizmo_operation = .scale;
+    if (ig.shortcut(@intFromEnum(ig.Key.g), global)) self.show_grid = !self.show_grid;
 }
 
 /// Where a pasted or duplicated entity lands relative to its original: off to one side, so the copy
@@ -951,7 +1078,8 @@ fn toScreen(self: *Application, world: math.Vec2f) ig.Vec2 {
 fn selectInput(self: *Application, mouse: math.Vec2f) void {
     const io = ig.getIO().?;
     const allocator = self.runtime_ctx.allocator;
-    if (self.viewport.hovered and ig.isMouseClicked(.left)) self.select_drag = .{ .start = mouse };
+    // A click on a handle is the gizmo's.
+    if (self.viewport.hovered and ig.isMouseClicked(.left) and !imgui.gizmo.isOver() and !imgui.gizmo.isUsing()) self.select_drag = .{ .start = mouse };
     const drag = if (self.select_drag) |*drag| drag else return;
     if (ig.isMouseDragging(.left, -1)) drag.boxing = true;
     if (drag.boxing) {

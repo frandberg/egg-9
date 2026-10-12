@@ -103,6 +103,11 @@ pub const background = [4]f32{ 0.004, 0.004, 0.004, 1 };
 pub const selection: u32 = 0xFF4A4AE0;
 pub const collider: u32 = 0x9060D060;
 pub const collider_selected: u32 = 0xFF70F070;
+/// The grid faint, so it is there to read off without competing with the art; the lines through the
+/// origin in the axis colours the inspector and the gizmo use — X red, Y green.
+pub const grid: u32 = 0x1CFFFFFF;
+pub const grid_x_axis: u32 = 0x803333B8;
+pub const grid_y_axis: u32 = 0x80428F42;
 
 /// The UI font's size in points.
 pub const font_size: f32 = 15;
