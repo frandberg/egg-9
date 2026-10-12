@@ -13,7 +13,6 @@ const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Catalog = @import("Catalog.zig");
 const payload = @import("payload.zig");
-const widgets = @import("widgets.zig");
 
 const ig = imgui.ig;
 
@@ -97,7 +96,7 @@ pub const AssetBrowser = struct {
             const origin = ig.getCursorScreenPos();
             _ = ig.invisibleButton("##tile", .{ .x = tile, .y = tile + label_height }, .{});
             if (ig.isItemHovered(.{})) draw_list.addRectFilled(origin, .{ .x = origin.x + tile, .y = origin.y + tile + label_height }, ig.getColorU32(.header_hovered));
-            widgets.drawThumbnail(gui, draw_list, atlas, @intCast(index), origin, tile);
+            gui.drawSprite(draw_list, atlas, @intCast(index), origin, tile);
             // The name under its thumbnail, cut at the tile's edge.
             draw_list.pushClipRect(origin, .{ .x = origin.x + tile, .y = origin.y + tile + label_height }, true);
             draw_list.addText(.{ .x = origin.x, .y = origin.y + tile }, ig.getColorU32(.text), text);
@@ -109,7 +108,7 @@ pub const AssetBrowser = struct {
                 payload.offer(payload.sprite, ref);
                 const preview_origin = ig.getCursorScreenPos();
                 ig.dummy(.{ .x = 48, .y = 48 });
-                widgets.drawThumbnail(gui, ig.getWindowDrawList().?, atlas, @intCast(index), preview_origin, 48);
+                gui.drawSprite(ig.getWindowDrawList().?, atlas, @intCast(index), preview_origin, 48);
                 ig.text("%s", text.ptr);
                 ig.endDragDropSource();
             } else if (ig.beginItemTooltip()) {

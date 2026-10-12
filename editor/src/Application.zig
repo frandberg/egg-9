@@ -520,7 +520,7 @@ fn gizmoInput(self: *Application, draw_list: *ig.DrawList) void {
 
     const snap_on = self.snapping();
     const operation = self.gizmo_operation;
-    // A move is snapped to the grid by `handles.apply`, not by ImGuizmo, which counts steps from where
+    // A move is snapped to the grid by `handles.snap`, not by ImGuizmo, which counts steps from where
     // the drag began.
     const step: f32 = switch (operation) {
         .translate => 0,
@@ -529,22 +529,19 @@ fn gizmoInput(self: *Application, draw_list: *ig.DrawList) void {
     };
     const snap = [3]f32{ step, step, step };
     const view = imgui.gizmo.matrices(self.camera, self.viewport.size);
-    const handed = handles.compose(transform.*);
+    const handed = imgui.gizmo.compose(transform.*);
     var matrix = handed;
     const changed = imgui.gizmo.manipulate(
         &view,
-        switch (operation) {
-            .translate => .translate,
-            .rotate => .rotate,
-            .scale => .scale,
-        },
+        operation.handles(),
         if (self.gizmo_local or operation == .scale) .local else .world,
         &matrix,
         if (snap_on and operation != .translate) &snap else null,
     );
     if (!changed) return;
     const before = transform.*;
-    transform.* = handles.apply(operation, before, handed, matrix, if (snap_on) self.grid_step else null);
+    const after = imgui.gizmo.apply(operation.handles(), before, handed, matrix);
+    transform.* = if (snap_on and operation == .translate) handles.snap(before, after, self.grid_step) else after;
     for (self.selection.uuids()) |uuid| {
         if (uuid.eql(primary)) continue;
         const other = self.scene.get(uuid, transform_component) orelse continue;
@@ -992,7 +989,7 @@ fn inspectorPanel(self: *Application) void {
                 if (inspector.editFields(T, value)) {
                     for (self.selection.uuids()) |uuid| {
                         if (uuid.eql(primary)) continue;
-                        imgui.inspector.copyChanged(T, &before, value, self.scene.get(uuid, component).?);
+                        engine.scene.copyChanged(T, &before, value, self.scene.get(uuid, component).?);
                     }
                 }
             }
@@ -1010,7 +1007,7 @@ fn inspectorPanel(self: *Application) void {
             const component = @field(Scene.Component, name);
             if (self.selectionHas(component) != .all and ig.selectable(comptime imgui.inspector.title(name))) {
                 for (self.selection.uuids()) |uuid| {
-                    if (!self.scene.has(uuid, component)) self.scene.add(uuid, component, imgui.inspector.defaultValue(T)) catch unreachable;
+                    if (!self.scene.has(uuid, component)) self.scene.add(uuid, component, engine.scene.defaultValue(T)) catch unreachable;
                 }
             }
         }

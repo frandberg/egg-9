@@ -110,7 +110,7 @@ pub fn Inspector(comptime Overrides: type) type {
                     var present = value.* != null;
                     var changed = false;
                     if (ig.checkbox("##present", &present)) {
-                        value.* = if (present) defaultValue(info.child) else null;
+                        value.* = if (present) engine.scene.defaultValue(info.child) else null;
                         changed = true;
                     }
                     if (value.*) |*inner| {
@@ -129,7 +129,7 @@ pub fn Inspector(comptime Overrides: type) type {
                         inline for (info.field_names, info.field_types) |field_name, FieldType| {
                             const selected = std.meta.activeTag(value.*) == @field(info.tag_type.?, field_name);
                             if (ig.selectableEx(comptime title(field_name), selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                                value.* = @unionInit(T, field_name, defaultValue(FieldType));
+                                value.* = @unionInit(T, field_name, engine.scene.defaultValue(FieldType));
                                 changed = true;
                             }
                         }
@@ -201,7 +201,7 @@ pub fn Inspector(comptime Overrides: type) type {
                     var present = value.* != null;
                     var changed = false;
                     if (ig.checkbox("##present", &present)) {
-                        value.* = if (present) defaultValue(info.child) else null;
+                        value.* = if (present) engine.scene.defaultValue(info.child) else null;
                         changed = true;
                     }
                     if (value.*) |*inner| {
@@ -282,77 +282,6 @@ fn titleOfTag(tag: anytype) [*:0]const u8 {
     switch (tag) {
         inline else => |known| return comptime title(@tagName(known)).ptr,
     }
-}
-
-/// A starting value for a field turned on or a union variant switched to: each struct field's own
-/// default where it declares one, the first variant of a union, `null`, and zero for the rest — an
-/// empty string, 0.0, `false`. `std.mem.zeroes` refuses a tagged union, which is the common case here.
-pub fn defaultValue(comptime T: type) T {
-    switch (@typeInfo(T)) {
-        .@"struct" => |info| {
-            var value: T = undefined;
-            inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
-                @field(value, field_name) = if (comptime attrs.defaultValue(FieldType)) |default| default else defaultValue(FieldType);
-            }
-            return value;
-        },
-        .@"union" => |info| return @unionInit(T, info.field_names[0], defaultValue(info.field_types[0])),
-        .optional => return null,
-        .@"enum" => |info| return @field(T, info.field_names[0]),
-        else => return std.mem.zeroes(T),
-    }
-}
-
-/// Make `target` what an edit made of another value: every leaf of `after` that differs from
-/// `before` is copied, and nothing else. How one edit applies to every selected entity — move one
-/// along X, and each moves to that X while keeping its own Y, as in Unity — rather than making them
-/// all copies of the one edited.
-///
-/// A leaf is a scalar, an enum, a string, a uuid or a bounded list — a vector or a colour is walked,
-/// so one axis or one channel carries alone. A union whose variant changed, or whose variant the
-/// target does not have, is copied whole; so is an optional turned on or off. Values compare by
-/// `scene.eql`, so an unchanged name with a different undefined tail is no change.
-pub fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) void {
-    if (comptime isLeaf(T)) {
-        if (!engine.scene.eql(T, before.*, after.*)) target.* = after.*;
-        return;
-    }
-    switch (@typeInfo(T)) {
-        .@"struct" => |info| inline for (info.field_names, info.field_attrs) |field_name, attrs| {
-            if (attrs.@"comptime") continue;
-            copyChanged(@FieldType(T, field_name), &@field(before, field_name), &@field(after, field_name), &@field(target, field_name));
-        },
-        .@"union" => {
-            if (engine.scene.eql(T, before.*, after.*)) return;
-            const tag = std.meta.activeTag(after.*);
-            if (std.meta.activeTag(before.*) != tag or std.meta.activeTag(target.*) != tag) {
-                target.* = after.*;
-                return;
-            }
-            switch (after.*) {
-                inline else => |*payload, known| {
-                    const name = @tagName(known);
-                    copyChanged(@TypeOf(payload.*), &@field(before.*, name), payload, &@field(target.*, name));
-                },
-            }
-        },
-        .optional => |info| {
-            if (before.* != null and after.* != null and target.* != null) {
-                copyChanged(info.child, &before.*.?, &after.*.?, &target.*.?);
-            } else if (!engine.scene.eql(T, before.*, after.*)) target.* = after.*;
-        },
-        .array => |info| for (before, after, target) |*b, *a, *t| copyChanged(info.child, b, a, t),
-        else => comptime unreachable,
-    }
-}
-
-/// Copied whole by `copyChanged`: no fields worth carrying one at a time.
-fn isLeaf(comptime T: type) bool {
-    return switch (@typeInfo(T)) {
-        .@"struct" => special(T) == .text or special(T) == .uuid or isBoundedArray(T) or std.meta.hasFn(T, "jsonStringify"),
-        .@"union", .optional, .array => false,
-        else => true,
-    };
 }
 
 // ---- The engine's components ----
@@ -548,8 +477,8 @@ fn editUuid(comptime T: type, value: *T) bool {
 const Special = enum { none, text, uuid, color, vector };
 
 fn special(comptime T: type) Special {
-    if (isBoundedString(T)) return .text;
-    if (isUuid(T)) return .uuid;
+    if (utils.isBoundedString(T)) return .text;
+    if (utils.isUuid(T)) return .uuid;
     if (T == math.Color) return .color;
     if (vectorLength(T) != null) return .vector;
     return .none;
@@ -562,21 +491,6 @@ fn vectorLength(comptime T: type) ?comptime_int {
     if (T == math.Vec3f) return 3;
     if (T == math.Vec4f) return 4;
     return null;
-}
-
-fn isBoundedString(comptime T: type) bool {
-    if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "capacity") or @hasDecl(T, "Element")) return false;
-    return T == utils.BoundedString(T.capacity);
-}
-
-fn isBoundedArray(comptime T: type) bool {
-    if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "capacity") or !@hasDecl(T, "Element")) return false;
-    return T == utils.BoundedArray(T.Element, T.capacity);
-}
-
-fn isUuid(comptime T: type) bool {
-    if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "uuid_tag")) return false;
-    return T == utils.Uuid(T.uuid_tag);
 }
 
 fn dataType(comptime T: type) ig.DataType {
@@ -612,69 +526,9 @@ test "a colour is a `Color`, not a four-vector with a colour's name" {
     try std.testing.expectEqual(@as(usize, 12), @offsetOf(math.Color, "a"));
 }
 
-test "bounded strings and uuids are recognised by identity, not by shape" {
-    try std.testing.expect(comptime isBoundedString(utils.BoundedString(8)));
-    try std.testing.expect(comptime !isBoundedString(utils.BoundedArray(u8, 8)));
-    try std.testing.expect(comptime isBoundedArray(utils.BoundedArray(u8, 8)));
-    try std.testing.expect(comptime isUuid(utils.Uuid(.entity)));
-    try std.testing.expect(comptime !isUuid(struct { value: u128 }));
-}
-
-test "a default value takes declared defaults and the first union variant" {
-    const Shape = union(enum) { circle: struct { radius: f32 = 1 }, box: struct { w: f32 } };
-    const Thing = struct { shape: Shape, offset: math.Vec2f = .{ .x = 3, .y = 4 }, name: utils.BoundedString(4) };
-    const thing = defaultValue(Thing);
-    try std.testing.expectEqual(@as(f32, 1), thing.shape.circle.radius);
-    try std.testing.expectEqual(@as(f32, 3), thing.offset.x);
-    try std.testing.expectEqualStrings("", thing.name.text());
-}
-
 test "a field name reads as a label" {
     try std.testing.expectEqualStrings("Gravity scale", comptime title("gravity_scale"));
     try std.testing.expectEqualStrings("X", comptime title("x"));
-}
-
-test "an edit carries to another value only the leaf it changed" {
-    const Thing = struct { transform: Transform, name: engine.scene.Name, shape: engine.physics.Shape, flag: ?math.Vec2f };
-    const before = Thing{
-        .transform = .{ .position = .{ .x = 1, .y = 2, .z = 3 } },
-        .name = try .fromText("one"),
-        .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } },
-        .flag = .{ .x = 0, .y = 0 },
-    };
-    // Y moved, the box widened, the optional's X changed.
-    var after = before;
-    after.transform.position.y = 5;
-    after.shape.box.half_extents.x = 4;
-    after.flag.?.x = 9;
-
-    var target = Thing{
-        .transform = .{ .position = .{ .x = 7, .y = 8, .z = 9 }, .rotation = 2 },
-        .name = try .fromText("two"),
-        .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 3 } } },
-        .flag = .{ .x = 6, .y = 6 },
-    };
-    copyChanged(Thing, &before, &after, &target);
-    try std.testing.expectEqual(math.Vec3f{ .x = 7, .y = 5, .z = 9 }, target.transform.position);
-    try std.testing.expectEqual(@as(f32, 2), target.transform.rotation);
-    try std.testing.expectEqualStrings("two", target.name.text());
-    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 3 }, target.shape.box.half_extents);
-    try std.testing.expectEqual(math.Vec2f{ .x = 9, .y = 6 }, target.flag.?);
-}
-
-test "a union switched to another variant, or edited in one the target lacks, is copied whole" {
-    const Shape = engine.physics.Shape;
-    const box: Shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } };
-    var target: Shape = .{ .circle = .{ .radius = 3 } };
-    var widened = box;
-    widened.box.half_extents.x = 2;
-    copyChanged(Shape, &box, &widened, &target);
-    try std.testing.expectEqual(widened, target);
-
-    const circle: Shape = .{ .circle = .{ .radius = 0.5 } };
-    target = .{ .box = .{ .half_extents = .{ .x = 7, .y = 7 } } };
-    copyChanged(Shape, &box, &circle, &target);
-    try std.testing.expectEqual(circle, target);
 }
 
 /// Runs `draw` inside one window of a headless ImGui frame — no device, no font upload: with
@@ -711,9 +565,9 @@ test "an app's widget is used wherever its type is, not only at the top" {
     // A game's component holding a sprite two levels down, and the engine's `Sprite` holding one.
     const Pickup = struct { icon: struct { sprite: engine.SpriteRef, scale: f32 = 1 }, sound: ?u32 = null };
     var overrides: Overrides = .{};
-    var pickup = defaultValue(Pickup);
-    var sprite = defaultValue(engine.Sprite);
-    var ref = defaultValue(engine.SpriteRef);
+    var pickup = engine.scene.defaultValue(Pickup);
+    var sprite = engine.scene.defaultValue(engine.Sprite);
+    var ref = engine.scene.defaultValue(engine.SpriteRef);
     const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
     try testFrame(struct {
         fn draw(i: Inspector(Overrides), p: *Pickup, s: *engine.Sprite, r: *engine.SpriteRef) void {
@@ -737,7 +591,7 @@ test "the built-in panels and reflection draw every engine component without an 
         list: [2]?math.Vec2f,
         choice: union(enum) { none, value: f32, nested: struct { flag: bool } },
     };
-    var value = defaultValue(Everything);
+    var value = engine.scene.defaultValue(Everything);
     value.body.collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
     try testFrame(struct {
         fn draw(v: *Everything) void {

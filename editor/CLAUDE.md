@@ -56,7 +56,7 @@ integration's rules.
   engine's panels for `Transform` (X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection for what
   the game adds, so a new component or field is editable with no editor change. Closing a header
   removes the component; "Add component" lists the absent ones and fills a new one with
-  `inspector.defaultValue`.
+  `engine.scene.defaultValue`.
   - **The editor's own widgets are what needs the game's assets (`widgets.zig`)**, handed to the
     inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a
     list with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map is picked by
@@ -64,10 +64,9 @@ integration's rules.
     engine's `Sprite` is drawn flat — atlas, sprite, preview, tint — rather than as a row called "Ref"
     that opens. A handle the registry lacks shows as its uuid and is never loaded, which would only fail
     every frame.
-  - **Thumbnails are drawn upright and trimmed where they were**: a rotated sprite's four corners take
-    its page rect's corners one step round (`uvCorners`, the sprite pass's shift), and a trimmed one sits
-    inside its fitted, untrimmed bounds (`contentRect`). Both tested, each inverted twice — rotation
-    ignored and turned the wrong way; trim ignored and not centred.
+  - **Thumbnails are `Gui.drawSprite`** — upright and trimmed where they were (`src/imgui/CLAUDE.md`).
+    They were drawn here first, with the rotation rule copied from the sprite shader; it is
+    `Atlas.Sprite.pageCorners` now.
   - **Names come from the registry (`Catalog.zig`)**, read once at startup from the source registry
     (`editor_options.registry_path`, made absolute like the scene's). The manifest a build installs
     maps uuids to files and knows no names. An asset added with `asset-reg` while the editor runs
@@ -80,7 +79,7 @@ integration's rules.
     the copy.
   - **With several entities selected, the inspector shows the components all of them have**, the
     primary's values in them; an edit is made to the primary and carried to the others leaf by leaf
-    (`inspector.copyChanged`), so dragging X moves each to that X and leaves its own Y — Unity's rule.
+    (`engine.scene.copyChanged`), so dragging X moves each to that X and leaves its own Y — Unity's rule.
     Closing a header removes the component from all of them, "Add component" adds it to each that lacks
     it, and a line says how many components only some of them have. **Mixed values are not shown**:
     the fields show the primary's, and only a changed field is carried.
@@ -201,12 +200,11 @@ integration's rules.
   `src/imgui/CLAUDE.md`), chosen in the toolbar or with W, E, R; moving and turning along the world's
   axes or, with "Local", the entity's own. A drag of the primary carries the rest of the selection
   with it, moved by as much or turned and stretched about the primary's position (`handles.carry`).
-  - **Only what the drag changes is written, and never z (`handles.zig`).** ImGuizmo hands back a whole
-    matrix; decomposing it would round every field each frame and lose two things a matrix cannot
-    hold. A flip: it is handed the scale's magnitudes and the sign goes back on, so a mirrored sprite
-    stays mirrored when turned. Turns past a circle: the drag's change is added, since the angle read
-    back is in (−π, π] and 7 rad would come back as 0.72. Depth is draw order, not something a 2D
-    handle moves. Each rule is tested, each test inverted.
+  - **Only what the drag changes is written, and never z (`imgui.gizmo.apply`).** ImGuizmo hands back
+    a whole matrix; decomposing it would round every field each frame and lose two things a matrix
+    cannot hold — a flip, and turns past a circle. Those are ImGuizmo's conventions, so the write-back
+    lives with `gizmo.matrices` in `src/imgui/`; the editor's `handles.zig` keeps what is its own: the
+    grid snap and carrying the selection.
   - **ImGuizmo activates only where no ImGui item is hovered**, so the viewport is a plain `ig.image`,
     which is not an item; an `invisibleButton` there would keep every handle dead. A click on a handle
     is not a pick (`gizmo.isOver`), and the gesture ends when the handle is let go (`gizmo.isUsing`) as

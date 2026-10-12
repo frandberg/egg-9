@@ -191,7 +191,7 @@ pub const Widgets = struct {
             if (ig.invisibleButton("##tile", .{ .x = size, .y = size }, .{})) self.brush.tile = tile;
             const max = ig.Vec2{ .x = origin.x + size, .y = origin.y + size };
             draw_list.addRectFilled(origin, max, ig.getColorU32(if (ig.isItemHovered(.{})) .frame_bg_hovered else .frame_bg));
-            if (atlas) |loaded| if (loaded.find(entry.sprite)) |index_in_atlas| drawThumbnail(self.gui, draw_list, loaded, index_in_atlas, origin, size);
+            if (atlas) |loaded| if (loaded.find(entry.sprite)) |index_in_atlas| self.gui.drawSprite(draw_list, loaded, index_in_atlas, origin, size);
             if (self.brush.tile == tile) draw_list.addRectEx(origin, max, theme.selection, 0, .{}, 2);
             var name: [name_capacity + 1]u8 = undefined;
             ig.setItemTooltip("%s%s%s", zeroTerminated(&name, entry.sprite).ptr, if (entry.solid) " — solid".ptr else "".ptr, if (entry.one_way) ", one-way".ptr else "".ptr);
@@ -210,7 +210,7 @@ pub const Widgets = struct {
     fn thumbnail(self: *Self, atlas: engine.Atlas, index: u32, size: f32) void {
         const origin = ig.getCursorScreenPos();
         ig.dummy(.{ .x = size, .y = size });
-        drawThumbnail(self.gui, ig.getWindowDrawList().?, atlas, index, origin, size);
+        self.gui.drawSprite(ig.getWindowDrawList().?, atlas, index, origin, size);
     }
 };
 
@@ -220,70 +220,6 @@ fn dropSprite(ref: *engine.SpriteRef) bool {
     defer ig.endDragDropTarget();
     ref.* = payload.accept(engine.SpriteRef, payload.sprite) orelse return false;
     return true;
-}
-
-/// Sprite `index` of `atlas`, upright, fitted into the `size` square at `origin` on `draw_list`. Draws
-/// only: the caller lays out the item it belongs to.
-pub fn drawThumbnail(gui: *imgui.Gui, draw_list: *ig.DrawList, atlas: engine.Atlas, index: u32, origin: ig.Vec2, size: f32) void {
-    const shown = atlas.sprite(index) orelse return;
-    const texture = gui.textureRef(atlas.page) catch return;
-    const rect = contentRect(shown, size);
-    const left = origin.x + rect.origin.x;
-    const top = origin.y + rect.origin.y;
-    const right = left + rect.size.width;
-    const bottom = top + rect.size.height;
-    const uv = uvCorners(shown);
-    draw_list.addImageQuadEx(
-        texture,
-        .{ .x = left, .y = top },
-        .{ .x = right, .y = top },
-        .{ .x = right, .y = bottom },
-        .{ .x = left, .y = bottom },
-        vec(uv[0]),
-        vec(uv[1]),
-        vec(uv[2]),
-        vec(uv[3]),
-        0xFFFFFFFF,
-    );
-}
-
-/// Where a sprite's page pixels go at its top-left, top-right, bottom-right and bottom-left corners
-/// when drawn upright — what `ig.image`'s two corners cannot say for a rotated sprite.
-///
-/// The page holds a rotated sprite turned 90° clockwise (`asset.atlas.Frame.rotated`), so its upright
-/// top-left is the page rect's top-right, and each corner after it one step on: the same shift the
-/// sprite pass makes (`batch.vert`'s `(corner + 3) % 4`, whose corners go the other way round).
-pub fn uvCorners(sprite: engine.Atlas.Sprite) [4]math.Vec2f {
-    const left = sprite.uv.origin.x;
-    const top = sprite.uv.origin.y;
-    const right = left + sprite.uv.size.width;
-    const bottom = top + sprite.uv.size.height;
-    const page = [4]math.Vec2f{
-        .{ .x = left, .y = top },
-        .{ .x = right, .y = top },
-        .{ .x = right, .y = bottom },
-        .{ .x = left, .y = bottom },
-    };
-    if (!sprite.rotated) return page;
-    return .{ page[1], page[2], page[3], page[0] };
-}
-
-/// Where a sprite's surviving pixels sit in a `size` square that holds its untrimmed bounds, centred
-/// and scaled to fit — so a trimmed sprite is drawn where its content is, not stretched to fill.
-pub fn contentRect(sprite: engine.Atlas.Sprite, size: f32) math.Rectf {
-    const width: f32 = @floatFromInt(@max(1, sprite.size.width));
-    const height: f32 = @floatFromInt(@max(1, sprite.size.height));
-    const scale = size / @max(width, height);
-    const box_x = (size - width * scale) / 2;
-    const box_y = (size - height * scale) / 2;
-    return .{
-        .origin = .{ .x = box_x + sprite.local.origin.x * width * scale, .y = box_y + sprite.local.origin.y * height * scale },
-        .size = .{ .width = sprite.local.size.width * width * scale, .height = sprite.local.size.height * height * scale },
-    };
-}
-
-fn vec(v: math.Vec2f) ig.Vec2 {
-    return .{ .x = v.x, .y = v.y };
 }
 
 fn uuidText(buffer: *[37]u8, uuid: anytype) [:0]const u8 {
@@ -296,38 +232,4 @@ fn zeroTerminated(buffer: []u8, text: []const u8) [:0]const u8 {
     @memcpy(buffer[0..len], text[0..len]);
     buffer[len] = 0;
     return buffer[0..len :0];
-}
-
-fn testSprite(rotated: bool) engine.Atlas.Sprite {
-    return .{
-        .uv = .{ .origin = .{ .x = 0.25, .y = 0.5 }, .size = .{ .width = 0.25, .height = 0.125 } },
-        .local = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 1, .height = 1 } },
-        .size = .{ .width = 16, .height = 32 },
-        .rotated = rotated,
-    };
-}
-
-test "an upright sprite's corners are its page rect's" {
-    const corners = uvCorners(testSprite(false));
-    try std.testing.expectEqual(math.Vec2f{ .x = 0.25, .y = 0.5 }, corners[0]);
-    try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0.625 }, corners[2]);
-}
-
-test "a sprite stored turned clockwise has its top-left at the page rect's top-right" {
-    const corners = uvCorners(testSprite(true));
-    // Turning the stored pixels back anticlockwise: what is now at the page's top-right was the
-    // sprite's top-left, its bottom-right the sprite's top-right, and so on round.
-    try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0.5 }, corners[0]);
-    try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0.625 }, corners[1]);
-    try std.testing.expectEqual(math.Vec2f{ .x = 0.25, .y = 0.625 }, corners[2]);
-    try std.testing.expectEqual(math.Vec2f{ .x = 0.25, .y = 0.5 }, corners[3]);
-}
-
-test "a trimmed sprite's content sits where it was in its fitted bounds" {
-    // 16 by 32 untrimmed in a 64 square: drawn 32 wide and centred, so its bounds start 16 in. The
-    // content is its right half, from a quarter of the way down, half its height.
-    var sprite = testSprite(false);
-    sprite.local = .{ .origin = .{ .x = 0.5, .y = 0.25 }, .size = .{ .width = 0.5, .height = 0.5 } };
-    const rect = contentRect(sprite, 64);
-    try std.testing.expectEqual(math.Rectf{ .origin = .{ .x = 32, .y = 16 }, .size = .{ .width = 16, .height = 32 } }, rect);
 }

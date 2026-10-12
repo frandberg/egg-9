@@ -11,11 +11,14 @@ pub const DistinctInt = distinct_int.DistinctInt;
 /// concept — serialized entities need the same generic, and reaching it through `asset` would be
 /// backwards layering.
 pub const Uuid = uuid.Uuid;
+pub const isUuid = uuid.isUuid;
 
 
 /// Fixed-capacity containers stored inline — what a scene entity uses for strings and short lists.
 pub const BoundedArray = bounded.BoundedArray;
 pub const BoundedString = bounded.BoundedString;
+pub const isBoundedArray = bounded.isBoundedArray;
+pub const isBoundedString = bounded.isBoundedString;
 
 pub const assert = asserts.assert;
 

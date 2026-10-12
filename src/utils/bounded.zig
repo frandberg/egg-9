@@ -109,6 +109,30 @@ pub fn BoundedString(comptime N: comptime_int) type {
     };
 }
 
+/// Whether `T` is a `BoundedArray` — by identity, not by its declarations: another type declaring
+/// `Element` and `capacity` is not walked as a container it is not. One definition for every walk
+/// over authored values: the scene serializer's, the value walks', an inspector's.
+pub fn isBoundedArray(comptime T: type) bool {
+    if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "Element") or !@hasDecl(T, "capacity")) return false;
+    return T == BoundedArray(T.Element, T.capacity);
+}
+
+/// Whether `T` is a `BoundedString`, by identity.
+pub fn isBoundedString(comptime T: type) bool {
+    if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "capacity") or @hasDecl(T, "Element")) return false;
+    return T == BoundedString(T.capacity);
+}
+
+test "bounded strings and arrays are recognised by identity, not by shape" {
+    try std.testing.expect(comptime isBoundedString(BoundedString(8)));
+    try std.testing.expect(comptime !isBoundedString(BoundedArray(u8, 8)));
+    try std.testing.expect(comptime isBoundedArray(BoundedArray(u8, 8)));
+    try std.testing.expect(comptime !isBoundedArray(struct {
+        pub const Element = u8;
+        pub const capacity = 8;
+    }));
+}
+
 test "appending past capacity fails and leaves the contents alone" {
     var list: BoundedArray(u32, 2) = .{};
     try list.append(1);

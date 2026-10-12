@@ -55,6 +55,10 @@ const values = @import("values.zig");
 /// Whether two authored values — components, whole `Scene.Entity` values — hold the same data. Not
 /// `std.meta.eql`, which compares a `BoundedString`'s undefined tail; see `values.zig`.
 pub const eql = values.eql;
+/// A starting value for a component added or a variant switched to; see `values.zig`.
+pub const defaultValue = values.defaultValue;
+/// One value's edit carried to another, leaf by leaf — an edit applied to a selection; see `values.zig`.
+pub const copyChanged = values.copyChanged;
 
 /// The field of `Components` whose type is `T`, or `null` if the game has none — how a tool finds the
 /// engine's components among a game's, by type rather than by name: a game may call its transform

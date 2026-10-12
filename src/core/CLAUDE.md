@@ -306,4 +306,7 @@ Key pieces:
   content needs a flip, and it lives in one method rather than at every call site. Sizing a quad
   from `Sprite.size` (the *untrimmed* bounds) is what makes a trimmed and an untrimmed export of
   the same art render identically.
+  `Sprite.pageCorners` is the same rotation rule `batch.vert` applies per vertex, as the four page
+  corners of an upright sprite — what a UI image needs, since an image's two corners cannot say a
+  rotation. It was a copy in the editor's thumbnail code first.
 - `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.

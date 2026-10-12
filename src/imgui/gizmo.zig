@@ -88,6 +88,60 @@ pub fn manipulate(view: *const Matrices, operation: Operation, mode: Mode, matri
     return egg9_gizmo_manipulate(&view.view, &view.projection, @bitCast(operation), @intFromEnum(mode), matrix, null, snap);
 }
 
+/// An entity's matrix as ImGuizmo reads it: column-major.
+pub const Matrix = [16]f32;
+
+/// The matrix ImGuizmo is handed for `transform`: its position, its rotation about z, and the
+/// **magnitudes** of its scale.
+///
+/// **What ImGuizmo's answer writes back is only what the operation changes, and never z** (`apply`).
+/// Decomposing the whole matrix would round every field through trigonometry on every frame of a drag,
+/// and undo two things a matrix cannot hold:
+/// - **a flip.** A negative scale is a 180° turn to ImGuizmo; it is handed the magnitudes and the sign
+///   goes back on the way out, so a mirrored sprite stays mirrored when turned or stretched;
+/// - **turns past a full circle.** The angle read back is in (−π, π], so 7 rad would come back as
+///   0.72; the drag's *change* is added instead.
+/// Depth is the entity's draw order, not something a 2D handle moves. These were the editor's; they
+/// are ImGuizmo's conventions, as `matrices` is, so they live beside it.
+pub fn compose(transform: engine.scene.Transform) Matrix {
+    const cos = @cos(transform.rotation);
+    const sin = @sin(transform.rotation);
+    const sx = @abs(transform.scale.x);
+    const sy = @abs(transform.scale.y);
+    return .{
+        cos * sx,              sin * sx,              0, 0,
+        -sin * sy,             cos * sy,              0, 0,
+        0,                     0,                     1, 0,
+        transform.position.x, transform.position.y, transform.position.z, 1,
+    };
+}
+
+/// `before` with what `operation` changed between the matrix it was handed (`compose`) and the one it
+/// returned: x and y for a move, the rotation by the turn, the scale's magnitudes with their signs.
+pub fn apply(operation: Operation, before: engine.scene.Transform, handed: Matrix, returned: Matrix) engine.scene.Transform {
+    var after = before;
+    if (operation.translate_x or operation.translate_y) {
+        if (returned[12] != handed[12]) after.position.x = returned[12];
+        if (returned[13] != handed[13]) after.position.y = returned[13];
+    }
+    if (operation.rotate_z) after.rotation = before.rotation + turn(handed, returned);
+    if (operation.scale_x or operation.scale_y) {
+        after.scale.x = std.math.copysign(axisLength(returned, 0), before.scale.x);
+        after.scale.y = std.math.copysign(axisLength(returned, 1), before.scale.y);
+    }
+    return after;
+}
+
+/// The angle the drag turned the matrix through, in (−π, π]: a frame's drag never turns half a circle.
+fn turn(handed: Matrix, returned: Matrix) f32 {
+    const delta = std.math.atan2(returned[1], returned[0]) - std.math.atan2(handed[1], handed[0]);
+    return delta - std.math.tau * @round(delta / std.math.tau);
+}
+
+fn axisLength(matrix: Matrix, axis: usize) f32 {
+    return @sqrt(matrix[axis * 4] * matrix[axis * 4] + matrix[axis * 4 + 1] * matrix[axis * 4 + 1]);
+}
+
 /// A camera's view and projection as ImGuizmo reads them: column-major, as `math.Mat4f` already is.
 pub const Matrices = struct {
     view: [16]f32,
@@ -175,4 +229,59 @@ test "the eye sits behind every depth the camera shows" {
     const view = matrices(camera, .{ .width = 100, .height = 100 });
     // The view's z translation is where the world's z = 0 plane sits in front of the eye.
     try std.testing.expect(view.view[14] >= 1);
+}
+
+/// `matrix` turned by `angle` about its own position — what a rotate handle hands back.
+fn turnedBy(matrix: Matrix, angle: f32) Matrix {
+    var result = matrix;
+    const cos = @cos(angle);
+    const sin = @sin(angle);
+    for (0..2) |column| {
+        const x = matrix[column * 4];
+        const y = matrix[column * 4 + 1];
+        result[column * 4] = x * cos - y * sin;
+        result[column * 4 + 1] = x * sin + y * cos;
+    }
+    return result;
+}
+
+const tolerance = 1e-5;
+
+test "a flip survives a turn" {
+    const before = engine.scene.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = 2 } };
+    const handed = compose(before);
+    const after = apply(.rotate, before, handed, turnedBy(handed, 0.5));
+    try std.testing.expectApproxEqAbs(@as(f32, 0.75), after.rotation, tolerance);
+    try std.testing.expectEqual(before.scale, after.scale);
+    try std.testing.expectEqual(before.position, after.position);
+}
+
+test "a stretch keeps the sign of a flip" {
+    const before = engine.scene.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = -2, .y = 1 } };
+    const handed = compose(before);
+    var returned = handed;
+    // The x axis made half as long again.
+    returned[0] *= 1.5;
+    returned[1] *= 1.5;
+    const after = apply(.scale, before, handed, returned);
+    try std.testing.expectApproxEqAbs(@as(f32, -3), after.scale.x, tolerance);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), after.scale.y, tolerance);
+    try std.testing.expectEqual(before.rotation, after.rotation);
+}
+
+test "a turn continues past a full circle rather than wrapping" {
+    const before = engine.scene.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 7 };
+    const handed = compose(before);
+    const after = apply(.rotate, before, handed, turnedBy(handed, 0.1));
+    try std.testing.expectApproxEqAbs(@as(f32, 7.1), after.rotation, tolerance);
+}
+
+test "a move writes x and y, never depth" {
+    const before = engine.scene.Transform{ .position = .{ .x = 1, .y = 1, .z = 0.4 } };
+    var returned = compose(before);
+    returned[12] = 3;
+    returned[13] = -2;
+    returned[14] = 99;
+    const after = apply(.translate, before, compose(before), returned);
+    try std.testing.expectEqual(math.Vec3f{ .x = 3, .y = -2, .z = 0.4 }, after.position);
 }

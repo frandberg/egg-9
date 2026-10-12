@@ -99,20 +99,23 @@ first user; any app may import it.
     An override draws its own rows (`row`, `beginGroup`/`endGroup`); a `null` label means it is the
     whole of what is edited — a component under its header — and draws its rows with no group.
     `plain` (and the free `edit`/`editFields`) is the inspector with no overrides.
-  - **`copyChanged` is how one edit applies to a selection**: every leaf that differs between a value
-    before and after an edit is copied into another value, and nothing else — drag one entity's X and
-    each selected entity takes that X and keeps its own Y, as in Unity. Vectors and colours are walked,
-    so an axis or a channel carries alone; a union switched to another variant, or edited in one the
-    target does not have, is copied whole. Compared by `scene.eql`. Each rule is tested and inverted.
+  - **What is not about widgets is not here.** `copyChanged` (one edit applied to a selection, leaf by
+    leaf) and `defaultValue` (a starting value for a component added or a variant switched to) were
+    written in this file and are walks over authored values, like `scene.eql` — they are
+    `engine.scene.copyChanged`/`defaultValue` now (`src/engine/CLAUDE.md`), tests and all. The
+    `BoundedString`/`BoundedArray`/`Uuid` identity checks are `utils`', one copy for the serializer, the
+    value walks and this file.
   - **The widget tests run a real ImGui frame, headless.** A context with `renderer_has_textures` set
     builds its font atlas lazily and only *asks* for textures in the draw data, which a test never
     reads — so `newFrame`, a window, the walk and `render` run with no device and no font upload, and
     ImGui's own checks (an unbalanced ID or tree push asserts) run with them. That is what lets the
     override test drive the real walk rather than a classifier that restates it.
-  - `defaultValue` exists because `std.mem.zeroes` refuses a tagged union, which is exactly what turning
-    on an optional collider produces; it is public because the editor's "Add component" fills a new
-    component with it.
-- **Gizmos are ImGuizmo, through `gizmo.zig`** — move, turn and scale handles over a view. Its API is
+- **Gizmos are ImGuizmo, through `gizmo.zig`** — move, turn and scale handles over a view, and the
+  matrices it trades in: `matrices(camera, size)` for the view, `compose(transform)` for an entity and
+  `apply(operation, before, handed, returned)` for writing its answer back — only what the operation
+  changes, never z, a flip's sign kept and turns past a circle continued. The entity half was the
+  editor's; it is ImGuizmo's conventions as much as the camera half, so both live here, tested and
+  inverted. Snapping to a grid and carrying a selection stay the editor's. Its API is
   C++ in a namespace, which the bindings generator does not reach, so `gizmo/shim.cpp` exposes the
   calls an orthographic editor uses as C and `gizmo.zig` declares them by hand. `Operation`'s bits are
   ImGuizmo's; the shim exports its own constants and a test compares them, so an upstream renumbering
@@ -138,6 +141,11 @@ first user; any app may import it.
   - **`DrawCmd.user_callback` is typed as a non-optional function pointer**, but ImGui leaves it null
     for every ordinary command. A null comparison does not compile and `@intFromPtr` of a
     non-optional pointer may be folded to non-zero, so `hasUserCallback` reads the field's raw word.
+- **`Gui.drawSprite(draw_list, atlas, index, origin, size)` draws a sprite as a thumbnail** — upright,
+  however the page stores it (`Atlas.Sprite.pageCorners`), and trimmed where its content was in its
+  fitted bounds (`spriteFit`). It was the editor's; drawing an atlas sprite in ImGui is this module's
+  job, and the rotation rule it needs is the atlas's own. The fit is tested, inverted for the trim and
+  the centring.
 - `Gui.textureRef` wraps a registered engine texture as the `TextureRef` that `ig.image` takes.
 - **An offscreen target is an image too: `Gui.imageRef(target)`** — how an editor shows its scene in
   a dockable window. Its id is the target's *handle* with the top bit set (`Renderer.offscreenTextureId`),
@@ -162,7 +170,8 @@ first user; any app may import it.
   it asked the renderer to make) keep the linear sampler their anti-aliasing assumes. Golden-tested by
   a probe either side of a texel boundary, which the linear sampler fails.
 - **Tests**: `zig build test` covers the device-free parts (key and cursor mapping, clip-rect
-  conversion, texture ids, inspector type recognition and `copyChanged`, which events ImGui keeps) and
+  conversion, texture ids, inspector type recognition, a sprite's thumbnail fit, which events ImGui
+  keeps, the gizmo's matrix write-back) and
   the inspector's walk through a headless ImGui frame. `zig build test-golden` renders a fixed frame
   — fills, an alpha overlap, a clip, text — through both output encodings and at depth 3 with a decoy,
   against probes and `tests/rendering/references/imgui_{srgb,unorm}.png`. Inverted: skipping the

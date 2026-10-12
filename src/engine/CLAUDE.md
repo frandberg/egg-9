@@ -800,6 +800,13 @@ defines **two** entity types, and `engine.scene` knows only the first:
   a copied door still opens the switch it was wired to unless the switch was copied with it. All or
   nothing. The remap is `values.remapEntityUuids`, a walk over the same type vocabulary as the
   serializer.
+- **`scene.defaultValue` and `scene.copyChanged` are walks over authored values, beside `eql`**: a
+  starting value for a component added or a union variant switched to (each field's own default,
+  the first variant — `std.mem.zeroes` refuses a tagged union), and one value's edit carried to
+  another leaf by leaf — drag one entity's X and every selected entity takes that X and keeps its own
+  Y, as in Unity; a vector or colour is walked so one axis carries alone; a union switched, or edited in
+  a variant the target lacks, is copied whole. Both were written in the ImGui inspector and know
+  nothing of widgets, so they moved here with their tests, each inverted.
 - **`scene.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
   `BoundedString`'s unused tail is `undefined`, so two names reading the same text could compare
   unequal — an editor's undo would see an edit where there was none. `eql` compares live contents

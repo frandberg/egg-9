@@ -1,11 +1,12 @@
-//! Walks over authored values besides saving and loading them: comparing two, and remapping the entity
-//! references inside one.
+//! Walks over authored values besides saving and loading them: comparing two, remapping the entity
+//! references inside one, a starting value for a type, and carrying one value's edit to another.
 //!
 //! The same type vocabulary as `serialize.zig` — leaves, optionals, arrays, structs, tagged unions,
 //! `BoundedString`/`BoundedArray` by identity, uuids and asset handles as values — so anything that
 //! can be in a scene can be compared and remapped, and nothing else compiles.
 
 const std = @import("std");
+const utils = @import("utils");
 const serialize = @import("serialize.zig");
 const EntityUuid = @import("scene.zig").EntityUuid;
 
@@ -82,4 +83,134 @@ pub fn remapEntityUuids(comptime T: type, value: *T, renamed: *const std.AutoHas
         },
         else => @compileError("scene.remapEntityUuids: " ++ @typeName(T) ++ " is not a value a scene can hold"),
     }
+}
+
+/// A starting value for a component added or a variant switched to: each struct field's own default
+/// where it declares one, the first variant of a union, `null`, and zero for the rest — an empty
+/// string, 0.0, `false`. `std.mem.zeroes` refuses a tagged union, which is the common case: turning on
+/// an optional collider produces one.
+pub fn defaultValue(comptime T: type) T {
+    switch (@typeInfo(T)) {
+        .@"struct" => |info| {
+            var value: T = undefined;
+            inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
+                @field(value, field_name) = if (comptime attrs.defaultValue(FieldType)) |default| default else defaultValue(FieldType);
+            }
+            return value;
+        },
+        .@"union" => |info| return @unionInit(T, info.field_names[0], defaultValue(info.field_types[0])),
+        .optional => return null,
+        .@"enum" => |info| return @field(T, info.field_names[0]),
+        else => return std.mem.zeroes(T),
+    }
+}
+
+/// Make `target` what an edit made of another value: every leaf of `after` that differs from
+/// `before` is copied, and nothing else. How one edit applies to every selected entity — move one
+/// along X, and each moves to that X while keeping its own Y, as in Unity — rather than making them
+/// all copies of the one edited.
+///
+/// A leaf is a scalar, an enum, a string, a uuid or a bounded list — a vector or a colour is walked,
+/// so one axis or one channel carries alone. A union whose variant changed, or whose variant the
+/// target does not have, is copied whole; so is an optional turned on or off. Values compare by
+/// `eql`, so an unchanged name with a different undefined tail is no change.
+///
+/// Here rather than in an editor's inspector, where it was written: it is a walk over authored
+/// values, like `eql`, and knows nothing of widgets.
+pub fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) void {
+    if (comptime isLeaf(T)) {
+        if (!eql(T, before.*, after.*)) target.* = after.*;
+        return;
+    }
+    switch (@typeInfo(T)) {
+        .@"struct" => |info| inline for (info.field_names, info.field_attrs) |field_name, attrs| {
+            if (attrs.@"comptime") continue;
+            copyChanged(@FieldType(T, field_name), &@field(before, field_name), &@field(after, field_name), &@field(target, field_name));
+        },
+        .@"union" => {
+            if (eql(T, before.*, after.*)) return;
+            const tag = std.meta.activeTag(after.*);
+            if (std.meta.activeTag(before.*) != tag or std.meta.activeTag(target.*) != tag) {
+                target.* = after.*;
+                return;
+            }
+            switch (after.*) {
+                inline else => |*payload, known| {
+                    const name = @tagName(known);
+                    copyChanged(@TypeOf(payload.*), &@field(before.*, name), payload, &@field(target.*, name));
+                },
+            }
+        },
+        .optional => |info| {
+            if (before.* != null and after.* != null and target.* != null) {
+                copyChanged(info.child, &before.*.?, &after.*.?, &target.*.?);
+            } else if (!eql(T, before.*, after.*)) target.* = after.*;
+        },
+        .array => |info| for (before, after, target) |*b, *a, *t| copyChanged(info.child, b, a, t),
+        else => comptime unreachable,
+    }
+}
+
+/// Copied whole by `copyChanged`: no fields worth carrying one at a time.
+fn isLeaf(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .@"struct" => utils.isBoundedString(T) or utils.isBoundedArray(T) or utils.isUuid(T) or std.meta.hasFn(T, "jsonStringify"),
+        .@"union", .optional, .array => false,
+        else => true,
+    };
+}
+
+const TestVec = struct { x: f32, y: f32 };
+const TestShape = union(enum) { circle: struct { radius: f32 }, box: struct { half: TestVec } };
+
+test "a default value takes declared defaults and the first union variant" {
+    const Shape = union(enum) { circle: struct { radius: f32 = 1 }, box: struct { w: f32 } };
+    const Thing = struct { shape: Shape, offset: TestVec = .{ .x = 3, .y = 4 }, name: utils.BoundedString(4) };
+    const thing = defaultValue(Thing);
+    try std.testing.expectEqual(@as(f32, 1), thing.shape.circle.radius);
+    try std.testing.expectEqual(@as(f32, 3), thing.offset.x);
+    try std.testing.expectEqualStrings("", thing.name.text());
+}
+
+test "an edit carries to another value only the leaf it changed" {
+    const Thing = struct { position: TestVec, rotation: f32 = 0, name: utils.BoundedString(8), shape: TestShape, flag: ?TestVec };
+    const before = Thing{
+        .position = .{ .x = 1, .y = 2 },
+        .name = try .fromText("one"),
+        .shape = .{ .box = .{ .half = .{ .x = 1, .y = 1 } } },
+        .flag = .{ .x = 0, .y = 0 },
+    };
+    // Y moved, the box widened, the optional's X changed.
+    var after = before;
+    after.position.y = 5;
+    after.shape.box.half.x = 4;
+    after.flag.?.x = 9;
+
+    var target = Thing{
+        .position = .{ .x = 7, .y = 8 },
+        .rotation = 2,
+        .name = try .fromText("two"),
+        .shape = .{ .box = .{ .half = .{ .x = 2, .y = 3 } } },
+        .flag = .{ .x = 6, .y = 6 },
+    };
+    copyChanged(Thing, &before, &after, &target);
+    try std.testing.expectEqual(TestVec{ .x = 7, .y = 5 }, target.position);
+    try std.testing.expectEqual(@as(f32, 2), target.rotation);
+    try std.testing.expectEqualStrings("two", target.name.text());
+    try std.testing.expectEqual(TestVec{ .x = 4, .y = 3 }, target.shape.box.half);
+    try std.testing.expectEqual(TestVec{ .x = 9, .y = 6 }, target.flag.?);
+}
+
+test "a union switched to another variant, or edited in one the target lacks, is copied whole" {
+    const box: TestShape = .{ .box = .{ .half = .{ .x = 1, .y = 1 } } };
+    var target: TestShape = .{ .circle = .{ .radius = 3 } };
+    var widened = box;
+    widened.box.half.x = 2;
+    copyChanged(TestShape, &box, &widened, &target);
+    try std.testing.expectEqual(widened, target);
+
+    const circle: TestShape = .{ .circle = .{ .radius = 0.5 } };
+    target = .{ .box = .{ .half = .{ .x = 7, .y = 7 } } };
+    copyChanged(TestShape, &box, &circle, &target);
+    try std.testing.expectEqual(circle, target);
 }

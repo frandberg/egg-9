@@ -56,6 +56,29 @@ pub const Sprite = struct {
         result.translation.y = base.translation.y + scaled_x * sin + scaled_y * cos;
         return result;
     }
+
+    /// Where the page's pixels go at the sprite's top-left, top-right, bottom-right and bottom-left
+    /// corners when it is drawn upright — what an image drawn by a UI needs, since an image's two
+    /// corners cannot say a rotation.
+    ///
+    /// The page holds a rotated sprite turned 90° clockwise (`asset.atlas.Frame.rotated`), so its
+    /// upright top-left is the page rect's top-right, and each corner after it one step on: the CPU
+    /// copy of the shift the sprite pass makes per vertex (`batch.vert`'s `(corner + 3) % 4`, whose
+    /// corners go the other way round). It was written in the editor first.
+    pub fn pageCorners(self: Sprite) [4]math.Vec2f {
+        const left = self.uv.origin.x;
+        const top = self.uv.origin.y;
+        const right = left + self.uv.size.width;
+        const bottom = top + self.uv.size.height;
+        const page = [4]math.Vec2f{
+            .{ .x = left, .y = top },
+            .{ .x = right, .y = top },
+            .{ .x = right, .y = bottom },
+            .{ .x = left, .y = bottom },
+        };
+        if (!self.rotated) return page;
+        return .{ page[1], page[2], page[3], page[0] };
+    }
 };
 
 pub fn spriteCount(self: Atlas) u32 {
@@ -208,4 +231,29 @@ test "an out of range sprite index misses rather than reading past the layout" {
     try std.testing.expectEqual(@as(u32, 4), atlas.spriteCount());
     try std.testing.expectEqual(@as(?Sprite, null), atlas.sprite(4));
     try std.testing.expectEqual(@as(?u32, null), atlas.find("absent"));
+}
+
+fn cornerTestSprite(rotated: bool) Sprite {
+    return .{
+        .uv = .{ .origin = .{ .x = 0.25, .y = 0.5 }, .size = .{ .width = 0.25, .height = 0.125 } },
+        .local = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 1, .height = 1 } },
+        .size = .{ .width = 16, .height = 32 },
+        .rotated = rotated,
+    };
+}
+
+test "an upright sprite's page corners are its page rect's" {
+    const corners = cornerTestSprite(false).pageCorners();
+    try std.testing.expectEqual(math.Vec2f{ .x = 0.25, .y = 0.5 }, corners[0]);
+    try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0.625 }, corners[2]);
+}
+
+test "a sprite stored turned clockwise has its top-left at the page rect's top-right" {
+    const corners = cornerTestSprite(true).pageCorners();
+    // Turning the stored pixels back anticlockwise: what is now at the page's top-right was the
+    // sprite's top-left, its bottom-right the sprite's top-right, and so on round.
+    try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0.5 }, corners[0]);
+    try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0.625 }, corners[1]);
+    try std.testing.expectEqual(math.Vec2f{ .x = 0.25, .y = 0.625 }, corners[2]);
+    try std.testing.expectEqual(math.Vec2f{ .x = 0.25, .y = 0.5 }, corners[3]);
 }

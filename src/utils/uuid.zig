@@ -138,6 +138,17 @@ fn hexDigit(value: u8) u8 {
     };
 }
 
+/// Whether `T` is a `Uuid` of some tag, by identity.
+pub fn isUuid(comptime T: type) bool {
+    if (@typeInfo(T) != .@"struct" or !@hasDecl(T, "uuid_tag")) return false;
+    return T == Uuid(T.uuid_tag);
+}
+
+test "a uuid is recognised by identity, not by shape" {
+    try std.testing.expect(comptime isUuid(Uuid(.entity)));
+    try std.testing.expect(comptime !isUuid(struct { value: u128 }));
+}
+
 test "uuid parses and formats canonical v4 values" {
     const TestId = Uuid(.uuid_test);
     const id = try TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61c");

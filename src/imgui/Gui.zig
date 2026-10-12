@@ -173,6 +173,47 @@ pub fn textureRef(self: *Gui, texture: Gpu.Texture.Handle) !ig.TextureRef {
     return .{ ._tex_data = null, ._tex_id = try self.textureId(texture) };
 }
 
+/// Sprite `index` of `atlas`, upright, fitted into the `size` square at `origin` on `draw_list` — a
+/// thumbnail. Draws only; the caller lays out the item it belongs to. A rotated sprite is turned back
+/// (`Atlas.Sprite.pageCorners`) and a trimmed one sits where its content was in its untrimmed bounds
+/// (`spriteFit`). Drawn with the app images' sampler (`Desc.image_filter`).
+pub fn drawSprite(self: *Gui, draw_list: *ig.DrawList, atlas: core.Atlas, index: u32, origin: ig.Vec2, size: f32) void {
+    const sprite = atlas.sprite(index) orelse return;
+    const texture = self.textureRef(atlas.page) catch return;
+    const rect = spriteFit(sprite, size);
+    const left = origin.x + rect.origin.x;
+    const top = origin.y + rect.origin.y;
+    const right = left + rect.size.width;
+    const bottom = top + rect.size.height;
+    const uv = sprite.pageCorners();
+    draw_list.addImageQuadEx(
+        texture,
+        .{ .x = left, .y = top },
+        .{ .x = right, .y = top },
+        .{ .x = right, .y = bottom },
+        .{ .x = left, .y = bottom },
+        .{ .x = uv[0].x, .y = uv[0].y },
+        .{ .x = uv[1].x, .y = uv[1].y },
+        .{ .x = uv[2].x, .y = uv[2].y },
+        .{ .x = uv[3].x, .y = uv[3].y },
+        0xFFFFFFFF,
+    );
+}
+
+/// Where a sprite's surviving pixels sit in a `size` square that holds its untrimmed bounds, centred
+/// and scaled to fit — so a trimmed sprite is drawn where its content is, not stretched to fill.
+fn spriteFit(sprite: core.Atlas.Sprite, size: f32) math.Rectf {
+    const width: f32 = @floatFromInt(@max(1, sprite.size.width));
+    const height: f32 = @floatFromInt(@max(1, sprite.size.height));
+    const scale = size / @max(width, height);
+    const box_x = (size - width * scale) / 2;
+    const box_y = (size - height * scale) / 2;
+    return .{
+        .origin = .{ .x = box_x + sprite.local.origin.x * width * scale, .y = box_y + sprite.local.origin.y * height * scale },
+        .size = .{ .width = sprite.local.size.width * width * scale, .height = sprite.local.size.height * height * scale },
+    };
+}
+
 /// A sampled offscreen target as the `TextureRef` that `ig.image` takes — a scene rendered for a
 /// dockable window. The frame slot it reads is resolved when the UI is recorded; see
 /// `Renderer.offscreenTextureId` for what the target must be.
@@ -274,4 +315,16 @@ test "releases, cursor moves and focus changes always pass, whatever ImGui wants
         .{ .window_focus_changed = .{ .window = test_window, .focused = false } },
     };
     for (always) |event| try std.testing.expect(!captured(event, true, true));
+}
+
+test "a trimmed sprite's content sits where it was in its fitted bounds" {
+    // 16 by 32 untrimmed in a 64 square: drawn 32 wide and centred, so its bounds start 16 in. The
+    // content is its right half, from a quarter of the way down, half its height.
+    const sprite = core.Atlas.Sprite{
+        .uv = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 1, .height = 1 } },
+        .local = .{ .origin = .{ .x = 0.5, .y = 0.25 }, .size = .{ .width = 0.5, .height = 0.5 } },
+        .size = .{ .width = 16, .height = 32 },
+        .rotated = false,
+    };
+    try std.testing.expectEqual(math.Rectf{ .origin = .{ .x = 32, .y = 16 }, .size = .{ .width = 16, .height = 32 } }, spriteFit(sprite, 64));
 }
