@@ -45,6 +45,10 @@ pub const SceneTarget = @import("rendering/SceneTarget.zig");
 /// Draws a `SceneTarget` over the whole of another target — the scene-to-screen blit, and where
 /// post-processing belongs.
 pub const FullscreenPass = @import("rendering/FullscreenPass.zig");
+/// A bindless texture table — sampler, texture array, and the layout/pool/set carrying them — for a
+/// render system to own one of. Public so render systems outside the engine (the ImGui integration)
+/// build theirs the same way rather than by hand.
+pub const TextureTable = @import("rendering/TextureTable.zig");
 /// A window plus the standard chain drawing a 2D scene into it — surface, `SceneTarget`,
 /// `BatchRenderer`, `FullscreenPass` — created, resized and torn down together.
 pub const WindowView = @import("rendering/WindowView.zig");

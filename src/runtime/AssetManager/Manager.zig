@@ -273,12 +273,7 @@ pub fn Manager(comptime config: Config) type {
                 .shader, .scene => return,
             };
 
-            // Nothing will complete if the batch is still sitting unsubmitted.
-            try self.gpu.flushUploads();
-
-            while (ticket > try self.gpu.completedUploads()) {
-                std.atomic.spinLoopHint();
-            }
+            try self.gpu.waitForUploads(ticket);
         }
 
         /// Copies row by row using the pitch the backend actually handed back. A flat `@memcpy` only works

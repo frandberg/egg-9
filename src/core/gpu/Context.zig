@@ -280,6 +280,14 @@ pub fn pendingUploadTicket(self: Context) u64 {
     return self.vtab.pendingUploadTicket(self.ctx);
 }
 
+/// Block until the GPU has finished every upload up to `ticket`, flushing first so the batch holding
+/// it is actually submitted. For startup and other blocking paths only — a frame must not spin here;
+/// it compares `completedUploads` against the ticket and draws something else meanwhile.
+pub fn waitForUploads(self: Context, ticket: u64) !void {
+    try self.flushUploads();
+    while (ticket > try self.completedUploads()) std.atomic.spinLoopHint();
+}
+
 /// The highest upload ticket the GPU has finished. A resource whose ticket is at or below this is
 /// resident and safe to use.
 pub fn completedUploads(self: Context) !u64 {
