@@ -36,7 +36,7 @@ integration's rules.
     inspector) rather than logged every frame; its merged collider rectangles are outlined like any
     body; and it is picked anywhere in the rectangle it covers, empty cells included — it is one
     entity, and selecting it by its gaps would be a hunt for a tile.
-  - **The editor holds a reference to each tilemap it draws** (an `engine.TilemapSet`), and decides
+  - **The editor holds a reference to each tilemap it draws** (through an `engine.AssetSet`, with its atlases), and decides
     whether to load by what it holds, not by whether the asset is loaded. Loads are counted
     (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads it, so
     "already loaded" was never the editor's to rely on. The game's registry is the editor's too, so the
@@ -229,7 +229,7 @@ integration's rules.
     ImGui's buffer, not by pointing into it: the buffer has no alignment promise and a `SpriteRef`
     holds a `u128`. The test reads one from an odd address, and panics with "incorrect alignment"
     against the in-place read.
-  - The panel loads an atlas the first time it is opened, through the editor's `AtlasSet`, so the
+  - The panel loads an atlas the first time it is opened, through the editor's `AssetSet`, so the
     editor holds one reference per atlas it has shown, as for every atlas it draws.
   - **Checked** by a temporary patch that fed ImGui a press on the crate's tile and a drag into the
     viewport's centre: one crate entity, named "crate", under the drop point (to the point ImGui floors

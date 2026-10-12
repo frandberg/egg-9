@@ -479,7 +479,7 @@ pub fn Manager(comptime config: Config) type {
         ///
         /// The count cannot tell owners apart: an owner that unloads twice drops someone else's
         /// reference, and the asset goes while they still use it. Balance each load with exactly one
-        /// unload — `AtlasSet` keeps the list that makes that easy.
+        /// unload — `engine.AssetSet` keeps the list that makes that easy.
         pub fn unload(self: *Self, handle: asset.Handle) void {
             const counted = self.loaded.getPtr(handle) orelse return;
             counted.references -= 1;
@@ -493,7 +493,7 @@ pub fn Manager(comptime config: Config) type {
         ///
         /// **The adapter lives here rather than in the runtime**, which used to erase the *runtime* and
         /// reach `runtime.asset_manager` through it. That tied every `Assets` to a whole runtime: a
-        /// headless test holding only a manager had no way to hand an engine helper (`TilemapSet`) the
+        /// headless test holding only a manager had no way to hand an engine helper (`AssetSet`) the
         /// real interface, and would have needed a fake of all twelve entries.
         pub fn assets(self: *Self) core.Assets {
             return .{ .ctx = self, .vtab = &Adapter.vtab };

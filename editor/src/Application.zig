@@ -77,7 +77,9 @@ confirm: ?enum { quit, revert } = null,
 /// The Log panel's copy of the program's log, taken under its lock each frame.
 log_lines: [program_log.Buffer.lines_kept]program_log.Buffer.Line = undefined,
 log_show_debug: bool = false,
-atlases: engine.AtlasSet,
+/// The editor's own references to what it draws — atlases and tilemaps — never whether something is
+/// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`).
+owned: engine.AssetSet,
 /// The game's atlases and tilemaps by name, from its registry: what the inspector's pickers offer.
 catalog: Catalog,
 /// The sprite picker's filter text, kept while the picker is open.
@@ -111,9 +113,6 @@ grid_step: f32 = 0.5,
 /// Each tilemap entity's quads, rebuilt only when its component or transform changes — so a bad
 /// sprite name in a tileset is logged once, not every frame.
 tile_cache: std.AutoHashMapUnmanaged(EntityUuid, TileCache) = .empty,
-/// The editor's references to the tilemaps it draws — its own, not whether a map is loaded: a map
-/// a hosted game loaded is gone when the game unloads it.
-tilemaps: engine.TilemapSet,
 /// Each tilemap drawn, as read from its source and painted since (`TileEdits.zig`).
 tile_edits: TileEdits,
 brush: TileEdits.Brush = .{},
@@ -188,10 +187,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var viewport = Viewport.init(ctx.gpu(), try gui.outputFormat());
     errdefer viewport.deinit();
 
-    var atlases: engine.AtlasSet = .init(ctx.allocator, ctx.assets());
-    errdefer atlases.deinit();
-    var tilemaps: engine.TilemapSet = .init(ctx.allocator, ctx.assets());
-    errdefer tilemaps.deinit();
+    var owned: engine.AssetSet = .init(ctx.allocator, ctx.assets());
+    errdefer owned.deinit();
 
     var catalog = readCatalog(ctx.allocator, ctx.io);
     errdefer catalog.deinit();
@@ -213,9 +210,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
         .camera = .init(.{ .projection = .{ .fixed_scale = game.pixels_per_unit } }),
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ game.pixels_per_unit / 8, game.pixels_per_unit * 8 } },
-        .atlases = atlases,
+        .owned = owned,
         .catalog = catalog,
-        .tilemaps = tilemaps,
         .scene = scene,
         .history = .init(ctx.allocator),
         .tile_edits = .init(ctx.allocator),
@@ -232,14 +228,13 @@ pub fn onDeinit(self: *Application) void {
     var cached = self.tile_cache.valueIterator();
     while (cached.next()) |entry| self.runtime_ctx.allocator.free(entry.quads);
     self.tile_cache.deinit(self.runtime_ctx.allocator);
-    self.tilemaps.deinit();
     if (self.brush.stroke) |stroke| self.runtime_ctx.allocator.free(stroke.before);
     self.tile_edits.deinit();
     self.selection.deinit(self.runtime_ctx.allocator);
     self.history.deinit();
     self.scene.deinit();
     self.catalog.deinit();
-    self.atlases.deinit();
+    self.owned.deinit();
     // ImGui writes the layout file as it goes, so the path outlives the context.
     self.gui.destroy();
     if (self.ini_path) |path| self.runtime_ctx.allocator.free(path);
@@ -397,7 +392,7 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
         self.front_assets -= 1;
         if (self.front_assets == 0) ig.setNextWindowFocus();
     }
-    self.asset_browser.show(&self.catalog, &self.atlases, self.gui);
+    self.asset_browser.show(&self.catalog, &self.owned, self.gui);
     try self.confirmDialog();
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     try self.viewportWindow();
@@ -1015,7 +1010,7 @@ fn drawnCorners(self: *Application, uuid: EntityUuid) ?[4]math.Vec2f {
     }
     if (tilemap_component) |component| if (self.scene.get(uuid, component)) |tilemap| {
         const transform = self.scene.get(uuid, transform_component) orelse return null;
-        const map = self.runtime_ctx.assets().tilemap(tilemap.map) orelse return null;
+        const map = self.owned.tilemap(tilemap.map) orelse return null;
         return engine.tilemap.bounds(map, tilemap.*, transform.*).corners();
     };
     return null;
@@ -1041,7 +1036,7 @@ fn inspectorPanel(self: *Application) void {
         ig.textDisabled("(%d selected)", @as(c_int, @intCast(self.selection.count())));
     }
 
-    var widgets: Widgets = .{ .catalog = &self.catalog, .atlases = &self.atlases, .gui = self.gui, .filter = &self.sprite_filter, .brush = &self.brush, .tile_edits = &self.tile_edits };
+    var widgets: Widgets = .{ .catalog = &self.catalog, .owned = &self.owned, .gui = self.gui, .filter = &self.sprite_filter, .brush = &self.brush, .tile_edits = &self.tile_edits };
     const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
 
     // One header per component every selected entity has, showing the primary's. An edit is made to
@@ -1143,7 +1138,7 @@ fn drawOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityUuid, qu
 fn drawTilemapOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityUuid) void {
     const component = self.scene.get(uuid, tilemap_component.?).?.*;
     const transform = self.scene.get(uuid, transform_component).?.*;
-    const map = self.runtime_ctx.assets().tilemap(component.map) orelse return;
+    const map = self.owned.tilemap(component.map) orelse return;
     const selected = self.selection.contains(uuid);
     if (selected) self.outline(draw_list, engine.tilemap.bounds(map, component, transform).corners(), theme.selection, self.outlineWidth(uuid));
     if (!self.show_colliders) return;
@@ -1188,14 +1183,14 @@ fn tiles(self: *Application, uuid: EntityUuid) !*TileCache {
 }
 
 fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.scene.Transform) ![]engine.Renderer2D.Quad {
-    const map = try self.tilemaps.load(component.map);
+    const map = try self.owned.loadTilemap(component.map);
     // The first time a map is drawn, its source replaces the loaded artifact: what is shown, painted
     // and saved is the committed file, whatever the last build made of it.
     if (!self.tile_edits.known(component.map)) {
         self.seedTiles(component.map);
         self.syncTiles();
     }
-    return engine.tilemap.buildQuads(self.runtime_ctx.allocator, &self.atlases, map, component, transform, game.world_per_pixel);
+    return engine.tilemap.buildQuads(self.runtime_ctx.allocator, &self.owned, map, component, transform, game.world_per_pixel);
 }
 
 /// Read `handle`'s source into `tile_edits`. A map whose source cannot be read is drawn from its
@@ -1292,7 +1287,7 @@ fn inBox(self: *Application, a: math.Vec2f, b: math.Vec2f) ![]EntityUuid {
     if (tilemap_component) |component| {
         var maps = self.scene.query(&.{ transform_component, component });
         while (maps.next()) |item| {
-            const map = self.runtime_ctx.assets().tilemap(item.tilemap.map) orelse continue;
+            const map = self.owned.tilemap(item.tilemap.map) orelse continue;
             const centre = engine.tilemap.bounds(map, item.tilemap.*, item.transform.*).translation;
             if (insideBox(self.toScreen(.{ .x = centre.x, .y = centre.y }), min, max)) try found.append(self.runtime_ctx.allocator, item.uuid);
         }
@@ -1331,7 +1326,7 @@ fn pick(self: *Application, cursor: math.Vec2f) ?EntityUuid {
     if (tilemap_component) |component| {
         var maps = self.scene.query(&.{ transform_component, component });
         while (maps.next()) |item| {
-            const map = self.runtime_ctx.assets().tilemap(item.tilemap.map) orelse continue;
+            const map = self.owned.tilemap(item.tilemap.map) orelse continue;
             const t = engine.tilemap.bounds(map, item.tilemap.*, item.transform.*);
             const bounds: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = @abs(t.scale.x) * 0.5, .y = @abs(t.scale.y) * 0.5 } } } };
             if (!engine.physics.Placed.place(bounds, .{ .x = t.translation.x, .y = t.translation.y }, t.rotation).containsPoint(world)) continue;
@@ -1348,7 +1343,7 @@ fn pick(self: *Application, cursor: math.Vec2f) ?EntityUuid {
 fn resolve(self: *Application, uuid: EntityUuid) !engine.Renderer2D.Quad {
     const transform = self.scene.get(uuid, transform_component).?.*;
     const sprite = self.scene.get(uuid, sprite_component).?.*;
-    return self.atlases.resolve(sprite.ref, sprite.placement(transform, game.world_per_pixel));
+    return self.owned.resolveSprite(sprite.ref, sprite.placement(transform, game.world_per_pixel));
 }
 
 fn undo(self: *Application) !void {

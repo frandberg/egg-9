@@ -26,13 +26,11 @@ const core = @import("core");
 const asset = @import("asset");
 
 const Renderer2D = @import("../renderer2d/Renderer2D.zig");
-const AtlasSet = @import("../sprite/AtlasSet.zig").AtlasSet;
+const AssetSet = @import("../AssetSet.zig");
 const physics = @import("../physics/physics.zig");
 const scene = @import("../scene/scene.zig");
 
 pub const Tilemap = @import("Tilemap.zig");
-/// The tilemaps one owner holds a reference to, like `AtlasSet` for atlases.
-pub const TilemapSet = @import("TilemapSet.zig").TilemapSet;
 const Map = asset.tilemap;
 
 /// A rectangle of cells that collide alike: columns `x..x+w`, rows `y..y+h`, and how its cells collide.
@@ -212,11 +210,11 @@ pub fn addBodies(
 }
 
 /// One quad per non-empty cell, drawn at the game's art scale. Each palette entry is resolved once
-/// through `atlases` — loading its atlas if needed, and logging an unknown name once rather than once
+/// through `assets` — loading its atlas if needed, and logging an unknown name once rather than once
 /// per cell. Caller owns the slice; it is live data to keep and `draw` each frame.
 pub fn buildQuads(
     allocator: std.mem.Allocator,
-    atlases: *AtlasSet,
+    assets: *AssetSet,
     map: *const Map,
     component: Tilemap,
     transform: scene.Transform,
@@ -228,7 +226,7 @@ pub fn buildQuads(
     // Resolved at the map's scale, so each palette quad is already the size — and, flipped, the
     // mirror — of a tile on this map; `placeTile` only moves and turns it.
     for (palette, map.palette) |*quad, tile| {
-        quad.* = try atlases.resolve(.{ .atlas = atlas, .name = try .fromText(tile.sprite) }, .{
+        quad.* = try assets.resolveSprite(.{ .atlas = atlas, .name = try .fromText(tile.sprite) }, .{
             .position = .{ .x = 0, .y = 0, .z = 0 },
             .world_per_pixel = world_per_pixel,
             .scale = transform.scale,

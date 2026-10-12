@@ -67,19 +67,20 @@ pub const BoundedString = @import("utils").BoundedString;
 /// Where an application keeps a user's settings, per platform — an editor's window layout.
 pub const paths = @import("utils").paths;
 
-/// A sprite named in authored data — atlas plus sprite *name* — and the set of atlases an owner has
-/// loaded, which resolves one into a drawable `Renderer2D.Quad`. See `sprite/AtlasSet.zig`.
+/// A sprite named in authored data — atlas plus sprite *name*; `AssetSet.resolveSprite` turns one
+/// into a drawable `Renderer2D.Quad`.
 pub const SpriteRef = @import("sprite/SpriteRef.zig");
 /// The standard sprite component of an authored entity: a `SpriteRef` and a tint, placed by the
 /// entity's `scene.Transform`.
 pub const Sprite = @import("sprite/Sprite.zig");
-pub const AtlasSet = @import("sprite/AtlasSet.zig").AtlasSet;
-pub const SpritePlacement = @import("sprite/AtlasSet.zig").Placement;
+pub const SpritePlacement = @import("sprite/placement.zig").Placement;
+/// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
+/// `AssetSet.zig`.
+pub const AssetSet = @import("AssetSet.zig");
 /// Tilemaps: a grid of atlas tiles as one authored entity. `Tilemap` is the component; the namespace
 /// turns one into quads and into merged static bodies. See `tilemap/tilemaps.zig`.
 pub const tilemap = @import("tilemap/tilemaps.zig");
 pub const Tilemap = tilemap.Tilemap;
-pub const TilemapSet = tilemap.TilemapSet;
 /// 2D collision detection: colliders, a `World` of bodies, and the contacts between them.
 pub const physics = @import("physics/physics.zig");
 /// Duration-to-seconds for per-second rates in `onUpdate`.
@@ -110,8 +111,8 @@ test {
     _ = @import("sprite/SpriteRef.zig");
     _ = @import("sprite/Sprite.zig");
     _ = @import("tilemap/tilemaps.zig");
-    _ = @import("tilemap/TilemapSet.zig");
-    _ = @import("sprite/AtlasSet.zig");
+    _ = @import("sprite/placement.zig");
+    _ = @import("AssetSet.zig");
     _ = @import("time.zig");
     _ = @import("physics/physics.zig");
     _ = @import("game/game.zig");

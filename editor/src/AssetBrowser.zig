@@ -5,7 +5,7 @@
 //! field. The drag carries a value (`payload.zig`), so the panel keeps no state a drop depends on.
 //!
 //! What is listed comes from the registry (`Catalog`); an atlas's sprites are read from the atlas
-//! itself, loaded the first time it is opened, through the editor's own `AtlasSet` — so the editor
+//! itself, loaded the first time it is opened, through the editor's own `AssetSet` — so the editor
 //! holds a reference to every atlas it has shown, as it does for every atlas it draws.
 
 const std = @import("std");
@@ -28,7 +28,7 @@ pub const AssetBrowser = struct {
     /// A sprite tile's side, in points.
     tile_size: f32 = 56,
 
-    pub fn show(self: *Self, catalog: *const Catalog, atlases: *engine.AtlasSet, gui: *imgui.Gui) void {
+    pub fn show(self: *Self, catalog: *const Catalog, owned: *engine.AssetSet, gui: *imgui.Gui) void {
         defer ig.end();
         if (!ig.begin(window_name, null, .{})) return;
         if (catalog.atlases.len == 0 and catalog.tilemaps.len == 0) {
@@ -60,18 +60,17 @@ pub const AssetBrowser = struct {
         ig.endChild();
         ig.sameLine();
         if (ig.beginChild("##sprites", .{ .x = 0, .y = 0 }, .{}, .{})) {
-            if (self.atlas < catalog.atlases.len) self.sprites(catalog.atlases[self.atlas], atlases, gui);
+            if (self.atlas < catalog.atlases.len) self.sprites(catalog.atlases[self.atlas], owned, gui);
         }
         ig.endChild();
     }
 
     /// One atlas's sprites as a grid of thumbnails, each a drag source.
-    fn sprites(self: *Self, entry: Catalog.Atlas, atlases: *engine.AtlasSet, gui: *imgui.Gui) void {
-        atlases.load(entry.handle) catch |err| {
+    fn sprites(self: *Self, entry: Catalog.Atlas, owned: *engine.AssetSet, gui: *imgui.Gui) void {
+        const atlas = owned.loadAtlas(entry.handle) catch |err| {
             ig.textDisabled("cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
             return;
         };
-        const atlas = atlases.assets.atlas(entry.handle) orelse return;
 
         ig.setNextItemWidth(12 * ig.getFontSize());
         _ = ig.inputTextWithHint("##filter", "Filter", &self.filter[0], self.filter.len + 1, .{});

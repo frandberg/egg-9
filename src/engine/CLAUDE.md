@@ -5,7 +5,7 @@ directories: `camera/` (the camera and the opt-in `PanZoom` and `Follow` control
 `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`, `BackgroundPass`,
 `BlitPass`), its `SceneImages` and its shaders private; `scene/`, authored scene data — components —
 and its file format; `entities/`, the optional `EntityStore` for live entities; `sprite/`,
-`SpriteRef`, the `Sprite` component and `AtlasSet`; `tilemap/`, the `Tilemap` component and what turns
+`SpriteRef`, the `Sprite` component and a sprite's placement; `tilemap/`, the `Tilemap` component and what turns
 one into quads and bodies; `physics/`, 2D physics; and `game/`, the interface a game implements so
 that a host — its shell, or the editor — can run it. `time.zig` holds `seconds`. The engine re-exports `core`'s
 interfaces alongside its own.
@@ -350,7 +350,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     parallax shifting a layer, the band's edges, a half-alpha layer over another. Inverted: dropping
     the V flip, ignoring parallax and ignoring `repeat_y` each fail probes.
 
-## Helpers an app would otherwise write: `AtlasSet`, `SpriteRef`, `PanZoom`, `Follow`
+## Helpers an app would otherwise write: `AssetSet`, `SpriteRef`, `PanZoom`, `Follow`
 
 The sandbox is the check on these: its `game/Game.zig` is meant to be engine calls plus game logic,
 and every one of these replaced code that was plumbing there (see `sandbox/CLAUDE.md`). The rule that
@@ -364,22 +364,29 @@ keeps one out: it decides something only the game can — which is why there is 
   forwarding a resize to the surface — three calls an app makes directly (the editor does). The
   window came back as a whole program, not a helper: `game.Shell` is the app around a game that has
   no window of its own — see `game/` below for why that is a different thing.
-- **`sprite/AtlasSet.zig` is atlas *ownership*.** `Assets` counts loads, so every load needs exactly
-  one unload, and an extra one frees an atlas another owner is drawing with (`src/core/CLAUDE.md`).
-  The set holds one reference per atlas however often `load` is called, and `deinit` gives back
-  exactly those. A reference is recorded only once `loadAtlas` succeeded, and given back on a later
-  failure only then — unloading after a failed `loadAtlas` would release another owner's. `resolve(SpriteRef, Placement)` does
-  load → `find` → `sprite` → size from the **untrimmed** bounds → `Atlas.Sprite.transform`, and logs
-  the unknown name, since the error alone cannot say which.
+- **`AssetSet.zig` is asset *ownership*, for every kind.** `Assets` counts loads, so every load needs
+  exactly one unload, and an extra one frees an asset another owner is using (`src/core/CLAUDE.md`).
+  The set holds one reference per asset however often it is loaded through it, and `deinit` gives back
+  exactly those. A reference is recorded only once its load succeeded, and given back on a later
+  failure only then — unloading after a failed load would release another owner's. **Its getters
+  (`texture`, `atlas`, `tilemap`) answer for what the set holds, never for what is loaded**: a map a
+  hosted game loaded vanished from under the editor when the game stopped, because the editor had
+  asked the manager. Each rule has a headless test against a real manager that fails without it.
+  - **One set, not one per kind — a merge.** It was `AtlasSet` and `TilemapSet`, the same list twice,
+    while the sandbox counted its background textures by hand with an errdefer of its own; the rules
+    are the count's, which knows no kinds.
+  - `resolveSprite(SpriteRef, Placement)` does load → `find` → `sprite` → size from the **untrimmed**
+    bounds → `Atlas.Sprite.transform`, and logs the unknown name, since the error alone cannot say
+    which. The placement and `quadFor` are `sprite/placement.zig`.
   - **It returns a `Renderer2D.Quad`, not a drawable sprite type of its own.** A drawable sprite
     *is* a quad — the same five fields — and a second struct with identical fields would be a mirror
     to keep in step. (`engine.Sprite` is the *authored* component, which names a sprite rather than
     drawing one.) The day a sprite needs more than a quad (animation frames), that is a new type with a
     reason to exist.
   - `quadFor` is the pure part and is what the unit tests drive, with a hand-built `Atlas.Sprite`;
-    `resolve` needs a loaded atlas and so a device.
+    `resolveSprite` needs a loaded atlas and so a device.
 - **`sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
-  `placement(transform, world_per_pixel)` the `Placement` that `AtlasSet.resolve` takes. **Tints are
+  `placement(transform, world_per_pixel)` the `Placement` that `AssetSet.resolveSprite` takes. **Tints are
   `math.Color` (`engine.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
   so a reflected editor knows a colour by its type. The inspector used to guess one from a field called
   `tint` or `color`.
@@ -405,11 +412,6 @@ keeps one out: it decides something only the game can — which is why there is 
     not the one asked for; the test holds the zoom at the range's top and fails if the order is
     swapped. **`drag`** moves the camera so the world point under one pixel ends under another — the
     view follows the mouse — through `screenToWorld`, so a turned or scaled camera drags right too.
-- **`tilemap/TilemapSet.zig` is `AtlasSet`'s twin for tilemaps**: one reference per map this owner
-  loaded, given back in `deinit`. Headless, since a tilemap is data. **`holds` means "this set has a
-  reference", never "the map is loaded"** — the editor's own check used the second, and a map a hosted
-  game had loaded vanished from under it when the game stopped. The test fails if `holds` asks the
-  manager. Its ownership test runs against a real headless manager (`Manager.assets()`), not a fake.
 - **`time.seconds`**: `Duration` → `f32` seconds, through `f64` because a nanosecond count stops being exact in
   an `f32` (24-bit mantissa) past about 16.7 ms.
 
@@ -875,7 +877,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
   cursor, through a moved, turned, scaled or flipped map. **`bounds`** is the rectangle the whole map
   covers, empty cells included, as a unit-quad transform: what an editor outlines and picks against.
   Both were editor code first.
-- **`buildQuads`** resolves each palette entry once through an `AtlasSet` and places a copy per cell —
+- **`buildQuads`** resolves each palette entry once through an `AssetSet` and places a copy per cell —
   one lookup per tile kind rather than per cell, and an unknown sprite name logged once. Tiles are
   drawn at the game's art scale (`world_per_pixel`), like every other sprite. The quads are live data:
   the game keeps them and draws them each frame.

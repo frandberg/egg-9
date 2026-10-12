@@ -98,7 +98,7 @@ implements.
   entity, the range of its quads in `tiles`), the spin, the body, the role.
   The shell loads the scene with `Scene.loadAsset`; the game's `init` walks it with `constQuery`
   (`transform` + `sprite`, with `entity(uuid)` for the optional `role`, `spin` and `body`), resolves
-  each sprite through an `AtlasSet` (which holds one reference per atlas and gives them back in
+  each sprite through an `AssetSet` (which holds one reference per asset and gives them back in
   `deinit`), makes
   bodies with `World.addFromDesc`, and builds the tilemap's quads and merged bodies with
   `engine.tilemap`. It is the full example of the authored → live pattern described in

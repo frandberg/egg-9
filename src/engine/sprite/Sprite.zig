@@ -6,14 +6,14 @@
 const math = @import("math");
 const SpriteRef = @import("SpriteRef.zig");
 const Transform = @import("../scene/scene.zig").Transform;
-const Placement = @import("AtlasSet.zig").Placement;
+const Placement = @import("placement.zig").Placement;
 
 ref: SpriteRef,
 /// Multiplied with the sprite's texels; an editor shows a colour picker for it, because it is a
 /// `Color`.
 tint: math.Color = .white,
 
-/// Where `AtlasSet.resolve` should draw this sprite for an entity at `transform`.
+/// Where `AssetSet.resolveSprite` should draw this sprite for an entity at `transform`.
 pub fn placement(self: @This(), transform: Transform, world_per_pixel: f32) Placement {
     return .{
         .position = transform.position,

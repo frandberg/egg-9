@@ -41,7 +41,7 @@ the runtime hands to an app.
   (`Manager.assets()`), and where its artifacts live. The adapter used to be in `assets.zig`, erasing
   the whole *runtime* and reaching `runtime.asset_manager` through it, so an `Assets` could only exist
   with a runtime around it; a headless test holding a manager could not hand an engine helper
-  (`TilemapSet`) the real interface. On the manager, it can. The runtime owns the manager because *where assets live on disk* is a packaging concern: `assets.rootPath`
+  (`AssetSet`) the real interface. On the manager, it can. The runtime owns the manager because *where assets live on disk* is a packaging concern: `assets.rootPath`
   resolves `install_options.assets_subpath` against the executable's own directory, so an install
   keeps working after it's copied. Loading is explicit and cached; texture format comes from
   `texture.MetaData.color_space`. Note the manager must be constructed **after** `runtime.* = …`,

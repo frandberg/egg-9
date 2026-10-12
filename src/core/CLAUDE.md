@@ -167,7 +167,7 @@ Key pieces:
     the parsed `*const asset.tilemap`.** The difference is where the format lives: a tilemap's is
     `asset`'s own (`format/tilemap.zig`, pure `std`), so `core` can read it and the build has already
     validated it, where a scene's belongs to `engine`. Headless like scenes. The tileset atlas it
-    names is *not* loaded with it — whoever draws the tilemap loads that through an `AtlasSet`, which
+    names is *not* loaded with it — whoever draws the tilemap loads that through an `AssetSet`, which
     owns the atlas's lifetime.
   - **`replaceTilemap(handle, map)` swaps a loaded map's contents** — what an editor's tile brush
     calls, so painted cells are on screen and in a hosted game's play with no rebuild. The map is
@@ -192,11 +192,11 @@ Key pieces:
     and cannot know about its host, so the count lives in the one place both go through.
     - **The rule now: balance every load with exactly one unload, and never unload what you did not
       load.** The count cannot tell owners apart, so an extra unload frees an asset someone else is
-      using, and nothing can detect it. Hold the list of what you loaded — `AtlasSet` is that list
-      for atlases; the editor keeps one for tilemaps — rather than asking whether an asset is
+      using, and nothing can detect it. Hold the list of what you loaded — `engine.AssetSet` is that list,
+      for any kind — rather than asking whether an asset is
       loaded, which says nothing about whose reference it is.
-    - **An `errdefer unload` belongs after the load succeeds, never before.** `AtlasSet.load` used to
-      unload on any failure, relying on "unloading what never loaded is a no-op" — true for its own
+    - **An `errdefer unload` belongs after the load succeeds, never before.** `AtlasSet.load` (now
+      `AssetSet`) used to unload on any failure, relying on "unloading what never loaded is a no-op" — true for its own
       failed load, but with a second owner present a failed `loadAtlas` would have given back the
       *other* owner's reference.
     - `unload` of something not loaded is still a no-op, so a count cannot underflow into one that

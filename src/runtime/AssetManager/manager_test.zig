@@ -231,7 +231,7 @@ test "two owners of one asset: it outlives the first to unload and goes with the
     try testing.expectEqual(null, manager.tilemap(ground));
 }
 
-test "two tilemap sets share a map: it outlives the set that goes first, and goes with the other" {
+test "two sets share a map: it outlives the set that goes first, and goes with the other" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
@@ -242,21 +242,63 @@ test "two tilemap sets share a map: it outlives the set that goes first, and goe
     defer manager.deinit();
 
     // The editor's set, and a game's it hosts. The game's asks twice — one reference all the same.
-    var editors: engine.TilemapSet = .init(testing.allocator, manager.assets());
+    var editors: engine.AssetSet = .init(testing.allocator, manager.assets());
     defer editors.deinit();
-    var games: engine.TilemapSet = .init(testing.allocator, manager.assets());
-    const map = try editors.load(ground);
-    _ = try games.load(ground);
-    try testing.expectEqual(map, try games.load(ground));
-    try testing.expect(games.holds(ground));
+    var games: engine.AssetSet = .init(testing.allocator, manager.assets());
+    const map = try editors.loadTilemap(ground);
+    _ = try games.loadTilemap(ground);
+    try testing.expectEqual(map, try games.loadTilemap(ground));
+    try testing.expect(games.holds(.{ .tilemap = ground }));
 
     games.deinit();
     try testing.expectEqual(map, manager.tilemap(ground).?);
-    try testing.expect(editors.holds(ground));
+    try testing.expect(editors.holds(.{ .tilemap = ground }));
 
     // A set holds its own references, not whatever is loaded: one that never asked holds nothing,
     // with the map resident all along — which is what the editor's "already loaded?" check got wrong.
-    var bystander: engine.TilemapSet = .init(testing.allocator, manager.assets());
+    var bystander: engine.AssetSet = .init(testing.allocator, manager.assets());
     defer bystander.deinit();
-    try testing.expect(!bystander.holds(ground));
+    try testing.expect(!bystander.holds(.{ .tilemap = ground }));
+}
+
+test "a set's getters answer for what it holds, not for what is loaded" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    var other: engine.AssetSet = .init(testing.allocator, manager.assets());
+    defer other.deinit();
+    _ = try other.loadTilemap(ground);
+    var mine: engine.AssetSet = .init(testing.allocator, manager.assets());
+    defer mine.deinit();
+    // Loaded, by someone else: not this set's to rely on.
+    try testing.expect(manager.tilemap(ground) != null);
+    try testing.expectEqual(null, mine.tilemap(ground));
+    _ = try mine.loadTilemap(ground);
+    try testing.expect(mine.tilemap(ground) != null);
+}
+
+test "a load that fails takes no reference, so the set gives back none" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    // Another owner's reference, which this set's failed loads must never give back.
+    try manager.loadTilemap(ground);
+    defer manager.unload(.{ .tilemap = ground });
+    var set: engine.AssetSet = .init(testing.allocator, manager.assets());
+    const unknown: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_000000000099);
+    try testing.expectError(error.AssetNotFound, set.loadTilemap(unknown));
+    try testing.expectError(error.NeedsGpu, set.loadTexture(.fromInt(0x00000000_0000_4000_8000_000000000011)));
+    try testing.expect(!set.holds(.{ .tilemap = unknown }));
+    set.deinit();
+    try testing.expect(manager.tilemap(ground) != null);
 }

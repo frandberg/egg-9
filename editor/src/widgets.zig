@@ -28,7 +28,7 @@ pub const Widgets = struct {
     const Self = @This();
 
     catalog: *const Catalog,
-    atlases: *engine.AtlasSet,
+    owned: *engine.AssetSet,
     gui: *imgui.Gui,
     /// What is typed into the sprite picker's filter, kept while it is open.
     filter: *[32:0]u8,
@@ -203,8 +203,7 @@ pub const Widgets = struct {
     /// frame.
     fn view(self: *Self, handle: engine.asset.AtlasHandle) ?engine.Atlas {
         _ = Catalog.find(Catalog.Atlas, self.catalog.atlases, handle) orelse return null;
-        self.atlases.load(handle) catch return null;
-        return self.atlases.assets.atlas(handle);
+        return self.owned.loadAtlas(handle) catch null;
     }
 
     /// Sprite `index` of `atlas` as an item of `size` points square at the cursor.

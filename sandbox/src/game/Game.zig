@@ -114,8 +114,9 @@ pub const Game = struct {
     /// The scroll wheel zooms; the camera otherwise follows the player.
     zoom: engine.camera.PanZoom,
     follow: engine.camera.Follow,
-    /// Every atlas the scene names, one reference each, given back together in `deinit`.
-    atlases: engine.AtlasSet,
+    /// Everything this game loaded — the scene's atlases and tilemaps, the background layers — one
+    /// reference each, given back together in `deinit`.
+    owned: engine.AssetSet,
     /// The live world: one `Sprite` per entity in the scene, built in `init`. `Renderer2D` keeps
     /// nothing between frames, so this is the single source of truth and `render` walks it.
     world: engine.EntityStore(Sprite),
@@ -143,23 +144,13 @@ pub const Game = struct {
     /// Build the live world from `level`, which is only lent: nothing here points into it.
     pub fn init(services: engine.game.Services, level: *const Level) !Self {
         const allocator = services.allocator;
-        const assets = services.assets;
 
         var renderer = try engine.Renderer2D.init(allocator, services.gpu, .{ .filter = scene_types.filter, .clear_color = sky_colour });
         errdefer renderer.deinit();
 
-        var atlases: engine.AtlasSet = .init(allocator, assets);
-        errdefer atlases.deinit();
-
-        // One reference per layer, given back on failure only for the layers that took one: loads
-        // are counted, so unloading one this game never loaded would free another owner's.
-        var backgrounds_loaded: usize = 0;
-        errdefer for (backgrounds[0..backgrounds_loaded]) |background| assets.unload(.{ .texture = background.texture });
-        for (backgrounds) |background| {
-            try assets.loadTexture(background.texture);
-            backgrounds_loaded += 1;
-        }
-        for (backgrounds) |background| try assets.waitUntilResident(.{ .texture = background.texture });
+        var owned: engine.AssetSet = .init(allocator, services.assets);
+        errdefer owned.deinit();
+        for (backgrounds) |background| _ = try owned.loadTexture(background.texture);
 
         var world: engine.EntityStore(Sprite) = .init(allocator);
         errdefer world.deinit();
@@ -181,7 +172,7 @@ pub const Game = struct {
         while (drawn.next()) |authored| {
             const transform = authored.transform.*;
             const extras = level.entity(authored.uuid).?;
-            const quad = try atlases.resolve(authored.sprite.ref, authored.sprite.placement(transform, scene_types.world_per_pixel));
+            const quad = try owned.resolveSprite(authored.sprite.ref, authored.sprite.placement(transform, scene_types.world_per_pixel));
             const spin_speed = if (extras.spin) |spin| spin.speed else 0;
             const handle = try world.create(.{ .quad = quad, .tint = authored.sprite.tint, .spin_speed = spin_speed, .body = null, .role = extras.role });
             const position = transform.xy();
@@ -199,11 +190,8 @@ pub const Game = struct {
         while (maps.next()) |authored| {
             const transform = authored.transform.*;
             const component = authored.tilemap.*;
-            try assets.loadTilemap(component.map);
-            defer assets.unload(.{ .tilemap = component.map });
-            const map = assets.tilemap(component.map).?;
-
-            const quads = try engine.tilemap.buildQuads(allocator, &atlases, map, component, transform, scene_types.world_per_pixel);
+            const map = try owned.loadTilemap(component.map);
+            const quads = try engine.tilemap.buildQuads(allocator, &owned, map, component, transform, scene_types.world_per_pixel);
             defer allocator.free(quads);
             try tiles.appendSlice(allocator, quads);
 
@@ -221,13 +209,13 @@ pub const Game = struct {
 
         var poses: [3]?math.Rectf = undefined;
         for (&poses, [_][]const u8{ "player_idle", "player_run", "player_jump" }) |*pose, name| {
-            pose.* = (try atlases.resolve(.{ .atlas = asset_names.platformer, .name = try .fromText(name) }, .{
+            pose.* = (try owned.resolveSprite(.{ .atlas = asset_names.platformer, .name = try .fromText(name) }, .{
                 .position = .{ .x = 0, .y = 0, .z = 0 },
                 .world_per_pixel = scene_types.world_per_pixel,
             })).source;
         }
 
-        const marker = try atlases.resolve(.{ .atlas = asset_names.platformer, .name = try .fromText("pixel") }, .{
+        const marker = try owned.resolveSprite(.{ .atlas = asset_names.platformer, .name = try .fromText("pixel") }, .{
             .position = .{ .x = 0, .y = 0, .z = 0 },
             .world_per_pixel = scene_types.world_per_pixel,
         });
@@ -246,7 +234,7 @@ pub const Game = struct {
                 .min = level_bounds.min,
                 .max = .{ .x = level_bounds.max.x, .y = level_bounds.max.y + 6 },
             } },
-            .atlases = atlases,
+            .owned = owned,
             .world = world,
             .tiles = tiles,
             .physics = physics,
@@ -266,8 +254,7 @@ pub const Game = struct {
         self.physics.deinit();
         self.tiles.deinit(allocator);
         self.world.deinit();
-        self.atlases.deinit();
-        for (backgrounds) |background| self.services.assets.unload(.{ .texture = background.texture });
+        self.owned.deinit();
         self.renderer.deinit();
     }
 
@@ -452,7 +439,7 @@ pub const Game = struct {
         // not resident is skipped rather than holding up the frame.
         for (backgrounds) |background| {
             var layer = background.layer;
-            layer.texture = self.services.assets.texture(background.texture) orelse continue;
+            layer.texture = self.owned.texture(background.texture) orelse continue;
             try self.renderer.drawBackground(layer);
         }
         // `render` sorts by depth and culls against the camera, so the order quads are handed over in

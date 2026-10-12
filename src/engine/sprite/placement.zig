@@ -1,73 +1,11 @@
+//! Where a resolved sprite is drawn, and the quad that draws it — the pure half of resolving a
+//! `SpriteRef`, which `AssetSet.resolveSprite` does with a loaded atlas.
+
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
-const asset = @import("asset");
 
 const Renderer2D = @import("../renderer2d/Renderer2D.zig");
-const SpriteRef = @import("SpriteRef.zig");
-
-const log = std.log.scoped(.sprite);
-
-/// The atlases one owner has loaded, and the step from an authored sprite to a drawable quad.
-///
-/// **Ownership is the point.** `Assets` counts loads (see `src/core/CLAUDE.md`), so every load must
-/// be balanced by exactly one unload — an extra one frees an atlas another owner is still drawing
-/// with, since the count cannot tell owners apart. An app that loads atlases as a scene names them
-/// would otherwise keep its own list for that, with a load-once check in front of every load. This is
-/// that list: the set holds one reference per atlas however often `load` is called, and `deinit`
-/// gives back exactly those.
-pub const AtlasSet = struct {
-    const Self = @This();
-
-    allocator: std.mem.Allocator,
-    assets: core.Assets,
-    loaded: std.ArrayList(asset.AtlasHandle) = .empty,
-
-    pub fn init(allocator: std.mem.Allocator, assets: core.Assets) Self {
-        return .{ .allocator = allocator, .assets = assets };
-    }
-
-    pub fn deinit(self: *Self) void {
-        for (self.loaded.items) |handle| self.assets.unload(.{ .atlas = handle });
-        self.loaded.deinit(self.allocator);
-    }
-
-    /// Load an atlas if this set has not already, and wait for its page to be resident.
-    ///
-    /// Blocking, which is right for startup and for a level load. A system that loads *while*
-    /// rendering would call `Assets.loadAtlas` itself, poll `atlas()`, and draw a placeholder.
-    pub fn load(self: *Self, handle: asset.AtlasHandle) !void {
-        for (self.loaded.items) |loaded| if (loaded.eql(handle)) return;
-        // Room first, so that recording the reference cannot fail once it has been taken.
-        try self.loaded.ensureUnusedCapacity(self.allocator, 1);
-        try self.assets.loadAtlas(handle);
-        // Only from here is there a reference of this set's to give back. Unloading after a failed
-        // `loadAtlas` would give back *another owner's* reference — the editor's, while it hosts a
-        // game — and free an atlas still being drawn.
-        errdefer self.assets.unload(.{ .atlas = handle });
-        try self.assets.waitUntilResident(.{ .atlas = handle });
-        // Recorded last, so a failed load is not on the list and a later `load` retries it.
-        self.loaded.appendAssumeCapacity(handle);
-    }
-
-    /// Load `ref`'s atlas if needed and build the quad that draws its sprite at `placement`.
-    ///
-    /// The quad holds the page's *resource* handle, resolved here once. That is the right trade
-    /// for a sprite that lives as long as its atlas does; one that must survive an unload should
-    /// keep the `SpriteRef` and resolve per frame instead.
-    pub fn resolve(self: *Self, ref: SpriteRef, placement: Placement) !Renderer2D.Quad {
-        try self.load(ref.atlas);
-        const atlas = self.assets.atlas(ref.atlas) orelse return error.AssetNotLoaded;
-        const index = atlas.find(ref.name.text()) orelse {
-            // Logged because the error alone cannot say *which* name, and a typo in a scene
-            // file is the usual cause.
-            log.err("atlas {f} has no sprite named '{s}'", .{ ref.atlas, ref.name.text() });
-            return error.UnknownAtlasSprite;
-        };
-        const sprite = atlas.sprite(index) orelse return error.UnknownAtlasSprite;
-        return quadFor(atlas.page, sprite, placement);
-    }
-};
 
 /// Where and how large to draw a resolved sprite.
 pub const Placement = struct {
