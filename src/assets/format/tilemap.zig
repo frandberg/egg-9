@@ -178,6 +178,24 @@ pub fn write(self: Tilemap, writer: *std.Io.Writer) !void {
     try writer.writeAll("  ]\n}\n");
 }
 
+/// A copy owning everything it holds — the atlas text, every palette entry's sprite name, the cells —
+/// in `allocator`, so it outlives whatever `self` was parsed into. How an edited map is handed over to
+/// an owner that keeps it (`Assets.replaceTilemap`).
+pub fn clone(self: Tilemap, allocator: std.mem.Allocator) !Tilemap {
+    const palette = try allocator.alloc(Tile, self.palette.len);
+    for (palette, self.palette) |*copy, entry| {
+        copy.* = entry;
+        copy.sprite = try allocator.dupe(u8, entry.sprite);
+    }
+    return .{
+        .atlas = try allocator.dupe(u8, self.atlas),
+        .width = self.width,
+        .height = self.height,
+        .palette = palette,
+        .cells = try allocator.dupe(u16, self.cells),
+    };
+}
+
 /// The canonical 8-4-4-4-12 hex form. Here rather than through `utils.Uuid`, which this directory
 /// cannot import; a uuid that passes this but is not a valid version-4 one is caught by
 /// `AtlasHandle.parse` when the tilemap is used.
@@ -236,6 +254,22 @@ fn expectRejected(expected: anyerror, bytes: []const u8) !void {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     try std.testing.expectError(expected, parse(arena_state.allocator(), bytes));
+}
+
+test "a clone shares nothing with what it was copied from" {
+    var source_arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    const source = try parse(source_arena.allocator(), test_tilemap);
+    var copy_arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer copy_arena.deinit();
+    const copy = try source.clone(copy_arena.allocator());
+    // The source freed — the testing allocator overwrites freed memory, so a copy still pointing into
+    // it writes garbage.
+    source_arena.deinit();
+
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try copy.write(&out.writer);
+    try std.testing.expectEqualStrings(test_tilemap, out.written());
 }
 
 test "a tilemap written before one-way tiles reads them as solid whole cells" {

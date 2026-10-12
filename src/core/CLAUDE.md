@@ -159,6 +159,16 @@ Key pieces:
     validated it, where a scene's belongs to `engine`. Headless like scenes. The tileset atlas it
     names is *not* loaded with it — whoever draws the tilemap loads that through an `AtlasSet`, which
     owns the atlas's lifetime.
+  - **`replaceTilemap(handle, map)` swaps a loaded map's contents** — what an editor's tile brush
+    calls, so painted cells are on screen and in a hosted game's play with no rebuild. The map is
+    validated as a loaded file is and deep-copied (`tilemap.clone`) into a fresh arena; the old arena
+    goes only after the copy succeeded, so a failure changes nothing. **The pointer `tilemap()`
+    returned stays the same** — the struct is allocated outside the arena — so a reader that fetches
+    it each frame sees the edit with nothing to re-fetch; only slices read out of it before are gone,
+    which is what "valid until unloaded or replaced" on `tilemap` says. It is not counted: an edit is
+    not an owner. It is the swap a hot reload will call, not hot reload itself — nothing watches
+    files. Headless tests cover the swap through the same pointer, the count, a refused map keeping
+    the old one, and an unloaded handle; each was inverted.
   - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`) so the GPU gate stays a
     `@compileError`; a union-taking `load` would carry the kind as a runtime value and a headless
     build could only reject `.texture` at runtime.
