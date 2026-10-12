@@ -79,7 +79,8 @@ test {
     // reports success and runs nothing. See `src/assets/root.zig`, which carries the same block.
     //
     // Every file under `src/engine/`, whether it has tests today or not: naming only the ones that do
-    // is how a later test silently runs nowhere.
+    // is how a later test silently runs nowhere. Directories with a root of their own (`physics/`,
+    // `scene/` via `scene_test.zig`) are reached through that root's own test block.
     _ = @import("rendering/BatchRenderer.zig");
     _ = @import("rendering/FullscreenPass.zig");
     _ = @import("rendering/SceneTarget.zig");

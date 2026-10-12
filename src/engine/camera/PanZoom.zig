@@ -22,7 +22,9 @@ up: Key = .w,
 /// World units per second, at the camera's current zoom. Not scaled by zoom: at high zoom this
 /// crosses the screen more slowly, which is what keeps fine positioning possible.
 pan_speed: f32 = 2.0,
-/// The zoom factor per scroll notch, minus one — 0.25 makes one notch up zoom in by 25%.
+/// The zoom factor per scroll notch, minus one — 0.25 makes one notch up zoom in by 25%. Applied as
+/// a power of the notch count, so a frame that accumulates many notches compounds rather than
+/// multiplying by a factor that can reach zero.
 zoom_speed: f32 = 0.25,
 /// Bounds on the projection's scalar, in its own units (see `Orthographic.clampZoom`). `null`
 /// leaves the zoom unbounded, which a fitted projection reaching zero or negative would make wrong
@@ -61,7 +63,11 @@ pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void
         camera.setTransform(panned);
     }
     if (intent.scroll != 0) {
-        camera.zoomBy(1.0 + intent.scroll * self.zoom_speed);
+        // `pow`, not `1 + scroll * speed`: scroll is summed over the frame, and the linear form gave a
+        // factor of 0 at four notches out and negative past it — a zero or negative scale that
+        // `visibleExtent` then divides by. A power stays positive for any scroll, and one notch out
+        // exactly undoes one notch in.
+        camera.zoomBy(std.math.pow(f32, 1.0 + self.zoom_speed, intent.scroll));
     }
     // Clamped every frame rather than only after a zoom, so a range set while the camera is already
     // outside it takes hold immediately.
@@ -99,8 +105,17 @@ test "scrolling up zooms in and the range holds it" {
     try std.testing.expectEqual(@as(f32, 120), camera.zoomScalar());
 
     controller.apply(&camera, .{ .scroll = -1 }, 0);
-    // 120 * 0.5 = 60: zooming out on a fixed-scale camera lowers pixels per unit.
-    try std.testing.expectEqual(@as(f32, 60), camera.zoomScalar());
+    // 120 / 1.5 = 80: zooming out on a fixed-scale camera lowers pixels per unit.
+    try std.testing.expectApproxEqAbs(@as(f32, 80), camera.zoomScalar(), 1e-4);
+}
+
+test "a burst of scroll never drives the zoom to zero or below" {
+    // Eight notches out in one frame, with no range to catch it. The linear factor 1 - 8 * 0.25
+    // would be -1; the power is 1.25^-8.
+    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100 } });
+    (PanZoom{}).apply(&camera, .{ .scroll = -8 }, 0);
+    try std.testing.expect(camera.zoomScalar() > 0);
+    try std.testing.expectApproxEqAbs(100 * std.math.pow(f32, 1.25, -8), camera.zoomScalar(), 1e-3);
 }
 
 test "no intent leaves the camera untouched" {

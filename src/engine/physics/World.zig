@@ -151,13 +151,14 @@ pub fn World(comptime User: type) type {
         /// Append to `hits` every body containing `point` whose layer is in `mask`, in handle order.
         /// What an editor's click-to-select or a game's mouse picking wants; ordering by depth is the
         /// caller's, since the world has no notion of draw order.
-        pub fn queryPoint(self: *Self, point: Vec2f, mask: u32, hits: *std.ArrayList(BodyHandle)) !void {
+        /// `allocator` is the one `hits` was built with, which need not be the world's.
+        pub fn queryPoint(self: *Self, allocator: std.mem.Allocator, point: Vec2f, mask: u32, hits: *std.ArrayList(BodyHandle)) !void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const body = entry.entity;
                 if (body.layer & mask == 0) continue;
                 if (!shapes.Placed.place(body.collider, body.position, body.rotation).containsPoint(point)) continue;
-                try hits.append(self.allocator, .fromEntity(entry.handle));
+                try hits.append(allocator, .fromEntity(entry.handle));
             }
         }
 
@@ -281,13 +282,13 @@ test "a point query finds the bodies containing the point, filtered by layer" {
 
     var hits: std.ArrayList(BodyHandle) = .empty;
     defer hits.deinit(std.testing.allocator);
-    try world.queryPoint(.{ .x = 0, .y = 0.5 }, std.math.maxInt(u32), &hits);
+    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 0.5 }, std.math.maxInt(u32), &hits);
     try std.testing.expectEqual(@as(usize, 2), hits.items.len);
     try std.testing.expect(hits.items[0].eql(near));
     try std.testing.expect(hits.items[1].eql(upright));
 
     hits.clearRetainingCapacity();
-    try world.queryPoint(.{ .x = 0, .y = 1.5 }, 0b01, &hits);
+    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 1.5 }, 0b01, &hits);
     // Inside the upright box only, and that box is not on layer 0b01.
     try std.testing.expectEqual(@as(usize, 0), hits.items.len);
 }

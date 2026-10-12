@@ -11,7 +11,7 @@ pub const VulkanConfig = struct {
     /// creates exactly this many slots, so this is a real resource multiplier and not a capacity
     /// hint: `n` command pools, `n` images per offscreen target, and `n` whole allocations for every
     /// dynamic buffer (see `vulkan/Resources/Buffer.zig`). Depths above 4 are also already
-    /// pathological for input latency, which is why `Backend` rejects them at compile time.
+    /// pathological for input latency; `Backend` rejects depths outside 1..8 at compile time.
     ///
     /// **Not a `comptime` field**, deliberately. The value is already comptime-*known* because
     /// `Backend` takes `comptime cfg: VulkanConfig`, which is what lets it be an array length.

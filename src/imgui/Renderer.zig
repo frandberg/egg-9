@@ -177,19 +177,22 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *c.ImDrawData) !void {
 
     const lists = draw_data.CmdLists.Data[0..@intCast(draw_data.CmdLists.Size)];
     const cmd = try frame.commandBuffer();
-    const write = try cmd.beginBufferWrite(buffer, 0, total);
-    errdefer cmd.cancelBufferWrite(write);
-    var vertex_cursor: usize = 0;
-    var index_cursor: usize = index_offset;
-    for (lists) |list| {
-        const vertices = std.mem.sliceAsBytes(list.*.VtxBuffer.Data[0..@intCast(list.*.VtxBuffer.Size)]);
-        @memcpy(write.bytes[vertex_cursor..][0..vertices.len], vertices);
-        vertex_cursor += vertices.len;
-        const indices = std.mem.sliceAsBytes(list.*.IdxBuffer.Data[0..@intCast(list.*.IdxBuffer.Size)]);
-        @memcpy(write.bytes[index_cursor..][0..indices.len], indices);
-        index_cursor += indices.len;
+    // Scoped so the errdefer cannot cancel the write after `endBufferWrite` has closed it.
+    {
+        const write = try cmd.beginBufferWrite(buffer, 0, total);
+        errdefer cmd.cancelBufferWrite(write);
+        var vertex_cursor: usize = 0;
+        var index_cursor: usize = index_offset;
+        for (lists) |list| {
+            const vertices = std.mem.sliceAsBytes(list.*.VtxBuffer.Data[0..@intCast(list.*.VtxBuffer.Size)]);
+            @memcpy(write.bytes[vertex_cursor..][0..vertices.len], vertices);
+            vertex_cursor += vertices.len;
+            const indices = std.mem.sliceAsBytes(list.*.IdxBuffer.Data[0..@intCast(list.*.IdxBuffer.Size)]);
+            @memcpy(write.bytes[index_cursor..][0..indices.len], indices);
+            index_cursor += indices.len;
+        }
+        try cmd.endBufferWrite(write);
     }
-    try cmd.endBufferWrite(write);
 
     const size = try self.output.getSize(self.gpu);
     cmd.beginRenderPass(.{

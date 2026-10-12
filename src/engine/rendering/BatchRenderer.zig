@@ -118,7 +118,7 @@ pub const Quad = struct {
 ///
 /// Three fields rather than six because the access patterns differ: `depth` is read `O(n log n)`
 /// times by the sort and by nothing else; `texture` once per surviving quad, by `render`; and
-/// `quad_data` twice — once by the cull and once by the vertex write. No reader wants all three at
+/// `quad_data` twice — once by the cull and once by `packQuad`. No reader wants all three at
 /// one index, which is why they are columns at all. Splitting `quad_data` into its four fields as
 /// well would turn each of those two walks into four, since the draw order is sorted and the columns
 /// are not walked in step.
@@ -298,7 +298,7 @@ fn reset(self: *BatchRenderer) void {
 ///
 /// `batch.vert` places the local corners at ±0.5, so the half-extents are the absolute linear
 /// part of the transform applied to that — exact for an unrotated quad, conservative for a rotated
-/// one. Conservative is the only safe direction: keeping an offscreen quad costs one vertex write,
+/// one. Conservative is the only safe direction: keeping an offscreen quad costs one 64-byte quad write,
 /// dropping a visible one leaves a hole.
 ///
 /// `source` is deliberately not consulted. It moves texture coordinates, never geometry, so a
@@ -395,25 +395,29 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     // Through the command buffer, not the context: the quad buffer is dynamic, so it is one
     // allocation per frame slot and only the recorder knows which slot is recording. The context
     // path would write a slot an earlier frame may still be reading.
-    const buffer_write = try cmd_buffer.beginBufferWrite(
-        self.quad_buffer,
-        0,
-        quad_count * @sizeOf(GpuQuad),
-    );
-    errdefer cmd_buffer.cancelBufferWrite(buffer_write);
+    // A block, so the errdefer is disarmed once `endBufferWrite` succeeds: cancelling a write that
+    // is already closed is a stale-handle error the cancel path logs at `.err`.
+    {
+        const buffer_write = try cmd_buffer.beginBufferWrite(
+            self.quad_buffer,
+            0,
+            quad_count * @sizeOf(GpuQuad),
+        );
+        errdefer cmd_buffer.cancelBufferWrite(buffer_write);
 
-    const textures = self.draws.items(.texture);
+        const textures = self.draws.items(.texture);
 
-    // Resolved here rather than in `draw`, so only the quads that survived culling cost a lookup —
-    // and so `draw` stays free of device calls.
-    for (self.order.items, 0..) |draw_index, slot| {
-        const texture_index = try self.textureIndex(textures[draw_index]);
-        const quad = packQuad(quad_data[draw_index], texture_index);
-        const offset = slot * @sizeOf(GpuQuad);
-        @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(GpuQuad)], std.mem.asBytes(&quad));
+        // Resolved here rather than in `draw`, so only the quads that survived culling cost a lookup —
+        // and so `draw` stays free of device calls.
+        for (self.order.items, 0..) |draw_index, slot| {
+            const texture_index = try self.textureIndex(textures[draw_index]);
+            const quad = packQuad(quad_data[draw_index], texture_index);
+            const offset = slot * @sizeOf(GpuQuad);
+            @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(GpuQuad)], std.mem.asBytes(&quad));
+        }
+
+        try cmd_buffer.endBufferWrite(buffer_write);
     }
-
-    try cmd_buffer.endBufferWrite(buffer_write);
 
     // The address of *this frame's* slot, resolved by the recorder exactly as the write above was.
     // Pushed with the draw rather than bound, so nothing outlives the frame and nothing goes stale.

@@ -40,9 +40,14 @@ pub fn AtlasSet(comptime config: core.Config) type {
         /// rendering would call `Assets.loadAtlas` itself, poll `atlas()`, and draw a placeholder.
         pub fn load(self: *Self, handle: asset.AtlasHandle) !void {
             for (self.loaded.items) |loaded| if (loaded.eql(handle)) return;
-            // Recorded before loading, so a load that fails part-way is still unloaded by `deinit`;
-            // unloading something that never finished loading is a no-op.
             try self.loaded.append(self.allocator, handle);
+            // A failed load is forgotten again, so a later `load` of the same handle retries instead
+            // of finding it "already loaded" and returning. Unloading what only part-loaded is safe:
+            // `unload` of something never fully loaded is a no-op.
+            errdefer {
+                _ = self.loaded.pop();
+                self.assets.unload(.{ .atlas = handle });
+            }
             try self.assets.loadAtlas(handle);
             try self.assets.waitUntilResident(.{ .atlas = handle });
         }

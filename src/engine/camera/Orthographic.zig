@@ -150,7 +150,7 @@ pub fn projectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4
 /// **Conservative under rotation**: a rotated camera sees a rotated rectangle and this is its
 /// axis-aligned bound, so it reports more than is visible. That is the only safe direction for the
 /// caller this exists for — culling may never drop something visible, while keeping something
-/// invisible costs one quad's vertex write.
+/// invisible costs one quad's write.
 pub fn worldBounds(self: Orthographic, target_size: math.Size2Du) math.AABB2f {
     const extent = self.visibleExtent(target_size);
     const half_width = extent.width * 0.5;

@@ -5,8 +5,8 @@
 //! The runtime owns it because *where assets live on disk* is a packaging concern, decided by the
 //! install layout rather than by the application.
 //!
-//! Loading is on demand and cached: the first `texture`/`shaderCode` call for a handle does the
-//! work, later ones hit the map.
+//! Loading is explicit and cached: `loadTexture`/`loadShader`/`loadAtlas`/`loadScene` do the work and
+//! are idempotent, and access (`texture`, `shaderCode`, …) never loads — see `src/core/CLAUDE.md`.
 
 const std = @import("std");
 const core = @import("core");
@@ -17,7 +17,6 @@ const ImageLoader = @import("ImageLoader.zig");
 
 pub const Config = core.Config;
 
-/// Whatever a loaded asset became. Sized to the largest payload, which is fine at two variants.
 /// The resource an asset became. Access returns these directly, so nothing on the read path has to
 /// consult the manifest.
 const LoadedTexture = struct {
@@ -64,8 +63,8 @@ pub fn Manager(comptime config: Config) type {
 
         allocator: std.mem.Allocator,
         io: std.Io,
-        /// Present only when the platform has a GPU. `texture` is a compile error otherwise; everything
-        /// else here works headless.
+        /// Present only when the platform has a GPU. The texture and atlas operations are compile errors
+        /// otherwise; shaders and scenes work headless.
         gpu: if (config.hasGpu()) Gpu.Context else void,
         /// Everything `manifest` borrows lives in this arena, including the JSON-parsed strings.
         arena: std.heap.ArenaAllocator,
@@ -241,8 +240,6 @@ pub fn Manager(comptime config: Config) type {
             return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout };
         }
 
-        /// The loaded texture, or null if it has not been loaded. Never loads and never fails: a renderer
-        /// can resolve per frame and fall back to a placeholder without an error path or a hidden decode.
         /// The GPU texture, or `null` while it is not yet resident.
         ///
         /// "Resident" means the upload has *completed on the GPU*, not merely that `loadTexture` returned.
@@ -397,8 +394,8 @@ pub fn Manager(comptime config: Config) type {
 }
 
 comptime {
-    // A build with no GPU must still instantiate the manager: `texture` is the only gated
-    // operation, and the paths that merely *mention* textures (`deinit`, `unload`) have to compile
+    // A build with no GPU must still instantiate the manager: the texture and atlas operations are
+    // gated, and the paths that merely *mention* textures (`deinit`, `unload`) have to compile
     // with `gpu` erased to `void`. Referencing them forces analysis, so this is a real check
     // rather than a comment — it runs on every build.
     const Headless = Manager(.{});

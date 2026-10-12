@@ -113,8 +113,7 @@ pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !
 
     // Idempotent, so this needs no tracking here: the backend places a target's run once and keeps
     // it until the target is destroyed, at which point the run goes back on its free list — which is
-    // what stops a window drag from exhausting the table. Leaves
-    // it there. A `SceneTarget` resize yields a new handle, which simply gets a run of its own.
+    // what stops a window drag from exhausting the table. A `SceneTarget` resize yields a new handle, which simply gets a run of its own.
     try self.gpu.writeOffscreenTarget(self.sources.set, 1, source.color);
 
     const params = Params{

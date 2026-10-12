@@ -25,7 +25,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **There is no `pub const rendering` for that directory, and there must not be.** `root.zig`
   already exports `rendering = Core.rendering`, the frame-scoped recording namespace
   (`Frame`/`CommandBuffer`/`RenderPass`). The directory and that namespace would collide, so the
-  three types stay exported flat as `engine.BatchRenderer`/`FullscreenPass`/`SceneTarget` — which
+  types stay exported flat — `engine.BatchRenderer`/`FullscreenPass`/`SceneTarget`/`TextureTable`/`WindowView` — which
   is also why grouping them on disk needed no change in `sandbox/`. Adding the namespace export is
   the tidy-up to resist.
 - The GLSL is pooled in `rendering/shaders/` rather than sitting beside each pass, because
@@ -108,7 +108,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     no staleness rules.
   - `render` **`defer`s the reset**, so every path clears including its early returns. A
     recorded draw surviving into the next frame is replayed and then accumulates: a slow leak and a
-    scene that never clears. `test "draws do not survive the frame that recorded them"` pins it.
+    scene that never clears. `test "draws do not survive a frame that failed"` pins it, through `render`'s error path.
   - **One `MultiArrayList(Draw)`, not three `ArrayList`s** — for the correctness first: one
     `len` and one allocation mean the columns cannot disagree in length, where three independent
     lists could have an append succeed on some and fail on others, and every index in `render`
@@ -133,7 +133,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     off the render thread. Neither is true today, and the extraction is mechanical — move two
     fields and `draw` into a struct and have `render` take it.
 - **Quads are drawn farthest first, by a stable sort, with no knob.** The key is
-  `transform.translation.z`, extracted by `draw` into the `depths` column — still *derived* rather
+  `transform.translation.z`, extracted by `draw` into the `depth` column — still *derived* rather
   than supplied, because it must agree with what the depth test sees: `batch.vert` gives every
   local corner `z = 0` and adds the quad's `origin`, which `packQuad` takes from column 3 of
   `Transform2D.mat4` — `Mat4f` is `[column_count]@Vector(row_count, T)` — so a quad's vertices all

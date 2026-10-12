@@ -11,7 +11,7 @@ layout(location = 1) in flat uint v_tex_index;
 layout(location = 2) in vec4 v_color;
 
 layout(binding = 0) uniform sampler u_sampler;
-// Runtime-sized: the real length comes from the layout `BatchRenderer` builds, and most of it is
+// Runtime-sized: the real length comes from the layout `TextureTable` builds, and most of it is
 // deliberately unwritten. This used to be [16], which is what forced a batch to close every time a
 // seventeenth texture appeared.
 layout(binding = 1) uniform texture2D u_textures[];
