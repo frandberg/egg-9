@@ -11,8 +11,9 @@
 const imgui = @import("imgui_integration");
 const ig = imgui.ig;
 const Viewport = @import("Viewport.zig");
+const AssetBrowser = @import("AssetBrowser.zig");
 
-pub const version = 2;
+pub const version = 3;
 
 pub const hierarchy = "Hierarchy";
 pub const inspector = "Inspector";
@@ -23,13 +24,16 @@ pub fn dockspaceId() ig.ID {
     return ig.getID("EditorDockSpace");
 }
 
-/// Build the default layout into the dockspace unless one was loaded from the settings file.
-pub fn ensure(id: ig.ID, size: ig.Vec2) void {
-    if (ig.internal.dockBuilderGetNode(id) == null) build(id, size);
+/// Build the default layout into the dockspace unless one was loaded from the settings file. Returns
+/// whether it built one.
+pub fn ensure(id: ig.ID, size: ig.Vec2) bool {
+    if (ig.internal.dockBuilderGetNode(id) != null) return false;
+    build(id, size);
+    return true;
 }
 
-/// The default: the hierarchy on the left, the viewport in the middle with the log under it, the
-/// inspector on the right. Replaces whatever the dockspace held.
+/// The default: the hierarchy on the left, the viewport in the middle with the assets and the log
+/// tabbed under it, the inspector on the right. Replaces whatever the dockspace held.
 pub fn build(id: ig.ID, size: ig.Vec2) void {
     ig.internal.dockBuilderRemoveNode(id);
     // `ImGuiDockNodeFlags_DockSpace` is one of the private flags the bindings' `DockNodeFlags` stops
@@ -48,7 +52,11 @@ pub fn build(id: ig.ID, size: ig.Vec2) void {
 
     ig.internal.dockBuilderDockWindow(hierarchy, left);
     ig.internal.dockBuilderDockWindow(inspector, right);
+    // The assets go in front of the log — they are what an editing session reaches for — but docking
+    // order does not decide that (the log came out in front either way), so the editor focuses the
+    // assets once the layout exists (`Application.front_assets`).
     ig.internal.dockBuilderDockWindow(log, bottom);
+    ig.internal.dockBuilderDockWindow(AssetBrowser.window_name, bottom);
     ig.internal.dockBuilderDockWindow(Viewport.window_name, centre);
     ig.internal.dockBuilderFinish(id);
 }

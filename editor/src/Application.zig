@@ -14,6 +14,8 @@ const clipboard = @import("clipboard.zig");
 const Catalog = @import("Catalog.zig");
 const Widgets = @import("widgets.zig").Widgets(config);
 const handles = @import("handles.zig");
+const payload = @import("payload.zig");
+const AssetBrowser = @import("AssetBrowser.zig").AssetBrowser(config);
 const grid = @import("grid.zig");
 
 const ig = imgui.ig;
@@ -66,6 +68,9 @@ panning: bool = false,
 ini_path: ?[:0]u8,
 /// "Reset layout" was chosen: rebuild the default before the dockspace is next submitted.
 reset_layout: bool = false,
+/// Frames until the Assets window is focused, bringing its tab in front of the Log's: set when the
+/// default layout is built, acted on the frame after, once both windows are in their dock node.
+front_assets: u2 = 0,
 /// An action that would lose unsaved edits, waiting on the user's answer.
 confirm: ?enum { quit, revert } = null,
 /// The Log panel's copy of the program's log, taken under its lock each frame.
@@ -76,6 +81,7 @@ atlases: engine.AtlasSet(config),
 catalog: Catalog,
 /// The sprite picker's filter text, kept while the picker is open.
 sprite_filter: [32:0]u8 = @splat(0),
+asset_browser: AssetBrowser = .{},
 /// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
 /// the inspector is on screen the same frame with nothing to keep in step.
 scene: Scene,
@@ -367,7 +373,8 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     if (self.reset_layout) {
         layout.build(dockspace, main_viewport.work_size);
         self.reset_layout = false;
-    } else layout.ensure(dockspace, main_viewport.work_size);
+        self.front_assets = 2;
+    } else if (layout.ensure(dockspace, main_viewport.work_size)) self.front_assets = 2;
     _ = ig.dockSpaceOverViewportEx(dockspace, main_viewport, .{}, null);
 
     // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
@@ -376,6 +383,11 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     try self.hierarchyPanel();
     self.inspectorPanel();
     self.logPanel();
+    if (self.front_assets > 0) {
+        self.front_assets -= 1;
+        if (self.front_assets == 0) ig.setNextWindowFocus();
+    }
+    self.asset_browser.show(&self.catalog, &self.atlases, self.gui);
     try self.confirmDialog();
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     try self.viewportWindow();
@@ -411,6 +423,15 @@ fn viewportWindow(self: *Application) !void {
     if (!open) return;
     self.viewport.show(self.gui);
     if (self.play != null) return;
+    // An asset dragged from the Assets panel becomes an entity where it is dropped.
+    if (ig.beginDragDropTarget()) {
+        defer ig.endDragDropTarget();
+        if (payload.accept(engine.SpriteRef, payload.sprite)) |ref| try self.place(ref.name.text(), .{ .sprite = ref });
+        if (payload.accept(engine.asset.TilemapHandle, payload.tilemap)) |map| {
+            const entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, map);
+            try self.place(if (entry) |found| found.name else "tilemap", .{ .tilemap = map });
+        }
+    }
 
     // The scene, redrawn from the authored data every frame. Recorded here, while the window is current,
     // so the overlays land on its draw list and are clipped to it: the grid, then outlines, then the
@@ -437,6 +458,37 @@ fn viewportWindow(self: *Application) !void {
     self.viewportInput();
 }
 
+/// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
+/// named after it, and selected. Depth 0: in front of everything the sandbox draws behind its play
+/// layer, where a dropped thing is seen.
+fn place(self: *Application, name: []const u8, what: union(enum) { sprite: engine.SpriteRef, tilemap: engine.asset.TilemapHandle }) !void {
+    const mouse = ig.getIO().?.mouse_pos;
+    var at = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
+    if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };
+    var entity: Entity = .{};
+    @field(entity, @tagName(transform_component)) = .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } };
+    switch (what) {
+        .sprite => |ref| @field(entity, @tagName(sprite_component)) = .{ .ref = ref },
+        .tilemap => |map| {
+            const component = tilemap_component orelse {
+                self.setStatus("cannot place a tilemap: the game's components have no engine.Tilemap", .{});
+                return;
+            };
+            @field(entity, @tagName(component)) = .{ .map = map };
+        },
+    }
+    if (name_component) |component| @field(entity, @tagName(component)) = engine.scene.Name.fromText(name[0..@min(name.len, engine.scene.Name.capacity)]) catch null;
+    const uuid = try self.scene.create(self.prng.random(), entity);
+    try self.selection.set(self.runtime_ctx.allocator, uuid);
+    self.setStatus("placed {s}", .{name});
+}
+
+/// Whether a move or a drop snaps: the toolbar's toggle, inverted while Ctrl or Cmd is held.
+fn snapping(self: *const Application) bool {
+    const io = ig.getIO().?;
+    return self.snap != (io.key_ctrl or io.key_super);
+}
+
 /// The handles on the primary selection. A drag moves, turns or stretches it, and the rest of the
 /// selection with it about its position (`handles.carry`).
 fn gizmoInput(self: *Application, draw_list: *ig.DrawList) void {
@@ -447,8 +499,7 @@ fn gizmoInput(self: *Application, draw_list: *ig.DrawList) void {
     const primary = self.selection.primary orelse return;
     const transform = self.scene.get(primary, transform_component) orelse return;
 
-    const io = ig.getIO().?;
-    const snapping = self.snap != (io.key_ctrl or io.key_super);
+    const snap_on = self.snapping();
     const operation = self.gizmo_operation;
     // A move is snapped to the grid by `handles.apply`, not by ImGuizmo, which counts steps from where
     // the drag began.
@@ -470,11 +521,11 @@ fn gizmoInput(self: *Application, draw_list: *ig.DrawList) void {
         },
         if (self.gizmo_local or operation == .scale) .local else .world,
         &matrix,
-        if (snapping and operation != .translate) &snap else null,
+        if (snap_on and operation != .translate) &snap else null,
     );
     if (!changed) return;
     const before = transform.*;
-    transform.* = handles.apply(operation, before, handed, matrix, if (snapping) self.grid_step else null);
+    transform.* = handles.apply(operation, before, handed, matrix, if (snap_on) self.grid_step else null);
     for (self.selection.uuids()) |uuid| {
         if (uuid.eql(primary)) continue;
         const other = self.scene.get(uuid, transform_component) orelse continue;

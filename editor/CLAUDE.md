@@ -142,10 +142,16 @@ integration's rules.
   (`editor/fonts/`, OFL — the licence sits beside it), embedded through an anonymous import because
   `@embedFile` cannot leave a module's directory, and rasterized at the display's density.
 - **The default layout is three columns** (`layout.zig`): the Hierarchy on the left, the Viewport in
-  the middle with the Log under it, the Inspector on the right, with a toolbar under the menu (play controls, the gizmo's handles, grid and snapping, colliders) and
-  a status bar along the bottom (the scene and whether it is saved, the entity count, play state, the
-  last message). Built with ImGui's DockBuilder (`ig.internal`) **only when no saved layout exists**:
-  the user's own arrangement wins, and View → Reset layout rebuilds the default.
+  the middle with the Assets and the Log tabbed under it, the Inspector on the right, with a toolbar
+  under the menu (play controls, the gizmo's handles, grid and snapping, colliders) and a status bar
+  along the bottom (the scene and whether it is saved, the entity count, play state, the last
+  message). Built with ImGui's DockBuilder (`ig.internal`) **only when no saved layout exists**: the
+  user's own arrangement wins, and View → Reset layout rebuilds the default.
+  - **The Assets tab is brought in front by focusing it once, the frame after the layout is built**
+    (`front_assets`). Docking order does not decide which tab of a node shows — the Log came out in
+    front whichever was docked first — and a window's tab id is a hash only ImGui computes, so naming
+    the tab on the node would be reaching into internals. Found by a probe whose drag from the Assets
+    panel landed on the Log instead: the panel had drawn on the first frame and never again.
   - **The layout is remembered in the user's settings directory** (`engine.paths.userConfigDir` —
     Application Support, `%APPDATA%`, XDG), never beside the binary: a signed macOS bundle must not
     write into itself, and an install directory is a build product. No directory, no memory — with a
@@ -203,6 +209,22 @@ integration's rules.
   - **Checked** by a temporary patch that fed ImGui a press on the X handle and a 60-point drag with
     snapping on: the crate went from −10 to −9 with y and z untouched, the selection stayed as it was,
     and one undo put it back with the scene clean — one step for the whole drag.
+- **The Assets panel (`AssetBrowser.zig`) lists the game's atlases and tilemaps** from the registry,
+  and an atlas's sprites as thumbnails, filtered by name, at a size the slider sets. **Its assets are
+  dragged, not clicked into place**: a sprite or a tilemap dropped on the viewport becomes an entity
+  under the cursor (snapped to the grid while snapping is on), named after what was dropped, at depth
+  0 — in front, where it is seen — and selected; dropped on a sprite or tilemap field in the inspector,
+  it sets that field. Either is one undo step, by being an edit.
+  - **A drag carries a value (`payload.zig`)** — the `SpriteRef` or the tilemap handle — copied by
+    ImGui when the drag starts, never a pointer into the panel. It is read back by copying out of
+    ImGui's buffer, not by pointing into it: the buffer has no alignment promise and a `SpriteRef`
+    holds a `u128`. The test reads one from an odd address, and panics with "incorrect alignment"
+    against the in-place read.
+  - The panel loads an atlas the first time it is opened, through the editor's `AtlasSet`, so the
+    editor holds one reference per atlas it has shown, as for every atlas it draws.
+  - **Checked** by a temporary patch that fed ImGui a press on the crate's tile and a drag into the
+    viewport's centre: one crate entity, named "crate", under the drop point (to the point ImGui floors
+    a cursor to), selected; one undo removed it and left the scene clean.
 - **Picking is against the drawn rectangle, nearest `z` wins.** Every entity is drawn, not every one
   collides, so colliders are the wrong thing to click. Smallest `z` is what is on top, since the
   renderer draws farthest first. A click in the viewport goes through the image to a target pixel, then
@@ -272,6 +294,5 @@ integration's rules.
   `Scene.save` byte for byte the same way, after each format change): an unmodified save is byte-identical to the file (the scene writer is
   deterministic and the file was normalised to its output), and changing one tint then saving diffs
   exactly that one line. Both were checked with a temporary patch that saved at startup.
-- Not yet: an asset browser to drag sprites from (sprites are picked in the inspector meanwhile),
-  multiple scenes, and a "Run standalone" button
+- Not yet: multiple scenes, and a "Run standalone" button
   launching the shell as its own process.

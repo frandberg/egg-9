@@ -7,12 +7,14 @@
 //! drew nothing until it was right; an atlas was a uuid. Both are choices among things the game's
 //! registry and atlases already list, so the widgets list them: atlases and tilemaps by their registry
 //! name (`Catalog`), sprites by name with a thumbnail of each. A handle the registry does not have is
-//! shown as its uuid, so a scene naming a removed asset still says what it names.
+//! shown as its uuid, so a scene naming a removed asset still says what it names. A sprite or a tilemap
+//! dragged from the Assets panel can be dropped on its field.
 
 const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Catalog = @import("Catalog.zig");
+const payload = @import("payload.zig");
 
 const ig = imgui.ig;
 const inspector = imgui.inspector;
@@ -72,6 +74,7 @@ pub fn Widgets(comptime config: engine.application.Config) type {
                     }
                 }
             }
+            changed = dropSprite(ref) or changed;
 
             inspector.row("Sprite");
             const atlas = self.view(ref.atlas);
@@ -82,10 +85,12 @@ pub fn Widgets(comptime config: engine.application.Config) type {
                 if (atlas) |loaded| changed = self.pickSprite(loaded, ref) or changed;
             }
             ig.endDisabled();
+            changed = dropSprite(ref) or changed;
 
             if (atlas) |loaded| if (loaded.find(ref.name.text())) |index| {
                 inspector.row("Preview");
                 self.thumbnail(loaded, index, 4 * ig.getFrameHeight());
+                changed = dropSprite(ref) or changed;
             };
             return changed;
         }
@@ -133,6 +138,13 @@ pub fn Widgets(comptime config: engine.application.Config) type {
                     }
                 }
             }
+            if (ig.beginDragDropTarget()) {
+                defer ig.endDragDropTarget();
+                if (payload.accept(engine.asset.TilemapHandle, payload.tilemap)) |map| {
+                    value.map = map;
+                    changed = true;
+                }
+            }
             inspector.row("Cell size");
             // Never zero: every cell would land on one point and the bodies with it.
             changed = ig.dragFloatEx("##cell_size", &value.cell_size, 0.01, 0.01, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
@@ -154,32 +166,46 @@ pub fn Widgets(comptime config: engine.application.Config) type {
             return self.atlases.assets.atlas(handle);
         }
 
-        /// Sprite `index` of `atlas`, upright, fitted into a square of `size` pixels at the cursor.
+        /// Sprite `index` of `atlas` as an item of `size` points square at the cursor.
         fn thumbnail(self: *Self, atlas: engine.Atlas, index: u32, size: f32) void {
             const origin = ig.getCursorScreenPos();
             ig.dummy(.{ .x = size, .y = size });
-            const shown = atlas.sprite(index) orelse return;
-            const texture = self.gui.textureRef(atlas.page) catch return;
-            const rect = contentRect(shown, size);
-            const left = origin.x + rect.origin.x;
-            const top = origin.y + rect.origin.y;
-            const right = left + rect.size.width;
-            const bottom = top + rect.size.height;
-            const uv = uvCorners(shown);
-            ig.getWindowDrawList().?.addImageQuadEx(
-                texture,
-                .{ .x = left, .y = top },
-                .{ .x = right, .y = top },
-                .{ .x = right, .y = bottom },
-                .{ .x = left, .y = bottom },
-                vec(uv[0]),
-                vec(uv[1]),
-                vec(uv[2]),
-                vec(uv[3]),
-                0xFFFFFFFF,
-            );
+            drawThumbnail(self.gui, ig.getWindowDrawList().?, atlas, index, origin, size);
         }
     };
+}
+
+/// A sprite dragged from the Assets panel and dropped on the last item, written into `ref`.
+fn dropSprite(ref: *engine.SpriteRef) bool {
+    if (!ig.beginDragDropTarget()) return false;
+    defer ig.endDragDropTarget();
+    ref.* = payload.accept(engine.SpriteRef, payload.sprite) orelse return false;
+    return true;
+}
+
+/// Sprite `index` of `atlas`, upright, fitted into the `size` square at `origin` on `draw_list`. Draws
+/// only: the caller lays out the item it belongs to.
+pub fn drawThumbnail(gui: *imgui.Gui, draw_list: *ig.DrawList, atlas: engine.Atlas, index: u32, origin: ig.Vec2, size: f32) void {
+    const shown = atlas.sprite(index) orelse return;
+    const texture = gui.textureRef(atlas.page) catch return;
+    const rect = contentRect(shown, size);
+    const left = origin.x + rect.origin.x;
+    const top = origin.y + rect.origin.y;
+    const right = left + rect.size.width;
+    const bottom = top + rect.size.height;
+    const uv = uvCorners(shown);
+    draw_list.addImageQuadEx(
+        texture,
+        .{ .x = left, .y = top },
+        .{ .x = right, .y = top },
+        .{ .x = right, .y = bottom },
+        .{ .x = left, .y = bottom },
+        vec(uv[0]),
+        vec(uv[1]),
+        vec(uv[2]),
+        vec(uv[3]),
+        0xFFFFFFFF,
+    );
 }
 
 /// Where a sprite's page pixels go at its top-left, top-right, bottom-right and bottom-left corners

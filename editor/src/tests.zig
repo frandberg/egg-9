@@ -12,4 +12,5 @@ test {
     _ = @import("widgets.zig");
     _ = @import("handles.zig");
     _ = @import("grid.zig");
+    _ = @import("payload.zig");
 }
