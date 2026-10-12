@@ -65,6 +65,14 @@
             .url = "git+https://github.com/Hejsil/zig-clap?ref=0.12.0#8d97efa1ee1e575443c7888d5c38e1c3fc145cf5",
             .hash = "clap-0.12.0-oBajB7foAQDqlSwaSG5g0yq7xGbQARUsBk5T64gAOqP5",
         },
+        .imgui = .{
+            .url = "https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b-docking.tar.gz",
+            .hash = "N-V-__8AAAPHhAB86bkFSQlFlaioKXgArks51cXvTB1G5j7F",
+        },
+        .cimgui = .{
+            .url = "https://github.com/cimgui/cimgui/archive/refs/tags/1.92.9bdock.tar.gz",
+            .hash = "N-V-__8AAAzDPgD0obKfELofA5lEpCT_gQZkaEtJdsCHadhm",
+        },
     },
     .paths = .{
         "build.zig",

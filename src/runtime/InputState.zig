@@ -92,7 +92,7 @@ pub fn apply(self: *InputState, event: Event) void {
             // cleared, so an edge query sees it come up exactly once.
             if (!focus.focused) self.releaseEverythingHeld();
         },
-        .window_quit, .window_resized, .char_input => {},
+        .window_quit, .window_resized, .window_content_scale_changed, .char_input => {},
     }
 }
 

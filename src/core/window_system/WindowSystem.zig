@@ -13,3 +13,4 @@ pub const KeyAction = input.KeyAction;
 pub const MouseButton = input.MouseButton;
 pub const Modifiers = input.Modifiers;
 pub const CursorMode = input.CursorMode;
+pub const CursorShape = input.CursorShape;

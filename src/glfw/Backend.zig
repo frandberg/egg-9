@@ -1,6 +1,7 @@
 const std = @import("std");
 const glfw = @import("glfw");
 const core = @import("core");
+const math = @import("math");
 
 const WindowManager = @import("WindowManager.zig");
 const EventQueue = @import("EventQueue.zig");
@@ -15,6 +16,9 @@ const WindowSpec = WindowSystem.WindowSpec;
 allocator: std.mem.Allocator,
 window_manager: WindowManager,
 event_queue: EventQueue,
+/// One GLFW cursor per shape, created the first time a shape is asked for and kept until `deinit`.
+/// Standard cursors are process-wide objects, not per-window, so one set serves every window.
+cursors: std.EnumArray(WindowSystem.CursorShape, ?*glfw.Cursor) = .initFill(null),
 
 const log = std.log.scoped(.glfw_backend);
 pub fn init(allocator: std.mem.Allocator) !Backend {
@@ -31,6 +35,7 @@ pub fn init(allocator: std.mem.Allocator) !Backend {
 }
 
 pub fn deinit(self: *Backend) void {
+    for (&self.cursors.values) |cursor| if (cursor) |c| glfw.destroyCursor(c);
     self.window_manager.deinit();
     self.event_queue.deinit();
     glfw.terminate();
@@ -43,6 +48,12 @@ pub fn windowSystemContext(self: *Backend) WindowSystem.Context {
             .create_window = &createWindow,
             .destroy_window = &destroyWindow,
             .set_cursor_mode = &setCursorMode,
+            .framebuffer_size = &framebufferSize,
+            .window_size = &windowSize,
+            .content_scale = &contentScale,
+            .set_cursor_shape = &setCursorShape,
+            .clipboard_text = &clipboardText,
+            .set_clipboard_text = &setClipboardText,
         },
     };
 }
@@ -83,6 +94,58 @@ fn setCursorMode(ctx: *anyopaque, handle: WindowHandle, mode: WindowSystem.Curso
     });
 }
 
+fn framebufferSize(ctx: *anyopaque, handle: WindowHandle) anyerror!math.Size2Du {
+    const self: *Backend = @ptrCast(@alignCast(ctx));
+    const size = (self.window_manager.getWindow(handle) orelse return error.WindowNotFound).getFramebufferSize();
+    return .{ .width = @intCast(@max(size[0], 0)), .height = @intCast(@max(size[1], 0)) };
+}
+
+fn windowSize(ctx: *anyopaque, handle: WindowHandle) anyerror!math.Size2Du {
+    const self: *Backend = @ptrCast(@alignCast(ctx));
+    const size = (self.window_manager.getWindow(handle) orelse return error.WindowNotFound).getSize();
+    return .{ .width = @intCast(@max(size[0], 0)), .height = @intCast(@max(size[1], 0)) };
+}
+
+fn contentScale(ctx: *anyopaque, handle: WindowHandle) anyerror!math.Vec2f {
+    const self: *Backend = @ptrCast(@alignCast(ctx));
+    const scale = (self.window_manager.getWindow(handle) orelse return error.WindowNotFound).getContentScale();
+    return .{ .x = scale[0], .y = scale[1] };
+}
+
+fn setCursorShape(ctx: *anyopaque, handle: WindowHandle, shape: WindowSystem.CursorShape) anyerror!void {
+    const self: *Backend = @ptrCast(@alignCast(ctx));
+    const window = self.window_manager.getWindow(handle) orelse return error.WindowNotFound;
+    const slot = self.cursors.getPtr(shape);
+    if (slot.* == null) slot.* = try glfw.createStandardCursor(switch (shape) {
+        .arrow => .arrow,
+        .text => .ibeam,
+        .crosshair => .crosshair,
+        .hand => .hand,
+        .resize_ew => .resize_ew,
+        .resize_ns => .resize_ns,
+        .resize_nesw => .resize_nesw,
+        .resize_nwse => .resize_nwse,
+        .resize_all => .resize_all,
+        .not_allowed => .not_allowed,
+    });
+    glfw.setCursor(window, slot.*);
+}
+
+fn clipboardText(ctx: *anyopaque, handle: WindowHandle) ?[:0]const u8 {
+    const self: *Backend = @ptrCast(@alignCast(ctx));
+    const window = self.window_manager.getWindow(handle) orelse return null;
+    return glfw.getClipboardString(window);
+}
+
+fn setClipboardText(ctx: *anyopaque, handle: WindowHandle, text: [:0]const u8) void {
+    const self: *Backend = @ptrCast(@alignCast(ctx));
+    const window = self.window_manager.getWindow(handle) orelse {
+        log.err("clipboard write for unknown window {f}", .{handle});
+        return;
+    };
+    glfw.setClipboardString(window, text);
+}
+
 const EventCallbacks = struct {
     fn setUp(window: *glfw.Window) void {
         _ = window.setCloseCallback(&onQuit);
@@ -93,6 +156,16 @@ const EventCallbacks = struct {
         _ = window.setCursorPosCallback(&onCursorPos);
         _ = window.setScrollCallback(&onScroll);
         _ = window.setFocusCallback(&onFocus);
+        _ = window.setContentScaleCallback(&onContentScale);
+    }
+
+    fn onContentScale(window: *glfw.Window, x: f32, y: f32) callconv(.c) void {
+        const self: *Backend = window.getUserPointer(Backend).?;
+        const handle = self.window_manager.handleForWindow(window) orelse return;
+        self.event_queue.push(Event{ .window_content_scale_changed = .{
+            .window = handle,
+            .scale = .{ .x = x, .y = y },
+        } });
     }
 
     fn onFocus(window: *glfw.Window, focused: glfw.Bool) callconv(.c) void {

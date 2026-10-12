@@ -82,8 +82,11 @@ pub fn create(comptime config: core.Config, ctx: *core.RuntimeContext(config), d
         .blit = undefined,
     };
 
+    // From the framebuffer, not the spec: the spec is in screen coordinates, and on a high-DPI
+    // display that is a fraction of the pixels the surface has — a half-resolution scene until the
+    // first resize, which on macOS is never, since nothing reports a size that has not changed.
     self.scene = try SceneTarget.init(gpu, .{
-        .size = desc.window.size,
+        .size = try window_system.framebufferSize(window),
         .color_format = desc.color_format,
         .depth_format = desc.depth_format,
     });

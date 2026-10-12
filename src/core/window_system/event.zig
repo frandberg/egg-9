@@ -6,9 +6,19 @@ const WindowHandle = window.Handle;
 
 pub const Event = union(enum) {
     window_quit: void,
+    /// The window's **framebuffer** changed size: `size` is in pixels, which is what a surface or a
+    /// render target is sized in. On a high-DPI display this is larger than the window's size in
+    /// screen coordinates by `content_scale` — see `Context.framebufferSize` and `windowSize`.
     window_resized: struct {
         window: WindowHandle,
         size: math.Size2Du,
+    },
+
+    /// The window moved to a display with a different scale, or the display's scale changed. Text and
+    /// UI sized in points should be re-rasterized at the new scale to stay sharp.
+    window_content_scale_changed: struct {
+        window: WindowHandle,
+        scale: math.Vec2f,
     },
 
     /// A key changed state, identified by physical position. For text, use `char_input` — see
@@ -34,8 +44,10 @@ pub const Event = union(enum) {
         mods: input.Modifiers,
     },
 
-    /// Cursor position in pixels from the window's top-left. Meaningless under
-    /// `CursorMode.captured`; read the delta instead.
+    /// Cursor position from the window's top-left, in **screen coordinates** — the space of
+    /// `Context.windowSize`, not of the framebuffer. On a high-DPI display the two differ by the
+    /// content scale, so mapping a cursor onto a render target multiplies by
+    /// `framebufferSize / windowSize`. Meaningless under `CursorMode.captured`; read the delta instead.
     cursor_moved: struct {
         window: WindowHandle,
         position: math.Vec2f,

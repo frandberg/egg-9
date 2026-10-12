@@ -159,6 +159,24 @@ pub const Modifiers = packed struct {
     num_lock: bool = false,
 };
 
+/// What the pointer looks like over a window. The standard set every desktop window system offers —
+/// GLFW's standard cursors, which map onto the platform's own — so a UI can say "this is a text field"
+/// or "this edge resizes" the way native applications do.
+pub const CursorShape = enum {
+    arrow,
+    /// The I-beam, over editable text.
+    text,
+    crosshair,
+    /// A pointing hand, over something clickable.
+    hand,
+    resize_ew,
+    resize_ns,
+    resize_nesw,
+    resize_nwse,
+    resize_all,
+    not_allowed,
+};
+
 pub const CursorMode = enum {
     /// Visible, and free to leave the window.
     normal,

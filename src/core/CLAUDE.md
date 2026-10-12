@@ -161,6 +161,22 @@ Key pieces:
     while a one-shot game action ignores it.
   - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are generated from the binding's own
     enum, and the mapping switch has no `else`, so Zig rejects it if the two fall out of step.
+  - **Two coordinate spaces, and the API names which one.** `window_resized` and
+    `Context.framebufferSize` are in **pixels** — what surfaces and render targets are sized in.
+    `WindowSpec.size`, `Context.windowSize` and `cursor_moved` are in **screen coordinates**. On a
+    high-DPI display they differ (2× on Retina), and the gap was a real bug: `WindowView` and the
+    sandbox before it sized the scene target from `WindowSpec.size`, so a Retina display rendered the
+    scene at half resolution until the first resize — which on macOS never comes, since GLFW reports
+    only *changes*. The scene target is sized from `framebufferSize` now. `contentScale` is a third,
+    separate number (the display's DPI scale): Windows and X11 report 1.25 or 1.5 while keeping screen
+    coordinates equal to pixels, so it is not `framebufferSize / windowSize` there, and UI wants both
+    — the ratio to map cursors onto pixels, the scale to rasterize text sharp.
+  - **Clipboard and cursor shape are window-system services**, added for the editor's ImGui
+    integration and shaped for any UI: `clipboardText`/`setClipboardText` (the returned text is
+    valid until the next clipboard call, which is GLFW's own lifetime rule, surfaced rather than
+    hidden behind a copy) and `setCursorShape` over the standard ten shapes every desktop offers.
+    Nothing ImGui-specific crosses into `core`; the integration maps ImGui's enums onto these.
+    Standard cursors are created on first use and destroyed with the backend.
   - Losing focus releases everything held: no window system reports a key coming up while
     unfocused, so without `window_focus_changed` a key held at that moment stays down forever.
 - `input/` — `Input`, the polled state an app reads through `ctx.input()`.
