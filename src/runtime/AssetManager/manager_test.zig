@@ -173,7 +173,7 @@ test "a replaced tilemap shows its new cells through the same pointer, and keeps
     const cells = try arena_state.allocator().dupe(u16, edited.cells);
     cells[1] = 1;
     edited.cells = cells;
-    try manager.assets().replaceTilemap(ground, &edited);
+    try manager.assetEdits().replaceTilemap(ground, &edited);
     @memset(cells, 0);
 
     try testing.expectEqual(map, manager.tilemap(ground).?);

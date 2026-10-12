@@ -176,7 +176,11 @@ Key pieces:
     validated it, where a scene's belongs to `engine`. Headless like scenes. The tileset atlas it
     names is *not* loaded with it — whoever draws the tilemap loads that through an `AssetSet`, which
     owns the atlas's lifetime.
-  - **`replaceTilemap(handle, map)` swaps a loaded map's contents** — what an editor's tile brush
+  - **Changing what a loaded asset holds is `AssetEdits`, an app's capability, apart from `Assets`**
+    (`RuntimeContext.assetEdits()`). `replaceTilemap` was on `Assets` at first, and `Assets` is what a
+    hosted game is handed (`engine.game.Services`), so any game could rewrite a map its host was
+    drawing. Split, a game sees edits only if its host hands them over on purpose.
+  - **`AssetEdits.replaceTilemap(handle, map)` swaps a loaded map's contents** — what an editor's tile brush
     calls, so painted cells are on screen and in a hosted game's play with no rebuild. The map is
     validated as a loaded file is and deep-copied (`tilemap.clone`) into a fresh arena; the old arena
     goes only after the copy succeeded, so a failure changes nothing. **The pointer `tilemap()`

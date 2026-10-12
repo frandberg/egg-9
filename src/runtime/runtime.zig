@@ -293,6 +293,7 @@ pub fn Runtime(comptime config: Config) type {
                 ctx.services.present = presentation.create(Self, config, self);
             }
             ctx.services.assets = self.asset_manager.assets();
+            ctx.services.asset_edits = self.asset_manager.assetEdits();
             return ctx;
         }
 

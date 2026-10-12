@@ -242,7 +242,7 @@ integration's rules.
   gizmo and right-button panning give way while it is on; the middle button still pans. Painting is
   inside the map: it does not grow.
   - **Each map is read from its source file the first time the editor draws it**, and that is what
-    the asset manager then holds (`Assets.replaceTilemap`, `src/core/CLAUDE.md`). The loaded artifact is
+    the asset manager then holds (`AssetEdits.replaceTilemap`, `src/core/CLAUDE.md`). The loaded artifact is
     whatever the last build made, and the source may be newer: painting on the artifact and saving
     would write the stale copy plus the edits over it. So what is shown, painted, played and saved are
     the same cells. A map whose source cannot be read is drawn as built and is not paintable, with a

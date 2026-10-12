@@ -1218,7 +1218,7 @@ fn syncTiles(self: *Application) void {
         const map = entry.value_ptr.* orelse continue;
         if (!map.stale) continue;
         const current = map.current();
-        self.runtime_ctx.assets().replaceTilemap(entry.key_ptr.*, &current) catch |err| {
+        self.runtime_ctx.assetEdits().replaceTilemap(entry.key_ptr.*, &current) catch |err| {
             log.err("tilemap {f}: {t}", .{ entry.key_ptr.*, err });
             continue;
         };

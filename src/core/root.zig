@@ -9,6 +9,8 @@ pub const Input = @import("input/Input.zig");
 /// keep its own, fed with only the events meant for what it hosts.
 pub const InputState = @import("input/InputState.zig");
 pub const Assets = @import("assets/Assets.zig");
+/// Changing what a loaded asset holds — an app's capability, never handed to a game by default.
+pub const AssetEdits = @import("assets/AssetEdits.zig");
 /// A loaded sprite atlas — the page texture plus its layout resolved into normalised rects.
 pub const Atlas = Assets.Atlas;
 

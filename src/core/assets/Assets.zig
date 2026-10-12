@@ -141,20 +141,12 @@ pub fn loadTilemap(self: Assets, handle: TilemapHandle) !void {
 }
 
 /// A loaded tilemap, or `null` if it isn't loaded. Never loads and never fails. The pointer is
-/// valid until the asset is unloaded; what it holds, until then or `replaceTilemap`.
+/// valid until the asset is unloaded; what it holds, until then or `AssetEdits.replaceTilemap`.
 ///
 /// Parsed here, unlike a scene's bytes, because the format is `asset`'s own — `core` can read
 /// it, and the build has already validated it.
 pub fn tilemap(self: Assets, handle: TilemapHandle) ?*const asset.tilemap {
     return self.vtab.tilemap(self.ctx, handle);
-}
-
-/// Make a loaded tilemap hold `map` instead — a tile brush's edit. Checked as a loaded file is,
-/// and copied. The pointer `tilemap` returns stays the same and shows the new cells; anything
-/// read out of it before is gone. On error the old map stays. Neither takes nor drops a
-/// reference. `error.AssetNotLoaded` if it is not loaded.
-pub fn replaceTilemap(self: Assets, handle: TilemapHandle, map: *const asset.tilemap) !void {
-    return self.vtab.replaceTilemap(self.ctx, handle, map);
 }
 
 /// Drops one reference to `handle`, and releases what it loaded when that was the last. A no-op
@@ -180,6 +172,5 @@ pub const VTab = struct {
     sceneBytes: *const fn (*anyopaque, SceneHandle) ?[]const u8,
     loadTilemap: *const fn (*anyopaque, TilemapHandle) anyerror!void,
     tilemap: *const fn (*anyopaque, TilemapHandle) ?*const asset.tilemap,
-    replaceTilemap: *const fn (*anyopaque, TilemapHandle, *const asset.tilemap) anyerror!void,
     unload: *const fn (*anyopaque, Handle) void,
 };

@@ -499,6 +499,14 @@ pub fn Manager(comptime config: Config) type {
             return .{ .ctx = self, .vtab = &Adapter.vtab };
         }
 
+        /// This manager as the `core.AssetEdits` an app sees — the capability to change what a loaded
+        /// asset holds, apart from `assets()` so a hosted game is not handed it.
+        pub fn assetEdits(self: *Self) core.AssetEdits {
+            return .{ .ctx = self, .vtab = &edits_vtab };
+        }
+
+        const edits_vtab = core.AssetEdits.VTab{ .replaceTilemap = &Adapter.replaceTilemap };
+
         const Adapter = struct {
             const vtab = core.Assets.VTab{
                 // Without a GPU the manager's own texture and atlas operations are compile errors, so
@@ -515,7 +523,6 @@ pub fn Manager(comptime config: Config) type {
                 .sceneBytes = &Adapter.sceneBytes,
                 .loadTilemap = &Adapter.loadTilemap,
                 .tilemap = &Adapter.tilemap,
-                .replaceTilemap = &Adapter.replaceTilemap,
                 .unload = &Adapter.unload,
             };
 

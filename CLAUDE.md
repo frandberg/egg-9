@@ -482,7 +482,7 @@ Also done: **the editor round.**
   - `RuntimeContext.environ` and `utils.paths.userConfigDir`, and an app's `std_options` forwarded.
   - ImGuizmo behind a C shim.
   - `inspector.Inspector(Overrides)` and `copyChanged`.
-  - `Scene.canonicalCopy`/`insertCopies`, `scene.eql`, and `Assets.replaceTilemap`.
+  - `Scene.canonicalCopy`/`insertCopies`, `scene.eql`, and `AssetEdits.replaceTilemap`.
 
 The sandbox's platforms and foreground grass became two tilemap entities. See `editor/CLAUDE.md` for
 each piece and how it was checked. **Next for the editor:**
@@ -553,7 +553,7 @@ window and surface. See `src/core/CLAUDE.md` (the global tables and why the old 
 them reversed) and `src/engine/CLAUDE.md` (`renderer2d/`).
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — though
-`Assets.replaceTilemap` is the swap it would call for tilemaps, with nothing yet watching files — and
+`AssetEdits.replaceTilemap` is the swap it would call for tilemaps, with nothing yet watching files — and
 drawing an offscreen
 target as a sprite — every sampled target has global indices now, so it is a quad carrying a target
 handle resolved on the recorder, waiting for a user. Global table elements are reclaimed when a

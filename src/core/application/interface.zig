@@ -6,6 +6,7 @@ const Gpu = @import("../gpu/gpu.zig");
 const Presentation = @import("../presentation/Presentation.zig");
 const Input = @import("../input/Input.zig");
 const Assets = @import("../assets/Assets.zig");
+const AssetEdits = @import("../assets/AssetEdits.zig");
 const config = @import("config");
 
 pub const Config = config.Config;
@@ -83,6 +84,12 @@ pub fn RuntimeContext(comptime config_value: Config) type {
         pub fn assets(self: *Self) Assets {
             return self.services.assets;
         }
+
+        /// Changing what a loaded asset holds — a tile brush's edit. An app's, deliberately not part of
+        /// `Assets`, which is what a hosted game is handed.
+        pub fn assetEdits(self: *Self) AssetEdits {
+            return self.services.asset_edits;
+        }
     };
 }
 
@@ -93,5 +100,6 @@ fn RuntimeServices(comptime cfg: Config) type {
         gpu: if (cfg.gpu != null) Gpu.Context else void,
         present: if (cfg.enablePresentation()) Presentation else void,
         assets: Assets,
+        asset_edits: AssetEdits,
     };
 }
