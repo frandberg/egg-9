@@ -47,7 +47,7 @@ implements.
   would use. Anything an app would otherwise write as plumbing — the window/surface/target/renderer
   chain, atlas ownership, sprite resolution, scene loading, camera control — belongs in the engine,
   and this file's `Application.zig` is the check: if a feature needs scaffolding here, the engine is
-  missing an API. It went from 398 lines to 125 (before physics was added to it) when `WindowView`, `AtlasSet`, `SpriteRef`,
+  missing an API. It went from 398 lines to 125 (before physics was added to it) when a window helper, `AtlasSet`, `SpriteRef`,
   `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` arrived, and the first frame's quads
   (transform, source rect, rotation flag, tint) were diffed identical against the version it
   replaced.
@@ -64,14 +64,17 @@ implements.
   tile is one unit, so the level sits on a whole-number grid, and three screen pixels per art pixel
   is a whole multiple, so pixels stay square at the starting zoom. Zooming is allowed and goes
   uneven — mipmaps (a listed priority) are what would make zoomed-out art clean.
-- **The background is three `BackgroundPass` layers**, loaded in `onInit` and resolved every frame:
+- **It owns its window, surface and `Renderer2D` directly** (`onInit`), renders to
+  `.{ .surface = surface }` each frame, and forwards its window's resize to the surface
+  (`gpu.resizeSurface`, in `onEvent`); the renderer sizes itself from its output.
+- **The background is three `Renderer2D` background layers**, loaded in `onInit` and resolved every frame:
   a sky that barely moves and stops at the horizon, and two hill bands at a quarter and half the
   camera's speed. The scene clear is the sky's own top colour in linear space, so the sky has no
   visible top edge. Running through the level, with the camera following, is the parallax check.
 - **The scene is data: `assets/scenes/level.json`, loaded in `onInit` by game code.** `SceneSprite`
   is the *authored* type the file holds — position, a `SpriteRef` (atlas + sprite *name*), tint,
   spin speed, collider, body kind, sensor, one-way, role — and `Sprite` is the *live* type the frame works on: a resolved
-  `BatchRenderer.Quad` plus the spin. `onInit` loads the scene with `Scene.loadAsset`, resolves each
+  `Renderer2D.Quad` plus the spin. `onInit` loads the scene with `Scene.loadAsset`, resolves each
   `SpriteRef` through an `AtlasSet` (which loads each atlas once and unloads them all in
   `onDeinit`), and creates the live sprite in an `engine.EntityStore`. It is the full example of the
   authored → live pattern described in `src/engine/CLAUDE.md`.

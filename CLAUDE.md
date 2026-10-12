@@ -31,7 +31,7 @@ else. If something the sandbox needs isn't reachable through
 - `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math`, `asset_tool`/`asset_ops`,
   asset-manager and `imgui_integration` tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
-  conversion, `BatchRenderer`'s draw order, quad packing, view culling and camera bounds, collision
+  conversion, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, scene save/load round-trips through `engine.scene`, the bounded inline containers, and the
   asset manager loading a scene headless from a real artifact root). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
@@ -47,19 +47,19 @@ else. If something the sandbox needs isn't reachable through
     a test, so `71/71` is 64 named tests plus seven blocks. Compare against named tests plus one per
     block when checking that a file is collected — `utils` reporting 5 for uuid's 4 is what exposed
     `union_map`'s test as never running.
-- `zig build test-gpu` — the Vulkan backend against a **real headless device**: bindless run
-  reclamation and frame-slot indexing at depths 1/3/4, per-slot buffer GPU addresses, readback, the
-  update-after-bind limit query,
+- `zig build test-gpu` — the Vulkan backend against a **real headless device**: the global bindless
+  tables (index assignment and reuse, a full table, offscreen runs reclaimed across resizes with the
+  frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
+  limit query,
   the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
   static and a moving world, and `World.step` with every body dynamic at 1, 4 and 8 sub-steps
   (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
   in `bench/`, beside `tests/`; never part of `test`.
-- `zig build test-golden` — one fixed scene through `Renderer2D` (and through its pieces assembled by
-  hand) → readback, compared against `tests/rendering/references/scene.png` and against
-  hand-derived probe pixels; background layers through `BackgroundPass` against `background.png`
-  and their own probes; nearest filtering at a texel boundary; and one fixed ImGui frame through `imgui_integration.Renderer`, against
+- `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
+  `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
+  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest filtering at a texel boundary; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build sandbox-art` — regenerate the sandbox's placeholder pixel art (`sandbox/tools/art.zig`):
   the `platformer` atlas and the `bg_*` background layers, drawn from code and byte-identical on
@@ -141,7 +141,7 @@ The rules that come with it:
   invisible to a fake by construction. A fake verifies agreement with the fake. The real device is
   reachable headless (`enable_presentation = false`, no `wsi_api`), so there is no reason to.
   - **The exception: fake an interface of about one method when the subject is the *caller's*
-    control flow.** `Frame` is one method, and `BatchRenderer.zig`'s `testFrame` is what lets
+    control flow.** `Frame` is one method, and `renderer2d/SpritePass.zig`'s `testFrame` is what lets
     `"draws do not survive a frame that failed"` drive `render`'s error path with no device.
 - **Validation errors fail device tests for free.** The debug messenger logs them at `.err`, and
   Zig's test runner fails any test that logs at `.err` — no `std_options` needed (and none is
@@ -208,9 +208,10 @@ and nothing else — **read the ones your change touches before you edit anythin
   `RuntimeContext`, `Gpu.Context`, the `Assets` service, the `Frame`/`CommandBuffer` recording
   API, the window-system and input vocabulary. Read it before changing any interface an app or a
   backend sees.
-- `src/engine/CLAUDE.md` — `BatchRenderer` (immediate submission, the depth sort, bindless textures,
-  capacity growth, view culling), `SceneTarget`, `FullscreenPass`, `TextureTable`, the orthographic
-  camera, and what the engine facade exports. The largest of these; read it before touching any
+- `src/engine/CLAUDE.md` — `Renderer2D` and its private passes in `renderer2d/` (immediate sprite
+  submission, the depth sort, capacity growth, view culling, background layers, the blit, the scene
+  images it owns and sizes from its output), the cameras and controllers, scenes, entities, physics,
+  and what the engine facade exports. The largest of these; read it before touching any
   render path.
 - `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
   residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
@@ -345,11 +346,11 @@ made, and add a line here with it.
 - **`on*` is the callback convention, not a synonym for "render-ish".** It is reserved for the
   methods `core/application/reflect.zig` invokes on an app — `onInit`/`onUpdate`/`onEvent`/`onRender`
   — where the prefix is the signal that something *else* drives the call. A method the app calls
-  itself is named for what it does: `BatchRenderer.render`, `FullscreenPass.render`. Both were
+  itself is named for what it does: `Renderer2D.render`, and its passes' `render`s. Two of those were
   `onRender` and neither was ever a callback, which made `onRender` mean two different things
   depending on the receiver.
 - **Don't spend a word twice.** `submit`/`Submission` means *queue* submission in this engine
-  (`Queue.submit`, `SubmissionTicket`, `SubmissionState`), so `BatchRenderer`'s per-frame quad
+  (`Queue.submit`, `SubmissionTicket`, `SubmissionState`), so the sprite pass's per-frame quad
   records are `Draw`/`draws` and the verb is `draw` — which is also the established immediate-mode
   verb (LÖVE, Raylib, Dear ImGui all defer rather than drawing at the call). The same rule retired
   `Appearance` for the grouped per-quad payload: it holds `transform`, and "appearance" claims the
@@ -408,11 +409,11 @@ Also done: the sandbox reduced to engine calls plus game logic — `WindowView`,
 `src/engine/CLAUDE.md`'s helpers section). The sandbox is the engine's feature test bed: a feature
 that needs scaffolding there is a missing engine API.
 
-Also done: vertex pulling. `BatchRenderer` binds no vertex or index buffer; it writes one 64-byte
+Also done: vertex pulling. The sprite pass binds no vertex or index buffer; it writes one 64-byte
 record per quad into a per-frame storage buffer and the vertex shader reads it through the buffer's
 GPU address (`CommandBuffer.gpuAddress`), pushed as a constant. That is the engine's answer to
 per-frame data in shaders generally — an address, never a frame-scoped descriptor. See
-`src/engine/CLAUDE.md` (BatchRenderer) and `src/vulkan/CLAUDE.md` (dynamic buffers).
+`src/engine/CLAUDE.md` (`renderer2d/SpritePass.zig`) and `src/vulkan/CLAUDE.md` (dynamic buffers).
 
 Also done: the scene editor (`editor/`) on Dear ImGui (`src/imgui/`, `imgui_integration`) — ImGui
 driven by the engine's own event stream and drawn on `Gpu.Context` with vertex pulling, no stock
@@ -423,9 +424,8 @@ clipboard (and the Retina half-resolution scene target was fixed), `CommandBuffe
 own directory. Next for the editor: undo/redo, an asset browser, viewport gizmos — and scene schema
 export, which would let one editor binary open any game's scenes.
 
-Also done: `Renderer2D` — the 2D chain (`SceneTarget`, `BackgroundPass`, `BatchRenderer`,
-`FullscreenPass`) owned in one place, onto a surface or offscreen, with the pieces still public — and
-`BackgroundPass`, tiled parallax layers behind the sprites. `BatchRenderer` gained `filter`
+Also done: `Renderer2D` — the 2D chain owned in one place (since made private; see the rendering
+cleanup below) — and tiled parallax background layers behind the sprites. The sprite pass gained `filter`
 (`.nearest` for pixel art) and an optional clear. The sandbox is now a small platformer level on
 generated pixel art (`zig build sandbox-art`). Along the way `destroyPipeline`, `destroySampler` and
 `destroyShaderDataSetPool` were found destroying resources an in-flight frame still used, and now
@@ -472,10 +472,17 @@ Undone, roughly in the order they unblock each other:
      and `onSceneLoad` receives a parsed `Scene(App.SceneEntity)` plus the asset handle. Until then the
      runtime stays the run loop, and building the live world stays game code.
 
-Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload, and offscreen sampling
-from `BatchRenderer` — `Quad.texture` is now a plain `Texture.Handle`, because an offscreen target is
-one image *per frame slot* and a single bindless index cannot name one. Restoring it means reserving
-a per-frame range in the table. It has had no user since `FullscreenPass` replaced the composite
-`BatchRenderer`. Bindless table slots are also never reclaimed, so an app that churns through more
-than `max_textures` distinct textures exhausts the table — that is eviction, and it belongs with
+Also done: the rendering cleanup. The device owns **one global bindless table** — every texture and
+sampler has a stable index (`Gpu.Context.textureIndex`), sampled offscreen targets a run per frame
+slot — at set 0 of every pipeline layout; per-system texture tables, slot maps and
+`writeOffscreenTarget` are gone. The 2D renderer lives in `src/engine/renderer2d/`: `Renderer2D` is
+public, its passes private, it owns its scene images and sizes them from the output it is handed
+each frame (`render(frame, camera, output)`). `WindowView` and `SceneTarget` are gone; apps own their
+window and surface. See `src/core/CLAUDE.md` (the global tables and why the old decision against
+them reversed) and `src/engine/CLAUDE.md` (`renderer2d/`).
+
+Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload, and drawing an offscreen
+target as a sprite — every sampled target has global indices now, so it is a quad carrying a target
+handle resolved on the recorder, waiting for a user. Global table elements are reclaimed when a
+texture is destroyed, but nothing decides *when* to destroy — that is eviction, and it belongs with
 streaming above.

@@ -17,28 +17,28 @@ first user; any app may import it.
 - **Draw it after the scene, onto the same surface.** `Renderer2D.render` then `Gui.render`: the
   runtime submits command buffers in the order they were vended, so the UI lands on top. The render
   pass loads rather than clears.
-- **Vertices and indices are pulled through a GPU address**, as `BatchRenderer`'s quads are: one
+- **Vertices and indices are pulled through a GPU address**, as `Renderer2D`'s sprites are: one
   dynamic storage buffer per frame holds both, and `imgui.vert` reads them as 32-bit words —
   `ImDrawVert` is 20 bytes (not an std430 stride) and `ImDrawIdx` is 16-bit, and unpacking words
   avoids requiring scalar-block-layout and 16-bit-storage features for two shifts and a mask.
   `RendererHasVtxOffset` is set: the per-command `VtxOffset` is pushed as `vertex_base`.
-- **Textures follow ImGui 1.92's protocol** (`RendererHasTextures`). An `ImTextureID` is a bindless
-  slot plus one, so zero stays `ImTextureID_Invalid`. `Gui.textureId` registers an engine texture for
-  `igImage`.
-  - **`WantUpdates` recreates the texture into a fresh slot rather than patching it.** ImGui only
+- **Textures follow ImGui 1.92's protocol** (`RendererHasTextures`). An `ImTextureID` is the
+  texture's index in the device's global table plus one, so zero stays `ImTextureID_Invalid`, and
+  `Gui.textureId` is just that arithmetic — any engine texture already has an id, with nothing
+  registered or written. The renderer once kept its own table, slot allocator and registration map;
+  the global tables replaced all three (`src/core/CLAUDE.md`).
+  - **`WantUpdates` recreates the texture rather than patching it.** ImGui only
     writes never-sampled regions, so a sub-rect copy would be safe in principle — but the engine's
     uploads run on the transfer queue while in-flight frames sample the image on the graphics queue,
     and the image cannot change layout for the copy without racing them. A new texture races
-    nothing, and destroying the old one waits for the device; updates are rare (a new glyph size), so
-    that is affordable. A frame-ordered region upload is the change if they stop being rare.
+    nothing, and destroying the old one waits for the device (and only then gives its index back);
+    updates are rare (a new glyph size), so that is affordable. A frame-ordered region upload is the
+    change if they stop being rare.
   - Creation waits for the upload (`Gpu.Context.waitForUploads`): ImGui samples a texture the frame
     it is acknowledged and makes no residency check of its own.
-  - A slot is reused only after its texture's `destroyTexture`, which waits for the device, so no
-    in-flight frame can still read it. Registered engine textures keep their slot for the
-    renderer's life, as `BatchRenderer`'s do — releasing one safely is eviction's problem.
 - **Colours are decoded on an sRGB output.** ImGui's colours are display values. On an sRGB target
   the hardware encodes on write, so `imgui.vert` decodes first (`Format.Color.isSrgb` decides once at
-  `init`, as for `FullscreenPass`), or every colour washes out. Blending then happens in the output's
+  `init`, as the 2D renderer's blit does), or every colour washes out. Blending then happens in the output's
   space, which means an sRGB and a unorm output produce *different* overlaps by design — so the golden
   test keeps a reference per output encoding, and its probes derive both.
 - **`inspector.zig` edits any plain-data value by reflection**: the scene serializer's type walk,

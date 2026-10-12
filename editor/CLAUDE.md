@@ -37,6 +37,9 @@ integration's rules.
   renderer draws farthest first. The cursor arrives in screen coordinates and is scaled to pixels by
   the framebuffer scale before `Orthographic.screenToWorld`; selection and collider outlines go the
   other way through `worldToScreen`, drawn on ImGui's background draw list.
+- **It owns its window, surface and `Renderer2D`**, as the sandbox does, and ImGui draws to the same
+  surface after the renderer. Picking and overlays convert through the window's framebuffer size,
+  which is the size the renderer draws at.
 - **Camera controls belong to ImGui while it wants input.** `PanZoom` runs only when neither
   `Gui.wantsKeyboard` nor `Gui.wantsMouse` — typing "w" in a field must not pan the view.
 - **Verified** (on the earlier `demo.json`; `level.json` was checked to round-trip through

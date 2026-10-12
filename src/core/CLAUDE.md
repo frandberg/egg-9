@@ -64,23 +64,40 @@ Key pieces:
     - `max_bindless_textures` is the one that earns its keep, and it comes from
       `VkPhysicalDeviceDescriptorIndexingProperties`, **not** `VkPhysicalDeviceLimits`. A bindless
       binding is bounded by the *update-after-bind* sampled-image limit — 1,000,000 on an M4 Pro,
-      where the ordinary `maxPerStageDescriptorSampledImages` beside it is 256. `BatchRenderer.init`
-      checks `Desc.max_textures` against it; those two numbers had been read off a device by hand and
-      nothing had looked since. A `p_next` chain that is wired wrong reads 0, so a value of 1,000,000
+      where the ordinary `maxPerStageDescriptorSampledImages` beside it is 256. The backend checks
+      `VulkanConfig.max_textures` against it when it starts (and `max_bindless_samplers` against the
+      sampler table); those two numbers had been read off a device by hand and nothing had looked
+      since. A `p_next` chain that is wired wrong reads 0, so a value of 1,000,000
       coming back is also the test that the query works.
   - **A clear value is an optional, not a union with a `none` arm.** `ClearValue{none, color,
     depth_stencil}` let a depth attachment be handed a *colour* clear value, while the colour
     attachment took a bare `ColorClearValue` and so could not say "load what is there" at all.
     `?ColorClearValue` and `?DepthStencilClearValue` make the first unrepresentable and give the
-    colour path the second. `FullscreenPass` still clears despite covering every pixel — black beats
-    stale contents on a dropped draw, which is a decision, not an oversight.
+    colour path the second. The 2D renderer's blit still clears despite covering every pixel — black
+    beats stale contents on a dropped draw, which is a decision, not an oversight.
+  - **Every texture and sampler has an index in the device's global tables, set 0 of every pipeline
+    layout.** `Context.textureIndex`/`samplerIndex` hand out a stable index at creation, valid until
+    destruction, the same in every shader (`gpu/bindless.glsl`); a sampled offscreen target holds a
+    run of them, one per frame slot, and `CommandBuffer.offscreenTextureIndex` adds the recording
+    slot. Binding a pipeline binds the tables; a layout's own sets are 1 and up.
+    - **This reverses a recorded decision, and the reason it gave was right about something else.**
+      A draft once put `textureTableLayout()`/`textureTableSet()` on `Context`, and that was declined:
+      descriptor layouts, sets and pools are Vulkan objects and do not translate to Metal argument
+      buffers or D3D12 heaps. The global tables expose none of them — the interface is "a texture has
+      an index a shader can use", which every modern API has. The same note named what would force a
+      global table: a second consumer of the same indices. There were four by then — the sprite,
+      background and blit passes and the ImGui renderer — each with its own layout, pool, sampler and
+      slot map, and the backend kept per-set bookkeeping just to place offscreen targets in them.
+    - **What it removed**: `TextureTable` and its slot maps, `writeOffscreenTarget` and the run
+      placements, cursors and free lists keyed by set, and every render system's per-texture
+      descriptor write. An `ImTextureID` is now just a global index plus one.
   - **`Context.resizeSurface` is not optional, and looks it on every platform anyone runs.** The
     swapchain rebuilds itself on `OutOfDateKHR`/`suboptimal` and takes the new extent from
     `VkSurfaceCapabilitiesKHR.currentExtent`, which is authoritative on macOS, Windows and X11 — so
     skipping this only delays the rebuild by a frame. On Wayland `currentExtent` is `0xFFFFFFFF` by
     design and the surface knows nothing but the size it was last told, so a caller that never calls
     it rebuilds at the original size forever. **Whoever created the surface calls it**, which is
-    `WindowView.resize`, beside `SceneTarget.resize`. The alternative was a window→surface map on the runtime:
+    the app's own window-resize handling (the sandbox's `onEvent`). The alternative was a window→surface map on the runtime:
     new runtime state for a platform that cannot be exercised here, where having the owner do it
     keeps the path live everywhere. It had no caller at all until then, which is how it came to look
     like dead surface.
@@ -165,10 +182,11 @@ Key pieces:
   - **Two coordinate spaces, and the API names which one.** `window_resized` and
     `Context.framebufferSize` are in **pixels** — what surfaces and render targets are sized in.
     `WindowSpec.size`, `Context.windowSize` and `cursor_moved` are in **screen coordinates**. On a
-    high-DPI display they differ (2× on Retina), and the gap was a real bug: `WindowView` and the
-    sandbox before it sized the scene target from `WindowSpec.size`, so a Retina display rendered the
+    high-DPI display they differ (2× on Retina), and the gap was a real bug: the window helper of the
+    time, and the sandbox before it, sized the scene target from `WindowSpec.size`, so a Retina display rendered the
     scene at half resolution until the first resize — which on macOS never comes, since GLFW reports
-    only *changes*. The scene target is sized from `framebufferSize` now. `contentScale` is a third,
+    only *changes*. `Renderer2D` now sizes its scene from its output, the surface, which is in pixels
+    by construction. `contentScale` is a third,
     separate number (the display's DPI scale): Windows and X11 report 1.25 or 1.5 while keeping screen
     coordinates equal to pixels, so it is not `framebufferSize / windowSize` there, and UI wants both
     — the ratio to map cursors onto pixels, the scale to rasterize text sharp.

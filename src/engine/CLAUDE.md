@@ -1,12 +1,11 @@
 # src/engine/
 
 Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in six
-directories: `camera/` (the camera and the opt-in `PanZoom` controller); `rendering/` holding
-`Renderer2D`, `BackgroundPass`, `BatchRenderer`, `FullscreenPass`, `SceneTarget`, `TextureTable` and
-`WindowView` flat beside a shared `rendering/shaders/`; `scene/`, authored scene data and its file format; `entities/`, the
-optional `EntityStore` for live entities; `sprite/`, `SpriteRef` and `AtlasSet`; and `physics/`,
-2D physics. `time.zig`
-holds `seconds`. The engine re-exports `core`'s
+directories: `camera/` (the camera and the opt-in `PanZoom` and `Follow` controllers);
+`renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`, `BackgroundPass`,
+`BlitPass`), its `SceneImages` and its shaders private; `scene/`, authored scene data and its file
+format; `entities/`, the optional `EntityStore` for live entities; `sprite/`, `SpriteRef` and
+`AtlasSet`; and `physics/`, 2D physics. `time.zig` holds `seconds`. The engine re-exports `core`'s
 interfaces alongside its own.
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
@@ -19,20 +18,20 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## Layout
 
-- **`camera/` sits outside `rendering/` deliberately.** A camera is a *view*, consumed by whatever
-  draws (`BatchRenderer.render(frame, camera)`) — not a thing that records draw work, which is what
-  `rendering/` means. It also has no shaders and no GPU resources.
-- **There is no `pub const rendering` for that directory, and there must not be.** `root.zig`
-  already exports `rendering = Core.rendering`, the frame-scoped recording namespace
-  (`Frame`/`CommandBuffer`/`RenderPass`). The directory and that namespace would collide, so the
-  types stay exported flat — `engine.Renderer2D`/`BackgroundPass`/`BatchRenderer`/`FullscreenPass`/`SceneTarget`/`TextureTable`/`WindowView` — which
-  is also why grouping them on disk needed no change in `sandbox/`. Adding the namespace export is
-  the tidy-up to resist.
-- The GLSL is pooled in `rendering/shaders/` rather than sitting beside each pass, because
-  `batch_renderer/` and `fullscreen_pass/` existed only to hold one `.zig` plus a `shaders/` folder.
-  The `.zig` files reach the compiled SPIR-V through anonymous *module* imports
-  (`@embedFile("batch_vert_shader")`) attached in `build/internal/modules.zig`, never by path, so
-  moving the sources touched only that file's four `b.path(...)` calls.
+- **`camera/` sits outside `renderer2d/` deliberately.** A camera is a *view*, consumed by whatever
+  draws (`Renderer2D.render(frame, camera, output)`) — not a thing that records draw work. It also
+  has no shaders and no GPU resources, and a second renderer would take the same camera.
+- **`renderer2d/` is one public type and its private parts.** The passes, the scene images and the
+  shaders exist to make one kind of frame, and every clear and load among them has to agree; so the
+  directory exports `Renderer2D` (with its value types `Quad`, `BackgroundLayer`, `Options`) and
+  nothing else. A game wanting a different frame is a different renderer, written against the same
+  interface — the device's global tables, `Frame`, `CommandBuffer`. `root.zig` already exports
+  `rendering = Core.rendering`, the frame-scoped recording namespace, which is one reason the
+  directory is not named `rendering/`.
+- The GLSL lives in `renderer2d/shaders/`, beside the passes that use it. The `.zig` files reach the
+  compiled SPIR-V through anonymous *module* imports (`@embedFile("batch_vert_shader")`) attached in
+  `build/internal/modules.zig`, never by path, and every shader includes `src/core/gpu/bindless.glsl`
+  for the global tables through `compileShader`'s include path.
 
 ## The module surface
 
@@ -47,29 +46,6 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   duplicates became visible and went: flat `Config`/`GpuApi`/`WindowSystemApi`/`RuntimeContext`
   restated `application.*`, under neither spelling read by anything. `asset` is snake_case because
   it has no top-level fields, which is the root `CLAUDE.md`'s own test for a namespace.
-
-## rendering/TextureTable.zig
-
-- **`rendering/TextureTable.zig` is the bindless table both passes own one of.** The sampler at
-  binding 0, a runtime-sized texture array at binding 1, and the layout, pool and set carrying
-  them — which `BatchRenderer` and `FullscreenPass` each built by hand, four blocks of it
-  byte-identical. **One instance per renderer, not one per engine**: the reasoning below about the
-  table not belonging on `Gpu.Context` is untouched, since each owner still gets its own index
-  space. Only construction and teardown are shared.
-  - **The sampler is the owner's, passed to `init`.** It was hardcoded clamp/linear while every
-    owner agreed; then pixel art wanted `.nearest` and `BackgroundPass` wanted `.repeat`. Clamp stays
-    right for sprites and blits — repeat under linear filtering wraps a sprite's edge into its
-    opposite one, and folds a blit's far edge into its boundary row.
-  - **Handing out elements is the owner's choice of scheme.** `Slots` is the one for plain
-    textures — an element per texture handle, assigned on first use, monotonic and never reassigned,
-    which is what makes a write into a bound table legal. `BatchRenderer` had it privately; it moved
-    here when `BackgroundPass` needed the same thing, rather than being copied. `FullscreenPass`
-    uses none of it: its sources are offscreen targets, and `Context.writeOffscreenTarget` reserves a
-    run per target instead.
-  - The capacity was the real defect it fixes. It has to agree in two places — the binding's `count`
-    and the pool's `textures` — and both files declared it twice with nothing checking the two
-    matched. `TextureTable.init` is now the only place either appears, and it validates against
-    `Limits.max_bindless_textures`, which `BatchRenderer` did and `FullscreenPass` did not.
 
 ## camera/Orthographic.zig
 
@@ -97,9 +73,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     `CLAUDE.md`'s test for a type. It was `orthographic.zig` beside three correctly-cased siblings
     in `rendering/`.
 
-## rendering/BatchRenderer.zig
+## renderer2d/SpritePass.zig
 
-- **`BatchRenderer` is immediate, not retained: `draw` records, `render` consumes and clears.**
+- **The sprite pass is immediate, not retained: `draw` records, `render` consumes and clears.**
   It held a generational slot map of quads addressed by `QuadId`, and that was deleted. A retained
   store earns its keep by skipping rewrites for unchanged quads, holding persistent GPU-side
   data, or amortising a culling structure — and it collected none of them, because `render`
@@ -156,100 +132,29 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - The pipeline names `.less_or_equal` rather than taking `DepthState`'s `.less` default.
     Farthest-first order means a later quad at the *same* depth must paint over the earlier one;
     under `.less` it is rejected, which silently occludes co-planar sprites — the common 2D case.
-- **`Desc.filter` and `Desc.clear_color`.** `.nearest` is what pixel art wants — one sampler per
-  table, so it applies to every texture this renderer draws. `clear_color = null` loads the colour a
-  previous pass drew, which is how `Renderer2D` puts the background underneath; depth is always
-  cleared here, as the one pass that uses it. The golden test's `"nearest filtering keeps a magnified
+- **`Desc.filter` and `Desc.clear_color`.** `.nearest` is what pixel art wants — one sampler for
+  the pass, so it applies to every texture it draws. `clear_color = null` loads the colour a previous
+  pass drew, which is how `Renderer2D` puts the background underneath; depth is always cleared here,
+  as the one pass that uses it. The golden test's `"nearest filtering keeps a magnified
   texel hard-edged"` probes either side of a texel boundary and fails under `.linear`.
-- **Textures are bindless, and the table belongs to the renderer.** `BatchRenderer` holds one
-  persistent descriptor set — sampler at binding 0, a `Desc.max_textures` array (default 4096) at
-  binding 1 — and `TextureTable.Slots` assigns a slot the first time a texture is drawn. It replaced a
-  16-slot array that closed a batch whenever a seventeenth texture appeared and rewrote **17
-  descriptors per batch every frame**. Now nothing is written per frame, and `render` issues
-  **one** `draw`. Measured: 41 distinct textures render in 1 draw where the old path needed 3.
-  - **The table is *not* on `Gpu.Context`.** A draft put `textureTableLayout()`/
-    `textureTableSet()` there; those are Vulkan descriptor concepts on the backend-*agnostic*
-    contract and do not survive translation to Metal argument buffers or D3D12 descriptor heaps.
-    The renderer already owns its layout, pool and sets, so owning the table is the existing model
-    rather than a new one, and there is no engine-wide singleton.
-  - **What would force a global table:** a second consumer of the same indices, or indirect draws
-    where a GPU buffer holds an index without knowing which renderer consumes it. Both need an
-    index that means the same thing everywhere. Until then the duplication is one ~100 KB
-    descriptor array per renderer.
-  - **`UPDATE_AFTER_BIND` is mandatory, not incidental.** Without it the array is bounded by
-    `maxPerStageDescriptorSampledImages` — **256** on an M4 Pro — instead of
-    `maxPerStageDescriptorUpdateAfterBindSampledImages`, which is **1,000,000** there. Both numbers
-    were measured before any of this was written. It is also what makes writing a slot legal while
-    the set is bound and command buffers referencing it are pending.
-  - `ShaderData.Binding.bindless` is **per-binding, not a capability switch** — there is no
-    non-bindless path, since `Features.descriptor_indexing` is required at device selection. The
-    flag exists because one layout mixes kinds: only the array wants partially-bound semantics, and
-    setting them on the sampler would relax validation worth keeping. `SetPoolDesc.bindless` must
-    agree with the layout or allocation fails.
-  - **Slots are assigned monotonically and never reassigned**, which is what makes a mid-frame write
-    safe: no live entry is ever overwritten. They are also never reclaimed — see the streaming note
-    under `## Next priorities` in the root `CLAUDE.md`.
-  - **Transient descriptor sets are gone entirely, and bindless is what let them go.** They existed
-    for one case: an offscreen target is one image *per frame slot*, so a descriptor naming one had
-    to be written inside the frame that read it, which meant a set allocated and written every
-    frame. `FullscreenPass` was the only consumer — two descriptors a frame — and it kept alive a
-    per-frame walk of every descriptor pool, a second per-frame walk of every descriptor *set* that
-    restarted from the top for each one it removed, `TransientSetPool`, `Set.frame_index`, and
-    `CommandBuffer.allocateTransientShaderDataSet`/`writeShaderData`. Same shape as the command-pool
-    problem: a generalization with one consumer, carrying a per-frame loop.
-  - The replacement: `Context.writeOffscreenTarget` puts *every* frame's image into a bindless
-    binding as one run, and `CommandBuffer.offscreenTextureIndex` says which element the recording
-    frame should sample. The caller pushes that as a shader constant. `SetPoolUsage` collapsed to a
-    single kind and the enum went with it; `RenderContext.begin` no longer takes a `ResourceManager`,
-    because resetting those pools was its only use for one.
-  - **The backend chooses where a run goes, not the caller.** A caller naming a base element would
-    have to know how many elements the run consumes, and that is the frame depth. `writeOffscreenTarget`
-    is idempotent so callers need track nothing, which is why `FullscreenPass` holds no map.
-  - **Runs are reclaimed when a target is destroyed.** Found by testing: `SceneTarget.resize`
-    destroys and recreates its target, so without reclamation each resize leaked a run and ~10
-    resizes exhausted the binding. Verified at 20 consecutive resizes, where the indices stay at
-    0..N-1 rather than climbing.
-  - Verified that the index tracks the frame depth rather than sticking at slot 0 — a bug that
-    would render correctly at depth 1 and tear at 3. At depths 1/3/4, over 20 consecutive resizes
-    each, the observed indices are exactly {0}, {0,1,2}, {0,1,2,3}.
-  - **Both are pinned by a device test now, which retired the manual procedure.**
-    `"a destroyed offscreen target's bindless run is reclaimed, and the index tracks the frame slot"`
-    in `src/vulkan/tests/bindless.zig` (`zig build test-gpu`) runs 20 destroy/recreate cycles at
-    depths 1, 3 and 4 against a table with room for exactly two runs, and asserts the indices seen are
-    exactly `0..frames-1`. Both inversions were checked: dropping the reclamation fails with
-    `error.OffscreenTableFull` on the third cycle, and dropping the slot addition passes at depth 1 and
-    fails at 3 — which is precisely the bug that would render at 1 and tear at 3. The procedure it
-    replaced (print `source_index`, drive resizes from `onUpdate`, eyeball the set) was written down
-    because the bookkeeping touches the device and `zig build test` cannot reach one; `test-gpu` can.
-  - **Reserve, write, commit — in that order, and nothing mutates before the write.** The descriptor
-    write is the only fallible step, so `writeOffscreenTarget` picks a run and buys every map slot it
-    will need *first*, and records the placement and the cursor together *after*. The order used to
-    be take-then-fix-up: it popped a recycled run off the free list before the write and advanced the
-    cursor after recording the placement, so a failure in between either lost the run or left the
-    next target with the same base — **two targets aliasing one run**. Buying the capacity up front
-    is also what lets the eventual release `appendAssumeCapacity`; that append was a `catch {}` after
-    the placement had already been removed, which dropped the run permanently.
-  - **A destroyed set's runs go with it.** `freeShaderDataSet` and `destroyShaderDataSetPool` purge
-    the placements, cursors and free runs keyed by the set. Nothing did, so entries keyed by a freed
-    handle survived for the process — `FullscreenPass.deinit` destroys its pool with a live placement
-    on every run. Target runs are *recycled*, set runs are *forgotten*: the table space belongs to
-    the set, and the set is gone.
-  - **The maps are `ArrayHashMap` so a release is one downward `swapRemoveAt` pass.** A `HashMap`
-    iterator cannot survive a `remove`, which is why both release paths used to restart from the top
-    for every entry they dropped — the same quadratic walk whose per-frame twin got deleted above.
-    The free runs are one flat list, not a list per binding: there is one entry per live target per
-    set, so a scan costs nothing and a single `ensureUnusedCapacity` makes the release infallible.
-  - A target must be created with `sampled = true` to go in a table
-    (`error.OffscreenTargetNotSampled`). `Target.sampled` was stored and never read, which is what
-    pointed at the missing check.
-  - **Per-frame *buffer* descriptors are unsupported**, and deliberately so: a descriptor naming a
-    dynamic uniform or storage buffer is frame-scoped for the same reason an offscreen target is,
-    and frame-scoped writes are gone. Nothing needs it — per-frame data reaches a shader through
-    a **GPU address** instead (`CommandBuffer.gpuAddress`, below) — and `getBuffer` rejects it
-    explicitly. Restoring it would mean a bindless *buffer* table, which is this same pattern again.
+- **Textures reach the shader through the device's global table.** Each quad carries its texture's
+  global index (`Gpu.Context.textureIndex`) in its `GpuQuad`, and the pass's one sampler travels as
+  a push constant by its global index. Nothing is written per frame, per batch or per texture, and
+  `render` issues **one** `draw` however many textures a frame uses. Measured when the pass first went
+  bindless: 41 distinct textures in 1 draw where the old 16-slot array needed 3, rewriting 17
+  descriptors per batch per frame. It owned a table of its own then (sampler, array, slot map); the
+  device's global tables replaced it and every other system's — see `src/core/CLAUDE.md` for why the
+  table moved below the interface after all, and `src/vulkan/CLAUDE.md` for how it is kept.
   - Resolution happens in `render`, not `draw`. `draw` stays a plain append with no device call,
     which is what keeps the ordering and culling logic testable without a GPU, and it means only
     quads that survived culling cost a lookup.
+  - **A quad names a texture, not an offscreen target.** A sampled target has global indices too,
+    one per frame slot, but which is current is known only while recording
+    (`CommandBuffer.offscreenTextureIndex`); drawing a render target as a sprite means a quad that
+    carries a target handle and is resolved on the recorder — small, and waiting for a user.
+  - **Per-frame *buffer* descriptors are unsupported**, deliberately: per-frame data reaches a shader
+    through a **GPU address** (`CommandBuffer.gpuAddress`, below), and `getBuffer` rejects a
+    descriptor naming a dynamic buffer.
 - **Quads are pulled, not streamed as vertices.** No vertex or index buffer is bound: `render`
   writes one 64-byte `GpuQuad` per surviving quad into a dynamic `.storage` buffer, pushes that
   buffer's address for the recording frame (`CommandBuffer.gpuAddress`) beside the view-projection,
@@ -333,50 +238,45 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     out. Both are worth having; this one is nearly free and holds regardless of what the caller
     submits.
 
-## rendering/SceneTarget.zig
+## renderer2d/SceneImages.zig
 
-- **`SceneTarget` owns the colour and depth images; renderers borrow them.** Format, size and
-  recreation always travel together — a target cannot be resized without knowing its format, and a
-  pipeline built against it is valid only while that format holds — so one type owns all three and
-  `resize` is one call. `BatchRenderer` holds a `*const SceneTarget`, which is what makes a resize
-  invisible to it: the handles change, the formats do not.
-  - The owner sits *above* the things that submit draws, which is where every engine puts it
-    (URP's `UniversalRenderer`, Godot's `RenderSceneBuffersRD`, Unreal's `FSceneTextures`). Pushing
-    ownership down into a renderer instead would mean two renderers cannot share a depth buffer,
-    two renderers each blit and the second clobbers the first, post-processing has no seam to live
-    in, and format becomes a renderer property when renderers sharing a scene must agree on it.
-  - The surface is deliberately not a `SceneTarget` variant: a swapchain image resizes itself and
-    belongs to the presentation path, so there is nothing to manage. `BatchRenderer` therefore has
-    no direct-to-surface path — that is a type error, not a silent gap, and `FullscreenPass` is
-    what writes to a surface.
-  - **The scene format is the engine's choice, never the surface's**, and defaults to
+- **The renderer owns its scene images and hands them to each pass per frame.** Colour and depth,
+  created at the output's size and recreated when it changes; format, size and recreation travel
+  together, so one place owns all three. There used to be a public `SceneTarget` that renderers
+  borrowed by `*const` pointer, sitting *above* them the way URP's `UniversalRenderer` or Unreal's
+  `FSceneTextures` do, so several renderers could share one depth buffer. With the passes private to
+  one renderer, nothing else shares them: the owner is the renderer, and passing the images per call
+  rather than by pointer is what let `Renderer2D` stop being heap-allocated.
+  - **The scene format is the engine's choice, never the output's**, and defaults to
     `r16g16b16a16_sfloat` — linear, 16-bit float. Every pipeline that draws into a scene is built
-    against this format (`BatchRenderer.createPipeline` takes `target.desc.color_format`), so
-    inheriting the swapchain's would make all of them depend on whatever the driver offered;
-    `Swapchain.selectSurfaceFormat` even falls back to `formats[0]` when neither preferred format
-    exists. Pinning it leaves exactly one pipeline — `FullscreenPass` — coping with the device's
-    choice, which is that pass's job.
+    against it, so inheriting the swapchain's would make all of them depend on whatever the driver
+    offered; `Swapchain.selectSurfaceFormat` even falls back to `formats[0]`. Pinning it leaves
+    exactly one pipeline — the blit — coping with the output's format, which is that pass's job.
   - Linear float rather than an 8-bit display format because a scene is **scene-referred**:
-    blending belongs in linear space, values above 1.0 have to survive for exposure and bloom to be
-    possible, and tonemapping needs something to tonemap *from*. An 8-bit surface format has
-    already discarded all three. The cost is 8 bytes per pixel instead of 4, which scales with
-    resolution rather than with scene complexity. The `Desc` field still exists, so an app that
-    wants LDR can say so.
+    blending belongs in linear space, values above 1.0 have to survive for exposure and bloom, and
+    tonemapping needs something to tonemap *from*. The cost is 8 bytes per pixel instead of 4, which
+    scales with resolution rather than with scene complexity. `Options.formats` still lets an app ask
+    for LDR, or no depth.
+  - **Resizing builds the new images before destroying the old**, so a failure leaves the renderer
+    drawing at the old size; destroying waits for the device, affordable because sizes change on a
+    resize, not per frame.
 
-## rendering/FullscreenPass.zig
+## renderer2d/BlitPass.zig
 
-- **`FullscreenPass` is a blit, not a quad**, which is why it is not a `BatchRenderer` holding one.
+- **The blit is not a quad**, which is why it is not the sprite pass drawing one.
   It has no camera, no transform, no batching, no depth and no blending, and the standard
   full-screen *triangle* is generated from `gl_VertexIndex`, so it binds no vertex or index buffer
   at all. Routing it through a quad renderer meant computing aspect → world extent → quad scale →
   view-projection only to arrive back at the identity, and re-deriving that scale on every resize.
   It is also where post-processing goes: a straight copy is the degenerate case of a pass that
   tonemaps or grades.
+  - **One pipeline per output format, built on first use and cached.** The output is an argument to
+    `render`, so one renderer can present to a surface and to an offscreen image; each format needs
+    its own pipeline and its own encode decision.
   - **It converts scene-referred to display-referred, which is the reason the scene format can be
     pinned.** The scene is linear fp16; the output is whatever the device gave us. Against an sRGB
     attachment the hardware encodes on write and the shader must *not*, or the curve is applied
-    twice; against any other format the shader must. `FullscreenPass` decides once at `init` from
-    the output's format (`Format.Color.isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling and the
+    twice; against any other format the shader must. The blit decides per output format (`Format.Color.isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling and the
     backend maps it by reflection, so an enumerated list would be a second thing to keep in step)
     and passes the answer as a push constant.
     - **`srgb` is matched as a name *segment*, not a suffix.** It was `endsWith(…, "_srgb")`, which
@@ -396,36 +296,43 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     quad path needs its V inversion because `orthographic` negates Y so world +y is up; the
     triangle writes NDC directly and needs none.
 
-## rendering/Renderer2D.zig
+## renderer2d/Renderer2D.zig
 
-- **`Renderer2D` owns the 2D chain: a `SceneTarget`, then `BackgroundPass`, `BatchRenderer` and
-  `FullscreenPass` over it, onto an output** — a surface or an offscreen target. Once a background
-  existed the sprites were one part of the frame, not the frame, and the chain is correct only with
-  every clear and load agreeing: the background clears, the sprites load colour and clear depth, the
-  blit samples. That agreement was the app's to get right; it is now this type's.
-  - **The pieces stay public and usable without it** — the line not to cross. A game wanting two
-    sprite passes on one depth buffer, a post-process, or a pass of its own in between builds the
-    chain itself. Folding them in privately would make the common case one call and every other
-    case impossible. The golden test drives both: `Renderer2D`, and the pieces assembled by hand,
-    against the same `scene.png`, which is the check that the extraction changed nothing.
-  - **The scene clear moved to the first pass.** `BatchRenderer.Desc.clear_color` is `?` now —
-    `null` loads — and `BackgroundPass` clears, even with no layers. Clearing in the background pass
-    rather than keeping it in the sprites' means one fewer pass than "clear, draw background, draw
-    sprites" and leaves the sprites' pass ignorant of what came before it.
+- **`Renderer2D` is the 2D renderer: background layers, then depth-sorted sprites, into scene images
+  it owns, copied to whatever output it is handed.** The chain is correct only with every clear and
+  load agreeing — the background clears, the sprites load colour and clear depth, the blit samples —
+  and that agreement lives here, once.
+  - **The passes are private — a reversal.** They were public, on the argument that a game wanting
+    two sprite passes on one depth buffer or a post-process would assemble its own chain from them.
+    In practice they exist to make this frame, a public pass is a contract on its internals (the
+    scene images, the clear order), and the global tables mean a different renderer needs none of
+    them: it is written against `Gpu.Context` the way this one is. The golden test drives
+    `Renderer2D` only.
+  - **It is handed its output each frame and sizes itself from it**: `render(frame, camera, output)`.
+    There is no `resize` and no event to forward — a window resize and a docked viewport being
+    dragged are the same case — and the renderer knows nothing of windows. That retired
+    `WindowView`, which bundled a window, its surface and the renderer; the app owns the window and
+    surface now and tells the surface about a resize itself (`Gpu.Context.resizeSurface`, which only
+    Wayland strictly needs — see `src/core/CLAUDE.md`).
+  - A plain value (`init`/`deinit`): nothing points into it, since the passes take the scene images
+    per call.
+  - **The scene clear is the first pass's.** The sprite pass loads (`clear_color = null`) and the
+    background pass clears, even with no layers.
   - **One `filter` for sprites and background.** A game whose sprites are pixel art has pixel-art
-    backgrounds; a renderer mixing the two is a hand-built chain.
-  - **Heap-allocated by `create`**, because two passes hold a `*const SceneTarget` into it.
+    backgrounds.
+  - **An output with no area draws nothing** (a minimised window), and the recorded draws are dropped
+    as they would have been after drawing.
   - **`render` is the last scene call, not the last call of the frame.** Command buffers are
     submitted in the order they are vended, so an overlay recorded after it — an editor's UI —
-    lands on top, drawing to the output. That is why there is no overlay hook.
+    lands on top of the same output. That is why there is no overlay hook.
 
-## rendering/BackgroundPass.zig
+## renderer2d/BackgroundPass.zig
 
 - **Background layers are not quads.** A background repeats without end and moves at a fraction of
   the camera's speed; a quad sits at one place in the world. With sprites it would take a quad large
   enough for any zoom, or copies re-placed to keep up with the camera — and a repeating sampler,
-  which `BatchRenderer` cannot have, since clamping is what keeps sprite edges clean. So each layer
-  is the full-screen triangle (`fullscreen.vert`, shared with `FullscreenPass`), and
+  which the sprite pass does not use, since clamping is what keeps sprite edges clean. So each layer
+  is the full-screen triangle (`fullscreen.vert`, shared with the blit), and
   `background.frag` maps the pixel back to the world and into the layer's tiles.
   - **NDC → world is an affine taken from the camera once per frame**, not an inverse matrix: the
     same steps as `Orthographic.screenToWorld`, so zoom and rotation are right for free and the
@@ -435,13 +342,13 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     regardless. A zoom-independent layer would be a field of its own; nothing wants one yet.
   - **`repeat_y = false` is a band cut off in the shader, not a clamp.** Clamping would smear the
     band's edge row across the rest of the screen; a discard lets the layers behind show through.
-  - Immediate, like `BatchRenderer`: `draw` records, `render` draws in recorded order (back first)
-    and forgets. Its own `TextureTable`, with a repeat sampler, so its indices are its own.
+  - Immediate, like the sprite pass: `draw` records, `render` draws in recorded order (back first)
+    and forgets. Each layer pushes its texture's global index and the pass's repeat sampler's.
   - **Golden-tested by probes derived by hand**: tiling and wrap in both directions, the seam, half
     parallax shifting a layer, the band's edges, a half-alpha layer over another. Inverted: dropping
     the V flip, ignoring parallax and ignoring `repeat_y` each fail probes.
 
-## Helpers an app would otherwise write: `WindowView`, `AtlasSet`, `SpriteRef`, `PanZoom`
+## Helpers an app would otherwise write: `AtlasSet`, `SpriteRef`, `PanZoom`, `Follow`
 
 The sandbox is the check on these: its `Application.zig` is meant to be engine calls plus game logic,
 and every one of these replaced code that was plumbing there (see `sandbox/CLAUDE.md`). The rule that
@@ -449,26 +356,16 @@ admits one: **it is the same code in every app, and getting it wrong fails silen
 keeps one out: it decides something only the game can — which is why there is still no
 `instantiate`, and why the authored → live loop stays in game code.
 
-- **`rendering/WindowView.zig` is a window, its surface and a `Renderer2D` presenting into it.** It
-  held the scene target and the passes too, until `Renderer2D` took them — which is what lets a
-  renderer draw offscreen with no window at all. What stays is what only a window has: the surface,
-  and a resize that must reach both the surface and the scene. Missing the surface half works
-  everywhere except Wayland, which is the silent failure that admits a helper.
-  - **Draw through `view.renderer`; there are no forwarding methods.** `draw`/`present` forwarded to
-    the renderer while `WindowView` owned the chain; with the chain in `Renderer2D` they would be a
-    second spelling of each call.
-  - The scene is sized from `framebufferSize`, not the window spec, for the Retina reason in
-    `src/core/CLAUDE.md`.
-  - `create` takes the app's `Config` and context, not the four services: the config is needed
-    only because `RuntimeContext` is generic over it, and it turns four arguments into one.
-    `anytype` would also work, but nothing in the engine duck-types and this is not the place to
-    start.
+- **There is no window helper any more.** `WindowView` bundled a window, its surface, the scene
+  images and the passes, and shrank as `Renderer2D` took the renderer's parts; once the renderer was
+  handed its output per frame, what was left was creating a window and a surface and forwarding a
+  resize to the surface — three calls the app makes directly (see the sandbox's `onInit`/`onEvent`).
 - **`sprite/AtlasSet.zig` is atlas *ownership*.** `Assets` has no refcount, so whoever loads must
   unload exactly once, and must not unload what another owner still uses. `load` is idempotent per
   set and `deinit` unloads only what this set loaded. `resolve(SpriteRef, Placement)` does
   load → `find` → `sprite` → size from the **untrimmed** bounds → `Atlas.Sprite.transform`, and logs
   the unknown name, since the error alone cannot say which.
-  - **It returns a `BatchRenderer.Quad`, not an `engine.Sprite`.** A drawable sprite *is* a quad —
+  - **It returns a `Renderer2D.Quad`, not an `engine.Sprite`.** A drawable sprite *is* a quad —
     the same five fields — and a second struct with identical fields would be a mirror to keep in
     step. The day a sprite needs more than a quad (animation frames), that is a new type with a
     reason to exist.
@@ -793,7 +690,7 @@ A game defines **two** entity types, and `engine.scene` knows only the first:
 ## entities/
 
 - **`EntityStore(Live)` is an optional engine container for live entities**, opted into by using it,
-  like `BatchRenderer`. It never belongs in `src/runtime/`: the runtime runs the loop and knows no
+  like `Renderer2D`. It never belongs in `src/runtime/`: the runtime runs the loop and knows no
   entity type.
 - **Generational handles**: a lookup is an array index plus a generation check, with no hashing, and
   a handle to a destroyed entity misses instead of reaching whichever entity reused its slot.

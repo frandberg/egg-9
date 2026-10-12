@@ -64,7 +64,7 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
   `createDynamicBuffer` handle `max_frames_in_flight` whole `VkBuffer`s, because "dynamic" means the
   CPU rewrites it every frame through a persistent mapping — a single allocation has frame N
   overwriting bytes frames N-1 and N-2 are still reading, with no copy to order against. So their
-  GPU memory multiplies by the depth (`BatchRenderer`'s quad buffer: 64 KB → 192 KB at the
+  GPU memory multiplies by the depth (the sprite pass's quad buffer: 64 KB → 192 KB at the
   default 3). Sizing one for a worst-case batch pays that price once per frame slot.
   `Buffer.Slots.static` keeps a single allocation — nothing rewrites it per frame.
   - Writing one needs the frame's slot, so `beginBufferWrite`/`endBufferWrite`/`cancelBufferWrite`
@@ -172,9 +172,31 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
 - The app never learns how many frames are in flight *at runtime*: a per-frame resource is **one
   object whose N-fold multiplication is backend-internal** (`RenderContext`'s one
   `PerFrameCommandPool` → N `VkCommandPool`s; one `createDynamicBuffer` handle → N `VkBuffer`s; one
-  `writeOffscreenTarget` call → N table elements). The app declares the depth in its config and
-  never indexes a slot; the backend picks.
+  sampled offscreen target → a run of N global table elements). The app declares the depth in its
+  config and never indexes a slot; the backend picks.
   - A live `setMaxFramesInFlight` is now **impossible by construction**, and that is the trade the
     comptime field makes: the depth is part of every per-frame type, so changing it means different
     types. Changing it back would mean reintroducing a ceiling and runtime slot counts — see the
     frame-pacing bullet for why that machinery was not worth keeping for a build-time decision.
+- **The global tables (`Resources/GlobalTables.zig`) are one descriptor set for the device's life**:
+  a sampler array at binding 0 and a texture array at binding 1, both partially bound,
+  update-after-bind and update-unused-while-pending, at set 0 of every pipeline layout
+  (`Manager.createPipelineLayout` prepends the layout; `RenderPass.bindPipeline` binds the set).
+  Sized by `VulkanConfig.max_textures`/`max_samplers`, checked against the update-after-bind limits at
+  `Backend.init`.
+  - **Allocation is reserve, write, commit.** `createTexture`/`createSampler` buy the map slot and the
+    table element first, write the descriptor, then record — the ordering the old per-set offscreen
+    runs learned the hard way (a failure in between used to lose a run or alias two targets).
+  - **Single indices and runs share one allocator** (`GlobalTables.Indices`): first-fit over a sorted,
+    coalesced free list before the high-water mark moves. A sampled offscreen target takes a run of
+    `frames` elements at creation and gives it back at destruction, so a window dragged through many
+    sizes keeps reusing the same run instead of walking off the end of the table —
+    `"a destroyed offscreen target's run is reclaimed, and the index tracks the frame slot"` runs 20
+    resizes at depths 1/3/4 in a table with room for two runs, and fails both without reclamation and
+    without the slot term.
+  - **An element is given back only after the destroy's device-idle wait**, so no frame in flight can
+    still sample it when it is handed out again; its descriptor is left naming the destroyed view,
+    harmless because the binding is partially bound and nothing samples an element it was not given.
+  - **Update-after-bind for the *sampler* binding** is covered by the sampled-image update-after-bind
+    feature (VUID-VkDescriptorSetLayoutBindingFlagsCreateInfo-descriptorBindingSampledImageUpdateAfterBind-03002
+    names `SAMPLER`), which device selection already requires; validation is clean with it set.
