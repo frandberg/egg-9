@@ -14,6 +14,21 @@ first user; any app may import it.
 - **`Gui` is the app-facing type**: context + platform + renderer, heap-allocated because `Platform`
   gives ImGui its own address as clipboard user data. One per process — ImGui's current context is a
   global, and `create` refuses a second rather than letting two share it silently.
+- **`Gui.captures(event)` says which events ImGui keeps from what is drawn beneath it** — a game
+  the editor is playing, a scene view. Only what *starts* something is kept, and only while ImGui
+  wants that device: key presses, repeats and typed text while it wants the keyboard, button presses
+  and the wheel while it wants the mouse. Releases, cursor moves and focus changes always pass. A
+  release kept from below would leave a key held there for good (pressed while the game had the
+  keyboard, released after a click on a panel); what is beneath sees a release it never saw the press
+  of only as "not held", which `core.InputState` makes no edge. The rule is the pure `captured`, so
+  its tests need no ImGui context; each was inverted (releases gated, text ungated, the wheel gated by
+  the keyboard).
+  - **`want_capture_keyboard` is not "a text field is active".** With keyboard navigation on, which
+    `Gui.create` turns on, ImGui wants the keyboard whenever *any* of its windows has focus — arrow
+    keys move between widgets. Clicking where no ImGui window is (a passthrough dockspace's centre is
+    a hit-test hole) clears focus and gives the keyboard back. `EndMainMenuBar` re-focuses the
+    topmost window, so an app that starts something from a menu and wants the keyboard below at once
+    clears focus itself (`ig.setWindowFocusStr(null)`) — the editor does, on Play.
 - **Draw it after the scene, onto the same surface.** `Renderer2D.render` then `Gui.render`: the
   runtime submits command buffers in the order they were vended, so the UI lands on top. The render
   pass loads rather than clears.
@@ -66,7 +81,7 @@ first user; any app may import it.
     non-optional pointer may be folded to non-zero, so `hasUserCallback` reads the field's raw word.
 - `Gui.textureRef` wraps a registered engine texture as the `TextureRef` that `ig.image` takes.
 - **Tests**: `zig build test` covers the device-free parts (key and cursor mapping, clip-rect
-  conversion, texture ids, inspector type recognition). `zig build test-golden` renders a fixed frame
+  conversion, texture ids, inspector type recognition, which events ImGui keeps). `zig build test-golden` renders a fixed frame
   — fills, an alpha overlap, a clip, text — through both output encodings and at depth 3 with a decoy,
   against probes and `tests/rendering/references/imgui_{srgb,unorm}.png`. Inverted: skipping the
   decode, skipping the scissor, and slot-0 buffer addresses each fail it.

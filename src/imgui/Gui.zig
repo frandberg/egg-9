@@ -94,10 +94,38 @@ pub fn wantsMouse(self: *const Gui) bool {
     return ig.getIO().?.want_capture_mouse;
 }
 
-/// Whether ImGui is taking keyboard input this frame — a text field has focus.
+/// Whether ImGui is taking keyboard input this frame. With keyboard navigation on — `create` turns it
+/// on — that is whenever **any** ImGui window has focus, not only while a text field is active: arrow
+/// keys move between widgets. Clicking where no ImGui window is (a passthrough dockspace's centre)
+/// clears focus and hands the keyboard back.
 pub fn wantsKeyboard(self: *const Gui) bool {
     _ = self;
     return ig.getIO().?.want_capture_keyboard;
+}
+
+/// Whether ImGui keeps `event` from whatever is drawn beneath it this frame — a game, a scene view.
+/// Forward an event to it only when this is false. See `captured` for which events can be kept.
+pub fn captures(self: *const Gui, event: WindowSystem.Event) bool {
+    _ = self;
+    const io = ig.getIO().?;
+    return captured(event, io.want_capture_keyboard, io.want_capture_mouse);
+}
+
+/// Which events ImGui keeps, given what it wants this frame.
+///
+/// **Only what starts something is kept: presses, repeats, typed text and the wheel.** A release, a
+/// cursor move and a focus change always pass. A release kept from below would leave a key held down
+/// there forever — pressed while the game had the keyboard, released after a click on a panel — and a
+/// cursor kept from below would jump when it came back. What is beneath sees a release it never saw
+/// the press of only as "not held"; `InputState` makes that no edge.
+fn captured(event: WindowSystem.Event, wants_keyboard: bool, wants_mouse: bool) bool {
+    return switch (event) {
+        .key => |key| key.action != .release and wants_keyboard,
+        .char_input => wants_keyboard,
+        .mouse_button => |button| button.action != .release and wants_mouse,
+        .scrolled => wants_mouse,
+        .cursor_moved, .window_focus_changed, .window_quit, .window_resized, .window_content_scale_changed => false,
+    };
 }
 
 /// Start a UI frame. Every `ig.*` call that builds UI goes between this and `render`.
@@ -134,4 +162,38 @@ fn applyScale(self: *Gui, scale: math.Vec2f) void {
     style.* = self.base_style;
     style.scaleAllSizes(factor);
     style.font_scale_dpi = factor;
+}
+
+const test_window: WindowSystem.WindowHandle = .{ .value = 1 };
+
+fn keyEvent(action: WindowSystem.KeyAction) WindowSystem.Event {
+    return .{ .key = .{ .window = test_window, .key = .space, .action = action, .mods = .{} } };
+}
+
+fn buttonEvent(action: WindowSystem.KeyAction) WindowSystem.Event {
+    return .{ .mouse_button = .{ .window = test_window, .button = .left, .action = action, .mods = .{} } };
+}
+
+test "presses, repeats and text are kept only while ImGui wants the keyboard" {
+    for ([_]WindowSystem.Event{ keyEvent(.press), keyEvent(.repeat), .{ .char_input = .{ .window = test_window, .codepoint = 'w' } } }) |event| {
+        try std.testing.expect(captured(event, true, false));
+        try std.testing.expect(!captured(event, false, true));
+    }
+}
+
+test "button presses and the wheel are kept only while ImGui wants the mouse" {
+    for ([_]WindowSystem.Event{ buttonEvent(.press), .{ .scrolled = .{ .window = test_window, .delta = .{ .x = 0, .y = 1 } } } }) |event| {
+        try std.testing.expect(captured(event, false, true));
+        try std.testing.expect(!captured(event, true, false));
+    }
+}
+
+test "releases, cursor moves and focus changes always pass, whatever ImGui wants" {
+    const always = [_]WindowSystem.Event{
+        keyEvent(.release),
+        buttonEvent(.release),
+        .{ .cursor_moved = .{ .window = test_window, .position = .{ .x = 10, .y = 20 } } },
+        .{ .window_focus_changed = .{ .window = test_window, .focused = false } },
+    };
+    for (always) |event| try std.testing.expect(!captured(event, true, true));
 }
