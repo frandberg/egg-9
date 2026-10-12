@@ -54,8 +54,31 @@ integration's rules.
   and fills a new one with `inspector.defaultValue`. A component or field the game adds is editable
   with no editor change, and a `Color` gets a picker because of its type.
 - **Entities are listed by their `name` component**, or by uuid when they have none. "New" makes an
-  empty entity; "Duplicate" copies the primary selection's whole `Scene.Entity`; "Delete" takes every
-  selected entity.
+  empty entity; "Duplicate" copies every selected entity; "Delete" takes every selected entity.
+- **Copy, cut and paste carry a scene file (`clipboard.zig`)** — the selected entities saved in the
+  scene format, put on the system clipboard as text. So a copy survives a trip through a text editor,
+  pastes into a second editor of the same game, and is checked on the way in by the parser that loads
+  a level: text that is not a scene is refused with the parser's own error, in the status bar. A
+  private clipboard of `Entity` values would have been simpler and would have done none of that.
+  - **Pasted entities are copies**: fresh uuids (`Scene.insertCopies`), with references among the
+    pasted entities following them and references to anything else kept. Pasting twice gives two sets.
+  - **Copies land beside their originals** (`copy_offset`, half a unit right and down) and become the
+    selection, so a paste is seen rather than hidden exactly on top, and can be dragged away at once.
+  - **Duplicate is copy-and-paste that leaves the clipboard alone** — the same fragment, never handed
+    to the system — so duplicating does not destroy something copied from another program.
+  - Each is one undo step, by being an edit (`History.zig` below). Checked by a temporary patch that
+    duplicated two of the level's 20 entities and undid it: 22, then 20 and the scene clean. The system
+    clipboard was left out of that probe on purpose — it is the user's; the unit tests cover the round
+    trip.
+- **Shortcuts** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut,
+  paste, duplicate; A select all; Delete or Backspace delete; F frames the selection — centres the
+  view on it and zooms out until it fits, never in. All are routed globally (`ImGuiInputFlags_RouteGlobal`),
+  so they work wherever the mouse is.
+  - **None of them while a field takes text** (`io.want_text_input`): those keys are the field's own —
+    its undo, its clipboard, its letters. ImGui's routing already ranks a focused field above a global
+    route, but only for a field that asked first; checking the flag does not depend on the order.
+  - **Only F5, F6, F10 and Ctrl+S while playing.** Every other key belongs to the game, and an edit
+    made mid-play would be one the history records against a scene the player cannot see.
 - **Every change can be undone (`History.zig`)** — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y
   (Cmd on a Mac).
   - **Changes are found by diffing the scene, not reported by whoever made them.** A session snapshots
@@ -85,7 +108,7 @@ integration's rules.
   be extended again; in the viewport Shift adds and Ctrl/Cmd toggles, and a left drag past ImGui's
   threshold draws a box selecting every entity whose drawn centre it holds (any modifier adds to what
   was selected). A click on empty space clears. The selection is pruned of whatever the scene lost — a
-  revert today, an undo next. Each rule has a test that fails without it.
+  revert, a cut, an undo of a paste. Each rule has a test that fails without it.
 - **Its look is `theme.zig`: dark grays, red for what is active.** Gray says what is there, red what
   you are doing — hovered, held, selected, focused, dragged — so the eye finds the active thing without
   the panels shouting. It goes in through `Gui.Desc.style`, not onto the live style, or a move to
@@ -197,6 +220,6 @@ integration's rules.
   `Scene.save` byte for byte the same way, after each format change): an unmodified save is byte-identical to the file (the scene writer is
   deterministic and the file was normalised to its output), and changing one tint then saving diffs
   exactly that one line. Both were checked with a temporary patch that saved at startup.
-- Not yet: undo/redo, an asset browser (new entities are copies of the selection, the only way to get
-  a valid `SpriteRef` without one), multiple scenes, gizmos for dragging in the viewport, a viewport
-  window (play moves into it), and a "Run standalone" button launching the shell as its own process.
+- Not yet: an asset browser (until it exists, duplicating an entity is the only way to a valid
+  `SpriteRef`), multiple scenes, gizmos for dragging in the viewport, and a "Run standalone" button
+  launching the shell as its own process.

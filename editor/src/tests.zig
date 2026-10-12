@@ -7,4 +7,5 @@ test {
     _ = @import("LogBuffer.zig");
     _ = @import("Selection.zig");
     _ = @import("History.zig");
+    _ = @import("clipboard.zig");
 }

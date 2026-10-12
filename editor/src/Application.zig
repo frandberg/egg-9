@@ -10,6 +10,7 @@ const layout = @import("layout.zig");
 const program_log = @import("log.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig").History(Scene);
+const clipboard = @import("clipboard.zig");
 
 const ig = imgui.ig;
 const math = engine.math;
@@ -435,14 +436,7 @@ fn viewportInput(self: *Application) void {
 }
 
 fn menuBar(self: *Application) !void {
-    if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.s), .{})) try self.save();
-    if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.z), .{})) try self.undo();
-    if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.mod_shift) | @intFromEnum(ig.Key.z), .{})) try self.redo();
-    if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.y), .{})) try self.redo();
-    // Routed globally, so they work while the game has the keyboard and no panel is focused.
-    if (ig.shortcut(@intFromEnum(ig.Key.f5), .{ .route_global = true })) self.togglePlay();
-    if (ig.shortcut(@intFromEnum(ig.Key.f6), .{ .route_global = true })) self.togglePause();
-    if (ig.shortcut(@intFromEnum(ig.Key.f10), .{ .route_global = true })) self.stepOnce();
+    try self.shortcuts();
     if (!ig.beginMainMenuBar()) return;
     defer ig.endMainMenuBar();
     if (ig.beginMenu("File")) {
@@ -452,8 +446,19 @@ fn menuBar(self: *Application) !void {
     }
     if (ig.beginMenu("Edit")) {
         defer ig.endMenu();
-        if (ig.menuItemEx("Undo", "Ctrl+Z", false, self.history.canUndo())) try self.undo();
-        if (ig.menuItemEx("Redo", "Ctrl+Shift+Z", false, self.history.canRedo())) try self.redo();
+        const editing = self.play == null;
+        const selected = self.selection.count() > 0;
+        if (ig.menuItemEx("Undo", "Ctrl+Z", false, editing and self.history.canUndo())) try self.undo();
+        if (ig.menuItemEx("Redo", "Ctrl+Shift+Z", false, editing and self.history.canRedo())) try self.redo();
+        ig.separator();
+        if (ig.menuItemEx("Cut", "Ctrl+X", false, editing and selected)) try self.cutSelection();
+        if (ig.menuItemEx("Copy", "Ctrl+C", false, selected)) try self.copySelection();
+        if (ig.menuItemEx("Paste", "Ctrl+V", false, editing)) try self.pasteClipboard();
+        if (ig.menuItemEx("Duplicate", "Ctrl+D", false, editing and selected)) try self.duplicateSelection();
+        if (ig.menuItemEx("Delete", "Del", false, editing and selected)) self.deleteSelection();
+        ig.separator();
+        if (ig.menuItemEx("Select all", "Ctrl+A", false, editing)) try self.selectAll();
+        if (ig.menuItemEx("Frame selection", "F", false, selected)) self.frameSelection();
     }
     if (ig.beginMenu("View")) {
         defer ig.endMenu();
@@ -604,24 +609,13 @@ fn hierarchyPanel(self: *Application) !void {
     if (!ig.begin(layout.hierarchy, null, .{})) return;
 
     const allocator = self.runtime_ctx.allocator;
-    // New entities start as a copy of the primary selection — the only way to get a valid `SpriteRef`
-    // without an asset browser — or of the first entity when nothing is selected.
-    const template: ?Entity = if (self.selection.primary) |uuid| self.scene.entity(uuid) else if (self.scene.count() > 0) self.scene.entity(self.scene.uuids()[0]) else null;
-    ig.beginDisabled(template == null);
-    if (ig.button("Duplicate")) {
-        var copy = template.?;
-        // Offset so the copy is visible rather than exactly on top of its source.
-        if (@field(copy, @tagName(transform_component))) |*transform| {
-            transform.position.x += 0.1;
-            transform.position.y -= 0.1;
-        }
-        try self.selection.set(allocator, try self.scene.create(self.prng.random(), copy));
-    }
-    ig.endDisabled();
-    ig.sameLine();
     if (ig.button("New")) {
         try self.selection.set(allocator, try self.scene.create(self.prng.random(), .{}));
     }
+    ig.sameLine();
+    ig.beginDisabled(self.selection.count() == 0);
+    if (ig.button("Duplicate")) try self.duplicateSelection();
+    ig.endDisabled();
     ig.sameLine();
     ig.beginDisabled(self.selection.count() == 0);
     if (ig.button("Delete")) self.deleteSelection();
@@ -648,6 +642,121 @@ fn hierarchyPanel(self: *Application) !void {
             } else try self.selection.set(allocator, uuid);
         }
     }
+}
+
+/// The editor's shortcuts, all routed globally — so they work whichever panel has focus — and all
+/// below a focused text field, which keeps its own Ctrl+C, Ctrl+Z and Delete. Editing ones are off
+/// while the game plays, when the keys are the game's; the play keys and Save always work.
+fn shortcuts(self: *Application) !void {
+    const global: ig.InputFlags = .{ .route_global = true };
+    const ctrl = @intFromEnum(ig.Key.mod_ctrl);
+    const shift = @intFromEnum(ig.Key.mod_shift);
+    if (ig.shortcut(@intFromEnum(ig.Key.f5), global)) self.togglePlay();
+    if (ig.shortcut(@intFromEnum(ig.Key.f6), global)) self.togglePause();
+    if (ig.shortcut(@intFromEnum(ig.Key.f10), global)) self.stepOnce();
+    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.s), global)) try self.save();
+    if (self.play != null) return;
+    // Nothing else while a field takes text: these are a text field's own keys — its undo, its
+    // clipboard, its letters — and a focused field outranks a global route only if it is asked first.
+    if (ig.getIO().?.want_text_input) return;
+    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.z), global)) try self.undo();
+    if (ig.shortcut(ctrl | shift | @intFromEnum(ig.Key.z), global)) try self.redo();
+    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.y), global)) try self.redo();
+    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.c), global)) try self.copySelection();
+    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.x), global)) try self.cutSelection();
+    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.v), global)) try self.pasteClipboard();
+    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.d), global)) try self.duplicateSelection();
+    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.a), global)) try self.selectAll();
+    if (ig.shortcut(@intFromEnum(ig.Key.delete), global) or ig.shortcut(@intFromEnum(ig.Key.backspace), global)) self.deleteSelection();
+    if (ig.shortcut(@intFromEnum(ig.Key.f), global)) self.frameSelection();
+}
+
+/// Where a pasted or duplicated entity lands relative to its original: off to one side, so the copy
+/// is seen rather than hidden exactly on top.
+const copy_offset = math.Vec2f{ .x = 0.5, .y = -0.5 };
+
+fn copySelection(self: *Application) !void {
+    if (self.selection.count() == 0) return;
+    const text = try clipboard.fragment(Scene, self.runtime_ctx.allocator, &self.scene, self.selection.uuids());
+    defer self.runtime_ctx.allocator.free(text);
+    self.runtime_ctx.windowSystem().setClipboardText(self.window, text);
+    self.setStatus("copied {d} entities", .{self.selection.count()});
+}
+
+fn cutSelection(self: *Application) !void {
+    try self.copySelection();
+    self.deleteSelection();
+}
+
+fn pasteClipboard(self: *Application) !void {
+    // Valid until the next clipboard call, so used before anything else touches it.
+    const text = self.runtime_ctx.windowSystem().clipboardText(self.window) orelse return;
+    try self.insertFragment(text, "pasted");
+}
+
+/// Copies of the selection beside it, without going through — or disturbing — the system clipboard.
+fn duplicateSelection(self: *Application) !void {
+    if (self.selection.count() == 0) return;
+    const text = try clipboard.fragment(Scene, self.runtime_ctx.allocator, &self.scene, self.selection.uuids());
+    defer self.runtime_ctx.allocator.free(text);
+    try self.insertFragment(text, "duplicated");
+}
+
+/// Add a fragment's entities as copies, offset beside their originals, and select them.
+fn insertFragment(self: *Application, text: []const u8, comptime verb: []const u8) !void {
+    var diagnostics: engine.scene.Diagnostics = .{};
+    const copies = clipboard.paste(Scene, &self.scene, self.prng.random(), text, &diagnostics) catch |err| {
+        self.setStatus("cannot paste: {t} {f}", .{ err, diagnostics });
+        return;
+    };
+    defer self.runtime_ctx.allocator.free(copies);
+    for (copies) |uuid| if (self.scene.get(uuid, transform_component)) |transform| {
+        transform.position.x += copy_offset.x;
+        transform.position.y += copy_offset.y;
+    };
+    try self.selection.setMany(self.runtime_ctx.allocator, copies, false);
+    self.setStatus(verb ++ " {d} entities", .{copies.len});
+}
+
+fn selectAll(self: *Application) !void {
+    try self.selection.setMany(self.runtime_ctx.allocator, self.scene.uuids(), false);
+}
+
+/// Centre the view on the selection, and zoom out — within the zoom range — if it does not fit.
+fn frameSelection(self: *Application) void {
+    var bounds = math.AABB2f{ .min = .{ .x = std.math.inf(f32), .y = std.math.inf(f32) }, .max = .{ .x = -std.math.inf(f32), .y = -std.math.inf(f32) } };
+    for (self.selection.uuids()) |uuid| {
+        const corners = self.drawnCorners(uuid) orelse continue;
+        for (corners) |corner| {
+            bounds.min = .{ .x = @min(bounds.min.x, corner.x), .y = @min(bounds.min.y, corner.y) };
+            bounds.max = .{ .x = @max(bounds.max.x, corner.x), .y = @max(bounds.max.y, corner.y) };
+        }
+    }
+    if (bounds.min.x > bounds.max.x) return;
+    var transform = self.camera.transform();
+    transform.translation.x = (bounds.min.x + bounds.max.x) / 2;
+    transform.translation.y = (bounds.min.y + bounds.max.y) / 2;
+    self.camera.setTransform(transform);
+    // Zoom out until the bounds fit with a margin; never in, which would lose the context around a
+    // single small sprite.
+    const extent = self.camera.visibleExtent(self.viewport.size);
+    const needed = @max((bounds.max.x - bounds.min.x) / extent.width, (bounds.max.y - bounds.min.y) / extent.height) * 1.25;
+    if (needed > 1) self.camera.zoomBy(1 / needed);
+    if (self.camera_control.zoom_range) |range| self.camera.clampZoom(range[0], range[1]);
+}
+
+/// The world corners of what an entity draws: its sprite's quad, or the rectangle its tilemap covers.
+fn drawnCorners(self: *Application, uuid: EntityUuid) ?[4]math.Vec2f {
+    if (self.scene.has(uuid, transform_component) and self.scene.has(uuid, sprite_component)) {
+        const quad = self.resolve(uuid) catch return null;
+        return quad.transform.corners();
+    }
+    if (tilemap_component) |component| if (self.scene.get(uuid, component)) |tilemap| {
+        const transform = self.scene.get(uuid, transform_component) orelse return null;
+        const map = self.runtime_ctx.assets().tilemap(tilemap.map) orelse return null;
+        return engine.tilemap.bounds(map, tilemap.*, transform.*).corners();
+    };
+    return null;
 }
 
 fn deleteSelection(self: *Application) void {
