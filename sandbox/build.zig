@@ -125,6 +125,6 @@ pub fn add(
             .imports = &.{.{ .name = "egg-9", .module = engine_modules.engine }},
         }),
         .registry_path = registry_path_str,
-        .scene_path = "sandbox/assets/scenes/demo.json",
+        .scene_path = "sandbox/assets/scenes/level.json",
     };
 }

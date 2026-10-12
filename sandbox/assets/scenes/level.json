@@ -1,0 +1,2798 @@
+{
+  "format": "egg9.scene",
+  "version": 1,
+  "entities": [
+    {
+      "uuid": "02ecbb06-c370-4daa-83a3-d42f40eba083",
+      "data": {
+        "position": {
+          "x": 2,
+          "y": -3,
+          "z": 0.1
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "grass_front"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "0357150b-fe2b-4d27-a923-b504666a207b",
+      "data": {
+        "position": {
+          "x": -8,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "06396fd3-1310-4c24-bc57-cb734a9c575a",
+      "data": {
+        "position": {
+          "x": -9,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "0835ee94-fd2d-4713-a9d7-0621cd5069bc",
+      "data": {
+        "position": {
+          "x": 8,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "0941fc70-8c3e-4e42-a611-7b96af622ff4",
+      "data": {
+        "position": {
+          "x": 0,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "11a52552-051e-4545-b8e6-5d458d3f95ab",
+      "data": {
+        "position": {
+          "x": 11,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "11d3a035-f64b-4233-b33c-d5da6eec866b",
+      "data": {
+        "position": {
+          "x": 1,
+          "y": 1,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "platform"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.1875
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0.3125
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "120c2b58-b811-4d31-9949-c55336ccb1bb",
+      "data": {
+        "position": {
+          "x": -1,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "17c59c2a-0754-49dd-aae8-ffbf250e6e44",
+      "data": {
+        "position": {
+          "x": -4,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "1a0a8ab8-0407-496d-b205-f02e00b02128",
+      "data": {
+        "position": {
+          "x": -10,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "1ae6fc6e-95bf-445a-84f1-9747f55b5f9b",
+      "data": {
+        "position": {
+          "x": -8,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "1afb482d-13b8-4473-9ec8-61f7cf44142e",
+      "data": {
+        "position": {
+          "x": -3,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "1b1eac99-6ef1-4f3f-80ba-f949809e91a7",
+      "data": {
+        "position": {
+          "x": -12,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "1be10df8-58e4-4d97-a490-e201f87b1903",
+      "data": {
+        "position": {
+          "x": -2,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "1d9daec0-c0e4-40e4-867b-8028852b5e73",
+      "data": {
+        "position": {
+          "x": -6,
+          "y": -1,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "platform"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.1875
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0.3125
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "1e3fac64-3e9d-4788-8caf-29f55afcf846",
+      "data": {
+        "position": {
+          "x": 8,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "1e9c0bc0-f6da-4fae-965d-12d97984b540",
+      "data": {
+        "position": {
+          "x": 10,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "1ed0d802-4684-46e3-be53-a676b54a2137",
+      "data": {
+        "position": {
+          "x": -10,
+          "y": -2,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "crate"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "1fc39c16-0494-4386-8d71-f9851413bfeb",
+      "data": {
+        "position": {
+          "x": -1,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "206b50d2-a006-4d6d-90e7-6acc4c4fcacb",
+      "data": {
+        "position": {
+          "x": -4,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "20a44267-2ee6-4e86-ae6a-198a258466e3",
+      "data": {
+        "position": {
+          "x": -1,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "241e7abb-d473-49d8-a9c2-edab8d059af9",
+      "data": {
+        "position": {
+          "x": 1.5,
+          "y": -3,
+          "z": 0.6
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "flower"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "2b5ab269-2b02-4cd7-9460-1114f1fff13d",
+      "data": {
+        "position": {
+          "x": -9,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "2ccd6643-bee1-4594-98b5-133410e0f6a8",
+      "data": {
+        "position": {
+          "x": 3,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "3149afb7-b9b3-45f4-8e33-5f33184c1ab0",
+      "data": {
+        "position": {
+          "x": -3,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "31bb776f-9a50-43d2-8d5a-259f8eb03dde",
+      "data": {
+        "position": {
+          "x": 6,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "321a71f6-b07b-4883-81e2-a4004726f45e",
+      "data": {
+        "position": {
+          "x": 2,
+          "y": 1,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "platform"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.1875
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0.3125
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "3384b44d-1f7c-40de-acad-d9fa53ca8865",
+      "data": {
+        "position": {
+          "x": -7,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "367b995f-730e-4da6-91ac-8b961243a22a",
+      "data": {
+        "position": {
+          "x": -10,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "373fd515-9e69-42bb-88e0-1fd5e5cb9956",
+      "data": {
+        "position": {
+          "x": 10,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "3c5a9fa4-285a-4da7-bc40-e7277c94f64b",
+      "data": {
+        "position": {
+          "x": 7,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "3e31e2cc-2c62-4007-ae69-007e8b35e2f9",
+      "data": {
+        "position": {
+          "x": -3,
+          "y": -1,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "platform"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.1875
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0.3125
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "3e66eac3-3331-4c6d-a15e-22dc2df5481a",
+      "data": {
+        "position": {
+          "x": 1,
+          "y": -3,
+          "z": 0.1
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "grass_front"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "44e7c1b7-e008-42d4-a5c5-2a3c34cb8bf7",
+      "data": {
+        "position": {
+          "x": 9,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "49f6dc7d-3e42-4508-9353-3e51c8d40a10",
+      "data": {
+        "position": {
+          "x": 6,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "5921796d-4a51-42e7-ba60-6c70f89391e3",
+      "data": {
+        "position": {
+          "x": -11,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "5ae29117-048d-4dd2-a3f7-cd5d4cfdd3e3",
+      "data": {
+        "position": {
+          "x": 3,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "5b6103e1-372d-4961-9ddd-f55b915188ad",
+      "data": {
+        "position": {
+          "x": -9,
+          "y": -3,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "crate"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "5e6b1fa2-c8c4-477d-8514-805e73f13c68",
+      "data": {
+        "position": {
+          "x": 7,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "63f66b26-4cdd-4567-87d4-217a9fe1a839",
+      "data": {
+        "position": {
+          "x": 9,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "646fe08b-1c82-44fa-8d97-8c23e6b11039",
+      "data": {
+        "position": {
+          "x": 2,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "68504d51-eae4-4641-912b-b14365737afe",
+      "data": {
+        "position": {
+          "x": 8,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "6c5d58d5-d2da-4411-8879-d5dfb27abf84",
+      "data": {
+        "position": {
+          "x": -4,
+          "y": -1,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "platform"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.1875
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0.3125
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "72175db7-9810-44f6-a2b5-5fd7dd2c9802",
+      "data": {
+        "position": {
+          "x": -4.5,
+          "y": 0,
+          "z": 0.45
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "glow"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 0.75
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "740b00ca-4a3b-4d50-a327-513eb5abb940",
+      "data": {
+        "position": {
+          "x": -5,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "742bf5c0-3308-4e48-af37-e3bebce153da",
+      "data": {
+        "position": {
+          "x": -5.5,
+          "y": 0,
+          "z": 0.45
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "glow"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 0.75
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "7b3d08fa-c0ad-4ffe-bf0b-d4a6cfb154ef",
+      "data": {
+        "position": {
+          "x": -11,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "7eada7ee-4cf0-4c70-bc95-4162069dfb68",
+      "data": {
+        "position": {
+          "x": -3,
+          "y": -3,
+          "z": 0.1
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "grass_front"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "7f7589a6-7a66-4b47-bc27-44c30a5078aa",
+      "data": {
+        "position": {
+          "x": 0,
+          "y": -3,
+          "z": 0.1
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "grass_front"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "7f9ea412-323d-4b4d-88c7-c3b23e364018",
+      "data": {
+        "position": {
+          "x": -12,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "80bef841-76f2-4f49-8fac-dae6db1b3f8a",
+      "data": {
+        "position": {
+          "x": -5,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "82c575c1-0a62-4f3d-9ca9-fcb9f8edba09",
+      "data": {
+        "position": {
+          "x": -3.5,
+          "y": 0,
+          "z": 0.45
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "glow"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 0.75
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "84c4b1d1-e364-4b46-b4a9-887b6ef49280",
+      "data": {
+        "position": {
+          "x": -3.5,
+          "y": 0,
+          "z": 0.4
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "coin"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "circle": {
+              "radius": 0.34375
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "85148f6e-2657-4124-a1ba-87aa34394446",
+      "data": {
+        "position": {
+          "x": -6,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "85313e06-a14d-43ec-8a3a-b87df5deef18",
+      "data": {
+        "position": {
+          "x": 2.5,
+          "y": 2,
+          "z": 0.4
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "coin"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "circle": {
+              "radius": 0.34375
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "87a59b2f-ff8b-4c57-a81a-7049f246885a",
+      "data": {
+        "position": {
+          "x": 3,
+          "y": 1,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "platform"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.1875
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0.3125
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "8a684fe6-723c-4ba5-94d5-18d1910ac539",
+      "data": {
+        "position": {
+          "x": 3,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "8dec0bbd-7ce8-4d20-bd0a-61c824dccf17",
+      "data": {
+        "position": {
+          "x": -4,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "8df57834-ccfa-43c9-8b4d-fe90047074cd",
+      "data": {
+        "position": {
+          "x": -5,
+          "y": -1,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "platform"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.1875
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0.3125
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "8e77f352-9e8a-4ad9-9faa-db7717c8890f",
+      "data": {
+        "position": {
+          "x": -2,
+          "y": -3,
+          "z": 0.3
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "player_idle"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "circle": {
+              "radius": 0.375
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": true
+      }
+    },
+    {
+      "uuid": "90278170-d61e-454a-bc36-1c725159e7e8",
+      "data": {
+        "position": {
+          "x": -6,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "95dc7e7a-3a1b-4bb6-b9e3-aaab53115232",
+      "data": {
+        "position": {
+          "x": 0,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "9683c27c-24c8-48f2-894a-54bfbc146700",
+      "data": {
+        "position": {
+          "x": 4.5,
+          "y": -4.25,
+          "z": 0.35
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "saw"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 3,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.4375,
+                "y": 0.4375
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "97f08183-d95e-4d66-aa4d-19a50ae7ded2",
+      "data": {
+        "position": {
+          "x": 11,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "9fba05de-e0e9-4d43-b828-be8ce7d39790",
+      "data": {
+        "position": {
+          "x": 11,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "a0b5014d-8a9f-4a80-97fc-1227878975fb",
+      "data": {
+        "position": {
+          "x": 6,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "a34f00ac-6cdc-4a03-8219-d9671d5c9ecc",
+      "data": {
+        "position": {
+          "x": -2,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "a4ba878f-d973-49f1-9a25-ec5ce946b31e",
+      "data": {
+        "position": {
+          "x": -1,
+          "y": -3,
+          "z": 0.6
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "bush"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "b6b33cbe-1a7d-42eb-8b29-a339fbc23314",
+      "data": {
+        "position": {
+          "x": -1,
+          "y": -3,
+          "z": 0.1
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "grass_front"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "bd562e14-0eba-4f11-95fd-852230dba699",
+      "data": {
+        "position": {
+          "x": 1,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "be751f31-1e72-48d3-a18d-68b5090bc37f",
+      "data": {
+        "position": {
+          "x": 1,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "bfa357e9-cdd5-468d-86fa-70ae7e7f4599",
+      "data": {
+        "position": {
+          "x": -0.25,
+          "y": -3,
+          "z": 0.6
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "bush"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "c0a5c13a-5e38-427e-9fb7-234ca998b45a",
+      "data": {
+        "position": {
+          "x": -12,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "c1d5c14c-9194-4bc4-a2fd-bbd833a1427f",
+      "data": {
+        "position": {
+          "x": -3,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "c21cdb5c-5382-4446-83e5-64ed2cdc9773",
+      "data": {
+        "position": {
+          "x": 12,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "c3d556a7-b4b5-4382-834e-9b77f11aaf84",
+      "data": {
+        "position": {
+          "x": 9,
+          "y": -3,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "crate"
+        },
+        "tint": {
+          "x": 0.5,
+          "y": 0.75,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "c4d29143-a638-4b41-b4f0-162865907f43",
+      "data": {
+        "position": {
+          "x": -10,
+          "y": -3,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "crate"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "c90ab3d2-c6dd-4a22-aaa1-cecceb1dcea4",
+      "data": {
+        "position": {
+          "x": -11,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "cb28b12e-f298-41ec-9121-bcd4de06ca53",
+      "data": {
+        "position": {
+          "x": 2,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "cd6b89c5-a66a-46f1-8120-4271a996f1ab",
+      "data": {
+        "position": {
+          "x": -4.5,
+          "y": 0,
+          "z": 0.4
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "coin"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "circle": {
+              "radius": 0.34375
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "d05b75c0-1ed3-4c71-9eea-fd6724d34a9b",
+      "data": {
+        "position": {
+          "x": 0,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "d1a2c1ae-20d0-4df2-8993-df3c85fcdbbb",
+      "data": {
+        "position": {
+          "x": -9,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "d74ed836-2092-4e61-abb1-ff32b7a25b56",
+      "data": {
+        "position": {
+          "x": 12,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "dac7beb1-6868-47e6-862c-6277570fe67f",
+      "data": {
+        "position": {
+          "x": 10,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "dccca60a-6d72-483b-acb7-1d9c092ee712",
+      "data": {
+        "position": {
+          "x": -2,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "dd8aa404-2837-4541-9e4f-7f27f081074a",
+      "data": {
+        "position": {
+          "x": 1,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "dfbf37f8-9914-4072-b327-d10bd8ffede3",
+      "data": {
+        "position": {
+          "x": -2,
+          "y": -3,
+          "z": 0.1
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "grass_front"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "e3bc848d-66a5-41b4-a7da-36125632ded4",
+      "data": {
+        "position": {
+          "x": -10,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "e3d40f33-b367-4b74-9aae-06a573c99b6d",
+      "data": {
+        "position": {
+          "x": 2,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "e81035f2-4962-4cb4-b2f9-64e110042fbf",
+      "data": {
+        "position": {
+          "x": -7,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "ebeeeb48-1358-47b1-a775-79975364d600",
+      "data": {
+        "position": {
+          "x": -5,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "ed24af02-585c-406d-80ab-45c86be0c9bc",
+      "data": {
+        "position": {
+          "x": 12,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "f0d1793d-b833-40ae-85ea-e657285df669",
+      "data": {
+        "position": {
+          "x": 7,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "f2af2e4b-aff5-4e66-b622-9bd6c21cee49",
+      "data": {
+        "position": {
+          "x": -7,
+          "y": -4,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_top"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.5,
+                "y": 0.5
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "f542a5a7-0aba-40f6-85d9-d67d5b3c34d0",
+      "data": {
+        "position": {
+          "x": 9,
+          "y": -6,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "fa2f7452-312b-4b45-a694-3f16b31c6bd6",
+      "data": {
+        "position": {
+          "x": -8,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "fab61f66-a30c-4190-8c47-64019b75dd8c",
+      "data": {
+        "position": {
+          "x": -6,
+          "y": -5,
+          "z": 0.5
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "ground_fill"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "fb9fea76-ae48-404e-bc58-24db350ecfe7",
+      "data": {
+        "position": {
+          "x": -5.5,
+          "y": 0,
+          "z": 0.4
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "coin"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "circle": {
+              "radius": 0.34375
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    },
+    {
+      "uuid": "fd4110f1-1cda-4f8a-a62b-a87f9f09fc17",
+      "data": {
+        "position": {
+          "x": 1.5,
+          "y": 2,
+          "z": 0.4
+        },
+        "sprite": {
+          "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+          "name": "coin"
+        },
+        "tint": {
+          "x": 1,
+          "y": 1,
+          "z": 1,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "circle": {
+              "radius": 0.34375
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
+      }
+    }
+  ]
+}

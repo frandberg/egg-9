@@ -19,7 +19,7 @@ camera: engine.camera.Orthographic,
 camera_control: engine.camera.PanZoom,
 /// Every atlas the scene names, loaded once each and unloaded together in `onDeinit`.
 atlases: engine.AtlasSet(config),
-/// The live world: one `Sprite` per entity in `demo.json`, built in `onInit`. `BatchRenderer` keeps
+/// The live world: one `Sprite` per entity in `level.json`, built in `onInit`. `BatchRenderer` keeps
 /// nothing between frames, so this is the single source of truth and `onRender` walks it.
 world: engine.EntityStore(Sprite),
 /// One body per sprite that has a collider. Its own store, written from `world` every update — see
@@ -47,17 +47,54 @@ const Sprite = struct {
 
 /// What a sprite in contact is tinted.
 const contact_tint = math.Vec4f{ .x = 1, .y = 0.3, .z = 0.3, .w = 1 };
-/// World units per second.
-const player_speed: f32 = 0.6;
+/// World units (tiles) per second.
+const player_speed: f32 = 4;
+
+/// What shows above the sky layer: its own top colour (sRGB 74, 128, 214), in the scene's linear
+/// space, so the sky has no edge to find.
+const sky_colour = engine.rendering.RenderPass.ColorClearValue{ .float = .{ 0.0685, 0.2159, 0.6724, 1 } };
+
+/// The background, back to front. The sky barely moves and stops at the horizon; the hills are bands
+/// scrolling at a quarter and half the camera's speed — the parallax under WASD is the check. Tile
+/// sizes keep the art at the sprites' density, 16 px to a world unit.
+const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engine.BackgroundPass.Layer }{
+    .{ .texture = asset_names.bg_sky, .layer = .{
+        .texture = undefined,
+        .tile_size = .{ .x = 1, .y = 8 },
+        .parallax = .{ .x = 0.05, .y = 0.05 },
+        .offset = .{ .x = 0, .y = -3 },
+        .repeat_y = false,
+    } },
+    .{ .texture = asset_names.bg_hills_far, .layer = .{
+        .texture = undefined,
+        .tile_size = .{ .x = 8, .y = 3 },
+        .parallax = .{ .x = 0.25, .y = 0.25 },
+        .offset = .{ .x = 0, .y = -3 },
+        .repeat_y = false,
+    } },
+    .{ .texture = asset_names.bg_hills_near, .layer = .{
+        .texture = undefined,
+        .tile_size = .{ .x = 8, .y = 3 },
+        .parallax = .{ .x = 0.5, .y = 0.5 },
+        .offset = .{ .x = 0, .y = -4.5 },
+        .repeat_y = false,
+    } },
+};
 
 pub fn onInit(ctx: *RuntimeContext) !Application {
     const view = try engine.WindowView.create(config, ctx, .{
-        .window = .{ .size = .{ .width = 600, .height = 600 }, .title = "sandbox" },
+        .window = .{ .size = .{ .width = 960, .height = 540 }, .title = "sandbox" },
+        // Pixel art: a texel magnified 3x stays a hard-edged square.
+        .renderer = .{ .filter = .nearest, .clear_color = sky_colour },
     });
     errdefer view.destroy();
 
     var atlases: engine.AtlasSet(config) = .init(ctx.allocator, ctx.assets());
     errdefer atlases.deinit();
+
+    for (backgrounds) |background| try ctx.assets().loadTexture(background.texture);
+    errdefer for (backgrounds) |background| ctx.assets().unload(.{ .texture = background.texture });
+    for (backgrounds) |background| try ctx.assets().waitUntilResident(.{ .texture = background.texture });
 
     var world: engine.EntityStore(Sprite) = .init(ctx.allocator);
     errdefer world.deinit();
@@ -69,7 +106,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     // Building the live world is game code: what an authored entity becomes is this app's decision.
     // One pass, because no sprite refers to another — the two-pass recipe in
     // `src/engine/scene/scene_test.zig` is what to copy the day one does.
-    var level = try engine.scene.Scene(SceneSprite).loadAsset(config, ctx.allocator, ctx.assets(), asset_names.demo);
+    var level = try engine.scene.Scene(SceneSprite).loadAsset(config, ctx.allocator, ctx.assets(), asset_names.level);
     defer level.deinit();
     for (level.entities()) |authored| {
         const quad = try atlases.resolve(authored.sprite, scene_types.placement(authored));
@@ -84,7 +121,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         if (authored.player and player == null) player = handle;
     }
 
-    const marker = try atlases.resolve(.{ .atlas = asset_names.test_atlas, .name = try .fromText("square") }, .{
+    const marker = try atlases.resolve(.{ .atlas = asset_names.platformer, .name = try .fromText("pixel") }, .{
         .position = .{ .x = 0, .y = 0, .z = 0 },
         .world_per_pixel = scene_types.world_per_pixel,
     });
@@ -94,8 +131,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .view = view,
         // `fixed_scale`, so resizing the window reveals more or less of the scene rather than
         // rescaling it.
-        .camera = .init(.{ .projection = .{ .fixed_scale = 300 } }),
-        .camera_control = .{ .zoom_range = .{ 30, 2400 } },
+        .camera = .init(.{ .projection = .{ .fixed_scale = scene_types.pixels_per_unit } }),
+        .camera_control = .{ .pan_speed = 8, .zoom_range = .{ 12, 192 } },
         .atlases = atlases,
         .world = world,
         .physics = physics,
@@ -110,6 +147,7 @@ pub fn onDeinit(self: *Application) void {
     self.physics.deinit();
     self.world.deinit();
     self.atlases.deinit();
+    for (backgrounds) |background| self.runtime_ctx.assets().unload(.{ .texture = background.texture });
     self.view.destroy();
 }
 
@@ -144,7 +182,7 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
 /// Write every sprite's transform into its body, ask the physics world what overlaps, and show it:
 /// both sprites in a contact turn red, and a bar from the second body points along the normal.
 ///
-/// The spinning bolt has a box collider, so its contacts exercise a rotating box against the player's
+/// The spinning saw has a box collider, so its contacts exercise a rotating box against the player's
 /// circle as it turns.
 fn detectContacts(self: *Application) !void {
     var it = self.world.iterator();
@@ -162,9 +200,9 @@ fn detectContacts(self: *Application) !void {
         const b = self.physics.get(contact.b).?;
         var bar = self.marker;
         bar.transform = .{
-            .translation = .{ .x = b.position.x + contact.normal.x * 0.06, .y = b.position.y + contact.normal.y * 0.06, .z = 0.01 },
+            .translation = .{ .x = b.position.x + contact.normal.x * 0.4, .y = b.position.y + contact.normal.y * 0.4, .z = 0.01 },
             .rotation = std.math.atan2(contact.normal.y, contact.normal.x),
-            .scale = .{ .x = 0.12, .y = 0.008 },
+            .scale = .{ .x = 0.8, .y = 0.08 },
         };
         try self.contact_markers.append(self.runtime_ctx.allocator, bar);
     }
@@ -182,6 +220,13 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
 }
 
 pub fn onRender(self: *Application, frame: engine.Frame) !void {
+    // Back to front. Resolved every frame, as assets are meant to be (see `Assets`); a layer that is
+    // not resident is skipped rather than holding up the frame.
+    for (backgrounds) |background| {
+        var layer = background.layer;
+        layer.texture = self.runtime_ctx.assets().texture(background.texture) orelse continue;
+        try self.view.renderer.drawBackground(layer);
+    }
     // The order quads are handed over in is not the order they are drawn in — `render` sorts by depth
     // and culls against the camera — so this walks the store however it likes.
     var it = self.world.constIterator();

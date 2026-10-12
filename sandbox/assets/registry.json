@@ -42,24 +42,6 @@
     }
   },
   {
-    "name": "test_atlas",
-    "uuid": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-    "source_path": "atlases/test_atlas.json",
-    "metadata": {
-      "atlas": {
-        "color_space": "srgb"
-      }
-    }
-  },
-  {
-    "name": "demo",
-    "uuid": "47611382-7661-40dd-ae28-defc3e87b3bc",
-    "source_path": "scenes/demo.json",
-    "metadata": {
-      "scene": {}
-    }
-  },
-  {
     "name": "platformer",
     "uuid": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
     "source_path": "atlases/platformer.json",
@@ -97,6 +79,14 @@
       "texture": {
         "color_space": "srgb"
       }
+    }
+  },
+  {
+    "name": "level",
+    "uuid": "03a49888-439c-43af-a4ce-9197ceb51870",
+    "source_path": "scenes/level.json",
+    "metadata": {
+      "scene": {}
     }
   }
 ]

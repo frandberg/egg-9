@@ -13,7 +13,7 @@
 const engine = @import("egg-9");
 const math = engine.math;
 
-/// An **authored** sprite: what `assets/scenes/demo.json` holds, and all a level editor edits. What
+/// An **authored** sprite: what `assets/scenes/level.json` holds, and all a level editor edits. What
 /// each entity in the file is *for* is recorded in `sandbox/CLAUDE.md`, since JSON cannot say it.
 pub const Entity = struct {
     /// `z` is depth: farther is larger, and `BatchRenderer` draws farthest first.
@@ -29,10 +29,14 @@ pub const Entity = struct {
     player: bool = false,
 };
 
-/// World units per atlas pixel: a 48px sprite is 0.16 units, about 48 screen pixels at the starting
-/// zoom, and eight fit across the view with gaps. Here rather than in the app because the editor must
-/// draw sprites at the size the game does.
-pub const world_per_pixel: f32 = 1.0 / 300.0;
+/// World units per atlas pixel: a 16 px tile is one world unit, so a level is laid out on a whole-
+/// number grid. Here rather than in the app because the editor must draw sprites at the size the
+/// game does.
+pub const world_per_pixel: f32 = 1.0 / 16.0;
+
+/// Screen pixels per world unit at the starting zoom: three per art pixel. A whole multiple, so
+/// nearest-filtered art pixels stay square and even; zooming away from it is allowed and uneven.
+pub const pixels_per_unit: f32 = 48;
 
 /// How an entity is drawn: the sprite, and where.
 pub fn placement(entity: Entity) engine.SpritePlacement {
