@@ -10,8 +10,10 @@
           "y": 0.1,
           "z": 0.4
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "checker",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "checker"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -29,8 +31,10 @@
           "y": 0.75,
           "z": 0.5
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "star",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "star"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -48,8 +52,10 @@
           "y": 0.75,
           "z": 0.5
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "ring",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "ring"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -67,8 +73,10 @@
           "y": -0.45,
           "z": 0.3
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "gear",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "gear"
+        },
         "tint": {
           "x": 0.3,
           "y": 1,
@@ -86,8 +94,10 @@
           "y": 0.75,
           "z": 0.5
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "circle",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "circle"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -105,8 +115,10 @@
           "y": 0.75,
           "z": 0.5
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "diamond",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "diamond"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -124,8 +136,10 @@
           "y": 0.75,
           "z": 0.5
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "triangle",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "triangle"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -143,8 +157,10 @@
           "y": 0.75,
           "z": 0.5
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "square",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "square"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -162,8 +178,10 @@
           "y": 0.1,
           "z": 0.8
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "heart",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "heart"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -181,8 +199,10 @@
           "y": 0.75,
           "z": 0.5
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "cross",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "cross"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -200,8 +220,10 @@
           "y": -0.45,
           "z": 0.95
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "bolt",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "bolt"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -219,8 +241,10 @@
           "y": -0.45,
           "z": 0.2
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "moon",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "moon"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -238,8 +262,10 @@
           "y": 0.1,
           "z": 0.2
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "ring",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "ring"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -257,8 +283,10 @@
           "y": 0.75,
           "z": 0.5
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "arrow",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "arrow"
+        },
         "tint": {
           "x": 1,
           "y": 1,
@@ -276,8 +304,10 @@
           "y": 0.1,
           "z": 0.4
         },
-        "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
-        "sprite": "bars",
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "bars"
+        },
         "tint": {
           "x": 1,
           "y": 1,

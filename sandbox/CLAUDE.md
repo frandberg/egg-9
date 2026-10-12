@@ -12,7 +12,7 @@ implements.
   `Config` and implementing `onInit`/`onDeinit`/`onUpdate`/`onEvent`/`onRender` (the method set
   `src/core/application/reflect.zig` expects — `onInit`/`onDeinit` are required unconditionally,
   `onEvent`/`onRender` only when the corresponding service is enabled). `root.zig` wraps it as
-  `app_desc` for the runtime to consume. Game/scene data (camera, batch renderer) lives here, owned
+  `app_desc` for the runtime to consume. Game/scene data (camera, view, live world) lives here, owned
   by the app. The asset *manager* does not: the app names assets by uuid and gets them from
   `ctx.assets()`.
   - **`sandbox/assets/` is the asset tree with `registry.json` at its root**, which is what makes
@@ -26,25 +26,39 @@ implements.
       reads from the format.
     - Every one declares `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
       why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
+- **The sandbox is the engine's feature test bed, and its app code is only engine calls plus game
+  logic.** Every new engine feature gets exercised here, through the same public surface a game
+  would use. Anything an app would otherwise write as plumbing — the window/surface/target/renderer
+  chain, atlas ownership, sprite resolution, scene loading, camera control — belongs in the engine,
+  and this file's `Application.zig` is the check: if a feature needs scaffolding here, the engine is
+  missing an API. It went from 398 lines to 125 when `WindowView`, `AtlasSet`, `SpriteRef`,
+  `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` arrived, and the first frame's quads
+  (transform, source rect, rotation flag, tint) were diffed identical against the version it
+  replaced.
+  - **The stress path is gone.** It generated N quads per frame to measure `BatchRenderer`, behind a
+    `TEMPORARY` constant that was 0. A benchmark is not a feature test, and the numbers it produced
+    are recorded in `src/engine/CLAUDE.md`; re-measuring means writing a benchmark, not reviving a
+    switch in the sample app.
 - **The scene is data: `assets/scenes/demo.json`, loaded in `onInit` by game code.** `SceneSprite`
-  is the *authored* type the file holds — position, atlas, sprite *name*, tint, spin speed — and
-  `Sprite` is the *live* type the frame works on, with a resolved texture and texture coordinates.
-  `spawnScene` turns one into the other: load the scene asset, `Scene.parse` it, load each atlas it
-  names, resolve each sprite by name with `atlas.layout.find`, and create the live sprite in an
-  `engine.EntityStore`. It is the full example of the authored → live pattern described in
-  `src/engine/CLAUDE.md`.
+  is the *authored* type the file holds — position, a `SpriteRef` (atlas + sprite *name*), tint,
+  spin speed — and `Sprite` is the *live* type the frame works on: a resolved `BatchRenderer.Quad`
+  plus the spin. `onInit` loads the scene with `Scene.loadAsset`, resolves each `SpriteRef` through
+  an `AtlasSet` (which loads each atlas once and unloads them all in `onDeinit`), and creates the
+  live sprite in an `engine.EntityStore`. It is the full example of the authored → live pattern
+  described in `src/engine/CLAUDE.md`.
   - **No `onSceneLoad` callback, deliberately.** The game asks for the scene and has it on the next
     line, because `loadScene` is synchronous; a callback fired from inside that call would hand back
     what the game just asked for. A load callback belongs with *asynchronous* scene requests, where
     only the runtime knows when a load finishes — see the root `CLAUDE.md`.
-  - **Sprites are named, not indexed.** `"bolt"` survives the atlas being re-exported in another
-    order; the generated `test_atlas_sprites.bolt` index is for code, not for data that outlives a
-    build.
+  - **Sprites are named, not indexed** — `SpriteRef` holds the name. `"bolt"` survives the atlas
+    being re-exported in another order; the generated `test_atlas_sprites.bolt` index is for code,
+    not for data that outlives a build.
   - **One spawn pass**, because no sprite refers to another. The two-pass recipe in
     `src/engine/scene/scene_test.zig` is what to copy the day one does.
   - It was verified to reproduce the hand-placed world it replaced exactly: a first-frame dump of
     every quad (transform, source rect, rotation flag, tint) diffed identical against the old code,
-    and re-saving the parsed scene reproduces `demo.json` byte for byte.
+    and re-saving the parsed scene reproduces `demo.json` byte for byte. The same dump was diffed
+    again when `atlas`/`sprite` became one nested `sprite` object.
 - **What each sprite in `demo.json` is for** — JSON has nowhere to say it, and these are fixtures,
   not decoration:
   - **The row of eight at `y = 0.75`** (circle through star): purely to show the atlas page reads

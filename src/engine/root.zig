@@ -45,6 +45,9 @@ pub const SceneTarget = @import("rendering/SceneTarget.zig");
 /// Draws a `SceneTarget` over the whole of another target — the scene-to-screen blit, and where
 /// post-processing belongs.
 pub const FullscreenPass = @import("rendering/FullscreenPass.zig");
+/// A window plus the standard chain drawing a 2D scene into it — surface, `SceneTarget`,
+/// `BatchRenderer`, `FullscreenPass` — created, resized and torn down together.
+pub const WindowView = @import("rendering/WindowView.zig");
 /// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
 /// and loaded in. See `scene/scene.zig` for the authored/live split.
 pub const scene = @import("scene/scene.zig");
@@ -75,6 +78,7 @@ test {
     _ = @import("rendering/FullscreenPass.zig");
     _ = @import("rendering/SceneTarget.zig");
     _ = @import("rendering/TextureTable.zig");
+    _ = @import("rendering/WindowView.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("scene/scene.zig");

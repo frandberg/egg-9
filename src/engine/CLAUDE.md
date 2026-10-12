@@ -1,9 +1,11 @@
 # src/engine/
 
-Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in four
-directories: `camera/`; `rendering/` holding `BatchRenderer`, `FullscreenPass`, `SceneTarget` and
-`TextureTable` flat beside a shared `rendering/shaders/`; `scene/`, authored scene data and its file
-format; and `entities/`, the optional `EntityStore` for live entities. The engine re-exports `core`'s
+Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in five
+directories: `camera/` (the camera and the opt-in `PanZoom` controller); `rendering/` holding
+`BatchRenderer`, `FullscreenPass`, `SceneTarget`, `TextureTable` and `WindowView` flat beside a
+shared `rendering/shaders/`; `scene/`, authored scene data and its file format; `entities/`, the
+optional `EntityStore` for live entities; and `sprite/`, `SpriteRef` and `AtlasSet`. `time.zig`
+holds `seconds`. The engine re-exports `core`'s
 interfaces alongside its own.
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
@@ -97,8 +99,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   separate allocations. What it cost was a second copy of data the entity already owns, a `QuadId` the
   entity had to carry, and a mirroring discipline where an entity mutation that forgot to write
   through left two sources of truth disagreeing. Scene data belongs to whoever owns the entities;
-  see `sandbox/src/Application.zig`, whose flat `Sprite` array is the shape entity storage is
-  headed for.
+  see `sandbox/src/Application.zig`, whose live sprites in an `EntityStore` each hold the `Quad`
+  they submit.
   - **The draw buffer is scratch, not storage.** `draws` lives on the renderer only to
     keep its capacity across frames, exactly as `order` does. Nothing holds an index into it past a
     frame, which is the whole difference from the store it replaced — no generations, no free list,
@@ -361,6 +363,59 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     quad path needs its V inversion because `orthographic` negates Y so world +y is up; the
     triangle writes NDC directly and needs none.
 
+## Helpers an app would otherwise write: `WindowView`, `AtlasSet`, `SpriteRef`, `PanZoom`
+
+The sandbox is the check on these: its `Application.zig` is meant to be engine calls plus game logic,
+and every one of these replaced code that was plumbing there (see `sandbox/CLAUDE.md`). The rule that
+admits one: **it is the same code in every app, and getting it wrong fails silently.** The rule that
+keeps one out: it decides something only the game can — which is why there is still no
+`instantiate`, and why the authored → live loop stays in game code.
+
+- **`rendering/WindowView.zig` bundles the existing pieces; it does not replace them.** Window,
+  surface, `SceneTarget` with depth, `BatchRenderer`, `FullscreenPass` — the chain every windowed app
+  built in the same order, with an errdefer per link, reverse-order teardown and two calls per resize.
+  The resize is the silent failure: missing the surface half works everywhere except Wayland.
+  - **Heap-allocated by `create`**, because the renderer holds a `*const SceneTarget` into it. The
+    sandbox boxed the target by hand and needed a field comment to say why.
+  - **The pieces stay public and usable alone**, which is the line not to cross. The golden test
+    drives them with no window, and a game wanting two renderers on one depth buffer, a
+    post-process, or a second pass builds its own chain. Folding them *into* `WindowView` would make
+    the simple case simpler and every other case impossible.
+  - **`present` is the last scene call, not the last call of the frame.** Command buffers are
+    submitted in the order they are vended, so an overlay recorded after it — an editor's UI —
+    lands on top, drawing to `surfaceTarget()`. That is why there is no overlay hook.
+  - `create` takes the app's `Config` and context, not the four services: the config is needed
+    only because `RuntimeContext` is generic over it, and it turns four arguments into one.
+    `anytype` would also work, but nothing in the engine duck-types and this is not the place to
+    start.
+- **`sprite/AtlasSet.zig` is atlas *ownership*.** `Assets` has no refcount, so whoever loads must
+  unload exactly once, and must not unload what another owner still uses. `load` is idempotent per
+  set and `deinit` unloads only what this set loaded. `resolve(SpriteRef, Placement)` does
+  load → `find` → `sprite` → size from the **untrimmed** bounds → `Atlas.Sprite.transform`, and logs
+  the unknown name, since the error alone cannot say which.
+  - **It returns a `BatchRenderer.Quad`, not an `engine.Sprite`.** A drawable sprite *is* a quad —
+    the same five fields — and a second struct with identical fields would be a mirror to keep in
+    step. The day a sprite needs more than a quad (animation frames), that is a new type with a
+    reason to exist.
+  - `quadFor` is the pure part and is what the unit tests drive, with a hand-built `Atlas.Sprite`;
+    `resolve` needs a loaded atlas and so a device.
+- **`sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus `BoundedString(32)`
+  name, which serializes by reflection as a nested object with no code of its own. Named, not
+  indexed, for the reason in `sandbox/CLAUDE.md`.
+- **`Scene.loadAsset` was declined once and admitted later; the reason changed.** It was declined
+  because "coupling `engine.scene` to the asset service buys two lines". It buys seven, and the
+  part that earns it is turning a parse failure into a log line naming the field and the entity
+  (`Diagnostics.format`). `parse` stays the bytes-taking primitive, and the helper is generic over
+  `Config` only because `Assets` is. It unloads the bytes on every path; an app that wants them kept
+  calls `parse` itself.
+- **`camera/PanZoom.zig` is a controller beside the camera, not a mode of it.** How a camera moves
+  is a gameplay decision; this is the one a debug view, a sandbox or an editor viewport wants.
+  `update` reads `Input` and `apply` does the maths on an `Intent`, so the maths is tested without
+  faking `Input`. It clamps every frame, not only after a zoom, so a range set while out of range
+  takes hold at once.
+- **`time.seconds`**: `Duration` → `f32` seconds, through `f64` because a nanosecond count stops being exact in
+  an `f32` (24-bit mantissa) past about 16.7 ms.
+
 ## scene/
 
 A game defines **two** entity types, and `engine.scene` knows only the first:
@@ -375,9 +430,10 @@ A game defines **two** entity types, and `engine.scene` knows only the first:
 - **A scene reaches the game as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
   turned into authored entities with `Scene(Authored).parse(gpa, assets.sceneBytes(handle).?, &diag)`
-  — `parse` is `load` over a fixed reader. It takes bytes rather than an `Assets`: `Assets(config)` is
-  generic over the app's config, and coupling `engine.scene` to the asset service would buy two lines.
-  The result borrows nothing from the bytes, so the game can `unload` them straight after.
+  — `parse` is `load` over a fixed reader. `parse` takes bytes rather than an `Assets`, so the
+  primitive does not depend on the asset service; `Scene.loadAsset` is the one-call path on top (see
+  the helpers section above). The result borrows nothing from the bytes, so the game can `unload`
+  them straight after.
 - **Two types, not one with transient fields.** It was one type, and keeping in-play state in it
   needed `scene_transient`, a handle↔uuid translation context threaded through the serializer, a uuid
   side table in the store and a two-pass load — all to let one struct be both the file and the game.
@@ -399,7 +455,7 @@ A game defines **two** entity types, and `engine.scene` knows only the first:
   slot for every entity before building any, so a reference may point at an entity later in the file —
   is about fifteen lines, and is pinned by `"a live world is built from a loaded scene"` in
   `scene_test.zig`, which fails if the reservation pass is folded into the build pass. The sandbox
-  (`sandbox/src/Application.zig`, `spawnScene`) is the full working example, end to end from the
+  (`sandbox/src/Application.zig`, `onInit`) is the full working example, end to end from the
   scene asset to a live `EntityStore`. A helper would
   have had to grow options for streaming, partial loads and merging, which is a library turning into a
   framework. The `src/runtime/` module plays no part either way.
