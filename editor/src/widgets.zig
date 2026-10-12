@@ -149,15 +149,14 @@ pub const Widgets = struct {
                 changed = true;
             }
         }
+        // Drawn here for their ranges, which reflection does not have: never zero, never negative.
         inspector.row("Cell size");
         // Never zero: every cell would land on one point and the bodies with it.
         changed = ig.dragFloatEx("##cell_size", &value.cell_size, 0.01, 0.01, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
         inspector.row("Friction");
         changed = ig.dragFloatEx("##friction", &value.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
-        inspector.row("Layer");
-        changed = inspector.editBits("##layer", &value.layer) or changed;
-        inspector.row("Mask");
-        changed = inspector.editBits("##mask", &value.mask) or changed;
+        // The rest — the collision layers, and whatever the component gains — are reflection's.
+        changed = inspector.editOtherFields(engine.Tilemap, value, &.{ "map", "cell_size", "friction" }) or changed;
         self.brushRows(value.map);
         return changed;
     }

@@ -684,6 +684,10 @@ keeps one out: it decides something only the game can — which is why there is 
   by hand. Skipping the per-bucket pair ordering fails the brute-force and the carried-order tests.
 - **Layer masks are symmetric**: a pair collides only when each body's mask has a bit of the other's
   layer, so neither side's settings can force a contact on the other.
+- **Layers and masks are `physics.Layers`, not `u32`**, so a tool knows a bit set by its type — the
+  inspector shows one in hex — as it knows a colour by `math.Color`. Saved as the number it holds
+  (its own `jsonStringify`/`jsonParseFromValue`), so scene files read as before; the sandbox's level
+  loads unchanged and the editor saves it byte for byte.
 - **SIMD was tried three ways and none beats the scalar pipeline; don't repeat it without new
   information.** Measured with `zig build bench-physics --release=fast` on an M4 (4 lanes), random
   circle/box mixes at constant density, against the scalar path on the same bodies:

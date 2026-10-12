@@ -73,6 +73,20 @@ pub fn Inspector(comptime Overrides: type) type {
             return self.field(T, label, value);
         }
 
+        /// The fields of `value` not named in `skip`, as rows of the table `editFields` opened — for an
+        /// override that draws some of a value's fields itself and hands the rest back to reflection,
+        /// rather than drawing every field by hand to add one row.
+        pub fn editOtherFields(self: Self, comptime T: type, value: *T, comptime skip: []const []const u8) bool {
+            const info = @typeInfo(T).@"struct";
+            var changed = false;
+            inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
+                if (attrs.@"comptime") continue;
+                if (comptime named(skip, field_name)) continue;
+                changed = self.field(FieldType, comptime title(field_name), &@field(value, field_name)) or changed;
+            }
+            return changed;
+        }
+
         fn overridden(comptime T: type) bool {
             return Overrides != void and Overrides.handles(T);
         }
@@ -185,6 +199,7 @@ pub fn Inspector(comptime Overrides: type) type {
                 .text => return editText(T, value),
                 .uuid => return editUuid(T, value),
                 .color => return editColor(value),
+                .layers => return editLayers("##value", value),
                 .vector => return axes(comptime vectorLength(T).?, @ptrCast(value), 0, 0.01),
                 .none => {},
             }
@@ -228,6 +243,16 @@ pub fn editFields(comptime T: type, value: *T) bool {
 /// `plain.edit`: a field of a table `editFields` opened.
 pub fn edit(comptime T: type, label: [:0]const u8, value: *T) bool {
     return plain.edit(T, label, value);
+}
+
+/// `plain.editOtherFields`.
+pub fn editOtherFields(comptime T: type, value: *T, comptime skip: []const []const u8) bool {
+    return plain.editOtherFields(T, value, skip);
+}
+
+fn named(comptime names: []const []const u8, comptime name: []const u8) bool {
+    for (names) |candidate| if (std.mem.eql(u8, candidate, name)) return true;
+    return false;
 }
 
 /// ImGui's width for "to the right edge": any negative width leaves that much room, and the smallest
@@ -374,17 +399,17 @@ fn editBody(label: ?[:0]const u8, body: *BodyDesc) bool {
             changed = ig.dragFloatEx("##" ++ name, &@field(body, name), 0.01, 0, 0, "%.3f", .{}) or changed;
         }
         row("Layer");
-        changed = editBits("##layer", &body.layer) or changed;
+        changed = editLayers("##layer", &body.layer) or changed;
         row("Mask");
-        changed = editBits("##mask", &body.mask) or changed;
+        changed = editLayers("##mask", &body.mask) or changed;
     }
     return changed;
 }
 
-/// A bit set — a physics layer or mask — as hex, where its bits can be read off; as a decimal a mask
-/// of everything is 4294967295.
-pub fn editBits(id: [:0]const u8, value: *u32) bool {
-    return ig.inputScalarEx(id, .u32, value, null, null, "%08X", .{ .chars_hexadecimal = true });
+/// Collision layers as hex, where their bits can be read off; as a decimal a mask of everything is
+/// 4294967295. Chosen by type (`physics.Layers`), as a colour's picker is.
+fn editLayers(id: [:0]const u8, value: *engine.physics.Layers) bool {
+    return ig.inputScalarEx(id, .u32, &value.bits, null, null, "%08X", .{ .chars_hexadecimal = true });
 }
 
 // ---- Widgets by type ----
@@ -474,12 +499,13 @@ fn editUuid(comptime T: type, value: *T) bool {
 
 /// The types with a widget of their own, recognised by identity before the structural walk — each is
 /// a struct, and would otherwise be edited field by field.
-const Special = enum { none, text, uuid, color, vector };
+const Special = enum { none, text, uuid, color, vector, layers };
 
 fn special(comptime T: type) Special {
     if (utils.isBoundedString(T)) return .text;
     if (utils.isUuid(T)) return .uuid;
     if (T == math.Color) return .color;
+    if (T == engine.physics.Layers) return .layers;
     if (vectorLength(T) != null) return .vector;
     return .none;
 }
@@ -577,6 +603,34 @@ test "an app's widget is used wherever its type is, not only at the top" {
         }
     }.draw, .{ inspector, &pickup, &sprite, &ref });
     try std.testing.expectEqual(@as(usize, 3), overrides.sprite_refs);
+}
+
+test "an override may hand the fields it does not draw back to reflection" {
+    const Overrides = struct {
+        sprite_refs: usize = 0,
+        pub fn handles(comptime T: type) bool {
+            return T == engine.SpriteRef;
+        }
+        pub fn edit(self: *@This(), comptime T: type, label: ?[:0]const u8, value: *T) bool {
+            _ = label;
+            _ = value;
+            self.sprite_refs += 1;
+            return false;
+        }
+    };
+    // Two of the overridden type: the first drawn by the caller, so only the second is reflection's.
+    const Pair = struct { first: engine.SpriteRef, second: engine.SpriteRef };
+    var overrides: Overrides = .{};
+    var pair = engine.scene.defaultValue(Pair);
+    const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
+    try testFrame(struct {
+        fn draw(i: Inspector(Overrides), p: *Pair) void {
+            if (!beginTable()) return;
+            defer ig.endTable();
+            _ = i.editOtherFields(Pair, p, &.{"first"});
+        }
+    }.draw, .{ inspector, &pair });
+    try std.testing.expectEqual(@as(usize, 1), overrides.sprite_refs);
 }
 
 test "the built-in panels and reflection draw every engine component without an override" {

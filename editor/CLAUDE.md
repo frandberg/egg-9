@@ -93,7 +93,9 @@ integration's rules.
   - **The editor's own widgets are what needs the game's assets (`widgets.zig`)**, handed to the
     inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a
     list with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map is picked by
-    name. A sprite name used to be typed, and drew nothing until it was right; an atlas was a uuid. The
+    name, its cell size and friction drawn with their ranges, and the rest handed back to reflection
+    (`inspector.editOtherFields`) — it drew all of its fields by hand once, to reach a hex widget the
+    layers now get by their type. A sprite name used to be typed, and drew nothing until it was right; an atlas was a uuid. The
     engine's `Sprite` is drawn flat — atlas, sprite, preview, tint — rather than as a row called "Ref"
     that opens. A handle the registry lacks shows as its uuid and is never loaded, which would only fail
     every frame.

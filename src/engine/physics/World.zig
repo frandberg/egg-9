@@ -1,6 +1,7 @@
 const std = @import("std");
 const math = @import("math");
 const shapes = @import("shapes.zig");
+const Layers = @import("Layers.zig");
 const narrow = @import("narrow.zig");
 const broad = @import("broad.zig");
 const entity_store = @import("../entities/entity_store.zig");
@@ -44,8 +45,8 @@ pub const BodyDesc = struct {
     sensor: bool = false,
     /// Blocks only what arrives from its top side.
     one_way: bool = false,
-    layer: u32 = 1,
-    mask: u32 = std.math.maxInt(u32),
+    layer: Layers = .{ .bits = 1 },
+    mask: Layers = .all,
     gravity_scale: f32 = 1,
     linear_damping: f32 = 0,
 
@@ -106,12 +107,12 @@ pub fn World(comptime User: type) type {
             position: Vec2f,
             /// Radians, anticlockwise. Turns a box collider and the collider's offset.
             rotation: f32 = 0,
-            /// Which layers this body is on, as bits.
-            layer: u32 = 1,
+            /// Which layers this body is on.
+            layer: Layers = .{ .bits = 1 },
             /// Which layers this body collides with. Two bodies collide only when each one's mask has
             /// a bit of the other's layer — symmetric, so neither body's settings can force a contact
             /// on the other.
-            mask: u32 = std.math.maxInt(u32),
+            mask: Layers = .all,
             /// Who moves it. Static by default, so a world used only for detection behaves as before.
             kind: Kind = .static,
             /// World units per second: what `step` will move the body by. Integrated with gravity and
@@ -199,7 +200,7 @@ pub fn World(comptime User: type) type {
             /// Fall through one-way bodies this move — a player pressing down to drop off a platform.
             pass_one_way: bool = false,
             /// Which layers block the move. The body's own `mask` is also applied.
-            mask: u32 = std.math.maxInt(u32),
+            mask: Layers = .all,
         };
 
         allocator: std.mem.Allocator,
@@ -364,7 +365,7 @@ pub fn World(comptime User: type) type {
             for (self.pairs.items) |pair| {
                 const a = self.bodies.get(self.handles.items[pair.a].toEntity()).?;
                 const b = self.bodies.get(self.handles.items[pair.b].toEntity()).?;
-                if (a.layer & b.mask == 0 or b.layer & a.mask == 0) continue;
+                if (!a.layer.overlaps(b.mask) or !b.layer.overlaps(a.mask)) continue;
                 const margin: f32 = if (horizon == 0 or a.sensor or b.sensor)
                     0
                 else
@@ -684,7 +685,7 @@ pub fn World(comptime User: type) type {
                     if (entry.handle.index == handle.index) continue;
                     const other = entry.entity;
                     if (other.sensor) continue;
-                    if (other.layer & body.mask & options.mask == 0 or body.layer & other.mask == 0) continue;
+                    if (!other.layer.overlaps(.{ .bits = body.mask.bits & options.mask.bits }) or !body.layer.overlaps(other.mask)) continue;
                     const mine = shapes.Placed.place(body.collider, body.position, body.rotation);
                     const theirs = shapes.Placed.place(other.collider, other.position, other.rotation);
                     // Normal from this body toward the other.
@@ -744,11 +745,11 @@ pub fn World(comptime User: type) type {
 
         /// Append to `hits` every body whose bounds overlap `rect` and whose layer is in `mask`, in
         /// handle order. Bounds, not shapes: a coarse query, for a trigger area or "what is near".
-        pub fn queryAabb(self: *Self, allocator: std.mem.Allocator, rect: math.AABB2f, mask: u32, hits: *std.ArrayList(BodyHandle)) !void {
+        pub fn queryAabb(self: *Self, allocator: std.mem.Allocator, rect: math.AABB2f, mask: Layers, hits: *std.ArrayList(BodyHandle)) !void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const body = entry.entity;
-                if (body.layer & mask == 0) continue;
+                if (!body.layer.overlaps(mask)) continue;
                 const bounds = shapes.Placed.place(body.collider, body.position, body.rotation).bounds();
                 if (bounds.min.x > rect.max.x or bounds.max.x < rect.min.x) continue;
                 if (bounds.min.y > rect.max.y or bounds.max.y < rect.min.y) continue;
@@ -760,11 +761,11 @@ pub fn World(comptime User: type) type {
         /// What an editor's click-to-select or a game's mouse picking wants; ordering by depth is the
         /// caller's, since the world has no notion of draw order.
         /// `allocator` is the one `hits` was built with, which need not be the world's.
-        pub fn queryPoint(self: *Self, allocator: std.mem.Allocator, point: Vec2f, mask: u32, hits: *std.ArrayList(BodyHandle)) !void {
+        pub fn queryPoint(self: *Self, allocator: std.mem.Allocator, point: Vec2f, mask: Layers, hits: *std.ArrayList(BodyHandle)) !void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const body = entry.entity;
-                if (body.layer & mask == 0) continue;
+                if (!body.layer.overlaps(mask)) continue;
                 if (!shapes.Placed.place(body.collider, body.position, body.rotation).containsPoint(point)) continue;
                 try hits.append(allocator, .fromEntity(entry.handle));
             }
@@ -834,8 +835,8 @@ test "a body from a description carries every authored field, and its placement 
         .kind = .dynamic,
         .sensor = true,
         .one_way = true,
-        .layer = 4,
-        .mask = 6,
+        .layer = .{ .bits = 4 },
+        .mask = .{ .bits = 6 },
         .gravity_scale = 0.5,
         .linear_damping = 3,
     };
@@ -869,17 +870,17 @@ test "layers filter symmetrically" {
     defer world.deinit();
 
     var player = circleBody(0, 0, 1, 1);
-    player.layer = 0b01;
+    player.layer = .{ .bits = 0b01 };
     var ghost = circleBody(0.5, 0, 1, 2);
-    ghost.layer = 0b10;
+    ghost.layer = .{ .bits = 0b10 };
     // The ghost ignores players; the player would collide with anything. Neither side alone can force
     // a contact, so there is none.
-    ghost.mask = 0b10;
+    ghost.mask = .{ .bits = 0b10 };
     _ = try world.add(player);
     const ghost_handle = try world.add(ghost);
     try std.testing.expectEqual(@as(usize, 0), (try world.findContacts()).len);
 
-    world.get(ghost_handle).?.mask = 0b01;
+    world.get(ghost_handle).?.mask = .{ .bits = 0b01 };
     try std.testing.expectEqual(@as(usize, 1), (try world.findContacts()).len);
 }
 
@@ -930,7 +931,7 @@ test "a point query finds the bodies containing the point, filtered by layer" {
         .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 0.25 } } } },
         .position = .{ .x = 0, .y = 0 },
         .rotation = std.math.pi / 2.0,
-        .layer = 0b10,
+        .layer = .{ .bits = 0b10 },
         .user = 2,
     };
     const upright = try world.add(boxed);
@@ -939,13 +940,13 @@ test "a point query finds the bodies containing the point, filtered by layer" {
 
     var hits: std.ArrayList(BodyHandle) = .empty;
     defer hits.deinit(std.testing.allocator);
-    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 0.5 }, std.math.maxInt(u32), &hits);
+    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 0.5 }, .all, &hits);
     try std.testing.expectEqual(@as(usize, 2), hits.items.len);
     try std.testing.expect(hits.items[0].eql(near));
     try std.testing.expect(hits.items[1].eql(upright));
 
     hits.clearRetainingCapacity();
-    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 1.5 }, 0b01, &hits);
+    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 1.5 }, .{ .bits = 0b01 }, &hits);
     // Inside the upright box only, and that box is not on layer 0b01.
     try std.testing.expectEqual(@as(usize, 0), hits.items.len);
 }

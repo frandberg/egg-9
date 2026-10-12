@@ -91,7 +91,16 @@ first user; any app may import it.
     shape and size, offset, sensor and one-way, with material and filtering under a collapsed
     "Advanced". Reflection showed the rotation in radians, the shape as a union with a zero-sized
     payload on every switch, and the mask as 4294967295. Switching shape now keeps the size (a circle
-    becomes the box around it); layers and masks are hex.
+    becomes the box around it).
+  - **Collision layers are hex, by their type, `physics.Layers`** — wherever one is, in the body panel
+    or by reflection in any component. They were `u32`s, which reflection showed in decimal, so the
+    hex widget (`editBits`) had to be exported and the editor's tilemap widget drew every one of its
+    fields by hand to use it.
+  - **An override can draw some of a value's fields and hand the rest back** (`editOtherFields`,
+    rows of the table already open, the named fields skipped). The editor's tilemap widget draws its
+    map picker, the two fields that need a range reflection does not have, and the brush; whatever
+    else the component holds — its layers, and any field it gains — is reflection's. The test counts
+    an overridden field drawn by the caller and fails when the skip list is ignored.
   - **Axes are coloured red, green, blue** — X, Y, Z as every 3D tool and gizmo colours them — each a
     button that puts that axis back (0 for a position, 1 for a scale) beside its drag field. Every
     `Vec2f`/`Vec3f` gets them, so a collider's offset reads like a position.
