@@ -168,6 +168,29 @@ pub fn worldBounds(self: Orthographic, target_size: math.Size2Du) math.AABB2f {
     };
 }
 
+/// The world point under `pixel`, on a target of `target_size` — pixels from the target's top-left,
+/// as a render target is addressed. What picking with the mouse needs.
+///
+/// A cursor position from the window system is in **screen coordinates**, not pixels; scale it by
+/// `framebufferSize / windowSize` first, or on a high-DPI display every pick lands at half the
+/// distance from the corner.
+///
+/// The inverse of `viewProjectionMatrix` for points on the camera's plane, written out rather than
+/// by inverting the matrix: pixel → NDC → view space (undoing the projection's Y negation, so world
+/// +y stays up) → world through `world_matrix`, which carries the camera's own rotation and scale.
+pub fn screenToWorld(self: Orthographic, pixel: math.Vec2f, target_size: math.Size2Du) math.Vec2f {
+    const width: f32 = @floatFromInt(target_size.width);
+    const height: f32 = @floatFromInt(target_size.height);
+    const extent = self.visibleExtent(target_size);
+    const view_x = (pixel.x / width * 2.0 - 1.0) * extent.width * 0.5;
+    const view_y = -(pixel.y / height * 2.0 - 1.0) * extent.height * 0.5;
+    const m = self.world_matrix;
+    return .{
+        .x = m[0][0] * view_x + m[1][0] * view_y + m[3][0],
+        .y = m[0][1] * view_x + m[1][1] * view_y + m[3][1],
+    };
+}
+
 pub fn viewProjectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4f {
     return math.Matrix.mulMat(self.projectionMatrix(target_size), self.view_matrix);
 }
@@ -356,4 +379,31 @@ test "clampZoom holds the scalar in range without naming the variant" {
     fitted.clampZoom(4.0, 16.0);
     try std.testing.expectEqual(@as(f32, 4.0), fitted.zoomScalar());
     try std.testing.expect(fitted.projection == .fit_height);
+}
+
+test "screenToWorld inverts the matrix the shader projects with" {
+    // Rotated, scaled and offset, so every term of the inverse is exercised; checked against the real
+    // `viewProjectionMatrix` rather than against a re-derivation of the same arithmetic.
+    const camera = Orthographic.init(.{
+        .projection = .{ .fixed_scale = 120 },
+        .transform = .{ .translation = .{ .x = 3, .y = -2, .z = 0 }, .rotation = 0.7, .scale = .{ .x = 1.5, .y = 1.5 } },
+    });
+    const size = math.Size2Du{ .width = 640, .height = 360 };
+    const view_projection = camera.viewProjectionMatrix(size);
+
+    const world = math.Vec3f{ .x = 3.4, .y = -1.1, .z = 0 };
+    const clip = math.Matrix.mulVecAffine(view_projection, world);
+    const pixel = math.Vec2f{ .x = (clip.x + 1) * 0.5 * 640, .y = (clip.y + 1) * 0.5 * 360 };
+
+    const back = camera.screenToWorld(pixel, size);
+    try std.testing.expectApproxEqAbs(world.x, back.x, 1e-4);
+    try std.testing.expectApproxEqAbs(world.y, back.y, 1e-4);
+}
+
+test "the top-left pixel is up and to the left of the camera" {
+    const camera = Orthographic.init(.{ .projection = .{ .fit_height = 2 } });
+    const corner = camera.screenToWorld(.{ .x = 0, .y = 0 }, .{ .width = 200, .height = 100 });
+    // fit_height 2 on a 2:1 target: four units wide, two tall, centred on the origin.
+    try std.testing.expectApproxEqAbs(@as(f32, -2), corner.x, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), corner.y, 1e-6);
 }
