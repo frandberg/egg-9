@@ -1,10 +1,11 @@
 # src/engine/
 
-Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in five
+Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in six
 directories: `camera/` (the camera and the opt-in `PanZoom` controller); `rendering/` holding
 `BatchRenderer`, `FullscreenPass`, `SceneTarget`, `TextureTable` and `WindowView` flat beside a
 shared `rendering/shaders/`; `scene/`, authored scene data and its file format; `entities/`, the
-optional `EntityStore` for live entities; and `sprite/`, `SpriteRef` and `AtlasSet`. `time.zig`
+optional `EntityStore` for live entities; `sprite/`, `SpriteRef` and `AtlasSet`; and `physics/`,
+2D collision detection. `time.zig`
 holds `seconds`. The engine re-exports `core`'s
 interfaces alongside its own.
 
@@ -428,6 +429,51 @@ keeps one out: it decides something only the game can — which is why there is 
   takes hold at once.
 - **`time.seconds`**: `Duration` → `f32` seconds, through `f64` because a nanosecond count stops being exact in
   an `f32` (24-bit mantissa) past about 16.7 ms.
+
+## physics/
+
+- **Collision detection only, deliberately first.** `World(User).findContacts` reports every
+  overlapping pair with a unit normal (from `a` toward `b`) and a penetration depth, and moves
+  nothing. What a contact means — a trigger, damage, a pickup, a push apart — is the game's call, and
+  detection is useful on its own for all of those. Dynamics (velocity, integration, resolution) is
+  next and builds on exactly these contacts: the normal and depth are what a positional correction
+  needs, which is why detection computes them now rather than a bare "overlaps" bool.
+- **A subsystem-local store**, per the root `CLAUDE.md`. The world keeps its own position and shape
+  per body, and the game writes positions in with `setTransform` each frame. Reading a game's entity
+  store directly would tie physics to one entity layout. `User` is what comes back with a contact —
+  the sandbox uses `EntityHandle` — so the game needs no reverse map. Bodies live in an
+  `EntityStore(Body)` for the generational handles, behind a distinct `BodyHandle` type so a body
+  handle and an entity handle cannot be swapped.
+- **Colliders ignore the body's scale; rotation applies.** A body's transform is usually a sprite's,
+  and a sprite's scale is its *visual* size — padded, trimmed, animated. Deriving the collider from it
+  would let art changes move gameplay, which is why Box2D, Chipmunk and Godot give shapes their own
+  dimensions. `Collider` is plain data (`shape` union plus a rotated `offset`), so it sits on an
+  authored entity type as a `?Collider` and serializes by reflection.
+- **Two shapes, circle and box.** A box turns with its body; there is no separate AABB shape, because
+  one ignoring its body's rotation would disagree with the sprite drawn there. Polygons and capsules
+  slot into `Shape` and `narrow.collide` when something needs them.
+- **Touching is not a contact.** The narrow phase demands positive depth, so boxes resting edge to edge
+  report nothing — no flicker at exactly zero, and what a resting stack wants. The broad phase is
+  inclusive on touching edges, so it never drops a pair the narrow phase would accept.
+- **Box-box is SAT over all four face normals**, which for two rectangles is the exact test, not an
+  approximation. Testing only one box's axes misses a diamond off a square's corner — overlapping
+  bounds and overlapping projections on the square's axes, separated only by the diamond's 45° face.
+  `"a diamond off a square's corner is separated by the diamond's own face"` pins it, and fails when
+  the loop is cut to `axes[0..2]`.
+- **The broad phase is sort-and-sweep on x, not a spatial hash.** No tuning knob: a hash needs a cell
+  size that is wrong for any world mixing large and small bodies, and a tree earns its upkeep through
+  incremental updates this does not do — everything is rebuilt per query. It degrades when many
+  bodies share an x-range; a second axis or a tree is the answer then. Pinned against brute force on
+  200 random boxes.
+- **Deterministic, and the order is part of the contract.** Contacts come out sorted by `(a, b)` handle
+  index, independent of where bodies are in space (the sweep's own order is not). That makes the
+  results reproducible, and makes "started touching" events a linear merge of two calls' results — the
+  world tracks no begin/stay/end state of its own, which would go stale the moment a game moved a body
+  by hand. Removing the pair sort fails both the brute-force and the ordering tests.
+- **Layer masks are symmetric**: a pair collides only when each body's mask has a bit of the other's
+  layer, so neither side's settings can force a contact on the other.
+- `queryPoint` returns every body containing a point, in handle order. Draw order is the caller's — the
+  world has no notion of it — so an editor picking the topmost sprite sorts the hits itself.
 
 ## scene/
 

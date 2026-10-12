@@ -79,3 +79,16 @@ implements.
     which in a uuid-ordered file is no particular order at all, so the sort is the only thing putting
     it there. It also has `spin_speed: 0.6`: without something animated, the vertex buffer receives
     identical bytes every frame, which is what once made a single-buffered write race invisible.
+- **Physics: colliders are authored, contacts are shown.** `SceneSprite.collider` is an optional
+  `engine.physics.Collider` and `player` marks the sprite the arrow keys move (the yellow star). Every
+  update writes each sprite's transform into its body, calls `findContacts`, tints both sprites of
+  every contact red, and draws a thin bar from the second body along the normal — so a normal pointing
+  the wrong way is visible, not just a contact's existence.
+  - **The spinning `bolt` has a box collider** on purpose: its contacts exercise a *rotating* box
+    against the player's circle, and the normal visibly turns with it. Verified by a temporary run with
+    the player placed on the bolt: depth 0.09 (0.02 to the face plus the 0.07 radius, which is the
+    hand-derived answer) and a normal rotating 0.01 rad per frame with the box.
+  - Circles, squares, the gear and the checker carry colliders; the rest are decoration, which keeps
+    `collider: null` exercised in the file too.
+  - `demo.json` is written in exactly the shape `Scene.save` produces — every field present,
+    `null`/`false` explicit, no trailing newline — so an editor's first save of it is a no-op diff.

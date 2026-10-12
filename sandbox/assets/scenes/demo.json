@@ -20,7 +20,22 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.07,
+                "y": 0.07
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
       }
     },
     {
@@ -41,7 +56,9 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
       }
     },
     {
@@ -62,7 +79,9 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
       }
     },
     {
@@ -83,7 +102,19 @@
           "z": 0.3,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "circle": {
+              "radius": 0.075
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
       }
     },
     {
@@ -104,7 +135,19 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "circle": {
+              "radius": 0.07
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
       }
     },
     {
@@ -125,7 +168,9 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
       }
     },
     {
@@ -146,7 +191,9 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
       }
     },
     {
@@ -167,7 +214,22 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.07,
+                "y": 0.07
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
       }
     },
     {
@@ -188,7 +250,9 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
       }
     },
     {
@@ -209,7 +273,9 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
       }
     },
     {
@@ -230,7 +296,22 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0.6
+        "spin_speed": 0.6,
+        "collider": {
+          "shape": {
+            "box": {
+              "half_extents": {
+                "x": 0.04,
+                "y": 0.075
+              }
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": false
       }
     },
     {
@@ -251,7 +332,9 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
       }
     },
     {
@@ -272,7 +355,42 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
+      }
+    },
+    {
+      "uuid": "ec77595a-71bb-4a2e-a707-85cc49c6a28b",
+      "data": {
+        "position": {
+          "x": 0,
+          "y": -0.1,
+          "z": 0.1
+        },
+        "sprite": {
+          "atlas": "d59e327f-32b6-4f67-b0e7-aace34e54c1d",
+          "name": "star"
+        },
+        "tint": {
+          "x": 1,
+          "y": 0.85,
+          "z": 0.3,
+          "w": 1
+        },
+        "spin_speed": 0,
+        "collider": {
+          "shape": {
+            "circle": {
+              "radius": 0.07
+            }
+          },
+          "offset": {
+            "x": 0,
+            "y": 0
+          }
+        },
+        "player": true
       }
     },
     {
@@ -293,7 +411,9 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
       }
     },
     {
@@ -314,7 +434,9 @@
           "z": 1,
           "w": 1
         },
-        "spin_speed": 0
+        "spin_speed": 0,
+        "collider": null,
+        "player": false
       }
     }
   ]
