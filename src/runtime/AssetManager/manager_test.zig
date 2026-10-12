@@ -18,12 +18,18 @@ const scene_bytes =
     \\]}
 ;
 
+const tilemap_bytes =
+    \\{"format":"egg9.tilemap","version":1,"atlas":"23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8","width":2,"height":1,
+    \\ "palette":[{"sprite":"ground_top","solid":true}],"cells":[1,0]}
+;
+
 const registry_json =
-    \\[{"name":"demo","uuid":"8a6f2c1e-3b4d-4e5f-9a0b-1c2d3e4f5a6b","source_path":"scenes/demo.json","metadata":{"scene":{}}}]
+    \\[{"name":"demo","uuid":"8a6f2c1e-3b4d-4e5f-9a0b-1c2d3e4f5a6b","source_path":"scenes/demo.json","metadata":{"scene":{}}},
+    \\ {"name":"ground","uuid":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d","source_path":"tilemaps/ground.json","metadata":{"tilemap":{}}}]
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
-/// scene it names. Returns the root's path relative to the working directory, which is where
+/// scene and tilemap it names. Returns the root's path relative to the working directory, which is where
 /// `std.testing.tmpDir` puts it.
 fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]const u8 {
     const registry = try asset.Registry.parse(arena, registry_json);
@@ -35,6 +41,8 @@ fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]const
     try tmp.dir.writeFile(testing.io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
     try tmp.dir.createDirPath(testing.io, "scenes");
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "scenes/demo.json", .data = scene_bytes });
+    try tmp.dir.createDirPath(testing.io, "tilemaps");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "tilemaps/ground.json", .data = tilemap_bytes });
 
     return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
 }
@@ -87,4 +95,34 @@ test "a scene the manifest does not name is not found" {
     const unknown: asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_000000000099);
     try testing.expectError(error.AssetNotFound, manager.loadScene(unknown));
     try testing.expectEqual(null, manager.sceneBytes(unknown));
+}
+
+const ground: asset.TilemapHandle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2a3b4c5d);
+
+test "a tilemap asset is parsed on load, resident until unload, and missing when unnamed" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    try testing.expectEqual(null, manager.tilemap(ground));
+    try manager.loadTilemap(ground);
+    const map = manager.tilemap(ground).?;
+    try testing.expectEqual(@as(u32, 2), map.width);
+    try testing.expectEqualStrings("ground_top", map.tile(0, 0).?.sprite);
+    try testing.expectEqual(null, map.tile(1, 0));
+
+    // Idempotent: the same parse, not a second one.
+    try manager.loadTilemap(ground);
+    try testing.expectEqual(map, manager.tilemap(ground).?);
+
+    manager.unload(.{ .tilemap = ground });
+    try testing.expectEqual(null, manager.tilemap(ground));
+
+    const unknown: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_000000000099);
+    try testing.expectError(error.AssetNotFound, manager.loadTilemap(unknown));
 }

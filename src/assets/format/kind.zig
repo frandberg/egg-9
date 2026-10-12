@@ -4,6 +4,7 @@ const texture = @import("texture.zig");
 const shader = @import("shader.zig");
 const atlas = @import("atlas.zig");
 const scene = @import("scene.zig");
+const tilemap = @import("tilemap.zig");
 
 pub const Kind = enum {
     texture,
@@ -13,6 +14,8 @@ pub const Kind = enum {
     atlas,
     /// Authored entities, in `engine.scene`'s JSON format. Read by the game as bytes; see `scene.zig`.
     scene,
+    /// A grid of atlas sprites, in `tilemap.zig`'s format. Parsed by the build and the loader alike.
+    tilemap,
 
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
@@ -28,4 +31,5 @@ pub const MetaData = union(Kind) {
     shader: shader.MetaData,
     atlas: atlas.MetaData,
     scene: scene.MetaData,
+    tilemap: tilemap.MetaData,
 };

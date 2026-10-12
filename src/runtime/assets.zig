@@ -27,6 +27,8 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
             .shaderCode = &shaderCode,
             .loadScene = &loadScene,
             .sceneBytes = &sceneBytes,
+            .loadTilemap = &loadTilemap,
+            .tilemap = &tilemap,
             .unload = &unload,
         };
 
@@ -73,6 +75,16 @@ fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
         fn sceneBytes(ctx: *anyopaque, handle: asset.SceneHandle) ?[]const u8 {
             const runtime: *Runtime = @ptrCast(@alignCast(ctx));
             return runtime.asset_manager.sceneBytes(handle);
+        }
+
+        fn loadTilemap(ctx: *anyopaque, handle: asset.TilemapHandle) anyerror!void {
+            const runtime: *Runtime = @ptrCast(@alignCast(ctx));
+            return runtime.asset_manager.loadTilemap(handle);
+        }
+
+        fn tilemap(ctx: *anyopaque, handle: asset.TilemapHandle) ?*const asset.tilemap {
+            const runtime: *Runtime = @ptrCast(@alignCast(ctx));
+            return runtime.asset_manager.tilemap(handle);
         }
 
         fn unload(ctx: *anyopaque, handle: asset.Handle) void {

@@ -168,6 +168,22 @@ fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []cons
     };
 }
 
+/// Parses a tilemap at configure time, so a malformed one fails `zig build` with the format's own
+/// error name rather than failing the game at load. The format is pure `std` (`format/tilemap.zig`),
+/// which is what lets the build check it at all — unlike a scene, whose format is the engine's. The
+/// sprite names are not checked here: that needs the atlas's layout, and a tilemap names its atlas by
+/// uuid, which only the registry tool resolves.
+fn checkTilemap(b: *std.Build, registry_path: []const u8, source_path: []const u8) void {
+    const path = b.pathJoin(&.{ anchor(registry_path), source_path });
+    b.dependOnFileContents(b.path(path));
+    const bytes = b.root.root_dir.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(max_source_bytes)) catch |err| {
+        std.debug.panic("failed to read tilemap '{s}': {t}", .{ path, err });
+    };
+    _ = format.tilemap.parse(b.allocator, bytes) catch |err| {
+        std.debug.panic("tilemap '{s}' is malformed: {t}", .{ path, err });
+    };
+}
+
 /// Adds every registry entry's artifact to `merged`, at the path `manifest.json` will name it.
 ///
 /// Deliberately plain build primitives, one per entry: a shader is an `addRunArtifact` of the
@@ -207,6 +223,11 @@ fn addArtifacts(
             // Copied as authored: its format belongs to `engine.scene`, which the build cannot import,
             // so the contents are checked where they are read — see `format/scene.zig`.
             .scene => _ = merged.addCopyFile(source, artifact_path),
+            // Checked, then copied as authored.
+            .tilemap => {
+                checkTilemap(b, registry_path, spec.source_path);
+                _ = merged.addCopyFile(source, artifact_path);
+            },
             // The one entry that installs *two* artifacts: its layout, and the page image the
             // layout names. Still one `addCopyFile` each, still cached per-artifact.
             .atlas => {

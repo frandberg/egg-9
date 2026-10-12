@@ -259,6 +259,7 @@ fn renderNames(
             .shader => "ShaderHandle",
             .atlas => "AtlasHandle",
             .scene => "SceneHandle",
+            .tilemap => "TilemapHandle",
         };
         try writer.writeAll("pub const ");
         try writeIdentifier(writer, entry.name);

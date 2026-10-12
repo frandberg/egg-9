@@ -26,12 +26,14 @@ pub const TextureHandle = utils.Uuid(.texture_asset);
 pub const ShaderHandle = utils.Uuid(.shader_asset);
 pub const AtlasHandle = utils.Uuid(.atlas_asset);
 pub const SceneHandle = utils.Uuid(.scene_asset);
+pub const TilemapHandle = utils.Uuid(.tilemap_asset);
 
 pub const Handle = union(Kind) {
     texture: TextureHandle,
     shader: ShaderHandle,
     atlas: AtlasHandle,
     scene: SceneHandle,
+    tilemap: TilemapHandle,
 
     pub fn fromUuid(asset_kind: Kind, asset_uuid: Uuid) Handle {
         return switch (asset_kind) {
@@ -39,6 +41,7 @@ pub const Handle = union(Kind) {
             .shader => .{ .shader = .{ .value = asset_uuid.value } },
             .atlas => .{ .atlas = .{ .value = asset_uuid.value } },
             .scene => .{ .scene = .{ .value = asset_uuid.value } },
+            .tilemap => .{ .tilemap = .{ .value = asset_uuid.value } },
         };
     }
 

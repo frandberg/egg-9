@@ -5,7 +5,7 @@
 //! The runtime owns it because *where assets live on disk* is a packaging concern, decided by the
 //! install layout rather than by the application.
 //!
-//! Loading is explicit and cached: `loadTexture`/`loadShader`/`loadAtlas`/`loadScene` do the work and
+//! Loading is explicit and cached: `loadTexture`/`loadShader`/`loadAtlas`/`loadScene`/`loadTilemap` do the work and
 //! are idempotent, and access (`texture`, `shaderCode`, …) never loads — see `src/core/CLAUDE.md`.
 
 const std = @import("std");
@@ -47,6 +47,15 @@ const Loaded = union(asset.Kind) {
     /// like shader code: `Scene.parse` copies everything out, so a game done with the bytes unloads
     /// them, and one that wants to re-parse (or, later, hot-reload) keeps them.
     scene: []const u8,
+    tilemap: LoadedTilemap,
+};
+
+/// A parsed tilemap and the arena its strings and cells live in — per tilemap, like an atlas layout,
+/// so unloading reclaims it.
+const LoadedTilemap = struct {
+    arena: std.heap.ArenaAllocator,
+    /// Heap-allocated so the pointer `tilemap()` hands out stays valid when the map rehashes.
+    map: *asset.tilemap,
 };
 
 const max_manifest_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
@@ -118,6 +127,10 @@ pub fn Manager(comptime config: Config) type {
                         arena.deinit();
                     },
                     .scene => |bytes| self.allocator.free(bytes),
+                    .tilemap => |loaded_tilemap| {
+                        var arena = loaded_tilemap.arena;
+                        arena.deinit();
+                    },
                 }
             }
             self.loaded.deinit(self.allocator);
@@ -267,7 +280,7 @@ pub fn Manager(comptime config: Config) type {
                 .texture => |loaded_texture| loaded_texture.upload_ticket,
                 .atlas => |loaded_atlas| loaded_atlas.page.upload_ticket,
                 // Shaders and scenes are read straight into memory; there is no transfer to wait on.
-                .shader, .scene => return,
+                .shader, .scene, .tilemap => return,
             };
 
             try self.gpu.waitForUploads(ticket);
@@ -366,6 +379,39 @@ pub fn Manager(comptime config: Config) type {
             return loaded.scene;
         }
 
+        /// Reads and parses a tilemap. Idempotent, and works without a GPU. The tileset atlas it names
+        /// is not loaded here — whoever draws the tilemap loads it, and owns its lifetime.
+        pub fn loadTilemap(self: *Self, handle: asset.TilemapHandle) !void {
+            const asset_handle: asset.Handle = .{ .tilemap = handle };
+            if (self.loaded.contains(asset_handle)) return;
+
+            const entry = try self.entryFor(asset_handle);
+            const path = try self.resolve(entry.artifact_path);
+            defer self.allocator.free(path);
+
+            var arena: std.heap.ArenaAllocator = .init(self.allocator);
+            errdefer arena.deinit();
+            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
+                std.log.err("tilemap '{s}': {t}", .{ path, err });
+                return err;
+            };
+            const map = try arena.allocator().create(asset.tilemap);
+            // The build validated it already; this catches an artifact edited behind the build's back.
+            map.* = asset.tilemap.parse(arena.allocator(), bytes) catch |err| {
+                std.log.err("tilemap '{s}' is malformed: {t}", .{ path, err });
+                return error.TilemapInvalid;
+            };
+
+            try self.loaded.put(self.allocator, asset_handle, .{ .tilemap = .{ .arena = arena, .map = map } });
+        }
+
+        /// The loaded tilemap, or null if it has not been loaded. Never loads and never fails. Valid
+        /// until the tilemap is unloaded.
+        pub fn tilemap(self: *const Self, handle: asset.TilemapHandle) ?*const asset.tilemap {
+            const loaded = self.loaded.get(.{ .tilemap = handle }) orelse return null;
+            return loaded.tilemap.map;
+        }
+
         pub fn unload(self: *Self, handle: asset.Handle) void {
             const kv = self.loaded.fetchRemove(handle) orelse return;
             switch (kv.value) {
@@ -377,6 +423,10 @@ pub fn Manager(comptime config: Config) type {
                     arena.deinit();
                 },
                 .scene => |bytes| self.allocator.free(bytes),
+                .tilemap => |loaded_tilemap| {
+                    var arena = loaded_tilemap.arena;
+                    arena.deinit();
+                },
             }
         }
 
@@ -405,6 +455,8 @@ comptime {
     _ = &Headless.shaderCode;
     _ = &Headless.loadScene;
     _ = &Headless.sceneBytes;
+    _ = &Headless.loadTilemap;
+    _ = &Headless.tilemap;
     _ = &Headless.unload;
 }
 

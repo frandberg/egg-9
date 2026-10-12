@@ -15,6 +15,7 @@ pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_
         .texture => textureArtifactPath(allocator, basename),
         .atlas => atlasArtifactPath(allocator, basename),
         .scene => sceneArtifactPath(allocator, basename),
+        .tilemap => tilemapArtifactPath(allocator, basename),
     };
 }
 
@@ -42,6 +43,11 @@ fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
 /// Copied verbatim, like a texture: a scene is read by the game as it was authored.
 fn sceneArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ "scenes", basename });
+}
+
+/// Copied as authored, after the build has parsed and validated it.
+fn tilemapArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+    return std.fs.path.join(allocator, &.{ "tilemaps", basename });
 }
 
 /// Where an atlas's page image sits, given the path of the layout that names it.
@@ -75,6 +81,10 @@ test "artifact paths follow the per-kind scheme" {
     const scene = try artifactPath(allocator, .scene, "scenes/demo.json");
     defer allocator.free(scene);
     try std.testing.expectEqualStrings("scenes/demo.json", scene);
+
+    const tilemap = try artifactPath(allocator, .tilemap, "tilemaps/ground.json");
+    defer allocator.free(tilemap);
+    try std.testing.expectEqualStrings("tilemaps/ground.json", tilemap);
 
     // Only the basename matters — nested source dirs collapse.
     const nested = try artifactPath(allocator, .texture, "a/b/c/deep.png");

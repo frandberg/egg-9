@@ -31,6 +31,7 @@ pub const TextureHandle = asset.TextureHandle;
 pub const ShaderHandle = asset.ShaderHandle;
 pub const AtlasHandle = asset.AtlasHandle;
 pub const SceneHandle = asset.SceneHandle;
+pub const TilemapHandle = asset.TilemapHandle;
 pub const Atlas = @import("Atlas.zig");
 
 pub fn Assets(comptime config: Config) type {
@@ -131,6 +132,22 @@ pub fn Assets(comptime config: Config) type {
             return self.vtab.sceneBytes(self.ctx, handle);
         }
 
+        /// Reads and parses a tilemap file. Idempotent, and works without a GPU — it touches none.
+        /// The tileset atlas it names is not loaded: drawing it is `engine.Tilemap`'s job, through an
+        /// `AtlasSet`, which also owns the atlas's lifetime.
+        pub fn loadTilemap(self: Self, handle: TilemapHandle) !void {
+            return self.vtab.loadTilemap(self.ctx, handle);
+        }
+
+        /// A loaded tilemap, or `null` if it isn't loaded. Never loads and never fails. Valid until
+        /// the asset is unloaded.
+        ///
+        /// Parsed here, unlike a scene's bytes, because the format is `asset`'s own — `core` can read
+        /// it, and the build has already validated it.
+        pub fn tilemap(self: Self, handle: TilemapHandle) ?*const asset.tilemap {
+            return self.vtab.tilemap(self.ctx, handle);
+        }
+
         /// Releases whatever `handle` had loaded. A no-op if it was never loaded.
         ///
         /// Do not unload a texture in the same frame it was first used: the backend asserts there
@@ -166,6 +183,8 @@ pub fn Assets(comptime config: Config) type {
             shaderCode: *const fn (*anyopaque, ShaderHandle) ?Gpu.Pipeline.ShaderCode,
             loadScene: *const fn (*anyopaque, SceneHandle) anyerror!void,
             sceneBytes: *const fn (*anyopaque, SceneHandle) ?[]const u8,
+            loadTilemap: *const fn (*anyopaque, TilemapHandle) anyerror!void,
+            tilemap: *const fn (*anyopaque, TilemapHandle) ?*const asset.tilemap,
             unload: *const fn (*anyopaque, Handle) void,
         };
     };
