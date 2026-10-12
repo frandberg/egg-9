@@ -57,8 +57,7 @@ pub fn paintInput(self: *Application, draw_list: *ig.DrawList) !bool {
     const map = self.tile_edits.get(target.tilemap.map) orelse return false;
     const io = ig.getIO().?;
     const world = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
-    const current = map.current();
-    const cell = engine.tilemap.cellAt(&current, target.transform, target.tilemap.cell_size, world);
+    const cell = engine.tilemap.cellAt(map.current(), target.transform, target.tilemap.cell_size, world);
     const erasing = ig.isMouseDown(.right) or io.key_shift;
 
     if (self.viewport.hovered and (ig.isMouseClicked(.left) or ig.isMouseClicked(.right)) and self.brush.stroke == null) {
@@ -66,7 +65,6 @@ pub fn paintInput(self: *Application, draw_list: *ig.DrawList) !bool {
     }
     if (self.brush.stroke != null and (ig.isMouseDown(.left) or ig.isMouseDown(.right))) {
         if (cell) |at| _ = self.tile_edits.paint(target.tilemap.map, at.x, at.y, if (erasing) 0 else self.brush.tile);
-        syncTiles(self);
     } else try endStroke(self);
 
     if (cell) |at| {
@@ -105,26 +103,15 @@ pub fn endStroke(self: *Application) !void {
     try self.history.recordTiles(stroke.map, stroke.before, map.cells);
 }
 
-/// Read each tilemap's source the first time the scene names it: its source replaces the loaded
-/// artifact, so what is shown, painted and saved is the committed file, whatever the last build made
-/// of it.
+/// Read each tilemap's source the first time the scene names it: what is shown, painted, played and
+/// saved is then the committed file, whatever the last build made of it (`TileEdits.assets`).
 pub fn seedTilemaps(self: *Application) void {
     const component = tilemap_component orelse return;
-    var seeded = false;
     var maps = self.scene.constQuery(&.{component});
     while (maps.next()) |item| {
         const map = @field(item, @tagName(component)).map;
-        if (self.tile_edits.known(map)) continue;
-        // Loaded first: the source replaces what the asset manager holds, which needs it held.
-        _ = self.owned.loadTilemap(map) catch |err| {
-            log.err("tilemap {f}: {t}", .{ map, err });
-            self.tile_edits.markUnreadable(map) catch {};
-            continue;
-        };
-        seedTiles(self, map);
-        seeded = true;
+        if (!self.tile_edits.known(map)) seedTiles(self, map);
     }
-    if (seeded) syncTiles(self);
 }
 
 /// Read `handle`'s source into `tile_edits`. A map whose source cannot be read is drawn from its
@@ -144,21 +131,4 @@ pub fn readTiles(self: *Application, handle: engine.asset.TilemapHandle) !void {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(self.runtime_ctx.io, path, allocator, .limited(16 << 20));
     defer allocator.free(bytes);
     try self.tile_edits.seed(handle, path, bytes);
-}
-
-/// Hand every map changed since — painted, undone, re-read — to the asset manager, so the viewport,
-/// the outlines and a playing game all see it.
-pub fn syncTiles(self: *Application) void {
-    var it = self.tile_edits.maps.iterator();
-    while (it.next()) |entry| {
-        const map = entry.value_ptr.* orelse continue;
-        if (!map.stale) continue;
-        const current = map.current();
-        self.runtime_ctx.assetEdits().replaceTilemap(entry.key_ptr.*, &current) catch |err| {
-            log.err("tilemap {f}: {t}", .{ entry.key_ptr.*, err });
-            continue;
-        };
-        map.stale = false;
-        self.drawing.invalidate(entry.key_ptr.*);
-    }
 }

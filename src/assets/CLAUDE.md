@@ -72,8 +72,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     in another order.
   - **`write` puts one grid row per line**, so painting a tile is a one-line diff, and parse-then-write
     is byte-identical (tested).
-  - **`clone` copies a map into an allocator of the caller's**, strings and cells included — how an
-    edited map is handed to an owner that keeps it (`Assets.replaceTilemap`). Its test frees the
+  - **`clone` copies a map into an allocator of the caller's**, strings and cells included — how a
+    loaded map, which is immutable, is taken to be changed. Its test frees the
     source before writing the copy; a clone sharing the cells or the names reads freed memory.
 - `registry.zig` — `Registry`/`Registry.Entry`, the one definition of what a registry entry is.
   **There is no separate `JsonEntry` and no hand-written serialization anywhere in this module**:

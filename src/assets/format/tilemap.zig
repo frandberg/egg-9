@@ -179,8 +179,8 @@ pub fn write(self: Tilemap, writer: *std.Io.Writer) !void {
 }
 
 /// A copy owning everything it holds — the atlas text, every palette entry's sprite name, the cells —
-/// in `allocator`, so it outlives whatever `self` was parsed into. How an edited map is handed over to
-/// an owner that keeps it (`Assets.replaceTilemap`).
+/// in `allocator`, so it outlives whatever `self` was parsed into. A loaded map is immutable, so this is
+/// how one is taken to be changed — a level whose tiles break at run time keeps its own copy.
 pub fn clone(self: Tilemap, allocator: std.mem.Allocator) !Tilemap {
     const palette = try allocator.alloc(Tile, self.palette.len);
     for (palette, self.palette) |*copy, entry| {

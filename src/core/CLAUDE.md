@@ -108,8 +108,9 @@ Key pieces:
     callers wrote `orelse return error.ShaderDataSetPoolFull`. An optional whose every consumer
     converts it to an error is an error.
 - `assets/` — `Assets`, the asset service an app sees and a hosted game is handed. A fat-pointer
-  interface whose only implementation lives in `src/runtime/` — `core` cannot import `runtime`, so the
-  interface has to live here. Same shape as `application.Presentation`.
+  interface, implemented by the runtime's manager (`src/runtime/`) — `core` cannot import `runtime`,
+  so the interface has to live here — and by whatever a host serves its game over that: the editor's
+  `TileEdits.assets()`, answering the maps being painted. Same shape as `application.Presentation`.
   - **One type for every config — a reversal.** It was `Assets(config)`, so that a texture or atlas
     operation in an app without a GPU was a compile error. The gate read one bit of the config, and
     the type it made forced the config onto everything holding one: `AtlasSet`, `TilemapSet`,
@@ -144,20 +145,18 @@ Key pieces:
     validated it, where a scene's belongs to `engine`. Headless like scenes. The tileset atlas it
     names is *not* loaded with it — whoever draws the tilemap loads that through an `AssetSet`, which
     owns the atlas's lifetime.
-  - **Changing what a loaded asset holds is `AssetEdits`, an app's capability, apart from `Assets`**
-    (`RuntimeContext.assetEdits()`). `replaceTilemap` was on `Assets` at first, and `Assets` is what a
-    hosted game is handed (`engine.game.Services`), so any game could rewrite a map its host was
-    drawing. Split, a game sees edits only if its host hands them over on purpose.
-  - **`AssetEdits.replaceTilemap(handle, map)` swaps a loaded map's contents** — what an editor's tile brush
-    calls, so painted cells are on screen and in a hosted game's play with no rebuild. The map is
-    validated as a loaded file is and deep-copied (`tilemap.clone`) into a fresh arena; the old arena
-    goes only after the copy succeeded, so a failure changes nothing. **The pointer `tilemap()`
-    returned stays the same** — the struct is allocated outside the arena — so a reader that fetches
-    it each frame sees the edit with nothing to re-fetch; only slices read out of it before are gone,
-    which is what "valid until unloaded or replaced" on `tilemap` says. It is not counted: an edit is
-    not an owner. It is the swap a hot reload will call, not hot reload itself — nothing watches
-    files. Headless tests cover the swap through the same pointer, the count, a refused map keeping
-    the old one, and an unloaded handle; each was inverted.
+  - **A loaded asset is immutable — a reversal.** `AssetEdits.replaceTilemap` used to swap a loaded
+    map's cells in place, for the editor's tile brush: an interface in `core`, an implementation in the
+    runtime's manager, a `RuntimeContext.assetEdits()` accessor and a sync step in the editor, so that a
+    shared, counted asset could change under every holder, and `tilemap()`'s pointer was valid "until
+    unloaded or replaced". It was judged by whether a game could reach it (it had moved off `Assets`
+    so a hosted game could not), when the question was whether the mutation should exist at all. It
+    should not: **a host decides what its game sees** — as it already does for input — so the editor
+    hands its game, and its own drawing, an `Assets` over the runtime's that answers the maps it is
+    painting from its own edits and forwards everything else, loads and unloads included
+    (`editor/src/TileEdits.zig`). That second implementation is also what keeps `Assets` an
+    interface. A hot reload is the manager reloading its own files, which needs no app interface
+    either.
   - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`), so a load names what it returns and
     takes the handle of its own kind. They were kind-typed also so the GPU gate could be a
     `@compileError`; that gate is a named error now (above).

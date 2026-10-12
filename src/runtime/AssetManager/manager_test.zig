@@ -157,51 +157,6 @@ test "a tilemap asset is parsed on load, resident until its last unload, and mis
     try testing.expectError(error.AssetNotFound, manager.loadTilemap(unknown));
 }
 
-test "a replaced tilemap shows its new cells through the same pointer, and keeps its count" {
-    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena_state.deinit();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
-    defer manager.deinit();
-
-    try manager.loadTilemap(ground);
-    const map = manager.tilemap(ground).?;
-    // Painted: the empty cell filled, through an edited copy the caller owns and then frees.
-    var edited = try map.clone(arena_state.allocator());
-    const cells = try arena_state.allocator().dupe(u16, edited.cells);
-    cells[1] = 1;
-    edited.cells = cells;
-    try manager.assetEdits().replaceTilemap(ground, &edited);
-    @memset(cells, 0);
-
-    try testing.expectEqual(map, manager.tilemap(ground).?);
-    const painted = map.tile(1, 0) orelse return error.CellNotPainted;
-    try testing.expectEqualStrings("ground_top", painted.sprite);
-    // Still one reference: the one unload frees it.
-    manager.unload(.{ .tilemap = ground });
-    try testing.expectEqual(null, manager.tilemap(ground));
-}
-
-test "an invalid replacement is refused and the loaded map kept; an unloaded one is an error" {
-    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena_state.deinit();
-    var tmp = testing.tmpDir(.{});
-    defer tmp.cleanup();
-    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
-    defer manager.deinit();
-
-    try testing.expectError(error.AssetNotLoaded, manager.replaceTilemap(ground, &.{ .atlas = "", .width = 0, .height = 0, .palette = &.{}, .cells = &.{} }));
-    try manager.loadTilemap(ground);
-    var edited = manager.tilemap(ground).?.*;
-    // A cell naming the palette's second entry, which it does not have.
-    edited.cells = &.{ 1, 2 };
-    try testing.expectError(error.TilemapPaletteIndex, manager.replaceTilemap(ground, &edited));
-    try testing.expectEqual(null, manager.tilemap(ground).?.tile(1, 0));
-}
-
 test "two owners of one asset: it outlives the first to unload and goes with the last" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

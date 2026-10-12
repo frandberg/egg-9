@@ -106,14 +106,12 @@ pub fn undo(self: *Application) !void {
     try tiles.endStroke(self);
     try self.history.undo(&self.scene, &self.tile_edits);
     self.selection.prune(&self.scene);
-    tiles.syncTiles(self);
 }
 
 pub fn redo(self: *Application) !void {
     try tiles.endStroke(self);
     try self.history.redo(&self.scene, &self.tile_edits);
     self.selection.prune(&self.scene);
-    tiles.syncTiles(self);
 }
 
 pub fn save(self: *Application) !void {
@@ -160,7 +158,6 @@ pub fn revert(self: *Application) !void {
     // The painted maps back to their sources, too: a revert is of everything unsaved.
     try tiles.endStroke(self);
     for (self.tile_edits.maps.keys()) |handle| tiles.seedTiles(self, handle);
-    tiles.syncTiles(self);
     // A scene reloaded from disk starts a history of its own: undoing into the discarded edits would
     // apply them to a scene they were not made against.
     self.history.reset();

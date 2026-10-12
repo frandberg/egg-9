@@ -21,9 +21,9 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const components = @import("components.zig");
+const TileEdits = @import("TileEdits.zig");
 
 const math = engine.math;
-const asset = engine.asset;
 const scene = engine.scene;
 const AssetSet = engine.AssetSet;
 const Renderer2D = engine.Renderer2D;
@@ -51,8 +51,10 @@ pub fn SceneDrawing(comptime Components: type) type {
         allocator: std.mem.Allocator,
         /// The game's art scale (`engine.game.Art.world_per_pixel`).
         world_per_pixel: f32,
+        /// The maps being painted, whose revisions say when a map's cells changed.
+        edits: *const TileEdits,
         /// Each tilemap entity's quads, bodies and bounds, rebuilt when its component or transform
-        /// changes, or when `invalidate` says its map's cells did. A failure is kept too, with nothing
+        /// changes, or its map's revision (`TileEdits.revision`). A failure is kept too, with nothing
         /// built, so it is reported once rather than every frame.
         tiles: std.AutoHashMapUnmanaged(EntityUuid, Tiles) = .empty,
 
@@ -64,15 +66,15 @@ pub fn SceneDrawing(comptime Components: type) type {
             bodies: []physics.Placed = &.{},
             bounds: math.Transform2D = undefined,
             failure: ?anyerror = null,
-            /// The map's cells changed since this was built (`invalidate`).
-            stale: bool = false,
+            /// The map's revision this was built from.
+            revision: u32,
         };
 
         pub const Kind = enum { tilemap, sprite };
         pub const Item = struct { uuid: EntityUuid, kind: Kind };
 
-        pub fn init(allocator: std.mem.Allocator, world_per_pixel: f32) Self {
-            return .{ .allocator = allocator, .world_per_pixel = world_per_pixel };
+        pub fn init(allocator: std.mem.Allocator, world_per_pixel: f32, edits: *const TileEdits) Self {
+            return .{ .allocator = allocator, .world_per_pixel = world_per_pixel, .edits = edits };
         }
 
         pub fn deinit(self: *Self) void {
@@ -130,13 +132,14 @@ pub fn SceneDrawing(comptime Components: type) type {
             const entity = of.entity(uuid) orelse return error.UnknownEntity;
             const transform = @field(entity, @tagName(transform_component)) orelse return error.NoTransform;
             const component = @field(entity, @tagName(component_kind)) orelse return error.NoTilemap;
+            const revision = self.edits.revision(component.map);
             const slot = try self.tiles.getOrPut(self.allocator, uuid);
             if (slot.found_existing) {
                 const cached = slot.value_ptr;
-                if (!cached.stale and scene.eql(Tilemap, cached.component, component) and scene.eql(scene.Transform, cached.transform, transform)) return cached;
+                if (cached.revision == revision and scene.eql(Tilemap, cached.component, component) and scene.eql(scene.Transform, cached.transform, transform)) return cached;
                 self.free(cached.*);
             }
-            slot.value_ptr.* = .{ .component = component, .transform = transform };
+            slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
             self.build(slot.value_ptr, assets) catch |err| {
                 slot.value_ptr.failure = err;
             };
@@ -158,17 +161,6 @@ pub fn SceneDrawing(comptime Components: type) type {
         pub fn failure(self: *const Self, uuid: EntityUuid) ?anyerror {
             const tiles = self.tiles.get(uuid) orelse return null;
             return tiles.failure;
-        }
-
-        /// `map`'s cells changed — a tile brush, a reload — so every entity drawing it is rebuilt next
-        /// time.
-        pub fn invalidate(self: *Self, map: asset.TilemapHandle) void {
-            var it = self.tiles.iterator();
-            while (it.next()) |entry| {
-                if (!entry.value_ptr.component.map.eql(map)) continue;
-                self.free(entry.value_ptr.*);
-                entry.value_ptr.* = .{ .component = entry.value_ptr.component, .transform = entry.value_ptr.transform, .stale = true };
-            }
         }
 
         /// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, or

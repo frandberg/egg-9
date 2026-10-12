@@ -225,7 +225,7 @@ test "a deletion undone brings back the same entity, under the same uuid" {
     try scene.put(testUuid(1), .{ .health = .{ .hp = 7 }, .tag = try .fromText("crate") });
     var history = History(TestScene).init(gpa);
     defer history.deinit();
-    var tiles = TileEdits.init(gpa);
+    var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
 
     try history.begin(&scene);
@@ -246,7 +246,7 @@ test "every change in one session is one step back" {
     try scene.put(testUuid(1), .{ .health = .{ .hp = 0 } });
     var history = History(TestScene).init(gpa);
     defer history.deinit();
-    var tiles = TileEdits.init(gpa);
+    var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
 
     // A drag: the value passes through three before the hand lets go.
@@ -266,7 +266,7 @@ test "a session that changed nothing records nothing" {
     try scene.put(testUuid(1), .{ .tag = try .fromText("same") });
     var history = History(TestScene).init(gpa);
     defer history.deinit();
-    var tiles = TileEdits.init(gpa);
+    var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
 
     try history.begin(&scene);
@@ -288,7 +288,7 @@ test "a new edit after an undo ends the redo" {
     try scene.put(testUuid(1), .{ .health = .{ .hp = 0 } });
     var history = History(TestScene).init(gpa);
     defer history.deinit();
-    var tiles = TileEdits.init(gpa);
+    var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
 
     for ([_]u8{ 1, 2 }) |hp| {
@@ -311,7 +311,7 @@ test "undoing back to the save point makes the scene clean, and past it dirty ag
     try scene.put(testUuid(1), .{ .health = .{ .hp = 0 } });
     var history = History(TestScene).init(gpa);
     defer history.deinit();
-    var tiles = TileEdits.init(gpa);
+    var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
 
     try history.begin(&scene);

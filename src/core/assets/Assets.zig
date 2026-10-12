@@ -14,9 +14,10 @@
 //!   a game that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
 //!   The error fails at the load that should not have happened.
 //!
-//! Modelled on `application.Presentation`: a fat pointer whose implementation lives in `src/runtime/`
-//! (`runtime/AssetManager/Manager.zig`, `Manager.assets()`). `core` cannot import `runtime`, so the
-//! interface has to live here even though there is exactly one implementation.
+//! Modelled on `application.Presentation`: a fat pointer. The runtime implements it
+//! (`runtime/AssetManager/Manager.zig`, `Manager.assets()`) — `core` cannot import `runtime`, so the
+//! interface has to live here — and a host may hand its game one over the runtime's: the editor
+//! serves the tilemaps it is painting that way (`editor/src/TileEdits.zig`).
 //!
 //! **Loading and access are separate, deliberately.** `loadTexture`/`loadShader` are where the cost
 //! and the failure live — a decode, a GPU upload, a missing file. `texture`/`shaderCode` never load
@@ -140,8 +141,8 @@ pub fn loadTilemap(self: Assets, handle: TilemapHandle) !void {
     return self.vtab.loadTilemap(self.ctx, handle);
 }
 
-/// A loaded tilemap, or `null` if it isn't loaded. Never loads and never fails. The pointer is
-/// valid until the asset is unloaded; what it holds, until then or `AssetEdits.replaceTilemap`.
+/// A loaded tilemap, or `null` if it isn't loaded. Never loads and never fails. The pointer, and what
+/// it holds, are valid until the asset is unloaded: a loaded asset does not change.
 ///
 /// Parsed here, unlike a scene's bytes, because the format is `asset`'s own — `core` can read
 /// it, and the build has already validated it.

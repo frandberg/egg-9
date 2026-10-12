@@ -41,6 +41,10 @@ pub const asset = struct {
 };
 pub const camera = @import("camera/camera.zig");
 
+/// The asset service: what a game is handed as `game.Services.assets` and an app reaches through
+/// `ctx.assets()`. An interface, so a host can hand its game one over its own — the editor serves the
+/// tilemaps it is painting this way.
+pub const Assets = Core.Assets;
 /// A loaded sprite atlas: page texture plus normalised sprite rects. Reached through
 /// `ctx.assets().atlas(handle)`.
 pub const Atlas = Core.Atlas;

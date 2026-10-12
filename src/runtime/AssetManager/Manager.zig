@@ -69,7 +69,7 @@ const Loaded = union(asset.Kind) {
 const LoadedTilemap = struct {
     arena: std.heap.ArenaAllocator,
     /// Its own allocation, outside the arena, so the pointer `tilemap()` hands out stays valid when the
-    /// map rehashes and when `replaceTilemap` swaps the arena under it.
+    /// map rehashes.
     map: *asset.tilemap,
 };
 
@@ -446,29 +446,8 @@ pub fn Manager(comptime config: Config) type {
             try self.insert(asset_handle, .{ .tilemap = .{ .arena = arena, .map = map } });
         }
 
-        /// Make the loaded tilemap `handle` hold `map` instead of what it was loaded with — an editor's
-        /// tile brush, or one day a hot reload of its file. `map` is checked as a loaded file is and
-        /// copied, so the caller keeps it.
-        ///
-        /// **The pointer `tilemap()` returned stays the same; what it points at changes.** Whoever reads
-        /// the map each frame sees the edit on the next read with nothing to re-fetch, and a hosted game
-        /// playing it sees what was painted. A slice read out of it before — a palette, the cells — is
-        /// gone. On error nothing changes. Not counted: it neither takes nor drops a reference.
-        pub fn replaceTilemap(self: *Self, handle: asset.TilemapHandle, map: *const asset.tilemap) !void {
-            const counted = self.loaded.getPtr(.{ .tilemap = handle }) orelse return error.AssetNotLoaded;
-            try map.validate();
-            var arena: std.heap.ArenaAllocator = .init(self.allocator);
-            errdefer arena.deinit();
-            const copy = try map.clone(arena.allocator());
-            const loaded = &counted.resource.tilemap;
-            var old = loaded.arena;
-            loaded.map.* = copy;
-            loaded.arena = arena;
-            old.deinit();
-        }
-
         /// The loaded tilemap, or null if it has not been loaded. Never loads and never fails. The pointer
-        /// is valid until the tilemap is unloaded; what it holds, until then or `replaceTilemap`.
+        /// is valid until the tilemap is unloaded.
         pub fn tilemap(self: *const Self, handle: asset.TilemapHandle) ?*const asset.tilemap {
             const loaded = self.resourceFor(.{ .tilemap = handle }) orelse return null;
             return loaded.tilemap.map;
@@ -498,14 +477,6 @@ pub fn Manager(comptime config: Config) type {
         pub fn assets(self: *Self) core.Assets {
             return .{ .ctx = self, .vtab = &Adapter.vtab };
         }
-
-        /// This manager as the `core.AssetEdits` an app sees — the capability to change what a loaded
-        /// asset holds, apart from `assets()` so a hosted game is not handed it.
-        pub fn assetEdits(self: *Self) core.AssetEdits {
-            return .{ .ctx = self, .vtab = &edits_vtab };
-        }
-
-        const edits_vtab = core.AssetEdits.VTab{ .replaceTilemap = &Adapter.replaceTilemap };
 
         const Adapter = struct {
             const vtab = core.Assets.VTab{
@@ -562,9 +533,6 @@ pub fn Manager(comptime config: Config) type {
             fn tilemap(ctx: *anyopaque, handle: asset.TilemapHandle) ?*const asset.tilemap {
                 return from(ctx).tilemap(handle);
             }
-            fn replaceTilemap(ctx: *anyopaque, handle: asset.TilemapHandle, map: *const asset.tilemap) anyerror!void {
-                return from(ctx).replaceTilemap(handle, map);
-            }
             fn unload(ctx: *anyopaque, handle: asset.Handle) void {
                 from(ctx).unload(handle);
             }
@@ -620,7 +588,6 @@ comptime {
     _ = &Headless.sceneBytes;
     _ = &Headless.loadTilemap;
     _ = &Headless.tilemap;
-    _ = &Headless.replaceTilemap;
     _ = &Headless.unload;
 }
 

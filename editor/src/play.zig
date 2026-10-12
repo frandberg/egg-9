@@ -52,7 +52,8 @@ pub fn startPlay(self: *Application) void {
         .allocator = self.runtime_ctx.allocator,
         .io = self.runtime_ctx.io,
         .gpu = self.runtime_ctx.gpu(),
-        .assets = self.runtime_ctx.assets(),
+        // The runtime's, with the maps being painted served as painted: Play runs the cells on screen.
+        .assets = self.tile_edits.assets(),
     };
     var diagnostics: engine.scene.Diagnostics = .{};
     self.play.start(services, &self.scene, &diagnostics) catch |err| {

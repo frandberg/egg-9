@@ -103,7 +103,8 @@ confirm: ?enum { quit, revert } = null,
 log_lines: [program_log.Buffer.lines_kept]program_log.Buffer.Line = undefined,
 log_show_debug: bool = false,
 /// The editor's own references to what it draws — atlases and tilemaps — never whether something is
-/// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`).
+/// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
+/// through `tile_edits.assets()`, so a map being painted is drawn as painted.
 owned: engine.AssetSet,
 /// The game's atlases and tilemaps by name, from its registry: what the inspector's pickers offer.
 catalog: Catalog,
@@ -184,9 +185,6 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
     var viewport = Viewport.init(ctx.gpu(), try gui.outputFormat());
     errdefer viewport.deinit();
 
-    var owned: engine.AssetSet = .init(ctx.allocator, ctx.assets());
-    errdefer owned.deinit();
-
     var catalog = document.readCatalog(ctx.allocator, ctx.io);
     errdefer catalog.deinit();
 
@@ -207,14 +205,18 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
         // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
         .camera = .init(.{ .projection = .{ .fixed_scale = Game.art.pixels_per_unit } }),
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ Game.art.pixels_per_unit / 8, Game.art.pixels_per_unit * 8 } },
-        .owned = owned,
+        .owned = undefined,
         .catalog = catalog,
         .scene = scene,
         .history = .init(ctx.allocator),
-        .tile_edits = .init(ctx.allocator),
-        .drawing = .init(ctx.allocator, Game.art.world_per_pixel),
+        .tile_edits = .init(ctx.allocator, ctx.assets()),
+        .drawing = undefined,
         .prng = .init(std.mem.readInt(u64, &seed, .little)),
     };
+    // Through the tile edits, as the game it plays will be: the maps being painted are served as
+    // painted. Both point into `self`, which is where it lives (`application`'s in-place init).
+    self.owned = .init(ctx.allocator, self.tile_edits.assets());
+    self.drawing = .init(ctx.allocator, Game.art.world_per_pixel, &self.tile_edits);
     self.setStatus("opened {s}", .{options.scene_path});
 }
 
@@ -224,12 +226,13 @@ pub fn onDeinit(self: *Application) void {
     self.viewport.deinit();
     self.drawing.deinit();
     if (self.brush.stroke) |stroke| self.runtime_ctx.allocator.free(stroke.before);
+    // The references before the edits they are served through.
+    self.owned.deinit();
     self.tile_edits.deinit();
     self.selection.deinit(self.runtime_ctx.allocator);
     self.history.deinit();
     self.scene.deinit();
     self.catalog.deinit();
-    self.owned.deinit();
     // ImGui writes the layout file as it goes, so the path outlives the context.
     self.gui.destroy();
     if (self.ini_path) |path| self.runtime_ctx.allocator.free(path);

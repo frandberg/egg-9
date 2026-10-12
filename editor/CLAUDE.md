@@ -259,19 +259,28 @@ integration's rules.
   gizmo and right-button panning give way while it is on; the middle button still pans. Painting is
   inside the map: it does not grow.
   - **Each map is read from its source file the first time the editor draws it**, and that is what
-    the asset manager then holds (`AssetEdits.replaceTilemap`, `src/core/CLAUDE.md`). The loaded artifact is
+    the editor's drawing and the game it plays are served (`TileEdits.assets`). The loaded artifact is
     whatever the last build made, and the source may be newer: painting on the artifact and saving
     would write the stale copy plus the edits over it. So what is shown, painted, played and saved are
     the same cells. A map whose source cannot be read is drawn as built and is not paintable, with a
     warning naming why.
-  - **Painted cells reach the viewport, the outlines and Play with no rebuild**: after a stroke, an
-    undo or a revert the changed maps are handed to the asset manager, whose `tilemap()` pointer is
-    the same before and after, and the drawing rebuilds that map's quads (`SceneDrawing.invalidate`). A playing game holds a counted reference to the same loaded map, so it sees the cells too.
+  - **Painted cells reach the viewport, the outlines and Play with no rebuild, and nothing is pushed
+    anywhere.** The editor's `AssetSet` and the hosted game's `Services.assets` are both
+    `TileEdits.assets()`: an `Assets` over the runtime's whose `tilemap` answers a map being painted
+    from the edits — the same `Map`, kept where it is through a re-read, so a pointer stays valid —
+    and forwards everything else, loads and unloads included, so counting is the runtime's. It
+    replaced `AssetEdits.replaceTilemap`, which overwrote the runtime's loaded map and needed a sync
+    step after every stroke, undo and revert (`src/core/CLAUDE.md`, the reversal). **Each map has a
+    revision** bumped by every change, which the drawing's tile cache compares — so an undo, a redo,
+    a revert and a first read refresh it with no notification to forget. Checked by a temporary patch
+    that painted the ground's empty cell: the edit view's tile quads went 69 → 70, the game's 82 → 83
+    in Play, and setting the cells back returned the view to 69. The overlay's routing is unit-tested
+    against a fake `Assets` (every entry but `tilemap` is a generated forward), each case inverted.
   - **Save writes every changed map to its source** (`tilemap.write`, one row per line), and Revert
     reads them back. Unsaved is the history's, as for entities: a stroke is a command.
-  - `TileEdits` is plain data — no asset manager in it — so what it decides (a palette index it lacks,
-    a cell off the map, modified since saved) is unit-tested, with the history's stroke test running on
-    a real one.
+  - What `TileEdits` decides (a palette index it lacks, a cell off the map, modified since saved, the
+    revision, a re-read in place) is unit-tested with no runtime, with the history's stroke test
+    running on a real one.
   - **Checked** by a temporary patch that clicked the ground's empty cell with the brush on: the cell
     filled in the editor's copy and the asset manager's; Play ran with it filled and Stop left it; Save
     wrote `ground.json` with exactly one row changed and `level.json` byte-identical; Undo emptied it

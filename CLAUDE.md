@@ -594,7 +594,8 @@ knowledge it is.
   Vulkan tuning (`GpuConfig.rendering`/`presentation`).
 - **Ownership:**
   - `Presentation` owns surfaces, and the runtime keeps them their window's size.
-  - Changing a loaded asset is an app's capability (`AssetEdits`), not a game's.
+  - Changing a loaded asset is an app's capability (`AssetEdits`), not a game's — since removed: a
+    loaded asset is immutable, and the editor serves its edits to its game itself.
   - Apps ask for a settings directory (`userConfigDir`), not the environment.
   - Handle minting is atomic, and the remaining globals are named.
 - **One drawing of a scene:**
@@ -617,8 +618,8 @@ Every move kept its tests, and the sandbox's 120-frame body probe stayed byte-id
   yet.
 - Per-game editor settings and bundle id.
 
-Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — though
-`AssetEdits.replaceTilemap` is the swap it would call for tilemaps, with nothing yet watching files — and
+Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — the manager reloading its
+own files when they change, which needs no app interface — and
 drawing an offscreen
 target as a sprite — every sampled target has global indices now, so it is a quad carrying a target
 handle resolved on the recorder, waiting for a user. Global table elements are reclaimed when a
