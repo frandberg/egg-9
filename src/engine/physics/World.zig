@@ -15,10 +15,14 @@ const scale = math.Vector.mulScalar;
 pub const Kind = enum {
     /// Never moves. The level.
     static,
-    /// Moved only by the game — `setTransform`, or `World.moveAndSlide` for a character. Pushes
-    /// dynamic bodies and is never pushed: its mass is infinite by kind. A player is usually this,
-    /// because physically correct motion feels wrong to play; the game owns its movement and asks
-    /// the world what is in the way.
+    /// Moved only as the game says, never by contacts: its mass is infinite by kind, so it pushes
+    /// dynamic bodies and is never pushed. Two ways to move one:
+    /// - **set its `velocity`**, and `step` moves it — a moving platform, a door. The solver knows
+    ///   where it is going, so what it carries or shoves moves with it;
+    /// - **move it yourself** — `World.moveAndSlide` for a character, or `setTransform` to teleport.
+    ///   `moveAndSlide` leaves `velocity` at zero, since the motion has already happened.
+    /// A player is usually this, because physically correct motion feels wrong to play; the game owns
+    /// its movement and asks the world what is in the way.
     kinematic,
     /// Moved by `World.step`: gravity, velocity, and contacts pushing it out. Crates, debris.
     dynamic,
@@ -80,8 +84,9 @@ pub fn World(comptime User: type) type {
             mask: u32 = std.math.maxInt(u32),
             /// Who moves it. Static by default, so a world used only for detection behaves as before.
             kind: Kind = .static,
-            /// World units per second. Integrated for a dynamic body; for a kinematic one it is what
-            /// `moveAndSlide` last moved it at, which is what it pushes dynamic bodies with.
+            /// World units per second: what `step` will move the body by. Integrated with gravity and
+            /// contacts for a dynamic body, as-is for a kinematic one. `moveAndSlide` zeroes it — see
+            /// there.
             velocity: Vec2f = .{ .x = 0, .y = 0 },
             /// Multiplies `World.gravity` for this body. 0 floats.
             gravity_scale: f32 = 1,
@@ -176,9 +181,13 @@ pub fn World(comptime User: type) type {
         /// and solving every contact again. More holds tall stacks firmer and resolves fast chains more
         /// exactly; cost is the constraint work times this, while detection still runs once a step.
         substeps: u32 = 4,
-        /// Solver passes per sub-step. Sub-stepping converges better than iterating for the same
-        /// work — each pass sees positions that have moved — so this stays at one unless measured.
-        solver_iterations: u32 = 1,
+        /// Solver passes per sub-step, the second accuracy knob. A chain of contacts needs about one
+        /// pass per link to carry an answer from one end to the other, more when masses differ — a
+        /// heavy box landing on a light ball resting on the floor: one pass pushes the ball down and
+        /// barely slows the box, the floor then stops the ball, and the box keeps most of its speed.
+        /// At one pass the randomized invariant suite caught exactly that, a box sinking 0.26 into a
+        /// ball at two sub-steps; at two passes every seed holds. Sub-steps and passes multiply.
+        solver_iterations: u32 = 2,
         /// Penetration the solver leaves alone, so a resting body keeps a contact (and its friction)
         /// rather than being pushed clear and falling back every step — the jitter this exists to stop.
         slop: f32 = 0.005,
@@ -475,10 +484,11 @@ pub fn World(comptime User: type) type {
 
                 for (0..@max(self.solver_iterations, 1)) |_| self.solveContacts(h, true);
 
+                // Kinematic bodies too: their velocity is the game's instruction for this step.
                 it = self.bodies.iterator();
                 while (it.next()) |entry| {
                     const body = entry.entity;
-                    if (body.kind != .dynamic) continue;
+                    if (body.kind == .static) continue;
                     body.position = Vector.add(body.position, scale(body.velocity, h));
                 }
 
@@ -599,8 +609,13 @@ pub fn World(comptime User: type) type {
         /// phase said the shortest way out was down. Sensors are ignored. One-way bodies block only
         /// from above, as in `solve`, unless `options.pass_one_way`.
         ///
-        /// Sets the body's `velocity` to what it actually moved at, so a later `step` sees a kinematic
-        /// body pushing with its real speed. Linear in the number of bodies per sub-step; a level-sized
+        /// **Leaves the body's `velocity` at zero.** The motion has happened; a non-zero velocity would
+        /// have `step` move the body a second time — and, worse, have the solver treat it as an
+        /// infinite mass still travelling, driving whatever it just landed on into the floor. It did
+        /// exactly that, caught by the randomized invariant suite: a player landing on two stacked
+        /// crates in a corner sank the top one 0.29 into the bottom one. The mover's effect on
+        /// dynamic bodies is the push hand-off above, and nothing else. Linear in the number of bodies
+        /// per sub-step; a level-sized
         /// world is cheap, and a spatial index is the change when one is not.
         pub fn moveAndSlide(self: *Self, handle: BodyHandle, velocity: Vec2f, dt: f32, options: SlideOptions) !Slide {
             const body = self.get(handle) orelse return error.StaleBodyHandle;
@@ -682,7 +697,7 @@ pub fn World(comptime User: type) type {
             slide.moved = sub(body.position, start);
             slide.velocity = out_velocity;
             slide.hits = self.hits.items;
-            body.velocity = if (dt > 0) scale(slide.moved, 1 / dt) else .{ .x = 0, .y = 0 };
+            body.velocity = .{ .x = 0, .y = 0 };
             return slide;
         }
 

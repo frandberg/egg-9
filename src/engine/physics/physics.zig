@@ -19,4 +19,5 @@ test {
     _ = @import("broad.zig");
     _ = @import("World.zig");
     _ = @import("dynamics_test.zig");
+    _ = @import("invariants_test.zig");
 }

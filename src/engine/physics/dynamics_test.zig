@@ -185,19 +185,36 @@ test "equal masses exchange velocities head on; a heavy body barely notices a li
     try std.testing.expectApproxEqAbs(@as(f32, 2.0 / 1001.0), heavy_world.get(h).?.velocity.x, 1e-4);
 }
 
-test "static and kinematic bodies are never moved by the step" {
+test "a static body never moves; a kinematic one moves by its velocity alone, whatever pushes on it" {
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
     const ground = try world.add(box(0, 0, 2, 0.5, .static));
     var mover = box(0, 0.8, 0.5, 0.5, .kinematic);
     mover.velocity = .{ .x = 1, .y = 0 };
     const kinematic = try world.add(mover);
-    // Overlapping both, dynamic, so `resolve` has every reason to push.
+    // Overlapping both, dynamic, so the solver has every reason to push.
     _ = try world.add(box(0, 0.6, 0.5, 0.5, .dynamic));
     try stepFor(&world, 30);
     try std.testing.expectEqual(Vec2f{ .x = 0, .y = 0 }, world.get(ground).?.position);
-    // Kinematic: its velocity is what moveAndSlide last moved it at, and `integrate` does not apply it.
-    try std.testing.expectEqual(Vec2f{ .x = 0, .y = 0.8 }, world.get(kinematic).?.position);
+    // Half a second at 1 unit/s along x, and not pushed up or down by the crate under gravity.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), world.get(kinematic).?.position.x, 1e-4);
+    try std.testing.expectEqual(@as(f32, 0.8), world.get(kinematic).?.position.y);
+}
+
+test "moveAndSlide leaves the mover's velocity at zero, so the step neither moves it again nor drives what it landed on" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    _ = try addFloor(&world);
+    const crate = try world.add(box(0, 0.5, 0.5, 0.5, .dynamic));
+    const player = try world.add(circle(0, 1.6, 0.375, .kinematic));
+    // Falling fast onto the crate: one frame's move lands it.
+    _ = try world.moveAndSlide(player, .{ .x = 0, .y = -15 }, dt, .{});
+    try std.testing.expectEqual(Vec2f{ .x = 0, .y = 0 }, world.get(player).?.velocity);
+    const landed = world.get(player).?.position.y;
+    _ = try world.step(dt);
+    try std.testing.expectEqual(landed, world.get(player).?.position.y);
+    // The crate was not driven into the floor by a player the solver thought was still falling.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), world.get(crate).?.position.y, 2 * world.slop);
 }
 
 test "a sensor reports its contact and resolves nothing" {
@@ -509,11 +526,11 @@ test "a crate squeezed between a moving kinematic body and a wall stays out of t
     pusher.velocity = .{ .x = 3, .y = 0 };
     const kinematic = try world.add(pusher);
 
-    // A moving platform's way of moving: the game sets its transform every frame, 3 units a second,
-    // well past where the crate could go.
+    // A moving platform's way of moving: a velocity, which the step applies — 3 units a second, well
+    // past where the crate could go.
+    _ = kinematic;
     for (0..60) |frame| {
-        const x = -0.1 + 0.05 * @as(f32, @floatFromInt(frame + 1));
-        world.setTransform(kinematic, .{ .translation = .{ .x = x, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
+        _ = frame;
         _ = try world.step(dt);
         const body = world.get(crate).?;
         // Pinned or squeezed out backwards, but never into the wall: its right face stays at the
