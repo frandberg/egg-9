@@ -44,7 +44,7 @@ by relative path.
     so it went when `src/` did. Sources were groundwork for hot-reload, which does not exist;
     nothing at runtime ever read them, and carrying them cost an `AssetInfo` field, a
     `strip_sources` parameter, an `assets.sourceTree` helper and the `kind` argument to
-    `installPortableAppWindowLinux`. Putting them back is one `addInstallDirectory` when something
+    `installPortableAppWindowsLinux`. Putting them back is one `addInstallDirectory` when something
     wants them.
   - **The absolute paths are in the manifest, not in the binary.** `assetsSubpath` is still the
     single definition of where artifacts sit relative to the installed executable, handed to the

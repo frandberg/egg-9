@@ -16,10 +16,6 @@ const ops = @import("asset_ops");
 
 const Kind = asset.Kind;
 
-/// The field name as it appears on the command line: `entry_point` becomes `--entry-point`.
-///
-/// The array has to be a container-level const. Returning `&out` from a comptime block is
-/// `error: function called at runtime cannot return value at comptime`.
 /// Column padding for the generated usage text, clamped at one space.
 ///
 /// `" " ** (18 - len)` is what this replaced, and an 18-character flag made it a comptime
@@ -30,6 +26,10 @@ fn pad(comptime len: usize) []const u8 {
     return if (len >= 18) " " else " " ** (18 - len);
 }
 
+/// The field name as it appears on the command line: `entry_point` becomes `--entry-point`.
+///
+/// The array has to be a container-level const. Returning `&out` from a comptime block is
+/// `error: function called at runtime cannot return value at comptime`.
 pub fn flagName(comptime name: []const u8) []const u8 {
     const Frozen = struct {
         const value = blk: {
@@ -148,12 +148,6 @@ pub fn metaDataFor(
     return metaDataWith(kind, allocator, parsed, null);
 }
 
-/// The same flags applied as a *patch* to metadata that already exists, for `set`: a field whose
-/// flag was not given keeps its current value rather than reverting to the struct default.
-///
-/// That distinction is the whole point of `set`. Rebuilding the metadata from defaults would mean
-/// `set --name=hero --usage=normal` silently resetting `color_space` to `.linear`, which is the
-/// exact trap the tool spends effort surfacing elsewhere.
 /// Whether any flag `set` can act on was given. Without this, `set --name=x` validates the name,
 /// patches nothing, rewrites the file and reports `updated` — claiming a change it did not make.
 /// `add`'s equivalent (no kind flag) is an error, so this matches it.
@@ -184,6 +178,13 @@ pub fn changeFlagList() []const u8 {
     }
 }
 
+/// The same flags applied as a *patch* to metadata that already exists, for `set`: a field whose
+/// flag was not given keeps its current value rather than reverting to the struct default.
+///
+/// That distinction is the whole point of `set`. Rebuilding the metadata from defaults would mean
+/// `set --name=post --entry-point=main_ps` silently resetting the shader's `stage` to its default,
+/// the same kind of trap as an unstated `color_space` — which the tool spends effort surfacing
+/// elsewhere.
 pub fn metaDataPatch(
     comptime kind: Kind,
     allocator: std.mem.Allocator,

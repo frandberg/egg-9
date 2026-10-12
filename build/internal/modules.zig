@@ -21,9 +21,6 @@ pub const Modules = struct {
     /// Exported only so `build.zig` can give it a test step — `Transform.zig`'s test was being
     /// collected by nothing, which is the hazard the comment on `addTests` warns about.
     math: *std.Build.Module,
-    /// Roots for the two device-backed test steps. Built here because only `createModules` holds the
-    /// `vulkan`/`vma`/`glfw` imports they need, and both must link GLFW explicitly — see
-    /// `src/vulkan/CLAUDE.md` for why a headless test links a library it never calls.
     /// `src/runtime/AssetManager/` under its own module instance, so its headless tests can run: the
     /// real `runtime` module is a per-app template that needs `install_options` and an `app`, neither
     /// of which a test has. Covers what works without a GPU — scenes, shaders, the manifest.
@@ -31,6 +28,9 @@ pub const Modules = struct {
     /// Dear ImGui on the engine — `src/imgui/`, with cimgui compiled in. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
+    /// Roots for the device-backed test steps. Built here because only `createModules` holds the
+    /// `vulkan`/`vma`/`glfw` imports they need, and each must link GLFW explicitly — see
+    /// `src/vulkan/CLAUDE.md` for why a headless test links a library it never calls.
     gpu_tests: struct {
         /// `src/vulkan/` under its own module instance, so the GLFW link does not ride on the
         /// `vulkan_api` module every app imports.
@@ -202,7 +202,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("tests/rendering/golden.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ engine_import, vulkan_api_import, core_import, math_import, zigimg_import },
+        .imports = &.{ engine_import, vulkan_api_import, zigimg_import },
     });
     golden_tests.linkLibrary(glfw_lib);
 

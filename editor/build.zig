@@ -13,7 +13,6 @@ const std = @import("std");
 
 const egg9 = @import("../build.zig");
 const App = egg9.App;
-const assets = egg9.assets;
 const modules = @import("../build/internal/modules.zig");
 
 /// The game the editor is built for.

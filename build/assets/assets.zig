@@ -270,7 +270,7 @@ pub fn createManifest(
 /// Returned as a `LazyPath` rather than a module so the caller decides where it lands:
 /// ```zig
 /// app_module.addAnonymousImport("asset_names", .{
-///     .root_source_file = assets.assetNames(b, tools, registry_path),
+///     .root_source_file = assets.assetNames(b, tools.asset_tool, registry_path),
 ///     .imports = &.{.{ .name = "asset", .module = asset_module }},
 /// });
 /// ```

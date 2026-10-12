@@ -87,7 +87,7 @@ fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: 
     // Opening by bare name is also what lets the OS search order work for you: `LD_LIBRARY_PATH`
     // (which the SDK's setup-env.sh sets), or a DLL dropped beside the executable. Layers are
     // unaffected — the loader finds those through the registry or `*_layer.d`, not through which
-    // loader binary was opened. Matches `installPortableAppWindowLinux`, which bundles no library.
+    // loader binary was opened. Matches `installPortableAppWindowsLinux`, which bundles no library.
     return .{ .lib = try DynamicLibrary.open(allocator, bare_lib_filename), .has_loader = true };
 }
 

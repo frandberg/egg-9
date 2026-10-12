@@ -8,8 +8,8 @@ const target = "Vulkan-1.3";
 /// Compiles one GLSL source to SPIR-V and returns the result.
 ///
 /// The single entry point for shader compilation in the whole build: engine-internal shaders (the
-/// ones `@embedFile`d into `BatchRenderer`) and registry assets both come through here, so they
-/// cannot drift apart on flags. They used to — internal shaders were built `--target Vulkan-1.3`
+/// ones `@embedFile`d into `BatchRenderer` and `FullscreenPass`), `imgui_integration`'s, and
+/// registry assets all come through here, so they cannot drift apart on flags. They used to — internal shaders were built `--target Vulkan-1.3`
 /// while asset shaders went through a different compiler entirely and silently got its Vulkan 1.0
 /// default.
 ///

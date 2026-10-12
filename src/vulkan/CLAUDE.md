@@ -141,7 +141,7 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
   Vulkan Runtime, and on Linux `libvulkan.so.1` comes from the distro — both are opened by bare
   name and `VULKAN_SDK` is deliberately ignored. The SDK ships no loader on Windows (only the
   `vulkan-1.lib` import library), so there is nothing to point at. Layers are unaffected: the
-  loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowLinux`,
+  loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowsLinux`,
   which bundles no Vulkan library at all. `DynamicLibrary.zig` exists because Zig 0.16 dropped
   Windows from `std.DynLib`; it delegates to std everywhere else.
 - **The backend is tested against a real device, headless — `zig build test-gpu`.** The root

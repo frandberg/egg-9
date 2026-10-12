@@ -57,7 +57,7 @@ pub fn build(b: *std.Build) void {
 /// imports it — which is why `asset_ops` needs its own line below even though `asset_tool` imports
 /// it. Miss that and the step builds, reports success and runs nothing.
 fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
-    const test_step = b.step("test", "Run unit tests (asset formats and registry ops, uuids, atlas rect conversion, CLI flag generation, draw order, view culling)");
+    const test_step = b.step("test", "Run unit tests (asset formats and registry ops, uuids, atlas rects, CLI flags, maths, draw order and culling, scenes, physics, the asset manager, the ImGui integration)");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
     // `utils` for `uuid.zig`, which moved here from `asset` — without this its tests build and
     // never run.

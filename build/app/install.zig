@@ -61,7 +61,7 @@ pub fn addInstallApp(info: InstallInfo, kind: InstallationKind) *std.Build.Step 
 
     switch (kind) {
         .default => installDefaultApp(step, info),
-        .portable, .dist => installPortableApp(step, info, kind, info.macos_info_plist),
+        .portable, .dist => installPortableApp(step, info, kind),
     }
 
     const install_options = info.b.addOptions();
@@ -126,15 +126,15 @@ fn installDefaultApp(step: *std.Build.Step, info: InstallInfo) void {
     installAssetManifest(step, b, .prefix, assetsDir(info, .default), info.assets, artifacts);
 }
 
-fn installPortableApp(step: *std.Build.Step, info: InstallInfo, kind: InstallationKind, macos_info_plist: ?MacOSInfoPlist) void {
+fn installPortableApp(step: *std.Build.Step, info: InstallInfo, kind: InstallationKind) void {
     switch (targetOs(info)) {
         .macos => return installMacOsAppBundle(
             step,
             info,
             kind,
-            macos_info_plist orelse @panic("Info.plist config is required for macOS distribution"),
+            info.macos_info_plist orelse @panic("Info.plist config is required for macOS distribution"),
         ),
-        .windows, .linux => return installPortableAppWindowLinux(step, info),
+        .windows, .linux => return installPortableAppWindowsLinux(step, info),
         else => @panic("app distribution is only defined for macOS, Linux, and Windows"),
     }
 }
@@ -197,7 +197,7 @@ fn installSdkFile(step: *std.Build.Step, b: *std.Build, sdk_root: std.Build.Lazy
 /// It therefore takes no `kind`: with asset sources no longer installed, nothing here varies
 /// between `.portable` and `.dist`, so the two produce identical output on these platforms. They
 /// differ only on macOS, where `is_dist` chooses MoltenVK over the local Vulkan SDK.
-fn installPortableAppWindowLinux(step: *std.Build.Step, info: InstallInfo) void {
+fn installPortableAppWindowsLinux(step: *std.Build.Step, info: InstallInfo) void {
     const b = info.b;
     const install_root = std.Build.InstallDir{
         .custom = b.fmt("{s}", .{appName(info)}),

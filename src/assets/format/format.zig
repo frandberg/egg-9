@@ -53,9 +53,11 @@ pub const nameFromSourcePath = spec.nameFromSourcePath;
 pub const artifactPath = artifact_path.artifactPath;
 pub const atlasPagePath = artifact_path.atlasPagePath;
 
-// Only files whose tests are not already reachable through a `pub const` above need naming here;
-// `atlas.zig` is, via `pub const atlas`.
+// Every file with tests, named. A `pub const` re-export does not make a file's tests collected — see
+// the root `CLAUDE.md` — so relying on `pub const atlas` would leave `atlas.zig` covered only by
+// accident of `kind.zig` importing it.
 test {
     _ = @import("artifact_path.zig");
     _ = @import("spec.zig");
+    _ = @import("atlas.zig");
 }
