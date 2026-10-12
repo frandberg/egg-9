@@ -7,12 +7,15 @@ pub fn DistinctInt(comptime tag: @EnumLiteral(), IntT: type) type {
     return struct {
         value: IntT,
 
-        var next_value: IntT = 0;
+        /// Per handle type, for the process: the one piece of global state minting needs. It is
+        /// identity, not state anyone reads — a value is never reused, so a stale handle misses rather
+        /// than aliasing something live — and it is atomic, because handles are minted in `core`'s
+        /// interfaces on whatever thread calls them, and an asset-loading thread is planned (root
+        /// `CLAUDE.md`, priorities).
+        var next_value: std.atomic.Value(IntT) = .init(0);
 
         pub fn next() @This() {
-            const current_value = next_value;
-            next_value += 1;
-            return .{ .value = current_value };
+            return .{ .value = next_value.fetchAdd(1, .monotonic) };
         }
 
         pub fn eql(lhs: @This(), rhs: @This()) bool {

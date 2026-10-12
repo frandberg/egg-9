@@ -290,6 +290,11 @@ made, and add a line here with it.
 ### Design principles
 
 - Ownership stays explicit; no hidden global state, no engine-wide scene graph.
+  - **The exceptions are named, and each is forced.** Handle minting (`utils.DistinctInt`) keeps one
+    counter per handle type: identity, not state anyone reads, and atomic, since handles are minted on
+    whatever thread calls an interface. A `logFn` has no context, so a log sink is global (the
+    editor's `log.zig`); a signal handler has none either (`runtime/shutdown.zig`); and ImGui's
+    context is ImGui's (one `Gui` per process).
 - `Runtime` owns the main loop only: it calls the app's `on*` callbacks and knows no game types.
   Scene and game data belong to whoever uses them — the game, or the host running it — never the
   runtime or engine core.
