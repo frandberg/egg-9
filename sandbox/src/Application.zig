@@ -84,8 +84,7 @@ const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engi
 pub fn onInit(ctx: *RuntimeContext) !Application {
     const view = try engine.WindowView.create(config, ctx, .{
         .window = .{ .size = .{ .width = 960, .height = 540 }, .title = "sandbox" },
-        // Pixel art: a texel magnified 3x stays a hard-edged square.
-        .renderer = .{ .filter = .nearest, .clear_color = sky_colour },
+        .renderer = .{ .filter = scene_types.filter, .clear_color = sky_colour },
     });
     errdefer view.destroy();
 

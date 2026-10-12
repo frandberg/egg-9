@@ -7,7 +7,7 @@ integration's rules.
 - `zig build editor` runs it; `zig build install` installs `zig-out/bin/Editor`. Smoke-test the
   installed binary with the same interrupt-within-seconds rule as the sandbox.
 - **It edits the scene *source* file and saves back to it.** The path is baked in at build time
-  (`-DEditorScene=…`, default `sandbox/assets/scenes/demo.json`, made absolute so the binary finds it
+  (`-DEditorScene=…`, default `sandbox/assets/scenes/level.json`, made absolute so the binary finds it
   from wherever it runs). Loading the built artifact through `Assets` would edit a copy in the build
   cache; the next `zig build` turns the saved source into the artifact the game loads.
 - **An editor is built per game, because the authored entity type is Zig code.** The game hands the
@@ -16,7 +16,11 @@ integration's rules.
   - `Entity` — the authored type a scene file holds;
   - `editorView(entity) View` — where `View` has `sprite: engine.SpriteRef`,
     `placement: engine.SpritePlacement` and `collider: ?engine.physics.Collider`. Read by field name,
-    so a game defines its own `View` type.
+    so a game defines its own `View` type;
+  - `pixels_per_unit: f32` and `filter: engine.Gpu.Sampler.Filter` — the starting zoom and the
+    texture filtering the game shows its art with. Required, not defaulted: when the sandbox moved to
+    16 px pixel art, the editor's hardcoded 300 px per unit drew every tile 300 px wide and blurred
+    it, and a default would have hidden that the editor had to be told.
   The sandbox's is `sandbox/src/scene_types.zig`. The game's registry is the editor's too, so the
   editor draws with the game's own atlases at the game's own scale. The alternative — an editor that
   opens any game's scenes without rebuilding — needs the authored type described as data, which is
@@ -35,7 +39,8 @@ integration's rules.
   other way through `worldToScreen`, drawn on ImGui's background draw list.
 - **Camera controls belong to ImGui while it wants input.** `PanZoom` runs only when neither
   `Gui.wantsKeyboard` nor `Gui.wantsMouse` — typing "w" in a field must not pan the view.
-- **Verified**: an unmodified save of `demo.json` is byte-identical to the file (the scene writer is
+- **Verified** (on the earlier `demo.json`; `level.json` was checked to round-trip through
+  `Scene.save` byte for byte the same way): an unmodified save is byte-identical to the file (the scene writer is
   deterministic and the file was normalised to its output), and changing one tint then saving diffs
   exactly that one line. Both were checked with a temporary patch that saved at startup.
 - Not yet: undo/redo, an asset browser (new entities are copies of the selection, the only way to get

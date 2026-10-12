@@ -43,6 +43,8 @@ const log = std.log.scoped(.editor);
 pub fn onInit(ctx: *RuntimeContext) !Application {
     const view = try engine.WindowView.create(config, ctx, .{
         .window = .{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" },
+        // The game's choice, so the viewport shows its art as the game does.
+        .renderer = .{ .filter = game.filter },
     });
     errdefer view.destroy();
 
@@ -68,8 +70,9 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .runtime_ctx = ctx.*,
         .view = view,
         .gui = gui,
-        .camera = .init(.{ .projection = .{ .fixed_scale = 300 } }),
-        .camera_control = .{ .zoom_range = .{ 30, 2400 } },
+        // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
+        .camera = .init(.{ .projection = .{ .fixed_scale = game.pixels_per_unit } }),
+        .camera_control = .{ .pan_speed = 8, .zoom_range = .{ game.pixels_per_unit / 8, game.pixels_per_unit * 8 } },
         .atlases = atlases,
         .scene = scene,
         .prng = .init(std.mem.readInt(u64, &seed, .little)),

@@ -6,7 +6,8 @@
 //!
 //! - `Entity`, the authored type a scene file holds;
 //! - `editorView`, how an entity looks in the editor's viewport: which sprite, where, and its
-//!   collider if it has one.
+//!   collider if it has one;
+//! - `pixels_per_unit` and `filter`, how the art is shown, so the editor's viewport matches the game.
 //!
 //! Imports only `egg-9`, so the editor can take it as a module without taking the rest of the game.
 
@@ -37,6 +38,10 @@ pub const world_per_pixel: f32 = 1.0 / 16.0;
 /// Screen pixels per world unit at the starting zoom: three per art pixel. A whole multiple, so
 /// nearest-filtered art pixels stay square and even; zooming away from it is allowed and uneven.
 pub const pixels_per_unit: f32 = 48;
+
+/// How the art is filtered: it is pixel art, so a magnified texel stays a hard-edged square. Here
+/// beside the scale, and for the same reason — the editor must draw what the game draws.
+pub const filter: engine.Gpu.Sampler.Filter = .nearest;
 
 /// How an entity is drawn: the sprite, and where.
 pub fn placement(entity: Entity) engine.SpritePlacement {

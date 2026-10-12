@@ -8,7 +8,7 @@ The root `CLAUDE.md` holds the build commands, the root `build.zig`'s own public
 by relative path.
 
 - `internal/modules.zig` — builds the module graph and returns `Modules`. It also attaches the
-  `batch_vert_shader`/`batch_frag_shader` anonymous imports to `egg-9`, **because that module does
+  engine's internal shader imports (`batch_*`, `fullscreen_*`, `background_frag_shader`) to `egg-9`, **because that module does
   not compile without them** — completing it anywhere else means handing out a broken module.
   `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
   resolves it by name the way a consumer would. Besides the modules an app links (`engine`,

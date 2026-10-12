@@ -27,7 +27,7 @@ else. If something the sandbox needs isn't reachable through
 - `zig build` — build the engine, the sandbox app and the editor.
 - `zig build sandbox` — build and run the sandbox app.
 - `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
-  `assets/scenes/demo.json` in place; `-DEditorScene=<path>` picks another scene source.
+  `assets/scenes/level.json` in place; `-DEditorScene=<path>` picks another scene source.
 - `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math`, `asset_tool`/`asset_ops`,
   asset-manager and `imgui_integration` tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
@@ -55,10 +55,15 @@ else. If something the sandbox needs isn't reachable through
 - `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
   static and a moving world (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
   in `bench/`, beside `tests/`; never part of `test`.
-- `zig build test-golden` — one fixed scene through `BatchRenderer` → `SceneTarget` →
-  `FullscreenPass` → readback, compared against `tests/rendering/references/scene.png` and against
-  hand-derived probe pixels; and one fixed ImGui frame through `imgui_integration.Renderer`, against
+- `zig build test-golden` — one fixed scene through `Renderer2D` (and through its pieces assembled by
+  hand) → readback, compared against `tests/rendering/references/scene.png` and against
+  hand-derived probe pixels; background layers through `BackgroundPass` against `background.png`
+  and their own probes; nearest filtering at a texel boundary; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+- `zig build sandbox-art` — regenerate the sandbox's placeholder pixel art (`sandbox/tools/art.zig`):
+  the `platformer` atlas and the `bg_*` background layers, drawn from code and byte-identical on
+  every run. **Opt-in, like `asset-reg`**: it writes committed sources. It never touches a scene or
+  the registry.
 - `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_tool`:
 
   ```sh
@@ -394,7 +399,7 @@ loaded as JSON by reflection — and `engine.EntityStore`, an optional generatio
 see `src/engine/CLAUDE.md`'s `scene/` and `entities/` sections. Strings and short lists in authored
 data are `BoundedString`/`BoundedArray`; raw slices, pointers and `EntityHandle`s stay compile errors
 by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loadScene`/`sceneBytes`),
-and the sandbox builds its live world from one (`sandbox/assets/scenes/demo.json`). Next for scenes:
+and the sandbox builds its live world from one (`sandbox/assets/scenes/level.json`). Next for scenes:
 schema export for an editor, and prefabs.
 
 Also done: the sandbox reduced to engine calls plus game logic — `WindowView`, `AtlasSet`,
@@ -417,11 +422,20 @@ clipboard (and the Retina half-resolution scene target was fixed), `CommandBuffe
 own directory. Next for the editor: undo/redo, an asset browser, viewport gizmos — and scene schema
 export, which would let one editor binary open any game's scenes.
 
+Also done: `Renderer2D` — the 2D chain (`SceneTarget`, `BackgroundPass`, `BatchRenderer`,
+`FullscreenPass`) owned in one place, onto a surface or offscreen, with the pieces still public — and
+`BackgroundPass`, tiled parallax layers behind the sprites. `BatchRenderer` gained `filter`
+(`.nearest` for pixel art) and an optional clear. The sandbox is now a small platformer level on
+generated pixel art (`zig build sandbox-art`). Along the way `destroyPipeline`, `destroySampler` and
+`destroyShaderDataSetPool` were found destroying resources an in-flight frame still used, and now
+wait. See `src/engine/CLAUDE.md`'s `Renderer2D` and `BackgroundPass` sections.
+
 Also done: collision detection, `engine.physics` — circle and box colliders authored on scene
 entities, a sort-and-sweep broad phase, SAT narrow phase, and `World(User).findContacts` returning
 deterministic, handle-ordered contacts with normal and depth. Detection only; see
 `src/engine/CLAUDE.md`'s `physics/` section. **Next for physics: dynamics** — velocity, integration,
-and positional resolution from the contacts that already carry what it needs.
+and positional resolution from the contacts that already carry what it needs — with the sandbox's
+level as the test bed: a kinematic player with a ground check, dynamic crates, coins as sensors.
 
 Undone, roughly in the order they unblock each other:
 

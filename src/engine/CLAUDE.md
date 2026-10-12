@@ -2,8 +2,8 @@
 
 Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in six
 directories: `camera/` (the camera and the opt-in `PanZoom` controller); `rendering/` holding
-`BatchRenderer`, `FullscreenPass`, `SceneTarget`, `TextureTable` and `WindowView` flat beside a
-shared `rendering/shaders/`; `scene/`, authored scene data and its file format; `entities/`, the
+`Renderer2D`, `BackgroundPass`, `BatchRenderer`, `FullscreenPass`, `SceneTarget`, `TextureTable` and
+`WindowView` flat beside a shared `rendering/shaders/`; `scene/`, authored scene data and its file format; `entities/`, the
 optional `EntityStore` for live entities; `sprite/`, `SpriteRef` and `AtlasSet`; and `physics/`,
 2D collision detection. `time.zig`
 holds `seconds`. The engine re-exports `core`'s
@@ -25,7 +25,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **There is no `pub const rendering` for that directory, and there must not be.** `root.zig`
   already exports `rendering = Core.rendering`, the frame-scoped recording namespace
   (`Frame`/`CommandBuffer`/`RenderPass`). The directory and that namespace would collide, so the
-  types stay exported flat — `engine.BatchRenderer`/`FullscreenPass`/`SceneTarget`/`TextureTable`/`WindowView` — which
+  types stay exported flat — `engine.Renderer2D`/`BackgroundPass`/`BatchRenderer`/`FullscreenPass`/`SceneTarget`/`TextureTable`/`WindowView` — which
   is also why grouping them on disk needed no change in `sandbox/`. Adding the namespace export is
   the tidy-up to resist.
 - The GLSL is pooled in `rendering/shaders/` rather than sitting beside each pass, because
@@ -56,9 +56,16 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   byte-identical. **One instance per renderer, not one per engine**: the reasoning below about the
   table not belonging on `Gpu.Context` is untouched, since each owner still gets its own index
   space. Only construction and teardown are shared.
-  - Handing out *elements* stays with the owners, which is the line to keep: `BatchRenderer` assigns
-    from a hash map of texture handles, `FullscreenPass` takes a per-frame run from
-    `Context.writeOffscreenTarget`. Those share nothing but the table they index.
+  - **The sampler is the owner's, passed to `init`.** It was hardcoded clamp/linear while every
+    owner agreed; then pixel art wanted `.nearest` and `BackgroundPass` wanted `.repeat`. Clamp stays
+    right for sprites and blits — repeat under linear filtering wraps a sprite's edge into its
+    opposite one, and folds a blit's far edge into its boundary row.
+  - **Handing out elements is the owner's choice of scheme.** `Slots` is the one for plain
+    textures — an element per texture handle, assigned on first use, monotonic and never reassigned,
+    which is what makes a write into a bound table legal. `BatchRenderer` had it privately; it moved
+    here when `BackgroundPass` needed the same thing, rather than being copied. `FullscreenPass`
+    uses none of it: its sources are offscreen targets, and `Context.writeOffscreenTarget` reserves a
+    run per target instead.
   - The capacity was the real defect it fixes. It has to agree in two places — the binding's `count`
     and the pool's `textures` — and both files declared it twice with nothing checking the two
     matched. `TextureTable.init` is now the only place either appears, and it validates against
@@ -149,9 +156,14 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - The pipeline names `.less_or_equal` rather than taking `DepthState`'s `.less` default.
     Farthest-first order means a later quad at the *same* depth must paint over the earlier one;
     under `.less` it is rejected, which silently occludes co-planar sprites — the common 2D case.
+- **`Desc.filter` and `Desc.clear_color`.** `.nearest` is what pixel art wants — one sampler per
+  table, so it applies to every texture this renderer draws. `clear_color = null` loads the colour a
+  previous pass drew, which is how `Renderer2D` puts the background underneath; depth is always
+  cleared here, as the one pass that uses it. The golden test's `"nearest filtering keeps a magnified
+  texel hard-edged"` probes either side of a texel boundary and fails under `.linear`.
 - **Textures are bindless, and the table belongs to the renderer.** `BatchRenderer` holds one
   persistent descriptor set — sampler at binding 0, a `Desc.max_textures` array (default 4096) at
-  binding 1 — and `textureIndex` assigns a slot the first time a texture is drawn. It replaced a
+  binding 1 — and `TextureTable.Slots` assigns a slot the first time a texture is drawn. It replaced a
   16-slot array that closed a batch whenever a seventeenth texture appeared and rewrote **17
   descriptors per batch every frame**. Now nothing is written per frame, and `render` issues
   **one** `draw`. Measured: 41 distinct textures render in 1 draw where the old path needed 3.
@@ -270,13 +282,20 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   renders from the 1024 default via growth, with no validation complaints — re-measured after the
   move to pulling. Budget it — a quad is 64 B and the buffer is *dynamic*, so 100k quads is 19 MB at
   a frame depth of 3 (it was 48 MB of vertices before).
-  - **Four `destroy*` calls wait for device idle; five do not, and the split is a property of what
-    the resource is.** `destroyBuffer`, `destroyTexture`, `destroyOffscreenTarget` and
-    `destroySurface` own images or memory an in-flight frame may still be reading, and there is no
-    deferred-destruction queue to put the work on instead. `destroySampler`, `destroyPipeline`,
-    `destroyPipelineLayout`, `destroyShaderDataLayout` and `destroyShaderDataSetPool` do not: nothing
-    reads through them once the command buffer that bound them has been recorded. Documented on
+  - **Seven `destroy*` calls wait for device idle; two do not, and the split is Vulkan's rule.**
+    Anything a submitted command still refers to must outlive it, and with no deferred-destruction
+    queue the only way to know is to wait: `destroyBuffer`, `destroyTexture`,
+    `destroyOffscreenTarget`, `destroySurface`, `destroyPipeline`, `destroySampler` and
+    `destroyShaderDataSetPool`. Only `destroyPipelineLayout` and `destroyShaderDataLayout` do not — a
+    layout is consumed at *recording*, and nothing refers to it at execution. Documented on
     `core/gpu/Context.zig` so a consumer can see it without reading the backend.
+    - **The pipeline, sampler and pool used to be on the non-waiting side**, on the argument that
+      nothing reads through them after recording. True of layouts, false of the rest
+      (`VUID-vkDestroyPipeline-pipeline-00765` and its sampler and pool twins), and on MoltenVK a
+      pipeline destroyed under a pending frame loses the device ("Invalid Resource"). It went unseen
+      because every teardown happened to destroy a buffer or texture — which stalls — first. The
+      golden test's hand-built chain, torn down at the end of a `switch` arm straight after a submit,
+      is what exposed it, and removing the pipeline's wait fails it again.
     - `destroyTexture` was the one that did not wait, and it is the one where the gap mattered most.
       Its assert covers only an *open* write and `hasPendingBatch` only an *unsubmitted* transfer
       batch; neither covers a submitted-but-unfinished copy, or an in-flight frame whose bindless
@@ -377,6 +396,51 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     quad path needs its V inversion because `orthographic` negates Y so world +y is up; the
     triangle writes NDC directly and needs none.
 
+## rendering/Renderer2D.zig
+
+- **`Renderer2D` owns the 2D chain: a `SceneTarget`, then `BackgroundPass`, `BatchRenderer` and
+  `FullscreenPass` over it, onto an output** — a surface or an offscreen target. Once a background
+  existed the sprites were one part of the frame, not the frame, and the chain is correct only with
+  every clear and load agreeing: the background clears, the sprites load colour and clear depth, the
+  blit samples. That agreement was the app's to get right; it is now this type's.
+  - **The pieces stay public and usable without it** — the line not to cross. A game wanting two
+    sprite passes on one depth buffer, a post-process, or a pass of its own in between builds the
+    chain itself. Folding them in privately would make the common case one call and every other
+    case impossible. The golden test drives both: `Renderer2D`, and the pieces assembled by hand,
+    against the same `scene.png`, which is the check that the extraction changed nothing.
+  - **The scene clear moved to the first pass.** `BatchRenderer.Desc.clear_color` is `?` now —
+    `null` loads — and `BackgroundPass` clears, even with no layers. Clearing in the background pass
+    rather than keeping it in the sprites' means one fewer pass than "clear, draw background, draw
+    sprites" and leaves the sprites' pass ignorant of what came before it.
+  - **One `filter` for sprites and background.** A game whose sprites are pixel art has pixel-art
+    backgrounds; a renderer mixing the two is a hand-built chain.
+  - **Heap-allocated by `create`**, because two passes hold a `*const SceneTarget` into it.
+  - **`render` is the last scene call, not the last call of the frame.** Command buffers are
+    submitted in the order they are vended, so an overlay recorded after it — an editor's UI —
+    lands on top, drawing to the output. That is why there is no overlay hook.
+
+## rendering/BackgroundPass.zig
+
+- **Background layers are not quads.** A background repeats without end and moves at a fraction of
+  the camera's speed; a quad sits at one place in the world. With sprites it would take a quad large
+  enough for any zoom, or copies re-placed to keep up with the camera — and a repeating sampler,
+  which `BatchRenderer` cannot have, since clamping is what keeps sprite edges clean. So each layer
+  is the full-screen triangle (`fullscreen.vert`, shared with `FullscreenPass`), and
+  `background.frag` maps the pixel back to the world and into the layer's tiles.
+  - **NDC → world is an affine taken from the camera once per frame**, not an inverse matrix: the
+    same steps as `Orthographic.screenToWorld`, so zoom and rotation are right for free and the
+    shader does two multiply-adds. `"the NDC map sends the corners to the camera's visible
+    rectangle"` checks it against `screenToWorld` itself.
+  - **`parallax` per axis; 1 is fixed in the world, 0 fixed on screen.** Zoom applies to every layer
+    regardless. A zoom-independent layer would be a field of its own; nothing wants one yet.
+  - **`repeat_y = false` is a band cut off in the shader, not a clamp.** Clamping would smear the
+    band's edge row across the rest of the screen; a discard lets the layers behind show through.
+  - Immediate, like `BatchRenderer`: `draw` records, `render` draws in recorded order (back first)
+    and forgets. Its own `TextureTable`, with a repeat sampler, so its indices are its own.
+  - **Golden-tested by probes derived by hand**: tiling and wrap in both directions, the seam, half
+    parallax shifting a layer, the band's edges, a half-alpha layer over another. Inverted: dropping
+    the V flip, ignoring parallax and ignoring `repeat_y` each fail probes.
+
 ## Helpers an app would otherwise write: `WindowView`, `AtlasSet`, `SpriteRef`, `PanZoom`
 
 The sandbox is the check on these: its `Application.zig` is meant to be engine calls plus game logic,
@@ -385,19 +449,16 @@ admits one: **it is the same code in every app, and getting it wrong fails silen
 keeps one out: it decides something only the game can — which is why there is still no
 `instantiate`, and why the authored → live loop stays in game code.
 
-- **`rendering/WindowView.zig` bundles the existing pieces; it does not replace them.** Window,
-  surface, `SceneTarget` with depth, `BatchRenderer`, `FullscreenPass` — the chain every windowed app
-  built in the same order, with an errdefer per link, reverse-order teardown and two calls per resize.
-  The resize is the silent failure: missing the surface half works everywhere except Wayland.
-  - **Heap-allocated by `create`**, because the renderer holds a `*const SceneTarget` into it. The
-    sandbox boxed the target by hand and needed a field comment to say why.
-  - **The pieces stay public and usable alone**, which is the line not to cross. The golden test
-    drives them with no window, and a game wanting two renderers on one depth buffer, a
-    post-process, or a second pass builds its own chain. Folding them *into* `WindowView` would make
-    the simple case simpler and every other case impossible.
-  - **`present` is the last scene call, not the last call of the frame.** Command buffers are
-    submitted in the order they are vended, so an overlay recorded after it — an editor's UI —
-    lands on top, drawing to `surfaceTarget()`. That is why there is no overlay hook.
+- **`rendering/WindowView.zig` is a window, its surface and a `Renderer2D` presenting into it.** It
+  held the scene target and the passes too, until `Renderer2D` took them — which is what lets a
+  renderer draw offscreen with no window at all. What stays is what only a window has: the surface,
+  and a resize that must reach both the surface and the scene. Missing the surface half works
+  everywhere except Wayland, which is the silent failure that admits a helper.
+  - **Draw through `view.renderer`; there are no forwarding methods.** `draw`/`present` forwarded to
+    the renderer while `WindowView` owned the chain; with the chain in `Renderer2D` they would be a
+    second spelling of each call.
+  - The scene is sized from `framebufferSize`, not the window spec, for the Retina reason in
+    `src/core/CLAUDE.md`.
   - `create` takes the app's `Config` and context, not the four services: the config is needed
     only because `RuntimeContext` is generic over it, and it turns four arguments into one.
     `anytype` would also work, but nothing in the engine duck-types and this is not the place to

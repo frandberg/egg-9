@@ -17,18 +17,31 @@ implements.
   `ctx.assets()`.
   - **`sandbox/assets/` is the asset tree with `registry.json` at its root**, which is what makes
     the registry's own directory the single anchor for every `source_path` — see
-    `src/assets/CLAUDE.md`. The six entries are fixtures, and some of them are chosen rather than
-    arbitrary:
-    - `test_alpha.png` is RGBA with a left-to-right alpha ramp, so blending is *observable*. The
-      other texture is opaque, and against it blended and unblended output are identical.
-    - `test_atlas` is a legible set of shapes, one texture for the whole scene. It has nothing
-      rotated or trimmed: those conventions are covered by
-      `src/core/assets/frame_shapes_test_atlas.json`, a layout-only fixture beside the tests that
-      read it (see `build/internal/modules.zig`).
-    - `demo` is the scene; `triangle_vert`/`triangle_frag` are the only shader-kind assets, so they
-      keep the asset shader pipeline exercised though nothing loads them at run time.
+    `src/assets/CLAUDE.md`. The entries:
+    - `platformer` (atlas) and `bg_sky`/`bg_hills_far`/`bg_hills_near` (textures) are the art,
+      **generated** by `sandbox/tools/art.zig` — see below.
+    - `level` is the scene.
+    - `test_alpha.png` is RGBA with a left-to-right alpha ramp, so blending is *observable*;
+      `test_texture.png` is opaque. Nothing draws either now; they keep the texture pipeline's
+      artifact path exercised by the build.
+    - `triangle_vert`/`triangle_frag` are the only shader-kind assets, kept for the same reason
+      though nothing loads them at run time.
     - Every one declares `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
       why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
+  - **The art is drawn from code: `zig build sandbox-art`.** `sandbox/tools/art.zig` writes the
+    atlas PNG and its Aseprite-array JSON, and the three background PNGs, through `zigimg`. Its
+    "noise" is a hash of the coordinates, so a re-run is byte-identical — checked by hashing before
+    and after — and a change to the art is a diff of that file. It is placeholder art: a real
+    export with the same frame names drops in with no other change.
+    - **Opt-in**, like `asset-reg`, because it writes committed sources. It never touches the
+      registry or a scene; registering a new frame's atlas is still `asset-reg`.
+    - **16 px cells on a 20 px grid, edges extruded 2 px into the gaps.** Nearest filtering at a
+      fractional camera position can sample one texel past a quad's edge; without extrusion that is
+      the neighbouring sprite, a seam between ground tiles.
+    - `pixel` is one white texel, stretched by the contact markers.
+    - The old `test_atlas` (48 px shapes) and `demo.json` went when the level replaced them; the
+      checks they carried moved into the level, listed below. Rotated and trimmed frames are still
+      covered by `src/core/assets/frame_shapes_test_atlas.json`.
 - **The sandbox is the engine's feature test bed, and its app code is only engine calls plus game
   logic.** Every new engine feature gets exercised here, through the same public surface a game
   would use. Anything an app would otherwise write as plumbing — the window/surface/target/renderer
@@ -45,57 +58,63 @@ implements.
 - **`src/scene_types.zig` holds the authored type and is also the editor's view of the game.** Two
   programs read it — the sandbox, by relative import, and the editor, as the `game_scene` module
   `sandbox/build.zig` returns — so it imports only `egg-9`. It exports `Entity`, `world_per_pixel`,
-  `placement` and `editorView`; the last is the editor contract in `editor/CLAUDE.md`.
-- **The scene is data: `assets/scenes/demo.json`, loaded in `onInit` by game code.** `SceneSprite`
+  `pixels_per_unit`, `filter`, `placement` and `editorView`; the editor contract in
+  `editor/CLAUDE.md` is `Entity`, `editorView`, `pixels_per_unit` and `filter`.
+- **Scale: 16 art pixels to a world unit, 48 screen pixels to a world unit, nearest filtering.** A
+  tile is one unit, so the level sits on a whole-number grid, and three screen pixels per art pixel
+  is a whole multiple, so pixels stay square at the starting zoom. Zooming is allowed and goes
+  uneven — mipmaps (a listed priority) are what would make zoomed-out art clean.
+- **The background is three `BackgroundPass` layers**, loaded in `onInit` and resolved every frame:
+  a sky that barely moves and stops at the horizon, and two hill bands at a quarter and half the
+  camera's speed. The scene clear is the sky's own top colour in linear space, so the sky has no
+  visible top edge. Panning with WASD is the parallax check.
+- **The scene is data: `assets/scenes/level.json`, loaded in `onInit` by game code.** `SceneSprite`
   is the *authored* type the file holds — position, a `SpriteRef` (atlas + sprite *name*), tint,
-  spin speed — and `Sprite` is the *live* type the frame works on: a resolved `BatchRenderer.Quad`
-  plus the spin. `onInit` loads the scene with `Scene.loadAsset`, resolves each `SpriteRef` through
-  an `AtlasSet` (which loads each atlas once and unloads them all in `onDeinit`), and creates the
-  live sprite in an `engine.EntityStore`. It is the full example of the authored → live pattern
-  described in `src/engine/CLAUDE.md`.
+  spin speed, collider, player — and `Sprite` is the *live* type the frame works on: a resolved
+  `BatchRenderer.Quad` plus the spin. `onInit` loads the scene with `Scene.loadAsset`, resolves each
+  `SpriteRef` through an `AtlasSet` (which loads each atlas once and unloads them all in
+  `onDeinit`), and creates the live sprite in an `engine.EntityStore`. It is the full example of the
+  authored → live pattern described in `src/engine/CLAUDE.md`.
   - **No `onSceneLoad` callback, deliberately.** The game asks for the scene and has it on the next
     line, because `loadScene` is synchronous; a callback fired from inside that call would hand back
     what the game just asked for. A load callback belongs with *asynchronous* scene requests, where
     only the runtime knows when a load finishes — see the root `CLAUDE.md`.
-  - **Sprites are named, not indexed** — `SpriteRef` holds the name. `"bolt"` survives the atlas
-    being re-exported in another order; the generated `test_atlas_sprites.bolt` index is for code,
-    not for data that outlives a build.
+  - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
+    re-exported in another order.
   - **One spawn pass**, because no sprite refers to another. The two-pass recipe in
     `src/engine/scene/scene_test.zig` is what to copy the day one does.
-  - It was verified to reproduce the hand-placed world it replaced exactly: a first-frame dump of
-    every quad (transform, source rect, rotation flag, tint) diffed identical against the old code,
-    and re-saving the parsed scene reproduces `demo.json` byte for byte. The same dump was diffed
-    again when `atlas`/`sprite` became one nested `sprite` object.
-- **What each sprite in `demo.json` is for** — JSON has nowhere to say it, and these are fixtures,
-  not decoration:
-  - **The row of eight at `y = 0.75`** (circle through star): purely to show the atlas page reads
-    correctly — eight distinct shapes from one texture, so the whole scene is one bound texture and
-    one draw, which is the point of an atlas.
-  - **`checker` and `bars` at *equal* `z = 0.4`, overlapping on purpose.** `.less` would reject the
-    second and make it vanish in the overlap; `.less_or_equal` lets it paint over, which is what
-    back-to-front order means for co-planar sprites. The tie-break is creation order, which is the
-    scene's **uuid order** — the bars' uuid sorts after the checker's, and that is what is relied on.
-    Give either a new uuid and check the pair still overlaps the same way.
-  - **`heart` (`z = 0.8`) and `ring` (`z = 0.2`)**: blending. Both are mostly transparent, so
-    whatever sits behind shows through their holes; a hard-edged rectangle there would mean blending
-    never reached the pipeline.
-  - **`gear`, tinted green**: the multiply against the sampled texel, visible independently of
-    everything else.
-  - **`moon` (`z = 0.2`) and `bolt` (`z = 0.95`) at the same spot**: back-to-front sorting. The bolt
-    is farthest and so must be drawn *behind* the moon, whatever order the scene lists them in —
-    which in a uuid-ordered file is no particular order at all, so the sort is the only thing putting
-    it there. It also has `spin_speed: 0.6`: without something animated, the quad buffer receives
-    identical bytes every frame, which is what once made a single-buffered write race invisible.
+  - **`level.json` is in exactly the shape `Scene.save` produces** — every field present,
+    `null`/`false` explicit, sorted by uuid, no trailing newline — so an editor's first save is a
+    no-op diff. It was written once by a throwaway script and checked by a temporary patch that
+    parsed and re-saved it at startup: byte-identical. Edit it with the editor from here on.
+- **What the level's entities are for** — JSON has nowhere to say it, and several are fixtures, not
+  decoration. All are on the one `platformer` page, so the whole level is one bound texture and one
+  draw.
+  - **Ground, platforms, crates**: terrain at `z = 0.5`, with box colliders on the ground tops,
+    platforms (offset to the plank) and crates. The ground fill below has none, which keeps
+    `collider: null` exercised in the file. The gap at x = 4..5 holds the saw.
+  - **The two `bush`es at x = -1 and -0.25, *equal* `z = 0.6`, overlapping on purpose.** `.less`
+    would reject the second and make it vanish in the overlap; `.less_or_equal` lets it paint over.
+    The tie-break is creation order, which is the scene's **uuid order** — the right bush's uuid was
+    chosen to sort after the left's, so the right bush must be in front. Give either a new uuid and
+    check the pair still overlaps the same way.
+  - **`glow` behind each of the first three coins** (`z = 0.45` against the coin's `0.4`, tint alpha
+    0.75): blending. The glow is a soft alpha falloff, so the background shows through it and the
+    coin composites over it; a hard-edged square there would mean blending never reached the
+    pipeline, and a glow *over* the coin would mean the depth sort did not.
+  - **The tinted `crate` at x = 9**: the multiply against the sampled texel, visible against its
+    untinted neighbours.
+  - **`grass_front` at `z = 0.1`, in front of the player (`0.3`)**: back-to-front order. The player
+    starts in it, feet hidden; walking out shows them.
+  - **The `saw`, spinning at 3 rad/s with a box collider**: its contacts exercise a *rotating* box
+    against the player's circle, and the normal bar visibly turns with it. Without something
+    animated, the quad buffer receives identical bytes every frame, which is what once made a
+    single-buffered write race invisible.
 - **Physics: colliders are authored, contacts are shown.** `SceneSprite.collider` is an optional
-  `engine.physics.Collider` and `player` marks the sprite the arrow keys move (the yellow star). Every
+  `engine.physics.Collider` and `player` marks the sprite the arrow keys move (the orange creature). Every
   update writes each sprite's transform into its body, calls `findContacts`, tints both sprites of
   every contact red, and draws a thin bar from the second body along the normal — so a normal pointing
   the wrong way is visible, not just a contact's existence.
-  - **The spinning `bolt` has a box collider** on purpose: its contacts exercise a *rotating* box
-    against the player's circle, and the normal visibly turns with it. Verified by a temporary run with
-    the player placed on the bolt: depth 0.09 (0.02 to the face plus the 0.07 radius, which is the
-    hand-derived answer) and a normal rotating 0.01 rad per frame with the box.
-  - Circles, squares, the gear and the checker carry colliders; the rest are decoration, which keeps
-    `collider: null` exercised in the file too.
-  - `demo.json` is written in exactly the shape `Scene.save` produces — every field present,
-    `null`/`false` explicit, no trailing newline — so an editor's first save of it is a no-op diff.
+  - **The rotating-box contact was verified on the earlier scene's spinning bolt**: depth matching
+    the hand-derived answer and a normal rotating with the box each frame. The saw is the same case
+    at the new scale.

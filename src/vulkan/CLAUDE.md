@@ -131,7 +131,7 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
     offscreen target is one image per slot; a copy issued through `Context` after the fact would read
     whichever image it guessed, which at depth 1 is always right and at depth 3 is usually an earlier
     frame. The device test that pins it clears each frame to its own colour and reads every one back.
-  - **`readbackBytes` waits for device idle**, like the four stalling `destroy*` calls: there is no
+  - **`readbackBytes` waits for device idle**, like the seven stalling `destroy*` calls: there is no
     per-copy ticket to wait on, and a readback is a screenshot or a test, not a per-frame operation.
     The copy also ends with a transfer → host barrier, because a fence or idle wait does not on its own
     make device writes visible to the host.
