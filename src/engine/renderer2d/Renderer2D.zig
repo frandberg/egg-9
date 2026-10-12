@@ -1,0 +1,140 @@
+const std = @import("std");
+const math = @import("math");
+const core = @import("core");
+
+const Gpu = core.Gpu;
+const rendering = core.rendering;
+const Frame = rendering.Frame;
+const BackgroundPass = @import("BackgroundPass.zig");
+const SpritePass = @import("SpritePass.zig");
+const BlitPass = @import("BlitPass.zig");
+const SceneImages = @import("SceneImages.zig");
+const Orthographic = @import("../camera/Orthographic.zig");
+
+const Renderer2D = @This();
+
+/// The engine's 2D renderer: a frame drawn as background layers, then depth-sorted sprites, into
+/// scene images it owns, then copied to whatever output it is handed.
+///
+/// **It owns the whole chain, privately.** The background clears the scene and draws first; the
+/// sprites load what it drew and clear depth; the blit samples the result into the output. Each pass
+/// is correct only with every clear and load agreeing, which is why none of them is public: they
+/// exist to make this frame, and a game wanting a different frame is a different renderer, built on
+/// the same interface (the device's global tables, `Frame`, `CommandBuffer`).
+///
+/// **It is handed its output each frame and sizes itself from it.** A window's surface, an editor
+/// viewport's offscreen image — `render` takes a `RenderTarget`, and the scene images are recreated
+/// at that target's size whenever it changes. So there is no `resize` to call and no event to
+/// forward: a window resize and a docked viewport being dragged are the same case. The renderer knows
+/// nothing of windows; whoever owns the surface tells the surface about a resize (`Gpu.Context.resizeSurface`).
+///
+/// A plain value: nothing points into it, since the passes take the scene images per call.
+allocator: std.mem.Allocator,
+gpu: Gpu.Context,
+formats: SceneImages.Formats,
+/// Created at the first `render`, at the output's size, and recreated when that changes.
+scene: ?SceneImages = null,
+background: BackgroundPass,
+sprites: SpritePass,
+blit: BlitPass,
+
+/// A sprite: what `draw` takes. See `SpritePass.Quad`.
+pub const Quad = SpritePass.Quad;
+/// A tiled, parallax-scrolled background layer: what `drawBackground` takes. See
+/// `BackgroundPass.Layer`.
+pub const BackgroundLayer = BackgroundPass.Layer;
+
+pub const Options = struct {
+    /// The scene images' formats. Linear fp16 and depth by default — see `SceneImages.Formats`.
+    formats: SceneImages.Formats = .{},
+    /// What shows wherever no background layer covers.
+    clear_color: rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
+    /// For sprites and background alike: `.nearest` for pixel art. One setting, because a game whose
+    /// sprites are pixel art has pixel-art backgrounds.
+    filter: Gpu.Sampler.Filter = .linear,
+    /// The sprite buffer's starting capacity; it grows. See `SpritePass.Desc`.
+    max_quads: u32 = 1024,
+};
+
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !Renderer2D {
+    // The first pass into the scene, so it is the one that clears.
+    var background = try BackgroundPass.init(allocator, gpu, options.formats, .{
+        .filter = options.filter,
+        .clear_color = options.clear_color,
+    });
+    errdefer background.deinit();
+
+    // Loads what the background drew; clears only depth.
+    var sprites = try SpritePass.init(allocator, gpu, options.formats, .{
+        .max_quads = options.max_quads,
+        .filter = options.filter,
+        .clear_color = null,
+    });
+    errdefer sprites.deinit();
+
+    return .{
+        .allocator = allocator,
+        .gpu = gpu,
+        .formats = options.formats,
+        .background = background,
+        .sprites = sprites,
+        .blit = try .init(allocator, gpu),
+    };
+}
+
+/// In reverse: the passes before the images they use.
+pub fn deinit(self: *Renderer2D) void {
+    self.blit.deinit();
+    self.sprites.deinit();
+    self.background.deinit();
+    if (self.scene) |scene| scene.destroy(self.gpu);
+}
+
+/// Record a sprite for the next `render`. Immediate: nothing is kept past it.
+pub fn draw(self: *Renderer2D, quad: Quad) !void {
+    try self.sprites.draw(quad);
+}
+
+/// Record a background layer for the next `render`, in front of the layers already recorded.
+pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) !void {
+    try self.background.draw(layer);
+}
+
+/// Draw this frame's background and sprites through `camera` and copy the result to `output`.
+///
+/// Anything recorded into `frame` after this lands on top — the runtime submits command buffers in
+/// the order they were vended — which is where an overlay (a debug UI, an editor) draws to the same
+/// output.
+///
+/// An output with no area (a minimised window) draws nothing, and the recorded draws are dropped
+/// with the frame as they would have been after drawing.
+pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: rendering.RenderTarget) !void {
+    const size = try output.getSize(self.gpu);
+    if (size.width == 0 or size.height == 0) {
+        self.background.discard();
+        self.sprites.discard();
+        return;
+    }
+    const scene = try self.sceneAt(size);
+
+    // Each records its own command buffer, and the order is the dependency: the sprites composite
+    // over the background, and the blit samples both.
+    try self.background.render(frame, camera, scene);
+    try self.sprites.render(frame, camera, scene);
+    try self.blit.render(frame, scene, output);
+}
+
+/// The scene images at `size`, recreating them if the output has changed size.
+///
+/// The replacements are built before the old pair is destroyed, so a failure leaves the renderer
+/// able to draw at the old size. Destroying waits for the device (frames in flight still read the
+/// old images), which is affordable because sizes change on a resize, not per frame.
+fn sceneAt(self: *Renderer2D, size: math.Size2Du) !SceneImages {
+    if (self.scene) |scene| {
+        if (scene.size.width == size.width and scene.size.height == size.height) return scene;
+    }
+    const replacement = try SceneImages.create(self.gpu, size, self.formats);
+    if (self.scene) |old| old.destroy(self.gpu);
+    self.scene = replacement;
+    return replacement;
+}

@@ -3,7 +3,7 @@ const math = @import("math");
 const core = @import("core");
 const asset = @import("asset");
 
-const BatchRenderer = @import("../rendering/BatchRenderer.zig");
+const Renderer2D = @import("../renderer2d/Renderer2D.zig");
 const SpriteRef = @import("SpriteRef.zig");
 
 const log = std.log.scoped(.sprite);
@@ -57,7 +57,7 @@ pub fn AtlasSet(comptime config: core.Config) type {
         /// The quad holds the page's *resource* handle, resolved here once. That is the right trade
         /// for a sprite that lives as long as its atlas does; one that must survive an unload should
         /// keep the `SpriteRef` and resolve per frame instead.
-        pub fn resolve(self: *Self, ref: SpriteRef, placement: Placement) !BatchRenderer.Quad {
+        pub fn resolve(self: *Self, ref: SpriteRef, placement: Placement) !Renderer2D.Quad {
             try self.load(ref.atlas);
             const atlas = self.assets.atlas(ref.atlas) orelse return error.AssetNotLoaded;
             const index = atlas.find(ref.name.text()) orelse {
@@ -90,7 +90,7 @@ pub const Placement = struct {
 /// which applies the trim offset and the flip between image y-down and world y-up. Sizing from the
 /// trimmed rect instead would stretch trimmed content to fill bounds it no longer spans, and doing
 /// the offset by hand is where the flip gets lost.
-pub fn quadFor(page: core.Gpu.Texture.Handle, sprite: core.Atlas.Sprite, placement: Placement) BatchRenderer.Quad {
+pub fn quadFor(page: core.Gpu.Texture.Handle, sprite: core.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
     const bounds = math.Transform2D{
         .translation = placement.position,
         .rotation = placement.rotation,

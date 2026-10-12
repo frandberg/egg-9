@@ -17,7 +17,7 @@ const math = engine.math;
 /// An **authored** sprite: what `assets/scenes/level.json` holds, and all a level editor edits. What
 /// each entity in the file is *for* is recorded in `sandbox/CLAUDE.md`, since JSON cannot say it.
 pub const Entity = struct {
-    /// `z` is depth: farther is larger, and `BatchRenderer` draws farthest first.
+    /// `z` is depth: farther is larger, and `Renderer2D` draws farthest first.
     position: math.Vec3f,
     sprite: engine.SpriteRef,
     tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },

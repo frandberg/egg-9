@@ -4,7 +4,7 @@ const core = @import("core");
 
 const Gpu = core.Gpu;
 const WindowSystem = core.WindowSystem;
-const Renderer2D = @import("Renderer2D.zig");
+const Renderer2D = @import("../renderer2d/Renderer2D.zig");
 
 const WindowView = @This();
 
@@ -30,7 +30,7 @@ gpu: Gpu.Context,
 
 window: WindowSystem.WindowHandle,
 surface: Gpu.SurfaceHandle,
-renderer: *Renderer2D,
+renderer: Renderer2D,
 
 pub const Desc = struct {
     window: WindowSystem.WindowSpec,
@@ -56,16 +56,7 @@ pub fn create(comptime config: core.Config, ctx: *core.RuntimeContext(config), d
     const surface = try presentation.createSurfaceForWindow(window);
     errdefer presentation.destroySurface(surface);
 
-    // From the framebuffer, not the spec: the spec is in screen coordinates, and on a high-DPI
-    // display that is a fraction of the pixels the surface has — a half-resolution scene until the
-    // first resize, which on macOS is never, since nothing reports a size that has not changed.
-    const renderer = try Renderer2D.create(
-        allocator,
-        gpu,
-        .{ .surface = surface },
-        try window_system.framebufferSize(window),
-        desc.renderer,
-    );
+    const renderer = try Renderer2D.init(allocator, gpu, desc.renderer);
 
     self.* = .{
         .allocator = allocator,
@@ -82,7 +73,7 @@ pub fn create(comptime config: core.Config, ctx: *core.RuntimeContext(config), d
 /// Tear down in reverse: the renderer before the surface it presents to, the surface before its
 /// window.
 pub fn destroy(self: *WindowView) void {
-    self.renderer.destroy();
+    self.renderer.deinit();
     self.presentation.destroySurface(self.surface);
     self.window_system.destroyWindow(self.window);
     self.allocator.destroy(self);
@@ -104,7 +95,6 @@ pub fn handleEvent(self: *WindowView, event: WindowSystem.Event) !void {
 /// the size for itself; the renderer recreates its scene images and keeps their formats.
 pub fn resize(self: *WindowView, size: math.Size2Du) !void {
     try self.gpu.resizeSurface(self.surface, size);
-    try self.renderer.resize(size);
 }
 
 /// The window's surface as a render target, for passes that draw over the presented scene.

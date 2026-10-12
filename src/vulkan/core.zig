@@ -647,7 +647,7 @@ pub const Features = struct {
     /// address pushed as a constant, read through `GL_EXT_buffer_reference`. Core in Vulkan 1.2 and
     /// offered by MoltenVK, so requiring it rules out nothing that runs the rest of the engine.
     ///
-    /// Required, like `descriptor_indexing`, and for the same reason: `BatchRenderer` pulls its quads
+    /// Required, like `descriptor_indexing`, and for the same reason: `Renderer2D` pulls its quads
     /// through an address and has no vertex-buffer path to fall back to. Required even headless,
     /// because addresses are a property of buffers, not of drawing — compute will want them too.
     buffer_device_address: bool = true,

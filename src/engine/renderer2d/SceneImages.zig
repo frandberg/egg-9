@@ -1,0 +1,72 @@
+const math = @import("math");
+const core = @import("core");
+
+const Gpu = core.Gpu;
+const rendering = core.rendering;
+
+const SceneImages = @This();
+
+/// The images a 2D frame is drawn into before it is copied to the output: linear colour and depth,
+/// owned by `Renderer2D` and handed to each pass by value for the frame it draws.
+///
+/// **Handed per render, not held by pointer.** The passes used to keep a `*const SceneTarget` so a
+/// resize would be invisible to them, which is what forced the renderer onto the heap. Taking the
+/// images as an argument does the same job — the pass reads whatever the renderer has now — and the
+/// pipelines, which are what must survive a resize, are built against the formats, which never
+/// change.
+color: Gpu.OffscreenTarget.Handle,
+depth: ?Gpu.OffscreenTarget.Handle,
+size: math.Size2Du,
+
+/// What every pipeline drawing into the scene is built against. Fixed per renderer, so a resize
+/// replaces the images and keeps every pipeline valid.
+pub const Formats = struct {
+    /// **Engine-chosen, not the output's.** Every pipeline that draws into a scene is built against
+    /// this format, so inheriting the swapchain's would make each of them depend on whatever the
+    /// driver happened to offer — `Swapchain.selectSurfaceFormat` even falls back to `formats[0]`.
+    /// Pinning it here leaves exactly one pipeline, the blit, coping with the output's format, which
+    /// is that pass's job.
+    ///
+    /// **Linear 16-bit float**, not an 8-bit display format. A scene is *scene-referred*: blending
+    /// belongs in linear space, values above 1.0 have to survive for exposure and bloom, and
+    /// tonemapping needs something to tonemap *from*. An 8-bit surface format has already thrown all
+    /// three away. The cost is 8 bytes per pixel instead of 4, which scales with resolution, not with
+    /// scene complexity.
+    color: Gpu.Format.Color = .r16g16b16a16_sfloat,
+    /// `null` for a scene with no depth test. Depth by default, which the sprite pass's
+    /// farthest-first sort with `.less_or_equal` is designed around.
+    depth: ?Gpu.Format.Depth = .d32_sfloat,
+};
+
+/// Colour always `sampled`: a scene's images exist to be read by the blit; without that they would
+/// just be the output.
+pub fn create(gpu: Gpu.Context, size: math.Size2Du, formats: Formats) !SceneImages {
+    const color = try gpu.createOffscreenTarget(.{
+        .size = size,
+        .format = .{ .color = formats.color },
+        .sampled = true,
+    });
+    errdefer gpu.destroyOffscreenTarget(color);
+
+    const depth = if (formats.depth) |format| try gpu.createOffscreenTarget(.{
+        .size = size,
+        .format = .{ .depth = format },
+    }) else null;
+
+    return .{ .color = color, .depth = depth, .size = size };
+}
+
+pub fn destroy(self: SceneImages, gpu: Gpu.Context) void {
+    if (self.depth) |depth| gpu.destroyOffscreenTarget(depth);
+    gpu.destroyOffscreenTarget(self.color);
+}
+
+/// The colour image as a render pass attachment.
+pub fn colorTarget(self: SceneImages) rendering.RenderTarget {
+    return .{ .offscreen = self.color };
+}
+
+/// The depth image as a render pass attachment, or `null` for a scene without depth.
+pub fn depthTarget(self: SceneImages) ?rendering.RenderTarget {
+    return .{ .offscreen = self.depth orelse return null };
+}

@@ -17,7 +17,7 @@ const Renderer = @This();
 /// the editor to Vulkan where everything else in the engine is backend-agnostic. What ImGui needs is
 /// small: textures, one pipeline, one per-frame buffer, a scissor per command.
 ///
-/// **Vertices and indices are pulled through a GPU address**, as `BatchRenderer`'s quads are: both go
+/// **Vertices and indices are pulled through a GPU address**, as `Renderer2D`'s sprites are: both go
 /// into one dynamic storage buffer each frame and `imgui.vert` reads them as words. No vertex or
 /// index buffer is bound, and nothing about the buffer outlives the frame.
 ///
@@ -184,7 +184,7 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
         .depth_stencil_attachment = null,
         .size = size,
     }) catch |err| switch (err) {
-        // A surface out of date mid-resize, as in `FullscreenPass`: skip the frame, it rebuilds.
+        // A surface out of date mid-resize, as in the blit pass (`renderer2d/BlitPass.zig`): skip the frame, it rebuilds.
         error.FailedToAcquireAttachment => return,
         else => return err,
     };

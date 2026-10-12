@@ -112,6 +112,12 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
     return true;
 }
 
+/// The window's size in pixels: what the scene is rendered at, and what the camera's screen and world
+/// conversions take. A window that cannot report it reads as empty, so nothing is picked.
+fn framebufferSize(self: *Application) math.Size2Du {
+    return self.view.window_system.framebufferSize(self.view.window) catch .{ .width = 0, .height = 0 };
+}
+
 pub fn onRender(self: *Application, frame: engine.Frame) !void {
     try self.gui.newFrame(self.dt);
     // Passthrough, so the central area shows the scene behind the docked panels.
@@ -130,7 +136,7 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
         self.drawOverlay(uuid, entity, quad);
     }
 
-    try self.view.renderer.render(frame, self.camera);
+    try self.view.renderer.render(frame, self.camera, self.view.surfaceTarget());
     try self.gui.render(frame);
 }
 
@@ -217,7 +223,7 @@ fn statusPanel(self: *Application) void {
 }
 
 /// The selection outline and collider shapes, drawn by ImGui in screen space over the scene.
-fn drawOverlay(self: *Application, uuid: EntityUuid, entity: Entity, quad: engine.BatchRenderer.Quad) void {
+fn drawOverlay(self: *Application, uuid: EntityUuid, entity: Entity, quad: engine.Renderer2D.Quad) void {
     const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
     const selected = if (self.selected) |s| s.eql(uuid) else false;
     if (selected) {
@@ -268,7 +274,7 @@ fn quadCorners(self: *Application, transform: math.Transform2D) [4]ig.Vec2 {
 /// World to ImGui's coordinates, which are screen coordinates: through the camera to pixels, then
 /// back down by the framebuffer scale.
 fn toScreen(self: *Application, world: math.Vec2f) ig.Vec2 {
-    const pixel = self.camera.worldToScreen(world, self.view.renderer.sceneSize());
+    const pixel = self.camera.worldToScreen(world, self.framebufferSize());
     const scale = ig.getIO().?.display_framebuffer_scale;
     return .{ .x = pixel.x / scale.x, .y = pixel.y / scale.y };
 }
@@ -281,7 +287,7 @@ fn toScreen(self: *Application, world: math.Vec2f) ig.Vec2 {
 fn pick(self: *Application, cursor: math.Vec2f) void {
     const scale = ig.getIO().?.display_framebuffer_scale;
     const pixel = math.Vec2f{ .x = cursor.x * scale.x, .y = cursor.y * scale.y };
-    const world = self.camera.screenToWorld(pixel, self.view.renderer.sceneSize());
+    const world = self.camera.screenToWorld(pixel, self.framebufferSize());
 
     var best: ?EntityUuid = null;
     var best_z = std.math.inf(f32);
@@ -298,7 +304,7 @@ fn pick(self: *Application, cursor: math.Vec2f) void {
     self.selected = best;
 }
 
-fn resolve(self: *Application, entity: Entity) !engine.BatchRenderer.Quad {
+fn resolve(self: *Application, entity: Entity) !engine.Renderer2D.Quad {
     const view = game.editorView(entity);
     return self.atlases.resolve(view.sprite, view.placement);
 }

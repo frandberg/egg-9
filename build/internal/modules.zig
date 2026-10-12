@@ -316,7 +316,7 @@ fn createAssetTool(b: *std.Build, optimize: std.builtin.OptimizeMode) struct {
     };
 }
 
-/// `BatchRenderer`, `BackgroundPass` and `FullscreenPass` `@embedFile` these, so they are part of the `egg-9` module
+/// `Renderer2D`'s passes (`src/engine/renderer2d/`) `@embedFile` these, so they are part of the `egg-9` module
 /// rather than an app-level concern.
 fn attachInternalShaders(
     b: *std.Build,
@@ -327,19 +327,19 @@ fn attachInternalShaders(
     // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes.
     const engine_includes = [_]std.Build.LazyPath{b.path("src/core/gpu")};
     engine.addAnonymousImport("batch_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/batch.vert"), .vertex, "batch.vert.spv", &engine_includes),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/batch.vert"), .vertex, "batch.vert.spv", &engine_includes),
     });
     engine.addAnonymousImport("batch_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/batch.frag"), .fragment, "batch.frag.spv", &engine_includes),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/batch.frag"), .fragment, "batch.frag.spv", &engine_includes),
     });
     engine.addAnonymousImport("fullscreen_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/fullscreen.vert"), .vertex, "fullscreen.vert.spv", &engine_includes),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/fullscreen.vert"), .vertex, "fullscreen.vert.spv", &engine_includes),
     });
     engine.addAnonymousImport("fullscreen_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/fullscreen.frag"), .fragment, "fullscreen.frag.spv", &engine_includes),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/fullscreen.frag"), .fragment, "fullscreen.frag.spv", &engine_includes),
     });
     engine.addAnonymousImport("background_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/rendering/shaders/background.frag"), .fragment, "background.frag.spv", &engine_includes),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/background.frag"), .fragment, "background.frag.spv", &engine_includes),
     });
 }
 

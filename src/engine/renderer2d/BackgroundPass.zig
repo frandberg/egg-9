@@ -7,7 +7,7 @@ const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const OrthographicCamera = @import("../camera/camera.zig").Orthographic;
-const SceneTarget = @import("SceneTarget.zig");
+const SceneImages = @import("SceneImages.zig");
 
 const BackgroundPass = @This();
 
@@ -16,16 +16,14 @@ const BackgroundPass = @This();
 /// **Not quads.** A background repeats without end and moves at a fraction of the camera's speed;
 /// a quad sits at one place in the world. Doing it with sprites means a quad large enough for any
 /// zoom, or copies placed and re-placed to keep up with the camera, and in both cases a sampler that
-/// repeats — which `BatchRenderer`'s cannot, since clamping is what keeps sprite edges clean. So each
+/// repeats — which `SpritePass`'s cannot, since clamping is what keeps sprite edges clean. So each
 /// layer is a full-screen triangle whose fragment shader maps the pixel back to the world and from
 /// there into the layer's tiles.
 ///
-/// Immediate, like `BatchRenderer`: `draw` records a layer, `render` draws them in the order
+/// Immediate, like `SpritePass`: `draw` records a layer, `render` draws them in the order
 /// recorded — back first — and forgets them.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
-/// Borrowed, as `BatchRenderer` borrows it, so a resize is invisible here.
-target: *const SceneTarget,
 /// `Desc.clear_color`.
 clear_color: ?rendering.RenderPass.ColorClearValue,
 
@@ -40,7 +38,7 @@ pipeline: Gpu.Pipeline.Handle,
 layers: std.ArrayList(Layer) = .empty,
 
 pub const Desc = struct {
-    /// `.nearest` for pixel art, as for `BatchRenderer.Desc.filter`.
+    /// `.nearest` for pixel art, as for `SpritePass.Desc.filter`.
     filter: Gpu.Sampler.Filter = .linear,
     /// What the scene's colour is cleared to before the layers, or `null` to keep it. This pass runs
     /// first, so in `Renderer2D` this is the scene's clear — what shows where no layer covers.
@@ -61,7 +59,7 @@ pub const Layer = struct {
     /// Repeat vertically too. A sky does; a row of hills does not — it is one band of tiles starting
     /// at `offset.y`, transparent above and below, so the layers behind show through.
     repeat_y: bool = true,
-    /// Multiplied in, as `BatchRenderer.Quad.tint`: dim or fade a layer without new art.
+    /// Multiplied in, as `SpritePass.Quad.tint`: dim or fade a layer without new art.
     tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
 };
 
@@ -92,7 +90,7 @@ const PushConstants = extern struct {
     }
 };
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, target: *const SceneTarget, desc: Desc) !BackgroundPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, formats: SceneImages.Formats, desc: Desc) !BackgroundPass {
     // `repeat` on both axes, the `Sampler.Desc` default. A band that does not repeat vertically is cut
     // off in the shader rather than by clamping, which would smear its edge row across the rest of the
     // screen.
@@ -108,13 +106,12 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, target: *const Scene
     });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
 
-    const pipeline = try createPipeline(gpu, target, pipeline_layout);
+    const pipeline = try createPipeline(gpu, formats, pipeline_layout);
     errdefer gpu.destroyPipeline(pipeline);
 
     return .{
         .allocator = allocator,
         .gpu = gpu,
-        .target = target,
         .clear_color = desc.clear_color,
         .sampler = sampler,
         .pipeline_layout = pipeline_layout,
@@ -130,12 +127,17 @@ pub fn deinit(self: *BackgroundPass) void {
 }
 
 /// Records a layer for the next `render`, in front of the ones already recorded.
+/// Drop this frame's layers without rendering them — a frame skipped because the output has no area.
+pub fn discard(self: *BackgroundPass) void {
+    self.layers.clearRetainingCapacity();
+}
+
 pub fn draw(self: *BackgroundPass, layer: Layer) !void {
     try self.layers.append(self.allocator, layer);
 }
 
-/// Clears the scene's colour and draws this frame's layers, back first.
-pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera) !void {
+/// Clears `scene`'s colour and draws this frame's layers, back first.
+pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, scene: SceneImages) !void {
     // Every path: a layer surviving into the next frame would draw twice, then keep accumulating.
     defer self.layers.clearRetainingCapacity();
 
@@ -144,11 +146,11 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera) !
 
     const cmd_buffer = try frame.commandBuffer();
     try cmd_buffer.beginRenderPass(.{
-        .color_attachments = &.{.{ .target = self.target.colorTarget(), .clear_value = self.clear_color }},
+        .color_attachments = &.{.{ .target = scene.colorTarget(), .clear_value = self.clear_color }},
         // No depth: a background is behind everything by construction, and the sprites' pass clears
         // depth for itself.
         .depth_stencil_attachment = null,
-        .size = self.target.size(),
+        .size = scene.size,
     });
     defer cmd_buffer.endRenderPass();
 
@@ -157,7 +159,7 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera) !
     try cmd_buffer.bindPipeline(self.pipeline);
     const sampler_index = try self.gpu.samplerIndex(self.sampler);
 
-    const view = ndcToWorld(camera, self.target.size());
+    const view = ndcToWorld(camera, scene.size);
     for (self.layers.items) |layer| {
         const constants = PushConstants{
             .ndc_x = view.x,
@@ -196,12 +198,12 @@ fn ndcToWorld(camera: OrthographicCamera, target_size: math.Size2Du) NdcToWorld 
     };
 }
 
-fn createPipeline(gpu: Gpu.Context, target: *const SceneTarget, pipeline_layout: Gpu.PipelineLayout.Handle) !Gpu.Pipeline.Handle {
+fn createPipeline(gpu: Gpu.Context, formats: SceneImages.Formats, pipeline_layout: Gpu.PipelineLayout.Handle) !Gpu.Pipeline.Handle {
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("background_frag_shader")));
     return gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
-        .color_formats = &.{target.desc.color_format},
+        .color_formats = &.{formats.color},
         .depth_format = null,
         .depth_state = null,
         // Layers composite over the clear and over each other: a hill's transparent sky lets the

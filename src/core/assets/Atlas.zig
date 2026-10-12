@@ -25,7 +25,7 @@ pub const Sprite = struct {
     /// The sprite's untrimmed pixel size — the bounds it should occupy regardless of what trimming
     /// removed.
     size: math.Size2Du,
-    /// The page stores this sprite turned 90° clockwise. Pass to `BatchRenderer.Quad.source_rotated`.
+    /// The page stores this sprite turned 90° clockwise. Pass to `Renderer2D.Quad.source_rotated`.
     rotated: bool,
 
     /// The transform to draw this sprite with, given the transform its *untrimmed* bounds would use.

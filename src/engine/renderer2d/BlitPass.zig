@@ -5,41 +5,34 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
-const SceneTarget = @import("SceneTarget.zig");
+const SceneImages = @import("SceneImages.zig");
 
-const FullscreenPass = @This();
+const BlitPass = @This();
 
-/// Draws one image over the whole of another.
+/// Copies the scene's colour image over the whole of an output, converting scene-referred linear
+/// colour to the output's display encoding.
 ///
-/// This is not a quad in a world, which is why it is not a `BatchRenderer` with a single quad: there
-/// is no camera, no transform, no batching, no depth and no blending, and the standard full-screen
-/// triangle needs no vertex or index buffer at all. Routing it through a quad renderer meant
-/// computing aspect → world extent → quad scale → view-projection only to arrive back at the
-/// identity, and re-deriving that scale on every resize.
+/// This is not a quad in a world, which is why it is not a sprite pass drawing one: there is no
+/// camera, no transform, no batching, no depth and no blending, and the standard full-screen triangle
+/// needs no vertex or index buffer at all. It is also where post-processing goes: a straight copy is
+/// the degenerate case of a pass that tonemaps, grades or filters.
 ///
-/// It is also where post-processing goes. A straight copy is the degenerate case of a pass that
-/// tonemaps, grades or filters; everything needed for those is already here except the fragment
-/// shader.
+/// **The output is an argument, not a field.** The renderer is handed what to present to each frame
+/// — a window's surface, an editor viewport's offscreen target — so this keeps one pipeline per
+/// output *format*, built the first time that format is seen. A renderer can present to a surface and
+/// to an offscreen image in the same run.
+allocator: std.mem.Allocator,
 gpu: Gpu.Context,
-/// Where the result lands — a surface, typically. A plain reference rather than something owned:
-/// a swapchain image resizes itself, so there is nothing here to recreate.
-output: rendering.RenderTarget,
-/// Whether this pass must encode sRGB itself, decided once from the output's format.
-///
-/// An sRGB attachment encodes on write, so the shader must not; any other format does not, so the
-/// shader must. `Swapchain` prefers an sRGB surface and virtually every device offers one, which is
-/// exactly why the other branch would rot untested if it were implicit — so it is explicit.
-encode_srgb: bool,
-/// Clamped and linear: a 1:1 copy samples texel centres, where linear and nearest agree, and
-/// clamping keeps the far edge from wrapping into the boundary row.
+/// Clamped and linear: a 1:1 copy samples texel centres, where linear and nearest agree, and clamping
+/// keeps the far edge from wrapping into the boundary row.
 ///
 /// The source itself needs nothing written: a sampled offscreen target has a run in the device's
 /// global texture table from creation, one element per frame slot, and the recorder says which is
 /// current (`CommandBuffer.offscreenTextureIndex`).
 sampler: Gpu.Sampler.Handle,
-
 pipeline_layout: Gpu.PipelineLayout.Handle,
-pipeline: Gpu.Pipeline.Handle,
+/// One per output format seen so far.
+pipelines: std.AutoArrayHashMapUnmanaged(Gpu.Format.Color, Gpu.Pipeline.Handle) = .empty,
 
 /// What the fragment shader reads as a push constant.
 const Params = extern struct {
@@ -50,11 +43,9 @@ const Params = extern struct {
     sampler_index: u32,
 };
 
-pub fn init(gpu: Gpu.Context, output: rendering.RenderTarget) !FullscreenPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !BlitPass {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
-
-    const encode_srgb = !(try outputColorFormat(gpu, output)).isSrgb();
 
     const pipeline_layout = try gpu.createPipelineLayout(.{
         .shader_constants = &.{.{
@@ -63,35 +54,30 @@ pub fn init(gpu: Gpu.Context, output: rendering.RenderTarget) !FullscreenPass {
             .visibility = .{ .fragment = true },
         }},
     });
-    errdefer gpu.destroyPipelineLayout(pipeline_layout);
-
-    const pipeline = try createPipeline(gpu, output, pipeline_layout);
-    errdefer gpu.destroyPipeline(pipeline);
 
     return .{
+        .allocator = allocator,
         .gpu = gpu,
-        .output = output,
-        .encode_srgb = encode_srgb,
         .sampler = sampler,
         .pipeline_layout = pipeline_layout,
-        .pipeline = pipeline,
     };
 }
 
-pub fn deinit(self: *FullscreenPass) void {
-    self.gpu.destroyPipeline(self.pipeline);
+pub fn deinit(self: *BlitPass) void {
+    for (self.pipelines.values()) |pipeline| self.gpu.destroyPipeline(pipeline);
+    self.pipelines.deinit(self.allocator);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.gpu.destroySampler(self.sampler);
 }
 
-/// Copy `source`'s colour image over the whole output.
-///
-/// Takes the target by pointer rather than by handle so a resize is invisible here: `SceneTarget`
-/// replaces its handles in place and this reads the current ones.
-pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !void {
+/// Copy `source`'s colour image over the whole of `output`.
+pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget) !void {
+    const output_format = try outputColorFormat(self.gpu, output);
+    const pipeline = try self.pipelineFor(output_format);
+
     const cmd_buffer = try frame.commandBuffer();
 
-    self.beginRenderPass(cmd_buffer, source) catch |err| switch (err) {
+    beginRenderPass(self.gpu, cmd_buffer, source, output) catch |err| switch (err) {
         // The output is a surface, and a swapchain that has gone out of date mid-resize cannot hand
         // one over. Not frame-killing: it rebuilds itself and the next frame draws. This is the only
         // error that means "skip this frame" — everything else reaching here is a resource or
@@ -101,12 +87,15 @@ pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !
     };
     defer cmd_buffer.endRenderPass();
 
-    try cmd_buffer.bindPipeline(self.pipeline);
+    try cmd_buffer.bindPipeline(pipeline);
 
     const params = Params{
-        .encode_srgb = @intFromBool(self.encode_srgb),
-        // Resolved fresh every frame from the *current* handle, which is why a `SceneTarget` resize
-        // needs nothing here: the new images got a run of their own when they were created.
+        // An sRGB attachment encodes on write, so the shader must not; any other format does not, so
+        // the shader must. `Swapchain` prefers an sRGB surface and virtually every device offers one,
+        // which is exactly why the other branch would rot untested if it were implicit.
+        .encode_srgb = @intFromBool(!output_format.isSrgb()),
+        // Resolved fresh every frame from the *current* images, which is why a scene resize needs
+        // nothing here: the new images got a run of their own when they were created.
         .source_index = try cmd_buffer.offscreenTextureIndex(source.color),
         .sampler_index = try self.gpu.samplerIndex(self.sampler),
     };
@@ -116,35 +105,37 @@ pub fn render(self: *FullscreenPass, frame: Frame, source: *const SceneTarget) !
     try cmd_buffer.draw(3, 1, 0, 0);
 }
 
-fn beginRenderPass(self: *FullscreenPass, cmd_buffer: CommandBuffer, source: *const SceneTarget) !void {
-    const size = try self.output.getSize(self.gpu);
+fn pipelineFor(self: *BlitPass, format: Gpu.Format.Color) !Gpu.Pipeline.Handle {
+    const entry = try self.pipelines.getOrPut(self.allocator, format);
+    if (entry.found_existing) return entry.value_ptr.*;
+    errdefer self.pipelines.swapRemoveAt(entry.index);
+    entry.value_ptr.* = try createPipeline(self.gpu, format, self.pipeline_layout);
+    return entry.value_ptr.*;
+}
 
-    const color_attachment = rendering.RenderPass.ColorAttachment{
-        .target = self.output,
-        // The triangle covers every pixel, so this is never seen. It matters only if the draw is
-        // dropped, where black is a less confusing result than stale contents.
-        .clear_value = .{ .float = .{ 0.0, 0.0, 0.0, 1.0 } },
-    };
-
+fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneImages, output: rendering.RenderTarget) !void {
     try cmd_buffer.beginRenderPass(.{
-        .color_attachments = &.{color_attachment},
+        .color_attachments = &.{.{
+            .target = output,
+            // The triangle covers every pixel, so this is never seen. It matters only if the draw is
+            // dropped, where black is a less confusing result than stale contents.
+            .clear_value = .{ .float = .{ 0.0, 0.0, 0.0, 1.0 } },
+        }},
         .depth_stencil_attachment = null,
         // Naming the source here is what moves it to `shader_read` before rendering opens, which is
         // the only legal point — dynamic rendering forbids transitions between begin and end.
         .sampled_targets = &.{source.color},
-        .size = size,
+        .size = try output.getSize(gpu),
     });
 }
 
 fn createPipeline(
     gpu: Gpu.Context,
-    output: rendering.RenderTarget,
+    color_format: Gpu.Format.Color,
     pipeline_layout: Gpu.PipelineLayout.Handle,
 ) !Gpu.Pipeline.Handle {
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_frag_shader")));
-
-    const color_format = try outputColorFormat(gpu, output);
 
     return gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
@@ -162,10 +153,7 @@ fn createPipeline(
     });
 }
 
-fn outputColorFormat(
-    gpu: Gpu.Context,
-    output: rendering.RenderTarget,
-) !Gpu.Format.Color {
+fn outputColorFormat(gpu: Gpu.Context, output: rendering.RenderTarget) !Gpu.Format.Color {
     return switch (try output.getFormat(gpu)) {
         .color => |color| color,
         else => error.UnsupportedRenderTargetFormat,

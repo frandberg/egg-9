@@ -22,7 +22,7 @@ zoom: engine.camera.PanZoom,
 follow: engine.camera.Follow,
 /// Every atlas the scene names, loaded once each and unloaded together in `onDeinit`.
 atlases: engine.AtlasSet(config),
-/// The live world: one `Sprite` per entity in `level.json`, built in `onInit`. `BatchRenderer` keeps
+/// The live world: one `Sprite` per entity in `level.json`, built in `onInit`. `Renderer2D` keeps
 /// nothing between frames, so this is the single source of truth and `onRender` walks it.
 world: engine.EntityStore(Sprite),
 /// One body per sprite that has a collider. Physics owns the positions of what it moves — the player
@@ -36,9 +36,9 @@ kill_y: f32,
 /// F1: tint sprites in contact and draw each contact's normal as a bar.
 debug: bool = false,
 /// This frame's contact normals, drawn as bars when `debug`. Rebuilt every update.
-contact_markers: std.ArrayList(engine.BatchRenderer.Quad),
+contact_markers: std.ArrayList(engine.Renderer2D.Quad),
 /// The atlas sprite the markers are drawn with, stretched.
-marker: engine.BatchRenderer.Quad,
+marker: engine.Renderer2D.Quad,
 /// Coins touched this update, removed after the contact loop.
 collected: std.ArrayList(engine.EntityHandle),
 
@@ -48,7 +48,7 @@ const SceneSprite = scene_types.Entity;
 /// A **live** sprite: what the frame works on. The engine never sees this type — `onRender` hands the
 /// renderer a copy of `quad`.
 const Sprite = struct {
-    quad: engine.BatchRenderer.Quad,
+    quad: engine.Renderer2D.Quad,
     /// The authored tint, restored every update before the debug view recolours contacts.
     tint: math.Vec4f,
     spin_speed: f32,
@@ -102,7 +102,7 @@ const sky_colour = engine.rendering.RenderPass.ColorClearValue{ .float = .{ 0.06
 /// The background, back to front. The sky barely moves and stops at the horizon; the hills are bands
 /// scrolling at a quarter and half the camera's speed — the parallax as the camera follows the player is the check. Tile
 /// sizes keep the art at the sprites' density, 16 px to a world unit.
-const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engine.BackgroundPass.Layer }{
+const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engine.Renderer2D.BackgroundLayer }{
     .{ .texture = asset_names.bg_sky, .layer = .{
         .texture = undefined,
         .tile_size = .{ .x = 1, .y = 8 },
@@ -245,7 +245,7 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     self.syncSprites();
 
     if (self.player) |player| if (self.physics.get(player.body)) |body| {
-        self.follow.update(&self.camera, body.position, self.view.renderer.sceneSize(), dt);
+        self.follow.update(&self.camera, body.position, try self.view.window_system.framebufferSize(self.view.window), dt);
     };
 }
 
@@ -430,5 +430,5 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     var it = self.world.constIterator();
     while (it.next()) |entry| try self.view.renderer.draw(entry.entity.quad);
     for (self.contact_markers.items) |bar| try self.view.renderer.draw(bar);
-    try self.view.renderer.render(frame, self.camera);
+    try self.view.renderer.render(frame, self.camera, self.view.surfaceTarget());
 }

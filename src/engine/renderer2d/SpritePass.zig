@@ -8,9 +8,9 @@ const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const camera = @import("../camera/camera.zig");
 const OrthographicCamera = camera.Orthographic;
-const SceneTarget = @import("SceneTarget.zig");
+const SceneImages = @import("SceneImages.zig");
 
-const BatchRenderer = @This();
+const SpritePass = @This();
 
 pub const Desc = struct {
     /// How many quads one frame may draw. Sizes the quad buffer, and grows on demand rather than
@@ -33,11 +33,6 @@ allocator: std.mem.Allocator,
 /// How many quads the buffer currently holds. Raised by `grow`, never lowered — a scene that peaked
 /// once will peak again, and shrinking would mean another device stall.
 max_quads: u32,
-/// Where this renderer draws. Borrowed, never owned — several renderers share one scene and one
-/// depth buffer, and a pass that reads the result samples the same colour image. Held by pointer so
-/// a resize is invisible here: `SceneTarget` swaps its handles in place and keeps its formats, which
-/// is what keeps `pipeline` valid across one.
-target: *const SceneTarget,
 gpu: Gpu.Context,
 /// `Desc.clear_color`: what the scene's colour is cleared to, or `null` to load it.
 clear_color: ?rendering.RenderPass.ColorClearValue,
@@ -75,21 +70,19 @@ pub const Quad = struct {
     /// caller already has (`Atlas.Sprite.transform` returns one), and its linear part is built once
     /// per quad in `packQuad`.
     transform: math.Transform2D,
-    /// The texture to sample. Resolved to a bindless table index by `render`.
+    /// The texture to sample, by its global table index (`Gpu.Context.textureIndex`), resolved by
+    /// `render`.
     ///
-    /// A plain texture handle, not a `ShaderData.TextureSource`: an offscreen target is one image
-    /// *per frame slot*, so the single persistent index this table hands out cannot name one. The
-    /// backend can place one — `Context.writeOffscreenTarget` writes a run of `frames` elements and
-    /// `CommandBuffer.offscreenTextureIndex` picks this frame's, which is how `FullscreenPass`
-    /// samples a scene — but a per-quad index resolved at submission cannot. Sampling an offscreen
-    /// target here means reserving per-frame ranges in this table.
+    /// A texture, not an offscreen target. A sampled target does have global indices, one per frame
+    /// slot, but which one is current is known only while recording (`offscreenTextureIndex`), so a
+    /// quad naming one would carry a target handle that `render` resolves on the recorder — a small
+    /// change, waiting for something that draws a render target as a sprite.
     texture: Gpu.Texture.Handle,
     /// Which part of the texture to draw, in 0..1 texture space with the origin at its top-left.
     /// `null` draws all of it.
     ///
-    /// Normalised rather than pixels because `texture` may name an offscreen target, whose size this
-    /// renderer would have to query per quad. Whatever knows the pixel dimensions — an atlas — can
-    /// convert once.
+    /// Normalised rather than pixels, so the pass never needs a texture's size. Whatever knows the
+    /// pixel dimensions — an atlas — converts once.
     source: ?math.Rectf = null,
     /// The source rect holds this sprite turned 90° **clockwise**, as atlas packers do to fit
     /// sprites together more tightly. Set it and the texcoords are turned back; `source` must then
@@ -184,9 +177,9 @@ const PushConstants = extern struct {
 pub fn init(
     allocator: std.mem.Allocator,
     gpu: Gpu.Context,
-    target: *const SceneTarget,
+    formats: SceneImages.Formats,
     desc: Desc,
-) !BatchRenderer {
+) !SpritePass {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
 
     const quad_buffer = try createQuadBuffer(gpu, desc.max_quads);
@@ -210,23 +203,22 @@ pub fn init(
     });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
 
-    const pipeline = try createPipeline(gpu, target, pipeline_layout);
+    const pipeline = try createPipeline(gpu, formats, pipeline_layout);
     errdefer gpu.destroyPipeline(pipeline);
 
-    return BatchRenderer{
+    return SpritePass{
         .allocator = allocator,
         .max_quads = desc.max_quads,
         .clear_color = desc.clear_color,
         .sampler = sampler,
         .gpu = gpu,
-        .target = target,
         .quad_buffer = quad_buffer,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
 }
 
-pub fn deinit(self: *BatchRenderer) void {
+pub fn deinit(self: *SpritePass) void {
     self.order.deinit(self.allocator);
     self.draws.deinit(self.allocator);
     self.gpu.destroyPipeline(self.pipeline);
@@ -243,7 +235,7 @@ pub fn deinit(self: *BatchRenderer) void {
 ///
 /// A plain append: no device call, which is what keeps the ordering and culling logic testable
 /// without a GPU. The texture is resolved to a table slot later, by `render`.
-pub fn draw(self: *BatchRenderer, quad: Quad) !void {
+pub fn draw(self: *SpritePass, quad: Quad) !void {
     try self.draws.append(self.allocator, .{
         // The sort key, extracted once here rather than gathered from the transform during the sort.
         // Still *derived* rather than supplied, which is what keeps it in agreement with what the
@@ -261,7 +253,12 @@ pub fn draw(self: *BatchRenderer, quad: Quad) !void {
 }
 
 /// Drops this frame's draws. Called by `render` on every path, including its early returns.
-fn reset(self: *BatchRenderer) void {
+/// Drop this frame's draws without rendering them — a frame skipped because the output has no area.
+pub fn discard(self: *SpritePass) void {
+    self.reset();
+}
+
+fn reset(self: *SpritePass) void {
     self.draws.clearRetainingCapacity();
     // Indices into `draws`, so they are meaningless the moment it is cleared. Both keep their
     // capacity, which is the only reason either lives on the renderer.
@@ -325,7 +322,8 @@ fn computeDrawOrder(
     std.mem.sort(u32, order.items, depths, farthestFirst);
 }
 
-pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCamera) !void {
+/// Draw this frame's quads into `scene`, through `ortho_camera`, and forget them.
+pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera, scene: SceneImages) !void {
     // Every path, including the early returns below. Recorded draws are frame-scoped, and one that
     // survived into the next frame would draw twice and then keep accumulating — a slow leak, and a
     // scene that never clears.
@@ -333,7 +331,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
 
     // Hoisted: `items` recomputes a column's slice from the shared allocation on every call, and the
     // size is read by the cull, the projection and the render pass, which all have to agree on it.
-    const target_size = self.target.size();
+    const target_size = scene.size;
     const quad_data = self.draws.items(.quad_data);
 
     // Farthest first, so a transparent quad composites against whatever is behind it, and only what
@@ -353,10 +351,10 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
 
     const cmd_buffer = try frame.commandBuffer();
 
-    // No `catch` for the out-of-date case that `FullscreenPass` has to absorb: this draws into a
-    // `SceneTarget`, whose attachments are offscreen images that always resolve. Only a surface can
-    // fail to acquire, so every error reaching here is real.
-    try self.beginRenderPass(cmd_buffer);
+    // No `catch` for the out-of-date case the blit has to absorb: this draws into the scene images,
+    // which are offscreen and always resolve. Only a surface can fail to acquire, so every error
+    // reaching here is real.
+    try self.beginRenderPass(cmd_buffer, scene);
     defer cmd_buffer.endRenderPass();
 
     try cmd_buffer.bindPipeline(self.pipeline);
@@ -430,21 +428,21 @@ fn packQuad(quad_data: QuadData, texture_index: u32) GpuQuad {
     };
 }
 
-fn beginRenderPass(self: *BatchRenderer, cmd_buffer: CommandBuffer) !void {
+fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, scene: SceneImages) !void {
     const color_attachment = rendering.RenderPass.ColorAttachment{
-        .target = self.target.colorTarget(),
+        .target = scene.colorTarget(),
         .clear_value = self.clear_color,
     };
 
     const desc = rendering.RenderPass.Desc{
         .color_attachments = &.{color_attachment},
-        .depth_stencil_attachment = if (self.target.depthTarget()) |target| .{
+        .depth_stencil_attachment = if (scene.depthTarget()) |target| .{
             .target = target,
         } else null,
         // Nothing to declare: quads sample plain textures, never offscreen targets, so there is no
         // layout transition for this pass to arrange.
         .sampled_targets = &.{},
-        .size = self.target.size(),
+        .size = scene.size,
     };
     try cmd_buffer.beginRenderPass(desc);
 }
@@ -461,14 +459,14 @@ fn createQuadBuffer(gpu: Gpu.Context, max_quads: u32) !Gpu.Buffer.Handle {
 /// Resize the buffer to hold at least `needed` quads.
 ///
 /// Doubling rather than exact, so a scene that creeps upward does not stall on every frame. The new
-/// buffer is built before the old one is destroyed, the same shape `SceneTarget.resize` uses, so a
+/// buffer is built before the old one is destroyed, the same shape `Renderer2D`'s scene resize uses, so a
 /// failure here leaves the renderer able to draw at its previous capacity.
 ///
 /// Destroying the old buffer is only safe because `destroyBuffer` waits for the device — a dynamic
 /// buffer is one allocation per frame slot and frames may still be reading them. See the note on
 /// `ResourceManager.destroyBuffer`. The new buffer has new addresses; nothing holds the old ones,
 /// because `render` resolves the address per frame.
-fn grow(self: *BatchRenderer, needed: u32) !void {
+fn grow(self: *SpritePass, needed: u32) !void {
     var next = self.max_quads;
     // Falls back to `needed` exactly if doubling would overflow a `u32`, rather than wrapping. That
     // needs upwards of 2^31 quads in one frame, so it is robustness and not a live bug — but a wrap
@@ -485,7 +483,7 @@ fn grow(self: *BatchRenderer, needed: u32) !void {
 
 fn createPipeline(
     gpu: Gpu.Context,
-    target: *const SceneTarget,
+    formats: SceneImages.Formats,
     pipeline_layout: Gpu.PipelineLayout.Handle,
 ) !Gpu.Pipeline.Handle {
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
@@ -500,11 +498,11 @@ fn createPipeline(
         .entry_point = "main",
     };
 
-    // Both formats come from the target rather than being assumed: the pipeline's colour and depth
-    // formats have to match the pass's attachments, and `SceneTarget` is the one place they are
-    // decided. `resize` preserves them, which is what keeps this pipeline valid across one.
-    const color_format = target.desc.color_format;
-    const depth_format = target.desc.depth_format;
+    // Both formats come from the renderer rather than being assumed: the pipeline's colour and depth
+    // formats have to match the pass's attachments. A scene resize keeps them, which is what keeps
+    // this pipeline valid across one.
+    const color_format = formats.color;
+    const depth_format = formats.depth;
 
     const desc = Gpu.Pipeline.GraphicsDesc{
         .layout = pipeline_layout,
@@ -529,21 +527,20 @@ fn createPipeline(
 ///
 /// `draw`, `reset`, `quadBounds` and `computeDrawOrder` touch only the allocator and the recorded
 /// columns, so the whole ordering and culling policy is testable this way — `init` needs a device,
-/// which is otherwise the only way to get a `BatchRenderer`. Teardown is local for the same reason:
+/// which is otherwise the only way to get a `SpritePass`. Teardown is local for the same reason:
 /// `deinit` would try to destroy handles that were never created.
-fn testRenderer(allocator: std.mem.Allocator) BatchRenderer {
-    var renderer: BatchRenderer = undefined;
+fn testRenderer(allocator: std.mem.Allocator) SpritePass {
+    var renderer: SpritePass = undefined;
     renderer.allocator = allocator;
     renderer.draws = .empty;
     renderer.order = .empty;
-    // What `render` reads before it asks for a command buffer. Without these it cannot be called at
-    // all, which is why the reset-on-every-path test used to stand in for it.
-    renderer.target = &test_scene_target;
+    // What `render` reads before it asks for a command buffer. Without it `render` cannot be called
+    // at all, which is why the reset-on-every-path test used to stand in for it.
     renderer.max_quads = 1024;
     return renderer;
 }
 
-fn testRendererDeinit(renderer: *BatchRenderer) void {
+fn testRendererDeinit(renderer: *SpritePass) void {
     renderer.order.deinit(renderer.allocator);
     renderer.draws.deinit(renderer.allocator);
 }
@@ -569,15 +566,12 @@ fn testQuadAt(x: f32, y: f32, depth: f32) Quad {
     };
 }
 
-/// A `SceneTarget` with no device behind it. `render` only ever asks it for `size()`, which reads a
-/// plain field, and for the formats — and it never reaches those without a command buffer.
-const test_scene_target = SceneTarget{
-    // Never dereferenced: `render` fails before it touches the device, and `size()`/the formats come
-    // from `desc`.
-    .gpu = undefined,
-    .desc = .{ .size = .{ .width = 800, .height = 600 } },
+/// Scene images with no device behind them. `render` reads only `size` before it asks for a command
+/// buffer, and the test frame refuses to vend one.
+const test_scene = SceneImages{
     .color = .{ .value = 0 },
     .depth = null,
+    .size = .{ .width = 800, .height = 600 },
 };
 
 var test_frame_ctx: u8 = 0;
@@ -595,7 +589,7 @@ fn testFrame() Frame {
     return .{ .ctx = &test_frame_ctx, .vtab = &test_frame_vtab };
 }
 
-fn testDrawOrder(renderer: *BatchRenderer, view_bounds: math.AABB2f) !void {
+fn testDrawOrder(renderer: *SpritePass, view_bounds: math.AABB2f) !void {
     try computeDrawOrder(
         renderer.draws.items(.quad_data),
         renderer.draws.items(.depth),
@@ -779,7 +773,7 @@ test "draws do not survive a frame that failed" {
     const camera_for_test = OrthographicCamera.init(.{ .projection = .{ .fixed_scale = 1.0 } });
     try std.testing.expectError(
         error.TestFrameHasNoCommandBuffer,
-        renderer.render(testFrame(), camera_for_test),
+        renderer.render(testFrame(), camera_for_test, test_scene),
     );
 
     try std.testing.expectEqual(@as(usize, 0), renderer.draws.len);

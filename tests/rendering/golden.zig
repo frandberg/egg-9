@@ -1,8 +1,7 @@
 //! Golden-image tests: `zig build test-golden`.
 //!
-//! One fixed scene, drawn through the engine's real render path — `Renderer2D`, which is
-//! `BackgroundPass` and `BatchRenderer` into a `SceneTarget` and `FullscreenPass` onto a readable
-//! offscreen output, and once through those pieces assembled by hand — on a headless device, read back
+//! One fixed scene, drawn through the engine's real render path — `Renderer2D`: background, then
+//! sprites into its scene images, then the blit onto a readable offscreen output — on a headless device, read back
 //! with `CommandBuffer.copyOffscreenTargetToBuffer`, and checked two ways:
 //!
 //! - **Probes**: a handful of pixels whose values are derived by hand in the comments beside them,
@@ -46,25 +45,18 @@ const actual_path = "tests/rendering/references/scene.actual.png";
 // by ~50.
 
 test "the scene renders as the reference, through a hardware-sRGB output" {
-    try expectScene(1, .r8g8b8a8_srgb, .renderer_2d);
-}
-
-test "the pieces alone render the same scene as Renderer2D" {
-    // `SceneTarget`, `BatchRenderer` and `FullscreenPass` built by hand, with the sprites clearing the
-    // scene themselves — the chain a game assembles when it wants something `Renderer2D` does not do.
-    // The same reference: `Renderer2D` must be exactly this chain plus an empty background pass.
-    try expectScene(1, .r8g8b8a8_srgb, .pieces);
+    try expectScene(1, .r8g8b8a8_srgb);
 }
 
 test "the scene renders as the reference, through a shader-encoded output" {
-    // A unorm output makes `FullscreenPass` encode in `fullscreen.frag` instead. Every surface this
+    // A unorm output makes the blit encode in `fullscreen.frag` instead. Every surface this
     // machine offers is sRGB, so this branch runs nowhere else; both must match the *same* image.
-    try expectScene(1, .r8g8b8a8_unorm, .renderer_2d);
+    try expectScene(1, .r8g8b8a8_unorm);
 }
 
 test "the readback is of the frame that drew the scene, at depth 3" {
     // Earlier slots hold a decoy frame. A copy that read the wrong slot's image returns the decoy.
-    try expectScene(3, .r8g8b8a8_srgb, .renderer_2d);
+    try expectScene(3, .r8g8b8a8_srgb);
 }
 
 test "nearest filtering keeps a magnified texel hard-edged" {
@@ -87,23 +79,18 @@ test "nearest filtering keeps a magnified texel hard-edged" {
     try gpu.flushUploads();
     while (try gpu.completedUploads() < ticket) std.atomic.spinLoopHint();
 
-    var scene = try engine.SceneTarget.init(gpu, .{ .size = small, .depth_format = .d32_sfloat });
-    defer scene.deinit();
-    var batch = try engine.BatchRenderer.init(allocator, gpu, &scene, .{ .filter = .nearest });
-    defer batch.deinit();
+    var renderer = try engine.Renderer2D.init(allocator, gpu, .{ .filter = .nearest });
+    defer renderer.deinit();
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = small, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
-    var blit = try engine.FullscreenPass.init(gpu, .{ .offscreen = output });
-    defer blit.deinit();
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
-    try batch.draw(.{ .transform = quad(0, 0, 0.5, 16), .texture = checker });
+    try renderer.draw(.{ .transform = quad(0, 0, 0.5, 16), .texture = checker });
     const frame = try backend.beginRendering();
     errdefer vulkan.testing.abandonFrame(backend);
-    try batch.render(frame, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }));
-    try blit.render(frame, &scene);
+    try renderer.render(frame, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), .{ .offscreen = output });
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
     try backend.submit();
@@ -115,7 +102,7 @@ test "nearest filtering keeps a magnified texel hard-edged" {
 }
 
 test "background layers tile, scroll with parallax, and band without repeating" {
-    // Two layers through `BackgroundPass` alone, camera at (4, 0), one world unit per pixel. Pixel
+    // Two background layers and no sprites, camera at (4, 0), one world unit per pixel. Pixel
     // (column c, row r) has its centre at world (c + 0.5 - 28, 31.5 - r): the camera's x shifts the
     // first term. Every probe below is derived from that and the layer descriptions, and lands on a
     // texel centre, so linear filtering is exact.
@@ -145,23 +132,19 @@ test "background layers tile, scroll with parallax, and band without repeating" 
     try gpu.flushUploads();
     while (try gpu.completedUploads() < ticket) std.atomic.spinLoopHint();
 
-    var scene = try engine.SceneTarget.init(gpu, .{ .size = size });
-    defer scene.deinit();
-    var background = try engine.BackgroundPass.init(allocator, gpu, &scene, .{});
-    defer background.deinit();
+    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
-    var blit = try engine.FullscreenPass.init(gpu, .{ .offscreen = output });
-    defer blit.deinit();
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
     var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
     camera.setTransform(.{ .translation = .{ .x = 4, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 
-    try background.draw(.{ .texture = quadrants, .tile_size = .{ .x = 8, .y = 8 } });
-    try background.draw(.{
+    try renderer.drawBackground(.{ .texture = quadrants, .tile_size = .{ .x = 8, .y = 8 } });
+    try renderer.drawBackground(.{
         .texture = halves,
         .tile_size = .{ .x = 8, .y = 8 },
         .parallax = .{ .x = 0.5, .y = 1 },
@@ -172,8 +155,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
 
     const frame = try backend.beginRendering();
     errdefer vulkan.testing.abandonFrame(backend);
-    try background.render(frame, camera);
-    try blit.render(frame, &scene);
+    try renderer.render(frame, camera, .{ .offscreen = output });
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
     try backend.submit();
@@ -212,9 +194,7 @@ const background_probes = [_]Probe{
     .{ .column = 32, .row = 56, .rgba = Fixtures.green, .what = "below layer 2's band, layer 1 shows" },
 };
 
-const Chain = enum { renderer_2d, pieces };
-
-fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color, chain: Chain) !void {
+fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
@@ -233,46 +213,25 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color, chain: Cha
     // is sampled at its centre — which is what makes linear filtering exact here.
     const camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
 
-    switch (chain) {
-        .renderer_2d => {
-            // Defaults throughout: depth, linear fp16, and the same 0.1 grey clear the probes expect.
-            const renderer = try engine.Renderer2D.create(allocator, gpu, .{ .offscreen = output }, size, .{});
-            defer renderer.destroy();
-            for (0..frames) |frame_number| {
-                const is_last = frame_number == frames - 1;
-                if (is_last) try drawScene(&renderer.sprites, fixtures) else try drawDecoy(&renderer.sprites, fixtures);
+    {
+        // Torn down at the end of this block, straight after the last submit with nothing stalling
+        // in between — which is what once showed `destroyPipeline`, `destroySampler` and
+        // `destroyShaderDataSetPool` not waiting for the frame that used them. Keep the scoping.
+        //
+        // Defaults throughout: depth, linear fp16, and the same 0.1 grey clear the probes expect.
+        var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+        defer renderer.deinit();
+        for (0..frames) |frame_number| {
+            const is_last = frame_number == frames - 1;
+            if (is_last) try drawScene(&renderer, fixtures) else try drawDecoy(&renderer, fixtures);
 
-                const frame = try backend.beginRendering();
-                errdefer vulkan.testing.abandonFrame(backend);
-                try renderer.render(frame, camera);
-                if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
-                try backend.endRendering();
-                try backend.submit();
-            }
-        },
-        .pieces => {
-            // Torn down at the end of this arm, straight after the last submit with nothing stalling
-            // in between — which is what showed `destroyPipeline`, `destroySampler` and
-            // `destroyShaderDataSetPool` not waiting for the frame that used them. Keep the scoping.
-            var scene = try engine.SceneTarget.init(gpu, .{ .size = size, .depth_format = .d32_sfloat });
-            defer scene.deinit();
-            var batch = try engine.BatchRenderer.init(allocator, gpu, &scene, .{});
-            defer batch.deinit();
-            var blit = try engine.FullscreenPass.init(gpu, .{ .offscreen = output });
-            defer blit.deinit();
-            for (0..frames) |frame_number| {
-                const is_last = frame_number == frames - 1;
-                if (is_last) try drawScene(&batch, fixtures) else try drawDecoy(&batch, fixtures);
-
-                const frame = try backend.beginRendering();
-                errdefer vulkan.testing.abandonFrame(backend);
-                try batch.render(frame, camera);
-                try blit.render(frame, &scene);
-                if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
-                try backend.endRendering();
-                try backend.submit();
-            }
-        },
+            const frame = try backend.beginRendering();
+            errdefer vulkan.testing.abandonFrame(backend);
+            try renderer.render(frame, camera, .{ .offscreen = output });
+            if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
+            try backend.endRendering();
+            try backend.submit();
+        }
     }
 
     const pixels = try gpu.readbackBytes(readback);
@@ -363,7 +322,7 @@ fn quad(x: f32, y: f32, z: f32, side: f32) math.Transform2D {
 
 /// Every quad in pixel units: a quad centred on (x, y) with side s covers columns `x + 32 - s/2`
 /// onwards and rows `32 - y - s/2` onwards (row 0 is the top; +y is up in the world).
-fn drawScene(batch: *engine.BatchRenderer, fixtures: Fixtures) !void {
+fn drawScene(batch: *engine.Renderer2D, fixtures: Fixtures) !void {
     // Top left: the quadrant texture, 1:1. Columns 8..23, rows 8..23.
     try batch.draw(.{ .transform = quad(-16, 16, 0.5, 16), .texture = fixtures.quadrants });
 
@@ -392,7 +351,7 @@ fn drawScene(batch: *engine.BatchRenderer, fixtures: Fixtures) !void {
 }
 
 /// Something visibly not the scene, for the slots the real frame must not be read from.
-fn drawDecoy(batch: *engine.BatchRenderer, fixtures: Fixtures) !void {
+fn drawDecoy(batch: *engine.Renderer2D, fixtures: Fixtures) !void {
     try batch.draw(.{ .transform = quad(0, 0, 0.5, 64), .texture = fixtures.atlas, .source = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 0.5, .height = 1 } } });
 }
 

@@ -261,12 +261,12 @@ pub const Format = union(enum) {
 
         /// Whether writing to this format applies the sRGB encode in hardware — so a shader writing
         /// linear colour must *not* encode it itself. Every pass that writes to a surface asks this:
-        /// `FullscreenPass` and the ImGui renderer, which would otherwise each keep a copy.
+        /// the blit pass (`renderer2d/BlitPass.zig`) and the ImGui renderer, which would otherwise each keep a copy.
         ///
         /// By name rather than by an enumerated list: this enum mirrors Vulkan's naming and the backend
         /// maps it by reflection, so a list would be a second thing to keep in step.
         ///
-        /// **`srgb` is a whole name segment, and it is not always the last one.** `FullscreenPass` once
+        /// **`srgb` is a whole name segment, and it is not always the last one.** the blit pass (`renderer2d/BlitPass.zig`) once
         /// tested the *suffix*, which is right for `b8g8r8a8_srgb` and wrong for `a8b8g8r8_srgb_pack32`
         /// — a legal surface format that `Swapchain.selectSurfaceFormat` can reach through its
         /// `formats[0]` fallback. Wrong in that direction is the bad one: the shader encodes, the
