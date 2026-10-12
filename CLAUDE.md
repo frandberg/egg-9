@@ -415,8 +415,20 @@ colour is known by type too. A ground of many tiles is one entity with a `Tilema
 cells in a new `tilemap` asset kind (validated by the build), drawn as quads and collided as merged
 rectangles — the sandbox's ground went from 69 entities and 23 bodies to one entity and 2 bodies.
 See `src/engine/CLAUDE.md`'s `scene/` and `tilemap/` sections and `src/assets/CLAUDE.md`. **Next:**
-the editor round on top of components (viewport window, undo/redo, multi-select, clipboard, grid and
-snapping, ImGuizmo gizmos per component, a sprite browser and a tile brush, play mode).
+the rest of the editor round on top of components (viewport window — play moves into it —
+undo/redo, multi-select, clipboard, grid and snapping, ImGuizmo gizmos per component, a sprite
+browser and a tile brush). Play mode is done; see the next paragraph.
+
+Also done: **the game split from the program that hosts it** (`engine.game`; design and rejected
+options in `docs/design/game-shell.md`). A game is `Game(config)`: logic over a live world it
+builds from a scene it is lent, handed `Services` (allocator, io, device, assets — no window system),
+an `Input` and an output, and asking its host for what it cannot do (`Request.quit`). Its default
+host is `engine.game.Shell`, the whole sandbox program now; the editor is a second host and plays
+the scene being edited, unsaved edits included, with pause, step and stop. What it took: asset loads
+are counted, so a game and the editor can hold one atlas (`src/core/CLAUDE.md`); the input fold moved
+into `core` so a host can feed its own (`InputState`), and `Input.setCursorMode` went;
+`Scene.constQuery`; `Gui.captures` for routing events past ImGui. The sandbox's split was checked
+byte-identical by a 120-frame body probe. See `src/engine/CLAUDE.md` (`game/`) and `editor/CLAUDE.md`.
 
 Also done: the sandbox reduced to engine calls plus game logic — `WindowView`, `AtlasSet`,
 `SpriteRef`, `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` replaced its plumbing (see
@@ -436,7 +448,8 @@ way the window system gained framebuffer/window size, content scale, cursor shap
 clipboard (and the Retina half-resolution scene target was fixed), `CommandBuffer` gained
 `setScissor`, the camera `screenToWorld`/`worldToScreen`, and each app's default-build manifest its
 own directory. Next for the editor: undo/redo, an asset browser, viewport gizmos — and scene schema
-export, which would let one editor binary open any game's scenes.
+export, which would let one editor binary open any game's scenes (playing them still needs the
+game, so play stays per-game).
 
 Also done: `Renderer2D` — the 2D chain owned in one place (since made private; see the rendering
 cleanup below) — and tiled parallax background layers behind the sprites. The sprite pass gained `filter`

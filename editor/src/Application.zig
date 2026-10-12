@@ -72,8 +72,29 @@ tile_cache: std.AutoHashMapUnmanaged(EntityUuid, TileCache) = .empty,
 /// Tilemaps this editor loaded, unloaded in `onDeinit`.
 loaded_tilemaps: std.ArrayList(engine.asset.TilemapHandle) = .empty,
 show_demo: bool = false,
+/// The game, while the scene is playing; `null` while editing.
+play: ?Play = null,
+/// Start or stop, asked for by the UI or a failed frame and applied at the top of the next `onUpdate`.
+///
+/// **Never applied where it is asked for.** The UI is built in `onRender`, while this frame is being
+/// recorded and before it is submitted, and stopping destroys the game's renderer: `destroy*` waits only
+/// for work already submitted, so this frame would run against destroyed pipelines. `onUpdate` is
+/// between frames — the last submitted, the next not begun.
+pending: ?enum { play, stop } = null,
 
 const log = std.log.scoped(.editor);
+
+/// The game playing the scene, and what it reads.
+const Play = struct {
+    game: Game,
+    /// The game's own input: the runtime's events less those ImGui keeps (`Gui.captures`), so keys
+    /// typed into the inspector never reach it. Its edges are cleared at the end of every `onUpdate`.
+    input: engine.InputState = .{},
+    /// The editor decides when to call `update`, so pausing is not calling it.
+    paused: bool = false,
+    /// While paused, call `update` exactly once more.
+    step: bool = false,
+};
 
 const TileCache = struct {
     component: engine.Tilemap,
@@ -128,6 +149,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 }
 
 pub fn onDeinit(self: *Application) void {
+    // The game first: its renderer presents to the surface destroyed below.
+    if (self.play) |*play| play.game.deinit();
     var cached = self.tile_cache.valueIterator();
     while (cached.next()) |entry| self.runtime_ctx.allocator.free(entry.quads);
     self.tile_cache.deinit(self.runtime_ctx.allocator);
@@ -143,6 +166,35 @@ pub fn onDeinit(self: *Application) void {
 
 pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     self.dt = engine.time.seconds(time_step);
+    if (self.pending) |transition| {
+        self.pending = null;
+        switch (transition) {
+            .play => self.startPlay(),
+            .stop => self.stopPlay("stopped", .{}),
+        }
+    }
+
+    if (self.play) |*play| {
+        if (!play.paused or play.step) {
+            play.step = false;
+            const request = play.game.update(play.input.input(), time_step, self.framebufferSize()) catch |err| {
+                log.err("game update failed: {t}", .{err});
+                self.stopPlay("stopped: the game's update failed ({t})", .{err});
+                return;
+            };
+            if (request == .quit) {
+                self.stopPlay("stopped by the game", .{});
+                return;
+            }
+        }
+        // Every frame, paused or not, after the game has read this frame's edges and before the next
+        // frame's events arrive in `onEvent`. The runtime's rule is "clear before the drain, never after
+        // it" (`src/core/CLAUDE.md`); the next drain is the next frame's events, so clearing here is the
+        // same point, not the inversion that rule forbids.
+        play.input.beginFrame();
+        return;
+    }
+
     // The camera keys and wheel belong to ImGui while it is using them — typing "w" into a field must
     // not pan the view.
     if (!self.gui.wantsKeyboard() and !self.gui.wantsMouse()) {
@@ -150,14 +202,83 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     }
 }
 
+/// Start playing a copy of the scene as it is now, unsaved edits included.
+fn startPlay(self: *Application) void {
+    var copy = self.playableScene() catch return;
+    defer copy.deinit();
+    const services: engine.game.Services(config) = .{
+        .allocator = self.runtime_ctx.allocator,
+        .io = self.runtime_ctx.io,
+        .gpu = self.runtime_ctx.gpu(),
+        .assets = self.runtime_ctx.assets(),
+    };
+    const hosted = Game.init(services, &copy) catch |err| {
+        self.setStatus("cannot play: {t}", .{err});
+        return;
+    };
+    self.play = .{ .game = hosted };
+    self.setStatus("playing", .{});
+}
+
+/// What the game is handed: the scene written out and read back, as a standalone run would load it
+/// after a save. Not a copy of the scene in memory, which walks in the order entities were added here
+/// — new ones last — where a loaded file walks in uuid order; the game's live entities inherit that
+/// order, and it breaks depth ties, so two sprites at one depth would swap between play and the game.
+/// A scene that cannot be saved cannot be played either, and says why.
+fn playableScene(self: *Application) !Scene {
+    const allocator = self.runtime_ctx.allocator;
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    var diagnostics: engine.scene.Diagnostics = .{};
+    self.scene.save(&out.writer, &diagnostics) catch |err| {
+        self.setStatus("cannot play: {t} {f}", .{ err, diagnostics });
+        return err;
+    };
+    return Scene.parse(allocator, out.written(), &diagnostics) catch |err| {
+        self.setStatus("cannot play: {t} {f}", .{ err, diagnostics });
+        return err;
+    };
+}
+
+/// Drop the game and everything it built. Ownership is explicit, so there is nothing to reset by hand:
+/// the authored scene was never the game's, and the assets it loaded are counted, so the editor's
+/// atlases and tilemaps outlive it.
+fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void {
+    const play = if (self.play) |*play| play else return;
+    play.game.deinit();
+    self.play = null;
+    self.setStatus(format, args);
+}
+
+fn togglePlay(self: *Application) void {
+    self.pending = if (self.play == null) .play else .stop;
+}
+
+fn togglePause(self: *Application) void {
+    const play = if (self.play) |*play| play else return;
+    play.paused = !play.paused;
+    play.step = false;
+}
+
+fn stepOnce(self: *Application) void {
+    const play = if (self.play) |*play| play else return;
+    if (play.paused) play.step = true;
+}
+
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
     self.gui.handleEvent(event);
+    // While playing, everything ImGui does not keep is the game's too. The game draws to the whole
+    // surface, so a cursor position means the same to it as to the window.
+    if (self.play) |*play| {
+        if (!self.gui.captures(event)) play.input.apply(event);
+    }
     switch (event) {
         // The surface's half of a resize; the renderer follows its output by itself.
         .window_resized => |resized| if (resized.window.eql(self.window)) try self.runtime_ctx.gpu().resizeSurface(self.surface, resized.size),
         .window_quit => self.runtime_ctx.quit(),
         .mouse_button => |button| {
-            if (button.button == .left and button.action == .press and !self.gui.wantsMouse()) {
+            // Clicks are the game's while it plays.
+            if (self.play == null and button.button == .left and button.action == .press and !self.gui.wantsMouse()) {
                 self.pick(self.runtime_ctx.input().cursorPosition());
             }
         },
@@ -178,10 +299,26 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     _ = ig.dockSpaceOverViewportEx(0, ig.getMainViewport(), .{ .passthru_central_node = true }, null);
 
     try self.menuBar();
+    // Starting play hands the game the keyboard. `EndMainMenuBar` re-focuses the topmost panel, and
+    // with keyboard navigation on, a focused panel keeps every key (`src/imgui/CLAUDE.md`) — so without
+    // this the game would get none until the user clicked the scene.
+    if (self.pending) |transition| if (transition == .play) ig.setWindowFocusStr(null);
     try self.entityPanel();
     self.inspectorPanel();
     self.statusPanel();
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
+
+    if (self.play) |*play| {
+        // The game draws itself, through its own camera, to the area behind the panels. The authored
+        // scene and its overlays wait until play stops.
+        play.game.render(frame, .{ .surface = self.surface }) catch |err| {
+            log.err("game render failed: {t}", .{err});
+            self.setStatus("stopping: the game's render failed ({t})", .{err});
+            self.pending = .stop;
+        };
+        try self.gui.render(frame);
+        return;
+    }
 
     // The scene, redrawn from the authored data every frame.
     var drawn = self.scene.query(&.{ transform_component, sprite_component });
@@ -205,6 +342,10 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
 
 fn menuBar(self: *Application) !void {
     if (ig.shortcut(@intFromEnum(ig.Key.mod_ctrl) | @intFromEnum(ig.Key.s), .{})) try self.save();
+    // Routed globally, so they work while the game has the keyboard and no panel is focused.
+    if (ig.shortcut(@intFromEnum(ig.Key.f5), .{ .route_global = true })) self.togglePlay();
+    if (ig.shortcut(@intFromEnum(ig.Key.f6), .{ .route_global = true })) self.togglePause();
+    if (ig.shortcut(@intFromEnum(ig.Key.f10), .{ .route_global = true })) self.stepOnce();
     if (!ig.beginMainMenuBar()) return;
     defer ig.endMainMenuBar();
     if (ig.beginMenu("File")) {
@@ -216,6 +357,14 @@ fn menuBar(self: *Application) !void {
         defer ig.endMenu();
         _ = ig.menuItemBoolPtr("Colliders", null, &self.show_colliders, true);
         _ = ig.menuItemBoolPtr("ImGui demo", null, &self.show_demo, true);
+    }
+    if (ig.beginMenu("Play")) {
+        defer ig.endMenu();
+        const playing = self.play != null;
+        const paused = if (self.play) |play| play.paused else false;
+        if (ig.menuItemEx(if (playing) "Stop" else "Play", "F5", false, true)) self.togglePlay();
+        if (ig.menuItemEx(if (paused) "Resume" else "Pause", "F6", false, playing)) self.togglePause();
+        if (ig.menuItemEx("Step", "F10", false, paused)) self.stepOnce();
     }
 }
 
@@ -328,6 +477,10 @@ fn statusPanel(self: *Application) void {
     if (!ig.begin("Status", null, .{})) return;
     const modified: [*:0]const u8 = if (self.dirty) " (modified)" else "";
     ig.text("%s%s", options.scene_path.ptr, modified);
+    if (self.play) |play| {
+        const state: [*:0]const u8 = if (play.paused) "Paused - F6 resumes, F10 steps, F5 stops" else "Playing - Esc or F5 stops, F6 pauses";
+        ig.textColored(.{ .x = 0.4, .y = 1, .z = 0.4, .w = 1 }, "%s", state);
+    }
     var text: [161]u8 = undefined;
     @memcpy(text[0..self.status.text().len], self.status.text());
     text[self.status.text().len] = 0;

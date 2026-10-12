@@ -1,9 +1,24 @@
 # Design: the game as a hostable piece, separate from the app that hosts it
 
-**Status:** agreed in principle, not yet planned or implemented. Written 2026-10-12, at commit `5970525`,
-so a fresh session can plan it without the conversation that produced it. Read the module `CLAUDE.md`
-files the change touches before planning (`src/core/`, `src/engine/`, `sandbox/`, `editor/`,
-`src/imgui/`, `build/`).
+**Status:** implemented (2026-10-12): `engine.game` with its default `Shell`, the sandbox as
+`Game(config)` in a game module, and the editor's play mode. The rationale now lives beside the code
+— `src/engine/CLAUDE.md` (`game/`), `editor/CLAUDE.md` (play), `src/core/CLAUDE.md` (counted asset
+loads, `InputState` in `core`) and `src/imgui/CLAUDE.md` (`Gui.captures`); this file is the record of
+the options weighed. How the "work this implies" questions were settled:
+
+- **Input** — `InputState` moved into `core`, so a host folds its own filtered stream;
+  `Input.setCursorMode` went.
+- **Services** — a plain struct in `engine` (allocator, io, device, assets), never built from a
+  `RuntimeContext`; quitting is `Request.quit` returned from `update`.
+- **Scene** — lent to `init` as `*const`, read with `Scene.constQuery`; the editor lends a save→parse
+  round trip so play walks entities in the file's order.
+- **Assets** — the asset manager counts loads.
+- **Camera** — the game's own during play; detaching to the editor's is not done.
+- **Build contract** — the editor imports the whole game module (`Project.game_module`).
+- **Name** — `engine.game`, plain verbs, checked formally by `game.validate`.
+- **The shell** — `engine.game.Shell`, a provided default; the sandbox's program is one instance of it.
+
+Written at commit `5970525`, before any of it.
 
 ## The problem
 

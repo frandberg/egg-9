@@ -64,9 +64,58 @@ integration's rules.
   which is the size the renderer draws at.
 - **Camera controls belong to ImGui while it wants input.** `PanZoom` runs only when neither
   `Gui.wantsKeyboard` nor `Gui.wantsMouse` — typing "w" in a field must not pan the view.
+- **Play runs the game on the scene being edited, unsaved edits included** — the game's own type
+  (`Game(config)`, from the `game` module), hosted the way `engine.game.Shell` hosts it alone. Play
+  menu, or F5 to play and stop, F6 to pause and resume, F10 to step once while paused; Escape in the
+  game stops it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
+  `docs/design/game-shell.md`; it replaced an earlier plan for a physics-only preview with no game
+  logic at all.
+  - **The game is handed a save→parse round trip of the scene, not the scene.** A standalone run loads
+    a saved file, which walks entities in uuid order; the editor's own scene walks them in the order
+    they were added, new ones last. The game creates live entities in walk order and the sprite pass
+    breaks depth ties by it, so a copy of the in-memory scene could stack two equal-depth sprites one
+    way in play and the other in the shipped game. The round trip also refuses a scene that could not
+    be saved, with the save's diagnostics in the status line. The game borrows the copy for `init`
+    only (`*const`); the authored scene is never the game's to touch.
+  - **Pause and step are not calling `update`.** The editor owns the loop the game runs in, so
+    there is nothing to add to the game for either.
+  - **Stop is `deinit`.** Ownership is explicit and nothing is global, so there is no state to reset
+    by hand. The assets the game loaded are counted (`src/core/CLAUDE.md`), so its atlases going do
+    not take the editor's with them — checked by playing, stopping, playing and stopping again with a
+    probe counting the editor's sprites whose atlas was still resident: 30 of 30 each time, and 0 of
+    30 with the count disabled, which also lost the editor's tilemap on the second Play.
+  - **Starting and stopping are applied at the top of `onUpdate`, never where they are asked for.**
+    The menu is built in `onRender`, mid-recording; stopping there would destroy the game's renderer
+    while the frame being recorded still uses it, since `destroy*` waits only for submitted work.
+    `onUpdate` is between frames. A failed `update` stops play at once; a failed `render` asks for a
+    stop at the next `onUpdate`.
+  - **The game reads its own `InputState`**, fed every event `Gui.captures` lets through — so keys
+    typed into the inspector never reach it, and a key released over a panel still comes up. Its edges
+    are cleared at the end of every `onUpdate`, paused or not: after the game has read them and before
+    the next frame's events, which is the runtime's "before the next drain" by another route.
+  - **Play clears ImGui's focus.** With keyboard navigation on, a focused panel keeps every key, and
+    `EndMainMenuBar` re-focuses one; without clearing it, choosing Play from the menu gave the game no
+    keys until the scene was clicked. The play shortcuts are routed globally so they work while the
+    game has the keyboard — the game sees them too, and ignores them.
+  - **The game draws itself, through its own camera, to the area behind the panels**, where the edit
+    view draws; overlays and picking are off while it plays, and clicks are the game's. The panels stay
+    editable on the authored scene, and edits apply at the next Play. When the viewport window lands
+    (a planned part of the editor round), play moves into it, and the cursor has to be mapped through
+    the image rect — today the game's output is the whole surface, so window coordinates are its own.
+  - **Limits.** Only the scene's components play unsaved; an asset edit (a future tile brush's cells)
+    reaches play after a rebuild, since the game loads built artifacts. Two `Renderer2D`s are live
+    while playing, each with full-size scene images per frame in flight (about 150 MB extra at
+    2560×1600 and three frames). Stop stalls once, destroying the game's renderer and background
+    textures, which is affordable for a button press. Detaching the view to the editor's camera
+    during play is not done.
+  - **Checked** by a temporary patch that played at startup, stopped, played and stopped again, and
+    played a scene with a sprite renamed to one the atlas lacks — `cannot play: UnknownAtlasSprite` in
+    the status line, and a clean Play once the name was restored — with no validation errors and no
+    leaks reported at exit. Pause, step and the keyboard hand-over are checked by hand.
 - **Verified** (on the earlier `demo.json`; `level.json` was checked to round-trip through
   `Scene.save` byte for byte the same way, after each format change): an unmodified save is byte-identical to the file (the scene writer is
   deterministic and the file was normalised to its output), and changing one tint then saving diffs
   exactly that one line. Both were checked with a temporary patch that saved at startup.
 - Not yet: undo/redo, an asset browser (new entities are copies of the selection, the only way to get
-  a valid `SpriteRef` without one), multiple scenes, gizmos for dragging in the viewport.
+  a valid `SpriteRef` without one), multiple scenes, gizmos for dragging in the viewport, a viewport
+  window (play moves into it), and a "Run standalone" button launching the shell as its own process.
