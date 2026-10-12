@@ -7,6 +7,7 @@
 const std = @import("std");
 const modules = @import("build/internal/modules.zig");
 const sandbox = @import("sandbox/build.zig");
+const editor = @import("editor/build.zig");
 
 /// An application built on the engine, and how it is installed.
 pub const App = @import("build/app/App.zig");
@@ -37,7 +38,15 @@ pub fn build(b: *std.Build) void {
 
     // The example, built from this same script so engine and app move together. A real project
     // consumes egg-9 as a package instead — see `sandbox/build.zig`'s header.
-    sandbox.add(b, target, optimize, engine_modules);
+    const sandbox_project = sandbox.add(b, target, optimize, engine_modules);
+
+    // The scene editor, built for the sandbox: it edits the sandbox's authored entities and loads its
+    // assets. See `editor/build.zig` for why an editor is built per game.
+    editor.add(b, target, optimize, engine_modules, .{
+        .scene_module = sandbox_project.scene_module,
+        .registry_path = sandbox_project.registry_path,
+        .scene_path = sandbox_project.scene_path,
+    });
 }
 
 /// Only the modules that actually have tests today — the rest of the tree is mid-refactor, and a
@@ -77,6 +86,11 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
     // The ImGui integration's device-free parts: key and cursor mapping, clip-rect conversion, texture
     // ids. Links cimgui, which is what makes the C enums real values rather than names.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.imgui })).step);
+    // The build-time fixup over cimgui's translate-c output. Host-targeted like every build tool.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/tools/opaque_pointer_fixup/main.zig"),
+        .target = b.graph.host,
+    }) })).step);
 
     // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.
@@ -95,4 +109,10 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
     // since changed on disk proves nothing.
     golden_run.has_side_effects = true;
     golden_step.dependOn(&golden_run.step);
+
+    // The ImGui renderer, same shape: its own root because it needs `imgui_integration`.
+    const imgui_golden_run = b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_tests.imgui_golden }));
+    imgui_golden_run.setCwd(b.path("."));
+    imgui_golden_run.has_side_effects = true;
+    golden_step.dependOn(&imgui_golden_run.step);
 }

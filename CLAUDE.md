@@ -25,6 +25,8 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
 
 - `zig build` — build the engine and the sandbox app.
 - `zig build sandbox` — build and run the sandbox app.
+- `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
+  `assets/scenes/demo.json` in place; `-DEditorScene=<path>` picks another scene source.
 - `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math` and `asset_tool`/`asset_ops`
   tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
@@ -51,7 +53,8 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
   `### Testing` below.
 - `zig build test-golden` — one fixed scene through `BatchRenderer` → `SceneTarget` →
   `FullscreenPass` → readback, compared against `tests/rendering/references/scene.png` and against
-  hand-derived probe pixels. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+  hand-derived probe pixels; and one fixed ImGui frame through `imgui_integration.Renderer`, against
+  `references/imgui_{srgb,unorm}.png` and its own probes. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_tool`:
 
   ```sh
@@ -174,8 +177,10 @@ layers depend on interfaces, not concrete backend types.
 math, utils                     leaf modules — no engine dependencies
   └─ asset                      asset vocabulary and file formats (utils, for `Uuid`)
   └─ core                       backend-agnostic interfaces (src/core/)
-       └─ engine ("egg-9")      camera/rendering, built on core interfaces
+       └─ engine ("egg-9")      camera/rendering/scenes/physics, built on core interfaces
+            └─ imgui_integration Dear ImGui on core + engine (src/imgui/)
             └─ sandbox          sample Application implementing the core.Application interface
+            └─ editor           scene editor app, on imgui_integration and the sandbox's scene types
 
 glfw_api, vulkan_api            concrete backend implementations of core interfaces
        └─ runtime                glues backends + core + an Application into one executable
@@ -210,6 +215,10 @@ and nothing else — **read the ones your change touches before you edit anythin
   the hazards that are not compile errors.
 - `sandbox/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
   rather than arbitrary.
+- `editor/CLAUDE.md` — the scene editor app: the per-game contract (`Entity`, `editorView`), saving
+  to the scene source, picking.
+- `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and
+  texture protocol, the reflected inspector.
 
 `src/math/`, `src/utils/` and `src/config/` have no file of their own: nothing has been decided
 about them that needed recording. Don't write one to fill the gap — add a file when a decision is
@@ -392,6 +401,15 @@ record per quad into a per-frame storage buffer and the vertex shader reads it t
 GPU address (`CommandBuffer.gpuAddress`), pushed as a constant. That is the engine's answer to
 per-frame data in shaders generally — an address, never a frame-scoped descriptor. See
 `src/engine/CLAUDE.md` (BatchRenderer) and `src/vulkan/CLAUDE.md` (dynamic buffers).
+
+Also done: the scene editor (`editor/`) on Dear ImGui (`src/imgui/`, `imgui_integration`) — ImGui
+driven by the engine's own event stream and drawn on `Gpu.Context` with vertex pulling, no stock
+backends; a reflected inspector; picking; save to the scene source, verified byte-stable. Along the
+way the window system gained framebuffer/window size, content scale, cursor shapes and the
+clipboard (and the Retina half-resolution scene target was fixed), `CommandBuffer` gained
+`setScissor`, the camera `screenToWorld`/`worldToScreen`, and each app's default-build manifest its
+own directory. Next for the editor: undo/redo, an asset browser, viewport gizmos — and scene schema
+export, which would let one editor binary open any game's scenes.
 
 Also done: collision detection, `engine.physics` — circle and box colliders authored on scene
 entities, a sort-and-sweep broad phase, SAT narrow phase, and `World(User).findContacts` returning

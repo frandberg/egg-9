@@ -129,6 +129,22 @@ second artifact-path scheme.
     `--registry=` is appended after, which is safe because clap does not care about flag order.
   - The step depends only on the tool compiling, so it does not drag in the app build.
 
+## Dear ImGui (`createImgui` in `internal/modules.zig`)
+
+- **imgui and cimgui are two pinned dependencies, staged into one directory.** cimgui's generated
+  `cimgui.cpp` includes `./imgui/imgui.h`, but upstream keeps imgui as a git submodule a package fetch
+  does not follow. A `WriteFile` copies imgui's sources under `imgui/` beside `cimgui.cpp` and the
+  static library compiles from there. **The pins move together**: cimgui's tag names the imgui
+  version it was generated from (`1.92.9bdock` ↔ `v1.92.9b-docking`).
+- **The translate-c output goes through `opaque_pointer_fixup` before it is a module.** Without it the
+  module does not compile: internal structs with bitfields are demoted to opaque after `[*c]` pointers
+  to them were emitted. The fixup is a host-targeted executable in `src/tools/opaque_pointer_fixup/`
+  with its own test in `zig build test`, and rewrites only pointers whose pointee is opaque, matched on
+  identifier boundaries. If a future translate-c knows about demotions up front, the step becomes a
+  no-op and can go.
+- Engine-owned, so it resolves against the engine's builder and a consumer reaches it as
+  `dep.module("imgui_integration")`.
+
 ## Known build-system hazards
 
 Ways this build graph breaks under a plausible future edit, recorded because none of them is a

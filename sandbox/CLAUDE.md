@@ -39,6 +39,10 @@ implements.
     `TEMPORARY` constant that was 0. A benchmark is not a feature test, and the numbers it produced
     are recorded in `src/engine/CLAUDE.md`; re-measuring means writing a benchmark, not reviving a
     switch in the sample app.
+- **`src/scene_types.zig` holds the authored type and is also the editor's view of the game.** Two
+  programs read it — the sandbox, by relative import, and the editor, as the `game_scene` module
+  `sandbox/build.zig` returns — so it imports only `egg-9`. It exports `Entity`, `world_per_pixel`,
+  `placement` and `editorView`; the last is the editor contract in `editor/CLAUDE.md`.
 - **The scene is data: `assets/scenes/demo.json`, loaded in `onInit` by game code.** `SceneSprite`
   is the *authored* type the file holds — position, a `SpriteRef` (atlas + sprite *name*), tint,
   spin speed — and `Sprite` is the *live* type the frame works on: a resolved `BatchRenderer.Quad`

@@ -31,7 +31,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const vulkan = @import("vulkan_api");
-const zigimg = @import("zigimg");
+const reference = @import("reference.zig");
 
 const math = engine.math;
 const Gpu = engine.Gpu;
@@ -40,11 +40,9 @@ const size = math.Size2Du{ .width = 64, .height = 64 };
 const reference_path = "tests/rendering/references/scene.png";
 const actual_path = "tests/rendering/references/scene.actual.png";
 
-/// Per channel, in 8-bit steps. Covers hardware sRGB encode against the shader's `pow`, fp16
-/// rounding in the scene target, and blend precision across drivers. Small next to anything this
-/// test exists to catch: a missing or doubled sRGB encode moves the tint quad by 70+, a swapped
-/// blend order moves the overlap by ~50.
-const tolerance = 2;
+// `reference.tolerance` (2 per channel) is small next to anything this test exists to catch: a
+// missing or doubled sRGB encode moves the tint quad by 70+, a swapped blend order moves the overlap
+// by ~50.
 
 test "the scene renders as the reference, through a hardware-sRGB output" {
     try expectScene(1, .r8g8b8a8_srgb);
@@ -102,7 +100,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 
     const pixels = try gpu.readbackBytes(readback);
     try expectProbes(pixels);
-    try expectReference(allocator, pixels);
+    try reference.expect(allocator, size, pixels, reference_path, actual_path);
 }
 
 /// The textures the scene samples, made in code rather than loaded: the point is to know every
@@ -268,62 +266,10 @@ fn expectProbes(pixels: []const u8) !void {
     var failures: usize = 0;
     for (probes) |probe| {
         const got = pixels[(probe.row * size.width + probe.column) * 4 ..][0..4];
-        if (!withinTolerance(got, &probe.rgba)) {
+        if (!reference.withinTolerance(got, &probe.rgba)) {
             failures += 1;
             std.debug.print("probe '{s}' at ({}, {}): got {any}, expected {any}\n", .{ probe.what, probe.column, probe.row, got.*, probe.rgba });
         }
     }
     if (failures > 0) return error.ProbeMismatch;
-}
-
-fn expectReference(allocator: std.mem.Allocator, pixels: []const u8) !void {
-    const io = std.testing.io;
-    if (try std.testing.environ.containsUnempty(allocator, "EGG9_UPDATE_GOLDEN")) {
-        try writePng(allocator, reference_path, pixels);
-        std.debug.print("\nwrote {s}; look at it before committing\n", .{reference_path});
-        return;
-    }
-
-    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-    var reference = zigimg.Image.fromFilePath(allocator, io, reference_path, &read_buffer) catch |err| {
-        std.debug.print("\ncould not read {s} ({t}); run with EGG9_UPDATE_GOLDEN=1 to create it\n", .{ reference_path, err });
-        return err;
-    };
-    defer reference.deinit(allocator);
-
-    if (reference.width != size.width or reference.height != size.height or reference.pixels != .rgba32) {
-        std.debug.print("\n{s} is {}x{} {t}, expected {}x{} rgba32\n", .{ reference_path, reference.width, reference.height, reference.pixels, size.width, size.height });
-        return error.ReferenceShapeMismatch;
-    }
-    const expected = std.mem.sliceAsBytes(reference.pixels.rgba32);
-
-    var mismatched: usize = 0;
-    for (0..size.width * size.height) |index| {
-        const got = pixels[index * 4 ..][0..4];
-        const want = expected[index * 4 ..][0..4];
-        if (withinTolerance(got, want)) continue;
-        if (mismatched < 8) {
-            std.debug.print("pixel ({}, {}): got {any}, reference {any}\n", .{ index % size.width, index / size.width, got.*, want.* });
-        }
-        mismatched += 1;
-    }
-    if (mismatched > 0) {
-        try writePng(allocator, actual_path, pixels);
-        std.debug.print("{} pixels differ from {s} by more than {}; this render is in {s}\n", .{ mismatched, reference_path, tolerance, actual_path });
-        return error.ReferenceMismatch;
-    }
-}
-
-fn withinTolerance(got: *const [4]u8, want: *const [4]u8) bool {
-    for (got, want) |a, b| {
-        if (@abs(@as(i16, a) - @as(i16, b)) > tolerance) return false;
-    }
-    return true;
-}
-
-fn writePng(allocator: std.mem.Allocator, path: []const u8, pixels: []const u8) !void {
-    var image = try zigimg.Image.fromRawPixels(allocator, size.width, size.height, pixels, .rgba32);
-    defer image.deinit(allocator);
-    var write_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-    try image.writeToFilePath(allocator, std.testing.io, path, &write_buffer, .{ .png = .{} });
 }

@@ -1,0 +1,354 @@
+const std = @import("std");
+const engine = @import("egg-9");
+const imgui = @import("imgui_integration");
+const game = @import("game_scene");
+const options = @import("editor_options");
+
+const c = imgui.c;
+const math = engine.math;
+
+const Application = @This();
+
+pub const config = engine.application.Config{
+    .window_system = .{ .glfw = .{} },
+    .gpu = .{ .vulkan = .{ .enable_rendering = true, .enable_presentation = true } },
+};
+
+const RuntimeContext = engine.application.RuntimeContext(config);
+const Entity = game.Entity;
+const Scene = engine.scene.Scene(Entity);
+const EntityUuid = engine.scene.EntityUuid;
+
+runtime_ctx: RuntimeContext,
+view: *engine.WindowView,
+gui: *imgui.Gui,
+camera: engine.camera.Orthographic,
+camera_control: engine.camera.PanZoom,
+atlases: engine.AtlasSet(config),
+/// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
+/// the inspector is on screen the same frame with nothing to keep in step.
+scene: Scene,
+selected: ?EntityUuid = null,
+/// Edited since the last save or load.
+dirty: bool = false,
+prng: std.Random.DefaultPrng,
+/// The last update's step, for ImGui's frame timing.
+dt: f32 = 1.0 / 60.0,
+status: engine.BoundedString(160) = .{},
+show_colliders: bool = true,
+show_demo: bool = false,
+
+const log = std.log.scoped(.editor);
+
+pub fn onInit(ctx: *RuntimeContext) !Application {
+    const view = try engine.WindowView.create(config, ctx, .{
+        .window = .{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" },
+    });
+    errdefer view.destroy();
+
+    // Drawn over the scene on the same surface: `WindowView.present` first, then this.
+    const gui = try imgui.Gui.create(ctx.allocator, .{
+        .window_system = ctx.windowSystem(),
+        .window = view.window,
+        .gpu = ctx.gpu(),
+        .output = view.surfaceTarget(),
+    });
+    errdefer gui.destroy();
+
+    var atlases: engine.AtlasSet(config) = .init(ctx.allocator, ctx.assets());
+    errdefer atlases.deinit();
+
+    var scene = try readScene(ctx.allocator, ctx.io);
+    errdefer scene.deinit();
+
+    var seed: [8]u8 = undefined;
+    ctx.io.random(&seed);
+
+    var app = Application{
+        .runtime_ctx = ctx.*,
+        .view = view,
+        .gui = gui,
+        .camera = .init(.{ .projection = .{ .fixed_scale = 300 } }),
+        .camera_control = .{ .zoom_range = .{ 30, 2400 } },
+        .atlases = atlases,
+        .scene = scene,
+        .prng = .init(std.mem.readInt(u64, &seed, .little)),
+    };
+    app.setStatus("opened {s}", .{options.scene_path});
+    return app;
+}
+
+pub fn onDeinit(self: *Application) void {
+    self.scene.deinit();
+    self.atlases.deinit();
+    self.gui.destroy();
+    self.view.destroy();
+}
+
+pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
+    self.dt = engine.time.seconds(time_step);
+    // The camera keys and wheel belong to ImGui while it is using them — typing "w" into a field must
+    // not pan the view.
+    if (!self.gui.wantsKeyboard() and !self.gui.wantsMouse()) {
+        self.camera_control.update(&self.camera, self.runtime_ctx.input(), self.dt);
+    }
+}
+
+pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
+    self.gui.handleEvent(event);
+    try self.view.handleEvent(event);
+    switch (event) {
+        .window_quit => self.runtime_ctx.quit(),
+        .mouse_button => |button| {
+            if (button.button == .left and button.action == .press and !self.gui.wantsMouse()) {
+                self.pick(self.runtime_ctx.input().cursorPosition());
+            }
+        },
+        else => {},
+    }
+    return true;
+}
+
+pub fn onRender(self: *Application, frame: engine.Frame) !void {
+    try self.gui.newFrame(self.dt);
+    // Passthrough, so the central area shows the scene behind the docked panels.
+    _ = c.igDockSpaceOverViewport(0, c.igGetMainViewport(), c.ImGuiDockNodeFlags_PassthruCentralNode, null);
+
+    try self.menuBar();
+    try self.entityPanel();
+    self.inspectorPanel();
+    self.statusPanel();
+    if (self.show_demo) c.igShowDemoWindow(&self.show_demo);
+
+    // The scene, redrawn from the authored data every frame.
+    for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
+        const quad = self.resolve(entity) catch continue;
+        try self.view.draw(quad);
+        self.drawOverlay(uuid, entity, quad);
+    }
+
+    try self.view.present(frame, self.camera);
+    try self.gui.render(frame);
+}
+
+fn menuBar(self: *Application) !void {
+    if (c.igShortcut_Nil(c.ImGuiMod_Ctrl | c.ImGuiKey_S, 0)) try self.save();
+    if (!c.igBeginMainMenuBar()) return;
+    defer c.igEndMainMenuBar();
+    if (c.igBeginMenu("File", true)) {
+        defer c.igEndMenu();
+        if (c.igMenuItem_Bool("Save", "Ctrl+S", false, true)) try self.save();
+        if (c.igMenuItem_Bool("Revert", null, false, self.dirty)) try self.revert();
+    }
+    if (c.igBeginMenu("View", true)) {
+        defer c.igEndMenu();
+        _ = c.igMenuItem_BoolPtr("Colliders", null, &self.show_colliders, true);
+        _ = c.igMenuItem_BoolPtr("ImGui demo", null, &self.show_demo, true);
+    }
+}
+
+fn entityPanel(self: *Application) !void {
+    defer c.igEnd();
+    if (!c.igBegin("Entities", null, 0)) return;
+
+    // New entities start as a copy of the selection — the only way to get a valid `SpriteRef` without
+    // an asset browser — or of the first entity when nothing is selected.
+    const template: ?Entity = if (self.selected) |uuid| (if (self.scene.get(uuid)) |e| e.* else null) else if (self.scene.count() > 0) self.scene.entities()[0] else null;
+    c.igBeginDisabled(template == null);
+    if (c.igButton("Duplicate", .{ .x = 0, .y = 0 })) {
+        var copy = template.?;
+        // Offset so the copy is visible rather than exactly on top of its source.
+        copy.position.x += 0.1;
+        copy.position.y -= 0.1;
+        copy.player = false;
+        self.selected = try self.scene.create(self.prng.random(), copy);
+        self.markDirty();
+    }
+    c.igEndDisabled();
+    c.igSameLine(0, -1);
+    c.igBeginDisabled(self.selected == null);
+    if (c.igButton("Delete", .{ .x = 0, .y = 0 })) {
+        _ = self.scene.remove(self.selected.?);
+        self.selected = null;
+        self.markDirty();
+    }
+    c.igEndDisabled();
+    c.igSeparator();
+
+    for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
+        var label: [96]u8 = undefined;
+        // The sprite name reads; the uuid after `##` keeps each row's ImGui id unique and stable.
+        const text = std.fmt.bufPrintZ(&label, "{s}##{f}", .{ entity.sprite.name.text(), uuid }) catch continue;
+        const is_selected = if (self.selected) |s| s.eql(uuid) else false;
+        if (c.igSelectable_Bool(text, is_selected, 0, .{ .x = 0, .y = 0 })) self.selected = uuid;
+    }
+}
+
+fn inspectorPanel(self: *Application) void {
+    defer c.igEnd();
+    if (!c.igBegin("Inspector", null, 0)) return;
+    const uuid = self.selected orelse {
+        c.igTextDisabled("Nothing selected. Click a sprite, or pick one under Entities.");
+        return;
+    };
+    const entity = self.scene.get(uuid) orelse return;
+    var text: [40]u8 = undefined;
+    c.igTextDisabled("%s", (std.fmt.bufPrintZ(&text, "{f}", .{uuid}) catch unreachable).ptr);
+    if (imgui.inspector.editFields(Entity, entity)) self.markDirty();
+
+    // A typo in a sprite name is the likely edit mistake, and the viewport alone would only show the
+    // sprite vanishing.
+    if (self.resolve(entity.*)) |_| {} else |err| {
+        c.igTextColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
+    }
+}
+
+fn statusPanel(self: *Application) void {
+    defer c.igEnd();
+    if (!c.igBegin("Status", null, 0)) return;
+    const modified: [*:0]const u8 = if (self.dirty) " (modified)" else "";
+    c.igText("%s%s", options.scene_path.ptr, modified);
+    var text: [161]u8 = undefined;
+    @memcpy(text[0..self.status.text().len], self.status.text());
+    text[self.status.text().len] = 0;
+    c.igTextDisabled("%s", &text);
+}
+
+/// The selection outline and collider shapes, drawn by ImGui in screen space over the scene.
+fn drawOverlay(self: *Application, uuid: EntityUuid, entity: Entity, quad: engine.BatchRenderer.Quad) void {
+    const draw_list = c.igGetBackgroundDrawList(c.igGetMainViewport());
+    const selected = if (self.selected) |s| s.eql(uuid) else false;
+    if (selected) {
+        const corners = self.quadCorners(quad.transform);
+        c.ImDrawList_AddQuad(draw_list, corners[0], corners[1], corners[2], corners[3], 0xFF00D0FF, 2);
+    }
+    if (!self.show_colliders) return;
+    const collider = game.editorView(entity).collider orelse return;
+    const placed = engine.physics.Placed.place(collider, .{ .x = quad.transform.translation.x, .y = quad.transform.translation.y }, quad.transform.rotation);
+    const colour: u32 = if (selected) 0xFF60FF60 else 0x9060FF60;
+    switch (placed) {
+        .circle => |circle| {
+            const centre = self.toScreen(circle.center);
+            const edge = self.toScreen(.{ .x = circle.center.x + circle.radius, .y = circle.center.y });
+            c.ImDrawList_AddCircle(draw_list, centre, @abs(edge.x - centre.x), colour, 0, 1.5);
+        },
+        .box => |box| {
+            var corners: [4]c.ImVec2_c = undefined;
+            const signs = [4][2]f32{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 } };
+            for (&corners, signs) |*corner, sign| {
+                corner.* = self.toScreen(.{
+                    .x = box.center.x + box.axes[0].x * box.half_extents.x * sign[0] + box.axes[1].x * box.half_extents.y * sign[1],
+                    .y = box.center.y + box.axes[0].y * box.half_extents.x * sign[0] + box.axes[1].y * box.half_extents.y * sign[1],
+                });
+            }
+            c.ImDrawList_AddQuad(draw_list, corners[0], corners[1], corners[2], corners[3], colour, 1.5);
+        },
+    }
+}
+
+/// The unit quad's corners under `transform`, on screen.
+fn quadCorners(self: *Application, transform: math.Transform2D) [4]c.ImVec2_c {
+    const signs = [4][2]f32{ .{ -0.5, -0.5 }, .{ 0.5, -0.5 }, .{ 0.5, 0.5 }, .{ -0.5, 0.5 } };
+    const cos = @cos(transform.rotation);
+    const sin = @sin(transform.rotation);
+    var corners: [4]c.ImVec2_c = undefined;
+    for (&corners, signs) |*corner, sign| {
+        const x = sign[0] * transform.scale.x;
+        const y = sign[1] * transform.scale.y;
+        corner.* = self.toScreen(.{
+            .x = transform.translation.x + x * cos - y * sin,
+            .y = transform.translation.y + x * sin + y * cos,
+        });
+    }
+    return corners;
+}
+
+/// World to ImGui's coordinates, which are screen coordinates: through the camera to pixels, then
+/// back down by the framebuffer scale.
+fn toScreen(self: *Application, world: math.Vec2f) c.ImVec2_c {
+    const pixel = self.camera.worldToScreen(world, self.view.scene.size());
+    const scale = c.igGetIO_Nil().*.DisplayFramebufferScale;
+    return .{ .x = pixel.x / scale.x, .y = pixel.y / scale.y };
+}
+
+/// Select the nearest sprite under the cursor, or clear the selection over empty space.
+///
+/// Nearest is smallest `z`: the renderer draws farthest first, so the smallest `z` is what is on top
+/// where the click landed. Tested against the sprite's drawn rectangle, not its collider — every
+/// entity is drawn, not every one collides.
+fn pick(self: *Application, cursor: math.Vec2f) void {
+    const scale = c.igGetIO_Nil().*.DisplayFramebufferScale;
+    const pixel = math.Vec2f{ .x = cursor.x * scale.x, .y = cursor.y * scale.y };
+    const world = self.camera.screenToWorld(pixel, self.view.scene.size());
+
+    var best: ?EntityUuid = null;
+    var best_z = std.math.inf(f32);
+    for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
+        const quad = self.resolve(entity) catch continue;
+        const t = quad.transform;
+        const bounds: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = @abs(t.scale.x) * 0.5, .y = @abs(t.scale.y) * 0.5 } } } };
+        if (!engine.physics.Placed.place(bounds, .{ .x = t.translation.x, .y = t.translation.y }, t.rotation).containsPoint(world)) continue;
+        if (t.translation.z < best_z) {
+            best_z = t.translation.z;
+            best = uuid;
+        }
+    }
+    self.selected = best;
+}
+
+fn resolve(self: *Application, entity: Entity) !engine.BatchRenderer.Quad {
+    const view = game.editorView(entity);
+    return self.atlases.resolve(view.sprite, view.placement);
+}
+
+fn markDirty(self: *Application) void {
+    self.dirty = true;
+}
+
+fn save(self: *Application) !void {
+    var out: std.Io.Writer.Allocating = .init(self.runtime_ctx.allocator);
+    defer out.deinit();
+    var diagnostics: engine.scene.Diagnostics = .{};
+    self.scene.save(&out.writer, &diagnostics) catch |err| {
+        self.setStatus("save failed: {t} {f}", .{ err, diagnostics });
+        return;
+    };
+    std.Io.Dir.cwd().writeFile(self.runtime_ctx.io, .{ .sub_path = options.scene_path, .data = out.written() }) catch |err| {
+        self.setStatus("save failed: {t}", .{err});
+        return;
+    };
+    self.dirty = false;
+    self.setStatus("saved {d} entities", .{self.scene.count()});
+}
+
+fn revert(self: *Application) !void {
+    const reloaded = readScene(self.runtime_ctx.allocator, self.runtime_ctx.io) catch |err| {
+        self.setStatus("revert failed: {t}", .{err});
+        return;
+    };
+    self.scene.deinit();
+    self.scene = reloaded;
+    if (self.selected) |uuid| if (self.scene.get(uuid) == null) {
+        self.selected = null;
+    };
+    self.dirty = false;
+    self.setStatus("reverted to {s}", .{options.scene_path});
+}
+
+/// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
+/// `zig build` turns it into the artifact the game loads.
+fn readScene(allocator: std.mem.Allocator, io: std.Io) !Scene {
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, options.scene_path, allocator, .limited(16 << 20));
+    defer allocator.free(bytes);
+    var diagnostics: engine.scene.Diagnostics = .{};
+    return Scene.parse(allocator, bytes, &diagnostics) catch |err| {
+        log.err("{s}: {t} {f}", .{ options.scene_path, err, diagnostics });
+        return err;
+    };
+}
+
+fn setStatus(self: *Application, comptime format: []const u8, args: anytype) void {
+    var buffer: [160]u8 = undefined;
+    const text = std.fmt.bufPrint(&buffer, format, args) catch buffer[0..];
+    self.status.set(text) catch {};
+}

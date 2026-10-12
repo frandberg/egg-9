@@ -47,9 +47,7 @@ pub fn edit(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
             var present = value.* != null;
             var changed = false;
             if (c.igCheckbox(label, &present)) {
-                // Turned on: start from zero, which for the plain data an authored entity holds is a
-                // valid value of every kind — an empty string, the first union variant, 0.0.
-                value.* = if (present) std.mem.zeroes(info.child) else null;
+                value.* = if (present) defaultValue(info.child) else null;
                 changed = true;
             }
             if (value.*) |*inner| {
@@ -68,7 +66,7 @@ pub fn edit(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
                 inline for (info.fields) |field| {
                     const selected = std.meta.activeTag(value.*) == @field(info.tag_type.?, field.name);
                     if (c.igSelectable_Bool(field.name, selected, 0, .{ .x = 0, .y = 0 }) and !selected) {
-                        value.* = @unionInit(T, field.name, std.mem.zeroes(field.type));
+                        value.* = @unionInit(T, field.name, defaultValue(field.type));
                         changed = true;
                     }
                 }
@@ -127,6 +125,25 @@ pub fn editFields(comptime T: type, value: *T) bool {
         changed = edit(field.type, field.name, &@field(value, field.name)) or changed;
     }
     return changed;
+}
+
+/// A starting value for a field turned on or a union variant switched to: each struct field's own
+/// default where it declares one, the first variant of a union, `null`, and zero for the rest — an
+/// empty string, 0.0, `false`. `std.mem.zeroes` refuses a tagged union, which is the common case here.
+fn defaultValue(comptime T: type) T {
+    switch (@typeInfo(T)) {
+        .@"struct" => |info| {
+            var value: T = undefined;
+            inline for (info.fields) |field| {
+                @field(value, field.name) = if (field.defaultValue()) |default| default else defaultValue(field.type);
+            }
+            return value;
+        },
+        .@"union" => |info| return @unionInit(T, info.fields[0].name, defaultValue(info.fields[0].type)),
+        .optional => return null,
+        .@"enum" => |info| return @field(T, info.fields[0].name),
+        else => return std.mem.zeroes(T),
+    }
 }
 
 fn editText(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
@@ -209,4 +226,13 @@ test "bounded strings and uuids are recognised by identity, not by shape" {
     try std.testing.expect(comptime !isBoundedString(utils.BoundedArray(u8, 8)));
     try std.testing.expect(comptime isUuid(utils.Uuid(.entity)));
     try std.testing.expect(comptime !isUuid(struct { value: u128 }));
+}
+
+test "a default value takes declared defaults and the first union variant" {
+    const Shape = union(enum) { circle: struct { radius: f32 = 1 }, box: struct { w: f32 } };
+    const Thing = struct { shape: Shape, offset: math.Vec2f = .{ .x = 3, .y = 4 }, name: utils.BoundedString(4) };
+    const thing = defaultValue(Thing);
+    try std.testing.expectEqual(@as(f32, 1), thing.shape.circle.radius);
+    try std.testing.expectEqual(@as(f32, 3), thing.offset.x);
+    try std.testing.expectEqualStrings("", thing.name.text());
 }

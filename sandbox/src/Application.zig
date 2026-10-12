@@ -2,6 +2,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const math = engine.math;
 const asset_names = @import("asset_names");
+const scene_types = @import("scene_types.zig");
 
 const Application = @This();
 
@@ -31,21 +32,8 @@ contact_markers: std.ArrayList(engine.BatchRenderer.Quad),
 /// The atlas sprite the markers are drawn with, stretched.
 marker: engine.BatchRenderer.Quad,
 
-/// An **authored** sprite: what `assets/scenes/demo.json` holds, and all a level editor edits. What
-/// each entity in the file is *for* is recorded in `sandbox/CLAUDE.md`, since JSON cannot say it.
-const SceneSprite = struct {
-    /// `z` is depth: farther is larger, and `BatchRenderer` draws farthest first.
-    position: math.Vec3f,
-    sprite: engine.SpriteRef,
-    tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
-    /// Radians per second.
-    spin_speed: f32 = 0,
-    /// Shape for collision detection, or `null` for decoration. Exercises a `union(enum)` inside an
-    /// optional in a scene file, as well as physics.
-    collider: ?engine.physics.Collider = null,
-    /// Moved by the arrow keys. At most one in a scene; a second is ignored.
-    player: bool = false,
-};
+/// The **authored** sprite, in its own file so the editor can read it too.
+const SceneSprite = scene_types.Entity;
 
 /// A **live** sprite: what the frame works on. The engine never sees this type — `onRender` hands the
 /// renderer a copy of `quad`.
@@ -61,10 +49,6 @@ const Sprite = struct {
 const contact_tint = math.Vec4f{ .x = 1, .y = 0.3, .z = 0.3, .w = 1 };
 /// World units per second.
 const player_speed: f32 = 0.6;
-
-/// World units per atlas pixel: a 48px sprite is 0.16 units, about 48 screen pixels at the starting
-/// zoom, and eight fit across the view with gaps.
-const world_per_pixel: f32 = 1.0 / 300.0;
 
 pub fn onInit(ctx: *RuntimeContext) !Application {
     const view = try engine.WindowView.create(config, ctx, .{
@@ -88,11 +72,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var level = try engine.scene.Scene(SceneSprite).loadAsset(config, ctx.allocator, ctx.assets(), asset_names.demo);
     defer level.deinit();
     for (level.entities()) |authored| {
-        const quad = try atlases.resolve(authored.sprite, .{
-            .position = authored.position,
-            .world_per_pixel = world_per_pixel,
-            .tint = authored.tint,
-        });
+        const quad = try atlases.resolve(authored.sprite, scene_types.placement(authored));
         const handle = try world.create(.{ .quad = quad, .tint = authored.tint, .spin_speed = authored.spin_speed, .body = null });
         if (authored.collider) |collider| {
             world.get(handle).?.body = try physics.add(.{
@@ -106,7 +86,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 
     const marker = try atlases.resolve(.{ .atlas = asset_names.test_atlas, .name = try .fromText("square") }, .{
         .position = .{ .x = 0, .y = 0, .z = 0 },
-        .world_per_pixel = world_per_pixel,
+        .world_per_pixel = scene_types.world_per_pixel,
     });
 
     return .{

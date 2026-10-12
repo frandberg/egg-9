@@ -1,0 +1,83 @@
+//! The scene editor's build.
+//!
+//! Like `sandbox/build.zig`, built by the engine's own `build.zig` and only through its public build
+//! API — `App` and `assets` — plus `Modules` passed in where a consumer would call `b.dependency`.
+//!
+//! **An editor is built per game.** It edits a game's authored entity type, which is Zig code, so the
+//! game hands its scene module in at build time (`Project.scene_module`) — the editor imports it as
+//! `game_scene`. A schema-driven editor that could open any game's scenes without rebuilding is what
+//! scene schema export, a listed next step, would allow. The game's registry is the editor's too, so
+//! the editor loads and draws the same atlases the game does.
+
+const std = @import("std");
+
+const egg9 = @import("../build.zig");
+const App = egg9.App;
+const assets = egg9.assets;
+const modules = @import("../build/internal/modules.zig");
+
+/// The game the editor is built for.
+pub const Project = struct {
+    /// Exports `Entity` and `editorView` — see `editor/CLAUDE.md` for the contract.
+    scene_module: *std.Build.Module,
+    registry_path: []const u8,
+    /// The scene source file opened at startup, relative to the build root. The editor saves back to
+    /// it, so it is the committed source, not the built artifact.
+    scene_path: []const u8,
+};
+
+const mac_os_bundle_config = App.MacOSBundleConfig{
+    .bundle_identifier = "dev.frandberg.egg-9.editor",
+    .bundle_name = "Editor",
+};
+
+pub fn add(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    engine_modules: modules.Modules,
+    project: Project,
+) void {
+    const installation_kind = b.option(App.InstallationKind, "EDInstallKind", "How to install the Editor app") orelse .default;
+    const scene_path = b.option([]const u8, "EditorScene", "Scene source file the editor opens") orelse project.scene_path;
+
+    // Absolute, because the editor is run from wherever `zig-out` is and must still find the source.
+    const editor_options = b.addOptions();
+    editor_options.addOption([:0]const u8, "scene_path", b.allocator.dupeZ(u8, b.pathFromRoot(scene_path)) catch @panic("OOM"));
+
+    const editor_module = b.createModule(.{
+        .root_source_file = b.path("editor/src/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "egg-9", .module = engine_modules.engine },
+            .{ .name = "imgui_integration", .module = engine_modules.imgui },
+            .{ .name = "game_scene", .module = project.scene_module },
+        },
+    });
+    editor_module.addOptions("editor_options", editor_options);
+
+    const app = App.create(b, .{
+        .name = "Editor",
+        .engine_builder = b,
+        .app_module = editor_module,
+        .assets = .{
+            .tools = .{
+                .shader_compiler = engine_modules.shader_compiler,
+                .asset_tool = engine_modules.asset_tool,
+            },
+            .registry_path = project.registry_path,
+        },
+        .gfx_backend = .vulkan,
+        .macos_info_plist = .{ .generated = mac_os_bundle_config },
+    });
+
+    const install_step = app.install(installation_kind);
+    b.getInstallStep().dependOn(install_step);
+
+    const run_step = b.step("editor", "Run the scene editor");
+    const run_cmd = b.addRunArtifact(app.exe);
+    run_cmd.step.dependOn(install_step);
+    run_step.dependOn(&run_cmd.step);
+    if (b.args) |args| run_cmd.addArgs(args);
+}

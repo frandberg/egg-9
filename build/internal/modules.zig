@@ -37,6 +37,8 @@ pub const Modules = struct {
         vulkan: *std.Build.Module,
         /// `tests/rendering/golden.zig`: the engine's render systems against a real device, read back to pixels.
         golden: *std.Build.Module,
+        /// `tests/rendering/imgui.zig`: the ImGui renderer the same way.
+        imgui_golden: *std.Build.Module,
     },
 };
 
@@ -213,6 +215,14 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import, shader_compiler);
 
+    const imgui_golden_tests = b.createModule(.{
+        .root_source_file = b.path("tests/rendering/imgui.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ engine_import, vulkan_api_import, zigimg_import, .{ .name = "imgui_integration", .module = imgui } },
+    });
+    imgui_golden_tests.linkLibrary(glfw_lib);
+
     return .{
         .engine = engine,
         .asset_manager_tests = asset_manager_tests,
@@ -227,6 +237,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .gpu_tests = .{
             .vulkan = vulkan_tests,
             .golden = golden_tests,
+            .imgui_golden = imgui_golden_tests,
         },
     };
 }
@@ -387,7 +398,23 @@ fn createImgui(
     // than leave them opaque — the integration reads `ImDrawData` and `ImTextureData` directly.
     const translate = b.addTranslateC(.{ .root_source_file = header, .target = target, .optimize = optimize });
     translate.defineCMacro("CIMGUI_DEFINE_ENUMS_AND_STRUCTS", null);
-    const cimgui = translate.createModule();
+    // translate-c demotes ImGui's internal bitfield structs to opaque after pointers to them have
+    // already been emitted as `[*c]T`, which Zig rejects. The fixup rewrites those to `?*T` — see
+    // its header. Host-targeted: it runs during the build.
+    const fixup = b.addRunArtifact(b.addExecutable(.{
+        .name = "opaque_pointer_fixup",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tools/opaque_pointer_fixup/main.zig"),
+            .target = b.graph.host,
+            .optimize = .Debug,
+        }),
+    }));
+    fixup.addFileArg(translate.getOutput());
+    const cimgui = b.createModule(.{
+        .root_source_file = fixup.addOutputFileArg("cimgui.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
     cimgui.linkLibrary(library);
 
     const integration = b.addModule("imgui_integration", .{

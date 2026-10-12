@@ -27,12 +27,19 @@ const mac_os_bundle_config = App.MacOSBundleConfig{
 
 const registry_path_str = "sandbox/assets/registry.json";
 
+/// What the sandbox hands the editor: the game's side of the editor contract.
+pub const Project = struct {
+    scene_module: *std.Build.Module,
+    registry_path: []const u8,
+    scene_path: []const u8,
+};
+
 pub fn add(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     engine_modules: modules.Modules,
-) void {
+) Project {
     const installation_kind = b.option(App.InstallationKind, "SBInstallKind", "How to install the Sandbox app") orelse .default;
 
     const sandbox_module = b.createModule(.{
@@ -90,4 +97,17 @@ pub fn add(
     if (b.args) |args| {
         run_cmd.addArgs(args);
     }
+
+    // The authored entity type as a module of its own, so the editor can take it without the rest of
+    // the game. The sandbox itself reaches the same file by relative import.
+    return .{
+        .scene_module = b.createModule(.{
+            .root_source_file = b.path("sandbox/src/scene_types.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "egg-9", .module = engine_modules.engine }},
+        }),
+        .registry_path = registry_path_str,
+        .scene_path = "sandbox/assets/scenes/demo.json",
+    };
 }
