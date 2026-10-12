@@ -77,7 +77,6 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
     };
 
     const pipeline_layout = try gpu.createPipelineLayout(.{
-        .global_tables = true,
         .shader_constants = &.{.{ .size = @sizeOf(PushConstants), .visibility = .{ .vertex = true, .fragment = true } }},
     });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);

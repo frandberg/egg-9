@@ -32,7 +32,11 @@ pub fn bindIndexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, 
     try self.vtab.bindIndexBuffer(self.ctx, buffer, offset, index_type);
 }
 
+/// Bind one of the pipeline layout's own sets. `slot` is its set number: 1 for the first of
+/// `PipelineLayout.Desc.shader_data_layouts`, since set 0 is always the device's global tables and
+/// comes with the pipeline.
 pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: u32, set: ShaderData.SetHandle) !void {
+    if (slot == 0) return error.SetZeroIsTheGlobalTables;
     try self.vtab.bindShaderData(self.ctx, layout, slot, set);
 }
 

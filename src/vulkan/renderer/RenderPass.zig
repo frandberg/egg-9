@@ -168,11 +168,10 @@ pub fn RenderPass(comptime frames: u32) type {
         pub fn bindPipeline(self: *const Self, pipeline_handle: Gpu.Pipeline.Handle) !void {
             const pipeline = self.resources.getPipeline(pipeline_handle) orelse return error.PipelineNotFound;
             self.cmd_buffer.bindPipeline(.graphics, pipeline.handle);
-            // The global tables come with the pipeline: no render system binds or names them.
+            // The global tables are set 0 of every layout and come with the pipeline: no render system
+            // binds or names them.
             const layout = self.resources.getPipelineLayout(pipeline.layout) orelse return error.PipelineLayoutNotFound;
-            if (layout.global_tables) {
-                self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, 0, &.{self.resources.global_tables.set}, &.{});
-            }
+            self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, 0, &.{self.resources.global_tables.set}, &.{});
         }
 
         pub fn bindShaderData(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle, set_handle: Gpu.ShaderData.SetHandle, slot: u32) !void {

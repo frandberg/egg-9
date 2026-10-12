@@ -54,7 +54,7 @@ pub const FullscreenPass = @import("rendering/FullscreenPass.zig");
 /// A bindless texture table — sampler, texture array, and the layout/pool/set carrying them — for a
 /// render system to own one of. Public so render systems outside the engine (the ImGui integration)
 /// build theirs the same way rather than by hand.
-pub const TextureTable = @import("rendering/TextureTable.zig");
+
 /// The engine's 2D renderer: owns a `SceneTarget` and runs `BackgroundPass`, `BatchRenderer` and
 /// `FullscreenPass` over it in order, onto a surface or an offscreen target.
 pub const Renderer2D = @import("rendering/Renderer2D.zig");
@@ -94,7 +94,6 @@ test {
     _ = @import("rendering/BackgroundPass.zig");
     _ = @import("rendering/FullscreenPass.zig");
     _ = @import("rendering/SceneTarget.zig");
-    _ = @import("rendering/TextureTable.zig");
     _ = @import("rendering/Renderer2D.zig");
     _ = @import("rendering/WindowView.zig");
     _ = @import("camera/camera.zig");

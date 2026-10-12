@@ -206,7 +206,6 @@ pub fn init(
         .visibility = .{ .vertex = true, .fragment = true },
     };
     const pipeline_layout = try gpu.createPipelineLayout(.{
-        .global_tables = true,
         .shader_constants = &.{shader_constant_range},
     });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);

@@ -57,7 +57,6 @@ pub fn init(gpu: Gpu.Context, output: rendering.RenderTarget) !FullscreenPass {
     const encode_srgb = !(try outputColorFormat(gpu, output)).isSrgb();
 
     const pipeline_layout = try gpu.createPipelineLayout(.{
-        .global_tables = true,
         .shader_constants = &.{.{
             .offset = 0,
             .size = @sizeOf(Params),

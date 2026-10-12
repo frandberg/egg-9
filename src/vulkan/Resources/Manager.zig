@@ -789,12 +789,11 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn createPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) !void {
             if (self.pipeline_layouts.contains(layout_handle)) return error.PipelineLayoutAlreadyExists;
 
-            // The global tables are set 0 when asked for, and the caller's sets follow them.
-            const first: usize = @intFromBool(desc.global_tables);
-            const shader_data_layouts = try self.allocator.alloc(vk.DescriptorSetLayout, first + desc.shader_data_layouts.len);
+            // The global tables are set 0 of every layout, and the caller's sets follow them.
+            const shader_data_layouts = try self.allocator.alloc(vk.DescriptorSetLayout, 1 + desc.shader_data_layouts.len);
             defer self.allocator.free(shader_data_layouts);
-            if (desc.global_tables) shader_data_layouts[0] = self.global_tables.layout;
-            for (desc.shader_data_layouts, shader_data_layouts[first..]) |shader_data_layout_handle, *out_layout| {
+            shader_data_layouts[0] = self.global_tables.layout;
+            for (desc.shader_data_layouts, shader_data_layouts[1..]) |shader_data_layout_handle, *out_layout| {
                 const layout = self.getShaderDataLayout(shader_data_layout_handle) orelse return error.ShaderDataLayoutNotFound;
                 out_layout.* = layout.handle;
             }
@@ -802,7 +801,6 @@ pub fn ResourceManager(comptime frames: u32) type {
             const pipeline_layout = try PipelineLayout.create(self.allocator, self.core_handles.device, .{
                 .shader_data_layouts = shader_data_layouts,
                 .shader_constants = desc.shader_constants,
-                .global_tables = desc.global_tables,
             }, self.core_handles.vk_allocator);
             errdefer pipeline_layout.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
 

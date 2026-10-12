@@ -1,5 +1,5 @@
-// The device's global bindless tables, set 0 of every pipeline layout built with
-// `PipelineLayout.Desc.global_tables` (see `Gpu.Context.textureIndex`). Every texture and sampler has
+// The device's global bindless tables, set 0 of every pipeline layout (see `Gpu.Context.textureIndex`
+// and `PipelineLayout.Desc`). Every texture and sampler has
 // one stable index here for its whole life, the same in every shader:
 //
 //   texture(sampler2D(u_textures[texture_index], u_samplers[sampler_index]), uv)

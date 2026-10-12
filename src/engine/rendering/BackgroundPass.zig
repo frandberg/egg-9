@@ -100,7 +100,6 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, target: *const Scene
     errdefer gpu.destroySampler(sampler);
 
     const pipeline_layout = try gpu.createPipelineLayout(.{
-        .global_tables = true,
         .shader_constants = &.{.{
             .offset = 0,
             .size = @sizeOf(PushConstants),
