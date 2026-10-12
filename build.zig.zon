@@ -25,7 +25,7 @@
     .fingerprint = 0x1ebfd4acb309aef5, // Changing this has security and trust implications.
     // Tracks the earliest Zig version that the package considers to be a
     // supported use case.
-    .minimum_zig_version = "0.16.0",
+    .minimum_zig_version = "0.17.0",
     // This field is optional.
     // Each dependency must either provide a `url` and `hash`, or a `path`.
     // `zig build --fetch` can be used to fetch all dependencies of a package, recursively.
@@ -33,24 +33,24 @@
     // internet connectivity.
     .dependencies = .{
         .vulkan = .{
-            .url = "git+https://github.com/Snektron/vulkan-zig#b496a6a561ffbbeb530b0f9ed4e059f88c0723a5",
-            .hash = "vulkan-0.0.0-r7Ytx7N9AwD7IZt5_XNHtkJ4G9qY0pCH-cpcOsbL8wzD",
+            .url = "git+https://github.com/Snektron/vulkan-zig#3114220a29f99e938805ef489e2857a1c7f337f1",
+            .hash = "vulkan-0.0.0-r7Ytx4yGAwDZf0XsT6_L1ol_XUAkyOgOyBqamf8begA0",
         },
         .vulkan_headers = .{
             .url = "git+https://github.com/KhronosGroup/Vulkan-Headers.git#b379292b2ab6df5771ba9870d53cf8b2c9295daf",
             .hash = "N-V-__8AAM34oAGhETbSClWAuslf16TtTxxQw-N6kDUPpFM0",
         },
         .mr_glsl = .{
-            .url = "git+https://codeberg.org/Games-by-Mason/mr_glsl#eee63bbf58020c90887f1e540fd0ec087ed9f7bd",
-            .hash = "mr_glsl-1.1.0-TvZVkD29AAAw12RovIdV-MtFXnoIw3U6xaCB9YXZ3FOL",
+            .url = "git+https://codeberg.org/Games-by-Mason/mr_glsl#7d74ea88801a33f2513137b433b23135e70991c5",
+            .hash = "mr_glsl-1.2.0-TvZVkHO9AAA9V1FlIo9-nHlmx7HkvcIC62JQmPZ9aCHt",
         },
         .zglfw = .{
-            .url = "git+https://github.com/frandberg/zglfw.git#85805f6e78270558c355e8a2e127782cea4ef0f6",
-            .hash = "zglfw-0.10.0-dev-zgVDNIm7IQBnwPOOn4DGrC4ikv49fjJ_4-RxwpiqIi6k",
+            .url = "git+https://github.com/frandberg/zglfw#b36fc41b8bcff827a19d257139bf6f0cf0611730",
+            .hash = "zglfw-0.10.0-dev-zgVDNFC9IQDpTlJL56Ss2ZIyUHrPtbweDcDsu3R328u6",
         },
         .zigimg = .{
-            .url = "git+https://github.com/zigimg/zigimg#096115a3eeae1a4c477496d575f1f1f74865387c",
-            .hash = "zigimg-0.1.0-8_eo2mHBFwDLhWjXriR17_b7VF6qML1f98Xokp7ZZbop",
+            .url = "git+https://github.com/zigimg/zigimg#734fa919fb15b7917d4eb124f53600348f4ffa30",
+            .hash = "zigimg-0.1.0-8_eo2sBLGACBebrhQZUwRliZNSUyDn6szp99eip_6-Rw",
         },
         .moltenvk = .{
             .url = "https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar",
@@ -58,12 +58,12 @@
             .lazy = true,
         },
         .vma = .{
-            .url = "git+https://github.com/zigsel/vma#349442fafde88d9c4f822f32c89deb890c88151f",
-            .hash = "vma-0.0.0-Mdy0h6_nAACOZEyuUrs2TSjMTVhuGMy-4M8gbubYFzcF",
+            .url = "git+https://github.com/frandberg/vma#04bd9a9b05e1ae55fabe58761dfc8a9a4088f6d8",
+            .hash = "vma-0.0.0-Mdy0h9DoAABJvSMfYIPc0IVNmEua7dSSs7xtqJmHIE8A",
         },
         .clap = .{
-            .url = "git+https://github.com/Hejsil/zig-clap?ref=0.12.0#8d97efa1ee1e575443c7888d5c38e1c3fc145cf5",
-            .hash = "clap-0.12.0-oBajB7foAQDqlSwaSG5g0yq7xGbQARUsBk5T64gAOqP5",
+            .url = "git+https://github.com/Hejsil/zig-clap#05faf3905e8548f5cc269a8836e154065e70128d",
+            .hash = "clap-0.12.0-oBajB4XpAQCF1WRKnD5KOKPsnwwT_NNdAJ7Ww3irYJac",
         },
         .imgui = .{
             .url = "https://github.com/ocornut/imgui/archive/refs/tags/v1.92.9b-docking.tar.gz",

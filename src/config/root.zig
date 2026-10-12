@@ -6,7 +6,7 @@ pub const WindowSystemApi = enum { glfw };
 pub const VulkanConfig = struct {
     enable_rendering: bool,
     enable_presentation: bool,
-    enable_validation_layers: bool = builtin.mode == .Debug or builtin.mode == .ReleaseSafe,
+    enable_validation_layers: bool = builtin.mode == .debug or builtin.mode == .safe,
     /// How many frames the CPU may run ahead before waiting on the GPU. Every per-frame resource
     /// creates exactly this many slots, so this is a real resource multiplier and not a capacity
     /// hint: `n` command pools, `n` images per offscreen target, and `n` whole allocations for every

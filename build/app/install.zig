@@ -172,6 +172,9 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, kind: Install
 }
 
 fn installVulkanSdkMacOS(step: *std.Build.Step, b: *std.Build, install_root: std.Build.InstallDir) void {
+    // An environment read the configure cache cannot track, so the cached configuration must not be
+    // reused: a changed `VULKAN_SDK` has to re-run configure. Only portable macOS installs pay this.
+    b.graph.poisonCache();
     const vulkan_sdk = b.graph.environ_map.get("VULKAN_SDK") orelse @panic("VULKAN_SDK must be set for non-dist macOS Vulkan app installs");
     if (vulkan_sdk.len == 0) {
         @panic("VULKAN_SDK must not be empty for non-dist macOS Vulkan app installs");
@@ -291,14 +294,15 @@ fn generatedInfoPlist(b: *std.Build, info: InstallInfo, config: MacOSBundleConfi
     }));
 }
 
+/// The step everything installing one app hangs off, exposed as `zig build install-<app>`.
+///
+/// A named top-level step because Zig 0.17's build graph has no custom step kind: steps are a fixed
+/// set of tags serialized for the make phase, and a top-level step is the one that only groups.
 fn installStep(info: InstallInfo) *std.Build.Step {
-    const step = info.b.allocator.create(std.Build.Step) catch @panic("OOM");
-    step.* = std.Build.Step.init(.{
-        .id = .custom,
-        .name = appName(info),
-        .owner = info.b,
-    });
-    return step;
+    return info.b.step(
+        info.b.fmt("install-{s}", .{appName(info)}),
+        info.b.fmt("Install the {s} app and its assets", .{appName(info)}),
+    );
 }
 
 fn appName(info: InstallInfo) []const u8 {
@@ -321,7 +325,7 @@ fn assetArtifacts(info: InstallInfo) std.Build.LazyPath {
     // The optimize mode comes off the executable's own root module, not from a field beside the
     // registry path. `AssetInfo` used to carry one, and its only reader was the shader compiler —
     // so shaders could be built `--debug` against a `ReleaseFast` binary with nothing to catch it.
-    const optimize = info.exe.root_module.optimize orelse .Debug;
+    const optimize = info.exe.root_module.optimize orelse .debug;
     return assets.createArtifacts(
         info.b,
         info.assets.tools.shader_compiler,

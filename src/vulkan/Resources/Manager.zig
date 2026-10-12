@@ -262,7 +262,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 .buffer_row_length = 0,
                 .buffer_image_height = 0,
                 .image_subresource = .{
-                    .aspect_mask = .{ .color_bit = true },
+                    .aspect_mask = .{ .color = true },
                     .mip_level = 0,
                     .base_array_layer = 0,
                     .layer_count = 1,
@@ -275,10 +275,10 @@ pub fn ResourceManager(comptime frames: u32) type {
             // A fence or idle wait alone does not make device writes visible to the host; the copy's
             // writes have to be made available to the host domain explicitly.
             const to_host = vk.BufferMemoryBarrier2{
-                .src_stage_mask = .{ .copy_bit = true },
-                .src_access_mask = .{ .transfer_write_bit = true },
-                .dst_stage_mask = .{ .host_bit = true },
-                .dst_access_mask = .{ .host_read_bit = true },
+                .src_stage_mask = .{ .copy = true },
+                .src_access_mask = .{ .transfer_write = true },
+                .dst_stage_mask = .{ .host = true },
+                .dst_access_mask = .{ .host_read = true },
                 .src_queue_family_index = vk.QUEUE_FAMILY_IGNORED,
                 .dst_queue_family_index = vk.QUEUE_FAMILY_IGNORED,
                 .buffer = buffer.handle,

@@ -358,7 +358,7 @@ fn createInstance(
         .api_version = @bitCast(vk.API_VERSION_1_3),
     };
     const instance_flags: vk.InstanceCreateFlags = if (enumerate_portability)
-        vk.InstanceCreateFlags{ .enumerate_portability_bit_khr = true }
+        vk.InstanceCreateFlags{ .enumerate_portability_khr = true }
     else
         .{};
 
@@ -402,15 +402,15 @@ fn requirementsFromConfig(cfg: VulkanConfig) DeviceRequirements {
 fn createDebugMessenger(instance: Instance, vk_allocator: ?*const vk.AllocationCallbacks) !vk.DebugUtilsMessengerEXT {
     const create_info: vk.DebugUtilsMessengerCreateInfoEXT = .{
         .message_severity = .{
-            //.verbose_bit_ext = true,
-            .info_bit_ext = true,
-            .warning_bit_ext = true,
-            .error_bit_ext = true,
+            //.verbose_ext = true,
+            .info_ext = true,
+            .warning_ext = true,
+            .error_ext = true,
         },
         .message_type = .{
-            .general_bit_ext = true,
-            .validation_bit_ext = true,
-            .performance_bit_ext = true,
+            .general_ext = true,
+            .validation_ext = true,
+            .performance_ext = true,
         },
         .pfn_user_callback = debugUtilsMessengerCallback,
         .p_user_data = null,
@@ -421,13 +421,13 @@ fn createDebugMessenger(instance: Instance, vk_allocator: ?*const vk.AllocationC
 
 const vk_log = std.log.scoped(.vulkan);
 fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, msg_type: vk.DebugUtilsMessageTypeFlagsEXT, callback_data: ?*const vk.DebugUtilsMessengerCallbackDataEXT, _: ?*anyopaque) callconv(.c) vk.Bool32 {
-    const type_str = if (msg_type.general_bit_ext)
+    const type_str = if (msg_type.general_ext)
         "general"
-    else if (msg_type.validation_bit_ext)
+    else if (msg_type.validation_ext)
         "validation"
-    else if (msg_type.performance_bit_ext)
+    else if (msg_type.performance_ext)
         "performance"
-    else if (msg_type.device_address_binding_bit_ext)
+    else if (msg_type.device_address_binding_ext)
         "device addr"
     else
         "unknown";
@@ -436,13 +436,13 @@ fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, m
 
     const fmt_string = "[{s}]. Message:\n  {s}\n";
 
-    if (severity.error_bit_ext) {
+    if (severity.error_ext) {
         vk_log.err(fmt_string, .{ type_str, message });
-    } else if (severity.warning_bit_ext) {
+    } else if (severity.warning_ext) {
         vk_log.warn(fmt_string, .{ type_str, message });
-    } else if (severity.info_bit_ext) {
+    } else if (severity.info_ext) {
         vk_log.info(fmt_string, .{ type_str, message });
-    } else if (severity.verbose_bit_ext) {
+    } else if (severity.verbose_ext) {
         vk_log.debug(fmt_string, .{ type_str, message });
     }
     return .false;

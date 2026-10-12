@@ -144,7 +144,7 @@ pub fn Backend(comptime cfg: VulkanConfig) type {
             if (completed > 0) {
                 wait_timeline[0] = .{
                     .ticket = .{ .semaphore = transfer_queue.timelineSemaphore(), .value = completed },
-                    .stage = .{ .all_commands_bit = true },
+                    .stage = .{ .all_commands = true },
                 };
                 timeline_waits = wait_timeline[0..1];
             }

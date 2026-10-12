@@ -31,7 +31,7 @@ fn expectOffscreenRunsCycleThroughSlots(comptime frames: u32) !void {
     defer gpu.destroyShaderDataSetPool(pool);
     const set = try gpu.allocateShaderDataSet(pool, layout);
 
-    var seen = std.StaticBitSet(64).initEmpty();
+    var seen: std.StaticBitSet(64) = .empty;
     for (0..20) |cycle| {
         // A different size each time, as a window resize would give.
         const target = try gpu.createOffscreenTarget(.{

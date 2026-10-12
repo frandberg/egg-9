@@ -35,8 +35,8 @@ pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles, config: Co
     const cmd_pool = try core_handles.device.createCommandPool(&.{
         .queue_family_index = core_handles.transfer_queue.family_index,
         .flags = .{
-            .transient_bit = true,
-            .reset_command_buffer_bit = true,
+            .transient = true,
+            .reset_command_buffer = true,
         },
     }, core_handles.vk_allocator);
     errdefer core_handles.device.destroyCommandPool(cmd_pool, core_handles.vk_allocator);
@@ -174,7 +174,7 @@ pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) !void {
         .buffer_row_length = @intCast(write.row_pitch / write.texel_size),
         .buffer_image_height = 0,
         .image_subresource = .{
-            .aspect_mask = .{ .color_bit = true },
+            .aspect_mask = .{ .color = true },
             .mip_level = 0,
             .base_array_layer = 0,
             .layer_count = 1,

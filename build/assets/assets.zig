@@ -100,7 +100,7 @@ fn anchor(registry_path: []const u8) []const u8 {
 /// known escape hatch is a committed wrapper (`gradlew`, `mvnw`, Rails binstubs); it buys little
 /// here, and this repo has no committed scripts.
 ///
-/// `--` is forced, not chosen: `build_runner.zig` fills `b.args` only from its `--` branch, and
+/// `--` is forced, not chosen: only what follows it is passed through (`addPassthruArgs`), and
 /// anything else on the line is read as a step name or rejected as an unknown build option. `npm`
 /// and `cargo` carry the same separator for the same reason.
 ///
@@ -121,7 +121,7 @@ pub fn registryCommand(
 
     // The user's arguments lead, so the subcommand stays the first one the tool sees; clap's
     // order-independence is what makes appending `--registry=` after them safe.
-    if (b.args) |args| run.addArgs(args);
+    run.addPassthruArgs();
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
 
     return &run.step;
@@ -139,7 +139,10 @@ pub fn registryCommand(
 /// is a build-script error, not a recoverable condition.
 fn readRegistry(b: *std.Build, registry_path: []const u8) []const AssetSpec {
     const io = b.graph.io;
-    const bytes = b.build_root.handle.readFileAlloc(io, registry_path, b.allocator, .limited(max_source_bytes)) catch |err| {
+    // Zig 0.17 caches the configure phase, so a file read here must be declared or an edit to it
+    // would leave a stale artifact graph — `asset-reg -- add` would appear to do nothing.
+    b.dependOnFileContents(b.path(registry_path));
+    const bytes = b.root.root_dir.handle.readFileAlloc(io, registry_path, b.allocator, .limited(max_source_bytes)) catch |err| {
         std.debug.panic("failed to read asset registry '{s}': {t}", .{ registry_path, err });
     };
     return std.json.parseFromSliceLeaky([]AssetSpec, b.allocator, bytes, .{
@@ -156,7 +159,8 @@ fn readRegistry(b: *std.Build, registry_path: []const u8) []const AssetSpec {
 fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []const u8) format.atlas {
     const path = b.pathJoin(&.{ anchor(registry_path), source_path });
     const io = b.graph.io;
-    const bytes = b.build_root.handle.readFileAlloc(io, path, b.allocator, .limited(max_source_bytes)) catch |err| {
+    b.dependOnFileContents(b.path(path));
+    const bytes = b.root.root_dir.handle.readFileAlloc(io, path, b.allocator, .limited(max_source_bytes)) catch |err| {
         std.debug.panic("failed to read atlas layout '{s}': {t}", .{ path, err });
     };
     return format.atlas.parse(b.allocator, bytes) catch |err| {

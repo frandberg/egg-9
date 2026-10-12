@@ -120,43 +120,43 @@ fn stateFromUsage(usage: Usage) State {
         .color_attachment => .{
             .layout = .color_attachment_optimal,
             .access = .{
-                .color_attachment_read_bit = true,
-                .color_attachment_write_bit = true,
+                .color_attachment_read = true,
+                .color_attachment_write = true,
             },
-            .stage = .{ .color_attachment_output_bit = true },
+            .stage = .{ .color_attachment_output = true },
         },
         .depth_attachment, .stencil_attachment => .{
             .layout = .depth_stencil_attachment_optimal,
             .access = .{
-                .depth_stencil_attachment_read_bit = true,
-                .depth_stencil_attachment_write_bit = true,
+                .depth_stencil_attachment_read = true,
+                .depth_stencil_attachment_write = true,
             },
-            .stage = .{ .early_fragment_tests_bit = true, .late_fragment_tests_bit = true },
+            .stage = .{ .early_fragment_tests = true, .late_fragment_tests = true },
         },
         .transfer_src => .{
             .layout = .transfer_src_optimal,
-            .access = .{ .transfer_read_bit = true },
-            .stage = .{ .copy_bit = true },
+            .access = .{ .transfer_read = true },
+            .stage = .{ .copy = true },
         },
         .transfer_dst => .{
             .layout = .transfer_dst_optimal,
-            .access = .{ .transfer_write_bit = true },
-            .stage = .{ .copy_bit = true },
+            .access = .{ .transfer_write = true },
+            .stage = .{ .copy = true },
         },
         .shader_read => .{
             .layout = .shader_read_only_optimal,
-            .access = .{ .shader_read_bit = true },
-            .stage = .{ .vertex_shader_bit = true, .fragment_shader_bit = true },
+            .access = .{ .shader_read = true },
+            .stage = .{ .vertex_shader = true, .fragment_shader = true },
         },
         .present => .{
             .layout = .present_src_khr,
             .access = .{},
-            .stage = .{ .bottom_of_pipe_bit = true },
+            .stage = .{ .bottom_of_pipe = true },
         },
     };
 }
 
 fn aspectMaskForFormat(raw_format: vk.Format) vk.ImageAspectFlags {
-    const attachment_format = vk_format.attachmentFromVulkan(raw_format) catch return .{ .color_bit = true };
+    const attachment_format = vk_format.attachmentFromVulkan(raw_format) catch return .{ .color = true };
     return vk_format.attachmentAspectMask(attachment_format);
 }

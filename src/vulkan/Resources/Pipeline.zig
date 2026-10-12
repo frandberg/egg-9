@@ -109,7 +109,7 @@ pub fn createGraphics(
     };
 
     const multisample_state = vk.PipelineMultisampleStateCreateInfo{
-        .rasterization_samples = .{ .@"1_bit" = true },
+        .rasterization_samples = .{ .@"1" = true },
         .sample_shading_enable = .false,
         .min_sample_shading = 0,
         .p_sample_mask = null,
@@ -131,7 +131,7 @@ pub fn createGraphics(
             .src_alpha_blend_factor = blendFactorToVk(blend.src_alpha),
             .dst_alpha_blend_factor = blendFactorToVk(blend.dst_alpha),
             .alpha_blend_op = blendOpToVk(blend.alpha_op),
-            .color_write_mask = .{ .r_bit = true, .g_bit = true, .b_bit = true, .a_bit = true },
+            .color_write_mask = .{ .r = true, .g = true, .b = true, .a = true },
         } else .{
             .blend_enable = .false,
             .src_color_blend_factor = .one,
@@ -140,7 +140,7 @@ pub fn createGraphics(
             .src_alpha_blend_factor = .one,
             .dst_alpha_blend_factor = .zero,
             .alpha_blend_op = .add,
-            .color_write_mask = .{ .r_bit = true, .g_bit = true, .b_bit = true, .a_bit = true },
+            .color_write_mask = .{ .r = true, .g = true, .b = true, .a = true },
         };
     }
 
@@ -180,12 +180,12 @@ pub fn createGraphics(
 
     const shader_stages = [_]vk.PipelineShaderStageCreateInfo{
         .{
-            .stage = .{ .vertex_bit = true },
+            .stage = .{ .vertex = true },
             .module = vertex_shader,
             .p_name = desc.vertex_shader.entry_point.ptr,
         },
         .{
-            .stage = .{ .fragment_bit = true },
+            .stage = .{ .fragment = true },
             .module = fragment_shader,
             .p_name = desc.fragment_shader.entry_point.ptr,
         },

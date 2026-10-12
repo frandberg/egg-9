@@ -30,9 +30,9 @@ pub fn compileShader(
     compile_shader.addArgs(&.{ "--target", target, "--stage", stageArg(stage) });
 
     switch (optimize) {
-        .Debug => compile_shader.addArg("--debug"),
-        .ReleaseSafe, .ReleaseFast => compile_shader.addArg("--optimize-perf"),
-        .ReleaseSmall => compile_shader.addArgs(&.{ "--optimize-perf", "--optimize-size" }),
+        .debug => compile_shader.addArg("--debug"),
+        .safe, .fast => compile_shader.addArg("--optimize-perf"),
+        .small => compile_shader.addArgs(&.{ "--optimize-perf", "--optimize-size" }),
     }
 
     compile_shader.addFileArg(source_path);

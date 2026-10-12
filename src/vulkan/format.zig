@@ -65,10 +65,10 @@ pub fn vertexDataTypeToFormat(data_type: VertexDataType) vk.Format {
 
 pub fn attachmentAspectMask(format: Format) vk.ImageAspectFlags {
     return switch (format) {
-        .color => .{ .color_bit = true },
-        .depth => .{ .depth_bit = true },
-        .stencil => .{ .stencil_bit = true },
-        .depth_stencil => .{ .depth_bit = true, .stencil_bit = true },
+        .color => .{ .color = true },
+        .depth => .{ .depth = true },
+        .stencil => .{ .stencil = true },
+        .depth_stencil => .{ .depth = true, .stencil = true },
     };
 }
 
@@ -106,9 +106,11 @@ fn fromVulkanMaybe(comptime T: type, format: vk.Format) ?T {
 }
 
 fn validateFormatEnum(comptime T: type) void {
-    for (std.meta.fields(T)) |field| {
-        if (std.meta.stringToEnum(vk.Format, field.name) == null) {
-            @compileError("No matching Vulkan format for " ++ @typeName(T) ++ "." ++ field.name);
+    for (std.meta.fieldNames(T)) |name| {
+        // `@hasField`, not `stringToEnum`: the latter builds a comptime string map over all of
+        // `vk.Format` just to answer "does this name exist", which exceeds the eval quota.
+        if (!@hasField(vk.Format, name)) {
+            @compileError("No matching Vulkan format for " ++ @typeName(T) ++ "." ++ name);
         }
     }
 }

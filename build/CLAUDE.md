@@ -126,9 +126,9 @@ second artifact-path scheme.
   `.inherit` so `list` and `add`'s echo reach the terminal. That is the opposite call from the
   `manifest` and `names` runs beside it, which are pure functions of `registry.json` and are
   cached — the difference being that an imperative command's output *is* its side effect.
-  - **The `--` is forced, not a style choice.** `build_runner.zig` fills `b.args` only from its
-    `--` branch and then breaks out of the arg loop; anything else on the line is read as a step
-    name or rejected as an unknown build option. So `zig build asset-reg add --texture=…` fails
+  - **The `--` is forced, not a style choice.** Only arguments after `--` are passed through
+    (`Run.addPassthruArgs`, which replaced reading `b.args` in Zig 0.17); anything else on the line
+    is read as a step name or rejected as an unknown build option. So `zig build asset-reg add --texture=…` fails
     twice over, and no amount of step naming fixes it. Same shape as `zig build run -- args`.
   - The user's arguments go first so the subcommand stays the first one the tool sees;
     `--registry=` is appended after, which is safe because clap does not care about flag order.
@@ -149,6 +149,19 @@ second artifact-path scheme.
   no-op and can go.
 - Engine-owned, so it resolves against the engine's builder and a consumer reaches it as
   `dep.module("imgui_integration")`.
+
+## Zig 0.17's build system
+
+- **Configure is cached, so configure-time file reads are declared.** The configure phase's output
+  is serialized and reused while its inputs are unchanged. `readRegistry` and `readAtlasLayout`
+  read source files during `build()`, so each calls `b.dependOnFileContents` on what it reads —
+  without it, `zig build asset-reg -- add …` would edit `registry.json` and the next build would
+  keep the stale artifact graph. An input the cache cannot track (an environment variable) calls
+  `b.graph.poisonCache()` instead, which is what the portable macOS install does for `VULKAN_SDK`.
+- **There is no custom step kind.** Steps are a fixed set of tags serialized for the make phase.
+  `App.install`'s grouping step is therefore a named top-level step, `zig build install-<App>`
+  (`install-Sandbox`, `install-Editor`) — a usable command in its own right.
+- **Arguments after `--` reach a `Run` through `addPassthruArgs`.** `b.args` is gone.
 
 ## Known build-system hazards
 

@@ -42,7 +42,7 @@ pub fn add(
 
     // Absolute, because the editor is run from wherever `zig-out` is and must still find the source.
     const editor_options = b.addOptions();
-    editor_options.addOption([:0]const u8, "scene_path", b.allocator.dupeZ(u8, b.pathFromRoot(scene_path)) catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "scene_path", b.root.joinStringZ(b.allocator, scene_path) catch @panic("OOM"));
 
     const editor_module = b.createModule(.{
         .root_source_file = b.path("editor/src/root.zig"),
@@ -78,5 +78,5 @@ pub fn add(
     const run_cmd = b.addRunArtifact(app.exe);
     run_cmd.step.dependOn(install_step);
     run_step.dependOn(&run_cmd.step);
-    if (b.args) |args| run_cmd.addArgs(args);
+    run_cmd.addPassthruArgs();
 }

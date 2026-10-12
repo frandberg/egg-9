@@ -178,7 +178,7 @@ fn entityPanel(self: *Application) !void {
     for (self.scene.uuids(), self.scene.entities()) |uuid, entity| {
         var label: [96]u8 = undefined;
         // The sprite name reads; the uuid after `##` keeps each row's ImGui id unique and stable.
-        const text = std.fmt.bufPrintZ(&label, "{s}##{f}", .{ entity.sprite.name.text(), uuid }) catch continue;
+        const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ entity.sprite.name.text(), uuid }, 0) catch continue;
         const is_selected = if (self.selected) |s| s.eql(uuid) else false;
         if (c.igSelectable_Bool(text, is_selected, 0, .{ .x = 0, .y = 0 })) self.selected = uuid;
     }
@@ -193,7 +193,7 @@ fn inspectorPanel(self: *Application) void {
     };
     const entity = self.scene.get(uuid) orelse return;
     var text: [40]u8 = undefined;
-    c.igTextDisabled("%s", (std.fmt.bufPrintZ(&text, "{f}", .{uuid}) catch unreachable).ptr);
+    c.igTextDisabled("%s", (std.fmt.bufPrintSentinel(&text, "{f}", .{uuid}, 0) catch unreachable).ptr);
     if (imgui.inspector.editFields(Entity, entity)) self.markDirty();
 
     // A typo in a sprite name is the likely edit mistake, and the viewport alone would only show the

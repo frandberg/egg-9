@@ -18,12 +18,14 @@ const Kind = asset.Kind;
 
 /// Column padding for the generated usage text, clamped at one space.
 ///
-/// `" " ** (18 - len)` is what this replaced, and an 18-character flag made it a comptime
-/// negative-repeat error with no message — in the file whose whole premise is that adding a
+/// A bare `18 - len` repeat is what this replaced, and an 18-character flag made it a comptime
+/// negative-length error with no message — in the file whose whole premise is that adding a
 /// metadata field needs no edit here. `clap.help` re-aligns at render time anyway, so the padding
 /// only affects the source string.
 fn pad(comptime len: usize) []const u8 {
-    return if (len >= 18) " " else " " ** (18 - len);
+    if (len >= 18) return " ";
+    const spaces: [18 - len]u8 = @splat(' ');
+    return &spaces;
 }
 
 /// The field name as it appears on the command line: `entry_point` becomes `--entry-point`.
@@ -65,10 +67,10 @@ pub const add_params = blk: {
     @setEvalBranchQuota(10_000);
     var out: []const u8 = "    --name <str>           Asset name. Defaults to the source filename.\n";
 
-    for (@typeInfo(Kind).@"enum".fields) |kind_field| {
-        out = out ++ "    --" ++ kind_field.name ++ " <str>" ++
-            pad(kind_field.name.len) ++
-            "Source path for a new " ++ kind_field.name ++ ".\n";
+    for (std.meta.fieldNames(Kind)) |kind_name| {
+        out = out ++ "    --" ++ kind_name ++ " <str>" ++
+            pad(kind_name.len) ++
+            "Source path for a new " ++ kind_name ++ ".\n";
     }
 
     break :blk out ++ meta_params;
@@ -85,14 +87,13 @@ const meta_params = blk: {
     @setEvalBranchQuota(10_000);
     var out: []const u8 = "";
 
-    for (@typeInfo(Kind).@"enum".fields) |kind_field| {
-        const kind: Kind = @enumFromInt(kind_field.value);
-        for (@typeInfo(MetaDataFor(kind)).@"struct".fields) |field| {
-            const flag = flagName(field.name);
+    for (std.meta.tags(Kind)) |kind| {
+        for (std.meta.fieldNames(MetaDataFor(kind))) |field_name| {
+            const flag = flagName(field_name);
             if (std.mem.indexOf(u8, out, "--" ++ flag ++ " ") != null) continue;
             out = out ++ "    --" ++ flag ++ " <str>" ++
                 pad(flag.len) ++
-                "Metadata: " ++ field.name ++ ".\n";
+                "Metadata: " ++ field_name ++ ".\n";
         }
     }
 
@@ -109,15 +110,15 @@ pub const Chosen = struct {
 pub fn chooseKind(parsed: anytype) !Chosen {
     var chosen: ?Chosen = null;
 
-    inline for (@typeInfo(Kind).@"enum".fields) |kind_field| {
-        if (@field(parsed, kind_field.name)) |path| {
+    inline for (comptime std.meta.tags(Kind)) |kind| {
+        if (@field(parsed, @tagName(kind))) |path| {
             if (chosen) |already| {
                 fail("--{s} and --{s} are both given; an asset has one kind", .{
                     @tagName(already.kind),
-                    kind_field.name,
+                    @tagName(kind),
                 });
             }
-            chosen = .{ .kind = @enumFromInt(kind_field.value), .path = path };
+            chosen = .{ .kind = kind, .path = path };
         }
     }
 
@@ -127,9 +128,9 @@ pub fn chooseKind(parsed: anytype) !Chosen {
 fn kindList() []const u8 {
     comptime {
         var out: []const u8 = "";
-        for (@typeInfo(Kind).@"enum".fields, 0..) |field, index| {
+        for (std.meta.fieldNames(Kind), 0..) |name, index| {
             if (index != 0) out = out ++ ", ";
-            out = out ++ "--" ++ field.name;
+            out = out ++ "--" ++ name;
         }
         return out;
     }
@@ -153,10 +154,9 @@ pub fn metaDataFor(
 /// `add`'s equivalent (no kind flag) is an error, so this matches it.
 pub fn anyChangeGiven(parsed: anytype) bool {
     if (parsed.@"source-path" != null) return true;
-    inline for (@typeInfo(Kind).@"enum".fields) |kind_field| {
-        const kind: Kind = @enumFromInt(kind_field.value);
-        inline for (@typeInfo(MetaDataFor(kind)).@"struct".fields) |field| {
-            if (@field(parsed, flagName(field.name)) != null) return true;
+    inline for (comptime std.meta.tags(Kind)) |kind| {
+        inline for (comptime std.meta.fieldNames(MetaDataFor(kind))) |field_name| {
+            if (@field(parsed, flagName(field_name)) != null) return true;
         }
     }
     return false;
@@ -166,10 +166,9 @@ pub fn anyChangeGiven(parsed: anytype) bool {
 pub fn changeFlagList() []const u8 {
     comptime {
         var out: []const u8 = "--source-path";
-        for (@typeInfo(Kind).@"enum".fields) |kind_field| {
-            const kind: Kind = @enumFromInt(kind_field.value);
-            for (@typeInfo(MetaDataFor(kind)).@"struct".fields) |field| {
-                const flag = "--" ++ flagName(field.name);
+        for (std.meta.tags(Kind)) |kind| {
+            for (std.meta.fieldNames(MetaDataFor(kind))) |field_name| {
+                const flag = "--" ++ flagName(field_name);
                 if (std.mem.indexOf(u8, out, flag) != null) continue;
                 out = out ++ ", " ++ flag;
             }
@@ -203,26 +202,26 @@ fn metaDataWith(
     const MetaData = MetaDataFor(kind);
     var metadata: MetaData = undefined;
 
-    inline for (@typeInfo(MetaData).@"struct".fields) |field| {
-        const flag = comptime flagName(field.name);
+    const info = @typeInfo(MetaData).@"struct";
+    inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
+        const flag = comptime flagName(field_name);
         if (@field(parsed, flag)) |text| {
-            @field(metadata, field.name) = try parseValue(field.type, flag, allocator, text);
+            @field(metadata, field_name) = try parseValue(FieldType, flag, allocator, text);
         } else if (current) |existing| {
-            @field(metadata, field.name) = @field(existing, field.name);
-        } else if (field.default_value_ptr) |default| {
-            @field(metadata, field.name) = @as(*const field.type, @ptrCast(@alignCast(default))).*;
+            @field(metadata, field_name) = @field(existing, field_name);
+        } else if (comptime attrs.defaultValue(FieldType)) |default| {
+            @field(metadata, field_name) = default;
         } else {
             fail("--{s} is required for a {s}", .{ flag, @tagName(kind) });
         }
     }
 
     // Reject metadata flags that belong to a different kind, so a typo'd pairing is loud.
-    inline for (@typeInfo(Kind).@"enum".fields) |other_field| {
-        const other: Kind = @enumFromInt(other_field.value);
+    inline for (comptime std.meta.tags(Kind)) |other| {
         if (other == kind) continue;
-        inline for (@typeInfo(MetaDataFor(other)).@"struct".fields) |field| {
-            if (@hasField(MetaData, field.name)) continue;
-            const flag = comptime flagName(field.name);
+        inline for (comptime std.meta.fieldNames(MetaDataFor(other))) |field_name| {
+            if (@hasField(MetaData, field_name)) continue;
+            const flag = comptime flagName(field_name);
             if (@field(parsed, flag) != null) {
                 fail("--{s} does not apply to a {s}", .{ flag, @tagName(kind) });
             }
@@ -265,7 +264,7 @@ fn parseValue(
             // clap yields `[]const u8`, so a sentinel-terminated field needs a copy. Hand parsing
             // would keep argv's sentinel for free; this is the cost of letting clap tokenize.
             break :blk if (pointer.sentinel() != null)
-                try allocator.dupeZ(u8, text)
+                try allocator.dupeSentinel(u8, text, 0)
             else
                 text;
         },
@@ -276,9 +275,9 @@ fn parseValue(
 fn tagList(comptime T: type) []const u8 {
     comptime {
         var out: []const u8 = "";
-        for (@typeInfo(T).@"enum".fields, 0..) |field, index| {
+        for (std.meta.fieldNames(T), 0..) |name, index| {
             if (index != 0) out = out ++ ", ";
-            out = out ++ field.name;
+            out = out ++ name;
         }
         return out;
     }
@@ -295,8 +294,8 @@ test "flag names kebab-case the field name" {
 
 test "the generated flags cover every kind and every metadata field" {
     // One flag per kind, so a new kind needs no edit in the tool.
-    inline for (@typeInfo(Kind).@"enum".fields) |kind_field| {
-        try std.testing.expect(std.mem.indexOf(u8, add_params, "--" ++ kind_field.name ++ " ") != null);
+    inline for (comptime std.meta.fieldNames(Kind)) |kind_name| {
+        try std.testing.expect(std.mem.indexOf(u8, add_params, "--" ++ kind_name ++ " ") != null);
     }
 
     // And one per metadata field, named after the field.

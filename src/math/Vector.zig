@@ -1,6 +1,9 @@
 const std = @import("std");
 const assert = std.debug.assert;
-const fields = std.meta.fields;
+/// A struct's field types, in declaration order.
+fn fieldTypes(comptime T: type) []const type {
+    return @typeInfo(T).@"struct".field_types;
+}
 const fieldNames = std.meta.fieldNames;
 const testing = std.testing;
 const expectEql = testing.expectEqual;
@@ -300,7 +303,7 @@ pub fn StructVecT(comptime T: type) type {
 }
 
 pub fn ElemT(comptime T: type) type {
-    return fields(T)[0].type;
+    return fieldTypes(T)[0];
 }
 
 pub fn elementCount(comptime T: type) comptime_int {
@@ -324,8 +327,8 @@ pub fn isVector(comptime T: type) bool {
     if (element_count < 2) {
         return false;
     }
-    for (fields(T)) |field| {
-        if (field.type != ElementT) {
+    for (fieldTypes(T)) |FieldType| {
+        if (FieldType != ElementT) {
             return false;
         }
     }

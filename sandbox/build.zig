@@ -94,9 +94,7 @@ pub fn add(
 
     run_cmd.step.dependOn(install_step);
 
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
+    run_cmd.addPassthruArgs();
 
     // The authored entity type as a module of its own, so the editor can take it without the rest of
     // the game. The sandbox itself reaches the same file by relative import.

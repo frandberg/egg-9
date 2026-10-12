@@ -58,13 +58,13 @@ const State = struct {
     access: vk.AccessFlags2,
 
     const transfer_src: State = .{
-        .stage = .{ .copy_bit = true },
-        .access = .{ .transfer_read_bit = true },
+        .stage = .{ .copy = true },
+        .access = .{ .transfer_read = true },
     };
 
     const transfer_dst: State = .{
-        .stage = .{ .copy_bit = true },
-        .access = .{ .transfer_write_bit = true },
+        .stage = .{ .copy = true },
+        .access = .{ .transfer_write = true },
     };
 };
 
@@ -280,20 +280,20 @@ fn stateFromUsage(usage: Usage) State {
 fn stateFromBinding(binding: Gpu.Buffer.Binding) State {
     return switch (binding) {
         .vertex => .{
-            .stage = .{ .vertex_attribute_input_bit = true },
-            .access = .{ .vertex_attribute_read_bit = true },
+            .stage = .{ .vertex_attribute_input = true },
+            .access = .{ .vertex_attribute_read = true },
         },
         .index => .{
-            .stage = .{ .index_input_bit = true },
-            .access = .{ .index_read_bit = true },
+            .stage = .{ .index_input = true },
+            .access = .{ .index_read = true },
         },
         .uniform => .{
-            .stage = .{ .vertex_shader_bit = true, .fragment_shader_bit = true },
-            .access = .{ .uniform_read_bit = true },
+            .stage = .{ .vertex_shader = true, .fragment_shader = true },
+            .access = .{ .uniform_read = true },
         },
         .storage => .{
-            .stage = .{ .vertex_shader_bit = true, .fragment_shader_bit = true },
-            .access = .{ .shader_read_bit = true, .shader_write_bit = true },
+            .stage = .{ .vertex_shader = true, .fragment_shader = true },
+            .access = .{ .shader_read = true, .shader_write = true },
         },
     };
 }
@@ -318,17 +318,17 @@ fn usageEql(lhs: Usage, rhs: Usage) bool {
 }
 
 fn flagsFromUsageSet(usage_set: UsageSet) vk.BufferUsageFlags {
-    var usage_flags: vk.BufferUsageFlags = .{ .transfer_src_bit = usage_set.transfer_src, .transfer_dst_bit = usage_set.transfer_dst };
+    var usage_flags: vk.BufferUsageFlags = .{ .transfer_src = usage_set.transfer_src, .transfer_dst = usage_set.transfer_dst };
 
     if (usage_set.binding) |binding| switch (binding) {
-        .vertex => usage_flags.vertex_buffer_bit = true,
-        .index => usage_flags.index_buffer_bit = true,
-        .uniform => usage_flags.uniform_buffer_bit = true,
+        .vertex => usage_flags.vertex_buffer = true,
+        .index => usage_flags.index_buffer = true,
+        .uniform => usage_flags.uniform_buffer = true,
         // Every storage buffer is addressable. A separate opt-in would be a second flag that has to
         // agree with the first, for a usage bit that costs nothing on the hardware that has it.
         .storage => {
-            usage_flags.storage_buffer_bit = true;
-            usage_flags.shader_device_address_bit = true;
+            usage_flags.storage_buffer = true;
+            usage_flags.shader_device_address = true;
         },
     };
     return usage_flags;

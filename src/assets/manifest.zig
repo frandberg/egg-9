@@ -132,9 +132,9 @@ pub fn write(self: Manifest, writer: *std.Io.Writer) !void {
         try stringify.beginObject();
         try stringify.objectField("uuid");
         try stringify.write(handle.uuid());
-        inline for (@typeInfo(Entry).@"struct".fields) |field| {
-            try stringify.objectField(field.name);
-            try stringify.write(@field(entry, field.name));
+        inline for (comptime std.meta.fieldNames(Entry)) |field_name| {
+            try stringify.objectField(field_name);
+            try stringify.write(@field(entry, field_name));
         }
         try stringify.endObject();
     }

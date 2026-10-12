@@ -80,7 +80,7 @@ pub const BinaryWait = struct {
 
 pub const TimelineWait = struct {
     ticket: SubmissionTicket,
-    stage: vk.PipelineStageFlags2 = .{ .all_commands_bit = true },
+    stage: vk.PipelineStageFlags2 = .{ .all_commands = true },
 };
 
 pub const Ref = struct {
@@ -355,7 +355,7 @@ fn submitRecorded(self: *Queue, allocator: std.mem.Allocator, desc: SubmitDesc, 
         signal_infos[signal_index] = .{
             .semaphore = semaphore,
             .value = 0,
-            .stage_mask = .{ .all_commands_bit = true },
+            .stage_mask = .{ .all_commands = true },
             .device_index = 0,
         };
         signal_index += 1;
@@ -364,7 +364,7 @@ fn submitRecorded(self: *Queue, allocator: std.mem.Allocator, desc: SubmitDesc, 
     signal_infos[signal_index] = .{
         .semaphore = self.timeline.semaphore,
         .value = signal_value,
-        .stage_mask = .{ .all_commands_bit = true },
+        .stage_mask = .{ .all_commands = true },
         .device_index = 0,
     };
 
@@ -443,13 +443,13 @@ fn getQueueFamilyRoles(
             .present = false,
             .transfer = false,
         };
-        if (properties.queue_flags.graphics_bit) {
+        if (properties.queue_flags.graphics) {
             roles.graphics = true;
         }
         // Graphics and compute families implicitly support transfer even without the bit set.
-        if (properties.queue_flags.transfer_bit or
-            properties.queue_flags.graphics_bit or
-            properties.queue_flags.compute_bit)
+        if (properties.queue_flags.transfer or
+            properties.queue_flags.graphics or
+            properties.queue_flags.compute)
         {
             roles.transfer = true;
         }

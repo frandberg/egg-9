@@ -117,7 +117,7 @@ pub fn writeValue(
             return jws.print("{d}", .{value});
         },
         .@"enum" => |info| {
-            if (!info.is_exhaustive) @compileError(unsupported(T, path, "a non-exhaustive enum has values with no name"));
+            if (info.mode != .exhaustive) @compileError(unsupported(T, path, "a non-exhaustive enum has values with no name"));
             return jws.write(@tagName(value));
         },
         .optional => |info| {
@@ -132,10 +132,10 @@ pub fn writeValue(
         .@"struct" => |info| {
             if (info.is_tuple) @compileError(unsupported(T, path, "tuples have no field names to key on"));
             try jws.beginObject();
-            inline for (info.fields) |field| {
-                if (field.is_comptime) continue;
-                try jws.objectField(field.name);
-                try writeValue(field.type, path ++ "." ++ field.name, @field(value, field.name), jws, diagnostics);
+            inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
+                if (attrs.@"comptime") continue;
+                try jws.objectField(field_name);
+                try writeValue(FieldType, path ++ "." ++ field_name, @field(value, field_name), jws, diagnostics);
             }
             try jws.endObject();
         },
@@ -209,7 +209,7 @@ pub fn readValue(
             else => error.UnexpectedToken,
         },
         .@"enum" => |info| {
-            if (!info.is_exhaustive) @compileError(unsupported(T, path, "a non-exhaustive enum has values with no name"));
+            if (info.mode != .exhaustive) @compileError(unsupported(T, path, "a non-exhaustive enum has values with no name"));
             return switch (json) {
                 .string => |name| std.meta.stringToEnum(T, name) orelse error.InvalidEnumTag,
                 else => error.UnexpectedToken,
@@ -238,14 +238,14 @@ pub fn readValue(
                 else => return error.UnexpectedToken,
             };
             var result: T = undefined;
-            inline for (info.fields) |field| {
-                if (field.is_comptime) continue;
-                if (object.get(field.name)) |field_json| {
-                    @field(result, field.name) = try readValue(field.type, path ++ "." ++ field.name, allocator, field_json, diagnostics);
-                } else if (comptime field.defaultValue()) |default| {
-                    @field(result, field.name) = default;
+            inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
+                if (attrs.@"comptime") continue;
+                if (object.get(field_name)) |field_json| {
+                    @field(result, field_name) = try readValue(FieldType, path ++ "." ++ field_name, allocator, field_json, diagnostics);
+                } else if (comptime attrs.defaultValue(FieldType)) |default| {
+                    @field(result, field_name) = default;
                 } else {
-                    Diagnostics.note(diagnostics, path ++ "." ++ field.name);
+                    Diagnostics.note(diagnostics, path ++ "." ++ field_name);
                     return error.MissingField;
                 }
             }
@@ -262,10 +262,10 @@ pub fn readValue(
             if (object.count() != 1) return error.UnexpectedToken;
             const tag = object.keys()[0];
             const payload = object.values()[0];
-            inline for (info.fields) |field| {
-                if (std.mem.eql(u8, field.name, tag)) {
-                    if (field.type == void) return @unionInit(T, field.name, {});
-                    return @unionInit(T, field.name, try readValue(field.type, path ++ "." ++ field.name, allocator, payload, diagnostics));
+            inline for (info.field_names, info.field_types) |field_name, FieldType| {
+                if (std.mem.eql(u8, field_name, tag)) {
+                    if (FieldType == void) return @unionInit(T, field_name, {});
+                    return @unionInit(T, field_name, try readValue(FieldType, path ++ "." ++ field_name, allocator, payload, diagnostics));
                 }
             }
             // A variant the type no longer has. Unlike an unknown field this cannot be ignored: there

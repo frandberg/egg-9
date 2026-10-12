@@ -134,7 +134,7 @@ pub fn Swapchain(comptime frames: u32) type {
 
             try waits.append(allocator, .{
                 .semaphore = self.semaphores.image_available[self.frame_slot],
-                .stage = .{ .color_attachment_output_bit = true },
+                .stage = .{ .color_attachment_output = true },
             });
             try signals.append(allocator, self.semaphores.render_finished[image_index]);
         }
@@ -311,12 +311,12 @@ pub fn Swapchain(comptime frames: u32) type {
                 .image_color_space = surface_format.color_space,
                 .image_extent = extent,
                 .image_array_layers = 1,
-                .image_usage = .{ .color_attachment_bit = true },
+                .image_usage = .{ .color_attachment = true },
                 .image_sharing_mode = sharing_mode,
                 .queue_family_index_count = queue_family_count,
                 .p_queue_family_indices = &queue_family_indices,
                 .pre_transform = support_info.capabilities.current_transform,
-                .composite_alpha = .{ .opaque_bit_khr = true },
+                .composite_alpha = .{ .opaque_khr = true },
                 .present_mode = present_mode,
                 .clipped = .true,
                 .old_swapchain = if (old_swapchain) |sc| sc.swapchain else .null_handle,
@@ -354,7 +354,7 @@ pub fn Swapchain(comptime frames: u32) type {
                         .a = .identity,
                     },
                     .subresource_range = .{
-                        .aspect_mask = .{ .color_bit = true },
+                        .aspect_mask = .{ .color = true },
                         .base_mip_level = 0,
                         .level_count = 1,
                         .base_array_layer = 0,

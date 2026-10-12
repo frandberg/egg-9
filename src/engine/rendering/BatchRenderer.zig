@@ -174,7 +174,9 @@ const GpuQuad = extern struct {
 
 /// What `batch.vert` reads as push constants: the camera, and where this frame's quads are.
 const PushConstants = extern struct {
-    view_projection: math.Mat4f,
+    /// `Mat4f` as plain arrays: an `extern struct` cannot hold `@Vector`s, whose in-memory layout
+    /// the C ABI does not pin. Same bytes — column-major, four floats per column.
+    view_projection: [4][4]f32,
     /// `CommandBuffer.gpuAddress` of this frame's slot of `quad_buffer`.
     quads: u64,
 };
@@ -422,7 +424,7 @@ pub fn render(self: *BatchRenderer, frame: Frame, ortho_camera: OrthographicCame
     // The address of *this frame's* slot, resolved by the recorder exactly as the write above was.
     // Pushed with the draw rather than bound, so nothing outlives the frame and nothing goes stale.
     const push_constants = PushConstants{
-        .view_projection = ortho_camera.viewProjectionMatrix(target_size),
+        .view_projection = @bitCast(ortho_camera.viewProjectionMatrix(target_size)),
         .quads = try cmd_buffer.gpuAddress(self.quad_buffer),
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push_constants));

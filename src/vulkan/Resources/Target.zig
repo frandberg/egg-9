@@ -104,11 +104,11 @@ fn createImage(
     aspect_mask: vk.ImageAspectFlags,
 ) !CreatedImage {
     var usage: vk.ImageUsageFlags = switch (desc.format) {
-        .color => .{ .color_attachment_bit = true },
-        .depth, .stencil, .depth_stencil => .{ .depth_stencil_attachment_bit = true },
+        .color => .{ .color_attachment = true },
+        .depth, .stencil, .depth_stencil => .{ .depth_stencil_attachment = true },
     };
-    if (desc.sampled) usage.sampled_bit = true;
-    if (desc.readable) usage.transfer_src_bit = true;
+    if (desc.sampled) usage.sampled = true;
+    if (desc.readable) usage.transfer_src = true;
 
     const create_info = vk.ImageCreateInfo{
         .image_type = .@"2d",
@@ -116,7 +116,7 @@ fn createImage(
         .extent = .{ .width = desc.size.width, .height = desc.size.height, .depth = 1 },
         .mip_levels = 1,
         .array_layers = 1,
-        .samples = .{ .@"1_bit" = true },
+        .samples = .{ .@"1" = true },
         .tiling = .optimal,
         .usage = usage,
         .sharing_mode = .exclusive,

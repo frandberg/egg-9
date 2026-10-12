@@ -36,7 +36,7 @@ pub fn PerFrameCommandPool(comptime frames: u32) type {
             for (&pools) |*pool| {
                 pool.* = try core_handles.device.createCommandPool(&vk.CommandPoolCreateInfo{
                     .queue_family_index = queue_family_index,
-                    .flags = .{ .reset_command_buffer_bit = true },
+                    .flags = .{ .reset_command_buffer = true },
                 }, core_handles.vk_allocator);
                 initialized += 1;
             }

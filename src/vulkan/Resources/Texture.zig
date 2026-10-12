@@ -29,9 +29,9 @@ pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Textur
         },
         .mip_levels = 1,
         .array_layers = 1,
-        .samples = .{ .@"1_bit" = true },
+        .samples = .{ .@"1" = true },
         .tiling = .optimal,
-        .usage = .{ .transfer_dst_bit = true, .sampled_bit = true },
+        .usage = .{ .transfer_dst = true, .sampled = true },
         // Written on the transfer queue, sampled on graphics.
         .sharing_mode = sharing.mode,
         .queue_family_index_count = sharing.family_count,
@@ -57,7 +57,7 @@ pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Textur
             .a = .identity,
         },
         .subresource_range = .{
-            .aspect_mask = .{ .color_bit = true },
+            .aspect_mask = .{ .color = true },
             .base_mip_level = 0,
             .level_count = 1,
             .base_array_layer = 0,

@@ -39,9 +39,9 @@ pub const Layout = struct {
                 // Entries may be left unwritten, written while the set is bound, and written while a
                 // command buffer using the set is still pending. The three always travel together —
                 // a large array is only useful if it can be sparse *and* filled as textures arrive.
-                .partially_bound_bit = true,
-                .update_after_bind_bit = true,
-                .update_unused_while_pending_bit = true,
+                .partially_bound = true,
+                .update_after_bind = true,
+                .update_unused_while_pending = true,
             } else .{};
             any_bindless = any_bindless or shader_binding.bindless;
         }
@@ -57,7 +57,7 @@ pub const Layout = struct {
             .p_next = if (any_bindless) &flags_info else null,
             // Required on the layout whenever any binding is update-after-bind, and the pool it is
             // allocated from must carry the matching flag or allocation fails validation.
-            .flags = if (any_bindless) .{ .update_after_bind_pool_bit = true } else .{},
+            .flags = if (any_bindless) .{ .update_after_bind_pool = true } else .{},
         };
 
         return .{
@@ -101,8 +101,8 @@ pub const SetPool = struct {
     ) !SetPool {
         return .{
             .pool = try createDescriptorPool(allocator, core_handles, capacity, .{
-                .free_descriptor_set_bit = true,
-                .update_after_bind_bit = bindless,
+                .free_descriptor_set = true,
+                .update_after_bind = bindless,
             }),
             .capacity = capacity,
         };
@@ -293,8 +293,8 @@ pub fn descriptorType(kind: Gpu.ShaderData.BindingKind) vk.DescriptorType {
 
 fn shaderStages(visibility: Gpu.ShaderData.Visibility) vk.ShaderStageFlags {
     return .{
-        .vertex_bit = visibility.vertex,
-        .fragment_bit = visibility.fragment,
+        .vertex = visibility.vertex,
+        .fragment = visibility.fragment,
     };
 }
 

@@ -10,8 +10,8 @@ const Event = WindowSystem.Event;
 
 const InputState = @This();
 
-const key_count = @typeInfo(Key).@"enum".fields.len;
-const button_count = @typeInfo(MouseButton).@"enum".fields.len;
+const key_count = std.meta.fieldNames(Key).len;
+const button_count = std.meta.fieldNames(MouseButton).len;
 
 /// Held right now. Survives across frames.
 keys_down: [key_count]bool = @splat(false),

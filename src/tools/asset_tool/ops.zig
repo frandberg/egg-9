@@ -161,19 +161,20 @@ pub fn echoEntry(ctx: Context, entry: asset.Registry.Entry, verb: []const u8) !v
 
     switch (entry.metadata) {
         inline else => |metadata| {
-            inline for (@typeInfo(@TypeOf(metadata)).@"struct".fields) |field| {
-                const value = @field(metadata, field.name);
+            const info = @typeInfo(@TypeOf(metadata)).@"struct";
+            inline for (info.field_names, info.field_types) |field_name, FieldType| {
+                const value = @field(metadata, field_name);
                 // This switch must cover every type `args.parseValue` accepts, or a metadata field
                 // of a newly supported type parses fine and then fails to compile *here*. It did:
                 // `bool` and `int` were accepted there and formatted `{s}` here, so the
                 // `generate_mipmaps: bool` field that `format/texture.zig` anticipates was a build
                 // break waiting to happen. Keep the two in step.
-                switch (@typeInfo(field.type)) {
-                    .@"enum" => try w.print("  {s: <14} {t}\n", .{ field.name, value }),
-                    .bool => try w.print("  {s: <14} {}\n", .{ field.name, value }),
-                    .int => try w.print("  {s: <14} {d}\n", .{ field.name, value }),
-                    .pointer => try w.print("  {s: <14} {s}\n", .{ field.name, value }),
-                    else => @compileError("unsupported metadata field type: " ++ @typeName(field.type)),
+                switch (@typeInfo(FieldType)) {
+                    .@"enum" => try w.print("  {s: <14} {t}\n", .{ field_name, value }),
+                    .bool => try w.print("  {s: <14} {}\n", .{ field_name, value }),
+                    .int => try w.print("  {s: <14} {d}\n", .{ field_name, value }),
+                    .pointer => try w.print("  {s: <14} {s}\n", .{ field_name, value }),
+                    else => @compileError("unsupported metadata field type: " ++ @typeName(FieldType)),
                 }
             }
         },

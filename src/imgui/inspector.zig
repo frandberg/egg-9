@@ -30,11 +30,11 @@ pub fn edit(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
         .@"enum" => |info| {
             var changed = false;
             if (c.igBeginCombo(label, @tagName(value.*), 0)) {
-                inline for (info.fields) |field| {
-                    const selected = value.* == @field(T, field.name);
-                    if (c.igSelectable_Bool(field.name, selected, 0, .{ .x = 0, .y = 0 })) {
+                inline for (info.field_names) |field_name| {
+                    const selected = value.* == @field(T, field_name);
+                    if (c.igSelectable_Bool(field_name, selected, 0, .{ .x = 0, .y = 0 })) {
                         changed = changed or !selected;
-                        value.* = @field(T, field.name);
+                        value.* = @field(T, field_name);
                     }
                 }
                 c.igEndCombo();
@@ -63,10 +63,10 @@ pub fn edit(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
             defer c.igPopID();
             var changed = false;
             if (c.igBeginCombo(label, @tagName(std.meta.activeTag(value.*)), 0)) {
-                inline for (info.fields) |field| {
-                    const selected = std.meta.activeTag(value.*) == @field(info.tag_type.?, field.name);
-                    if (c.igSelectable_Bool(field.name, selected, 0, .{ .x = 0, .y = 0 }) and !selected) {
-                        value.* = @unionInit(T, field.name, defaultValue(field.type));
+                inline for (info.field_names, info.field_types) |field_name, FieldType| {
+                    const selected = std.meta.activeTag(value.*) == @field(info.tag_type.?, field_name);
+                    if (c.igSelectable_Bool(field_name, selected, 0, .{ .x = 0, .y = 0 }) and !selected) {
+                        value.* = @unionInit(T, field_name, defaultValue(FieldType));
                         changed = true;
                     }
                 }
@@ -120,9 +120,10 @@ pub fn editFields(comptime T: type, value: *T) bool {
         return edit(T, "value", value);
     }
     var changed = false;
-    inline for (info.@"struct".fields) |field| {
-        if (field.is_comptime) continue;
-        changed = edit(field.type, field.name, &@field(value, field.name)) or changed;
+    const fields = info.@"struct";
+    inline for (fields.field_names, fields.field_types, fields.field_attrs) |field_name, FieldType, attrs| {
+        if (attrs.@"comptime") continue;
+        changed = edit(FieldType, field_name, &@field(value, field_name)) or changed;
     }
     return changed;
 }
@@ -134,14 +135,14 @@ fn defaultValue(comptime T: type) T {
     switch (@typeInfo(T)) {
         .@"struct" => |info| {
             var value: T = undefined;
-            inline for (info.fields) |field| {
-                @field(value, field.name) = if (field.defaultValue()) |default| default else defaultValue(field.type);
+            inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
+                @field(value, field_name) = if (comptime attrs.defaultValue(FieldType)) |default| default else defaultValue(FieldType);
             }
             return value;
         },
-        .@"union" => |info| return @unionInit(T, info.fields[0].name, defaultValue(info.fields[0].type)),
+        .@"union" => |info| return @unionInit(T, info.field_names[0], defaultValue(info.field_types[0])),
         .optional => return null,
-        .@"enum" => |info| return @field(T, info.fields[0].name),
+        .@"enum" => |info| return @field(T, info.field_names[0]),
         else => return std.mem.zeroes(T),
     }
 }
@@ -160,7 +161,7 @@ fn editText(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
 /// A uuid as its text, committed only when what is typed parses — a half-typed uuid is not a value.
 fn editUuid(comptime T: type, comptime label: [:0]const u8, value: *T) bool {
     var buffer: [37]u8 = undefined;
-    _ = std.fmt.bufPrintZ(&buffer, "{f}", .{value.*}) catch unreachable;
+    _ = std.fmt.bufPrintSentinel(&buffer, "{f}", .{value.*}, 0) catch unreachable;
     if (!c.igInputText(label, &buffer, buffer.len, c.ImGuiInputTextFlags_CharsNoBlank, null, null)) return false;
     const parsed = T.parse(std.mem.sliceTo(&buffer, 0)) catch return false;
     if (parsed.eql(value.*)) return false;

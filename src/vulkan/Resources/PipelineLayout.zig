@@ -75,14 +75,14 @@ pub fn shaderConstantStages(self: *const PipelineLayout, offset: u32, size: u32)
 
 fn shaderStages(visibility: Gpu.ShaderData.Visibility) vk.ShaderStageFlags {
     return .{
-        .vertex_bit = visibility.vertex,
-        .fragment_bit = visibility.fragment,
+        .vertex = visibility.vertex,
+        .fragment = visibility.fragment,
     };
 }
 
 fn mergeStages(lhs: vk.ShaderStageFlags, rhs: vk.ShaderStageFlags) vk.ShaderStageFlags {
     return .{
-        .vertex_bit = lhs.vertex_bit or rhs.vertex_bit,
-        .fragment_bit = lhs.fragment_bit or rhs.fragment_bit,
+        .vertex = lhs.vertex or rhs.vertex,
+        .fragment = lhs.fragment or rhs.fragment,
     };
 }

@@ -406,7 +406,7 @@ fn createImgui(
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/tools/opaque_pointer_fixup/main.zig"),
             .target = b.graph.host,
-            .optimize = .Debug,
+            .optimize = .debug,
         }),
     }));
     fixup.addFileArg(translate.getOutput());

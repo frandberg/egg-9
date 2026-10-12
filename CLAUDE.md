@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 egg-9 is a small Zig game/graphics engine with a Vulkan backend and GLFW windowing, built around
 explicit rendering control rather than a scene-graph engine. `sandbox/` is the sample app used to
-exercise engine features. Zig `0.16.0` is required (see `build.zig.zon`).
+exercise engine features. Zig `0.17.0` is required (see `build.zig.zon`).
 
 ## Build & run
 
@@ -153,7 +153,7 @@ The rules that come with it:
   fail probes, and quads shrunk by a fraction of a pixel pass every probe and fail the reference.
 - **Look at a regenerated reference before committing it.** `EGG9_UPDATE_GOLDEN=1` writes whatever
   rendered.
-- **`--fuzz` exists in Zig 0.16**, and the three JSON parsers (`registry.zig`, `manifest.zig`,
+- **`--fuzz` exists in Zig 0.17**, and the three JSON parsers (`registry.zig`, `manifest.zig`,
   `format/atlas.zig`) are the natural first targets. Nothing uses it yet.
 
 ### Verifying changes
