@@ -463,6 +463,76 @@ pub fn Manager(comptime config: Config) type {
             self.release(removed.value.resource);
         }
 
+        /// This manager as the `core.Assets` an app or a game sees. Holds `self`, so it is valid while
+        /// the manager does not move — the runtime keeps it in place for its whole life.
+        ///
+        /// **The adapter lives here rather than in the runtime**, which used to erase the *runtime* and
+        /// reach `runtime.asset_manager` through it. That tied every `Assets` to a whole runtime: a
+        /// headless test holding only a manager had no way to hand an engine helper (`TilemapSet`) the
+        /// real interface, and would have needed a fake of all twelve entries.
+        pub fn assets(self: *Self) core.Assets(config) {
+            return .{ .ctx = self, .vtab = &Adapter.vtab };
+        }
+
+        const Adapter = struct {
+            const vtab = core.Assets(config).VTab{
+                // Without a GPU there are no texture entries to fill — the manager's own are compile
+                // errors there, so their addresses cannot be taken either.
+                .loadTexture = if (config.hasGpu()) &Adapter.loadTexture else {},
+                .texture = if (config.hasGpu()) &Adapter.texture else {},
+                .waitUntilResident = if (config.hasGpu()) &Adapter.waitUntilResident else {},
+                .loadAtlas = if (config.hasGpu()) &Adapter.loadAtlas else {},
+                .atlas = if (config.hasGpu()) &Adapter.atlas else {},
+                .loadShader = &Adapter.loadShader,
+                .shaderCode = &Adapter.shaderCode,
+                .loadScene = &Adapter.loadScene,
+                .sceneBytes = &Adapter.sceneBytes,
+                .loadTilemap = &Adapter.loadTilemap,
+                .tilemap = &Adapter.tilemap,
+                .unload = &Adapter.unload,
+            };
+
+            fn from(ctx: *anyopaque) *Self {
+                return @ptrCast(@alignCast(ctx));
+            }
+            fn loadTexture(ctx: *anyopaque, handle: asset.TextureHandle) anyerror!void {
+                return from(ctx).loadTexture(handle);
+            }
+            fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?Gpu.Texture.Handle {
+                return from(ctx).texture(handle);
+            }
+            fn waitUntilResident(ctx: *anyopaque, handle: asset.Handle) anyerror!void {
+                return from(ctx).waitUntilResident(handle);
+            }
+            fn loadAtlas(ctx: *anyopaque, handle: asset.AtlasHandle) anyerror!void {
+                return from(ctx).loadAtlas(handle);
+            }
+            fn atlas(ctx: *anyopaque, handle: asset.AtlasHandle) ?core.Atlas {
+                return from(ctx).atlas(handle);
+            }
+            fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) anyerror!void {
+                return from(ctx).loadShader(handle);
+            }
+            fn shaderCode(ctx: *anyopaque, handle: asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode {
+                return from(ctx).shaderCode(handle);
+            }
+            fn loadScene(ctx: *anyopaque, handle: asset.SceneHandle) anyerror!void {
+                return from(ctx).loadScene(handle);
+            }
+            fn sceneBytes(ctx: *anyopaque, handle: asset.SceneHandle) ?[]const u8 {
+                return from(ctx).sceneBytes(handle);
+            }
+            fn loadTilemap(ctx: *anyopaque, handle: asset.TilemapHandle) anyerror!void {
+                return from(ctx).loadTilemap(handle);
+            }
+            fn tilemap(ctx: *anyopaque, handle: asset.TilemapHandle) ?*const asset.tilemap {
+                return from(ctx).tilemap(handle);
+            }
+            fn unload(ctx: *anyopaque, handle: asset.Handle) void {
+                from(ctx).unload(handle);
+            }
+        };
+
         /// The manifest is keyed by the same kind-tagged handle the caller passes, so this is a direct
         /// lookup — no index of our own.
         fn entryFor(self: *const Self, handle: asset.Handle) !*const asset.Manifest.Entry {

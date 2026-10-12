@@ -266,7 +266,7 @@ pub fn Runtime(comptime config: Config) type {
             if (config.gpu != null and comptime config.gpu.?.enablePresentation()) {
                 ctx.services.present = presentation.create(Self, config, self);
             }
-            ctx.services.assets = assets.create(Self, config, self);
+            ctx.services.assets = self.asset_manager.assets();
             return ctx;
         }
 

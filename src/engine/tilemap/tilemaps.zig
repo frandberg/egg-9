@@ -31,6 +31,8 @@ const physics = @import("../physics/physics.zig");
 const scene = @import("../scene/scene.zig");
 
 pub const Tilemap = @import("Tilemap.zig");
+/// The tilemaps one owner holds a reference to, like `AtlasSet` for atlases.
+pub const TilemapSet = @import("TilemapSet.zig").TilemapSet;
 const Map = asset.tilemap;
 
 /// A rectangle of cells that collide alike: columns `x..x+w`, rows `y..y+h`, and how its cells collide.

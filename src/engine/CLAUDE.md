@@ -401,6 +401,16 @@ keeps one out: it decides something only the game can — which is why there is 
   `update` reads `Input` and `apply` does the maths on an `Intent`, so the maths is tested without
   faking `Input`. It clamps every frame, not only after a zoom, so a range set while out of range
   takes hold at once.
+  - **`Intent.anchor` zooms about a point** — what is under the cursor stays under it, as in every
+    editor and map. The correction is applied *after* the clamp, so it follows the zoom that happened,
+    not the one asked for; the test holds the zoom at the range's top and fails if the order is
+    swapped. **`drag`** moves the camera so the world point under one pixel ends under another — the
+    view follows the mouse — through `screenToWorld`, so a turned or scaled camera drags right too.
+- **`tilemap/TilemapSet.zig` is `AtlasSet`'s twin for tilemaps**: one reference per map this owner
+  loaded, given back in `deinit`. Headless, since a tilemap is data. **`holds` means "this set has a
+  reference", never "the map is loaded"** — the editor's own check used the second, and a map a hosted
+  game had loaded vanished from under it when the game stopped. The test fails if `holds` asks the
+  manager. Its ownership test runs against a real headless manager (`Manager.assets()`), not a fake.
 - **`time.seconds`**: `Duration` → `f32` seconds, through `f64` because a nanosecond count stops being exact in
   an `f32` (24-bit mantissa) past about 16.7 ms.
 

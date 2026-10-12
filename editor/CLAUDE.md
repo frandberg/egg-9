@@ -37,8 +37,8 @@ integration's rules.
     inspector) rather than logged every frame; its merged collider rectangles are outlined like any
     body; and it is picked anywhere in the rectangle it covers, empty cells included — it is one
     entity, and selecting it by its gaps would be a hunt for a tile.
-  - **The editor holds a reference to each tilemap it draws** (`loaded_tilemaps`), and decides
-    whether to load by that list, not by whether the asset is loaded. Loads are counted
+  - **The editor holds a reference to each tilemap it draws** (an `engine.TilemapSet`), and decides
+    whether to load by what it holds, not by whether the asset is loaded. Loads are counted
     (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads it, so
     "already loaded" was never the editor's to rely on. The game's registry is the editor's too, so the
   editor draws with the game's own atlases at the game's own scale. The alternative — an editor that

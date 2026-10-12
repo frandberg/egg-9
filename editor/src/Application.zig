@@ -61,8 +61,9 @@ show_colliders: bool = true,
 /// Each tilemap entity's quads, rebuilt only when its component or transform changes — so a bad
 /// sprite name in a tileset is logged once, not every frame.
 tile_cache: std.AutoHashMapUnmanaged(EntityUuid, TileCache) = .empty,
-/// Tilemaps this editor loaded, unloaded in `onDeinit`.
-loaded_tilemaps: std.ArrayList(engine.asset.TilemapHandle) = .empty,
+/// The editor's references to the tilemaps it draws — its own, not whether a map is loaded: a map
+/// a hosted game loaded is gone when the game unloads it.
+tilemaps: engine.TilemapSet(config),
 show_demo: bool = false,
 /// The game, while the scene is playing; `null` while editing.
 play: ?Play = null,
@@ -116,6 +117,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 
     var atlases: engine.AtlasSet(config) = .init(ctx.allocator, ctx.assets());
     errdefer atlases.deinit();
+    var tilemaps: engine.TilemapSet(config) = .init(ctx.allocator, ctx.assets());
+    errdefer tilemaps.deinit();
 
     var scene = try readScene(ctx.allocator, ctx.io);
     errdefer scene.deinit();
@@ -133,6 +136,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .camera = .init(.{ .projection = .{ .fixed_scale = game.pixels_per_unit } }),
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ game.pixels_per_unit / 8, game.pixels_per_unit * 8 } },
         .atlases = atlases,
+        .tilemaps = tilemaps,
         .scene = scene,
         .prng = .init(std.mem.readInt(u64, &seed, .little)),
     };
@@ -146,8 +150,7 @@ pub fn onDeinit(self: *Application) void {
     var cached = self.tile_cache.valueIterator();
     while (cached.next()) |entry| self.runtime_ctx.allocator.free(entry.quads);
     self.tile_cache.deinit(self.runtime_ctx.allocator);
-    for (self.loaded_tilemaps.items) |handle| self.runtime_ctx.assets().unload(.{ .tilemap = handle });
-    self.loaded_tilemaps.deinit(self.runtime_ctx.allocator);
+    self.tilemaps.deinit();
     self.scene.deinit();
     self.atlases.deinit();
     self.gui.destroy();
@@ -535,21 +538,8 @@ fn tiles(self: *Application, uuid: EntityUuid) !*TileCache {
 }
 
 fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.scene.Transform) ![]engine.Renderer2D.Quad {
-    const assets = self.runtime_ctx.assets();
-    // Whether the *editor* holds a reference, not whether the tilemap is loaded: loads are counted,
-    // and one somebody else loaded is gone when they unload it.
-    if (!self.holdsTilemap(component.map)) {
-        try self.loaded_tilemaps.ensureUnusedCapacity(self.runtime_ctx.allocator, 1);
-        try assets.loadTilemap(component.map);
-        self.loaded_tilemaps.appendAssumeCapacity(component.map);
-    }
-    const map = assets.tilemap(component.map).?;
+    const map = try self.tilemaps.load(component.map);
     return engine.tilemap.buildQuads(config, self.runtime_ctx.allocator, &self.atlases, map, component, transform, game.world_per_pixel);
-}
-
-fn holdsTilemap(self: *const Application, handle: engine.asset.TilemapHandle) bool {
-    for (self.loaded_tilemaps.items) |held| if (held.eql(handle)) return true;
-    return false;
 }
 
 /// World to ImGui's coordinates, which are screen coordinates: through the camera to pixels, then

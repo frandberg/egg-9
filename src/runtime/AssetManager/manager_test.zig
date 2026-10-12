@@ -161,3 +161,33 @@ test "two owners of one asset: it outlives the first to unload and goes with the
     manager.unload(.{ .tilemap = ground });
     try testing.expectEqual(null, manager.tilemap(ground));
 }
+
+test "two tilemap sets share a map: it outlives the set that goes first, and goes with the other" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    // The editor's set, and a game's it hosts. The game's asks twice — one reference all the same.
+    var editors: engine.TilemapSet(.{}) = .init(testing.allocator, manager.assets());
+    defer editors.deinit();
+    var games: engine.TilemapSet(.{}) = .init(testing.allocator, manager.assets());
+    const map = try editors.load(ground);
+    _ = try games.load(ground);
+    try testing.expectEqual(map, try games.load(ground));
+    try testing.expect(games.holds(ground));
+
+    games.deinit();
+    try testing.expectEqual(map, manager.tilemap(ground).?);
+    try testing.expect(editors.holds(ground));
+
+    // A set holds its own references, not whatever is loaded: one that never asked holds nothing,
+    // with the map resident all along — which is what the editor's "already loaded?" check got wrong.
+    var bystander: engine.TilemapSet(.{}) = .init(testing.allocator, manager.assets());
+    defer bystander.deinit();
+    try testing.expect(!bystander.holds(ground));
+}
