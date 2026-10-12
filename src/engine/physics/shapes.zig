@@ -21,6 +21,32 @@ pub const Collider = struct {
     /// Where the shape's centre sits relative to the body, in the body's rotated frame — so an offset
     /// of `(0, 1)` stays "above" the body as it turns.
     offset: Vec2f = .{ .x = 0, .y = 0 },
+    /// Mass per unit area. Only a dynamic body has a mass; a static or kinematic one is immovable by
+    /// its kind, not by a large number here. Must be positive for a dynamic body.
+    density: f32 = 1,
+    /// Coulomb friction coefficient. A pair uses the geometric mean of its two, so a zero on either
+    /// side makes the contact frictionless — ice stays ice whatever stands on it.
+    friction: f32 = 0.6,
+    /// Bounciness: 0 stops dead, 1 bounces back at the speed it arrived. A pair uses the larger of
+    /// its two, so a ball bounces off any floor.
+    restitution: f32 = 0,
+
+    /// The shape's area in square world units — what `density` is per.
+    pub fn area(self: Collider) f32 {
+        return switch (self.shape) {
+            .circle => |circle| std.math.pi * circle.radius * circle.radius,
+            .box => |box| 4 * box.half_extents.x * box.half_extents.y,
+        };
+    }
+
+    /// Half the shape's smallest width: the radius, or a box's smaller half extent. The longest
+    /// sub-step `World.moveAndSlide` may take without skipping through something thin.
+    pub fn minExtent(self: Collider) f32 {
+        return switch (self.shape) {
+            .circle => |circle| circle.radius,
+            .box => |box| @min(box.half_extents.x, box.half_extents.y),
+        };
+    }
 };
 
 pub const Shape = union(enum) {

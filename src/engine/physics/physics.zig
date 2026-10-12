@@ -1,5 +1,6 @@
-//! 2D collision detection: shapes, a world of bodies, and the contacts between them. Detection only —
-//! see `World` for why, and `src/engine/CLAUDE.md`'s `physics/` section for the design.
+//! 2D physics: shapes, a world of bodies, the contacts between them, and the step that moves dynamic
+//! bodies and slides kinematic ones. See `World`, and `src/engine/CLAUDE.md`'s `physics/` section for
+//! the design.
 
 pub const Collider = @import("shapes.zig").Collider;
 pub const Shape = @import("shapes.zig").Shape;
@@ -10,10 +11,12 @@ pub const Manifold = @import("narrow.zig").Manifold;
 pub const collide = @import("narrow.zig").collide;
 pub const World = @import("World.zig").World;
 pub const BodyHandle = @import("World.zig").BodyHandle;
+pub const Kind = @import("World.zig").Kind;
 
 test {
     _ = @import("shapes.zig");
     _ = @import("narrow.zig");
     _ = @import("broad.zig");
     _ = @import("World.zig");
+    _ = @import("dynamics_test.zig");
 }
