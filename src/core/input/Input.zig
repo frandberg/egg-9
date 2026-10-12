@@ -4,9 +4,15 @@ const WindowSystem = @import("../window_system/WindowSystem.zig");
 const Key = WindowSystem.Key;
 const MouseButton = WindowSystem.MouseButton;
 const Modifiers = WindowSystem.Modifiers;
-const CursorMode = WindowSystem.CursorMode;
-const WindowHandle = WindowSystem.WindowHandle;
 
+/// The polled input an app or a hosted game reads: held state, this frame's edges, the cursor and the
+/// wheel. Read-only — `InputState` is the fold that fills it, and whoever feeds that decides what a
+/// reader sees.
+///
+/// **No `setCursorMode`.** It used to forward to `WindowSystem.Context.setCursorMode`, so callers had
+/// "one place to look" — but it was a second spelling of that call, nothing used it, and it took a
+/// window handle, which a game hosted by an editor does not have. Changing the cursor acts on a
+/// window, so it stays with whoever owns the window.
 const Input = @This();
 
 ctx: *anyopaque,
@@ -59,10 +65,6 @@ pub fn modifiers(self: Input) Modifiers {
     return self.vtab.modifiers(self.ctx);
 }
 
-pub fn setCursorMode(self: Input, window: WindowHandle, mode: CursorMode) !void {
-    try self.vtab.setCursorMode(self.ctx, window, mode);
-}
-
 pub const VTab = struct {
     isKeyDown: *const fn (*anyopaque, Key) bool,
     wasKeyPressed: *const fn (*anyopaque, Key) bool,
@@ -73,5 +75,4 @@ pub const VTab = struct {
     cursorDelta: *const fn (*anyopaque) math.Vec2f,
     scrollDelta: *const fn (*anyopaque) math.Vec2f,
     modifiers: *const fn (*anyopaque) Modifiers,
-    setCursorMode: *const fn (*anyopaque, WindowHandle, CursorMode) anyerror!void,
 };

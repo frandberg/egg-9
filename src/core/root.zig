@@ -5,6 +5,9 @@ pub const Gpu = @import("gpu/gpu.zig");
 pub const rendering = @import("renderer/rendering.zig");
 pub const Presentation = @import("presentation/Presentation.zig");
 pub const Input = @import("input/Input.zig");
+/// The fold from window events to `Input`'s state. Public so a host — an editor running a game — can
+/// keep its own, fed with only the events meant for what it hosts.
+pub const InputState = @import("input/InputState.zig");
 pub const Assets = @import("assets/Assets.zig").Assets;
 /// A loaded sprite atlas — the page texture plus its layout resolved into normalised rects. A
 /// sibling of `Assets` rather than a member, since `Assets` is a function of `Config`.
@@ -22,4 +25,5 @@ test {
     // same block for the same reason.
     _ = @import("assets/Atlas.zig");
     _ = @import("gpu/format.zig");
+    _ = @import("input/InputState.zig");
 }

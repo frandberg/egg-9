@@ -6,8 +6,7 @@ const presentation = @import("presentation.zig");
 const assets = @import("assets.zig");
 const AssetManager = @import("AssetManager/Manager.zig").Manager;
 const shutdown = @import("shutdown.zig");
-const input = @import("input.zig");
-const InputState = @import("InputState.zig");
+const InputState = core.InputState;
 
 pub const Config = core.Config;
 
@@ -262,7 +261,7 @@ pub fn Runtime(comptime config: Config) type {
             ctx.controls = &self.controls;
             if (config.window_system != null) {
                 ctx.services.window_system = self.window_system.context();
-                ctx.services.input = input.create(Self, config, self);
+                ctx.services.input = self.input_state.input();
             }
             if (config.gpu != null) {
                 ctx.services.gpu = self.gpu.gpuContext();

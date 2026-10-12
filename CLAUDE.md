@@ -31,7 +31,7 @@ else. If something the sandbox needs isn't reachable through
 - `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math`, `asset_tool`/`asset_ops`,
   asset-manager and `imgui_integration` tests (registry/manifest/atlas/tilemap JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
-  conversion, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
+  conversion, the input fold's edges and focus rules, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, component scene save/load round-trips and queries through `engine.scene`, tilemap collider
   merging and placement, the bounded inline containers, and the asset manager loading a scene and a

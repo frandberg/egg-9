@@ -19,8 +19,8 @@ pub fn destroyWindow(self: Context, handle: window.Handle) void {
 
 /// Show, hide, or capture the cursor for a window.
 ///
-/// Lives here rather than on `Input` because it acts on the window system, not on accumulated
-/// state — but `Input.setCursorMode` forwards to it so callers have one place to look.
+/// Only here, not also on `Input`: it acts on a window, not on accumulated state, and `Input` is also
+/// what a hosted game reads, which has no window to name.
 pub fn setCursorMode(self: Context, handle: window.Handle, mode: input.CursorMode) !void {
     try self.vtab.set_cursor_mode(self.ctx, handle, mode);
 }

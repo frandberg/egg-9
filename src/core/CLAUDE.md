@@ -222,17 +222,36 @@ Key pieces:
     Standard cursors are created on first use and destroyed with the backend.
   - Losing focus releases everything held: no window system reports a key coming up while
     unfocused, so without `window_focus_changed` a key held at that moment stays down forever.
-- `input/` — `Input`, the polled state an app reads through `ctx.input()`.
+- `input/` — `Input`, the polled state an app reads through `ctx.input()` and a hosted game is
+  handed by its host, and `InputState`, the fold that fills it.
   - It is a **fold over the event stream**, not a query: the zglfw binding exposes no `getKey` or
-    `getMouseButton`, so held state cannot be asked for, only accumulated. `runtime/InputState.zig`
-    does the accumulating.
+    `getMouseButton`, so held state cannot be asked for, only accumulated. `InputState` does the
+    accumulating, and `InputState.input()` is the `Input` over it.
+  - **`InputState` is in `core`, not the runtime, so a host can keep its own.** It lived in
+    `src/runtime/`, where only the runtime could build one. The editor, playing the scene, folds only
+    the events meant for the game into a second one — not the keys typed into an inspector field —
+    and hands the game its `input()`. The fold is identical either way; what differs is who feeds it.
+  - **`Input` has no `setCursorMode` any more.** It forwarded to `WindowSystem.Context.setCursorMode`
+    so callers had "one place to look", and the runtime kept an adapter (`runtime/input.zig`) only to
+    reach the window system for it. It was a second spelling of that call with no caller (ImGui's
+    platform calls the window system directly), and it took a window handle — which a hosted game
+    does not have. Changing the cursor acts on a window, so it stays with the window's owner. A game
+    that wants the cursor captured will ask its host, the way it asks to quit (`engine.game.Request`),
+    when one does.
   - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
     since a jump should fire once rather than every frame the key is held.
   - **`processEvents` clears the per-frame state before draining events, never after.** Inverted,
     every edge query and delta describes the previous frame, which presents as input lag and is
     near-impossible to trace back here.
+  - **Only a held key comes up.** A release with no press before it is not an edge: the key went down
+    while the state was not being fed — typed into an editor's text field while it hosts a game, or
+    held as the window gained focus — and a reader acting on it would act on a key never pressed for
+    it. The sandbox's jump is cut short on a release, which is the case that made it matter.
   - `cursorDelta` suppresses its first value, or the initial delta spans from the origin to
     wherever the pointer happens to be — as a mouse-look input, a violent snap.
+  - **Tested in-file** (`zig build test`), each test inverted once: an edge lasts one frame, repeat
+    is not a press, focus loss releases exactly once, a release without a press is no edge, the first
+    cursor move has no delta. It had no tests while it lived in the runtime.
 - `assets/Atlas.zig` — a loaded atlas: the page texture plus its layout resolved into normalised
   rects. **This is where the format's pixels become texture coordinates**, because `src/assets/` is
   pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:

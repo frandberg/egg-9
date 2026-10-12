@@ -6,9 +6,13 @@ pub const math = @import("math");
 /// knows a colour when it sees one (`imgui_integration.inspector` shows a picker for it).
 pub const Color = math.Color;
 pub const WindowSystem = Core.WindowSystem;
-/// The polled input state `ctx.input()` returns. Exported because engine APIs take it
-/// (`camera.PanZoom.update`) and a game passing it to its own functions has to name it.
+/// The polled input state `ctx.input()` returns, and what a hosted game's `update` is handed. Exported
+/// because engine APIs take it (`camera.PanZoom.update`) and a game passing it to its own functions has
+/// to name it.
 pub const Input = Core.Input;
+/// The fold from window events to an `Input`. A host keeps one to give a game only the events meant for
+/// it — the editor, while it plays the scene.
+pub const InputState = Core.InputState;
 pub const Gpu = Core.Gpu;
 pub const rendering = Core.rendering;
 pub const Frame = Core.rendering.Frame;
