@@ -16,6 +16,16 @@ pub const Renderer = @import("Renderer.zig");
 pub const inspector = @import("inspector.zig");
 /// Move, turn and scale handles over a view, from ImGuizmo. See `gizmo.zig`.
 pub const gizmo = @import("gizmo.zig");
+/// A scene shown in a dockable window: its offscreen target and the mappings through its image.
+pub const Viewport = @import("Viewport.zig");
+/// Typed drag-and-drop values. See `payload.zig`.
+pub const payload = @import("payload.zig");
+
+/// `ImGuiDockNodeFlags_DockSpace`, one of the private flags the bindings' `DockNodeFlags` stops short
+/// of: a node made by DockBuilder must carry it, or ImGui treats it as a floating dock node and the
+/// dockspace submitted over it later does not adopt it. Named here so a layout says what it means
+/// rather than `1 << 10`.
+pub const dockspace_node_flags: ig.DockNodeFlags = @bitCast(@as(c_int, 1 << 10));
 
 test {
     _ = @import("Gui.zig");
@@ -23,4 +33,6 @@ test {
     _ = @import("Renderer.zig");
     _ = @import("inspector.zig");
     _ = @import("gizmo.zig");
+    _ = @import("Viewport.zig");
+    _ = @import("payload.zig");
 }

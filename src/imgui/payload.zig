@@ -1,19 +1,14 @@
-//! What a drag between the editor's panels carries: an asset from the Assets panel, dropped on the
-//! viewport or on an inspector field.
+//! Typed drag-and-drop payloads: a value of a known type under a kind name, offered by a drag source
+//! and accepted by a drop target — an asset dragged from a list onto a view or a field.
 //!
 //! **Values, copied.** ImGui copies a payload's bytes when the drag starts, so a payload holds an
-//! asset's identity — a `SpriteRef`, a tilemap handle — never a pointer into a panel's state, which
-//! may have moved on by the time the drop lands.
+//! identity — an asset handle, a sprite reference — never a pointer into a panel's state, which may
+//! have moved on by the time the drop lands. Kind names are the app's: whoever offers a kind and
+//! whoever accepts it agree on one.
 
 const std = @import("std");
-const imgui = @import("imgui_integration");
 
-const ig = imgui.ig;
-
-/// An `engine.SpriteRef`: an atlas and a sprite in it.
-pub const sprite = "EGG9_SPRITE";
-/// An `asset.TilemapHandle`.
-pub const tilemap = "EGG9_TILEMAP";
+const ig = @import("dear_imgui");
 
 /// Make `value` what the drag started on the last item carries. Inside `beginDragDropSource`.
 pub fn offer(comptime kind: [:0]const u8, value: anytype) void {

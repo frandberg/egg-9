@@ -14,6 +14,16 @@ first user; any app may import it.
 - **`Gui` is the app-facing type**: context + platform + renderer, heap-allocated because `Platform`
   gives ImGui its own address as clipboard user data. One per process — ImGui's current context is a
   global, and `create` refuses a second rather than letting two share it silently.
+- **`Viewport` is a scene shown in a dockable window, and `payload` typed drag-and-drop values —
+  both written in the editor first, moved here — a reversal of "no second user yet".** Neither knows
+  anything of the editor: a viewport is an offscreen target the size of a window plus the mappings
+  between the window and the target's pixels (any app showing a scene in its UI wants both), and a
+  payload is a value copied in and out of ImGui's unaligned byte buffer under a kind name the app
+  chooses. Waiting for a second user would leave the first user's tree holding the general code and
+  the next app copying it; where it fits decides where it goes, not how many use it.
+  `dockspace_node_flags` names the one private DockBuilder flag the bindings lack, which the editor's
+  layout spelled `1 << 10`. (The editor's `LogBuffer` went to `utils` for the same reason: it is no
+  ImGui code at all.)
 - **`Gui.captures(event)` says which events ImGui keeps from what is drawn beneath it** — a game
   under an in-game UI, a scene view. It is `core.InputState.forwards` (`src/core/CLAUDE.md`) asked for a
   consumer without the devices ImGui wants this frame: only what *starts* something is kept, and

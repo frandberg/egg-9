@@ -36,9 +36,9 @@ else. If something the sandbox needs isn't reachable through
   maths, component scene save/load round-trips and queries through `engine.scene`, tilemap collider
   merging and placement, the bounded inline containers, each platform's settings directory, the asset manager loading a scene and a
   tilemap headless from a real artifact root, the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
-  and the editor's own logic in `editor/src/tests.zig` — viewport mapping and input routing,
-  selection, history, the clipboard, gizmo write-back, the grid, thumbnails, drag payloads and tile
-  edits). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
+  ImGui viewports' mapping and drag payloads, the log ring, and the editor's own logic in
+  `editor/src/tests.zig` — selection, history, the clipboard, the grid, tile edits and the overlay
+  that serves them, the play session, carrying an edit across a selection). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   modules to `addTests` in `build.zig` as they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
@@ -614,8 +614,6 @@ knowledge it is.
 Every move kept its tests, and the sandbox's 120-frame body probe stayed byte-identical throughout.
 **Not done, and why:**
 - `Input`'s one-implementation vtable: kept for replays, which deterministic physics makes plausible.
-- Moving the editor's `Viewport`, drag payloads and `LogBuffer` into shared modules: no second user
-  yet.
 - Per-game editor settings and bundle id.
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — the manager reloading its

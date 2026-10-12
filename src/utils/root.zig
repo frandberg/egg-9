@@ -24,6 +24,8 @@ pub const assert = asserts.assert;
 
 /// Where an application keeps a user's settings, per platform. See `paths.zig`.
 pub const paths = @import("paths.zig");
+/// The newest lines a program logged, in a locked ring a `logFn` can feed. See `LogBuffer.zig`.
+pub const LogBuffer = @import("LogBuffer.zig").LogBuffer;
 
 pub fn bytesFromKB(kilobytes: usize) usize {
     return kilobytes * 1024;
@@ -40,4 +42,5 @@ test {
     _ = @import("uuid.zig");
     _ = @import("bounded.zig");
     _ = @import("paths.zig");
+    _ = @import("LogBuffer.zig");
 }

@@ -10,14 +10,15 @@
 
 const imgui = @import("imgui_integration");
 const ig = imgui.ig;
-const Viewport = @import("Viewport.zig");
-const AssetBrowser = @import("AssetBrowser.zig");
 
 pub const version = 3;
 
+// The windows' names, which are also ImGui's ids for them: what the layout docks, and play focuses.
 pub const hierarchy = "Hierarchy";
 pub const inspector = "Inspector";
 pub const log = "Log";
+pub const assets = "Assets";
+pub const viewport = "Viewport";
 
 /// The dockspace's id, fixed so the layout can be built before the dockspace is submitted each frame.
 pub fn dockspaceId() ig.ID {
@@ -36,10 +37,7 @@ pub fn ensure(id: ig.ID, size: ig.Vec2) bool {
 /// tabbed under it, the inspector on the right. Replaces whatever the dockspace held.
 pub fn build(id: ig.ID, size: ig.Vec2) void {
     ig.internal.dockBuilderRemoveNode(id);
-    // `ImGuiDockNodeFlags_DockSpace` is one of the private flags the bindings' `DockNodeFlags` stops
-    // short of: a node made by DockBuilder must say it is a dockspace, or ImGui treats it as a floating
-    // dock node and the dockspace submitted over it later does not adopt it.
-    _ = ig.internal.dockBuilderAddNodeEx(id, @bitCast(@as(c_int, 1 << 10)));
+    _ = ig.internal.dockBuilderAddNodeEx(id, imgui.dockspace_node_flags);
     ig.internal.dockBuilderSetNodeSize(id, size);
 
     var centre = id;
@@ -56,7 +54,7 @@ pub fn build(id: ig.ID, size: ig.Vec2) void {
     // order does not decide that (the log came out in front either way), so the editor focuses the
     // assets once the layout exists (`Application.front_assets`).
     ig.internal.dockBuilderDockWindow(log, bottom);
-    ig.internal.dockBuilderDockWindow(AssetBrowser.window_name, bottom);
-    ig.internal.dockBuilderDockWindow(Viewport.window_name, centre);
+    ig.internal.dockBuilderDockWindow(assets, bottom);
+    ig.internal.dockBuilderDockWindow(viewport, centre);
     ig.internal.dockBuilderFinish(id);
 }

@@ -14,7 +14,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Catalog = @import("Catalog.zig");
-const payload = @import("payload.zig");
+const payload_kinds = @import("AssetBrowser.zig").payload_kinds;
 const TileEdits = @import("TileEdits.zig");
 const theme = @import("theme.zig");
 
@@ -144,7 +144,7 @@ pub const Widgets = struct {
         }
         if (ig.beginDragDropTarget()) {
             defer ig.endDragDropTarget();
-            if (payload.accept(engine.asset.TilemapHandle, payload.tilemap)) |map| {
+            if (imgui.payload.accept(engine.asset.TilemapHandle, payload_kinds.tilemap)) |map| {
                 value.map = map;
                 changed = true;
             }
@@ -218,7 +218,7 @@ pub const Widgets = struct {
 fn dropSprite(ref: *engine.SpriteRef) bool {
     if (!ig.beginDragDropTarget()) return false;
     defer ig.endDragDropTarget();
-    ref.* = payload.accept(engine.SpriteRef, payload.sprite) orelse return false;
+    ref.* = imgui.payload.accept(engine.SpriteRef, payload_kinds.sprite) orelse return false;
     return true;
 }
 

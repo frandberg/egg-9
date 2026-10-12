@@ -216,7 +216,7 @@ integration's rules.
   edits opens Save / Don't save / Cancel — the runtime quits only when the app says so, so a
   `window_quit` is a request the editor can hold — and File → Revert asks before reloading. A failed
   save keeps the editor open, with the reason in the status bar and the log.
-- **The scene is in a dockable window, the viewport (`Viewport.zig`)**: an offscreen target the size
+- **The scene is in a dockable window, the viewport (`imgui.Viewport`, `src/imgui/`)**: an offscreen target the size
   of the window, which the edit view (and the playing game) renders into and the window shows with
   `Gui.imageRef`. It used to be drawn to the whole surface behind a passthrough dockspace, so it could
   not be docked, tabbed or sized, and every mapping was "the window's pixels". Now the UI is the only
@@ -261,7 +261,8 @@ integration's rules.
   under the cursor (snapped to the grid while snapping is on), named after what was dropped, at depth
   0 — in front, where it is seen — and selected; dropped on a sprite or tilemap field in the inspector,
   it sets that field. Either is one undo step, by being an edit.
-  - **A drag carries a value (`payload.zig`)** — the `SpriteRef` or the tilemap handle — copied by
+  - **A drag carries a value (`imgui.payload`, the kinds in `AssetBrowser.payload_kinds`)** — the
+    `SpriteRef` or the tilemap handle — copied by
     ImGui when the drag starts, never a pointer into the panel. It is read back by copying out of
     ImGui's buffer, not by pointing into it: the buffer has no alignment promise and a `SpriteRef`
     holds a `u128`. The test reads one from an odd address, and panics with "incorrect alignment"

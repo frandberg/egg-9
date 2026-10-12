@@ -25,7 +25,6 @@ const PlaySession = @import("PlaySession.zig").PlaySession;
 const Status = @import("Status.zig");
 const Catalog = @import("Catalog.zig");
 const AssetBrowser = @import("AssetBrowser.zig").AssetBrowser;
-const Viewport = @import("Viewport.zig");
 const theme = @import("theme.zig");
 const layout = @import("layout.zig");
 const menus = @import("menus.zig");
@@ -213,7 +212,7 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
 
     // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
     // (`InputState.forwards`), and choosing Play from the menu leaves the focus on whatever had it.
-    if (self.play.pending) |transition| if (transition == .play) ig.setWindowFocusStr(Viewport.window_name);
+    if (self.play.pending) |transition| if (transition == .play) ig.setWindowFocusStr(layout.viewport);
     try hierarchy.show(&self.document);
     self.inspector.show(self.gui, &self.document, &self.view, &self.catalog, &self.owned);
     self.log_panel.show(self.runtime_ctx.io);

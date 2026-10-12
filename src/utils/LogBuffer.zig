@@ -1,4 +1,4 @@
-//! The last lines a program logged, for the editor's Log panel.
+//! The last lines a program logged — what a log panel, an in-game console or a crash report shows.
 
 const std = @import("std");
 
@@ -6,7 +6,7 @@ const std = @import("std");
 ///
 /// **Locked, because logging is not confined to the frame's thread** — the transfer path logs from
 /// wherever an upload completes — and a `logFn` has no context, so the buffer it feeds is global
-/// (`log.zig`). The lock is `std.Io.Mutex` taken with `std.Options.debug_io`, the same `Io` the
+/// (the editor's `log.zig`). The lock is `std.Io.Mutex` taken with `std.Options.debug_io`, the same `Io` the
 /// standard `defaultLog` locks stderr with, since a `logFn` is handed none of its own.
 pub fn LogBuffer(comptime capacity: usize) type {
     return struct {

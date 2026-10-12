@@ -5,7 +5,7 @@
 //! the editor, and the reason it exists.
 
 const std = @import("std");
-const LogBuffer = @import("LogBuffer.zig").LogBuffer;
+const LogBuffer = @import("utils").LogBuffer;
 
 pub const Buffer = LogBuffer(512);
 

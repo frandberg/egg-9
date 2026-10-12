@@ -2,7 +2,7 @@
 //!
 //! **Dragged, not clicked into place.** A sprite or a tilemap dragged onto the viewport becomes an
 //! entity where it is dropped; dropped on a sprite or tilemap field in the inspector, it sets that
-//! field. The drag carries a value (`payload.zig`), so the panel keeps no state a drop depends on.
+//! field. The drag carries a value (`imgui.payload`), so the panel keeps no state a drop depends on.
 //!
 //! What is listed comes from the registry (`Catalog`); an atlas's sprites are read from the atlas
 //! itself, loaded the first time it is opened, through the editor's own `AssetSet` — so the editor
@@ -12,11 +12,18 @@ const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Catalog = @import("Catalog.zig");
-const payload = @import("payload.zig");
+const layout = @import("layout.zig");
 
 const ig = imgui.ig;
 
-pub const window_name = "Assets";
+/// What a drag from this panel carries, by kind (`imgui.payload`): what the viewport and the
+/// inspector's fields accept.
+pub const payload_kinds = struct {
+    /// An `engine.SpriteRef`: an atlas and a sprite in it.
+    pub const sprite = "EGG9_SPRITE";
+    /// An `asset.TilemapHandle`.
+    pub const tilemap = "EGG9_TILEMAP";
+};
 
 pub const AssetBrowser = struct {
     const Self = @This();
@@ -29,7 +36,7 @@ pub const AssetBrowser = struct {
 
     pub fn show(self: *Self, catalog: *const Catalog, owned: *engine.AssetSet, gui: *imgui.Gui) void {
         defer ig.end();
-        if (!ig.begin(window_name, null, .{})) return;
+        if (!ig.begin(layout.assets, null, .{})) return;
         if (catalog.atlases.len == 0 and catalog.tilemaps.len == 0) {
             ig.textDisabled("The registry lists no atlases or tilemaps.");
             return;
@@ -49,7 +56,7 @@ pub const AssetBrowser = struct {
                 defer ig.popID();
                 _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
                 if (ig.beginDragDropSource(.{})) {
-                    payload.offer(payload.tilemap, entry.handle);
+                    imgui.payload.offer(payload_kinds.tilemap, entry.handle);
                     ig.text("%s", entry.name.ptr);
                     ig.endDragDropSource();
                 }
@@ -105,7 +112,7 @@ pub const AssetBrowser = struct {
             if (ig.beginDragDropSource(.{})) {
                 var ref: engine.SpriteRef = .{ .atlas = entry.handle, .name = .{} };
                 ref.name.set(frame.filename) catch {};
-                payload.offer(payload.sprite, ref);
+                imgui.payload.offer(payload_kinds.sprite, ref);
                 const preview_origin = ig.getCursorScreenPos();
                 ig.dummy(.{ .x = 48, .y = 48 });
                 gui.drawSprite(ig.getWindowDrawList().?, atlas, @intCast(index), preview_origin, 48);

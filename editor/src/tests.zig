@@ -3,8 +3,6 @@
 //! editor's root module is a whole app, which a test binary cannot be.
 
 test {
-    _ = @import("Viewport.zig");
-    _ = @import("LogBuffer.zig");
     _ = @import("Selection.zig");
     _ = @import("History.zig");
     _ = @import("clipboard.zig");
@@ -12,7 +10,6 @@ test {
     _ = @import("widgets.zig");
     _ = @import("handles.zig");
     _ = @import("grid.zig");
-    _ = @import("payload.zig");
     _ = @import("TileEdits.zig");
     _ = @import("SceneDrawing.zig");
     _ = @import("components.zig");

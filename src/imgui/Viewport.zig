@@ -1,24 +1,21 @@
-//! The editor's view of the scene: an offscreen target the size of a dockable window, which the edit
-//! view or the playing game renders into and the window shows with `ig.image`.
+//! A scene in a window of the UI: an offscreen target the size of a dockable window, which a renderer
+//! draws into and the window shows with `ig.image` — and every mapping between the window and the
+//! target's pixels (`Rect`, `toPixel`, `toScreen`), so input over the image reaches the scene.
 //!
-//! **The scene lives in a window of the UI, not behind it.** It used to be drawn to the whole surface
-//! behind a passthrough dockspace, which is why the viewport could not be docked, tabbed or sized, and
-//! why the editor's mapping from the cursor to the world was "the window's pixels". Now the window is a
-//! rectangle anywhere in the layout, and every mapping goes through it (`Rect`, `toPixel`, `toScreen`).
+//! **The scene lives in a window, not behind the UI.** The editor drew its scene to the whole surface
+//! behind a passthrough dockspace first, which is why its view could not be docked, tabbed or sized.
+//! Written there, moved here: any app with a UI showing a scene — a level viewer, a debug overlay, a
+//! game's own tools — wants the same rectangle and the same mappings.
 
 const std = @import("std");
 const engine = @import("egg-9");
-const imgui = @import("imgui_integration");
+const Gui = @import("Gui.zig");
 
-const ig = imgui.ig;
+const ig = @import("dear_imgui");
 const math = engine.math;
 const Gpu = engine.Gpu;
-const WindowSystem = engine.WindowSystem;
 
 const Viewport = @This();
-
-/// The window's name — and ImGui's id for it, which the layout docks and play focuses by.
-pub const window_name = "Viewport";
 
 gpu: Gpu.Context,
 /// The target's colour format: the UI's own (`Gui.outputFormat`), so an sRGB surface shows an sRGB
@@ -67,7 +64,7 @@ pub fn applyResize(self: *Viewport) !void {
 
 /// Inside the viewport window: measure it, draw the image over all of it, and note where the image is
 /// and whether it has the cursor and the keyboard.
-pub fn show(self: *Viewport, gui: *imgui.Gui) void {
+pub fn show(self: *Viewport, gui: *Gui) void {
     const avail = ig.getContentRegionAvail();
     const scale = ig.getIO().?.display_framebuffer_scale;
     self.resize.want(.{

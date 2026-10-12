@@ -11,16 +11,17 @@ const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const components = @import("components.zig");
 const Document = @import("Document.zig");
-const Viewport = @import("Viewport.zig");
+const payload_kinds = @import("AssetBrowser.zig").payload_kinds;
+const layout = @import("layout.zig");
 const Status = @import("Status.zig");
 const Catalog = @import("Catalog.zig");
 const TileEdits = @import("TileEdits.zig");
 const handles = @import("handles.zig");
-const payload = @import("payload.zig");
 const grid = @import("grid.zig");
 const theme = @import("theme.zig");
 
 const ig = imgui.ig;
+const Viewport = imgui.Viewport;
 const math = engine.math;
 
 const Game = components.Game;
@@ -100,7 +101,7 @@ pub fn deinit(self: *SceneView) void {
 pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, catalog: *const Catalog, dt: f32, playing: bool) !void {
     ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
     ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
-    const open = ig.begin(Viewport.window_name, null, Viewport.window_flags);
+    const open = ig.begin(layout.viewport, null, Viewport.window_flags);
     ig.popStyleVar();
     defer ig.end();
     if (!open) return;
@@ -109,8 +110,8 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
     // An asset dragged from the Assets panel becomes an entity where it is dropped.
     if (ig.beginDragDropTarget()) {
         defer ig.endDragDropTarget();
-        if (payload.accept(engine.SpriteRef, payload.sprite)) |ref| try self.place(document, ref.name.text(), .{ .sprite = ref });
-        if (payload.accept(engine.asset.TilemapHandle, payload.tilemap)) |map| {
+        if (imgui.payload.accept(engine.SpriteRef, payload_kinds.sprite)) |ref| try self.place(document, ref.name.text(), .{ .sprite = ref });
+        if (imgui.payload.accept(engine.asset.TilemapHandle, payload_kinds.tilemap)) |map| {
             const entry = Catalog.find(Catalog.Tilemap, catalog.tilemaps, map);
             try self.place(document, if (entry) |found| found.name else "tilemap", .{ .tilemap = map });
         }
