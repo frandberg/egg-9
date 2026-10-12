@@ -17,8 +17,8 @@ pub const Desc = struct {
 };
 
 /// The program that runs one game alone: an `Application` owning a window and its surface, which loads
-/// the scene, hosts the game, feeds it the runtime's input and the window's size, renders it to the
-/// surface, and quits when the window closes or the game asks to.
+/// the scene, hosts the game (`Hosted`), feeds it every event its window gets and the window's size,
+/// renders it to the surface, and quits when the window closes or the game asks to.
 ///
 /// **A provided default, not a requirement.** It is an ordinary `Application` written against the
 /// game's public interface, so a project wanting more — a settings screen before the game, fullscreen,
@@ -47,7 +47,8 @@ pub fn Shell(comptime desc: Desc) type {
         runtime_ctx: RuntimeContext,
         window: core.WindowSystem.WindowHandle,
         surface: core.Gpu.SurfaceHandle,
-        game: Game,
+        /// The game, fed every event the window gets: alone in its window, everything is its.
+        hosted: game.Hosted(Game),
 
         pub fn onInit(ctx: *RuntimeContext) !Self {
             const window = try ctx.windowSystem().createWindow(desc.window);
@@ -59,19 +60,19 @@ pub fn Shell(comptime desc: Desc) type {
             var level = try scene.Scene(Game.Components).loadAsset(ctx.allocator, ctx.assets(), desc.scene);
             defer level.deinit();
 
-            const hosted = try Game.init(.{
+            const hosted = try game.Hosted(Game).start(.{
                 .allocator = ctx.allocator,
                 .io = ctx.io,
                 .gpu = ctx.gpu(),
                 .assets = ctx.assets(),
             }, &level);
-            return .{ .runtime_ctx = ctx.*, .window = window, .surface = surface, .game = hosted };
+            return .{ .runtime_ctx = ctx.*, .window = window, .surface = surface, .hosted = hosted };
         }
 
         /// The game — whose renderer presents to the surface — before the surface, the surface before
         /// its window.
         pub fn onDeinit(self: *Self) void {
-            self.game.deinit();
+            self.hosted.stop();
             self.runtime_ctx.present().destroySurface(self.surface);
             self.runtime_ctx.windowSystem().destroyWindow(self.window);
         }
@@ -79,13 +80,14 @@ pub fn Shell(comptime desc: Desc) type {
         pub fn onUpdate(self: *Self, time_step: std.Io.Duration) !void {
             // The size `onRender` will hand the game, in pixels: the surface is the window's framebuffer.
             const view_size = try self.runtime_ctx.windowSystem().framebufferSize(self.window);
-            switch (try self.game.update(self.runtime_ctx.input(), time_step, view_size)) {
+            switch (try self.hosted.tick(time_step, view_size)) {
                 .none => {},
                 .quit => self.runtime_ctx.quit(),
             }
         }
 
         pub fn onEvent(self: *Self, event: core.WindowSystem.Event) !void {
+            self.hosted.feed(event);
             switch (event) {
                 .window_quit => self.runtime_ctx.quit(),
                 else => {},
@@ -93,7 +95,7 @@ pub fn Shell(comptime desc: Desc) type {
         }
 
         pub fn onRender(self: *Self, frame: core.rendering.Frame) !void {
-            try self.game.render(frame, .{ .surface = self.surface });
+            try self.hosted.render(frame, .{ .surface = self.surface });
         }
     };
 }

@@ -118,8 +118,10 @@ drawing: Drawing,
 tile_edits: TileEdits,
 brush: TileEdits.Brush = .{},
 show_demo: bool = false,
-/// The game, while the scene is playing; `null` while editing.
-play: ?Play = null,
+/// The game, while the scene is playing; `null` while editing. Its input is its own
+/// (`engine.game.Hosted`): the runtime's events routed to it by `Viewport.routeToGame`, with the cursor
+/// mapped into its view, so keys typed into the inspector never reach it.
+play: ?Hosted = null,
 /// Start or stop, asked for by the UI or a failed frame and applied at the top of the next `onUpdate`.
 ///
 /// **Never applied where it is asked for.** The UI is built in `onRender`, while this frame is being
@@ -133,18 +135,8 @@ const log = std.log.scoped(.editor);
 const rotate_snap = 15;
 const scale_snap = 0.25;
 
-/// The game playing the scene, and what it reads.
-const Play = struct {
-    game: Game,
-    /// The game's own input: the runtime's events routed to it by `Viewport.routeToGame`, with the
-    /// cursor mapped into its view, so keys typed into the inspector never reach it. Its edges are cleared
-    /// at the end of every `onUpdate`.
-    input: engine.InputState = .{},
-    /// The editor decides when to call `update`, so pausing is not calling it.
-    paused: bool = false,
-    /// While paused, call `update` exactly once more.
-    step: bool = false,
-};
+/// The game playing the scene, its input, and whether it is paused.
+const Hosted = engine.game.Hosted(Game);
 
 pub fn onInit(ctx: *RuntimeContext) !Application {
     const window = try ctx.windowSystem().createWindow(.{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" });
@@ -214,7 +206,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 
 pub fn onDeinit(self: *Application) void {
     // The game first: it renders into the viewport's target, destroyed below.
-    if (self.play) |*play| play.game.deinit();
+    if (self.play) |*play| play.stop();
     self.viewport.deinit();
     self.drawing.deinit();
     if (self.brush.stroke) |stroke| self.runtime_ctx.allocator.free(stroke.before);
@@ -245,23 +237,12 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     }
 
     if (self.play) |*play| {
-        if (!play.paused or play.step) {
-            play.step = false;
-            const request = play.game.update(play.input.input(), time_step, self.viewport.size) catch |err| {
-                log.err("game update failed: {t}", .{err});
-                self.stopPlay("stopped: the game's update failed ({t})", .{err});
-                return;
-            };
-            if (request == .quit) {
-                self.stopPlay("stopped by the game", .{});
-                return;
-            }
-        }
-        // Every frame, paused or not, after the game has read this frame's edges and before the next
-        // frame's events arrive in `onEvent`. The runtime's rule is "clear before the drain, never after
-        // it" (`src/core/CLAUDE.md`); the next drain is the next frame's events, so clearing here is the
-        // same point, not the inversion that rule forbids.
-        play.input.beginFrame();
+        const request = play.tick(time_step, self.viewport.size) catch |err| {
+            log.err("game update failed: {t}", .{err});
+            self.stopPlay("stopped: the game's update failed ({t})", .{err});
+            return;
+        };
+        if (request == .quit) self.stopPlay("stopped by the game", .{});
     }
 }
 
@@ -275,11 +256,10 @@ fn startPlay(self: *Application) void {
         .gpu = self.runtime_ctx.gpu(),
         .assets = self.runtime_ctx.assets(),
     };
-    const hosted = Game.init(services, &copy) catch |err| {
+    self.play = Hosted.start(services, &copy) catch |err| {
         self.setStatus("cannot play: {t}", .{err});
         return;
     };
-    self.play = .{ .game = hosted };
     self.setStatus("playing", .{});
 }
 
@@ -298,7 +278,7 @@ fn playableScene(self: *Application) !Scene {
 /// atlases and tilemaps outlive it.
 fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void {
     const play = if (self.play) |*play| play else return;
-    play.game.deinit();
+    play.stop();
     self.play = null;
     self.setStatus(format, args);
 }
@@ -309,20 +289,19 @@ fn togglePlay(self: *Application) void {
 
 fn togglePause(self: *Application) void {
     const play = if (self.play) |*play| play else return;
-    play.paused = !play.paused;
-    play.step = false;
+    play.togglePause();
 }
 
 fn stepOnce(self: *Application) void {
     const play = if (self.play) |*play| play else return;
-    if (play.paused) play.step = true;
+    play.step();
 }
 
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     self.gui.handleEvent(event);
     if (self.play) |*play| {
         if (Viewport.routeToGame(event, self.viewport.focused, self.viewport.hovered)) {
-            play.input.apply(self.forGame(event));
+            play.feed(self.forGame(event));
         }
     }
     switch (event) {
@@ -391,7 +370,7 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
         if (self.play) |*play| {
             // The game draws itself, through its own camera, into the viewport. The authored scene and
             // its overlays wait until play stops.
-            play.game.render(frame, output) catch |err| {
+            play.render(frame, output) catch |err| {
                 log.err("game render failed: {t}", .{err});
                 self.setStatus("stopping: the game's render failed ({t})", .{err});
                 self.pending = .stop;

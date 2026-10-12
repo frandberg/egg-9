@@ -484,9 +484,21 @@ keeps one out: it decides something only the game can — which is why there is 
   `core.Assets` was generic, which made the same game a different type under every config. `Assets`
   is one type now (`src/core/CLAUDE.md`), and what a host's platform must offer is the host's to
   check: `Shell` refuses a config without rendering and presentation, which `Services` used to.
+- **`Hosted(Game)` is a game as a host runs it**: the game, the input it reads, and whether it is
+  paused. `feed` folds an event the host routed to it into the game's own `InputState`; `tick` updates
+  unless paused (or stepping once) and **clears the edges after every tick, paused or not**; `render`;
+  the game's `Request` comes back to the host.
+  - **Both hosts wrote this, and the clearing is the part that fails silently.** Clearing only when
+    the game updated holds a press made during a pause until the resume and fires it then; clearing
+    before the update hides every press. After the update, before the next events, is
+    `InputState`'s own "clear before the drain" by another route. The editor had it right and the
+    shell read the runtime's input instead — the same rule twice by two routes. Tested on a fake game
+    (harmless here, as for `check`: the subject is the host's control flow), each rule inverted.
+  - **The input is the game's own, not the runtime's**, so a host decides what reaches the game: the
+    editor routes only viewport input to it; the shell feeds it every event its window gets.
 - **`Shell` (`game/Shell.zig`) is the default host: the program that runs one game alone.** An
   `Application` owning a window and its surface, which loads the scene asset, lends it to `init`,
-  feeds `update` the runtime's input and the window's framebuffer size, renders the game to the
+  feeds its `Hosted` game every event and the window's framebuffer size, renders the game to the
   surface and quits on the window closing or a `.quit` request. The
   sandbox's whole program is one `Shell(...)` (`sandbox/src/root.zig`).
   - **A provided default, not a requirement.** It is written against the game's public interface

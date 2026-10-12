@@ -73,6 +73,71 @@ pub const Request = enum {
     quit,
 };
 
+/// A game as a host runs it: the game, the input it reads, and whether it is paused — the part of
+/// hosting that every host wrote the same way.
+///
+/// **The input is the game's own**, folded from the events its host routes to it (`feed`) rather than
+/// read off the runtime, so a host decides what reaches the game — the editor keeps keys typed into its
+/// inspector away from it — and a host that is not an app can run a game at all.
+///
+/// **Edges are cleared after every tick, paused or not** (`tick`). After the game has read them, and
+/// before the next events arrive: the same point as `InputState`'s own rule, "clear before the drain,
+/// never after it", since the next drain is the next frame's events. Clearing only when the game
+/// updated would hold a press made during a pause until the resume and fire it then; clearing before
+/// the update would hide every press from the game. Both shells wrote this, and it fails silently.
+///
+/// **Pause is not calling `update`; a step is calling it once while paused.** The host owns the loop,
+/// so there is nothing for the game to add for either.
+pub fn Hosted(comptime Game: type) type {
+    comptime validate(Game);
+    return struct {
+        const Self = @This();
+
+        game: Game,
+        input: core.InputState = .{},
+        paused: bool = false,
+        /// While paused, update once more at the next tick.
+        stepping: bool = false,
+
+        /// Start `Game` on a scene it is lent for `init` only.
+        pub fn start(services: Services, authored: *const scene.Scene(Game.Components)) !Self {
+            return .{ .game = try Game.init(services, authored) };
+        }
+
+        pub fn stop(self: *Self) void {
+            self.game.deinit();
+        }
+
+        /// An event the host routed to the game, folded into what it reads.
+        pub fn feed(self: *Self, event: core.WindowSystem.Event) void {
+            self.input.apply(event);
+        }
+
+        /// One fixed step: the game updates unless paused (and not stepping), then this step's edges
+        /// are cleared whether it updated or not. Returns what the game asked of its host.
+        pub fn tick(self: *Self, time_step: std.Io.Duration, view_size: math.Size2Du) !Request {
+            defer self.input.beginFrame();
+            if (self.paused and !self.stepping) return .none;
+            self.stepping = false;
+            return self.game.update(self.input.input(), time_step, view_size);
+        }
+
+        pub fn render(self: *Self, frame: core.rendering.Frame, output: core.rendering.RenderTarget) !void {
+            try self.game.render(frame, output);
+        }
+
+        pub fn togglePause(self: *Self) void {
+            self.paused = !self.paused;
+            self.stepping = false;
+        }
+
+        /// Update once more while paused; nothing while running.
+        pub fn step(self: *Self) void {
+            if (self.paused) self.stepping = true;
+        }
+    };
+}
+
 /// Whether `Game` has the whole interface, as a message naming what is missing or mistyped, or `null`.
 ///
 /// A message rather than a compile error so it can be tested; `validate` is the compile error, and is
@@ -260,4 +325,64 @@ test "a game that cannot render is told so, by name" {
         }
     };
     try expectNamed(comptime check(NoRender), ".render is missing");
+}
+
+/// A fake game that counts its updates and notes whether space was pressed in the last one — enough to
+/// drive `Hosted`'s control flow, which is the subject; nothing here needs a device.
+const Counter = struct {
+    pub const Components = TestComponents;
+    pub const art = test_art;
+    updates: u32 = 0,
+    saw_press: bool = false,
+    quit_next: bool = false,
+    pub fn init(_: Services, _: *const TestScene) !Counter {
+        return .{};
+    }
+    pub fn deinit(_: *Counter) void {}
+    pub fn update(self: *Counter, input: core.Input, _: std.Io.Duration, _: math.Size2Du) !Request {
+        self.updates += 1;
+        self.saw_press = input.wasKeyPressed(.space);
+        return if (self.quit_next) .quit else .none;
+    }
+    pub fn render(_: *Counter, _: core.rendering.Frame, _: core.rendering.RenderTarget) !void {}
+};
+
+const step_time: std.Io.Duration = .fromNanoseconds(16_666_667);
+const view = math.Size2Du{ .width = 1, .height = 1 };
+const press: core.WindowSystem.Event = .{ .key = .{ .window = .{ .value = 0 }, .key = .space, .action = .press, .mods = .{} } };
+
+test "a paused game does not update, and a step updates it exactly once" {
+    var hosted: Hosted(Counter) = .{ .game = .{} };
+    _ = try hosted.tick(step_time, view);
+    hosted.togglePause();
+    _ = try hosted.tick(step_time, view);
+    _ = try hosted.tick(step_time, view);
+    try std.testing.expectEqual(@as(u32, 1), hosted.game.updates);
+    hosted.step();
+    _ = try hosted.tick(step_time, view);
+    _ = try hosted.tick(step_time, view);
+    try std.testing.expectEqual(@as(u32, 2), hosted.game.updates);
+}
+
+test "a press is seen by exactly one update, and one made while paused not after it" {
+    var hosted: Hosted(Counter) = .{ .game = .{} };
+    hosted.feed(press);
+    _ = try hosted.tick(step_time, view);
+    try std.testing.expect(hosted.game.saw_press);
+    _ = try hosted.tick(step_time, view);
+    try std.testing.expect(!hosted.game.saw_press);
+
+    // Pressed while paused: gone by the time the game runs again.
+    hosted.togglePause();
+    hosted.feed(.{ .key = .{ .window = .{ .value = 0 }, .key = .space, .action = .release, .mods = .{} } });
+    hosted.feed(press);
+    _ = try hosted.tick(step_time, view);
+    hosted.togglePause();
+    _ = try hosted.tick(step_time, view);
+    try std.testing.expect(!hosted.game.saw_press);
+}
+
+test "the game's request reaches its host" {
+    var hosted: Hosted(Counter) = .{ .game = .{ .quit_next = true } };
+    try std.testing.expectEqual(Request.quit, try hosted.tick(step_time, view));
 }

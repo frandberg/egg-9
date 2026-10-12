@@ -288,7 +288,8 @@ integration's rules.
     walked in insertion order; every scene is kept in uuid order now, so the edit view and play agree
     without it. The game borrows the copy for `init`
     only (`*const`); the authored scene is never the game's to touch.
-  - **Pause and step are not calling `update`.** The editor owns the loop the game runs in, so
+  - **The game is an `engine.game.Hosted`**, as the shell's is: its own input, pause and step.
+    **Pause and step are not calling `update`.** The editor owns the loop the game runs in, so
     there is nothing to add to the game for either.
   - **Stop is `deinit`.** Ownership is explicit and nothing is global, so there is no state to reset
     by hand. The assets the game loaded are counted (`src/core/CLAUDE.md`), so its atlases going do
@@ -307,9 +308,8 @@ integration's rules.
     window, ImGui wants the keyboard whenever that window has focus, and would keep every key from the
     game. The cursor is mapped through the image to the game's own view (`forGame`), in screen
     coordinates from its top-left as `Input` promises. The routing uses the previous frame's hover and
-    focus, since events arrive before the frame's UI is built. Its edges are cleared at the end of every
-    `onUpdate`, paused or not: after the game has read them and before the next frame's events, which
-    is the runtime's "before the next drain" by another route.
+    focus, since events arrive before the frame's UI is built. Its edges are cleared after every tick,
+    paused or not (`Hosted.tick`, `src/engine/CLAUDE.md`).
   - **Play focuses the viewport window**, so the game has the keyboard at once — choosing Play from the
     menu would otherwise leave the focus wherever it was. The play shortcuts are routed globally so they
     work while the game has the keyboard — the game sees them too, and ignores them.
