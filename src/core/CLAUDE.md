@@ -2,33 +2,12 @@
 
 The engine's public, backend-agnostic contract. Higher layers depend on these interfaces, never on
 concrete backend types. The root `CLAUDE.md` holds the build commands, the layering diagram and the
-project-wide design principles; this file holds the rationale for `core`'s own boundaries.
+project-wide design principles; this file holds the rationale for `core`'s own boundaries. The
+contract between the runtime and the program it runs — `RuntimeContext`, the `on*` methods,
+`Presentation` — is not here: it is the `application` module (`src/application/CLAUDE.md`).
 
 Key pieces:
 
-- `application/` — the `Application(config)` interface (create/destroy/update/on_event/on_render
-  function pointers) and `RuntimeContext(config)`, which is how an app reaches runtime services.
-  The comptime parameter is `Config` from `src/config/root.zig` (`window_system`, `gpu`); it gates which fields and accessors exist, so calling a service that isn't enabled is
-  a `@compileError`, not a runtime failure.
-  - **`Config.gpu` says what the app needs — `rendering`, `presentation` — and only optionally which
-    backend** (`backend`, defaulting to Vulkan with its tuning: frames in flight, table sizes). The
-    flags used to live inside the Vulkan struct beside that tuning, so every app named the backend to
-    say it draws; they mean the same on any backend, so they are `GpuConfig`'s own. `application/reflect.zig` adapts a concrete
-  `Application.zig`-style struct (with `onInit`/`onUpdate`/etc. methods) into the
-  function-pointer interface. **`onInit` is the only place an app receives services** — everything
-  else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.
-  - **`RuntimeContext.userConfigDir(allocator, app)` is where an app keeps a user's settings** —
-    Application Support, `%APPDATA%`, `$XDG_CONFIG_HOME` — computed by `utils.paths.userConfigDir` from
-    the environment the runtime holds. It replaced `RuntimeContext.environ`, the raw process
-    environment handed to every app for one caller's settings path (the editor's layout), which also
-    had the engine re-export `utils.paths`. The runtime reads the environment; an app asks for what it
-    needs from it. What the runtime decides from the environment (`EGG9_TRANSFER_QUEUE`, the Vulkan
-    SDK) stays the runtime's.
-  - **`onEvent` returns nothing.** It returned a `bool` — "handled", for a layer stack that was never
-    built — which the runtime discarded and every app answered `true`. Routing events between the
-    things an app composes is the app's job (`InputState.forwards`, below). An app still declaring
-    `!bool` fails in the reflect thunk (`value of type 'bool' ignored`) rather than having its answer
-    dropped silently.
 - `gpu/` — `Gpu.Context` (the backend-agnostic GPU abstraction: buffers, textures,
   pipelines, samplers, shader data, offscreen render targets).
   - **There is no `CommandPool` handle.** It was one
@@ -106,23 +85,6 @@ Key pieces:
     - **What it removed**: `TextureTable` and its slot maps, `writeOffscreenTarget` and the run
       placements, cursors and free lists keyed by set, and every render system's per-texture
       descriptor write. An `ImTextureID` is now just a global index plus one.
-  - **Surfaces are the presentation service's, from creation to destruction — a reversal.** An app
-    creates one for its window (`Presentation.createSurfaceForWindow`) and destroys it
-    (`Presentation.destroySurface`); **the runtime keeps it its window's size**: it records which
-    window each surface shows (`runtime/SurfacePairs.zig`) and resizes the surface on `window_resized`
-    before the app hears of it. `Gpu.Context` has no surface lifecycle any more.
-    - The resize is not optional, though it looks it: the swapchain rebuilds itself on
-      `OutOfDateKHR`/`suboptimal` from `VkSurfaceCapabilitiesKHR.currentExtent`, authoritative on
-      macOS, Windows and X11, but on Wayland that is `0xFFFFFFFF` by design and the surface knows only
-      the size it was last told.
-    - **It used to be the app's** (`Gpu.Context.resizeSurface`, "whoever created the surface calls
-      it"), on the argument that a window→surface map was new runtime state for a platform that could
-      not be exercised here. But the runtime already creates the pairing, two hosts had each repeated
-      the same forwarding line (the shell and the editor), and a third would forget it — silently,
-      except on Wayland. And a surface's lifecycle was split across two services: created through
-      `Presentation`, destroyed through either it or `Gpu.Context`, resized only through the latter —
-      so any holder of the device, a hosted game included, could destroy its host's surface. The
-      table's test fails when its lookup ignores the window and when a destroyed surface is kept.
   - **Readback is `CommandBuffer.copyOffscreenTargetToBuffer` plus `Context.readbackBytes`.** The copy
     is on the recorder for the slot reason above; the read is on `Context` and stalls the device, like
     the stalling `destroy*` calls. `OffscreenTarget.Desc.readable` is opt-in (it adds `transfer_src`
@@ -147,7 +109,7 @@ Key pieces:
     converts it to an error is an error.
 - `assets/` — `Assets`, the asset service an app sees and a hosted game is handed. A fat-pointer
   interface whose only implementation lives in `src/runtime/` — `core` cannot import `runtime`, so the
-  interface has to live here. Same shape as `Presentation`.
+  interface has to live here. Same shape as `application.Presentation`.
   - **One type for every config — a reversal.** It was `Assets(config)`, so that a texture or atlas
     operation in an app without a GPU was a compile error. The gate read one bit of the config, and
     the type it made forced the config onto everything holding one: `AtlasSet`, `TilemapSet`,
@@ -316,4 +278,3 @@ Key pieces:
   `Sprite.pageCorners` is the same rotation rule `batch.vert` applies per vertex, as the four page
   corners of an upright sprite — what a UI image needs, since an image's two corners cannot say a
   rotation. It was a copy in the editor's thumbnail code first.
-- `presentation/` — `Presentation`, ties a window to a swapchain/surface for presenting frames.

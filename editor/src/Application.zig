@@ -14,6 +14,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const engine = @import("egg-9");
+const application = @import("application");
 const imgui = @import("imgui_integration");
 const game = @import("game");
 const options = @import("editor_options");
@@ -45,12 +46,12 @@ const math = engine.math;
 
 const Application = @This();
 
-pub const config = engine.application.Config{
+pub const config = application.Config{
     .window_system = .{ .glfw = .{} },
     .gpu = .{ .rendering = true, .presentation = true },
 };
 
-pub const RuntimeContext = engine.application.RuntimeContext(config);
+pub const RuntimeContext = application.RuntimeContext(config);
 /// The game this editor is built for, on the editor's own platform. Checked against the interface here,
 /// so a game that cannot be hosted fails with a sentence naming what it lacks.
 pub const Game = game.Game;

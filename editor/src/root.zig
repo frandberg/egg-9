@@ -1,5 +1,5 @@
 const std = @import("std");
-const engine = @import("egg-9");
+const application = @import("application");
 const Application = @import("Application.zig");
 const log = @import("log.zig");
 
@@ -7,7 +7,7 @@ const log = @import("log.zig");
 /// runtime forwards this from the app's root (`src/runtime/CLAUDE.md`).
 pub const std_options: std.Options = .{ .logFn = log.logFn };
 
-pub const app_desc = engine.application.Desc{
+pub const app_desc = application.Desc{
     .application = Application,
     .config = Application.config,
 };

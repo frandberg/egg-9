@@ -1,12 +1,13 @@
 const std = @import("std");
 const glfw = @import("glfw_api");
 const core = @import("core");
+const config = @import("config");
 const WindowSystem = core.WindowSystem;
 
-pub const WindowSystemBackend = union(core.WindowSystemApi) {
+pub const WindowSystemBackend = union(config.WindowSystemApi) {
     glfw: glfw.Backend,
 
-    pub fn init(allocator: std.mem.Allocator, api: core.WindowSystemApi) !WindowSystemBackend {
+    pub fn init(allocator: std.mem.Allocator, api: config.WindowSystemApi) !WindowSystemBackend {
         return switch (api) {
             .glfw => .{ .glfw = try glfw.Backend.init(allocator) },
         };

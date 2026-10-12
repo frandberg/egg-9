@@ -16,8 +16,8 @@ implements.
     never quits — Escape returns `.quit` from `update`, and the host decides what that means. Game data
     (camera, live world, physics, renderer) lives here, owned by the game. The asset *manager* does
     not: the game names assets by uuid and reaches them through `services.assets`.
-  - **The program is `src/root.zig`: the engine's default shell around the game** —
-    `engine.game.Shell` with the platform config, the window and the scene to start in, wrapped as
+  - **The program is `src/root.zig`: the default shell around the game** —
+    the `shell` module's `Shell` with the platform config, the window and the scene to start in, wrapped as
     `app_desc` for the runtime. The shell owns the window and surface, loads the scene asset, feeds
     the game every event its window gets (`engine.game.Hosted`) and the window's framebuffer size, renders it to the surface,
     and quits. Nothing in it is sandbox-specific beyond those four values, which is

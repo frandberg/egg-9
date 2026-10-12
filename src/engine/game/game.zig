@@ -3,7 +3,7 @@
 //! **The game** is logic over a live world it builds from an authored scene. It is handed what it may
 //! use — `Services`, an `Input`, an output to draw into — and never creates a window, never quits the
 //! process, and never sees the `RuntimeContext`. **The host** owns everything else: the window, which
-//! scene, whose input, when to call `update`. `Shell` is the host every game can run in alone; the
+//! scene, whose input, when to call `update`. `shell.Shell` (its own module) is the host every game can run in alone; the
 //! editor is another, playing the scene it is editing, paused or stepped as it likes.
 //!
 //! A game is a struct type declaring:
@@ -19,27 +19,23 @@
 //!
 //! **Not generic over the app's `Config`.** It was — `Game(config)` — only because `Assets` was, and
 //! that made the same game a different type under every config that differed in anything. A game is
-//! one type now; what a host's platform can do is the host's to check (`Shell` refuses a config
+//! one type now; what a host's platform can do is the host's to check (the shell refuses a config
 //! without rendering), and an asset kind the platform lacks fails at its load (`core.Assets`).
 //!
 //! **Plain verbs, not `on*`.** The prefix is reserved for what the runtime invokes through
-//! `core/application/reflect.zig`; a host calls these directly, and when — or whether — is its call.
+//! `application.reflect`; a host calls these directly, and when — or whether — is its call.
 
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 const scene = @import("../scene/scene.zig");
 
-/// The default host: an `Application` that runs one game alone in a window. See `Shell.zig`.
-pub const Shell = @import("Shell.zig").Shell;
-pub const ShellDesc = @import("Shell.zig").Desc;
-
 /// What a game may use: memory, I/O, the device and the assets. Deliberately not the window system or
 /// presentation — a game that could open a window or quit the process could not be hosted.
 ///
-/// A plain struct the host fills in, rather than something built from a `RuntimeContext`: the shell is
-/// then the only engine code that names the context, and a host that is not an app at all — a test, a
-/// replay tool — can run a game too.
+/// A plain struct the host fills in, rather than something built from a `RuntimeContext`: no engine code
+/// names the runtime contract at all (the shell is a module of its own, above both), and a host that is
+/// not an app — a test, a replay tool — can run a game too.
 pub const Services = struct {
     allocator: std.mem.Allocator,
     io: std.Io,

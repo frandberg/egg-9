@@ -1,6 +1,6 @@
 //! Which window each presented surface shows — what lets the runtime keep a surface its window's size.
 //!
-//! The runtime creates every surface (`core.Presentation.createSurfaceForWindow`), so it knows the
+//! The runtime creates every surface (`application.Presentation.createSurfaceForWindow`), so it knows the
 //! pairing; this is that knowledge kept. On a window's resize the runtime resizes each of its
 //! surfaces before the app hears of it (`runtime.zig`).
 

@@ -17,7 +17,6 @@ pub const Gpu = Core.Gpu;
 pub const rendering = Core.rendering;
 pub const Frame = Core.rendering.Frame;
 pub const CommandBuffer = Core.rendering.CommandBuffer;
-pub const Presentation = Core.Presentation;
 /// The asset vocabulary a game uses: handles, kinds and the formats it reads — atlas layouts, tilemaps,
 /// the shader and texture metadata.
 ///
@@ -41,11 +40,6 @@ pub const asset = struct {
     pub const MetaData = asset_module.MetaData;
 };
 pub const camera = @import("camera/camera.zig");
-
-/// The app interface: `Config`, `Desc`, `RuntimeContext` and the `on*` method set a concrete
-/// `Application` implements. One path to each — the flat `engine.Config`/`engine.RuntimeContext`
-/// aliases that used to sit here were a second spelling of these with no reader.
-pub const application = Core.application;
 
 /// A loaded sprite atlas: page texture plus normalised sprite rects. Reached through
 /// `ctx.assets().atlas(handle)`.

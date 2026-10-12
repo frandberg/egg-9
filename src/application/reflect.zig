@@ -1,8 +1,10 @@
 const std = @import("std");
 
-const Frame = @import("../renderer/Frame.zig");
-const WindowSystem = @import("../window_system/WindowSystem.zig");
+const core = @import("core");
 const interface = @import("interface.zig");
+
+const Frame = core.rendering.Frame;
+const WindowSystem = core.WindowSystem;
 
 pub fn applicationFor(comptime config: interface.Config, comptime App: type) interface.Application(config) {
     const Thunks = GenThunks(config, App);

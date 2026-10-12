@@ -1,5 +1,7 @@
 const std = @import("std");
 const core = @import("core");
+const config_module = @import("config");
+const application = @import("application");
 const window_system_backend = @import("Platform/window_system_backend.zig");
 const gpu_backend = @import("Platform/gpu_backend.zig");
 const presentation = @import("presentation.zig");
@@ -9,7 +11,7 @@ const shutdown = @import("shutdown.zig");
 const SurfacePairs = @import("SurfacePairs.zig");
 const InputState = core.InputState;
 
-pub const Config = core.Config;
+pub const Config = application.Config;
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const GpuBackend = gpu_backend.GpuBackend;
@@ -30,7 +32,7 @@ pub fn Runtime(comptime config: Config) type {
 
         fixed_time_step: std.Io.Duration = .fromNanoseconds(@divTrunc(std.time.ns_per_s, 60)),
         is_running: std.atomic.Value(bool) = .init(true),
-        controls: core.RuntimeControls,
+        controls: application.RuntimeControls,
         input_state: InputState = .{},
         shutdown: shutdown.State = .{},
 
@@ -45,8 +47,8 @@ pub fn Runtime(comptime config: Config) type {
         /// without the app forwarding it (`SurfacePairs`).
         surfaces: if (config.enablePresentation()) SurfacePairs else void = if (config.enablePresentation()) .{} else {},
 
-        pub const Application = core.application.Application(config);
-        pub const RuntimeContext = core.RuntimeContext(config);
+        pub const Application = application.Application(config);
+        pub const RuntimeContext = application.RuntimeContext(config);
 
         pub const Desc = struct {
             fixed_time_step: std.Io.Duration = .fromNanoseconds(@divTrunc(std.time.ns_per_s, 60)),
@@ -70,8 +72,8 @@ pub fn Runtime(comptime config: Config) type {
             const runtime = try allocator.create(Self);
             errdefer allocator.destroy(runtime);
 
-            const window_system_api: ?core.WindowSystemApi = if (config.window_system) |ws| std.meta.activeTag(ws) else null;
-            const gpu_api: ?core.GpuApi = if (config.gpu) |gfx| std.meta.activeTag(gfx.backend) else null;
+            const window_system_api: ?config_module.WindowSystemApi = if (config.window_system) |ws| std.meta.activeTag(ws) else null;
+            const gpu_api: ?config_module.GpuApi = if (config.gpu) |gfx| std.meta.activeTag(gfx.backend) else null;
 
             // Everything that owns nothing yet, so the fields below can be filled in place. `is_running`
             // in particular has to hold its initial value before `shutdown.install` takes its address —
@@ -81,7 +83,7 @@ pub fn Runtime(comptime config: Config) type {
                 .allocator = allocator,
                 .io = io,
                 .environ = environ,
-                .application = core.application.reflect.applicationFor(config, App),
+                .application = application.reflect.applicationFor(config, App),
                 .application_state = null,
                 .frame_arena = undefined,
                 .fixed_time_step = desc.fixed_time_step,

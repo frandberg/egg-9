@@ -17,7 +17,7 @@ const asset = @import("asset");
 const Gpu = core.Gpu;
 const ImageLoader = @import("ImageLoader.zig");
 
-pub const Config = core.Config;
+pub const Config = @import("config").Config;
 
 /// The resource an asset became. Access returns these directly, so nothing on the read path has to
 /// consult the manifest.

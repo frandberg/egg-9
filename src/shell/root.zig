@@ -1,8 +1,16 @@
+//! The default program around a game: `Shell(desc)` runs one game alone in a window.
+//!
+//! A module of its own because it is the one piece that needs both sides: the engine's game interface
+//! (`egg-9`) and the runtime's application contract (`application`). In the engine, the engine would
+//! name the runtime's contract; in `application`, the runtime would depend on the engine. Above both,
+//! neither does. See `CLAUDE.md` beside this file.
+
 const std = @import("std");
-const core = @import("core");
-const asset = @import("asset");
-const game = @import("game.zig");
-const scene = @import("../scene/scene.zig");
+const engine = @import("egg-9");
+const application = @import("application");
+
+const game = engine.game;
+const scene = engine.scene;
 
 /// What a shell runs and how.
 pub const Desc = struct {
@@ -10,10 +18,10 @@ pub const Desc = struct {
     game: type,
     /// The app's platform: a window system, and a GPU with rendering and presentation — a game draws,
     /// so a shell refuses a config without them.
-    config: core.Config,
-    window: core.WindowSystem.WindowSpec,
+    config: application.Config,
+    window: engine.WindowSystem.WindowSpec,
     /// The scene the game starts in, loaded from the built assets.
-    scene: asset.SceneHandle,
+    scene: engine.asset.SceneHandle,
 };
 
 /// The program that runs one game alone: an `Application` owning a window and its surface, which loads
@@ -28,16 +36,13 @@ pub const Desc = struct {
 /// **Not the window helper this engine retired.** `WindowView` was plumbing *inside* an app, bundling
 /// a window with the renderer an app drew through; the app it served was still the game. A shell is the
 /// whole program around a game that has no window of its own — the part every game writes identically.
-///
-/// Names `RuntimeContext`, which the game interface deliberately does not (`Services` is plain fields):
-/// if root `CLAUDE.md` priority 4 moves that type into `runtime`, this moves with it.
 pub fn Shell(comptime desc: Desc) type {
     const Game = desc.game;
     comptime game.validate(Game);
     if (comptime !(desc.config.enableRendering() and desc.config.enablePresentation())) {
-        @compileError("engine.game.Shell: a game draws to its window, so the config needs a GPU with rendering and presentation");
+        @compileError("shell.Shell: a game draws to its window, so the config needs a GPU with rendering and presentation");
     }
-    const RuntimeContext = core.RuntimeContext(desc.config);
+    const RuntimeContext = application.RuntimeContext(desc.config);
 
     return struct {
         const Self = @This();
@@ -45,8 +50,8 @@ pub fn Shell(comptime desc: Desc) type {
         pub const config = desc.config;
 
         runtime_ctx: RuntimeContext,
-        window: core.WindowSystem.WindowHandle,
-        surface: core.Gpu.SurfaceHandle,
+        window: engine.WindowSystem.WindowHandle,
+        surface: engine.Gpu.SurfaceHandle,
         /// The game, fed every event the window gets: alone in its window, everything is its.
         hosted: game.Hosted(Game),
 
@@ -86,7 +91,7 @@ pub fn Shell(comptime desc: Desc) type {
             }
         }
 
-        pub fn onEvent(self: *Self, event: core.WindowSystem.Event) !void {
+        pub fn onEvent(self: *Self, event: engine.WindowSystem.Event) !void {
             self.hosted.feed(event);
             switch (event) {
                 .window_quit => self.runtime_ctx.quit(),
@@ -94,7 +99,7 @@ pub fn Shell(comptime desc: Desc) type {
             }
         }
 
-        pub fn onRender(self: *Self, frame: core.rendering.Frame) !void {
+        pub fn onRender(self: *Self, frame: engine.rendering.Frame) !void {
             try self.hosted.render(frame, .{ .surface = self.surface });
         }
     };

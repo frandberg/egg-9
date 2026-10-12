@@ -197,12 +197,18 @@ math, utils                     leaf modules — no engine dependencies
   └─ core                       backend-agnostic interfaces (src/core/)
        └─ engine ("egg-9")      camera/rendering/scenes/physics, built on core interfaces
             └─ imgui_integration Dear ImGui on core + engine (src/imgui/)
-            └─ sandbox          sample game (engine.game), run alone by the engine's default shell
+            └─ sandbox game     sample game (engine.game)
+       └─ application           the runtime↔program contract: Desc, RuntimeContext, Presentation
+            └─ shell            the default program around a game (above engine and application)
+                 └─ sandbox     the sandbox program: its game in a shell
             └─ editor           scene editor app, on imgui_integration; hosts the sandbox's game
 
 glfw_api, vulkan_api            concrete backend implementations of core interfaces
-       └─ runtime                glues backends + core + an Application into one executable
+       └─ runtime                glues backends + core + an application into one executable
 ```
+
+The engine never names `application`, and the runtime never names the engine: `shell` is the one
+piece that needs both, so it sits above them (`src/shell/CLAUDE.md`).
 
 ### Where the rules live
 
@@ -210,14 +216,17 @@ Each module's rationale lives in a `CLAUDE.md` beside the code it constrains. Th
 when something in their tree enters context, so a change planned from the repo root sees this file
 and nothing else — **read the ones your change touches before you edit anything.**
 
-- `src/core/CLAUDE.md` — the backend-agnostic contract: the `Application` interface and
-  `RuntimeContext`, `Gpu.Context`, the `Assets` service, the `Frame`/`CommandBuffer` recording
-  API, the window-system and input vocabulary. Read it before changing any interface an app or a
-  backend sees.
+- `src/core/CLAUDE.md` — the backend-agnostic contract: `Gpu.Context`, the `Assets` service, the
+  `Frame`/`CommandBuffer` recording API, the window-system and input vocabulary. Read it before
+  changing any interface a game, an app or a backend sees.
+- `src/application/CLAUDE.md` — the runtime↔program contract: the `Application` interface,
+  `RuntimeContext`, `Presentation`, and why it is a module of its own.
+- `src/shell/CLAUDE.md` — the default program around a game, and why it sits above both the engine
+  and the contract.
 - `src/engine/CLAUDE.md` — `Renderer2D` and its private passes in `renderer2d/` (immediate sprite
   submission, the depth sort, capacity growth, view culling, background layers, the blit, the scene
   images it owns and sizes from its output), the cameras and controllers, scenes, entities, physics,
-  the hostable-game interface and its default shell (`game/`), and what the engine facade exports. The largest of these; read it before touching any
+  the hostable-game interface (`game/`), and what the engine facade exports. The largest of these; read it before touching any
   render path.
 - `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
   residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
@@ -365,7 +374,7 @@ made, and add a line here with it.
     rename: once compute exists they are what tells a `GraphicsDesc` from a `ComputeDesc`, so a
     blanket rename would have erased the one distinction the word still carries.
 - **`on*` is the callback convention, not a synonym for "render-ish".** It is reserved for the
-  methods `core/application/reflect.zig` invokes on an app — `onInit`/`onUpdate`/`onEvent`/`onRender`
+  methods `application.reflect` invokes on an app — `onInit`/`onUpdate`/`onEvent`/`onRender`
   — where the prefix is the signal that something *else* drives the call. A method the app calls
   itself is named for what it does: `Renderer2D.render`, and its passes' `render`s. Two of those were
   `onRender` and neither was ever a callback, which made `onRender` mean two different things
@@ -440,7 +449,7 @@ Also done: **the game split from the program that hosts it** (`engine.game`; des
 options in `docs/design/game-shell.md`). A game is a type: logic over a live world it
 builds from a scene it is lent, handed `Services` (allocator, io, device, assets — no window system),
 an `Input` and an output, and asking its host for what it cannot do (`Request.quit`). Its default
-host is `engine.game.Shell`, the whole sandbox program now; the editor is a second host and plays
+host is the `shell` module's `Shell`, the whole sandbox program now; the editor is a second host and plays
 the scene being edited, unsaved edits included, with pause, step and stop. What it took: asset loads
 are counted, so a game and the editor can hold one atlas (`src/core/CLAUDE.md`); the input fold moved
 into `core` so a host can feed its own (`InputState`), and `Input.setCursorMode` went;
@@ -517,6 +526,13 @@ between fixed steps for displays faster than the step rate, and crush reporting 
 platform exists. Speculative contacts, sub-stepping (`substeps`, the accuracy knob), internal-face
 culling for tiled floors and a randomized invariant suite are done.
 
+Also done: **the runtime↔program contract left `core`** — `Application`, `RuntimeContext`,
+`Desc` and `Presentation` are the `application` module, and the default shell is a module of its own
+(`shell`) above both it and the engine, so neither names the other. Not into `runtime`, as this list
+once proposed: every program would then import the backends to name its context. That also means
+`RuntimeContext` cannot hold the runtime's concrete types, so `Assets` stays an interface — see
+`src/application/CLAUDE.md`.
+
 Undone, roughly in the order they unblock each other:
 
 1. **Text**, which is an atlas plus glyph metrics plus a layout pass. The atlas half now exists.
@@ -531,15 +547,7 @@ Undone, roughly in the order they unblock each other:
    and deciding how the app's update and render work hand off. The *render* side of that is now
    localized: `RenderContext.command_pool` is the one place a per-thread pool has to appear, rather
    than every render system's `init`.
-4. **Move `Application`/`RuntimeContext` out of `core` into `runtime`.** The asset manager already
-   went; this is the obvious next one. It would let `RuntimeContext` hold concrete runtime types
-   directly, so `Assets` would no longer need a `core`-level vtable for the sake of one
-   implementation. Pure cleanup — nothing is blocked on it, and since the architecture cleanup no game
-   names a `Config` either. `engine.game.Shell` is the one engine type that names `RuntimeContext`
-   (`game.Services` deliberately does not), so its home is the decision that comes with the move:
-   **a module above both engine and runtime**, not the runtime itself, which would then know game
-   types against its own rule.
-5. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
+4. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is only a startup transient rather than a steady-state signal.
    - **This is where an `onSceneLoad` callback belongs, and not before.** It was proposed while scenes
      became assets and declined: `loadScene` is synchronous, so whoever asks — the game's shell, now

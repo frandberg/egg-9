@@ -84,7 +84,8 @@ pub fn add(
         .target = target,
         .optimize = optimize,
         .imports = &.{
-            .{ .name = "egg-9", .module = engine_modules.engine },
+            .{ .name = "application", .module = engine_modules.application },
+            .{ .name = "shell", .module = engine_modules.shell },
             .{ .name = "game", .module = game_module },
             .{ .name = "asset_names", .module = asset_names },
         },

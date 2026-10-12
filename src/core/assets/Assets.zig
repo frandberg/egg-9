@@ -14,7 +14,7 @@
 //!   a game that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
 //!   The error fails at the load that should not have happened.
 //!
-//! Modelled on `core.Presentation`: a fat pointer whose implementation lives in `src/runtime/`
+//! Modelled on `application.Presentation`: a fat pointer whose implementation lives in `src/runtime/`
 //! (`runtime/AssetManager/Manager.zig`, `Manager.assets()`). `core` cannot import `runtime`, so the
 //! interface has to live here even though there is exactly one implementation.
 //!

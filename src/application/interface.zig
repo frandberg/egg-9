@@ -2,14 +2,16 @@ const std = @import("std");
 const builtin = @import("builtin");
 const utils = @import("utils");
 
-const Frame = @import("../renderer/Frame.zig");
-const WindowSystem = @import("../window_system/WindowSystem.zig");
-const Gpu = @import("../gpu/gpu.zig");
-const Presentation = @import("../presentation/Presentation.zig");
-const Input = @import("../input/Input.zig");
-const Assets = @import("../assets/Assets.zig");
-const AssetEdits = @import("../assets/AssetEdits.zig");
+const core = @import("core");
 const config = @import("config");
+
+const Frame = core.rendering.Frame;
+const WindowSystem = core.WindowSystem;
+const Gpu = core.Gpu;
+const Input = core.Input;
+const Assets = core.Assets;
+const AssetEdits = core.AssetEdits;
+const Presentation = @import("Presentation.zig");
 
 pub const Config = config.Config;
 

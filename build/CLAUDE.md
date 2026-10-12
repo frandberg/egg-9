@@ -13,7 +13,7 @@ by relative path.
   not compile without them** — completing it anywhere else means handing out a broken module.
   `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
   resolves it by name the way a consumer would. Besides the modules an app links (`engine`,
-  `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler` and `asset_tool` the asset
+  `application`, `shell`, `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler` and `asset_tool` the asset
   pipeline drives, and test roots that need `createModules`' private imports (`asset_ops`, `math`,
   `runtime_tests`, `gpu_tests`).
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every

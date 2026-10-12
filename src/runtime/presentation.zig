@@ -1,10 +1,11 @@
-//! The presentation service an app sees (`core.Presentation`): surfaces for its windows, which the
+//! The presentation service an app sees (`application.Presentation`): surfaces for its windows, which the
 //! runtime owns from creation to destruction — including keeping each one its window's size
 //! (`SurfacePairs`, `runtime.zig`).
 
 const core = @import("core");
+const application = @import("application");
 
-pub fn create(comptime Runtime: type, comptime config: core.Config, runtime: *Runtime) core.Presentation {
+pub fn create(comptime Runtime: type, comptime config: application.Config, runtime: *Runtime) application.Presentation {
     if (config.gpu == null or !comptime config.gpu.?.enablePresentation() or config.window_system == null) {
         @compileError("Presentation requires gpu, presentation, and window system to be configured.");
     }
@@ -14,9 +15,9 @@ pub fn create(comptime Runtime: type, comptime config: core.Config, runtime: *Ru
     };
 }
 
-fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
+fn Adapter(comptime Runtime: type, comptime config: application.Config) type {
     return struct {
-        const vtab = core.Presentation.VTab{
+        const vtab = application.Presentation.VTab{
             .createSurfaceForWindow = &createSurfaceForWindow,
             .destroySurface = &destroySurface,
         };

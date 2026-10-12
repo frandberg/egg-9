@@ -52,6 +52,7 @@ pub fn add(
 
     const imports = [_]std.Build.Module.Import{
         .{ .name = "egg-9", .module = engine_modules.engine },
+        .{ .name = "application", .module = engine_modules.application },
         .{ .name = "imgui_integration", .module = engine_modules.imgui },
         .{ .name = "game", .module = project.game_module },
         // The authoring formats — the registry the asset catalog reads — which the engine facade does

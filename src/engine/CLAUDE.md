@@ -365,8 +365,8 @@ keeps one out: it decides something only the game can — which is why there is 
   renderer was handed its output per frame, what was left was creating a window and a surface — two
   calls an app makes directly (the editor does), now that the runtime keeps a surface its window's
   size. The
-  window came back as a whole program, not a helper: `game.Shell` is the app around a game that has
-  no window of its own — see `game/` below for why that is a different thing.
+  window came back as a whole program, not a helper: the `shell` module's `Shell` is the app around a
+  game that has no window of its own — see `src/shell/CLAUDE.md` for why that is a different thing.
 - **`AssetSet.zig` is asset *ownership*, for every kind.** `Assets` counts loads, so every load needs
   exactly one unload, and an extra one frees an asset another owner is using (`src/core/CLAUDE.md`).
   The set holds one reference per asset however often it is loaded through it, and `deinit` gives back
@@ -474,10 +474,9 @@ keeps one out: it decides something only the game can — which is why there is 
     entry would need `char_input`, and that is when an `event` method earns its place.
 - **`Services` is a plain struct the host fills in: allocator, io, the device and the assets** — not
   the window system, not presentation, so the interface itself keeps a game from opening a window or
-  quitting. Deliberately not built from a `RuntimeContext`, so the shell is the only engine code
-  that names the context — which matters for root `CLAUDE.md` priority 4: if `RuntimeContext` moves
-  into `runtime`, the engine can no longer name it, the shell moves with it, and the game interface
-  is untouched. It also keeps a game hostable by something that is not an app (a test, a replay).
+  quitting. Deliberately not built from a `RuntimeContext`, so no engine code names the runtime's
+  contract at all — the shell, the one host that needs both, is a module above the two
+  (`src/shell/`). It also keeps a game hostable by something that is not an app (a test, a replay).
 - **`check`/`validate`: the interface is checked formally**, with a sentence naming what is missing
   or mistyped and the exact signature expected. Two hosts call the same methods, so a mismatch should
   fail at the host's door rather than three generics deep. `check` returns the message instead of
@@ -486,7 +485,7 @@ keeps one out: it decides something only the game can — which is why there is 
 - **A game is one type, not a function of the app's `Config`.** It was `Game(config)`, only because
   `core.Assets` was generic, which made the same game a different type under every config. `Assets`
   is one type now (`src/core/CLAUDE.md`), and what a host's platform must offer is the host's to
-  check: `Shell` refuses a config without rendering and presentation, which `Services` used to.
+  check: the shell refuses a config without rendering and presentation, which `Services` used to.
 - **`Hosted(Game)` is a game as a host runs it**: the game, the input it reads, and whether it is
   paused. `feed` folds an event the host routed to it into the game's own `InputState`; `tick` updates
   unless paused (or stepping once) and **clears the edges after every tick, paused or not**; `render`;
@@ -499,26 +498,8 @@ keeps one out: it decides something only the game can — which is why there is 
     (harmless here, as for `check`: the subject is the host's control flow), each rule inverted.
   - **The input is the game's own, not the runtime's**, so a host decides what reaches the game: the
     editor routes only viewport input to it; the shell feeds it every event its window gets.
-- **`Shell` (`game/Shell.zig`) is the default host: the program that runs one game alone.** An
-  `Application` owning a window and its surface, which loads the scene asset, lends it to `init`,
-  feeds its `Hosted` game every event and the window's framebuffer size, renders the game to the
-  surface and quits on the window closing or a `.quit` request. The
-  sandbox's whole program is one `Shell(...)` (`sandbox/src/root.zig`).
-  - **A provided default, not a requirement.** It is written against the game's public interface
-    only, so a project wanting more of a program — a menu before the game, fullscreen, a second
-    window — writes its own the same way. The editor is the second host: it instantiates and
-    validates the same game type to play the scene it is editing (`editor/CLAUDE.md`).
-  - **It is not `WindowView` again.** That was plumbing *inside* an app, bundling a window with the
-    renderer the app drew through, while the app itself was still the game. A shell is the whole
-    program around a game that has no window — the part every game writes identically. It passes the
-    rule this file's helpers section sets: the same code in every app, and getting it wrong fails
-    silently. (Forwarding resizes to the surface was its clearest instance; the runtime does that now,
-    for every app.)
-  - **It is the only engine code that names `RuntimeContext`.** If root `CLAUDE.md` priority 4 moves
-    that type into `runtime`, the engine can no longer name it and `Shell` moves with it; the game
-    interface does not change.
-  - Smoke-tested through the sandbox, and by a temporary probe in the game returning `.quit` after
-    120 frames — the program exited through the request.
+- **The default host, `Shell`, is not here**: it is the `shell` module (`src/shell/CLAUDE.md`),
+  above both the engine and the runtime's contract, so no engine code names `RuntimeContext`.
 
 ## physics/
 

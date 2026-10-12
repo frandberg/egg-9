@@ -1,15 +1,16 @@
 const std = @import("std");
 const core = @import("core");
+const config = @import("config");
 const Gpu = core.Gpu;
 const vulkan = @import("vulkan_api");
 const install_options = @import("install_options");
 
-pub const Bootstrap = union(core.GpuApi) {
+pub const Bootstrap = union(config.GpuApi) {
     vulkan: vulkan.Loader,
 
     pub fn init(
-        api: core.GpuApi,
-        window_system_api: ?core.WindowSystemApi,
+        api: config.GpuApi,
+        window_system_api: ?config.WindowSystemApi,
         allocator: std.mem.Allocator,
         environ: *std.process.Environ.Map,
     ) !Bootstrap {
@@ -32,11 +33,11 @@ pub const Bootstrap = union(core.GpuApi) {
 };
 
 pub fn GpuBackend(
-    comptime config: Gpu.Config,
+    comptime gpu_config: Gpu.Config,
 ) type {
-    return union(core.GpuApi) {
-        const VulkanBackend = switch (config.backend) {
-            .vulkan => vulkan.Backend(config),
+    return union(config.GpuApi) {
+        const VulkanBackend = switch (gpu_config.backend) {
+            .vulkan => vulkan.Backend(gpu_config),
         };
         vulkan: VulkanBackend,
 
@@ -45,7 +46,7 @@ pub fn GpuBackend(
         pub fn init(
             allocator: std.mem.Allocator,
             bootstrap: Bootstrap,
-            window_system_api: ?core.WindowSystemApi,
+            window_system_api: ?config.WindowSystemApi,
             environ: *std.process.Environ.Map,
         ) !Self {
             return switch (bootstrap) {

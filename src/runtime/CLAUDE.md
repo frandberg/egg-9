@@ -5,7 +5,8 @@ layering diagram and the project-wide design principles; `src/core/CLAUDE.md` ho
 the runtime hands to an app.
 
 - `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc.config)` from the
-  `app` module's `app_desc` (an `Application.Desc { application, config, fixed_time_step }`) and runs
+  `app` module's `app_desc` (an `application.Desc { application, config, fixed_time_step }` — the
+  `application` module is the contract, `src/application/CLAUDE.md`) and runs
   it.
   - **The fixed time step is the app's** (`Desc.fixed_time_step`, 60 Hz by default): a game's physics is
     tuned to its step. `Runtime.Desc` had the field and `main` always passed the default, so no app

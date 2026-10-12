@@ -278,7 +278,7 @@ integration's rules.
   wrong thing to click. Smallest `z` is what is on top, since the renderer draws farthest first, and
   between equal depths the one submitted later. A click in the viewport goes through the image to a target pixel, then
   `Orthographic.screenToWorld`; outlines go the other way through `worldToScreen` and the image.
-- **It owns its window, surface and `Renderer2D`**, as `engine.game.Shell` owns a window and surface
+- **It owns its window, surface and `Renderer2D`**, as the `shell` module's `Shell` owns a window and surface
   for a game (whose renderer is the game's); the editor's renderer draws into the
   viewport's target.
 - **The camera is the viewport's**: the wheel zooms about the cursor (`PanZoom`'s anchor), a middle- or
@@ -289,7 +289,7 @@ integration's rules.
   Dragging a window's body does not move it (`config_windows_move_from_title_bar_only`): a drag in the
   viewport is the scene's.
 - **Play runs the game on the scene being edited, unsaved edits included** — the game's own type
-  (`Game`, from the `game` module), hosted the way `engine.game.Shell` hosts it alone. Play
+  (`Game`, from the `game` module), hosted the way the `shell` module's `Shell` hosts it alone. Play
   menu, or F5 to play and stop, F6 to pause and resume, F10 to step once while paused; Escape in the
   game stops it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
   `docs/design/game-shell.md`; it replaced an earlier plan for a physics-only preview with no game

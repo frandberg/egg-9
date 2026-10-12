@@ -9,6 +9,12 @@ const asset_pipeline = @import("../assets/assets.zig");
 /// on purpose: `App.create` resolves it by name, the same way a consumer would.
 pub const Modules = struct {
     engine: *std.Build.Module,
+    /// The runtime↔program contract (`src/application/`): what an app declares and what the runtime
+    /// hands it. The runtime imports it, and so does every program the runtime runs.
+    application: *std.Build.Module,
+    /// The default program around a game (`src/shell/`), above both `egg-9` and `application` — the
+    /// one piece that needs both, so neither has to name the other.
+    shell: *std.Build.Module,
     asset: *std.Build.Module,
     utils: *std.Build.Module,
     core: *std.Build.Module,
@@ -96,6 +102,16 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const core_import = std.Build.Module.Import{ .name = "core", .module = core };
 
+    // The contract between the runtime and the program it runs. Not part of `core`, which is the
+    // vocabulary engine code and games program against: neither ever names this.
+    const application = b.addModule("application", .{
+        .root_source_file = b.path("src/application/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ core_import, config_import, utils_import },
+    });
+    const application_import = std.Build.Module.Import{ .name = "application", .module = application };
+
     // The one GLSL compiler: the engine's internal shaders below, and an app's registry assets via
     // `Modules.shader_compiler`.
     // Host-targeted, not `target`: this runs *during* the build, so it has to be a binary the
@@ -130,6 +146,15 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // before they exist would hand out a broken module.
     attachInternalShaders(b, engine, shader_compiler, optimize);
     const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
+
+    // Above both the engine and the contract, so the module graph keeps the engine from naming the
+    // runtime's contract and the runtime from depending on the engine.
+    const shell = b.addModule("shell", .{
+        .root_source_file = b.path("src/shell/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ engine_import, application_import },
+    });
 
     //vulkan
     const vk_registry = b.dependency("vulkan_headers", .{}).path("registry/vk.xml");
@@ -185,7 +210,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/runtime/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ vulkan_api_import, glfw_api_import, core_import, math_import, asset_import, zigimg_import },
+        .imports = &.{ vulkan_api_import, glfw_api_import, core_import, math_import, asset_import, zigimg_import, application_import, config_import },
     });
 
     // `window_system_integration.zig` imports `glfw` unconditionally, and the zglfw *module* carries no
@@ -211,7 +236,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/runtime/tests.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ core_import, asset_import, math_import, zigimg_import, engine_import },
+        .imports = &.{ core_import, asset_import, math_import, zigimg_import, engine_import, config_import },
     });
 
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import, shader_compiler);
@@ -226,6 +251,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 
     return .{
         .engine = engine,
+        .application = application,
+        .shell = shell,
         .runtime_tests = runtime_tests,
         .imgui = imgui,
         .asset = assets,

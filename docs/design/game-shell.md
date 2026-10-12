@@ -1,6 +1,7 @@
 # Design: the game as a hostable piece, separate from the app that hosts it
 
-**Status:** implemented (2026-10-12): `engine.game` with its default `Shell`, the sandbox as
+**Status:** implemented (2026-10-12): `engine.game` with its default `Shell` (since moved to a
+`shell` module of its own, above the engine and the `application` contract), the sandbox as
 `Game` in a game module (once `Game(config)`; the config went with `Assets`'s genericity), and the editor's play mode. The rationale now lives beside the code
 — `src/engine/CLAUDE.md` (`game/`), `editor/CLAUDE.md` (play), `src/core/CLAUDE.md` (counted asset
 loads, `InputState` in `core`) and `src/imgui/CLAUDE.md` (`Gui.captures`, since folded into `core.InputState.forwards`); this file is the record of
@@ -16,7 +17,7 @@ the options weighed. How the "work this implies" questions were settled:
 - **Camera** — the game's own during play; detaching to the editor's is not done.
 - **Build contract** — the editor imports the whole game module (`Project.game_module`).
 - **Name** — `engine.game`, plain verbs, checked formally by `game.validate`.
-- **The shell** — `engine.game.Shell`, a provided default; the sandbox's program is one instance of it.
+- **The shell** — `engine.game.Shell` then, the `shell` module now; a provided default; the sandbox's program is one instance of it.
 
 Written at commit `5970525`, before any of it.
 
@@ -108,7 +109,7 @@ The editor cannot play the scene it is editing with the game's own code.
    the game type, as well as or including the components. Keep `scene_types.zig` importable on its
    own if possible.
 7. **A name for the interface.** Avoid the `on*` prefix: it is reserved for callbacks the runtime
-   invokes via `core/application/reflect.zig` (root `CLAUDE.md`). The host calls the game directly,
+   invokes via `application.reflect` (root `CLAUDE.md`). The host calls the game directly,
    so plain verbs. Decide whether the engine defines the interface formally, as a comptime-checked
    method set like `reflect.zig` does for `Application`, or just by convention.
 8. **The sandbox stays the feature test bed** (`sandbox/CLAUDE.md`): the shell should be tiny, and

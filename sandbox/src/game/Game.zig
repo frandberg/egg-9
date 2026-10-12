@@ -1,7 +1,7 @@
 //! The sandbox's game: a small platformer over a scene of components.
 //!
 //! A game, not a program (`engine.game`): it is handed services, input and an output, and never makes
-//! a window or quits the process. `engine.game.Shell` runs it alone (`sandbox/src/root.zig`); the
+//! a window or quits the process. The default shell (the `shell` module) runs it alone (`sandbox/src/root.zig`); the
 //! editor runs the same type to play the scene it is editing.
 
 const std = @import("std");

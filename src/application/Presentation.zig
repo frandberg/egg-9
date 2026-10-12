@@ -3,11 +3,12 @@
 //! **The surface's whole life is this service's.** An app creates one for its window and destroys it
 //! here; in between, the runtime keeps it the window's size, resizing it on `window_resized` before
 //! the app hears of the event — the app forwards nothing. `Gpu.Context` has no surface lifecycle, so
-//! a game holding the device cannot touch its host's surface. See `src/core/CLAUDE.md` for why this is
-//! the runtime's rather than every app's.
+//! a game holding the device cannot touch its host's surface. See `CLAUDE.md` beside this file for why
+//! this is the runtime's rather than every app's.
 
-const WindowSystem = @import("../window_system/WindowSystem.zig");
-const Gpu = @import("../gpu/gpu.zig");
+const core = @import("core");
+const WindowSystem = core.WindowSystem;
+const Gpu = core.Gpu;
 const WindowHandle = WindowSystem.WindowHandle;
 
 const Presentation = @This();
