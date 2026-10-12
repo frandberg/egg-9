@@ -77,8 +77,8 @@ writes.
 - A **default asset name** is derived from the source path when `--name` is omitted
   (`format/spec.zig:nameFromSourcePath`): for a shader the basename with dots replaced, because
   `triangle.vert` and `triangle.frag` differ only by extension; for anything else the basename
-  minus its extension. It reproduces four of the five names already in the sandbox registry, and
-  the fifth is why `--name` exists.
+  minus its extension. It reproduces five of the six names already in the sandbox registry, and
+  the sixth (`test_alpha_texture`) is why `--name` exists.
 - **`zig-clap` does the tokenizing**, as a host-tool dependency only — nothing at runtime uses it.
   It needs its own host-targeted module instance for the same reason `asset` and `utils` do, below.
 - **Why an executable and not a custom `Step`.** A custom step cannot import `asset` either —

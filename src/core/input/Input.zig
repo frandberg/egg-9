@@ -36,7 +36,8 @@ pub fn wasMouseButtonPressed(self: Input, button: MouseButton) bool {
     return self.vtab.wasMouseButtonPressed(self.ctx, button);
 }
 
-/// Cursor position in pixels from the window's top-left. Meaningless under `CursorMode.captured`,
+/// Cursor position from the window's top-left, in screen coordinates — not pixels on a high-DPI
+/// display; see `WindowSystem.Context.windowSize`. Meaningless under `CursorMode.captured`,
 /// where the cursor has no position — read `cursorDelta` instead.
 pub fn cursorPosition(self: Input) math.Vec2f {
     return self.vtab.cursorPosition(self.ctx);

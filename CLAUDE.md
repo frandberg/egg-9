@@ -10,25 +10,26 @@ exercise engine features. Zig `0.16.0` is required (see `build.zig.zon`).
 
 ## Build & run
 
-**One build script, two intended shapes.** `zig build` at the repo root builds the engine *and*
-the sandbox, so working on both together is a single command. That is a convenience of living in
+**One build script, two intended shapes.** `zig build` at the repo root builds the engine, the
+sandbox and the editor, so working on all of them together is a single command. That is a convenience of living in
 this repo — **not** how a real project consumes egg-9. A downstream project declares egg-9 in its
 `build.zig.zon` and reaches it with `@import("egg_9")` plus `b.dependency(...)`; that path is real
 and has been exercised end to end (the sandbox was briefly built that way, all install kinds
 included).
 
-To keep the in-repo shortcut honest, `sandbox/build.zig` still goes only through the engine's
-**public** build API — the same `App` and `assets` a consumer sees — never into `build/` internals.
-The only difference is how it gets hold of the engine: `Modules` passed in directly where a
-consumer would call `b.dependency`. If something the sandbox needs isn't reachable through
+To keep the in-repo shortcut honest, `sandbox/build.zig` and `editor/build.zig` go only through the
+engine's **public** build API — the same `App` and `assets` a consumer sees. The one difference is
+how they get hold of the engine: `Modules` passed in directly where a consumer would call
+`b.dependency`, which is why each imports `build/internal/modules.zig` — for that type and nothing
+else. If something the sandbox needs isn't reachable through
 `build.zig`'s `pub` declarations, that's a gap in the public surface.
 
-- `zig build` — build the engine and the sandbox app.
+- `zig build` — build the engine, the sandbox app and the editor.
 - `zig build sandbox` — build and run the sandbox app.
 - `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
   `assets/scenes/demo.json` in place; `-DEditorScene=<path>` picks another scene source.
-- `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math` and `asset_tool`/`asset_ops`
-  tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
+- `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math`, `asset_tool`/`asset_ops`,
+  asset-manager, `imgui_integration` and `opaque_pointer_fixup` tests (registry/manifest/atlas JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
   conversion, `BatchRenderer`'s draw order, quad packing, view culling and camera bounds, collision
   detection, vector/matrix/transform
@@ -85,7 +86,7 @@ consumer would call `b.dependency`. If something the sandbox needs isn't reachab
 - `zig build -DSBInstallKind=portable|dist` — build the sandbox for portable/dist installation. The
   two differ **only on macOS**, where `dist` bundles MoltenVK and `portable` links against a local
   Vulkan SDK install; on Windows and Linux they produce identical output, since neither bundles a
-  Vulkan library and neither installs sources.
+  Vulkan library and neither installs sources. `-DEDInstallKind=` is the same choice for the editor.
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
 
 There is no lint command configured in `build.zig`. Window, surface, swapchain and input have no
@@ -109,7 +110,9 @@ automated coverage; those are verified by building and smoke-testing the sandbox
 **Where a test file goes follows from what it tests, not from which tier it is in:**
 
 - **A test of a file's own logic sits in that file**, usually because it needs the file's private
-  declarations — `quadBounds`, `computeDrawOrder`, `isSrgb`. Every unit test today is this kind.
+  declarations — `quadBounds`, `computeDrawOrder`, `packQuad`. Most unit tests are this kind; the
+  exceptions are whole-format round trips that reach nothing private, which get a `*_test.zig` beside
+  the code (`scene/scene_test.zig`, `AssetManager/manager_test.zig`).
 - **A test that sets up real resources and checks behaviour through the public API gets its own
   file, inside the module it tests** — `src/vulkan/tests/`. These reach nothing private, so sitting
   beside the code buys nothing, and each one exercises several files at once; in place they had
@@ -122,7 +125,7 @@ automated coverage; those are verified by building and smoke-testing the sandbox
 
 The rules that come with it:
 
-- **Don't fake `Gpu.Context` or `CommandBuffer`.** They are 39 and 14 non-optional vtable
+- **Don't fake `Gpu.Context` or `CommandBuffer`.** They are 40 and 16 non-optional vtable
   entries, so a fake is a compile error after every interface change; handles are minted *above* the
   vtable (`Buffer.Handle.next()`), so a fake needs a handle-keyed store before a second call means
   anything; and the subtle parts — which `destroy*` calls stall, which writes need a frame slot — are
@@ -254,14 +257,14 @@ made, and add a line here with it.
     cross-package by construction.
 
 - **Shader compilation** — `mr_glsl` (a pinned URL dep) is the one GLSL→SPIR-V compiler, used by
-  both the asset pipeline and the engine's internal `batch.vert`/`batch.frag`. It builds glslang and
+  the asset pipeline, the engine's internal shaders and `imgui_integration`'s. It builds glslang and
   SPIRV-Tools from source, so `zig build` needs no Vulkan SDK installed. It has no runtime role,
   but it **is** installed: `std.Build.Dependency.artifact` only searches a dependency's *install*
   steps, so an artifact that is never installed is invisible downstream. That is what makes
   `assets.Tools.get(dep)` possible. The cost is a compiler binary in `zig-out/bin/` even for a dist
   build — outside the `.app` bundle, so it isn't shipped with the app itself.
-  - `build/internal/shaders.zig:compileShader` is the **single** place shader flags are decided, and both
-    callers go through it. They used to disagree: engine shaders were built `--target Vulkan-1.3`
+  - `build/internal/shaders.zig:compileShader` is the **single** place shader flags are decided, and every
+    caller goes through it. They used to disagree: engine shaders were built `--target Vulkan-1.3`
     (SPIR-V 1.6) while asset shaders ran a different compiler entirely and silently got its Vulkan
     1.0 default.
   - It has to stay a separate executable. build.zig's own binary is linked before `build()` runs,

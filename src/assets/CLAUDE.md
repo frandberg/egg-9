@@ -11,9 +11,10 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   `std`: a named module cannot be injected into it, because modules only exist once `build()`
   runs. The invariant is what lets the build graph *share* `Kind`, `MetaData`, `AssetSpec` and the
   artifact-path scheme instead of re-implementing them. Check with
-  `grep -rn '@import("' src/assets/format/ | grep -v '\.zig")'` — it must report nothing but `std`.
+  `grep -rn 'const .* = @import' src/assets/format/ | grep -v '"std"' | grep -v '\.zig")'` — it
+  must report nothing (the older pattern matched comments; see `format/format.zig`).
   Formats only: *producing* artifacts is not here — see `build/assets/assets.zig`.
-- **Everything above `format/` — `Uuid`, the handles, `Registry`, `Manifest` — imports `utils`,
+- **Everything above `format/` — the handles, `Registry`, `Manifest` — imports `utils` (for `Uuid`),
   so the build graph cannot see it at all.** It reaches those through `asset_tool` instead; see
   `src/tools/asset_tool/CLAUDE.md`. The directory split is what makes the purity rule checkable
   with one grep rather than being a claim about a file list.

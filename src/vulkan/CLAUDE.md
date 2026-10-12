@@ -125,7 +125,7 @@ two concrete backends (e.g. Vulkan WSI ↔ GLFW) across what would otherwise be 
     `host_access_random`, which gets memory the CPU can read at normal speed — cached where the device
     has it, so `readbackBytes` calls `vmaInvalidateAllocation` before handing out the mapping (a no-op
     on coherent memory, required on non-coherent). Relaxing `.host_visible` instead would have cost
-    every staging page and dynamic vertex buffer their write-combined memory for the sake of one
+    every staging page and dynamic quad buffer their write-combined memory for the sake of one
     screenshot path. `Buffer.host_readable` is what lets `readbackBytes` refuse any other mapping.
   - **The copy is a `CommandBuffer` call because only the recorder knows the frame slot.** An
     offscreen target is one image per slot; a copy issued through `Context` after the fact would read

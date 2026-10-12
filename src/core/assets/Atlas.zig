@@ -111,7 +111,8 @@ pub fn find(self: Atlas, name: []const u8) ?u32 {
     return self.layout.find(name);
 }
 
-/// The sandbox's own test atlas, so these expectations and what renders cannot drift apart.
+/// The frame-shapes fixture (`frame_shapes_test_atlas.json`): plain, trimmed, rotated, and rotated-and-
+/// trimmed frames, the conventions this engine picks rather than reads from the format.
 const test_layout_json = @embedFile("atlas_test_layout");
 
 fn testAtlas(allocator: std.mem.Allocator) !Atlas {

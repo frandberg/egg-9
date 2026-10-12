@@ -9,7 +9,7 @@ pub const Kind = enum {
     ///
     /// `host_access_sequential_write` is accurate here rather than merely permitted: every
     /// host-visible buffer in this backend is write-only from the CPU — staging copies and
-    /// `BatchRenderer`'s `@memcpy` into the vertex buffer. It lets VMA hand back write-combined
+    /// `BatchRenderer`'s `@memcpy` into its quad buffer. It lets VMA hand back write-combined
     /// memory, which is faster to write and slow to read. Do not read through these mappings.
     host_visible,
     /// GPU-written, CPU-read: the destination of a readback copy, kept mapped for its lifetime.

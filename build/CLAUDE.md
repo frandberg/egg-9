@@ -11,8 +11,10 @@ by relative path.
   `batch_vert_shader`/`batch_frag_shader` anonymous imports to `egg-9`, **because that module does
   not compile without them** — completing it anywhere else means handing out a broken module.
   `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
-  resolves it by name the way a consumer would — plus the `shader_compiler` and `asset_tool` that
-  the asset pipeline drives.
+  resolves it by name the way a consumer would. Besides the modules an app links (`engine`,
+  `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler` and `asset_tool` the asset
+  pipeline drives, and test roots that need `createModules`' private imports (`asset_ops`, `math`,
+  `asset_manager_tests`, `gpu_tests`).
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
   input packaging needs (exe, name, asset tree, bundle config) is already a property of the app,
   so `app.install(kind)` is a method rather than a second namespace re-describing the same thing.
@@ -32,9 +34,11 @@ by relative path.
   content-addressed `WriteFile` directory that is perfectly good to read from.
   - The manifest still goes in for *every* kind, because otherwise the ordinary
     `zig build sandbox` workflow has nothing to load. This is the *only* place assets get built;
-    `sandbox/build.zig` does not install an asset directory of its own, and shouldn't — a second
-    `createArtifacts` call would build a parallel graph writing the same content to a different
-    path.
+    `sandbox/build.zig` does not install an asset directory of its own, and shouldn't. Each *app*
+    does get its own `createArtifacts` call through `App.install` — the editor shares the sandbox's
+    registry, so two identical graphs are configured — and that is harmless: a `WriteFile`
+    directory's path is its content digest, so both resolve to the same cached directory and the
+    copies run once. The cost is configure-time reading, below.
   - **The split into `installAssetManifest` and `installAssetTree` is what makes the sentence
     above checkable from the call sites.** It was one `installAssets(…, kind)` called identically
     from all three, with the `if (!packaged) return;` buried inside — so the only way to learn
@@ -81,9 +85,10 @@ second artifact-path scheme.
 - **`manifest.json` and `asset_names.zig` are `Run` outputs of `asset_tool`, not configure-time
   strings.** They have to be, because both need uuids. The side benefit is the caching: each is
   hashed on `registry.json`'s *contents* plus the tool binary, so they regenerate only on a real
-  change. Before, both were re-rendered on every configure, `registry.json` was read from disk
-  twice per configure (`assetNames` and `createArtifacts` each called `readRegistry`), and each
-  atlas layout twice.
+  change. Before, both were re-rendered on every configure. `registry.json` is still *read* at
+  configure time once per `assetNames` call and once per `createArtifacts` call — three times today,
+  with the editor sharing the sandbox's registry — and each atlas layout once per `createArtifacts`.
+  A few kilobytes of JSON; worth caching per path only if a registry grows large.
 - **`createArtifacts` must not put `manifest.json` in the merged directory.** A `.default` build
   names those artifacts by that directory's absolute path, and a `WriteFile` directory's path *is*
   a digest of its contents — a manifest living inside it would change the hash it is trying to
@@ -168,7 +173,8 @@ compile error: some are invariants a copied line silently violates, one is an un
   and a macOS bundle could have been wrapped around a Linux executable. Both are now read through
   the exe, which also makes `install.zig`'s configure-time platform check and
   `vulkan/Loader.zig`'s compile-time `builtin.os.tag` the same value by construction.
-- **Build tools must be host-targeted.** `mr_glsl`, `asset_tool` and vulkan-zig's generator are
+- **Build tools must be host-targeted.** `mr_glsl`, `asset_tool` (with its `clap`), `opaque_pointer_fixup`
+  and vulkan-zig's generator are
   built with `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's
   platform makes every cross-compile fail with "unable to execute binaries from the target" before
   any of your own code is compiled. This is easy to reintroduce by copying the surrounding

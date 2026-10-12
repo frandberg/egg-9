@@ -16,7 +16,7 @@ Key pieces:
   else gets `*anyopaque` → `*App`, so the app must copy what it needs out of the context.
 - `gpu/` — `Gpu.Context` (the backend-agnostic GPU abstraction: buffers, textures,
   pipelines, samplers, shader data, offscreen render targets).
-  - **There is no `CommandPool` handle, and that is the second answer to this question.** It was one
+  - **There is no `CommandPool` handle.** It was one
     — every render system created its own and passed it to `Frame.commandBuffer` — and the giveaway
     was that `createCommandPool` took **no parameters at all**: one queue family, one set of flags,
     so no two pools in the engine could differ. A resource type with nothing to differ by, that
@@ -24,9 +24,8 @@ Key pieces:
     `createShaderDataSetPool`, which takes capacities and a bindless flag and so is genuinely owned.
   - Per-system pools also bought nothing they appeared to. Vulkan pools are **externally
     synchronised**, so the granularity that matters is one per (thread × frame slot) — two systems
-    on one thread wasted a pool, and one system recording from two threads would have raced.
-    `vulkan/common.zig` already said "one per recording *thread*, not one per draw"; the code just
-    did not follow it. The cost was a `vkResetCommandPool` per system per frame, since
+    on one thread wasted a pool, and one system recording from two threads would have raced. The
+    cost was a `vkResetCommandPool` per system per frame, since
     `resetCommandPools` iterated the whole map. `RenderContext` now owns one directly.
   - `CommandBuffer` is an **interface**, not a handle, deliberately: draws are the
     highest-frequency calls in the API, and a handle would put a hash-map lookup on every one.
@@ -80,8 +79,8 @@ Key pieces:
     `VkSurfaceCapabilitiesKHR.currentExtent`, which is authoritative on macOS, Windows and X11 — so
     skipping this only delays the rebuild by a frame. On Wayland `currentExtent` is `0xFFFFFFFF` by
     design and the surface knows nothing but the size it was last told, so a caller that never calls
-    it rebuilds at the original size forever. **Whoever created the surface calls it**, which is the
-    sandbox, beside `SceneTarget.resize`. The alternative was a window→surface map on the runtime:
+    it rebuilds at the original size forever. **Whoever created the surface calls it**, which is
+    `WindowView.resize`, beside `SceneTarget.resize`. The alternative was a window→surface map on the runtime:
     new runtime state for a platform that cannot be exercised here, where having the owner do it
     keeps the path live everywhere. It had no caller at all until then, which is how it came to look
     like dead surface.
@@ -142,8 +141,8 @@ Key pieces:
     vended in a frame, in the order they were vended. It takes **no pool** — see `gpu/` above;
     a compute or transfer family would arrive as an explicit overload beside it rather than by
     giving the default back a parameter.
-  - `CommandBuffer` records the work: render passes, binds, draws, and
-    `allocateTransientShaderDataSet`/`writeShaderData`. Those last two live here rather than on
+  - `CommandBuffer` records the work: render passes, binds, draws, scissors, frame-scoped buffer
+    writes, `offscreenTextureIndex` and `gpuAddress`. The last three live here rather than on
     `Context` because they need the frame's slot, which only the recorder knows.
   - `RenderPass.Desc.sampled_targets` names the offscreen targets a pass reads. They are
     transitioned to `shader_read` *before* `beginRendering`, which is the only legal point —
@@ -151,7 +150,7 @@ Key pieces:
     transition at `bindShaderData` time cannot work.
   - `RenderTarget` is the attachment *reference* (`.surface` or `.offscreen`), not a resource. A
     surface is as much a target as an offscreen image, which is why neither variant is `.target`.
-- `window_system/` — `WindowSystem.Context`, windows/events/surface creation, and the input
+- `window_system/` — `WindowSystem.Context`, windows, events, sizes, cursor and clipboard, and the input
   vocabulary in `input.zig`, all backend-agnostic.
   - **`Key` is positional, `char_input` is layout-resolved.** `Key` names US-layout *positions*, so
     a WASD binding keeps its shape under the fingers on any layout — which makes it the wrong
@@ -159,8 +158,10 @@ Key pieces:
     `char_input`. Both exist for that reason; do not collapse them.
   - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honour it
     while a one-shot game action ignores it.
-  - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are generated from the binding's own
-    enum, and the mapping switch has no `else`, so Zig rejects it if the two fall out of step.
+  - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are **hand-written**, mirroring the
+    binding's enum. The mapping switch has no `else`, so a GLFW key missing from the mapping is a
+    compile error — but a key added to `core`'s enum alone compiles fine and is simply never
+    produced. Add to both together.
   - **Two coordinate spaces, and the API names which one.** `window_resized` and
     `Context.framebufferSize` are in **pixels** — what surfaces and render targets are sized in.
     `WindowSpec.size`, `Context.windowSize` and `cursor_moved` are in **screen coordinates**. On a

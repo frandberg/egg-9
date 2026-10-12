@@ -60,8 +60,9 @@ pub fn RenderContext(comptime frames: u32) type {
                 self.render_pass = try RenderPass(frames).begin(self.resource_manager, self.frame_ctx, self.cmd_buffer, self.frame_index, desc);
             }
 
-            /// Tolerant of there being no active pass, unlike the recording calls: this is what both
-            /// consumers `defer`, so it runs on paths where `beginRenderPass` failed.
+            /// Tolerant of there being no active pass, unlike the recording calls, so a caller that
+            /// reaches it on an unusual path ends nothing rather than failing. Every consumer `defer`s it
+            /// only after a successful `beginRenderPass`.
             pub fn endRenderPass(self: *Recorder) void {
                 const render_pass = self.activeRenderPass() orelse {
                     log.err("endRenderPass with no active render pass", .{});

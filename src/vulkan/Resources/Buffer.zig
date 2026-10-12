@@ -87,8 +87,8 @@ pub fn Slots(comptime frames: u32) type {
         /// backend-internal — the app still never learns how many frames are in flight.
         ///
         /// Unlike those two, a slot here is **not** handle-sized: it is the whole buffer, so a
-        /// dynamic buffer's GPU memory multiplies by `frames` (`BatchRenderer`'s vertex buffer:
-        /// 160 KB becomes 480 KB at the default depth of 3). That is inherent to fixing the race
+        /// dynamic buffer's GPU memory multiplies by `frames` (`BatchRenderer`'s quad buffer:
+        /// 64 KB becomes 192 KB at the default depth of 3). That is inherent to fixing the race
         /// rather than incidental, and it is the reason sizing one for a worst-case batch is not
         /// free. This is the per-frame resource whose count *and* per-slot size both matter.
         dynamic: [frames]Buffer,

@@ -8,8 +8,8 @@ implements.
   sandbox-specific value lives here and nowhere else: the registry/source paths, the bundle config,
   the `"Sandbox"` name, `SBInstallKind`. If one of those appears under
   `build/`, it is in the wrong file.
-- **`sandbox/`** — a concrete `Application` (`sandbox/src/Application.zig`) declaring its own
-  `Config` and implementing `onInit`/`onDeinit`/`onUpdate`/`onEvent`/`onRender` (the method set
+- **`sandbox/`** — a concrete `Application` (`sandbox/src/Application.zig`) declaring its
+  `config` (an `engine.application.Config` value) and implementing `onInit`/`onDeinit`/`onUpdate`/`onEvent`/`onRender` (the method set
   `src/core/application/reflect.zig` expects — `onInit`/`onDeinit` are required unconditionally,
   `onEvent`/`onRender` only when the corresponding service is enabled). `root.zig` wraps it as
   `app_desc` for the runtime to consume. Game/scene data (camera, view, live world) lives here, owned
@@ -17,13 +17,16 @@ implements.
   `ctx.assets()`.
   - **`sandbox/assets/` is the asset tree with `registry.json` at its root**, which is what makes
     the registry's own directory the single anchor for every `source_path` — see
-    `src/assets/CLAUDE.md`. The five entries are fixtures, and two of them are chosen rather than
+    `src/assets/CLAUDE.md`. The six entries are fixtures, and some of them are chosen rather than
     arbitrary:
     - `test_alpha.png` is RGBA with a left-to-right alpha ramp, so blending is *observable*. The
       other texture is opaque, and against it blended and unblended output are identical.
-    - `test_atlas` covers all four frame shapes on purpose — plain, trimmed, rotated, and
-      rotated-and-trimmed — because those conventions are ones this engine *picks* rather than
-      reads from the format.
+    - `test_atlas` is a legible set of shapes, one texture for the whole scene. It has nothing
+      rotated or trimmed: those conventions are covered by
+      `src/core/assets/frame_shapes_test_atlas.json`, a layout-only fixture beside the tests that
+      read it (see `build/internal/modules.zig`).
+    - `demo` is the scene; `triangle_vert`/`triangle_frag` are the only shader-kind assets, so they
+      keep the asset shader pipeline exercised though nothing loads them at run time.
     - Every one declares `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
       why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
 - **The sandbox is the engine's feature test bed, and its app code is only engine calls plus game
@@ -31,7 +34,7 @@ implements.
   would use. Anything an app would otherwise write as plumbing — the window/surface/target/renderer
   chain, atlas ownership, sprite resolution, scene loading, camera control — belongs in the engine,
   and this file's `Application.zig` is the check: if a feature needs scaffolding here, the engine is
-  missing an API. It went from 398 lines to 125 when `WindowView`, `AtlasSet`, `SpriteRef`,
+  missing an API. It went from 398 lines to 125 (before physics was added to it) when `WindowView`, `AtlasSet`, `SpriteRef`,
   `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` arrived, and the first frame's quads
   (transform, source rect, rotation flag, tint) were diffed identical against the version it
   replaced.
@@ -81,7 +84,7 @@ implements.
   - **`moon` (`z = 0.2`) and `bolt` (`z = 0.95`) at the same spot**: back-to-front sorting. The bolt
     is farthest and so must be drawn *behind* the moon, whatever order the scene lists them in —
     which in a uuid-ordered file is no particular order at all, so the sort is the only thing putting
-    it there. It also has `spin_speed: 0.6`: without something animated, the vertex buffer receives
+    it there. It also has `spin_speed: 0.6`: without something animated, the quad buffer receives
     identical bytes every frame, which is what once made a single-buffered write race invisible.
 - **Physics: colliders are authored, contacts are shown.** `SceneSprite.collider` is an optional
   `engine.physics.Collider` and `player` marks the sprite the arrow keys move (the yellow star). Every
