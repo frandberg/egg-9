@@ -26,7 +26,7 @@ Key pieces:
     SDK) stays the runtime's.
   - **`onEvent` returns nothing.** It returned a `bool` — "handled", for a layer stack that was never
     built — which the runtime discarded and every app answered `true`. Routing events between the
-    things an app composes is the app's job (`Gui.captures` in the editor). An app still declaring
+    things an app composes is the app's job (`InputState.forwards`, below). An app still declaring
     `!bool` fails in the reflect thunk (`value of type 'bool' ignored`) rather than having its answer
     dropped silently.
 - `gpu/` — `Gpu.Context` (the backend-agnostic GPU abstraction: buffers, textures,
@@ -287,6 +287,13 @@ Key pieces:
     when one does.
   - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
     since a jump should fire once rather than every frame the key is held.
+  - **`InputState.forwards(event, keyboard, pointer)` is the one rule for what reaches a consumer
+    beneath another** — a game under an editor's UI, a scene under ImGui. Only what *starts* something
+    is held back (presses, repeats, text with the keyboard; button presses and the wheel with the
+    pointer); releases, moves, focus changes and window events always pass, since a release held back
+    leaves a key down beneath for good. It was written twice — `Gui.captures` and the editor's routing
+    to the game it plays — and the copies disagreed only on window events, which a fold ignores. Tested
+    here, each case inverted (releases gated, text ungated, the wheel by the keyboard, moves gated).
   - **`processEvents` clears the per-frame state before draining events, never after.** Inverted,
     every edge query and delta describes the previous frame, which presents as input lag and is
     near-impossible to trace back here.

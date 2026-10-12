@@ -303,7 +303,7 @@ made, and add a line here with it.
   and input routing are exactly those decisions. A stack of peer layers hands every layer every frame
   and every event in order, so each of them becomes a special case on the stack, and its usual
   "handled" flag stops a key release reaching what is beneath, leaving the key held there
-  (`Gui.captures` lets releases through for that reason). This line used to say the runtime owned
+  (`InputState.forwards` lets releases through for that reason). This line used to say the runtime owned
   "layer orchestration", and `onEvent` returned a "handled" `bool` the runtime discarded; neither
   described anything that existed. A stack would earn a place for several independent overlays that
   nothing controls — a console, a profiler — and then as an opt-in engine helper, not in the runtime.
@@ -444,7 +444,7 @@ host is `engine.game.Shell`, the whole sandbox program now; the editor is a seco
 the scene being edited, unsaved edits included, with pause, step and stop. What it took: asset loads
 are counted, so a game and the editor can hold one atlas (`src/core/CLAUDE.md`); the input fold moved
 into `core` so a host can feed its own (`InputState`), and `Input.setCursorMode` went;
-`Scene.constQuery`; `Gui.captures` for routing events past ImGui. The sandbox's split was checked
+`Scene.constQuery`; a rule for routing events to what sits beneath a UI (`InputState.forwards`). The sandbox's split was checked
 byte-identical by a 120-frame body probe. See `src/engine/CLAUDE.md` (`game/`) and `editor/CLAUDE.md`.
 
 Also done: the sandbox reduced to engine calls plus game logic — `WindowView`, `AtlasSet`,

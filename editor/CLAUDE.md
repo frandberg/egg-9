@@ -299,7 +299,9 @@ integration's rules.
     while the frame being recorded still uses it, since `destroy*` waits only for submitted work.
     `onUpdate` is between frames. A failed `update` stops play at once; a failed `render` asks for a
     stop at the next `onUpdate`.
-  - **The game reads its own `InputState`, routed by `Viewport.routeToGame`**: key presses and text
+  - **The game reads its own `InputState`, routed by `engine.InputState.forwards`** as to a consumer
+    with the keyboard while the viewport window is focused and the pointer while its image is
+    hovered: key presses and text
     while the viewport window is focused, button presses and the wheel while the image is under the
     cursor, and every release, cursor move and focus change — so keys typed into the inspector never
     reach it, and a key released over a panel still comes up. Not `Gui.captures`: with the scene in a

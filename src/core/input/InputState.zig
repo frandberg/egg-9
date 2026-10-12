@@ -113,6 +113,29 @@ pub fn apply(self: *InputState, event: Event) void {
     }
 }
 
+/// Whether an input consumer beneath another — a game under an editor's UI, a scene under ImGui —
+/// receives `event`, given whether it has the keyboard and the pointer this frame.
+///
+/// **Only what starts something is held back: presses, repeats, typed text, button presses and the
+/// wheel.** A release, a cursor move, a focus change and every window-level event always pass. A
+/// release held back would leave a key down beneath for good — pressed while the game had the
+/// keyboard, released after a click on a panel — and a cursor held back would jump when it came back.
+/// A consumer sees a release it never saw the press of only as "not held", which this fold makes no
+/// edge.
+///
+/// **One rule for every host.** It was written twice: `Gui.captures`, for what ImGui keeps from a
+/// scene beneath it, and the editor's routing of events to the game it plays. The two disagreed only on
+/// window-level events, which a fold ignores anyway.
+pub fn forwards(event: Event, keyboard: bool, pointer: bool) bool {
+    return switch (event) {
+        .key => |key| key.action == .release or keyboard,
+        .char_input => keyboard,
+        .mouse_button => |button| button.action == .release or pointer,
+        .scrolled => pointer,
+        .cursor_moved, .window_focus_changed, .window_quit, .window_resized, .window_content_scale_changed => true,
+    };
+}
+
 fn releaseEverythingHeld(self: *InputState) void {
     for (&self.keys_down, &self.keys_released) |*down, *released| {
         if (down.*) released.* = true;
@@ -263,4 +286,32 @@ test "the first cursor event sets the position without a delta" {
     state.beginFrame();
     state.apply(.{ .cursor_moved = .{ .window = test_window, .position = .{ .x = 310, .y = 195 } } });
     try std.testing.expectEqual(math.Vec2f{ .x = 10, .y = -5 }, state.input().cursorDelta());
+}
+
+fn buttonEvent(action: WindowSystem.KeyAction) Event {
+    return .{ .mouse_button = .{ .window = test_window, .button = .left, .action = action, .mods = .{} } };
+}
+
+test "presses, repeats and text pass only to a consumer with the keyboard" {
+    for ([_]Event{ keyEvent(.space, .press), keyEvent(.space, .repeat), .{ .char_input = .{ .window = test_window, .codepoint = 'w' } } }) |event| {
+        try std.testing.expect(forwards(event, true, false));
+        try std.testing.expect(!forwards(event, false, true));
+    }
+}
+
+test "button presses and the wheel pass only to a consumer with the pointer" {
+    for ([_]Event{ buttonEvent(.press), .{ .scrolled = .{ .window = test_window, .delta = .{ .x = 0, .y = 1 } } } }) |event| {
+        try std.testing.expect(forwards(event, false, true));
+        try std.testing.expect(!forwards(event, true, false));
+    }
+}
+
+test "releases, cursor moves and focus changes always pass" {
+    const always = [_]Event{
+        keyEvent(.space, .release),
+        buttonEvent(.release),
+        .{ .cursor_moved = .{ .window = test_window, .position = .{ .x = 10, .y = 20 } } },
+        .{ .window_focus_changed = .{ .window = test_window, .focused = false } },
+    };
+    for (always) |event| try std.testing.expect(forwards(event, false, false));
 }

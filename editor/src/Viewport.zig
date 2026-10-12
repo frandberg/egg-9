@@ -120,22 +120,6 @@ pub fn toScreen(rect: Rect, target: math.Size2Du, pixel: math.Vec2f) math.Vec2f 
     };
 }
 
-/// Which window events a game playing in the viewport gets. **Not `Gui.captures`**: with the scene in a
-/// window of the UI, ImGui wants the keyboard whenever that window is focused, so asking ImGui would keep
-/// every key from the game. Instead: key presses and text while the viewport window is focused, button
-/// presses and the wheel while the image is under the cursor; releases, cursor moves and focus changes
-/// always, so nothing the game holds is left down.
-pub fn routeToGame(event: WindowSystem.Event, viewport_focused: bool, image_hovered: bool) bool {
-    return switch (event) {
-        .key => |key| key.action == .release or viewport_focused,
-        .char_input => viewport_focused,
-        .mouse_button => |button| button.action == .release or image_hovered,
-        .scrolled => image_hovered,
-        .cursor_moved, .window_focus_changed => true,
-        .window_quit, .window_resized, .window_content_scale_changed => false,
-    };
-}
-
 /// Waits for the window's size to settle before the target follows it.
 ///
 /// **Every recreate stalls the device three times** — the target, and the renderer's own colour and
@@ -187,18 +171,3 @@ test "a size the window holds is taken once it settles, and one still changing i
     try std.testing.expectEqual(math.Size2Du{ .width = 300, .height = 200 }, resize.settled().?);
 }
 
-test "a game in the viewport gets keys while it is focused, clicks while it is hovered, and every release" {
-    const window: WindowSystem.WindowHandle = .{ .value = 1 };
-    const press = WindowSystem.Event{ .key = .{ .window = window, .key = .space, .action = .press, .mods = .{} } };
-    const release = WindowSystem.Event{ .key = .{ .window = window, .key = .space, .action = .release, .mods = .{} } };
-    const click = WindowSystem.Event{ .mouse_button = .{ .window = window, .button = .left, .action = .press, .mods = .{} } };
-    const wheel = WindowSystem.Event{ .scrolled = .{ .window = window, .delta = .{ .x = 0, .y = 1 } } };
-    const moved = WindowSystem.Event{ .cursor_moved = .{ .window = window, .position = .{ .x = 1, .y = 2 } } };
-
-    try std.testing.expect(routeToGame(press, true, false));
-    try std.testing.expect(!routeToGame(press, false, true));
-    try std.testing.expect(routeToGame(click, false, true));
-    try std.testing.expect(!routeToGame(click, true, false));
-    try std.testing.expect(!routeToGame(wheel, true, false));
-    for ([_]WindowSystem.Event{ release, moved }) |event| try std.testing.expect(routeToGame(event, false, false));
-}

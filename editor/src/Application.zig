@@ -119,7 +119,9 @@ tile_edits: TileEdits,
 brush: TileEdits.Brush = .{},
 show_demo: bool = false,
 /// The game, while the scene is playing; `null` while editing. Its input is its own
-/// (`engine.game.Hosted`): the runtime's events routed to it by `Viewport.routeToGame`, with the cursor
+/// (`engine.game.Hosted`): the runtime's events routed to it as to a consumer with the keyboard while
+/// the viewport window is focused and the pointer while its image is hovered
+/// (`engine.InputState.forwards`), with the cursor
 /// mapped into its view, so keys typed into the inspector never reach it.
 play: ?Hosted = null,
 /// Start or stop, asked for by the UI or a failed frame and applied at the top of the next `onUpdate`.
@@ -300,7 +302,11 @@ fn stepOnce(self: *Application) void {
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     self.gui.handleEvent(event);
     if (self.play) |*play| {
-        if (Viewport.routeToGame(event, self.viewport.focused, self.viewport.hovered)) {
+        // Not `Gui.captures`: with the scene in a window of the UI, ImGui wants the keyboard whenever that
+        // window is focused, and would keep every key from the game. The game has the keyboard while the
+        // viewport is focused and the pointer while its image is hovered — last frame's, since events
+        // arrive before this frame's UI is built.
+        if (engine.InputState.forwards(event, self.viewport.focused, self.viewport.hovered)) {
             play.feed(self.forGame(event));
         }
     }
@@ -348,7 +354,7 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     _ = ig.dockSpaceOverViewportEx(dockspace, main_viewport, .{}, null);
 
     // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
-    // (`Viewport.routeToGame`), and choosing Play from the menu leaves the focus on whatever had it.
+    // (`InputState.forwards`), and choosing Play from the menu leaves the focus on whatever had it.
     if (self.pending) |transition| if (transition == .play) ig.setWindowFocusStr(Viewport.window_name);
     try self.hierarchyPanel();
     self.inspectorPanel();
