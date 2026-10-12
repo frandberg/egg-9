@@ -1,0 +1,107 @@
+//! Physics benchmark: `zig build bench-physics --release=fast`.
+//!
+//! Times `World.findContacts` at several body counts in two scenes:
+//!
+//! - **static** — the same world queried repeatedly;
+//! - **moving** — every body drifts a little between queries, as in a running game. This is the case
+//!   temporal coherence is about: bodies barely move between frames, so last frame's sort order is
+//!   nearly right.
+//!
+//! Bodies are a seeded random mix of circles and rotated boxes, spread so density (and so contacts
+//! per body) stays roughly constant as the count grows. The static figure is the fastest of several
+//! runs, the least noisy estimate of what the code costs; the moving figure is the mean over a
+//! sequence of frames, since every frame is different work. Refuses to run unoptimised, where the
+//! numbers would describe safety checks rather than the algorithms.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const engine = @import("egg-9");
+
+const physics = engine.physics;
+const math = engine.math;
+
+const counts = [_]usize{ 256, 1024, 4096, 16384 };
+const static_runs = 25;
+const moving_frames = 120;
+
+pub fn main(init: std.process.Init) !void {
+    const io = init.io;
+    var stdout_buffer: [4096]u8 = undefined;
+    var stdout_writer = std.Io.File.stdout().writer(io, &stdout_buffer);
+    const out = &stdout_writer.interface;
+    defer out.flush() catch {};
+
+    if (builtin.mode != .fast) {
+        try out.print("bench-physics: build with --release=fast; a {t} build measures safety checks, not the code.\n", .{builtin.mode});
+        try out.flush();
+        std.process.exit(1);
+    }
+
+    const allocator = init.gpa;
+    try out.print("World.findContacts: static is the fastest of {d} runs, moving the mean over {d} frames\n\n", .{ static_runs, moving_frames });
+    try out.print("{s: >7} {s: >9} | {s: >12} | {s: >12}\n", .{ "bodies", "contacts", "static", "moving" });
+
+    for (counts) |count| {
+        var prng: std.Random.DefaultPrng = .init(0x9e3779b9 + count);
+        const random = prng.random();
+
+        // Side length grows with sqrt(count), keeping density constant.
+        const side: f32 = @sqrt(@as(f32, @floatFromInt(count))) * 0.9;
+        var world = physics.World(u32).init(allocator);
+        defer world.deinit();
+        const handles = try allocator.alloc(physics.BodyHandle, count);
+        defer allocator.free(handles);
+        const velocities = try allocator.alloc(math.Vec2f, count);
+        defer allocator.free(velocities);
+        for (handles, velocities, 0..) |*handle, *velocity, index| {
+            const collider: physics.Collider = if (random.boolean())
+                .{ .shape = .{ .circle = .{ .radius = 0.1 + random.float(f32) * 0.4 } } }
+            else
+                .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.1 + random.float(f32) * 0.4, .y = 0.1 + random.float(f32) * 0.4 } } } };
+            handle.* = try world.add(.{
+                .collider = collider,
+                .position = .{ .x = random.float(f32) * side, .y = random.float(f32) * side },
+                .rotation = random.float(f32) * std.math.tau,
+                .user = @intCast(index),
+            });
+            // Up to a twentieth of a unit per frame: small next to a body, as at 60 Hz.
+            velocity.* = .{ .x = (random.float(f32) - 0.5) * 0.1, .y = (random.float(f32) - 0.5) * 0.1 };
+        }
+
+        var static_best: u64 = std.math.maxInt(u64);
+        var contacts: usize = 0;
+        for (0..static_runs) |_| {
+            const start = std.Io.Timestamp.now(io, .awake);
+            contacts = (try world.findContacts()).len;
+            static_best = @min(static_best, elapsed(io, start));
+        }
+
+        var moving_total: u64 = 0;
+        for (0..moving_frames) |_| {
+            // Moving the bodies is the game's work, not the query's, so it is outside the timing.
+            for (handles, velocities) |handle, velocity| {
+                const body = world.get(handle).?;
+                body.position.x += velocity.x;
+                body.position.y += velocity.y;
+            }
+            const start = std.Io.Timestamp.now(io, .awake);
+            std.mem.doNotOptimizeAway((try world.findContacts()).len);
+            moving_total += elapsed(io, start);
+        }
+
+        try out.print("{d: >7} {d: >9} | {d: >9.1} us | {d: >9.1} us\n", .{
+            count,
+            contacts,
+            micros(static_best),
+            micros(moving_total / moving_frames),
+        });
+    }
+}
+
+fn elapsed(io: std.Io, start: std.Io.Timestamp) u64 {
+    return @intCast(start.untilNow(io, .awake).toNanoseconds());
+}
+
+fn micros(nanoseconds: u64) f64 {
+    return @as(f64, @floatFromInt(nanoseconds)) / 1000.0;
+}

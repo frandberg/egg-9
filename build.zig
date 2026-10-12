@@ -110,4 +110,18 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) void {
     imgui_golden_run.setCwd(b.path("."));
     imgui_golden_run.has_side_effects = true;
     golden_step.dependOn(&imgui_golden_run.step);
+
+    // Benchmarks: run on demand, never part of `test`. Timed code is the engine module as configured,
+    // so run with `--release=fast`; the benchmark refuses to run otherwise.
+    const bench_physics = b.addExecutable(.{
+        .name = "bench-physics",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("bench/physics.zig"),
+            .target = engine_modules.engine.resolved_target,
+            .optimize = engine_modules.engine.optimize,
+            .imports = &.{.{ .name = "egg-9", .module = engine_modules.engine }},
+        }),
+    });
+    const bench_physics_step = b.step("bench-physics", "Time World.findContacts on static and moving worlds (use --release=fast)");
+    bench_physics_step.dependOn(&b.addRunArtifact(bench_physics).step);
 }

@@ -472,6 +472,30 @@ keeps one out: it decides something only the game can — which is why there is 
   by hand. Removing the pair sort fails both the brute-force and the ordering tests.
 - **Layer masks are symmetric**: a pair collides only when each body's mask has a bit of the other's
   layer, so neither side's settings can force a contact on the other.
+- **SIMD was tried three ways and none beats the scalar pipeline; don't repeat it without new
+  information.** Measured with `zig build bench-physics --release=fast` on an M4 (4 lanes), random
+  circle/box mixes at constant density, against the scalar path on the same bodies:
+
+  | bodies | batched narrow phase | fused sweep, 3 kernels per lane | SIMD filter + scalar narrow |
+  |---:|---:|---:|---:|
+  | 256 | 0.42× | 0.56× | 0.98× |
+  | 1,024 | 0.43× | 0.69× | 1.04× |
+  | 4,096 | 0.79× | 1.26× | 1.06× |
+  | 16,384 | 1.40× | 0.67× | 0.94× |
+
+  - *Batched narrow phase* (pairs bucketed by shape kind, gathered into structure-of-arrays lanes):
+    the gather and scatter cost more than the arithmetic saved, and the narrow phase is only ~7% of
+    `findContacts` anyway — 236 µs of 3,323 µs at 16k bodies — so even a free one would barely show.
+  - *Fused sweep* (bodies stored structure-of-arrays sorted by `min_x`, body `i` broadcast against
+    the next `lanes` contiguously — no gather): at realistic densities a body has one to three real
+    candidates, so most lanes fail the bounds test, yet every chunk ran all three shape kernels.
+  - *SIMD filter* (bounds and layers vectorised, scalar `narrow.collide` on passing lanes): parity,
+    because a candidate run that short is a few scalar comparisons either way.
+  - The time is in **sorting and memory traffic**, not arithmetic: at 16k bodies the sort and layout
+    alone were ~1.1 ms of ~3.4 ms. That is what to attack — see temporal coherence below.
+  - All three were bit-identical to the scalar path (each lane ordered its pair by slot so the
+    kernels saw the scalar argument order), checked by exact-equality tests on random worlds and on
+    hand-built ties, with every kernel mutation caught. Correctness was never the problem; speed was.
 - `queryPoint` returns every body containing a point, in handle order. Draw order is the caller's — the
   world has no notion of it — so an editor picking the topmost sprite sorts the hits itself.
 

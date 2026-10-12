@@ -52,6 +52,9 @@ else. If something the sandbox needs isn't reachable through
   update-after-bind limit query,
   the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
   `### Testing` below.
+- `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
+  static and a moving world (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
+  in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `BatchRenderer` → `SceneTarget` →
   `FullscreenPass` → readback, compared against `tests/rendering/references/scene.png` and against
   hand-derived probe pixels; and one fixed ImGui frame through `imgui_integration.Renderer`, against
