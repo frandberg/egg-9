@@ -84,6 +84,7 @@ pub fn add(
     const app = App.create(b, .{
         .name = "Editor",
         .engine_builder = b,
+        .installation_kind = installation_kind,
         .app_module = editor_module,
         .assets = .{
             .tools = .{
@@ -96,7 +97,7 @@ pub fn add(
         .macos_info_plist = .{ .generated = mac_os_bundle_config },
     });
 
-    const install_step = app.install(installation_kind);
+    const install_step = app.install();
     b.getInstallStep().dependOn(install_step);
 
     const run_step = b.step("editor", "Run the scene editor");

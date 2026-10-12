@@ -43,6 +43,7 @@ pub const InstallInfo = struct {
     engine_builder: *std.Build,
     exe: *std.Build.Step.Compile,
     app_name: []const u8,
+    kind: InstallationKind,
     assets: AssetInfo,
     gfx_backend: ?ConfiguredGpuBackend = null,
     macos_info_plist: ?MacOSInfoPlist,
@@ -56,24 +57,30 @@ pub const AssetInfo = struct {
     registry_path: []const u8,
 };
 
-pub fn addInstallApp(info: InstallInfo, kind: InstallationKind) *std.Build.Step {
+pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
     const step = installStep(info);
 
-    switch (kind) {
+    switch (info.kind) {
         .default => installDefaultApp(step, info),
-        .portable, .dist => installPortableApp(step, info, kind),
+        .portable, .dist => installPortableApp(step, info, info.kind),
     }
+    return step;
+}
 
+/// The `install_options` module the runtime reads: where the assets sit relative to the executable,
+/// and whether the Vulkan library comes from a bundle. Attached when the executable is created
+/// (`App.create`), not when it is installed: the runtime does not compile without it, and an exe
+/// built by a step other than the install — a test, a run step of a consumer's own — would fail from
+/// inside the engine. The values depend only on the installation kind, which is the app's.
+pub fn addInstallOptions(info: InstallInfo) void {
     const install_options = info.b.addOptions();
-    install_options.addOption(bool, "portable", kind != .default);
-    install_options.addOption(bool, "dist", kind == .dist);
+    install_options.addOption(bool, "portable", info.kind != .default);
+    install_options.addOption(bool, "dist", info.kind == .dist);
     // Resolved against the executable's own directory at startup (`runtime/assets.zig:rootPath`),
     // so the layout is defined only here and a copied install still finds its assets. A baked
     // absolute path would point into this machine's build cache.
-    install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info, kind));
-
+    install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info, info.kind));
     info.exe.root_module.addOptions("install_options", install_options);
-    return step;
 }
 
 /// The platform the executable is actually built for, read off its root module.

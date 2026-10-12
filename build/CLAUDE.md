@@ -18,7 +18,13 @@ by relative path.
   `runtime_tests`, `gpu_tests`).
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
   input packaging needs (exe, name, asset tree, bundle config) is already a property of the app,
-  so `app.install(kind)` is a method rather than a second namespace re-describing the same thing.
+  so `app.install()` is a method rather than a second namespace re-describing the same thing.
+  **The installation kind is decided at `App.create`**, not at `install`: the executable is compiled
+  for it — `create` attaches the `install_options` module the runtime reads (where the assets sit,
+  whether Vulkan comes from a bundle) — so an exe built by any step compiles. Supplied by `install`
+  instead, an exe built without its install step failed from inside the engine, with nothing in the
+  type system saying the two were coupled; that was a recorded hazard here, and checked gone by
+  building the sandbox's exe from a step that depends on nothing else.
   Holding `name` as a field is what stops the executable name, `app_name` and `bundle_name`
   drifting apart. Re-exports the install vocabulary so callers need only this file.
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig`
@@ -187,7 +193,7 @@ second artifact-path scheme.
 ## Known build-system hazards
 
 Ways this build graph breaks under a plausible future edit, recorded because none of them is a
-compile error: some are invariants a copied line silently violates, one is an unfixed coupling.
+compile error: each is an invariant a copied line silently violates.
 
 - **The runtime module is a template, and `App.create` clones it — the clone must stay faithful.**
   It used to `addImport("app", …)` onto the shared module, so a second app in one graph rebound
@@ -213,9 +219,3 @@ compile error: some are invariants a copied line silently violates, one is an un
   platform makes every cross-compile fail with "unable to execute binaries from the target" before
   any of your own code is compiled. This is easy to reintroduce by copying the surrounding
   `.target = target` lines.
-- **Building without installing doesn't compile.** `addInstallApp` is the only thing that provides
-  the `install_options` module, and two runtime files import it: `src/runtime/assets.zig` for
-  `assets_subpath`, and `src/runtime/Platform/gpu_backend.zig` for `portable`/`dist`, which
-  decide how `vulkan/Loader.zig` finds a Vulkan library on macOS. An exe built without an install
-  step therefore fails from inside the engine, and nothing in the type system says they are coupled.
-
