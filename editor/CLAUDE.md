@@ -54,7 +54,15 @@ integration's rules.
   and fills a new one with `inspector.defaultValue`. A component or field the game adds is editable
   with no editor change, and a `Color` gets a picker because of its type.
 - **Entities are listed by their `name` component**, or by uuid when they have none. "New" makes an
-  empty entity; "Duplicate" copies the selection's whole `Scene.Entity`.
+  empty entity; "Duplicate" copies the primary selection's whole `Scene.Entity`; "Delete" takes every
+  selected entity.
+- **Several entities can be selected (`Selection.zig`)**: an ordered set plus a *primary* — the last
+  picked — which the inspector shows and outlines more heavily. In the hierarchy a click selects one,
+  Ctrl (Cmd) toggles one and Shift selects the range from the anchor, which stays put so the range can
+  be extended again; in the viewport Shift adds and Ctrl/Cmd toggles, and a left drag past ImGui's
+  threshold draws a box selecting every entity whose drawn centre it holds (any modifier adds to what
+  was selected). A click on empty space clears. The selection is pruned of whatever the scene lost — a
+  revert today, an undo next. Each rule has a test that fails without it.
 - **Its look is `theme.zig`: dark grays, red for what is active.** Gray says what is there, red what
   you are doing — hovered, held, selected, focused, dragged — so the eye finds the active thing without
   the panels shouting. It goes in through `Gui.Desc.style`, not onto the live style, or a move to

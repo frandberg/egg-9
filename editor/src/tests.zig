@@ -5,4 +5,5 @@
 test {
     _ = @import("Viewport.zig");
     _ = @import("LogBuffer.zig");
+    _ = @import("Selection.zig");
 }

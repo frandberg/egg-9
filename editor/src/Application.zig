@@ -8,6 +8,7 @@ const Viewport = @import("Viewport.zig");
 const theme = @import("theme.zig");
 const layout = @import("layout.zig");
 const program_log = @import("log.zig");
+const Selection = @import("Selection.zig");
 
 const ig = imgui.ig;
 const math = engine.math;
@@ -68,7 +69,10 @@ atlases: engine.AtlasSet(config),
 /// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
 /// the inspector is on screen the same frame with nothing to keep in step.
 scene: Scene,
-selected: ?EntityUuid = null,
+selection: Selection = .{},
+/// A left press in the viewport, until it is released: a click picks, a drag past ImGui's threshold
+/// draws a selection box.
+select_drag: ?struct { start: math.Vec2f, boxing: bool = false } = null,
 /// Edited since the last save or load.
 dirty: bool = false,
 prng: std.Random.DefaultPrng,
@@ -186,6 +190,7 @@ pub fn onDeinit(self: *Application) void {
     while (cached.next()) |entry| self.runtime_ctx.allocator.free(entry.quads);
     self.tile_cache.deinit(self.runtime_ctx.allocator);
     self.tilemaps.deinit();
+    self.selection.deinit(self.runtime_ctx.allocator);
     self.scene.deinit();
     self.atlases.deinit();
     // ImGui writes the layout file as it goes, so the path outlives the context.
@@ -395,8 +400,8 @@ fn viewportWindow(self: *Application) !void {
 fn viewportInput(self: *Application) void {
     const io = ig.getIO().?;
     const mouse = math.Vec2f{ .x = io.mouse_pos.x, .y = io.mouse_pos.y };
+    self.selectInput(mouse);
     if (self.viewport.hovered) {
-        if (ig.isMouseClicked(.left)) self.pick(mouse);
         if (io.mouse_wheel != 0) self.camera_control.apply(&self.camera, .{
             .scroll = io.mouse_wheel,
             .anchor = .{ .pixel = self.viewport.pixelAt(mouse), .target_size = self.viewport.size },
@@ -582,9 +587,10 @@ fn hierarchyPanel(self: *Application) !void {
     defer ig.end();
     if (!ig.begin(layout.hierarchy, null, .{})) return;
 
-    // New entities start as a copy of the selection — the only way to get a valid `SpriteRef` without
-    // an asset browser — or of the first entity when nothing is selected.
-    const template: ?Entity = if (self.selected) |uuid| self.scene.entity(uuid) else if (self.scene.count() > 0) self.scene.entity(self.scene.uuids()[0]) else null;
+    const allocator = self.runtime_ctx.allocator;
+    // New entities start as a copy of the primary selection — the only way to get a valid `SpriteRef`
+    // without an asset browser — or of the first entity when nothing is selected.
+    const template: ?Entity = if (self.selection.primary) |uuid| self.scene.entity(uuid) else if (self.scene.count() > 0) self.scene.entity(self.scene.uuids()[0]) else null;
     ig.beginDisabled(template == null);
     if (ig.button("Duplicate")) {
         var copy = template.?;
@@ -593,24 +599,22 @@ fn hierarchyPanel(self: *Application) !void {
             transform.position.x += 0.1;
             transform.position.y -= 0.1;
         }
-        self.selected = try self.scene.create(self.prng.random(), copy);
+        try self.selection.set(allocator, try self.scene.create(self.prng.random(), copy));
         self.markDirty();
     }
     ig.endDisabled();
     ig.sameLine();
     if (ig.button("New")) {
-        self.selected = try self.scene.create(self.prng.random(), .{});
+        try self.selection.set(allocator, try self.scene.create(self.prng.random(), .{}));
         self.markDirty();
     }
     ig.sameLine();
-    ig.beginDisabled(self.selected == null);
-    if (ig.button("Delete")) {
-        _ = self.scene.destroy(self.selected.?);
-        self.selected = null;
-        self.markDirty();
-    }
+    ig.beginDisabled(self.selection.count() == 0);
+    if (ig.button("Delete")) self.deleteSelection();
     ig.endDisabled();
     ig.separator();
+
+    const io = ig.getIO().?;
 
     for (self.scene.uuids()) |uuid| {
         var label: [96]u8 = undefined;
@@ -621,21 +625,37 @@ fn hierarchyPanel(self: *Application) !void {
             std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ n, uuid }, 0)
         else
             std.fmt.bufPrintSentinel(&label, "{f}", .{uuid}, 0)) catch continue;
-        const is_selected = if (self.selected) |s| s.eql(uuid) else false;
-        if (ig.selectableEx(text, is_selected, .{}, .{ .x = 0, .y = 0 })) self.selected = uuid;
+        if (ig.selectableEx(text, self.selection.contains(uuid), .{}, .{ .x = 0, .y = 0 })) {
+            // As in any list: Ctrl (Cmd on a Mac) toggles one, Shift selects the range from the last pick.
+            if (io.key_ctrl or io.key_super) {
+                try self.selection.toggle(allocator, uuid);
+            } else if (io.key_shift) {
+                try self.selection.selectRange(allocator, self.scene.uuids(), uuid);
+            } else try self.selection.set(allocator, uuid);
+        }
     }
+}
+
+fn deleteSelection(self: *Application) void {
+    for (self.selection.uuids()) |uuid| _ = self.scene.destroy(uuid);
+    self.selection.clear();
+    self.markDirty();
 }
 
 fn inspectorPanel(self: *Application) void {
     defer ig.end();
     if (!ig.begin(layout.inspector, null, .{})) return;
-    const uuid = self.selected orelse {
-        ig.textDisabled("Nothing selected. Click a sprite, or pick one under Entities.");
+    const uuid = self.selection.primary orelse {
+        ig.textDisabled("Nothing selected. Click a sprite, or pick one in the Hierarchy.");
         return;
     };
     if (!self.scene.contains(uuid)) return;
     var text: [40]u8 = undefined;
     ig.textDisabled("%s", (std.fmt.bufPrintSentinel(&text, "{f}", .{uuid}, 0) catch unreachable).ptr);
+    if (self.selection.count() > 1) {
+        ig.sameLine();
+        ig.textDisabled("(%d selected)", @as(c_int, @intCast(self.selection.count())));
+    }
 
     // One header per component the entity has, each edited by reflection; closing a header removes
     // the component.
@@ -684,8 +704,8 @@ fn inspectorPanel(self: *Application) void {
 
 /// The selection outline and collider shapes, drawn by ImGui over the viewport's image.
 fn drawOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityUuid, quad: engine.Renderer2D.Quad) void {
-    const selected = if (self.selected) |s| s.eql(uuid) else false;
-    if (selected) self.outline(draw_list, quad.transform.corners(), theme.selection, 2);
+    const selected = self.selection.contains(uuid);
+    if (selected) self.outline(draw_list, quad.transform.corners(), theme.selection, self.outlineWidth(uuid));
     if (!self.show_colliders) return;
     const component = body_component orelse return;
     const body = self.scene.get(uuid, component) orelse return;
@@ -709,8 +729,8 @@ fn drawTilemapOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityU
     const component = self.scene.get(uuid, tilemap_component.?).?.*;
     const transform = self.scene.get(uuid, transform_component).?.*;
     const map = self.runtime_ctx.assets().tilemap(component.map) orelse return;
-    const selected = if (self.selected) |s| s.eql(uuid) else false;
-    if (selected) self.outline(draw_list, engine.tilemap.bounds(map, component, transform).corners(), theme.selection, 2);
+    const selected = self.selection.contains(uuid);
+    if (selected) self.outline(draw_list, engine.tilemap.bounds(map, component, transform).corners(), theme.selection, self.outlineWidth(uuid));
     if (!self.show_colliders) return;
     const bodies = engine.tilemap.bodies(self.runtime_ctx.allocator, map, component, transform) catch return;
     defer self.runtime_ctx.allocator.free(bodies);
@@ -719,6 +739,11 @@ fn drawTilemapOverlay(self: *Application, draw_list: *ig.DrawList, uuid: EntityU
         const placed = engine.physics.Placed.place(body.desc.collider.scaled(transform.scale), body.position, transform.rotation);
         self.outline(draw_list, placed.box.corners(), colour, 1.5);
     }
+}
+
+/// The primary selection's outline is the heavier one: it is what the inspector shows.
+fn outlineWidth(self: *const Application, uuid: EntityUuid) f32 {
+    return if (self.selection.primary) |primary| (if (primary.eql(uuid)) 2.5 else 1.5) else 1.5;
 }
 
 /// A closed outline through four world-space corners.
@@ -756,12 +781,76 @@ fn toScreen(self: *Application, world: math.Vec2f) ig.Vec2 {
     return .{ .x = point.x, .y = point.y };
 }
 
-/// Select the nearest sprite under the cursor, or clear the selection over empty space.
+/// A left press in the viewport: released where it started, it picks — plain, Shift to add, Ctrl or
+/// Cmd to toggle; dragged, it draws a box that selects everything whose centre it holds — Shift, Ctrl
+/// or Cmd to add to what was selected.
+fn selectInput(self: *Application, mouse: math.Vec2f) void {
+    const io = ig.getIO().?;
+    const allocator = self.runtime_ctx.allocator;
+    if (self.viewport.hovered and ig.isMouseClicked(.left)) self.select_drag = .{ .start = mouse };
+    const drag = if (self.select_drag) |*drag| drag else return;
+    if (ig.isMouseDragging(.left, -1)) drag.boxing = true;
+    if (drag.boxing) {
+        const draw_list = ig.getWindowDrawList().?;
+        const min = ig.Vec2{ .x = @min(drag.start.x, mouse.x), .y = @min(drag.start.y, mouse.y) };
+        const max = ig.Vec2{ .x = @max(drag.start.x, mouse.x), .y = @max(drag.start.y, mouse.y) };
+        draw_list.addRectFilled(min, max, theme.selection & 0x30FFFFFF);
+        draw_list.addRect(min, max, theme.selection);
+    }
+    if (!ig.isMouseReleased(.left)) return;
+    defer self.select_drag = null;
+    const modified = io.key_ctrl or io.key_super or io.key_shift;
+    if (drag.boxing) {
+        const boxed = self.inBox(drag.start, mouse) catch return;
+        defer allocator.free(boxed);
+        self.selection.setMany(allocator, boxed, modified) catch {};
+        return;
+    }
+    const hit = self.pick(drag.start) orelse {
+        if (!modified) self.selection.clear();
+        return;
+    };
+    (if (io.key_ctrl or io.key_super)
+        self.selection.toggle(allocator, hit)
+    else if (io.key_shift)
+        self.selection.add(allocator, hit)
+    else
+        self.selection.set(allocator, hit)) catch {};
+}
+
+/// Every entity whose centre — on screen, as drawn — lies in the box between two points of ImGui's
+/// coordinates. Caller owns the slice.
+fn inBox(self: *Application, a: math.Vec2f, b: math.Vec2f) ![]EntityUuid {
+    const min = math.Vec2f{ .x = @min(a.x, b.x), .y = @min(a.y, b.y) };
+    const max = math.Vec2f{ .x = @max(a.x, b.x), .y = @max(a.y, b.y) };
+    var found: std.ArrayList(EntityUuid) = .empty;
+    errdefer found.deinit(self.runtime_ctx.allocator);
+    var drawn = self.scene.query(&.{ transform_component, sprite_component });
+    while (drawn.next()) |item| {
+        const quad = self.resolve(item.uuid) catch continue;
+        if (insideBox(self.toScreen(.{ .x = quad.transform.translation.x, .y = quad.transform.translation.y }), min, max)) try found.append(self.runtime_ctx.allocator, item.uuid);
+    }
+    if (tilemap_component) |component| {
+        var maps = self.scene.query(&.{ transform_component, component });
+        while (maps.next()) |item| {
+            const map = self.runtime_ctx.assets().tilemap(item.tilemap.map) orelse continue;
+            const centre = engine.tilemap.bounds(map, item.tilemap.*, item.transform.*).translation;
+            if (insideBox(self.toScreen(.{ .x = centre.x, .y = centre.y }), min, max)) try found.append(self.runtime_ctx.allocator, item.uuid);
+        }
+    }
+    return found.toOwnedSlice(self.runtime_ctx.allocator);
+}
+
+fn insideBox(point: ig.Vec2, min: math.Vec2f, max: math.Vec2f) bool {
+    return point.x >= min.x and point.x <= max.x and point.y >= min.y and point.y <= max.y;
+}
+
+/// The nearest entity under a point in ImGui's coordinates, or `null` over empty space.
 ///
 /// Nearest is smallest `z`: the renderer draws farthest first, so the smallest `z` is what is on top
 /// where the click landed. Tested against the sprite's drawn rectangle, not its collider — every
 /// entity is drawn, not every one collides.
-fn pick(self: *Application, cursor: math.Vec2f) void {
+fn pick(self: *Application, cursor: math.Vec2f) ?EntityUuid {
     const world = self.camera.screenToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
 
     var best: ?EntityUuid = null;
@@ -793,7 +882,7 @@ fn pick(self: *Application, cursor: math.Vec2f) void {
             }
         }
     }
-    self.selected = best;
+    return best;
 }
 
 /// The entity's sprite as the game draws it. The entity must have a transform and a sprite.
@@ -830,9 +919,7 @@ fn revert(self: *Application) !void {
     };
     self.scene.deinit();
     self.scene = reloaded;
-    if (self.selected) |uuid| if (!self.scene.contains(uuid)) {
-        self.selected = null;
-    };
+    self.selection.prune(&self.scene);
     self.dirty = false;
     self.setStatus("reverted to {s}", .{options.scene_path});
 }
