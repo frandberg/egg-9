@@ -161,6 +161,15 @@ second artifact-path scheme.
   `[imgui-error]` messages log at `.err`, so a test that provokes one fails, which is the point.
 - Engine-owned, so it resolves against the engine's builder and a consumer reaches it as
   `dep.module("imgui_integration")`.
+- **ImGuizmo** (`createImGuizmo`, MIT) is a plain source package pinned by commit — it has no
+  `build.zig` — compiled into a static library with the C shim `src/imgui/gizmo/shim.cpp` and linked
+  into `imgui_integration`. **It is built against dear_imgui_zig's ImGui with that package's exact
+  flags** (`@import("dear_imgui_zig").flags`, the one definition): ImGuizmo includes `imgui_internal.h`
+  and reads ImGui's structs directly, and a mismatch in `IMGUI_USER_CONFIG`,
+  `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` or `IMGUI_USE_WCHAR32` would change their layouts with no error.
+  Linking the `dear_imgui` artifact supplies the headers. Like ImGui itself, it builds `ReleaseSafe` in
+  a debug build. The pinned commit compiles against 1.92.5-docking unmodified; a future ImGui bump is
+  where a fork would become necessary.
 
 ## Zig 0.17's build system
 

@@ -363,7 +363,8 @@ fn createImgui(
     utils_import: std.Build.Module.Import,
     shader_compiler: *std.Build.Step.Compile,
 ) *std.Build.Module {
-    const dear_imgui = b.dependency("dear_imgui_zig", .{ .target = target, .optimize = optimize }).module("dear_imgui");
+    const dear_imgui_dep = b.dependency("dear_imgui_zig", .{ .target = target, .optimize = optimize });
+    const dear_imgui = dear_imgui_dep.module("dear_imgui");
 
     const integration = b.addModule("imgui_integration", .{
         .root_source_file = b.path("src/imgui/root.zig"),
@@ -378,5 +379,38 @@ fn createImgui(
     integration.addAnonymousImport("imgui_frag_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/shaders/imgui.frag"), .fragment, "imgui.frag.spv", &engine_includes),
     });
+    integration.linkLibrary(createImGuizmo(b, target, optimize, dear_imgui_dep));
     return integration;
+}
+
+/// ImGuizmo — transform gizmos drawn with ImGui — plus the C shim `src/imgui/gizmo.zig` calls.
+///
+/// **Compiled against dear_imgui_zig's own ImGui, with its exact flags.** ImGuizmo includes `imgui.h`
+/// and `imgui_internal.h` and reads ImGui's structs directly, so it must see the same configuration
+/// — `IMGUI_USER_CONFIG`, `IMGUI_DISABLE_OBSOLETE_FUNCTIONS`, `IMGUI_USE_WCHAR32` — or the layouts
+/// disagree and it reads garbage with no error. Linking the `dear_imgui` artifact brings its installed
+/// headers; the flags come from the package's `build.zig`, the one definition. ImGuizmo has no
+/// `build.zig` of its own, so it is a plain source package pinned by commit (MIT licence).
+fn createImGuizmo(
+    b: *std.Build,
+    target: std.Build.ResolvedTarget,
+    optimize: std.builtin.OptimizeMode,
+    dear_imgui_dep: *std.Build.Dependency,
+) *std.Build.Step.Compile {
+    const upstream = b.dependency("imguizmo", .{});
+    const flags = @import("dear_imgui_zig").flags;
+    const library = b.addLibrary(.{
+        .name = "imguizmo",
+        .root_module = b.createModule(.{
+            .target = target,
+            // As dear_imgui_zig builds ImGui: C++ in debug is slow and its own asserts are what matter.
+            .optimize = if (optimize == .debug) .safe else optimize,
+            .link_libc = true,
+        }),
+    });
+    library.root_module.linkLibrary(dear_imgui_dep.artifact("dear_imgui"));
+    library.root_module.addIncludePath(upstream.path("src"));
+    library.root_module.addCSourceFile(.{ .file = upstream.path("src/ImGuizmo.cpp"), .flags = flags });
+    library.root_module.addCSourceFile(.{ .file = b.path("src/imgui/gizmo/shim.cpp"), .flags = flags });
+    return library;
 }

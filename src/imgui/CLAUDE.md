@@ -77,6 +77,18 @@ first user; any app may import it.
   edits a component that is not a plain struct (an enum, a name, a colour) as itself. `defaultValue` exists because `std.mem.zeroes` refuses a tagged
   union, which is exactly what turning on an optional collider produces; it is public because the
   editor's "Add component" fills a new component with it.
+- **Gizmos are ImGuizmo, through `gizmo.zig`** — move, turn and scale handles over a view. Its API is
+  C++ in a namespace, which the bindings generator does not reach, so `gizmo/shim.cpp` exposes the
+  calls an orthographic editor uses as C and `gizmo.zig` declares them by hand. `Operation`'s bits are
+  ImGuizmo's; the shim exports its own constants and a test compares them, so an upstream renumbering
+  fails a test rather than turning a move handle into a scale handle.
+  - **`matrices(camera, size)` adapts the engine's camera to ImGuizmo's conventions.** It undoes the
+    projection's Y flip — the engine flips for Vulkan's NDC, ImGuizmo flips itself as OpenGL wants —
+    and moves the eye one unit behind the camera's plane with the projection compensating, because
+    ImGuizmo divides by the eye-to-entity vector and an entity exactly under the camera at its depth
+    made that zero. The test runs world points through ImGuizmo's own screen mapping, written out from
+    its source, and compares them with `camera.worldToScreen` under a turned, zoomed camera; it fails
+    without the unflip.
 - **The API is `dear_imgui_zig`'s generated Zig bindings**, exported as `imgui_integration.ig`:
   `ig.begin`, `ig.text`, typed `ig.Key`/`ig.MouseCursor`, packed-struct flags (`.{ .default_open =
   true }`), methods on the structs (`io.addKeyEvent`, `draw_list.addQuadEx`). Overloads follow

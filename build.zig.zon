@@ -69,6 +69,10 @@
             .url = "git+https://codeberg.org/Games-by-Mason/dear_imgui_zig#c0930d1db4249dada6a957335a0c576af1e1b332",
             .hash = "dear_imgui-1.1.0+1.92.5-docking-patched-vUBA9ZXeoAA5FNmNSeS_HhW-5iiOpmjGk3XJio5os4Cw",
         },
+        .imguizmo = .{
+            .url = "git+https://github.com/CedricGuillemet/ImGuizmo#105e4fde45e4e74aae8973d98750820ef7aca7e2",
+            .hash = "N-V-__8AALUZeADQ5El3nUvF-izKYeoNP6IiIDAfTyAJ2BEq",
+        },
     },
     .paths = .{
         "build.zig",
