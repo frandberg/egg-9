@@ -12,25 +12,35 @@ pub const config = engine.application.Config{
 };
 
 const RuntimeContext = engine.application.RuntimeContext(config);
+const Physics = engine.physics.World(engine.EntityHandle);
 
 runtime_ctx: RuntimeContext,
 view: *engine.WindowView,
 camera: engine.camera.Orthographic,
-camera_control: engine.camera.PanZoom,
+/// The scroll wheel zooms; the camera otherwise follows the player.
+zoom: engine.camera.PanZoom,
+follow: engine.camera.Follow,
 /// Every atlas the scene names, loaded once each and unloaded together in `onDeinit`.
 atlases: engine.AtlasSet(config),
 /// The live world: one `Sprite` per entity in `level.json`, built in `onInit`. `BatchRenderer` keeps
 /// nothing between frames, so this is the single source of truth and `onRender` walks it.
 world: engine.EntityStore(Sprite),
-/// One body per sprite that has a collider. Its own store, written from `world` every update — see
-/// `engine.physics.World` for why physics does not read the entity store directly.
-physics: engine.physics.World(engine.EntityHandle),
-/// The sprite the arrow keys move, if the scene marks one as the player.
-player: ?engine.EntityHandle,
-/// This frame's contact normals, drawn as bars so the direction is visible. Rebuilt every update.
+/// One body per sprite that has a collider. Physics owns the positions of what it moves — the player
+/// through `moveAndSlide`, crates through `step` — and `syncSprites` copies them back each update.
+physics: Physics,
+player: ?Player,
+/// The atlas rects of the player's three poses, swapped onto its quad by state.
+poses: [3]?math.Rectf,
+/// Below this the player has fallen out of the level and respawns.
+kill_y: f32,
+/// F1: tint sprites in contact and draw each contact's normal as a bar.
+debug: bool = false,
+/// This frame's contact normals, drawn as bars when `debug`. Rebuilt every update.
 contact_markers: std.ArrayList(engine.BatchRenderer.Quad),
 /// The atlas sprite the markers are drawn with, stretched.
 marker: engine.BatchRenderer.Quad,
+/// Coins touched this update, removed after the contact loop.
+collected: std.ArrayList(engine.EntityHandle),
 
 /// The **authored** sprite, in its own file so the editor can read it too.
 const SceneSprite = scene_types.Entity;
@@ -39,23 +49,58 @@ const SceneSprite = scene_types.Entity;
 /// renderer a copy of `quad`.
 const Sprite = struct {
     quad: engine.BatchRenderer.Quad,
-    /// The authored tint, restored every frame before contacts recolour the sprite.
+    /// The authored tint, restored every update before the debug view recolours contacts.
     tint: math.Vec4f,
     spin_speed: f32,
     body: ?engine.physics.BodyHandle,
+    role: scene_types.Role,
 };
 
-/// What a sprite in contact is tinted.
+/// The player's movement state. Game code, not engine: how a character feels is the game's call, and
+/// this is the part the physics deliberately leaves to it — the world answers where it can go
+/// (`moveAndSlide`) and whether it is standing on something.
+const Player = struct {
+    entity: engine.EntityHandle,
+    body: engine.physics.BodyHandle,
+    spawn: math.Vec2f,
+    velocity: math.Vec2f = .{ .x = 0, .y = 0 },
+    on_floor: bool = false,
+    /// Seconds left in which a jump still counts as from the ground — grace after walking off a
+    /// ledge, so a jump pressed a frame late is not lost.
+    coyote: f32 = 0,
+    /// Seconds left in which a jump pressed before landing still fires on landing.
+    jump_buffer: f32 = 0,
+    /// Seconds left of falling through one-way platforms, after down + jump.
+    drop: f32 = 0,
+    /// 1 facing right, -1 left: the sprite's x scale.
+    facing: f32 = 1,
+};
+
+const Pose = enum(u2) { idle, run, jump };
+
+// Movement tuning, in tiles and seconds. A jump of 13 tiles/s against 30 tiles/s² peaks at
+// 13²/(2·30) = 2.8 tiles — onto the floating platforms, not over the crate stack.
+const gravity: f32 = 30;
+const run_speed: f32 = 6;
+const ground_acceleration: f32 = 60;
+const air_acceleration: f32 = 30;
+const jump_speed: f32 = 13;
+const max_fall_speed: f32 = 20;
+/// Releasing jump while rising keeps this fraction of the upward speed: a tap is a hop.
+const jump_cut: f32 = 0.45;
+const coyote_time: f32 = 0.1;
+const jump_buffer_time: f32 = 0.1;
+const drop_time: f32 = 0.2;
+
+/// What a sprite in contact is tinted in the debug view.
 const contact_tint = math.Vec4f{ .x = 1, .y = 0.3, .z = 0.3, .w = 1 };
-/// World units (tiles) per second.
-const player_speed: f32 = 4;
 
 /// What shows above the sky layer: its own top colour (sRGB 74, 128, 214), in the scene's linear
 /// space, so the sky has no edge to find.
 const sky_colour = engine.rendering.RenderPass.ColorClearValue{ .float = .{ 0.0685, 0.2159, 0.6724, 1 } };
 
 /// The background, back to front. The sky barely moves and stops at the horizon; the hills are bands
-/// scrolling at a quarter and half the camera's speed — the parallax under WASD is the check. Tile
+/// scrolling at a quarter and half the camera's speed — the parallax as the camera follows the player is the check. Tile
 /// sizes keep the art at the sprites' density, 16 px to a world unit.
 const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engine.BackgroundPass.Layer }{
     .{ .texture = asset_names.bg_sky, .layer = .{
@@ -98,9 +143,11 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     var world: engine.EntityStore(Sprite) = .init(ctx.allocator);
     errdefer world.deinit();
 
-    var physics: engine.physics.World(engine.EntityHandle) = .init(ctx.allocator);
+    var physics: Physics = .init(ctx.allocator);
     errdefer physics.deinit();
-    var player: ?engine.EntityHandle = null;
+    physics.gravity = .{ .x = 0, .y = -gravity };
+    var player: ?Player = null;
+    var level_bounds = math.AABB2f{ .min = .{ .x = std.math.inf(f32), .y = std.math.inf(f32) }, .max = .{ .x = -std.math.inf(f32), .y = -std.math.inf(f32) } };
 
     // Building the live world is game code: what an authored entity becomes is this app's decision.
     // One pass, because no sprite refers to another — the two-pass recipe in
@@ -109,15 +156,30 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     defer level.deinit();
     for (level.entities()) |authored| {
         const quad = try atlases.resolve(authored.sprite, scene_types.placement(authored));
-        const handle = try world.create(.{ .quad = quad, .tint = authored.tint, .spin_speed = authored.spin_speed, .body = null });
+        const handle = try world.create(.{ .quad = quad, .tint = authored.tint, .spin_speed = authored.spin_speed, .body = null, .role = authored.role });
+        const position = math.Vec2f{ .x = quad.transform.translation.x, .y = quad.transform.translation.y };
+        level_bounds.min = .{ .x = @min(level_bounds.min.x, position.x - 0.5), .y = @min(level_bounds.min.y, position.y - 0.5) };
+        level_bounds.max = .{ .x = @max(level_bounds.max.x, position.x + 0.5), .y = @max(level_bounds.max.y, position.y + 0.5) };
         if (authored.collider) |collider| {
-            world.get(handle).?.body = try physics.add(.{
+            const body = try physics.add(.{
                 .collider = collider,
-                .position = .{ .x = quad.transform.translation.x, .y = quad.transform.translation.y },
+                .position = position,
+                .kind = authored.body,
+                .sensor = authored.sensor,
+                .one_way = authored.one_way,
                 .user = handle,
             });
+            world.get(handle).?.body = body;
+            if (authored.role == .player and player == null) player = .{ .entity = handle, .body = body, .spawn = position };
         }
-        if (authored.player and player == null) player = handle;
+    }
+
+    var poses: [3]?math.Rectf = undefined;
+    for (&poses, [_][]const u8{ "player_idle", "player_run", "player_jump" }) |*pose, name| {
+        pose.* = (try atlases.resolve(.{ .atlas = asset_names.platformer, .name = try .fromText(name) }, .{
+            .position = .{ .x = 0, .y = 0, .z = 0 },
+            .world_per_pixel = scene_types.world_per_pixel,
+        })).source;
     }
 
     const marker = try atlases.resolve(.{ .atlas = asset_names.platformer, .name = try .fromText("pixel") }, .{
@@ -125,23 +187,35 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         .world_per_pixel = scene_types.world_per_pixel,
     });
 
+    var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = scene_types.pixels_per_unit } });
+    if (player) |p| camera.setTransform(.{ .translation = .{ .x = p.spawn.x, .y = p.spawn.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+
     return .{
         .runtime_ctx = ctx.*,
         .view = view,
-        // `fixed_scale`, so resizing the window reveals more or less of the scene rather than
+        // `fixed_scale`, so resizing the window reveals more or less of the level rather than
         // rescaling it.
-        .camera = .init(.{ .projection = .{ .fixed_scale = scene_types.pixels_per_unit } }),
-        .camera_control = .{ .pan_speed = 8, .zoom_range = .{ 12, 192 } },
+        .camera = camera,
+        .zoom = .{ .zoom_range = .{ 12, 192 } },
+        // Open sky above the level, so the camera may rise with a jump; nothing below the ground.
+        .follow = .{ .dead_zone = .{ .x = 1.5, .y = 1 }, .bounds = .{
+            .min = level_bounds.min,
+            .max = .{ .x = level_bounds.max.x, .y = level_bounds.max.y + 6 },
+        } },
         .atlases = atlases,
         .world = world,
         .physics = physics,
         .player = player,
+        .poses = poses,
+        .kill_y = level_bounds.min.y - 4,
         .contact_markers = .empty,
         .marker = marker,
+        .collected = .empty,
     };
 }
 
 pub fn onDeinit(self: *Application) void {
+    self.collected.deinit(self.runtime_ctx.allocator);
     self.contact_markers.deinit(self.runtime_ctx.allocator);
     self.physics.deinit();
     self.world.deinit();
@@ -153,58 +227,175 @@ pub fn onDeinit(self: *Application) void {
 pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
     const dt = engine.time.seconds(time_step);
     const input = self.runtime_ctx.input();
-    self.camera_control.update(&self.camera, input, dt);
+    self.zoom.apply(&self.camera, .{ .scroll = input.scrollDelta().y }, dt);
+    if (input.wasKeyPressed(.f1)) self.debug = !self.debug;
 
-    if (self.player) |player| if (self.world.get(player)) |sprite| {
-        var direction = math.Vec2f{ .x = 0, .y = 0 };
-        if (input.isKeyDown(.left)) direction.x -= 1;
-        if (input.isKeyDown(.right)) direction.x += 1;
-        if (input.isKeyDown(.down)) direction.y -= 1;
-        if (input.isKeyDown(.up)) direction.y += 1;
-        sprite.quad.transform.translation.x += direction.x * player_speed * dt;
-        sprite.quad.transform.translation.y += direction.y * player_speed * dt;
+    // The player first, so the step's contacts see where it moved to; then everything the physics
+    // moves; then what touching things means.
+    try self.movePlayer(input, dt);
+    self.spinSprites(dt);
+    const contacts = try self.physics.step(dt);
+    try self.handleContacts(contacts);
+    self.syncSprites();
+
+    if (self.player) |player| if (self.physics.get(player.body)) |body| {
+        self.follow.update(&self.camera, body.position, self.view.renderer.sceneSize(), dt);
     };
+}
 
+fn anyDown(input: engine.Input, keys: []const engine.WindowSystem.Key) bool {
+    for (keys) |key| if (input.isKeyDown(key)) return true;
+    return false;
+}
+
+fn anyPressed(input: engine.Input, keys: []const engine.WindowSystem.Key) bool {
+    for (keys) |key| if (input.wasKeyPressed(key)) return true;
+    return false;
+}
+
+fn anyReleased(input: engine.Input, keys: []const engine.WindowSystem.Key) bool {
+    for (keys) |key| if (input.wasKeyReleased(key)) return true;
+    return false;
+}
+
+const jump_keys = [_]engine.WindowSystem.Key{ .space, .up, .w };
+
+/// Platformer movement: run with acceleration, gravity, a jump with coyote time, a jump buffer and a
+/// variable height, and down + jump to drop through a one-way platform. All of it is game code over
+/// one engine call, `moveAndSlide`, which says where the player could go and whether it landed.
+fn movePlayer(self: *Application, input: engine.Input, dt: f32) !void {
+    const player = if (self.player) |*p| p else return;
+
+    var direction: f32 = 0;
+    if (anyDown(input, &.{ .left, .a })) direction -= 1;
+    if (anyDown(input, &.{ .right, .d })) direction += 1;
+    if (direction != 0) player.facing = direction;
+    const acceleration = if (player.on_floor) ground_acceleration else air_acceleration;
+    player.velocity.x = approach(player.velocity.x, direction * run_speed, acceleration * dt);
+
+    // Both timers count down from the last moment the thing was true, so each grants a few frames of
+    // grace in its own direction: a jump slightly after leaving the ground, or slightly before landing.
+    player.coyote = if (player.on_floor) coyote_time else @max(player.coyote - dt, 0);
+    player.jump_buffer = if (anyPressed(input, &jump_keys)) jump_buffer_time else @max(player.jump_buffer - dt, 0);
+    player.drop = @max(player.drop - dt, 0);
+
+    if (player.jump_buffer > 0 and player.on_floor and anyDown(input, &.{ .down, .s })) {
+        player.drop = drop_time;
+        player.jump_buffer = 0;
+    } else if (player.jump_buffer > 0 and player.coyote > 0) {
+        player.velocity.y = jump_speed;
+        player.jump_buffer = 0;
+        player.coyote = 0;
+    }
+    if (anyReleased(input, &jump_keys) and player.velocity.y > 0) player.velocity.y *= jump_cut;
+
+    // Gravity is the game's to apply: the player is kinematic, so `step` does not move it.
+    player.velocity.y = @max(player.velocity.y - gravity * dt, -max_fall_speed);
+
+    const slide = try self.physics.moveAndSlide(player.body, player.velocity, dt, .{ .pass_one_way = player.drop > 0 });
+    player.velocity = slide.velocity;
+    player.on_floor = slide.on_floor;
+
+    if (self.physics.get(player.body).?.position.y < self.kill_y) self.respawn();
+}
+
+fn approach(value: f32, target: f32, max_change: f32) f32 {
+    return value + std.math.clamp(target - value, -max_change, max_change);
+}
+
+fn respawn(self: *Application) void {
+    const player = if (self.player) |*p| p else return;
+    const body = self.physics.get(player.body) orelse return;
+    body.position = player.spawn;
+    body.velocity = .{ .x = 0, .y = 0 };
+    player.* = .{ .entity = player.entity, .body = player.body, .spawn = player.spawn };
+}
+
+/// Spinning sprites turn, and a spinning body turns with its sprite. Only the rotation: translation
+/// and scale came from the atlas sprite's untrimmed bounds. The bytes reaching the GPU differ every
+/// frame because of this, which is what keeps a per-frame-slot write race visible rather than masked
+/// by identical data.
+fn spinSprites(self: *Application, dt: f32) void {
     var it = self.world.iterator();
     while (it.next()) |entry| {
         const sprite = entry.entity;
         if (sprite.spin_speed == 0) continue;
-        // Only the rotation: translation and scale came from the atlas sprite's untrimmed bounds.
-        // The bytes reaching the GPU differ every frame because of this, which is what keeps a
-        // per-frame-slot write race visible rather than masked by identical data.
         sprite.quad.transform.rotation = @mod(sprite.quad.transform.rotation + sprite.spin_speed * dt, std.math.tau);
+        if (sprite.body) |body| if (self.physics.get(body)) |b| {
+            b.rotation = sprite.quad.transform.rotation;
+        };
     }
-
-    try self.detectContacts();
 }
 
-/// Write every sprite's transform into its body, ask the physics world what overlaps, and show it:
-/// both sprites in a contact turn red, and a bar from the second body points along the normal.
-///
-/// The spinning saw has a box collider, so its contacts exercise a rotating box against the player's
-/// circle as it turns.
-fn detectContacts(self: *Application) !void {
+/// What touching things means: coins are collected, hazards send the player back to the start. The
+/// physics reports sensors' contacts and resolves nothing for them; this is where they mean something.
+/// With the debug view on, every contact also tints its sprites and draws its normal.
+fn handleContacts(self: *Application, contacts: []const Physics.Contact) !void {
+    const allocator = self.runtime_ctx.allocator;
+    self.collected.clearRetainingCapacity();
+    self.contact_markers.clearRetainingCapacity();
+    var hit_hazard = false;
+
+    var it = self.world.iterator();
+    while (it.next()) |entry| entry.entity.quad.tint = entry.entity.tint;
+
+    for (contacts) |contact| {
+        if (self.debug) try self.markContact(contact);
+        const player = self.player orelse continue;
+        const other = if (contact.users[0].eql(player.entity))
+            contact.users[1]
+        else if (contact.users[1].eql(player.entity))
+            contact.users[0]
+        else
+            continue;
+        const sprite = self.world.get(other) orelse continue;
+        switch (sprite.role) {
+            .coin => try self.collected.append(allocator, other),
+            .hazard => hit_hazard = true,
+            .scenery, .player => {},
+        }
+    }
+
+    // After the loop: removing a body mid-loop would leave later contacts naming it.
+    for (self.collected.items) |coin| {
+        const sprite = self.world.get(coin) orelse continue;
+        if (sprite.body) |body| self.physics.remove(body);
+        self.world.destroy(coin);
+    }
+    if (hit_hazard) self.respawn();
+}
+
+fn markContact(self: *Application, contact: Physics.Contact) !void {
+    for (contact.users) |user| if (self.world.get(user)) |sprite| {
+        sprite.quad.tint = contact_tint;
+    };
+    const b = self.physics.get(contact.b) orelse return;
+    var bar = self.marker;
+    bar.transform = .{
+        .translation = .{ .x = b.position.x + contact.normal.x * 0.4, .y = b.position.y + contact.normal.y * 0.4, .z = 0.01 },
+        .rotation = std.math.atan2(contact.normal.y, contact.normal.x),
+        .scale = .{ .x = 0.8, .y = 0.08 },
+    };
+    try self.contact_markers.append(self.runtime_ctx.allocator, bar);
+}
+
+/// Copy positions back from the physics, which owns them for everything it moves, and dress the
+/// player for its state.
+fn syncSprites(self: *Application) void {
     var it = self.world.iterator();
     while (it.next()) |entry| {
         const sprite = entry.entity;
-        sprite.quad.tint = sprite.tint;
-        if (sprite.body) |body| self.physics.setTransform(body, sprite.quad.transform);
+        const body = self.physics.get(sprite.body orelse continue) orelse continue;
+        if (body.kind == .static) continue;
+        sprite.quad.transform.translation.x = body.position.x;
+        sprite.quad.transform.translation.y = body.position.y;
     }
 
-    self.contact_markers.clearRetainingCapacity();
-    for (try self.physics.findContacts()) |contact| {
-        for (contact.users) |user| if (self.world.get(user)) |sprite| {
-            sprite.quad.tint = contact_tint;
-        };
-        const b = self.physics.get(contact.b).?;
-        var bar = self.marker;
-        bar.transform = .{
-            .translation = .{ .x = b.position.x + contact.normal.x * 0.4, .y = b.position.y + contact.normal.y * 0.4, .z = 0.01 },
-            .rotation = std.math.atan2(contact.normal.y, contact.normal.x),
-            .scale = .{ .x = 0.8, .y = 0.08 },
-        };
-        try self.contact_markers.append(self.runtime_ctx.allocator, bar);
-    }
+    const player = self.player orelse return;
+    const sprite = self.world.get(player.entity) orelse return;
+    const pose: Pose = if (!player.on_floor) .jump else if (@abs(player.velocity.x) > 0.5) .run else .idle;
+    sprite.quad.source = self.poses[@intFromEnum(pose)];
+    sprite.quad.transform.scale.x = @abs(sprite.quad.transform.scale.x) * player.facing;
 }
 
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {

@@ -163,7 +163,6 @@ fn entityPanel(self: *Application) !void {
         // Offset so the copy is visible rather than exactly on top of its source.
         copy.position.x += 0.1;
         copy.position.y -= 0.1;
-        copy.player = false;
         self.selected = try self.scene.create(self.prng.random(), copy);
         self.markDirty();
     }

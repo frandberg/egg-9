@@ -22,7 +22,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -56,9 +59,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -81,7 +90,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -104,7 +116,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -127,7 +142,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -150,7 +168,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -184,9 +205,15 @@
           "offset": {
             "x": 0,
             "y": 0.3125
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": true,
+        "role": "scenery"
       }
     },
     {
@@ -209,7 +236,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -232,7 +262,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -255,7 +288,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -278,7 +314,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -301,7 +340,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -335,9 +377,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -371,9 +419,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -407,9 +461,15 @@
           "offset": {
             "x": 0,
             "y": 0.3125
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": true,
+        "role": "scenery"
       }
     },
     {
@@ -432,7 +492,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -466,9 +529,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -502,9 +571,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "dynamic",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -527,7 +602,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -550,7 +628,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -584,9 +665,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -609,7 +696,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -643,9 +733,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -679,9 +775,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -715,9 +817,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -740,7 +848,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -774,9 +885,15 @@
           "offset": {
             "x": 0,
             "y": 0.3125
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": true,
+        "role": "scenery"
       }
     },
     {
@@ -799,7 +916,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -833,9 +953,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -858,7 +984,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -892,9 +1021,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -928,9 +1063,15 @@
           "offset": {
             "x": 0,
             "y": 0.3125
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": true,
+        "role": "scenery"
       }
     },
     {
@@ -953,7 +1094,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -976,7 +1120,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -999,7 +1146,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1033,9 +1183,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1058,7 +1214,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1092,9 +1251,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "dynamic",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1117,7 +1282,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1151,9 +1319,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1176,7 +1350,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1210,9 +1387,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1246,9 +1429,15 @@
           "offset": {
             "x": 0,
             "y": 0.3125
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": true,
+        "role": "scenery"
       }
     },
     {
@@ -1271,7 +1460,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1294,7 +1486,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1317,7 +1512,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1340,7 +1538,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1363,7 +1564,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1386,7 +1590,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1409,7 +1616,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1443,9 +1653,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1468,7 +1684,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1499,9 +1718,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": true,
+        "one_way": false,
+        "role": "coin"
       }
     },
     {
@@ -1524,7 +1749,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1555,9 +1783,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": true,
+        "one_way": false,
+        "role": "coin"
       }
     },
     {
@@ -1591,9 +1825,15 @@
           "offset": {
             "x": 0,
             "y": 0.3125
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": true,
+        "role": "scenery"
       }
     },
     {
@@ -1616,7 +1856,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1650,9 +1893,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1686,9 +1935,15 @@
           "offset": {
             "x": 0,
             "y": 0.3125
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": true,
+        "role": "scenery"
       }
     },
     {
@@ -1718,10 +1973,16 @@
           },
           "offset": {
             "x": 0,
-            "y": 0
-          }
+            "y": -0.125
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": true
+        "body": "kinematic",
+        "sensor": false,
+        "one_way": false,
+        "role": "player"
       }
     },
     {
@@ -1755,9 +2016,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1791,9 +2058,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1827,9 +2100,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "kinematic",
+        "sensor": true,
+        "one_way": false,
+        "role": "hazard"
       }
     },
     {
@@ -1852,7 +2131,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1886,9 +2168,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1922,9 +2210,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1947,7 +2241,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1970,7 +2267,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -1993,7 +2293,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2016,7 +2319,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2050,9 +2356,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2075,7 +2387,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2098,7 +2413,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2121,7 +2439,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2144,7 +2465,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2178,9 +2502,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "dynamic",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2214,9 +2544,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "dynamic",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2239,7 +2575,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2273,9 +2612,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2306,9 +2651,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": true,
+        "one_way": false,
+        "role": "coin"
       }
     },
     {
@@ -2331,7 +2682,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2354,7 +2708,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2388,9 +2745,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2413,7 +2776,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2436,7 +2802,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2459,7 +2828,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2482,7 +2854,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2505,7 +2880,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2528,7 +2906,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2551,7 +2932,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2574,7 +2958,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2597,7 +2984,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2620,7 +3010,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2654,9 +3047,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2679,7 +3078,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2702,7 +3104,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2725,7 +3130,10 @@
         },
         "spin_speed": 0,
         "collider": null,
-        "player": false
+        "body": "static",
+        "sensor": false,
+        "one_way": false,
+        "role": "scenery"
       }
     },
     {
@@ -2756,9 +3164,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": true,
+        "one_way": false,
+        "role": "coin"
       }
     },
     {
@@ -2789,9 +3203,15 @@
           "offset": {
             "x": 0,
             "y": 0
-          }
+          },
+          "density": 1,
+          "friction": 0.6,
+          "restitution": 0
         },
-        "player": false
+        "body": "static",
+        "sensor": true,
+        "one_way": false,
+        "role": "coin"
       }
     }
   ]

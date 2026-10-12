@@ -23,11 +23,30 @@ pub const Entity = struct {
     tint: math.Vec4f = .{ .x = 1, .y = 1, .z = 1, .w = 1 },
     /// Radians per second.
     spin_speed: f32 = 0,
-    /// Shape for collision detection, or `null` for decoration. Exercises a `union(enum)` inside an
-    /// optional in a scene file, as well as physics.
+    /// Shape for physics, or `null` for decoration. Exercises a `union(enum)` inside an optional in a
+    /// scene file, as well as physics.
     collider: ?engine.physics.Collider = null,
-    /// Moved by the arrow keys. At most one in a scene; a second is ignored.
-    player: bool = false,
+    /// Who moves the body, when there is a collider: the level is static, crates are dynamic, the
+    /// player and the spinning saw are kinematic.
+    body: engine.physics.Kind = .static,
+    /// Reported, never pushed: coins and hazards.
+    sensor: bool = false,
+    /// Blocks only from above: the plank platforms.
+    one_way: bool = false,
+    /// What the game does with it beyond physics.
+    role: Role = .scenery,
+};
+
+/// What an entity means to the game. The physics fields say how it moves; this says what touching it
+/// does.
+pub const Role = enum {
+    scenery,
+    /// Moved by the player's input. At most one in a scene; a second is ignored.
+    player,
+    /// Collected on touch.
+    coin,
+    /// Sends the player back to the start on touch.
+    hazard,
 };
 
 /// World units per atlas pixel: a 16 px tile is one world unit, so a level is laid out on a whole-

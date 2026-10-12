@@ -3,6 +3,9 @@ const asset_module = @import("asset");
 
 pub const math = @import("math");
 pub const WindowSystem = Core.WindowSystem;
+/// The polled input state `ctx.input()` returns. Exported because engine APIs take it
+/// (`camera.PanZoom.update`) and a game passing it to its own functions has to name it.
+pub const Input = Core.Input;
 pub const Gpu = Core.Gpu;
 pub const rendering = Core.rendering;
 pub const Frame = Core.rendering.Frame;
