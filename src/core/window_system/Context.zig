@@ -1,11 +1,6 @@
-const std = @import("std");
 const math = @import("math");
-const Gpu = @import("../gpu/gpu.zig");
 const window = @import("window.zig");
-const event = @import("event.zig");
 const input = @import("input.zig");
-
-const Event = event.Event;
 
 const Context = @This();
 

@@ -218,11 +218,8 @@ pub fn createGraphics(
     return .{ .handle = pipelines[0], .layout = desc.layout };
 }
 
-pub fn destroy(self: Pipeline, allocator: std.mem.Allocator, device: vk.DeviceProxy, vk_allocator: ?*const vk.AllocationCallbacks) void {
-    _ = allocator;
-    if (self.handle != .null_handle) {
-        device.destroyPipeline(self.handle, vk_allocator);
-    }
+pub fn destroy(self: Pipeline, device: vk.DeviceProxy, vk_allocator: ?*const vk.AllocationCallbacks) void {
+    device.destroyPipeline(self.handle, vk_allocator);
 }
 
 fn createShaderModule(device: vk.DeviceProxy, shader: Gpu.Pipeline.ShaderCode, vk_allocator: ?*const vk.AllocationCallbacks) !vk.ShaderModule {

@@ -37,7 +37,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         const TextureMap = std.AutoHashMapUnmanaged(Gpu.Texture.Handle, Texture);
         const SamplerMap = std.AutoHashMapUnmanaged(Gpu.Sampler.Handle, Sampler);
         const ShaderDataLayoutMap = std.AutoHashMapUnmanaged(Gpu.ShaderData.LayoutHandle, ShaderData.Layout);
-        const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gpu.ShaderData.SetPoolHandle, ShaderData.PersistentSetPool);
+        const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gpu.ShaderData.SetPoolHandle, ShaderData.SetPool);
         const ShaderDataSetMap = std.AutoArrayHashMapUnmanaged(Gpu.ShaderData.SetHandle, ShaderData.Set);
         const SwapchainMap = std.AutoHashMapUnmanaged(Gpu.Surface.Handle, Swapchain(frames));
         const OffscreenTargetMap = std.AutoHashMapUnmanaged(Gpu.OffscreenTarget.Handle, Target.OffscreenTarget(frames));
@@ -122,7 +122,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
             var pipeline_it = self.pipelines.iterator();
             while (pipeline_it.next()) |kv| {
-                kv.value_ptr.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
+                kv.value_ptr.destroy(self.core_handles.device, self.core_handles.vk_allocator);
             }
             self.pipelines.deinit(self.allocator);
 
@@ -572,7 +572,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn createShaderDataSetPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle, desc: Gpu.ShaderData.SetPoolDesc) !void {
             if (self.shader_data_set_pools.contains(pool_handle)) return error.ShaderDataSetPoolAlreadyExists;
 
-            const pool = try ShaderData.PersistentSetPool.create(self.allocator, &self.core_handles, desc.capacity, desc.bindless);
+            const pool = try ShaderData.SetPool.create(self.allocator, &self.core_handles, desc.capacity, desc.bindless);
             errdefer pool.destroy(&self.core_handles);
 
             try self.shader_data_set_pools.put(self.allocator, pool_handle, pool);
@@ -1011,7 +1011,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             var swapchain_it = self.swapchains.iterator();
             while (swapchain_it.next()) |kv| {
                 if (kv.value_ptr.hasAcquiredImage()) {
-                    try kv.value_ptr.collectSync(&self.core_handles, allocator, waits, signals);
+                    try kv.value_ptr.collectSync(allocator, waits, signals);
                 }
             }
         }
@@ -1062,7 +1062,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const layout = self.getPipelineLayout(desc.layout) orelse return error.PipelineLayoutNotFound;
             const pipeline_desc = Pipeline.GraphicsDesc.fromGraphicsDesc(desc);
             const pipeline = try Pipeline.createGraphics(self.allocator, self.core_handles.device, pipeline_desc, layout.handle, self.core_handles.vk_allocator);
-            errdefer pipeline.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
+            errdefer pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator);
 
             try self.pipelines.put(self.allocator, pipeline_handle, pipeline);
         }
@@ -1077,7 +1077,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            pipeline.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
+            pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator);
         }
 
         fn pipelineLayoutInUse(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle) bool {

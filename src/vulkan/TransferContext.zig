@@ -199,7 +199,7 @@ pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) !void {
 
 pub fn cancelWrite(self: *Self, allocation: StagingAllocation) void {
     self.staging_pool.releaseActive(allocation);
-    self.staging_pool.trimIdlePages(self.allocator, &self.core_handles);
+    self.staging_pool.trimIdlePages(&self.core_handles);
 }
 
 /// Submit the open batch to the transfer queue, if there is one with work in it.
@@ -248,7 +248,7 @@ fn retireCompleted(self: *Self) !void {
     }
 
     if (retired_any) {
-        self.staging_pool.trimIdlePages(self.allocator, &self.core_handles);
+        self.staging_pool.trimIdlePages(&self.core_handles);
     }
 }
 
@@ -397,8 +397,7 @@ const StagingPool = struct {
         self.resetPageIfUnused(page);
     }
 
-    fn trimIdlePages(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const core.Handles) void {
-        _ = allocator;
+    fn trimIdlePages(self: *StagingPool, core_handles: *const core.Handles) void {
         self.trimIdlePagesMatching(core_handles, true);
         self.trimIdlePagesMatching(core_handles, false);
     }

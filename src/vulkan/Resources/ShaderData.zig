@@ -86,7 +86,7 @@ pub const Set = struct {
     cost: Gpu.ShaderData.SetPoolCapacity,
 };
 
-pub const PersistentSetPool = struct {
+pub const SetPool = struct {
     pool: vk.DescriptorPool,
     capacity: Gpu.ShaderData.SetPoolCapacity,
     used: Gpu.ShaderData.SetPoolCapacity = .{ .sets = 0 },
@@ -98,7 +98,7 @@ pub const PersistentSetPool = struct {
         core_handles: *const core.Handles,
         capacity: Gpu.ShaderData.SetPoolCapacity,
         bindless: bool,
-    ) !PersistentSetPool {
+    ) !SetPool {
         return .{
             .pool = try createDescriptorPool(allocator, core_handles, capacity, .{
                 .free_descriptor_set_bit = true,
@@ -108,18 +108,18 @@ pub const PersistentSetPool = struct {
         };
     }
 
-    pub fn destroy(self: PersistentSetPool, core_handles: *const core.Handles) void {
+    pub fn destroy(self: SetPool, core_handles: *const core.Handles) void {
         core_handles.device.destroyDescriptorPool(self.pool, core_handles.vk_allocator);
     }
 
-    pub fn allocate(self: *PersistentSetPool, core_handles: *const core.Handles, layout: *const Layout, cost: Gpu.ShaderData.SetPoolCapacity) !vk.DescriptorSet {
+    pub fn allocate(self: *SetPool, core_handles: *const core.Handles, layout: *const Layout, cost: Gpu.ShaderData.SetPoolCapacity) !vk.DescriptorSet {
         if (!hasCapacity(self.capacity, self.used, cost)) return error.ShaderDataSetPoolFull;
         const set = try allocateDescriptorSet(core_handles, self.pool, layout.handle);
         self.used.add(cost);
         return set;
     }
 
-    pub fn free(self: *PersistentSetPool, core_handles: *const core.Handles, set: vk.DescriptorSet, cost: Gpu.ShaderData.SetPoolCapacity) void {
+    pub fn free(self: *SetPool, core_handles: *const core.Handles, set: vk.DescriptorSet, cost: Gpu.ShaderData.SetPoolCapacity) void {
         const sets = [_]vk.DescriptorSet{set};
         core_handles.device.freeDescriptorSets(self.pool, &sets) catch |err| {
             // A void cleanup path logs rather than swallowing. `used` is left as it is: the set may

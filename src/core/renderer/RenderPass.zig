@@ -1,13 +1,9 @@
 const math = @import("math");
 
 const Gpu = @import("../gpu/gpu.zig");
-const Buffer = Gpu.Buffer;
-const Pipeline = Gpu.Pipeline;
 const render_target = @import("render_target.zig");
 
-pub const RenderTarget = render_target.RenderTarget;
-
-const RenderPass = @This();
+const RenderTarget = render_target.RenderTarget;
 
 pub const ColorAttachment = struct {
     target: RenderTarget,

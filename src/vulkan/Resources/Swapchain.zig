@@ -76,8 +76,8 @@ pub fn Swapchain(comptime frames: u32) type {
                 return null;
             }
 
-            if (self.acquired_image) |ticket| {
-                return self.attachment(ticket);
+            if (self.acquired_image) |image_index| {
+                return self.attachment(image_index);
             }
 
             if (self.submission_tickets[self.frame_slot]) |ticket| {
@@ -124,20 +124,13 @@ pub fn Swapchain(comptime frames: u32) type {
         /// available, and signal when rendering to it has finished.
         pub fn collectSync(
             self: *Self,
-            core_handles: *const core.Handles,
             allocator: std.mem.Allocator,
             waits: *std.ArrayList(Queue.BinaryWait),
             signals: *std.ArrayList(vk.Semaphore),
         ) !void {
+            // No wait on this slot's previous submission here: an image is only acquired after
+            // `getAttachment` has already waited for it and cleared the slot this same frame.
             const image_index = self.acquired_image orelse return;
-
-            if (self.submission_tickets[self.frame_slot]) |ticket| {
-                if (try ticket.isBlocking(core_handles.device)) {
-                    log.err("frame still in flight, waiting for completion", .{});
-                    try ticket.wait(core_handles.device, std.math.maxInt(u64));
-                }
-                self.submission_tickets[self.frame_slot] = null;
-            }
 
             try waits.append(allocator, .{
                 .semaphore = self.semaphores.image_available[self.frame_slot],

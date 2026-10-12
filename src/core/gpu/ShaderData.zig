@@ -109,17 +109,6 @@ pub const BufferRange = struct {
 pub const TextureSource = union(enum) {
     texture: Texture.Handle,
     offscreen: OffscreenTarget.Handle,
-
-    pub fn eql(lhs: TextureSource, rhs: TextureSource) bool {
-        return switch (lhs) {
-            .texture => |handle| rhs == .texture and handle.eql(rhs.texture),
-            .offscreen => |handle| rhs == .offscreen and handle.eql(rhs.offscreen),
-        };
-    }
-
-    pub fn isOffscreen(self: TextureSource) bool {
-        return self == .offscreen;
-    }
 };
 
 pub const TextureSampler = struct {
