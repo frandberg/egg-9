@@ -17,16 +17,14 @@ const log = std.log.scoped(.glfw_window_manager);
 const HandleToWindowMap = std.array_hash_map.Auto(WindowHandle, *glfw.Window);
 const WindowToHandleMap = std.array_hash_map.Auto(*glfw.Window, WindowHandle);
 
-pub const empty = Manager{};
-
-allcoator: std.mem.Allocator,
+allocator: std.mem.Allocator,
 
 windows: HandleToWindowMap = .empty,
 handles: WindowToHandleMap = .empty,
 
 pub fn init(allocator: std.mem.Allocator) Manager {
     return .{
-        .allcoator = allocator,
+        .allocator = allocator,
     };
 }
 
@@ -34,8 +32,8 @@ pub fn deinit(self: *Manager) void {
     for (self.windows.values()) |window| {
         window.destroy();
     }
-    self.windows.deinit(self.allcoator);
-    self.handles.deinit(self.allcoator);
+    self.windows.deinit(self.allocator);
+    self.handles.deinit(self.allocator);
 }
 
 pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec) anyerror!void {
@@ -54,11 +52,11 @@ pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec) anye
     );
     errdefer window.destroy();
 
-    try self.windows.put(self.allcoator, handle, window);
+    try self.windows.put(self.allocator, handle, window);
     errdefer _ = self.windows.swapRemove(handle);
 
-    try self.handles.put(self.allcoator, window, handle);
-    errdefer _ = self.handles.swapRemove(self.allcoator, window);
+    // Last, with no errdefer after it: nothing below can fail.
+    try self.handles.put(self.allocator, window, handle);
 }
 
 pub fn destroyWindow(self: *Manager, handle: WindowHandle) void {
