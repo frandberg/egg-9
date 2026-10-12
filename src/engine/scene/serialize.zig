@@ -59,6 +59,16 @@ pub const Diagnostics = struct {
     path: []const u8 = "",
     entity: ?EntityUuid = null,
 
+    /// `"at 'data.kind.door.opens' in entity <uuid>"`, or as much of it as is known — for a log line
+    /// after a failed `save` or `load`, with `{f}`.
+    pub fn format(self: Diagnostics, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        if (self.path.len != 0) try writer.print("at '{s}'", .{self.path});
+        if (self.entity) |entity| {
+            if (self.path.len != 0) try writer.writeByte(' ');
+            try writer.print("in entity {f}", .{entity});
+        }
+    }
+
     fn note(diagnostics: ?*Diagnostics, comptime path: []const u8) void {
         const d = diagnostics orelse return;
         // The innermost failure is the useful one, and it is recorded first: outer frames see the

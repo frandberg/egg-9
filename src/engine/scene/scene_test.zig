@@ -237,6 +237,20 @@ test "a missing field with no default fails, and says which field" {
     try testing.expectError(error.MissingField, scene.Scene(Evolving).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("data.kept", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(3)));
+
+    // What `Scene.loadAsset` logs, so a failure in a real file reads as a location rather than a bare
+    // error name.
+    var line: [128]u8 = undefined;
+    try testing.expectEqualStrings(
+        "at 'data.kept' in entity 00000000-0000-4000-8000-000000000003",
+        try std.fmt.bufPrint(&line, "{f}", .{diagnostics}),
+    );
+}
+
+test "diagnostics print only what they know" {
+    var line: [128]u8 = undefined;
+    try testing.expectEqualStrings("", try std.fmt.bufPrint(&line, "{f}", .{scene.Diagnostics{}}));
+    try testing.expectEqualStrings("at 'data.x'", try std.fmt.bufPrint(&line, "{f}", .{scene.Diagnostics{ .path = "data.x" }}));
 }
 
 test "a uuid that appears twice in a file fails" {

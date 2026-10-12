@@ -57,6 +57,14 @@ pub const EntityHandle = @import("entities/entity_store.zig").EntityHandle;
 pub const BoundedArray = @import("utils").BoundedArray;
 pub const BoundedString = @import("utils").BoundedString;
 
+/// A sprite named in authored data — atlas plus sprite *name* — and the set of atlases an owner has
+/// loaded, which resolves one into a drawable `BatchRenderer.Quad`. See `sprite/AtlasSet.zig`.
+pub const SpriteRef = @import("sprite/SpriteRef.zig");
+pub const AtlasSet = @import("sprite/AtlasSet.zig").AtlasSet;
+pub const SpritePlacement = @import("sprite/AtlasSet.zig").Placement;
+/// Duration-to-seconds for per-second rates in `onUpdate`.
+pub const time = @import("time.zig");
+
 test {
     // Zig collects tests only from files the root pulls in — without this the binary builds,
     // reports success and runs nothing. See `src/assets/root.zig`, which carries the same block.
@@ -72,4 +80,8 @@ test {
     _ = @import("scene/scene.zig");
     _ = @import("entities/entity_store.zig");
     _ = @import("scene/serialize.zig");
+    _ = @import("camera/PanZoom.zig");
+    _ = @import("sprite/SpriteRef.zig");
+    _ = @import("sprite/AtlasSet.zig");
+    _ = @import("time.zig");
 }
