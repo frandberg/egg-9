@@ -27,12 +27,15 @@ const mac_os_bundle_config = App.MacOSBundleConfig{
 
 const registry_path_str = "sandbox/assets/registry.json";
 
-/// What the sandbox hands the editor: the game's side of the editor contract.
-pub const Project = struct {
-    /// The game as a module — `Game` and how its art is shown. See `editor/CLAUDE.md`.
+/// What building the sandbox produced that something else may build on: the game as a module, where
+/// its asset registry is, and the scene it starts in. The root build hands these to the editor
+/// (`editor.Project`); the sandbox does not declare the editor's shape.
+pub const Built = struct {
+    /// The game as a module — `Game`, its components and how its art is shown.
     game_module: *std.Build.Module,
     registry_path: []const u8,
-    scene_path: []const u8,
+    /// The starting scene's *source*, relative to the build root.
+    level_source_path: []const u8,
 };
 
 pub fn add(
@@ -40,7 +43,7 @@ pub fn add(
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     engine_modules: modules.Modules,
-) Project {
+) Built {
     const installation_kind = b.option(App.InstallationKind, "SBInstallKind", "How to install the Sandbox app") orelse .default;
 
     // Artifacts and the manifest are produced and installed by `addInstallApp` below — there is no
@@ -140,6 +143,6 @@ pub fn add(
     return .{
         .game_module = game_module,
         .registry_path = registry_path_str,
-        .scene_path = "sandbox/assets/scenes/level.json",
+        .level_source_path = "sandbox/assets/scenes/level.json",
     };
 }

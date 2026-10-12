@@ -109,5 +109,11 @@ pub const grid: u32 = 0x1CFFFFFF;
 pub const grid_x_axis: u32 = 0x803333B8;
 pub const grid_y_axis: u32 = 0x80428F42;
 
+/// The Log panel's text by level: errors in the accent red, warnings amber, the rest in grays.
+pub const log_error = ig.Vec4{ .x = 0.95, .y = 0.38, .z = 0.38, .w = 1 };
+pub const log_warning = ig.Vec4{ .x = 0.95, .y = 0.75, .z = 0.35, .w = 1 };
+pub const log_info = ig.Vec4{ .x = 0.85, .y = 0.85, .z = 0.85, .w = 1 };
+pub const log_debug = ig.Vec4{ .x = 0.55, .y = 0.55, .z = 0.55, .w = 1 };
+
 /// The UI font's size in points.
 pub const font_size: f32 = 15;

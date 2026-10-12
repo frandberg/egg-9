@@ -18,10 +18,13 @@ pub const rendering = Core.rendering;
 pub const Frame = Core.rendering.Frame;
 pub const CommandBuffer = Core.rendering.CommandBuffer;
 pub const Presentation = Core.Presentation;
-/// Asset vocabulary and the three file formats.
+/// The asset vocabulary a game uses: handles, kinds and the formats it reads — atlas layouts, tilemaps,
+/// the shader and texture metadata.
 ///
 /// No `Manager` and no `Config`, deliberately: the loader is a *runtime* service, reached through
-/// `ctx.assets()`, not something an app constructs. See `src/runtime/AssetManager/`.
+/// `ctx.assets()`, not something an app constructs. See `src/runtime/AssetManager/`. No `Registry` or
+/// `Manifest` either: those are the authoring and install formats, which a tool — the editor's asset
+/// catalog, `asset_tool` — reads from the `asset` module itself.
 pub const asset = struct {
     pub const Kind = asset_module.Kind;
     pub const Handle = asset_module.Handle;
@@ -36,8 +39,6 @@ pub const asset = struct {
     pub const texture = asset_module.texture;
     pub const tilemap = asset_module.tilemap;
     pub const MetaData = asset_module.MetaData;
-    pub const Registry = asset_module.Registry;
-    pub const Manifest = asset_module.Manifest;
 };
 pub const camera = @import("camera/camera.zig");
 

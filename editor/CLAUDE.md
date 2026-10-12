@@ -6,6 +6,19 @@ integration's rules.
 
 - `zig build editor` runs it; `zig build install` installs `zig-out/bin/Editor`. Smoke-test the
   installed binary with the same interrupt-within-seconds rule as the sandbox.
+- **`Application.zig` is the state and the four callbacks; each concern is a file of functions over
+  `*Application`** — `scene_view.zig` (drawing, overlays, grid, gizmo, camera, picking), `tiles.zig`
+  (sources and the brush), `play.zig`, `document.zig` (clipboard, undo, save, revert, reading the
+  scene and registry), `menus.zig`, `panels/`. It was one 1,500-line file with about twenty-two
+  responsibilities. Namespaces rather than types of their own, because every part reads the same
+  state — the scene, the selection, the history — and Zig 0.17 has no `usingnamespace` to spread one
+  type's methods over files. The split was checked by re-running the gizmo-drag, drop and brush
+  probes against it: the same results as before.
+- **`editor/build.zig` owns `Project`, what the editor is built for** — the game module, its
+  registry, the scene to open — and the root build assembles one from what the sandbox's build
+  produced (`sandbox/build.zig`'s `Built`). The sandbox used to declare the editor's type itself,
+  field for field. The editor imports the `asset` module for the registry its catalog reads, which
+  the engine facade does not re-export.
 - **It edits the scene *source* file and saves back to it.** The path is baked in at build time
   (`-DEditorScene=…`, default `sandbox/assets/scenes/level.json`, made absolute so the binary finds it
   from wherever it runs). Loading the built artifact through `Assets` would edit a copy in the build

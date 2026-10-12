@@ -38,14 +38,14 @@ pub fn build(b: *std.Build) void {
 
     // The example, built from this same script so engine and app move together. A real project
     // consumes egg-9 as a package instead — see `sandbox/build.zig`'s header.
-    const sandbox_project = sandbox.add(b, target, optimize, engine_modules);
+    const sandbox_built = sandbox.add(b, target, optimize, engine_modules);
 
     // The scene editor, built for the sandbox: it edits the sandbox's authored entities and loads its
     // assets. See `editor/build.zig` for why an editor is built per game.
     const editor_tests = editor.add(b, target, optimize, engine_modules, .{
-        .game_module = sandbox_project.game_module,
-        .registry_path = sandbox_project.registry_path,
-        .scene_path = sandbox_project.scene_path,
+        .game_module = sandbox_built.game_module,
+        .registry_path = sandbox_built.registry_path,
+        .scene_path = sandbox_built.level_source_path,
     });
     test_step.dependOn(editor_tests);
 }

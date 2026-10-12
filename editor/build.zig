@@ -54,6 +54,9 @@ pub fn add(
         .{ .name = "egg-9", .module = engine_modules.engine },
         .{ .name = "imgui_integration", .module = engine_modules.imgui },
         .{ .name = "game", .module = project.game_module },
+        // The authoring formats — the registry the asset catalog reads — which the engine facade does
+        // not re-export: a game has no use for them.
+        .{ .name = "asset", .module = engine_modules.asset },
     };
     const editor_module = b.createModule(.{
         .root_source_file = b.path("editor/src/root.zig"),

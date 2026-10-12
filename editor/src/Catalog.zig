@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const asset = @import("asset");
 
 const Catalog = @This();
 
@@ -38,7 +39,7 @@ pub fn parse(allocator: std.mem.Allocator, registry_bytes: []const u8) !Catalog 
     var catalog: Catalog = .empty(allocator);
     errdefer catalog.deinit();
     const arena = catalog.arena.allocator();
-    const registry = try engine.asset.Registry.parse(arena, registry_bytes);
+    const registry = try asset.Registry.parse(arena, registry_bytes);
     var atlases: std.ArrayList(Atlas) = .empty;
     var tilemaps: std.ArrayList(Tilemap) = .empty;
     for (registry.entries.items) |entry| {
