@@ -127,9 +127,8 @@ Key pieces:
   implementation lives in `src/runtime/` — `core` cannot import `runtime`, so the interface has to
   live here. Same shape as `Presentation`.
   - **Loading and access are separate, deliberately.** `loadTexture`/`loadShader` carry the cost
-    and the failure (decode, GPU upload, missing file) and are idempotent.
-    `texture`/`shaderCode` never load and never fail — they return `null` when the asset isn't
-    resident. Don't "helpfully" make access lazy again: that is what forces callers to resolve
+    and the failure (decode, GPU upload, missing file). `texture`/`shaderCode` never load and never
+    fail — they return `null` when the asset isn't resident. Don't "helpfully" make access lazy again: that is what forces callers to resolve
     once and hold the *resource* handle, which in turn makes an asset impossible to unload or
     hot-reload without finding every holder. Per-use resolution keeps the manager the single
     point of indirection, and is only safe because resolving can't trigger a mid-frame decode.
@@ -153,10 +152,29 @@ Key pieces:
   - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`) so the GPU gate stays a
     `@compileError`; a union-taking `load` would carry the kind as a runtime value and a headless
     build could only reject `.texture` at runtime.
-  - Resource handles are stable from load until unload and are **never reused**
+  - **Loads are counted — a reversal.** The first load does the work, each later one takes another
+    reference and returns at once, and `unload` drops one; the asset is freed with the last. Loads
+    used to be idempotent with no count, so whoever loaded had to unload exactly once *and* never
+    unload what another owner still used — a rule every owner could keep only by knowing every other
+    owner. That held while one app owned everything. It broke when the editor came to host a game
+    (`engine.game`): both resolve sprites from the same atlas through their own `AtlasSet`s, and
+    stopping play destroyed the page the editor was still drawing. The game is written to run alone
+    and cannot know about its host, so the count lives in the one place both go through.
+    - **The rule now: balance every load with exactly one unload, and never unload what you did not
+      load.** The count cannot tell owners apart, so an extra unload frees an asset someone else is
+      using, and nothing can detect it. Hold the list of what you loaded — `AtlasSet` is that list
+      for atlases; the editor keeps one for tilemaps — rather than asking whether an asset is
+      loaded, which says nothing about whose reference it is.
+    - **An `errdefer unload` belongs after the load succeeds, never before.** `AtlasSet.load` used to
+      unload on any failure, relying on "unloading what never loaded is a no-op" — true for its own
+      failed load, but with a second owner present a failed `loadAtlas` would have given back the
+      *other* owner's reference.
+    - `unload` of something not loaded is still a no-op, so a count cannot underflow into one that
+      swallows a later load.
+  - Resource handles are stable from load until the last unload and are **never reused**
     (`DistinctInt.next()` is monotonic), so a stale handle misses rather than aliasing a different
-    resource. There is no refcount and no generation, so holding one across an unload is the
-    caller's problem — another reason to hold the asset handle instead.
+    resource. There is no generation, so holding one past the last unload is the caller's problem —
+    another reason to hold the asset handle instead.
 - `renderer/` — the frame-scoped recording API. `rendering.zig` is the namespace; `Renderer` is
   **gone**, replaced by two types:
   - `Frame` is what `on_render` receives. Its only job is `commandBuffer()`, which vends a

@@ -30,7 +30,11 @@ integration's rules.
     only when its component or transform changes, so a bad tileset name is reported once (in the
     inspector) rather than logged every frame; its merged collider rectangles are outlined like any
     body; and it is picked anywhere in the rectangle it covers, empty cells included — it is one
-    entity, and selecting it by its gaps would be a hunt for a tile. The game's registry is the editor's too, so the
+    entity, and selecting it by its gaps would be a hunt for a tile.
+  - **The editor holds a reference to each tilemap it draws** (`loaded_tilemaps`), and decides
+    whether to load by that list, not by whether the asset is loaded. Loads are counted
+    (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads it, so
+    "already loaded" was never the editor's to rely on. The game's registry is the editor's too, so the
   editor draws with the game's own atlases at the game's own scale. The alternative — an editor that
   opens any game's scenes without rebuilding — needs the authored type described as data, which is
   scene schema export, still a listed next step.

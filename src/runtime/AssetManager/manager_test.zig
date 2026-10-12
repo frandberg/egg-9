@@ -49,7 +49,7 @@ fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]const
 
 const demo: asset.SceneHandle = .fromInt(0x8a6f2c1e_3b4d_4e5f_9a0b_1c2d3e4f5a6b);
 
-test "a scene asset is read on load, resident until unload, and parses into authored entities" {
+test "a scene asset is read on load, resident until its last unload, and parses into authored entities" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
@@ -65,9 +65,13 @@ test "a scene asset is read on load, resident until unload, and parses into auth
     try manager.loadScene(demo);
     try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
 
-    // Idempotent: the same bytes, not a second read into a second buffer.
+    // A second load is a second reference to the same bytes, not a second read into a second buffer.
     const first = manager.sceneBytes(demo).?.ptr;
     try manager.loadScene(demo);
+    try testing.expectEqual(first, manager.sceneBytes(demo).?.ptr);
+
+    // One unload gives back one reference; the other load still holds the bytes.
+    manager.unload(.{ .scene = demo });
     try testing.expectEqual(first, manager.sceneBytes(demo).?.ptr);
 
     // The whole chain: what the loader hands back is what `Scene.parse` reads.
@@ -99,7 +103,7 @@ test "a scene the manifest does not name is not found" {
 
 const ground: asset.TilemapHandle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2a3b4c5d);
 
-test "a tilemap asset is parsed on load, resident until unload, and missing when unnamed" {
+test "a tilemap asset is parsed on load, resident until its last unload, and missing when unnamed" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
@@ -116,13 +120,44 @@ test "a tilemap asset is parsed on load, resident until unload, and missing when
     try testing.expectEqualStrings("ground_top", map.tile(0, 0).?.sprite);
     try testing.expectEqual(null, map.tile(1, 0));
 
-    // Idempotent: the same parse, not a second one.
+    // A second load is a second reference to the same parse, not a second one.
     try manager.loadTilemap(ground);
     try testing.expectEqual(map, manager.tilemap(ground).?);
 
+    manager.unload(.{ .tilemap = ground });
+    try testing.expectEqual(map, manager.tilemap(ground).?);
     manager.unload(.{ .tilemap = ground });
     try testing.expectEqual(null, manager.tilemap(ground));
 
     const unknown: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_000000000099);
     try testing.expectError(error.AssetNotFound, manager.loadTilemap(unknown));
+}
+
+test "two owners of one asset: it outlives the first to unload and goes with the last" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    // An editor holds the tilemap; a game it hosts loads it too, and stops first.
+    try manager.loadTilemap(ground);
+    const editors = manager.tilemap(ground).?;
+    try manager.loadTilemap(ground);
+    manager.unload(.{ .tilemap = ground });
+    try testing.expectEqual(editors, manager.tilemap(ground).?);
+
+    // The editor's own unload is the last, and frees it.
+    manager.unload(.{ .tilemap = ground });
+    try testing.expectEqual(null, manager.tilemap(ground));
+
+    // Past the last reference an unload is a no-op, not an underflow that would swallow a later load.
+    manager.unload(.{ .tilemap = ground });
+    try manager.loadTilemap(ground);
+    try testing.expect(manager.tilemap(ground) != null);
+    manager.unload(.{ .tilemap = ground });
+    try testing.expectEqual(null, manager.tilemap(ground));
 }

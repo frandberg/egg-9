@@ -431,12 +431,20 @@ fn tiles(self: *Application, uuid: EntityUuid) !*TileCache {
 
 fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.scene.Transform) ![]engine.Renderer2D.Quad {
     const assets = self.runtime_ctx.assets();
-    if (assets.tilemap(component.map) == null) {
+    // Whether the *editor* holds a reference, not whether the tilemap is loaded: loads are counted,
+    // and one somebody else loaded is gone when they unload it.
+    if (!self.holdsTilemap(component.map)) {
+        try self.loaded_tilemaps.ensureUnusedCapacity(self.runtime_ctx.allocator, 1);
         try assets.loadTilemap(component.map);
-        try self.loaded_tilemaps.append(self.runtime_ctx.allocator, component.map);
+        self.loaded_tilemaps.appendAssumeCapacity(component.map);
     }
     const map = assets.tilemap(component.map).?;
     return engine.tilemap.buildQuads(config, self.runtime_ctx.allocator, &self.atlases, map, component, transform, game.world_per_pixel);
+}
+
+fn holdsTilemap(self: *const Application, handle: engine.asset.TilemapHandle) bool {
+    for (self.loaded_tilemaps.items) |held| if (held.eql(handle)) return true;
+    return false;
 }
 
 /// The unit quad's corners under `transform`, on screen.

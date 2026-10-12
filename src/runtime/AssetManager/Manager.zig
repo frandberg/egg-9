@@ -5,8 +5,10 @@
 //! The runtime owns it because *where assets live on disk* is a packaging concern, decided by the
 //! install layout rather than by the application.
 //!
-//! Loading is explicit and cached: `loadTexture`/`loadShader`/`loadAtlas`/`loadScene`/`loadTilemap` do the work and
-//! are idempotent, and access (`texture`, `shaderCode`, …) never loads — see `src/core/CLAUDE.md`.
+//! Loading is explicit and counted: `loadTexture`/`loadShader`/`loadAtlas`/`loadScene`/`loadTilemap`
+//! do the work on the first load and take one more reference on every later one, `unload` drops a
+//! reference and frees the asset at zero, and access (`texture`, `shaderCode`, …) never loads — see
+//! `src/core/CLAUDE.md`.
 
 const std = @import("std");
 const core = @import("core");
@@ -26,8 +28,8 @@ const LoadedTexture = struct {
     upload_ticket: u64,
 };
 
-/// An atlas owns its page, so unloading one destroys the texture with it — unlike a design where
-/// the page is a separate asset two things could reference with no refcount to arbitrate.
+/// An atlas owns its page, so the atlas's last unload destroys the texture with it — the page is not
+/// a separate asset with a count of its own to keep in step with the atlas's.
 const LoadedAtlas = struct {
     page: LoadedTexture,
     /// The parsed layout's backing store. Per-atlas rather than the manager's arena so that
@@ -35,6 +37,18 @@ const LoadedAtlas = struct {
     arena: std.heap.ArenaAllocator,
     /// Heap-allocated so the pointer `Atlas` borrows stays valid when the map rehashes.
     layout: *asset.atlas,
+};
+
+/// A loaded asset and the number of loads not yet balanced by an `unload`.
+///
+/// **Counted, because two owners can hold one asset without knowing about each other.** An editor
+/// hosting a game is the case that forced it: both resolve sprites from the same atlas through their
+/// own `AtlasSet`s, and when the game stopped, its `deinit` destroyed the page the editor was still
+/// drawing with. Neither side can know about the other — the game is written to run alone — so the
+/// manager, the one place both go through, keeps the count.
+const Counted = struct {
+    references: u32,
+    resource: Loaded,
 };
 
 const Loaded = union(asset.Kind) {
@@ -79,7 +93,7 @@ pub fn Manager(comptime config: Config) type {
         arena: std.heap.ArenaAllocator,
         manifest: asset.Manifest,
         artifact_root: []const u8,
-        loaded: std.AutoHashMapUnmanaged(asset.Handle, Loaded) = .empty,
+        loaded: std.AutoHashMapUnmanaged(asset.Handle, Counted) = .empty,
 
         /// `artifact_root` is the directory holding `manifest.json` and the artifacts it names. Both it and
         /// the manifest's contents are copied, so the caller's strings need not outlive this call.
@@ -115,31 +129,53 @@ pub fn Manager(comptime config: Config) type {
             };
         }
 
+        /// Frees everything still loaded, whatever its count: the owners are going away with the
+        /// manager.
         pub fn deinit(self: *Self) void {
-            var it = self.loaded.iterator();
-            while (it.next()) |kv| {
-                switch (kv.value_ptr.*) {
-                    .texture => |loaded_texture| if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_texture.handle),
-                    .shader => |shader| self.allocator.free(shader.code),
-                    .atlas => |loaded_atlas| {
-                        if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_atlas.page.handle);
-                        var arena = loaded_atlas.arena;
-                        arena.deinit();
-                    },
-                    .scene => |bytes| self.allocator.free(bytes),
-                    .tilemap => |loaded_tilemap| {
-                        var arena = loaded_tilemap.arena;
-                        arena.deinit();
-                    },
-                }
-            }
+            var it = self.loaded.valueIterator();
+            while (it.next()) |entry| self.release(entry.resource);
             self.loaded.deinit(self.allocator);
             self.arena.deinit();
             self.* = undefined;
         }
 
-        /// Decodes and uploads the texture. Idempotent: already-resident assets return immediately, so a
-        /// caller doesn't have to track what it has loaded.
+        fn release(self: *Self, resource: Loaded) void {
+            switch (resource) {
+                .texture => |loaded_texture| if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_texture.handle),
+                .shader => |shader| self.allocator.free(shader.code),
+                .atlas => |loaded_atlas| {
+                    if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_atlas.page.handle);
+                    var arena = loaded_atlas.arena;
+                    arena.deinit();
+                },
+                .scene => |bytes| self.allocator.free(bytes),
+                .tilemap => |loaded_tilemap| {
+                    var arena = loaded_tilemap.arena;
+                    arena.deinit();
+                },
+            }
+        }
+
+        /// Take one more reference to `handle` if it is already loaded. Every `load*` starts here, so a
+        /// later load costs a lookup and never repeats the work.
+        fn addReference(self: *Self, handle: asset.Handle) bool {
+            const entry = self.loaded.getPtr(handle) orelse return false;
+            entry.references += 1;
+            return true;
+        }
+
+        /// Record a freshly loaded asset with its first reference.
+        fn insert(self: *Self, handle: asset.Handle, resource: Loaded) !void {
+            try self.loaded.put(self.allocator, handle, .{ .references = 1, .resource = resource });
+        }
+
+        fn resourceFor(self: *const Self, handle: asset.Handle) ?Loaded {
+            const entry = self.loaded.get(handle) orelse return null;
+            return entry.resource;
+        }
+
+        /// Decodes and uploads the texture on the first load; every later load takes one more reference
+        /// and returns at once. Each load is balanced by one `unload`.
         ///
         /// This is where the cost lives — a PNG decode plus a staging upload — which is exactly why it is
         /// separate from `texture`. Call it off the hot path.
@@ -148,7 +184,7 @@ pub fn Manager(comptime config: Config) type {
                 @compileError("Texture assets require gpu to be configured.");
             }
             const asset_handle: asset.Handle = .{ .texture = handle };
-            if (self.loaded.contains(asset_handle)) return;
+            if (self.addReference(asset_handle)) return;
 
             const entry = try self.entryFor(asset_handle);
             const metadata = switch (entry.metadata) {
@@ -161,7 +197,7 @@ pub fn Manager(comptime config: Config) type {
             const loaded_texture = try self.loadImageAsTexture(entry.artifact_path, metadata.color_space);
             errdefer self.gpu.destroyTexture(loaded_texture.handle);
 
-            try self.loaded.put(self.allocator, asset_handle, .{ .texture = loaded_texture });
+            try self.insert(asset_handle, .{ .texture = loaded_texture });
         }
 
         /// Decode an image artifact and stage its upload. Shared by `loadTexture` and `loadAtlas` — an
@@ -193,13 +229,14 @@ pub fn Manager(comptime config: Config) type {
             return .{ .handle = gpu_texture, .upload_ticket = self.gpu.pendingUploadTicket() };
         }
 
-        /// Reads an atlas's layout and uploads the page image the layout names. Idempotent.
+        /// Reads an atlas's layout and uploads the page image the layout names. Counted, like
+        /// `loadTexture`.
         pub fn loadAtlas(self: *Self, handle: asset.AtlasHandle) !void {
             if (comptime !config.hasGpu()) {
                 @compileError("Atlas assets require gpu to be configured.");
             }
             const asset_handle: asset.Handle = .{ .atlas = handle };
-            if (self.loaded.contains(asset_handle)) return;
+            if (self.addReference(asset_handle)) return;
 
             const entry = try self.entryFor(asset_handle);
             const metadata = switch (entry.metadata) {
@@ -234,7 +271,7 @@ pub fn Manager(comptime config: Config) type {
             const page = try self.loadImageAsTexture(page_artifact_path, metadata.color_space);
             errdefer self.gpu.destroyTexture(page.handle);
 
-            try self.loaded.put(self.allocator, asset_handle, .{ .atlas = .{
+            try self.insert(asset_handle, .{ .atlas = .{
                 .page = page,
                 .arena = arena,
                 .layout = layout,
@@ -247,7 +284,7 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Atlas assets require gpu to be configured.");
             }
-            const loaded = self.loaded.get(.{ .atlas = handle }) orelse return null;
+            const loaded = self.resourceFor(.{ .atlas = handle }) orelse return null;
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.atlas.page.upload_ticket > completed) return null;
             return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout };
@@ -263,7 +300,7 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
-            const loaded = self.loaded.get(.{ .texture = handle }) orelse return null;
+            const loaded = self.resourceFor(.{ .texture = handle }) orelse return null;
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.texture.upload_ticket > completed) return null;
             return loaded.texture.handle;
@@ -275,7 +312,7 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
-            const loaded = self.loaded.get(handle) orelse return error.AssetNotLoaded;
+            const loaded = self.resourceFor(handle) orelse return error.AssetNotLoaded;
             const ticket = switch (loaded) {
                 .texture => |loaded_texture| loaded_texture.upload_ticket,
                 .atlas => |loaded_atlas| loaded_atlas.page.upload_ticket,
@@ -303,11 +340,11 @@ pub fn Manager(comptime config: Config) type {
             try self.gpu.endTextureWrite(write);
         }
 
-        /// Reads the SPIR-V. Idempotent, like `loadTexture`, and works without a GPU — this touches no
+        /// Reads the SPIR-V. Counted, like `loadTexture`, and works without a GPU — this touches no
         /// GPU, it just reads bytes.
         pub fn loadShader(self: *Self, handle: asset.ShaderHandle) !void {
             const asset_handle: asset.Handle = .{ .shader = handle };
-            if (self.loaded.contains(asset_handle)) return;
+            if (self.addReference(asset_handle)) return;
 
             const entry = try self.entryFor(asset_handle);
             const metadata = switch (entry.metadata) {
@@ -322,14 +359,14 @@ pub fn Manager(comptime config: Config) type {
             const code = try self.readSpirv(path);
             errdefer self.allocator.free(code);
 
-            try self.loaded.put(self.allocator, asset_handle, .{
+            try self.insert(asset_handle, .{
                 .shader = .{ .code = code, .entry_point = metadata.entry_point },
             });
         }
 
         /// The loaded SPIR-V, or null if it has not been loaded. Never loads and never fails.
         pub fn shaderCode(self: *const Self, handle: asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode {
-            const loaded = self.loaded.get(.{ .shader = handle }) orelse return null;
+            const loaded = self.resourceFor(.{ .shader = handle }) orelse return null;
             return loaded.shader;
         }
 
@@ -352,12 +389,12 @@ pub fn Manager(comptime config: Config) type {
             return code;
         }
 
-        /// Reads a scene file's bytes. Idempotent, and works without a GPU. Parsing them is the
+        /// Reads a scene file's bytes. Counted, like `loadTexture`, and works without a GPU. Parsing them is the
         /// engine's job (`engine.scene.Scene(Authored).parse`), since only the game's authored type
         /// says what the fields are — `core`, and so this loader, cannot see it.
         pub fn loadScene(self: *Self, handle: asset.SceneHandle) !void {
             const asset_handle: asset.Handle = .{ .scene = handle };
-            if (self.loaded.contains(asset_handle)) return;
+            if (self.addReference(asset_handle)) return;
 
             const entry = try self.entryFor(asset_handle);
             const path = try self.resolve(entry.artifact_path);
@@ -369,21 +406,21 @@ pub fn Manager(comptime config: Config) type {
             };
             errdefer self.allocator.free(bytes);
 
-            try self.loaded.put(self.allocator, asset_handle, .{ .scene = bytes });
+            try self.insert(asset_handle, .{ .scene = bytes });
         }
 
         /// The loaded scene file's bytes, or null if it has not been loaded. Never loads and never
         /// fails. Valid until the scene is unloaded.
         pub fn sceneBytes(self: *const Self, handle: asset.SceneHandle) ?[]const u8 {
-            const loaded = self.loaded.get(.{ .scene = handle }) orelse return null;
+            const loaded = self.resourceFor(.{ .scene = handle }) orelse return null;
             return loaded.scene;
         }
 
-        /// Reads and parses a tilemap. Idempotent, and works without a GPU. The tileset atlas it names
+        /// Reads and parses a tilemap. Counted, like `loadTexture`, and works without a GPU. The tileset atlas it names
         /// is not loaded here — whoever draws the tilemap loads it, and owns its lifetime.
         pub fn loadTilemap(self: *Self, handle: asset.TilemapHandle) !void {
             const asset_handle: asset.Handle = .{ .tilemap = handle };
-            if (self.loaded.contains(asset_handle)) return;
+            if (self.addReference(asset_handle)) return;
 
             const entry = try self.entryFor(asset_handle);
             const path = try self.resolve(entry.artifact_path);
@@ -402,32 +439,28 @@ pub fn Manager(comptime config: Config) type {
                 return error.TilemapInvalid;
             };
 
-            try self.loaded.put(self.allocator, asset_handle, .{ .tilemap = .{ .arena = arena, .map = map } });
+            try self.insert(asset_handle, .{ .tilemap = .{ .arena = arena, .map = map } });
         }
 
         /// The loaded tilemap, or null if it has not been loaded. Never loads and never fails. Valid
         /// until the tilemap is unloaded.
         pub fn tilemap(self: *const Self, handle: asset.TilemapHandle) ?*const asset.tilemap {
-            const loaded = self.loaded.get(.{ .tilemap = handle }) orelse return null;
+            const loaded = self.resourceFor(.{ .tilemap = handle }) orelse return null;
             return loaded.tilemap.map;
         }
 
+        /// Drops one reference, and frees the asset when that was the last. A no-op for something not
+        /// loaded.
+        ///
+        /// The count cannot tell owners apart: an owner that unloads twice drops someone else's
+        /// reference, and the asset goes while they still use it. Balance each load with exactly one
+        /// unload — `AtlasSet` keeps the list that makes that easy.
         pub fn unload(self: *Self, handle: asset.Handle) void {
-            const kv = self.loaded.fetchRemove(handle) orelse return;
-            switch (kv.value) {
-                .texture => |loaded_texture| if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_texture.handle),
-                .shader => |shader| self.allocator.free(shader.code),
-                .atlas => |loaded_atlas| {
-                    if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_atlas.page.handle);
-                    var arena = loaded_atlas.arena;
-                    arena.deinit();
-                },
-                .scene => |bytes| self.allocator.free(bytes),
-                .tilemap => |loaded_tilemap| {
-                    var arena = loaded_tilemap.arena;
-                    arena.deinit();
-                },
-            }
+            const counted = self.loaded.getPtr(handle) orelse return;
+            counted.references -= 1;
+            if (counted.references > 0) return;
+            const removed = self.loaded.fetchRemove(handle).?;
+            self.release(removed.value.resource);
         }
 
         /// The manifest is keyed by the same kind-tagged handle the caller passes, so this is a direct

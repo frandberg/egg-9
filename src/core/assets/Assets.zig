@@ -13,6 +13,13 @@
 //! and the failure live — a decode, a GPU upload, a missing file. `texture`/`shaderCode` never load
 //! and never fail; they return `null` if the asset isn't resident.
 //!
+//! **Loads are counted.** The first load does the work; each later one takes another reference and
+//! returns at once; each `unload` drops one, and the asset is freed when the last goes. So two owners
+//! that know nothing of each other — an editor and the game it hosts — can hold one atlas, and either
+//! may finish first. The rule that comes with it: **balance every load with exactly one unload**, and
+//! never unload what you did not load, because the count cannot tell owners apart and an extra unload
+//! frees an asset someone else is still using.
+//!
 //! That split is what lets a system hold an *asset* handle and resolve it per use, rather than
 //! resolving once and holding the resource handle. Per-use resolution keeps this manager the single
 //! point of indirection, which is what makes unloading, hot-reload and streaming possible later —
@@ -41,7 +48,8 @@ pub fn Assets(comptime config: Config) type {
 
         const Self = @This();
 
-        /// Decodes and uploads a texture. Idempotent, so callers needn't track what they loaded.
+        /// Decodes and uploads a texture on the first load; a later load takes another reference and
+        /// returns at once. Balance each with one `unload`.
         ///
         /// Staging only: the copy runs on the transfer queue, independently of frames, and the
         /// texture is **not** resident when this returns. `texture` keeps returning `null` until the
@@ -68,7 +76,7 @@ pub fn Assets(comptime config: Config) type {
             return self.vtab.waitUntilResident(self.ctx, handle);
         }
 
-        /// Reads an atlas's layout and uploads its page image. Idempotent.
+        /// Reads an atlas's layout and uploads its page image. Counted, like `loadTexture`.
         ///
         /// An atlas owns its page rather than referencing a separate texture asset, so this is the
         /// only call needed — and the page is subject to the same residency rule as any texture:
@@ -92,7 +100,7 @@ pub fn Assets(comptime config: Config) type {
             return self.vtab.atlas(self.ctx, handle);
         }
 
-        /// Reads a shader's SPIR-V. Idempotent. Works without a GPU — it touches no GPU.
+        /// Reads a shader's SPIR-V. Counted, like `loadTexture`. Works without a GPU — it touches no GPU.
         pub fn loadShader(self: Self, handle: ShaderHandle) !void {
             return self.vtab.loadShader(self.ctx, handle);
         }
@@ -112,7 +120,7 @@ pub fn Assets(comptime config: Config) type {
             return self.vtab.shaderCode(self.ctx, handle);
         }
 
-        /// Reads a scene file. Idempotent, and works without a GPU — it touches none.
+        /// Reads a scene file. Counted, like `loadTexture`, and works without a GPU — it touches none.
         ///
         /// Bytes only: parsing them into authored entities is `engine.scene.Scene(Authored).parse`,
         /// because only the game's authored type says what a scene's fields are, and `core` cannot
@@ -132,7 +140,8 @@ pub fn Assets(comptime config: Config) type {
             return self.vtab.sceneBytes(self.ctx, handle);
         }
 
-        /// Reads and parses a tilemap file. Idempotent, and works without a GPU — it touches none.
+        /// Reads and parses a tilemap file. Counted, like `loadTexture`, and works without a GPU — it
+        /// touches none.
         /// The tileset atlas it names is not loaded: drawing it is `engine.Tilemap`'s job, through an
         /// `AtlasSet`, which also owns the atlas's lifetime.
         pub fn loadTilemap(self: Self, handle: TilemapHandle) !void {
@@ -148,7 +157,8 @@ pub fn Assets(comptime config: Config) type {
             return self.vtab.tilemap(self.ctx, handle);
         }
 
-        /// Releases whatever `handle` had loaded. A no-op if it was never loaded.
+        /// Drops one reference to `handle`, and releases what it loaded when that was the last. A no-op
+        /// if it is not loaded.
         ///
         /// Do not unload a texture in the same frame it was first used: the backend asserts there
         /// is no pending transfer batch, and the upload is not flushed until the frame's submit.

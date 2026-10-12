@@ -361,9 +361,11 @@ keeps one out: it decides something only the game can — which is why there is 
   images and the passes, and shrank as `Renderer2D` took the renderer's parts; once the renderer was
   handed its output per frame, what was left was creating a window and a surface and forwarding a
   resize to the surface — three calls the app makes directly (see the sandbox's `onInit`/`onEvent`).
-- **`sprite/AtlasSet.zig` is atlas *ownership*.** `Assets` has no refcount, so whoever loads must
-  unload exactly once, and must not unload what another owner still uses. `load` is idempotent per
-  set and `deinit` unloads only what this set loaded. `resolve(SpriteRef, Placement)` does
+- **`sprite/AtlasSet.zig` is atlas *ownership*.** `Assets` counts loads, so every load needs exactly
+  one unload, and an extra one frees an atlas another owner is drawing with (`src/core/CLAUDE.md`).
+  The set holds one reference per atlas however often `load` is called, and `deinit` gives back
+  exactly those. A reference is recorded only once `loadAtlas` succeeded, and given back on a later
+  failure only then — unloading after a failed `loadAtlas` would release another owner's. `resolve(SpriteRef, Placement)` does
   load → `find` → `sprite` → size from the **untrimmed** bounds → `Atlas.Sprite.transform`, and logs
   the unknown name, since the error alone cannot say which.
   - **It returns a `Renderer2D.Quad`, not a drawable sprite type of its own.** A drawable sprite

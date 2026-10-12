@@ -10,11 +10,12 @@ const log = std.log.scoped(.sprite);
 
 /// The atlases one owner has loaded, and the step from an authored sprite to a drawable quad.
 ///
-/// **Ownership is the point.** `Assets` has no refcount (see `src/core/CLAUDE.md`), so whoever loads
-/// an asset must unload it, exactly once, and must not unload one another owner still uses. An app
-/// that loads atlases as a scene names them was keeping its own list for that, with a load-once check
-/// in front of every load. This is that list: `load` is idempotent per set, and `deinit` unloads what
-/// this set — and only this set — loaded.
+/// **Ownership is the point.** `Assets` counts loads (see `src/core/CLAUDE.md`), so every load must
+/// be balanced by exactly one unload — an extra one frees an atlas another owner is still drawing
+/// with, since the count cannot tell owners apart. An app that loads atlases as a scene names them
+/// would otherwise keep its own list for that, with a load-once check in front of every load. This is
+/// that list: the set holds one reference per atlas however often `load` is called, and `deinit`
+/// gives back exactly those.
 ///
 /// Generic over the app's `Config` because `Assets` is; nothing else here depends on it.
 pub fn AtlasSet(comptime config: core.Config) type {
@@ -40,16 +41,16 @@ pub fn AtlasSet(comptime config: core.Config) type {
         /// rendering would call `Assets.loadAtlas` itself, poll `atlas()`, and draw a placeholder.
         pub fn load(self: *Self, handle: asset.AtlasHandle) !void {
             for (self.loaded.items) |loaded| if (loaded.eql(handle)) return;
-            try self.loaded.append(self.allocator, handle);
-            // A failed load is forgotten again, so a later `load` of the same handle retries instead
-            // of finding it "already loaded" and returning. Unloading what only part-loaded is safe:
-            // `unload` of something never fully loaded is a no-op.
-            errdefer {
-                _ = self.loaded.pop();
-                self.assets.unload(.{ .atlas = handle });
-            }
+            // Room first, so that recording the reference cannot fail once it has been taken.
+            try self.loaded.ensureUnusedCapacity(self.allocator, 1);
             try self.assets.loadAtlas(handle);
+            // Only from here is there a reference of this set's to give back. Unloading after a failed
+            // `loadAtlas` would give back *another owner's* reference — the editor's, while it hosts a
+            // game — and free an atlas still being drawn.
+            errdefer self.assets.unload(.{ .atlas = handle });
             try self.assets.waitUntilResident(.{ .atlas = handle });
+            // Recorded last, so a failed load is not on the list and a later `load` retries it.
+            self.loaded.appendAssumeCapacity(handle);
         }
 
         /// Load `ref`'s atlas if needed and build the quad that draws its sprite at `placement`.
