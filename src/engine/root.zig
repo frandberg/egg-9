@@ -81,6 +81,9 @@ pub const Tilemap = tilemap.Tilemap;
 pub const physics = @import("physics/physics.zig");
 /// Duration-to-seconds for per-second rates in `onUpdate`.
 pub const time = @import("time.zig");
+/// A game as a piece a host runs: the interface a game implements, the `Services` it is handed, and
+/// what it may ask of its host. See `game/game.zig`.
+pub const game = @import("game/game.zig");
 
 test {
     // Zig collects tests only from files the root pulls in — without this the binary builds,
@@ -107,4 +110,5 @@ test {
     _ = @import("sprite/AtlasSet.zig");
     _ = @import("time.zig");
     _ = @import("physics/physics.zig");
+    _ = @import("game/game.zig");
 }

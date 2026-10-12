@@ -1,12 +1,13 @@
 # src/engine/
 
-Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in seven
+Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in eight
 directories: `camera/` (the camera and the opt-in `PanZoom` and `Follow` controllers);
 `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`, `BackgroundPass`,
 `BlitPass`), its `SceneImages` and its shaders private; `scene/`, authored scene data — components —
 and its file format; `entities/`, the optional `EntityStore` for live entities; `sprite/`,
 `SpriteRef`, the `Sprite` component and `AtlasSet`; `tilemap/`, the `Tilemap` component and what turns
-one into quads and bodies; and `physics/`, 2D physics. `time.zig` holds `seconds`. The engine re-exports `core`'s
+one into quads and bodies; `physics/`, 2D physics; and `game/`, the interface a game implements so
+that a host — its shell, or the editor — can run it. `time.zig` holds `seconds`. The engine re-exports `core`'s
 interfaces alongside its own.
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
@@ -400,6 +401,48 @@ keeps one out: it decides something only the game can — which is why there is 
   takes hold at once.
 - **`time.seconds`**: `Duration` → `f32` seconds, through `f64` because a nanosecond count stops being exact in
   an `f32` (24-bit mantissa) past about 16.7 ms.
+
+## game/
+
+- **A game is a piece a host runs, apart from the program that hosts it.** The sandbox's
+  `Application` used to be both: it created its window, loaded the *built* scene and read the
+  runtime's input, so the editor could not play the scene it was editing — calling those hooks would
+  have opened a second window on the last saved file. Now the game is logic over a live world it
+  builds from a scene it is lent; it is handed `Services`, an `Input` and an output to draw into, and
+  never creates a window or quits the process. Whoever hosts it owns the rest. Design and rejected
+  alternatives (a separate process; the engine owning the world, Unity-style): `docs/design/game-shell.md`.
+- **The runtime still owns only the loop**, and "apps own their window" stands: the host owns it; the
+  game stopped pretending to be the app.
+- **The interface** (`game/game.zig`): `pub const Components`, `init(services, scene: *const
+  Scene(Components))`, `deinit`, `update(input, time_step, view_size) !Request`, `render(frame,
+  output)`.
+  - **Plain verbs, not `on*`.** That prefix is for what the runtime invokes through `reflect.zig`; a
+    host calls these directly, and when — whether to call `update` at all, which is how the editor
+    pauses — is its decision.
+  - **`init` takes the scene by `*const`**, so a host's authored data is untouched by construction
+    — the editor's, for one. The game queries it with `constQuery` and keeps nothing pointing into
+    it.
+  - **`view_size` is the size of the output the next `render` receives.** A camera that follows
+    and clamps to a level needs it during update (`camera.Follow`), and the game has no window to
+    ask.
+  - **`Request` is how a game asks its host for something it cannot do itself** — today only `quit`.
+    The game asks; the host decides: the shell quits the process, the editor stops playing. Cursor
+    capture is the obvious next variant, the day a game wants one.
+  - **No `event` method.** Discrete input is the edge queries (`wasKeyPressed`); a game with text
+    entry would need `char_input`, and that is when an `event` method earns its place.
+- **`Services` is a plain struct the host fills in: allocator, io, the device and the assets** — not
+  the window system, not presentation, so the interface itself keeps a game from opening a window or
+  quitting. Deliberately not built from a `RuntimeContext`, so the shell is the only engine code
+  that names the context — which matters for root `CLAUDE.md` priority 4: if `RuntimeContext` moves
+  into `runtime`, the engine can no longer name it, the shell moves with it, and the game interface
+  is untouched. It also keeps a game hostable by something that is not an app (a test, a replay).
+- **`check`/`validate`: the interface is checked formally**, with a sentence naming what is missing
+  or mistyped and the exact signature expected. Two hosts call the same methods, so a mismatch should
+  fail at the host's door rather than three generics deep. `check` returns the message instead of
+  failing so it is testable: `game.zig`'s tests run fake games through it — faking is harmless here,
+  since a check reads types and calls nothing — and each was inverted by dropping the check it pins.
+- **A game is generic over the app's `Config`** (`Game(config)`, like `AtlasSet(config)`), because
+  `Assets` is; each host instantiates it with its own.
 
 ## physics/
 
