@@ -24,6 +24,9 @@ pub const Components = struct {
     /// kinematic; coins and the saw are sensors, the planks one-way. The collider is centred on the
     /// entity's transform and turns with it.
     body: engine.physics.BodyDesc,
+    /// The ground: one entity, its tiles in `assets/tilemaps/ground.json`, its solid cells merged
+    /// into a few static boxes.
+    tilemap: engine.Tilemap,
     /// What touching it does. Absent for scenery.
     role: Role,
     spin: Spin,

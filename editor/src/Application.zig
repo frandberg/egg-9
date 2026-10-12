@@ -29,6 +29,7 @@ const sprite_component = componentOfType(engine.Sprite) orelse
     @compileError("game_scene.Components needs an engine.Sprite component");
 const body_component = componentOfType(engine.physics.BodyDesc);
 const name_component = componentOfType(engine.scene.Name);
+const tilemap_component = componentOfType(engine.Tilemap);
 
 fn componentOfType(comptime T: type) ?Scene.Component {
     const info = @typeInfo(Components).@"struct";
@@ -59,9 +60,22 @@ prng: std.Random.DefaultPrng,
 dt: f32 = 1.0 / 60.0,
 status: engine.BoundedString(160) = .{},
 show_colliders: bool = true,
+/// Each tilemap entity's quads, rebuilt only when its component or transform changes — so a bad
+/// sprite name in a tileset is logged once, not every frame.
+tile_cache: std.AutoHashMapUnmanaged(EntityUuid, TileCache) = .empty,
+/// Tilemaps this editor loaded, unloaded in `onDeinit`.
+loaded_tilemaps: std.ArrayList(engine.asset.TilemapHandle) = .empty,
 show_demo: bool = false,
 
 const log = std.log.scoped(.editor);
+
+const TileCache = struct {
+    component: engine.Tilemap,
+    transform: engine.scene.Transform,
+    /// Empty when the tilemap could not be built; the error is what `inspectorPanel` shows.
+    quads: []engine.Renderer2D.Quad,
+    failure: ?anyerror,
+};
 
 pub fn onInit(ctx: *RuntimeContext) !Application {
     const window = try ctx.windowSystem().createWindow(.{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" });
@@ -108,6 +122,11 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
 }
 
 pub fn onDeinit(self: *Application) void {
+    var cached = self.tile_cache.valueIterator();
+    while (cached.next()) |entry| self.runtime_ctx.allocator.free(entry.quads);
+    self.tile_cache.deinit(self.runtime_ctx.allocator);
+    for (self.loaded_tilemaps.items) |handle| self.runtime_ctx.assets().unload(.{ .tilemap = handle });
+    self.loaded_tilemaps.deinit(self.runtime_ctx.allocator);
     self.scene.deinit();
     self.atlases.deinit();
     self.gui.destroy();
@@ -164,6 +183,14 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
         const quad = self.resolve(item.uuid) catch continue;
         try self.renderer.draw(quad);
         self.drawOverlay(item.uuid, quad);
+    }
+    if (tilemap_component) |component| {
+        var maps = self.scene.query(&.{ transform_component, component });
+        while (maps.next()) |item| {
+            const cache = try self.tiles(item.uuid);
+            for (cache.quads) |quad| try self.renderer.draw(quad);
+            self.drawTilemapOverlay(item.uuid);
+        }
     }
 
     try self.renderer.render(frame, self.camera, .{ .surface = self.surface });
@@ -283,6 +310,11 @@ fn inspectorPanel(self: *Application) void {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
         }
     }
+    if (tilemap_component) |component| if (self.scene.has(uuid, component) and self.scene.has(uuid, transform_component)) {
+        if (self.tile_cache.get(uuid)) |cache| if (cache.failure) |err| {
+            ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw tilemap: %s", @errorName(err).ptr);
+        };
+    };
 }
 
 fn statusPanel(self: *Application) void {
@@ -329,6 +361,82 @@ fn drawOverlay(self: *Application, uuid: EntityUuid, quad: engine.Renderer2D.Qua
             draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], colour, 1.5);
         },
     }
+}
+
+/// A tilemap's selection outline and its merged collider rectangles.
+fn drawTilemapOverlay(self: *Application, uuid: EntityUuid) void {
+    const component = self.scene.get(uuid, tilemap_component.?).?.*;
+    const transform = self.scene.get(uuid, transform_component).?.*;
+    const map = self.runtime_ctx.assets().tilemap(component.map) orelse return;
+    const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
+    const selected = if (self.selected) |s| s.eql(uuid) else false;
+    if (selected) {
+        const corners = self.quadCorners(tilemapBounds(map, component, transform));
+        draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], 0xFF00D0FF, 2);
+    }
+    if (!self.show_colliders) return;
+    const rects = engine.tilemap.solidRects(self.runtime_ctx.allocator, map) catch return;
+    defer self.runtime_ctx.allocator.free(rects);
+    const colour: u32 = if (selected) 0xFF60FF60 else 0x9060FF60;
+    for (rects) |rect| {
+        const centre = engine.tilemap.cellToWorld(
+            transform,
+            component.cell_size,
+            @as(f32, @floatFromInt(rect.x)) + @as(f32, @floatFromInt(rect.w - 1)) / 2,
+            @as(f32, @floatFromInt(rect.y)) + @as(f32, @floatFromInt(rect.h - 1)) / 2,
+        );
+        const corners = self.quadCorners(.{
+            .translation = .{ .x = centre.x, .y = centre.y, .z = 0 },
+            .rotation = transform.rotation,
+            .scale = .{ .x = @as(f32, @floatFromInt(rect.w)) * component.cell_size, .y = @as(f32, @floatFromInt(rect.h)) * component.cell_size },
+        });
+        draw_list.addQuadEx(corners[0], corners[1], corners[2], corners[3], colour, 1.5);
+    }
+}
+
+/// The rectangle a tilemap covers, as the transform of a unit quad — what picking and the selection
+/// outline test against.
+fn tilemapBounds(map: *const engine.asset.tilemap, component: engine.Tilemap, transform: engine.scene.Transform) math.Transform2D {
+    const centre = engine.tilemap.cellToWorld(
+        transform,
+        component.cell_size,
+        @as(f32, @floatFromInt(map.width - 1)) / 2,
+        @as(f32, @floatFromInt(map.height - 1)) / 2,
+    );
+    return .{
+        .translation = .{ .x = centre.x, .y = centre.y, .z = transform.position.z },
+        .rotation = transform.rotation,
+        .scale = .{ .x = @as(f32, @floatFromInt(map.width)) * component.cell_size, .y = @as(f32, @floatFromInt(map.height)) * component.cell_size },
+    };
+}
+
+/// A tilemap entity's quads, from the cache or rebuilt if its component or transform changed since.
+/// A failure is cached too, with no quads, so it is reported once rather than every frame.
+fn tiles(self: *Application, uuid: EntityUuid) !*TileCache {
+    const allocator = self.runtime_ctx.allocator;
+    const component = self.scene.get(uuid, tilemap_component.?).?.*;
+    const transform = self.scene.get(uuid, transform_component).?.*;
+    const entry = try self.tile_cache.getOrPut(allocator, uuid);
+    if (entry.found_existing) {
+        if (std.meta.eql(entry.value_ptr.component, component) and std.meta.eql(entry.value_ptr.transform, transform)) return entry.value_ptr;
+        allocator.free(entry.value_ptr.quads);
+    }
+    entry.value_ptr.* = .{ .component = component, .transform = transform, .quads = &.{}, .failure = null };
+    entry.value_ptr.quads = self.buildTiles(component, transform) catch |err| {
+        entry.value_ptr.failure = err;
+        return entry.value_ptr;
+    };
+    return entry.value_ptr;
+}
+
+fn buildTiles(self: *Application, component: engine.Tilemap, transform: engine.scene.Transform) ![]engine.Renderer2D.Quad {
+    const assets = self.runtime_ctx.assets();
+    if (assets.tilemap(component.map) == null) {
+        try assets.loadTilemap(component.map);
+        try self.loaded_tilemaps.append(self.runtime_ctx.allocator, component.map);
+    }
+    const map = assets.tilemap(component.map).?;
+    return engine.tilemap.buildQuads(config, self.runtime_ctx.allocator, &self.atlases, map, component, transform, game.world_per_pixel);
 }
 
 /// The unit quad's corners under `transform`, on screen.
@@ -378,6 +486,21 @@ fn pick(self: *Application, cursor: math.Vec2f) void {
         if (t.translation.z < best_z) {
             best_z = t.translation.z;
             best = uuid;
+        }
+    }
+    // A tilemap is picked anywhere inside the rectangle it covers, empty cells included: it is one
+    // entity, and selecting it by its gaps would be a game of finding a tile.
+    if (tilemap_component) |component| {
+        var maps = self.scene.query(&.{ transform_component, component });
+        while (maps.next()) |item| {
+            const map = self.runtime_ctx.assets().tilemap(item.tilemap.map) orelse continue;
+            const t = tilemapBounds(map, item.tilemap.*, item.transform.*);
+            const bounds: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = t.scale.x * 0.5, .y = t.scale.y * 0.5 } } } };
+            if (!engine.physics.Placed.place(bounds, .{ .x = t.translation.x, .y = t.translation.y }, t.rotation).containsPoint(world)) continue;
+            if (t.translation.z < best_z) {
+                best_z = t.translation.z;
+                best = item.uuid;
+            }
         }
     }
     self.selected = best;

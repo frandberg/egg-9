@@ -29,6 +29,10 @@ atlases: engine.AtlasSet(config),
 /// The live world: one `Sprite` per entity in `level.json`, built in `onInit`. `Renderer2D` keeps
 /// nothing between frames, so this is the single source of truth and `onRender` walks it.
 world: engine.EntityStore(Sprite),
+/// Every tilemap's quads, one per non-empty cell, built once in `onInit` and drawn every frame.
+/// Tiles never move, so they need no live entity each; the tilemap's one entity is what its bodies
+/// name in contacts.
+tiles: std.ArrayList(engine.Renderer2D.Quad),
 /// One body per sprite that has a collider. Physics owns the positions of what it moves — the player
 /// through `moveAndSlide`, crates through `step` — and `syncSprites` copies them back each update.
 physics: Physics,
@@ -49,10 +53,11 @@ collected: std.ArrayList(engine.EntityHandle),
 /// The **authored** scene: components, in their own file so the editor can read them too.
 const Level = engine.scene.Scene(scene_types.Components);
 
-/// A **live** sprite: what the frame works on. The engine never sees this type — `onRender` hands the
+/// A **live** entity: what the frame works on. The engine never sees this type — `onRender` hands the
 /// renderer a copy of `quad`.
 const Sprite = struct {
-    quad: engine.Renderer2D.Quad,
+    /// `null` for a tilemap, whose quads are in `tiles`.
+    quad: ?engine.Renderer2D.Quad,
     /// The authored tint, restored every update before the debug view recolours contacts.
     tint: math.Color,
     spin_speed: f32,
@@ -152,6 +157,8 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
     errdefer physics.deinit();
     physics.gravity = .{ .x = 0, .y = -gravity };
     var player: ?Player = null;
+    var tiles: std.ArrayList(engine.Renderer2D.Quad) = .empty;
+    errdefer tiles.deinit(ctx.allocator);
     var level_bounds = math.AABB2f{ .min = .{ .x = std.math.inf(f32), .y = std.math.inf(f32) }, .max = .{ .x = -std.math.inf(f32), .y = -std.math.inf(f32) } };
 
     // Building the live world is game code: what an authored entity becomes is this app's decision.
@@ -175,6 +182,31 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
             const body = try physics.addFromDesc(desc.*, position, transform.rotation, handle);
             world.get(handle).?.body = body;
             if (role == .player and player == null) player = .{ .entity = handle, .body = body, .spawn = position };
+        }
+    }
+
+    // The ground. Its quads join `tiles`; its bodies all name its one live entity.
+    var maps = level.query(&.{ .transform, .tilemap });
+    while (maps.next()) |authored| {
+        const transform = authored.transform.*;
+        const component = authored.tilemap.*;
+        try ctx.assets().loadTilemap(component.map);
+        defer ctx.assets().unload(.{ .tilemap = component.map });
+        const map = ctx.assets().tilemap(component.map).?;
+
+        const quads = try engine.tilemap.buildQuads(config, ctx.allocator, &atlases, map, component, transform, scene_types.world_per_pixel);
+        defer ctx.allocator.free(quads);
+        try tiles.appendSlice(ctx.allocator, quads);
+
+        const handle = try world.create(.{ .quad = null, .tint = .white, .spin_speed = 0, .body = null, .role = null });
+        const bodies = try engine.tilemap.addBodies(engine.EntityHandle, ctx.allocator, &physics, map, component, transform, handle);
+        ctx.allocator.free(bodies);
+
+        // The far corners of the first and last cells.
+        for ([_][2]f32{ .{ -0.5, -0.5 }, .{ @as(f32, @floatFromInt(map.width)) - 0.5, @as(f32, @floatFromInt(map.height)) - 0.5 } }) |corner| {
+            const point = engine.tilemap.cellToWorld(transform, component.cell_size, corner[0], corner[1]);
+            level_bounds.min = .{ .x = @min(level_bounds.min.x, point.x), .y = @min(level_bounds.min.y, point.y) };
+            level_bounds.max = .{ .x = @max(level_bounds.max.x, point.x), .y = @max(level_bounds.max.y, point.y) };
         }
     }
 
@@ -210,6 +242,7 @@ pub fn onInit(ctx: *RuntimeContext) !Application {
         } },
         .atlases = atlases,
         .world = world,
+        .tiles = tiles,
         .physics = physics,
         .player = player,
         .poses = poses,
@@ -224,6 +257,7 @@ pub fn onDeinit(self: *Application) void {
     self.collected.deinit(self.runtime_ctx.allocator);
     self.contact_markers.deinit(self.runtime_ctx.allocator);
     self.physics.deinit();
+    self.tiles.deinit(self.runtime_ctx.allocator);
     self.world.deinit();
     self.atlases.deinit();
     for (backgrounds) |background| self.runtime_ctx.assets().unload(.{ .texture = background.texture });
@@ -335,9 +369,10 @@ fn spinSprites(self: *Application, dt: f32) void {
     while (it.next()) |entry| {
         const sprite = entry.entity;
         if (sprite.spin_speed == 0) continue;
-        sprite.quad.transform.rotation = @mod(sprite.quad.transform.rotation + sprite.spin_speed * dt, std.math.tau);
+        const quad = if (sprite.quad) |*quad| quad else continue;
+        quad.transform.rotation = @mod(quad.transform.rotation + sprite.spin_speed * dt, std.math.tau);
         if (sprite.body) |body| if (self.physics.get(body)) |b| {
-            b.rotation = sprite.quad.transform.rotation;
+            b.rotation = quad.transform.rotation;
         };
     }
 }
@@ -352,7 +387,9 @@ fn handleContacts(self: *Application, contacts: []const Physics.Contact) !void {
     var hit_hazard = false;
 
     var it = self.world.iterator();
-    while (it.next()) |entry| entry.entity.quad.tint = entry.entity.tint;
+    while (it.next()) |entry| if (entry.entity.quad) |*quad| {
+        quad.tint = entry.entity.tint;
+    };
 
     for (contacts) |contact| {
         // Speculative contacts are near misses the solver constrained, not touches; the debug view
@@ -383,8 +420,8 @@ fn handleContacts(self: *Application, contacts: []const Physics.Contact) !void {
 }
 
 fn markContact(self: *Application, contact: Physics.Contact) !void {
-    for (contact.users) |user| if (self.world.get(user)) |sprite| {
-        sprite.quad.tint = contact_tint;
+    for (contact.users) |user| if (self.world.get(user)) |sprite| if (sprite.quad) |*quad| {
+        quad.tint = contact_tint;
     };
     const b = self.physics.get(contact.b) orelse return;
     var bar = self.marker;
@@ -404,15 +441,17 @@ fn syncSprites(self: *Application) void {
         const sprite = entry.entity;
         const body = self.physics.get(sprite.body orelse continue) orelse continue;
         if (body.kind == .static) continue;
-        sprite.quad.transform.translation.x = body.position.x;
-        sprite.quad.transform.translation.y = body.position.y;
+        const quad = if (sprite.quad) |*quad| quad else continue;
+        quad.transform.translation.x = body.position.x;
+        quad.transform.translation.y = body.position.y;
     }
 
     const player = self.player orelse return;
     const sprite = self.world.get(player.entity) orelse return;
+    const quad = if (sprite.quad) |*quad| quad else return;
     const pose: Pose = if (!player.on_floor) .jump else if (@abs(player.velocity.x) > 0.5) .run else .idle;
-    sprite.quad.source = self.poses[@intFromEnum(pose)];
-    sprite.quad.transform.scale.x = @abs(sprite.quad.transform.scale.x) * player.facing;
+    quad.source = self.poses[@intFromEnum(pose)];
+    quad.transform.scale.x = @abs(quad.transform.scale.x) * player.facing;
 }
 
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !bool {
@@ -439,7 +478,8 @@ pub fn onRender(self: *Application, frame: engine.Frame) !void {
     // The order quads are handed over in is not the order they are drawn in — `render` sorts by depth
     // and culls against the camera — so this walks the store however it likes.
     var it = self.world.constIterator();
-    while (it.next()) |entry| try self.renderer.draw(entry.entity.quad);
+    while (it.next()) |entry| if (entry.entity.quad) |quad| try self.renderer.draw(quad);
+    for (self.tiles.items) |tile| try self.renderer.draw(tile);
     for (self.contact_markers.items) |bar| try self.renderer.draw(bar);
     try self.renderer.render(frame, self.camera, .{ .surface = self.surface });
 }

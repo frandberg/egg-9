@@ -69,6 +69,10 @@ pub const SpriteRef = @import("sprite/SpriteRef.zig");
 pub const Sprite = @import("sprite/Sprite.zig");
 pub const AtlasSet = @import("sprite/AtlasSet.zig").AtlasSet;
 pub const SpritePlacement = @import("sprite/AtlasSet.zig").Placement;
+/// Tilemaps: a grid of atlas tiles as one authored entity. `Tilemap` is the component; the namespace
+/// turns one into quads and into merged static bodies. See `tilemap/tilemaps.zig`.
+pub const tilemap = @import("tilemap/tilemaps.zig");
+pub const Tilemap = tilemap.Tilemap;
 /// 2D collision detection: colliders, a `World` of bodies, and the contacts between them.
 pub const physics = @import("physics/physics.zig");
 /// Duration-to-seconds for per-second rates in `onUpdate`.
