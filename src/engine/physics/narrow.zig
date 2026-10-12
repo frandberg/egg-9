@@ -6,9 +6,9 @@ const shapes = @import("shapes.zig");
 
 const Vec2f = math.Vec2f;
 const Placed = shapes.Placed;
-const sub = shapes.sub;
-const dot = shapes.dot;
-const scale = shapes.scale;
+const sub = math.Vector.sub;
+const dot = math.Vector.dot;
+const scale = math.Vector.mulScalar;
 
 /// How two shapes overlap.
 ///

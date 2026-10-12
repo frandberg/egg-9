@@ -4,6 +4,8 @@ const std = @import("std");
 const math = @import("math");
 
 const Vec2f = math.Vec2f;
+const sub = math.Vector.sub;
+const dot = math.Vector.dot;
 
 /// A body's shape, in world units, relative to the body's position and rotation.
 ///
@@ -92,17 +94,6 @@ pub const Placed = union(enum) {
     }
 };
 
-pub fn sub(a: Vec2f, b: Vec2f) Vec2f {
-    return .{ .x = a.x - b.x, .y = a.y - b.y };
-}
-
-pub fn dot(a: Vec2f, b: Vec2f) f32 {
-    return a.x * b.x + a.y * b.y;
-}
-
-pub fn scale(v: Vec2f, s: f32) Vec2f {
-    return .{ .x = v.x * s, .y = v.y * s };
-}
 
 test "an offset turns with the body" {
     const collider = Collider{ .shape = .{ .circle = .{ .radius = 1 } }, .offset = .{ .x = 0, .y = 2 } };
