@@ -76,7 +76,8 @@ pub fn World(comptime User: type) type {
         placed: std.ArrayList(shapes.Placed) = .empty,
         bounds: std.ArrayList(math.AABB2f) = .empty,
         handles: std.ArrayList(BodyHandle) = .empty,
-        order: std.ArrayList(u32) = .empty,
+        /// The broad phase, which carries its sort order between calls; see `broad.SweepAndPrune`.
+        broad_phase: broad.SweepAndPrune = .{},
         pairs: std.ArrayList(broad.Pair) = .empty,
         contacts: std.ArrayList(Contact) = .empty,
 
@@ -89,7 +90,7 @@ pub fn World(comptime User: type) type {
             self.placed.deinit(self.allocator);
             self.bounds.deinit(self.allocator);
             self.handles.deinit(self.allocator);
-            self.order.deinit(self.allocator);
+            self.broad_phase.deinit(self.allocator);
             self.pairs.deinit(self.allocator);
             self.contacts.deinit(self.allocator);
         }
@@ -129,7 +130,7 @@ pub fn World(comptime User: type) type {
         /// linear merge.
         pub fn findContacts(self: *Self) ![]const Contact {
             try self.placeAll();
-            try broad.findPairs(self.allocator, self.bounds.items, &self.order, &self.pairs);
+            try self.broad_phase.findPairs(self.allocator, self.bounds.items, &self.pairs);
 
             self.contacts.clearRetainingCapacity();
             for (self.pairs.items) |pair| {
@@ -291,4 +292,49 @@ test "a point query finds the bodies containing the point, filtered by layer" {
     try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 1.5 }, 0b01, &hits);
     // Inside the upright box only, and that box is not on layer 0b01.
     try std.testing.expectEqual(@as(usize, 0), hits.items.len);
+}
+
+fn expectContactsMatchFreshWorld(world: *TestWorld) !void {
+    // The same bodies in the same slot order, in a world that has never carried a sort order.
+    var fresh = TestWorld.init(std.testing.allocator);
+    defer fresh.deinit();
+    var it = world.bodies.constIterator();
+    while (it.next()) |entry| _ = try fresh.add(entry.entity.*);
+
+    const carried = try world.findContacts();
+    const expected = try fresh.findContacts();
+    try std.testing.expectEqual(expected.len, carried.len);
+    for (expected, carried) |want, got| {
+        try std.testing.expectEqual(want.users, got.users);
+        try std.testing.expectEqual(want.normal, got.normal);
+        try std.testing.expectEqual(want.depth, got.depth);
+    }
+}
+
+test "the carried sort order gives correct contacts through moves and through bodies coming and going" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    var prng: std.Random.DefaultPrng = .init(0xb0d1);
+    const random = prng.random();
+    var handles: [80]BodyHandle = undefined;
+    for (&handles, 0..) |*handle, index| {
+        handle.* = try world.add(circleBody(random.float(f32) * 6, random.float(f32) * 6, 0.3 + random.float(f32) * 0.4, @intCast(index)));
+    }
+    _ = try world.findContacts();
+
+    for (0..30) |frame| {
+        for (handles) |handle| {
+            const body = world.get(handle) orelse continue;
+            body.position.x += (random.float(f32) - 0.5) * 0.2;
+            body.position.y += (random.float(f32) - 0.5) * 0.2;
+        }
+        // Every few frames, one body leaves and another arrives: the count is unchanged, so the carried
+        // order is reused, but every slot after the removed one now holds a different body.
+        if (frame % 5 == 4) {
+            const victim = random.uintLessThan(usize, handles.len);
+            world.remove(handles[victim]);
+            handles[victim] = try world.add(circleBody(random.float(f32) * 6, random.float(f32) * 6, 0.5, 1000 + @as(u32, @intCast(frame))));
+        }
+        try expectContactsMatchFreshWorld(&world);
+    }
 }

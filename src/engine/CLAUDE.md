@@ -461,15 +461,42 @@ keeps one out: it decides something only the game can — which is why there is 
   `"a diamond off a square's corner is separated by the diamond's own face"` pins it, and fails when
   the loop is cut to `axes[0..2]`.
 - **The broad phase is sort-and-sweep on x, not a spatial hash.** No tuning knob: a hash needs a cell
-  size that is wrong for any world mixing large and small bodies, and a tree earns its upkeep through
-  incremental updates this does not do — everything is rebuilt per query. It degrades when many
-  bodies share an x-range; a second axis or a tree is the answer then. Pinned against brute force on
-  200 random boxes.
+  size that is wrong for any world mixing large and small bodies. It degrades when many bodies share
+  an x-range; a second axis or a tree is the answer then. Pinned against brute force on 200 random
+  boxes.
+- **`broad.SweepAndPrune` carries its sort order between calls (temporal coherence).** Bodies barely
+  move between frames, so last call's order is nearly right: keys are recomputed from the current
+  bounds and an insertion sort repairs the order, falling back to a full sort after `16 × n` moves so
+  a teleporting world costs a sort, not a quadratic. Pairs are put in `(a, b)` order by a counting
+  sort on `a` and an insertion pass over the tiny per-`a` buckets, instead of a comparison sort.
+  Measured with `zig build bench-physics --release=fast` on an M4:
+
+  | bodies | static before | static after | moving before | moving after |
+  |---:|---:|---:|---:|---:|
+  | 4,096 | 481 µs | 174 µs | 606 µs | 304 µs |
+  | 16,384 | 3,359 µs | 1,385 µs | 3,394 µs | 1,695 µs |
+
+  - **The carried order is a hint, so it cannot be wrong.** It is a permutation of `0..n-1` and every
+    key is re-read, so after moves — or a remove and add that reshuffled slots — the sort still yields
+    the true order; staleness costs moves, never pairs. A different body count rebuilds it. A draft had
+    the world call `invalidate` on every add/remove; deleting it broke no test, which is how it was
+    found unnecessary. `World`'s "carried sort order gives correct contacts through moves and through
+    bodies coming and going" compares against a freshly built world every frame.
+  - **The insertion sort's give-up path must put back the element it was moving.** The first draft
+    returned mid-shift, leaving a duplicate and losing a body from the order; "a frame where everything
+    teleports still finds every pair" is what caught it.
+  - **The sweep reads `bounds` through each entry's slot, and that is the fast layout.** Copying the
+    bounds into sorted-order arrays first, so the sweep reads sequentially, measured 3× *slower* at 16k
+    bodies (3,037 µs of sweep against 970), with or without hoisting slices into locals — so it is not
+    aliasing. The mechanism was not established; measure before "fixing" it.
+  - Where the time went before, at 16k moving bodies: the full order sort 1,113 µs, the sweep 981, the
+    pair sort 779, narrow phase and contacts 287. Now the order repair is ~150 and the pair ordering
+    ~130; the sweep is what remains.
 - **Deterministic, and the order is part of the contract.** Contacts come out sorted by `(a, b)` handle
   index, independent of where bodies are in space (the sweep's own order is not). That makes the
   results reproducible, and makes "started touching" events a linear merge of two calls' results — the
   world tracks no begin/stay/end state of its own, which would go stale the moment a game moved a body
-  by hand. Removing the pair sort fails both the brute-force and the ordering tests.
+  by hand. Skipping the per-bucket pair ordering fails the brute-force and the carried-order tests.
 - **Layer masks are symmetric**: a pair collides only when each body's mask has a bit of the other's
   layer, so neither side's settings can force a contact on the other.
 - **SIMD was tried three ways and none beats the scalar pipeline; don't repeat it without new
@@ -492,7 +519,7 @@ keeps one out: it decides something only the game can — which is why there is 
   - *SIMD filter* (bounds and layers vectorised, scalar `narrow.collide` on passing lanes): parity,
     because a candidate run that short is a few scalar comparisons either way.
   - The time is in **sorting and memory traffic**, not arithmetic: at 16k bodies the sort and layout
-    alone were ~1.1 ms of ~3.4 ms. That is what to attack — see temporal coherence below.
+    alone were ~1.1 ms of ~3.4 ms. That is what temporal coherence attacked — see above.
   - All three were bit-identical to the scalar path (each lane ordered its pair by slot so the
     kernels saw the scalar argument order), checked by exact-equality tests on random worlds and on
     hand-built ties, with every kernel mutation caught. Correctness was never the problem; speed was.
