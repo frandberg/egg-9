@@ -38,7 +38,6 @@ pub const Quad3D = Geometry.Quad3D;
 const color = @import("color.zig");
 pub const Color = color.Color;
 
-pub const edge2D = Geometry.edge2D;
 
 test {
     // Zig only collects tests from files the root pulls in *for analysis* — a `pub const` import is

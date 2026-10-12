@@ -78,7 +78,7 @@ pub const Rectf = Rect(f32, f32);
 pub const Quad2D = [4]Vec2(f32);
 pub const Quad3D = [4]Vec3(f32);
 
-pub fn quad2FromRect(rect: Rect(f32)) Quad2D {
+pub fn quad2FromRect(rect: Rect(f32, f32)) Quad2D {
     return .{
         .{ .x = rect.origin.x, .y = rect.origin.y },
         .{ .x = rect.origin.x + rect.size.width, .y = rect.origin.y },
@@ -110,30 +110,6 @@ pub fn aabb2FromQuad(quad: Quad2D) AABB2(f32) {
     }
 
     return result;
-}
-
-pub fn edge2D(a: Vec2f, b: Vec2f, p: Vec2f) f32 {
-    const ab: Vec2f = Vector.sub(a, b);
-    const ap: Vec2f = Vector.sub(a, p);
-    return signedArea2D(ab, ap);
-}
-
-pub fn signedArea2D(a: Vec2f, b: Vec2f) f32 {
-    return a.x * b.y - a.y * b.x;
-}
-
-pub fn barycentricInterpolate(comptime T: type, a: T, b: T, c: T, bary_weights: [3]Vector.ElemT(T)) T {
-    Vector.validateVector(T);
-    if (@typeInfo(Vector.ElemT(T)) != .float) {
-        @compileError("Barycentric interpolation requires floating point element type");
-    }
-    return Vector.add(
-        Vector.add(
-            Vector.mulScalar(a, bary_weights[0]),
-            Vector.mulScalar(b, bary_weights[1]),
-        ),
-        Vector.mulScalar(c, bary_weights[2]),
-    );
 }
 
 fn isNumericType(comptime T: type) bool {

@@ -4,14 +4,14 @@ const fields = std.meta.fields;
 const fieldNames = std.meta.fieldNames;
 const testing = std.testing;
 const expectEql = testing.expectEqual;
-const expectAproxEql = testing.expectApproxEqRel;
+const expectApproxEql = testing.expectApproxEqRel;
 
 pub fn Vec(comptime element_count: comptime_int, comptime T: type) type {
     const VecT = switch (element_count) {
         2 => Vec2(T),
         3 => Vec3(T),
         4 => Vec4(T),
-        else => @compileError(std.fmt.comptimePrint("Only vectors of length 2, 3 and 4 are suported but got : {}\n", .{element_count})),
+        else => @compileError(std.fmt.comptimePrint("Only vectors of length 2, 3 and 4 are supported but got : {}\n", .{element_count})),
     };
     validateVector(VecT);
     return VecT;
@@ -194,7 +194,7 @@ test length {
 
     const result = length(v);
     const expected: f32 = 3.0; // sqrt(1^2 + 2^2 + 2^2) = sqrt(9) = 3
-    try expectAproxEql(expected, result, std.math.floatEps(f32));
+    try expectApproxEql(expected, result, std.math.floatEps(f32));
 }
 
 //returns 0 for zero vectors
@@ -223,7 +223,7 @@ test normalize {
 
     const result = normalize(v);
     const expected: Vec2(f32) = .{ .x = 0.6, .y = 0.8 };
-    try expectAproxEql(expected.x, result.x, std.math.floatEps(f32));
+    try expectApproxEql(expected.x, result.x, std.math.floatEps(f32));
 }
 
 pub fn lerp(a: anytype, b: @TypeOf(a), t: ElemT(@TypeOf(a))) @TypeOf(a) {
@@ -246,8 +246,8 @@ test lerp {
 
     const result = lerp(a, b, t);
     const expected: Vec2(f32) = .{ .x = 5.0, .y = 10.0 };
-    try expectAproxEql(expected.x, result.x, std.math.floatEps(f32));
-    try expectAproxEql(expected.y, result.y, std.math.floatEps(f32));
+    try expectApproxEql(expected.x, result.x, std.math.floatEps(f32));
+    try expectApproxEql(expected.y, result.y, std.math.floatEps(f32));
 }
 
 pub fn eql(a: anytype, b: @TypeOf(a)) bool {

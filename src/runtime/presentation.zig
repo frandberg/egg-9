@@ -10,15 +10,6 @@ pub fn create(comptime Runtime: type, comptime config: core.Config, runtime: *Ru
     };
 }
 
-pub fn windowSystemApi(comptime config: core.Config) ?core.WindowSystemApi {
-    if (config.gpu == null or !comptime config.gpu.?.enablePresentation()) return null;
-
-    if (config.window_system == null) {
-        @compileError("Presentation requires a window system to provide gpu presentation support.");
-    }
-    return .glfw;
-}
-
 fn Adapter(comptime Runtime: type, comptime config: core.Config) type {
     return struct {
         const vtab = core.Presentation.VTab{

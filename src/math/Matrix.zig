@@ -4,10 +4,10 @@ const Vector = @import("Vector.zig");
 
 const testing = std.testing;
 const expectEql = testing.expectEqual;
-const expectAproxEql = testing.expectApproxEqRel;
+const expectApproxEql = testing.expectApproxEqRel;
 
 ///Column Major Matrix implementation
-///Note that all matrix operation expects a matrices with layout: [coumn_count]@Vector(row_count, T)
+///Note that all matrix operation expects a matrices with layout: [column_count]@Vector(row_count, T)
 pub fn Mat(comptime row_count: comptime_int, column_count: comptime_int, comptime T: type) type {
     return [column_count]@Vector(row_count, T);
 }
@@ -70,18 +70,28 @@ test mulMat {
     try expectEql(C, expected);
 }
 
+test "a non-square product needs A's columns to match B's rows, not A's rows B's columns" {
+    // [1 2; 3 4] times [1 0 1; 0 1 1] is 2x2 by 2x3, which the old check (A rows vs B columns)
+    // rejected at compile time. The 2x3-by-3x2 test above passed it only by coincidence.
+    const A = Mat(2, 2, f32){ .{ 1, 3 }, .{ 2, 4 } };
+    const B = Mat(2, 3, f32){ .{ 1, 0 }, .{ 0, 1 }, .{ 1, 1 } };
+    try expectEql(Mat(2, 3, f32){ .{ 1, 3 }, .{ 2, 4 }, .{ 3, 7 } }, mulMat(A, B));
+}
+
 pub fn MulMatRetType(comptime A: type, comptime B: type) type {
     validateMatrix(A);
     validateMatrix(B);
 
     const a_row_count = rowCount(A);
+    const a_column_count = columnCount(A);
+    const b_row_count = rowCount(B);
     const b_column_count = columnCount(B);
 
     if (ElemT(A) != ElemT(B)) {
         @compileError("Matrix multiplication requires both matrices to have the same element type");
     }
 
-    if (a_row_count != b_column_count) {
+    if (a_column_count != b_row_count) {
         @compileError("Matrix A column count must match Matrix B row count for multiplication");
     }
     return Mat(a_row_count, b_column_count, ElemT(A));
