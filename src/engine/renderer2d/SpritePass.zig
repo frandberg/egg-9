@@ -97,6 +97,21 @@ pub const Quad = struct {
     /// kinds. It was one `filter` for the whole renderer, which every program that drew a game's art
     /// had to restate.
     filter: Gpu.Sampler.Filter = .linear,
+    /// Which of two quads at the same depth is on top: the lower draws first, so the higher covers it.
+    /// Depth always decides first; this breaks its ties, and submission order breaks what is left.
+    ///
+    /// A key rather than a convention about submission order. "Hand tiles over before sprites" was
+    /// that convention, kept by hand in the game and copied into the editor so its view stacked as
+    /// Play did; a key is honoured whoever submits and in whatever order. A tilemap's tiles are
+    /// `tilemap.backdrop_sort_order` (−1), so a map is the backdrop to what stands at its depth.
+    /// `i16`, as Unity's sorting order is: a handful of named bands, never a second depth.
+    sort_order: i16 = 0,
+};
+
+/// What the sort reads, and nothing else: farthest first, then lowest `sort_order`.
+const SortKey = struct {
+    depth: f32,
+    sort_order: i16,
 };
 
 /// One submitted quad, stored column-wise.
@@ -107,14 +122,14 @@ pub const Quad = struct {
 /// `ensureUnusedCapacity` on each before appending to any, plus a test pinning their lengths; this
 /// makes that state unrepresentable.
 ///
-/// Three fields rather than six because the access patterns differ: `depth` is read `O(n log n)`
+/// Three fields rather than seven because the access patterns differ: `sort_key` is read `O(n log n)`
 /// times by the sort and by nothing else; `texture` once per surviving quad, by `render`; and
 /// `quad_data` twice — once by the cull and once by `packQuad`. No reader wants all three at
-/// one index, which is why they are columns at all. Splitting `quad_data` into its four fields as
-/// well would turn each of those two walks into four, since the draw order is sorted and the columns
+/// one index, which is why they are columns at all. Splitting `quad_data` into its fields as
+/// well would turn each of those two walks into several, since the draw order is sorted and the columns
 /// are not walked in step.
 const Draw = struct {
-    depth: f32,
+    sort_key: SortKey,
     /// Resolved to a table slot by `render`, not here: `draw` is a plain append with no device
     /// interaction, which is also what keeps the ordering and culling logic testable without a GPU.
     texture: Gpu.Texture.Handle,
@@ -250,10 +265,10 @@ pub fn deinit(self: *SpritePass) void {
 pub fn draw(self: *SpritePass, quad: Quad) !void {
     try self.draws.append(self.allocator, .{
         // The sort key, extracted once here rather than gathered from the transform during the sort.
-        // Still *derived* rather than supplied, which is what keeps it in agreement with what the
-        // depth test sees: `batch.vert` gives every local corner z = 0 and adds `origin`, which is
-        // this translation, so every vertex of this quad lands on exactly this z.
-        .depth = quad.transform.translation.z,
+        // Its depth is still *derived* rather than supplied, which is what keeps it in agreement with
+        // what the depth test sees: `batch.vert` gives every local corner z = 0 and adds `origin`,
+        // which is this translation, so every vertex of this quad lands on exactly this z.
+        .sort_key = .{ .depth = quad.transform.translation.z, .sort_order = quad.sort_order },
         .texture = quad.texture,
         .quad_data = .{
             .transform = quad.transform,
@@ -302,11 +317,15 @@ fn quadBounds(transform: math.Transform2D) math.AABB2f {
     };
 }
 
-fn farthestFirst(depths: []const f32, lhs: u32, rhs: u32) bool {
-    return depths[lhs] > depths[rhs];
+/// Farthest first; between equal depths, lowest `sort_order` first.
+fn drawsBefore(keys: []const SortKey, lhs: u32, rhs: u32) bool {
+    const a = keys[lhs];
+    const b = keys[rhs];
+    if (a.depth != b.depth) return a.depth > b.depth;
+    return a.sort_order < b.sort_order;
 }
 
-/// Fills `order` with the draws that overlap `view_bounds`, farthest first.
+/// Fills `order` with the draws that overlap `view_bounds`, farthest first, then by `sort_order`.
 ///
 /// Culling happens here rather than in `draw` because that is where the camera is — hoisting it to a
 /// field set before the draw loop would put back the begin/draw/end sequencing this API exists
@@ -316,13 +335,13 @@ fn farthestFirst(depths: []const f32, lhs: u32, rhs: u32) bool {
 /// its quad_data copied. Skipping entities wholesale needs a spatial structure, and that belongs to
 /// whoever owns them — the renderer has no idea how the world is laid out.
 ///
-/// `std.mem.sort` is a **stable** block sort, and that is load-bearing rather than incidental: equal
-/// z is the common case in 2D (everything at 0), and an unstable sort would let those quads swap
+/// `std.mem.sort` is a **stable** block sort, and that is load-bearing rather than incidental: an equal
+/// key is the common case in 2D (everything at 0), and an unstable sort would let those quads swap
 /// between frames, which presents as flicker and is miserable to trace back here. Never
 /// `sortUnstable`.
 fn computeDrawOrder(
     quad_data: []const QuadData,
-    depths: []const f32,
+    keys: []const SortKey,
     view_bounds: math.AABB2f,
     order: *std.ArrayList(u32),
     allocator: std.mem.Allocator,
@@ -332,7 +351,7 @@ fn computeDrawOrder(
         if (!view_bounds.overlaps(quadBounds(quad.transform))) continue;
         try order.append(allocator, @intCast(index));
     }
-    std.mem.sort(u32, order.items, depths, farthestFirst);
+    std.mem.sort(u32, order.items, keys, drawsBefore);
 }
 
 /// Draw this frame's quads into `scene`, through `ortho_camera`, and forget them.
@@ -352,7 +371,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
     const view_bounds = ortho_camera.worldBounds(target_size);
     try computeDrawOrder(
         quad_data,
-        self.draws.items(.depth),
+        self.draws.items(.sort_key),
         view_bounds,
         &self.order,
         self.allocator,
@@ -608,7 +627,7 @@ fn testFrame() Frame {
 fn testDrawOrder(renderer: *SpritePass, view_bounds: math.AABB2f) !void {
     try computeDrawOrder(
         renderer.draws.items(.quad_data),
-        renderer.draws.items(.depth),
+        renderer.draws.items(.sort_key),
         view_bounds,
         &renderer.order,
         renderer.allocator,
@@ -658,6 +677,25 @@ test "equal depths keep insertion order" {
         if (previous) |p| try std.testing.expect(index > p);
         previous = index;
     }
+}
+
+test "at one depth the lower sort order draws first, whatever order they came in" {
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
+
+    var front = testQuad(0.5);
+    front.sort_order = 1;
+    var back = testQuad(0.5);
+    back.sort_order = -1;
+    try renderer.draw(front); // 0
+    try renderer.draw(testQuad(0.5)); // 1: the default, between them
+    try renderer.draw(back); // 2
+    try renderer.draw(testQuad(0.9)); // 3: farther, so first whatever its order
+
+    try testDrawOrder(&renderer, everything_visible);
+
+    // Depth first; then the key, so the quad submitted last but ordered back draws before the rest.
+    try std.testing.expectEqualSlices(u32, &.{ 3, 2, 1, 0 }, renderer.order.items);
 }
 
 test "quads outside the view are culled" {

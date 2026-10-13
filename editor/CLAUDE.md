@@ -67,9 +67,11 @@ integration's rules.
   This replaced `editorView`, a per-game function mapping a fat struct to what the editor draws: the
   component types *are* that mapping, and every game would have written the same one.
   - **The scene is drawn, outlined and picked through `SceneDrawing.zig`** — the editor's, moved out
-    of the engine (a second interpreter of the scene is a tool's, not a game's) — in the order the
-    game draws (tilemaps, then sprites, uuid order), so the edit view stacks equal-depth things as
-    Play does. Each map's quads are cached per entity and rebuilt only when its component or
+    of the engine (a second interpreter of the scene is a tool's, not a game's) — each kind in uuid
+    order, as the game walks it. Which of two things at one depth is on top is the renderer's key
+    (`Quad.sort_order`, a tilemap's tiles the backdrop) and then that order, so the edit view stacks
+    equal-depth things as Play does — checked pair by pair against the game's draw order. It used to
+    rest on drawing tilemaps first here because the sandbox did. Each map's quads are cached per entity and rebuilt only when its component or
     transform changes, so a bad tileset name is reported once (in the inspector) rather than logged
     every frame; its merged collider rectangles are outlined like any body; and it is picked anywhere
     in the rectangle it covers, empty cells included — it is one entity, and selecting it by its gaps
@@ -308,10 +310,12 @@ integration's rules.
     wrote `ground.json` with exactly one row changed and `level.json` byte-identical; Undo emptied it
     again in both and left the scene dirty, the save point being after the stroke. The file was restored
     from git afterwards.
-- **Picking is against the drawn rectangle, nearest `z` wins, and the later-drawn of two at one
-  depth** (`SceneDrawing.pick`). Every entity is drawn, not every one collides, so colliders are the
-  wrong thing to click. Smallest `z` is what is on top, since the renderer draws farthest first, and
-  between equal depths the one submitted later. A click in the viewport goes through the image to a target pixel, then
+- **Picking is against the drawn rectangle, ranked as the renderer stacks** (`SceneDrawing.pick`,
+  `Topmost`): nearest `z`, then the higher `sort_order`, then the later-drawn. Every entity is drawn,
+  not every one collides, so colliders are the wrong thing to click. Smallest `z` is what is on top,
+  since the renderer draws farthest first; a crate standing on the ground is picked over it at the
+  same depth, which `"a sprite is picked over a tilemap at its depth, whichever is walked later"`
+  fails without the key. A click in the viewport goes through the image to a target pixel, then
   `Orthographic.screenToWorld`; outlines go the other way through `worldToScreen` and the image.
 - **It owns its window, surface and `Renderer2D`**, as the `shell` module's `Shell` owns a window and surface
   for a game (whose renderer is the game's); the editor's renderer draws into the

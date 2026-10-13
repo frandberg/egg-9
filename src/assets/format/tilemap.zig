@@ -196,9 +196,10 @@ pub fn clone(self: Tilemap, allocator: std.mem.Allocator) !Tilemap {
     };
 }
 
-/// The canonical 8-4-4-4-12 hex form. Here rather than through `utils.Uuid`, which this directory
-/// cannot import; a uuid that passes this but is not a valid version-4 one is caught by
-/// `AtlasHandle.parse` when the tilemap is used.
+/// The canonical 8-4-4-4-12 hex form of a version-4 uuid of the RFC 4122 variant — everything
+/// `utils.Uuid.parse` checks, here because this directory cannot import it. So a map that validates
+/// names its atlas in a form `AtlasHandle.parse` takes: it used to check the hex alone, which left a
+/// version-1 uuid to fail at every use instead of once, at load.
 fn isUuidText(text: []const u8) bool {
     if (text.len != 36) return false;
     for (text, 0..) |char, index| {
@@ -206,7 +207,12 @@ fn isUuidText(text: []const u8) bool {
         if (dash != (char == '-')) return false;
         if (!dash and !std.ascii.isHex(char)) return false;
     }
-    return true;
+    // The version is the third group's first digit; the variant, the top two bits of the fourth's.
+    if (text[14] != '4') return false;
+    return switch (text[19]) {
+        '8', '9', 'a', 'b', 'A', 'B' => true,
+        else => false,
+    };
 }
 
 const test_tilemap =
@@ -290,6 +296,9 @@ test "a malformed tilemap is rejected by name" {
     try expectRejected(error.NotATilemapFile, "{\"format\":\"egg9.scene\",\"version\":1}");
     try expectRejected(error.UnsupportedTilemapVersion, "{\"format\":\"egg9.tilemap\",\"version\":2}");
     try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"platformer\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
+    // Well-formed hex, but version 1, then the wrong variant: what `Uuid.parse` refuses.
+    try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"23d87d0e-cb5a-1e3e-b8c0-63e03bee5ff8\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
+    try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"23d87d0e-cb5a-4e3e-78c0-63e03bee5ff8\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapEmpty, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":0,\"height\":1," ++ palette ++ ",\"cells\":[]}");
     try expectRejected(error.TilemapCellCount, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":2,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapEmptyPalette, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[],\"cells\":[0]}");

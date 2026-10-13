@@ -103,10 +103,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     reads all three at one position. The three-list version needed an `ensureUnusedCapacity` on
     each before appending to any, plus a test pinning their lengths; `MultiArrayList` makes that
     state unrepresentable instead of tested.
-  - **Three fields, split by access pattern, not by field.** `depth` is read `O(n log n)` times by
+  - **Three fields, split by access pattern, not by field.** `sort_key` is read `O(n log n)` times by
     the sort and by nothing else; `texture` once per quad by the batcher; `quad_data` once per
-    quad by the cull and once by `packQuad`. Splitting `quad_data`'s four fields into columns as well would turn
-    one random access per quad into four, since the draw order is sorted and the columns are not
+    quad by the cull and once by `packQuad`. Splitting `quad_data`'s fields into columns as well would turn
+    one random access per quad into several, since the draw order is sorted and the columns are not
     walked in step. `order` stays a separate `ArrayList` because it is a *filtered* subset — its
     length is its own. `items(.field)` recomputes a slice per call, so hoist it out of loops.
   - `Quad.transform` is a **`Transform2D`, not the `Mat4f` it becomes**: 24 bytes against 64, it is
@@ -120,13 +120,24 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     same draws (a glow or shadow pass reading what the main pass drew), or building the list
     off the render thread. Neither is true today, and the extraction is mechanical — move two
     fields and `draw` into a struct and have `render` take it.
-- **Quads are drawn farthest first, by a stable sort, with no knob.** The key is
-  `transform.translation.z`, extracted by `draw` into the `depth` column — still *derived* rather
+- **Quads are drawn farthest first, by a stable sort, with no knob.** The depth is
+  `transform.translation.z`, extracted by `draw` into the `sort_key` column — still *derived* rather
   than supplied, because it must agree with what the depth test sees: `batch.vert` gives every
   local corner `z = 0` and adds the quad's `origin`, which `packQuad` takes from column 3 of
   `Transform2D.mat4` — `Mat4f` is `[column_count]@Vector(row_count, T)` — so a quad's vertices all
   land on exactly that z. Extracting it at submission rather than gathering it during the sort
-  is what lets the comparator read a contiguous `[]const f32`.
+  is what lets the comparator read a contiguous slice of keys.
+  - **Between equal depths, `Quad.sort_order` decides, lowest first** (default 0; a tilemap's tiles
+    are `tilemap.backdrop_sort_order`, −1). It replaced a convention: "hand tiles over before
+    sprites", so a map was the backdrop to a crate standing at its depth — kept by hand in the
+    sandbox's `render`, and copied into the editor's drawing so its view stacked as Play did. A key
+    is honoured whoever submits, in whatever order; what is left to submission order is a tie
+    between two things of one kind, which every host walking the scene meets in uuid order. `i16`,
+    like Unity's sorting order: a few bands, never a second depth. `"at one depth the lower sort
+    order draws first, whatever order they came in"` fails with the key ignored. Checked by a probe
+    logging both programs' full draw order: every one of the level's 221 touching or overlapping
+    equal-depth pairs stacks alike in the editor's view and the game, and walking sprites first
+    without the key flips the 9 tile-against-sprite pairs.
   - **Stability is load-bearing.** Everything at one z is the common 2D case, and an unstable sort
     would let tied quads swap between frames — flicker that is near-impossible to trace back here.
     `std.mem.sort` (block sort), never `std.mem.sortUnstable` (pdq).
@@ -791,7 +802,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
     were added.** Every insertion that lands out of order re-sorts that map (`keepSorted`); a file
     loads in order already, so loading never does. The order matters because a game creating live
     entities as it walks inherits it, and the sprite pass's stable sort makes it the tie-break
-    between equal depths.
+    between quads equal in depth and `sort_order`.
     - **A reversal.** Walk order was insertion order, which a loaded file happened to make uuid
       order. An editor appending a new, pasted or undo-restored entity got a scene that walked one
       way while the same scene saved and loaded walked another — so the editor handed play a
@@ -938,8 +949,10 @@ defines **two** entity types, and `engine.scene` knows only the first:
   Both were editor code first.
 - **`buildQuads`** resolves each palette entry once through an `AssetSet` and places a copy per cell —
   one lookup per tile kind rather than per cell, and an unknown sprite name logged once. Tiles are
-  drawn at their atlas's scale (`pixels_per_unit`), like every other sprite. The quads are live data:
-  the game keeps them and draws them each frame.
+  drawn at their atlas's scale (`pixels_per_unit`), like every other sprite, and behind whatever
+  stands at their depth (`backdrop_sort_order`, the sprite pass's sort key). The quads are live data:
+  the game keeps them and draws them each frame. `tileQuads` is its device-free half, and its test
+  fails with the order left at the default.
 - **Helpers by the rule above**: every tiled game writes these, and getting them wrong fails quietly.
   What the tilemap *means* — that the ground kills nothing and stops everything — is still the game's.
 

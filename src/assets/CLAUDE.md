@@ -76,7 +76,10 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     tileset, many maps — but the reference belongs with the cells because the file is what an
     editor's tile brush writes, cells and tileset together, and a metadata field would be a second
     place to keep in step with it. The cost is the one stated below: nothing validates the uuid
-    resolves to an atlas until the tilemap is drawn. The format checks only that it is uuid-shaped.
+    resolves to an atlas until the tilemap is drawn. The format checks that it is a version-4 uuid
+    — everything `Uuid.parse` checks, restated because `format/` is pure `std` — so a map that loads
+    parses its atlas at every use without failing. It checked the hex alone once, which left a
+    version-1 uuid to fail each time the map was drawn.
   - **Names, not atlas indices, in the palette**, by `SpriteRef`'s rule: a name survives a re-export
     in another order.
   - **`write` puts one grid row per line**, so painting a tile is a one-line diff, and parse-then-write

@@ -140,10 +140,11 @@ implements.
     replace them (`src/assets/CLAUDE.md`). Each row of planks merges into one body, so the seven
     bodies became two — and a row of seamless boxes is what a body sliding along it wants anyway.
     Checked with the 120-frame probe: every moving body and the camera rest exactly where they did.
-  - **Crates** are their own entities at `z = 0.5`, dynamic. **Tiles are submitted before entity
-    quads**, so at an equal depth a tilemap is the backdrop: a crate on the ground, both at 0.5, is
-    drawn over it whatever order the sort met them in. The editor's scene view (`editor/src/SceneDrawing.zig`) follows the same order, so
-    the editor's view stacks them as the game does.
+  - **Crates** are their own entities at `z = 0.5`, dynamic. **A tilemap is the backdrop at its
+    depth** — its tiles' `sort_order` is below a sprite's (`src/engine/CLAUDE.md`) — so a crate on
+    the ground, both at 0.5, is drawn over it whatever order they are handed to the renderer in, and
+    the editor's view stacks them as the game does with nothing to imitate. It was a convention
+    once: tiles submitted first, here and in the editor alike.
   - **The two `bush`es at x = -1 and -0.25, *equal* `z = 0.6`, overlapping on purpose.** `.less`
     would reject the second and make it vanish in the overlap; `.less_or_equal` lets it paint over.
     The tie-break is creation order, which is the scene's **uuid order** — the right bush's uuid was

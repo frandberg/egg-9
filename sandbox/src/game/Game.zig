@@ -437,9 +437,9 @@ pub const Game = struct {
             layer.filter = texture.filter;
             try self.renderer.drawBackground(layer);
         }
-        // `render` sorts by depth and culls against the camera, so the order quads are handed over in
-        // matters only between equal depths, where the sort is stable: tiles go first, so a tilemap is
-        // the backdrop to an entity at its own depth — a crate on the ground, both at 0.5.
+        // `render` sorts by depth, then `sort_order`, and culls against the camera, so the order quads
+        // are handed over in matters only where both tie. Tiles are the backdrop at their depth
+        // (`tilemap.backdrop_sort_order`): a crate on the ground, both at 0.5, is drawn over it.
         for (self.tiles.items) |tile| try self.renderer.draw(tile);
         var it = self.world.constIterator();
         while (it.next()) |entry| if (entry.entity.quad) |quad| try self.renderer.draw(quad);

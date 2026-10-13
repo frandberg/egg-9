@@ -9,10 +9,11 @@
 //! functions every host shares — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`bounds`,
 //! `BodyDesc.placed`.
 //!
-//! **In the order a game draws, so the two agree.** Tilemaps first, then sprites, each in scene
-//! order — uuid order, which every `Scene` is kept in. The sprite pass sorts farthest first and keeps
-//! submission order between equal depths, so this is what decides which of two equal-depth things is
-//! on top; the sandbox's game submits tiles before entities in the same way (`sandbox/CLAUDE.md`).
+//! **Stacked as a game stacks them, with nothing to imitate.** Which of two things at one depth is on
+//! top is the renderer's key (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below
+//! a sprite), then submission order, and each kind is walked in scene order — uuid order, which every
+//! `Scene` is kept in, as a game walking its scene does. It used to be a convention instead: tilemaps
+//! handed over before sprites, here and in the sandbox's game alike, kept in step by hand.
 //!
 //! The engine's components are found by type (`components.zig`): a `Transform` is required; `Sprite`,
 //! `Tilemap` and `physics.BodyDesc` are drawn, outlined and collided when the game has them. Assets come
@@ -81,8 +82,9 @@ pub fn SceneDrawing(comptime Components: type) type {
             self.tiles.deinit(self.allocator);
         }
 
-        /// The entities that draw, in the order they are drawn: tilemaps, then sprites, each in scene
-        /// order. An entity with both is visited for each.
+        /// The entities that draw, each kind in scene order: tilemaps, then sprites, though which kind
+        /// comes first decides nothing (`Quad.sort_order` does). An entity with both is visited for
+        /// each.
         pub fn walk(of: *const Scene) Walk {
             return .{
                 .tilemaps = if (TileQuery != void) of.constQuery(&.{ transform_component, tilemap_component.? }) else {},
@@ -180,15 +182,17 @@ pub fn SceneDrawing(comptime Components: type) type {
             var topmost: Topmost = .{};
             var entities = walk(of);
             while (entities.next()) |item| {
-                const covered = switch (item.kind) {
-                    .sprite => (sprite(of, assets, item.uuid) catch continue).transform,
-                    .tilemap => blk: {
+                switch (item.kind) {
+                    .sprite => {
+                        const quad = sprite(of, assets, item.uuid) catch continue;
+                        topmost.consider(item.uuid, quad.transform, quad.sort_order, point);
+                    },
+                    .tilemap => {
                         const tiles = self.tilesOf(of, assets, item.uuid) catch continue;
                         if (tiles.failure != null) continue;
-                        break :blk tiles.bounds;
+                        topmost.consider(item.uuid, tiles.bounds, tilemaps.backdrop_sort_order, point);
                     },
-                };
-                topmost.consider(item.uuid, covered, point);
+                }
             }
             return topmost.best;
         }
@@ -214,19 +218,22 @@ pub fn SceneDrawing(comptime Components: type) type {
     };
 }
 
-/// The topmost of what is considered, in draw order: the nearest — smallest `z`, since the renderer
-/// draws farthest first — and of two at the same depth the later, which the sort's stability draws
-/// over the earlier.
+/// The topmost of what is considered, ranked as the renderer stacks: the nearest — smallest `z`, since
+/// it draws farthest first — then the higher `sort_order`, then the later in walk order, which the
+/// sort's stability draws over the earlier.
 pub const Topmost = struct {
     best: ?EntityUuid = null,
     best_z: f32 = std.math.inf(f32),
+    best_order: i16 = std.math.minInt(i16),
 
-    pub fn consider(self: *Topmost, uuid: EntityUuid, covered: math.Transform2D, point: math.Vec2f) void {
+    pub fn consider(self: *Topmost, uuid: EntityUuid, covered: math.Transform2D, sort_order: i16, point: math.Vec2f) void {
         if (!covered.contains(point)) return;
-        if (covered.translation.z <= self.best_z) {
-            self.best = uuid;
-            self.best_z = covered.translation.z;
-        }
+        const z = covered.translation.z;
+        const on_top = z < self.best_z or (z == self.best_z and sort_order >= self.best_order);
+        if (!on_top) return;
+        self.best = uuid;
+        self.best_z = z;
+        self.best_order = sort_order;
     }
 };
 
@@ -242,32 +249,50 @@ test "the topmost is the nearest, and the later of two at one depth" {
     }.quad;
     var topmost: Topmost = .{};
     // In draw order: a and b at one depth, b after; c farther; d nearer but elsewhere.
-    topmost.consider(testUuid(1), at(0.5), .{ .x = 0, .y = 0 });
-    topmost.consider(testUuid(2), at(0.5), .{ .x = 0, .y = 0 });
-    topmost.consider(testUuid(3), at(0.6), .{ .x = 0, .y = 0 });
-    topmost.consider(testUuid(4), at(0.1), .{ .x = 5, .y = 5 });
+    topmost.consider(testUuid(1), at(0.5), 0, .{ .x = 0, .y = 0 });
+    topmost.consider(testUuid(2), at(0.5), 0, .{ .x = 0, .y = 0 });
+    topmost.consider(testUuid(3), at(0.6), 0, .{ .x = 0, .y = 0 });
+    topmost.consider(testUuid(4), at(0.1), 0, .{ .x = 5, .y = 5 });
     try std.testing.expect(topmost.best.?.eql(testUuid(2)));
 }
 
-test "tilemaps are walked before sprites, each in uuid order" {
+test "a sprite is picked over a tilemap at its depth, whichever is walked later" {
+    const at = math.Transform2D{ .translation = .{ .x = 0, .y = 0, .z = 0.5 }, .rotation = 0, .scale = .{ .x = 2, .y = 2 } };
+    const sprite = (Renderer2D.Quad{ .transform = at, .texture = .next() }).sort_order;
+    var topmost: Topmost = .{};
+    topmost.consider(testUuid(1), at, sprite, .{ .x = 0, .y = 0 });
+    topmost.consider(testUuid(2), at, tilemaps.backdrop_sort_order, .{ .x = 0, .y = 0 });
+    try std.testing.expect(topmost.best.?.eql(testUuid(1)));
+}
+
+test "each kind is walked in uuid order" {
     const Components = struct { transform: scene.Transform, sprite: Sprite, tilemap: Tilemap };
     const TestScene = scene.Scene(Components);
     var authored = TestScene.init(std.testing.allocator);
     defer authored.deinit();
     const transform: scene.Transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } };
     const sprite: Sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = .{} } };
-    try authored.put(testUuid(3), .{ .transform = transform, .tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a2) } });
+    const tilemap: Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a2) };
+    try authored.put(testUuid(5), .{ .transform = transform, .tilemap = tilemap });
+    try authored.put(testUuid(3), .{ .transform = transform, .sprite = sprite });
+    try authored.put(testUuid(4), .{ .transform = transform, .tilemap = tilemap });
     try authored.put(testUuid(2), .{ .transform = transform, .sprite = sprite });
     try authored.put(testUuid(1), .{ .transform = transform, .sprite = sprite });
 
-    var order: [3]u8 = undefined;
-    var kinds: [3]SceneDrawing(Components).Kind = undefined;
-    var n: usize = 0;
+    // Submission order is the tie-break left after depth and `sort_order`, which only ever falls
+    // between two of a kind: so each kind must come in the order a game walking the scene meets it.
+    var sprites: std.ArrayList(u8) = .empty;
+    defer sprites.deinit(std.testing.allocator);
+    var maps: std.ArrayList(u8) = .empty;
+    defer maps.deinit(std.testing.allocator);
     var entities = SceneDrawing(Components).walk(&authored);
-    while (entities.next()) |item| : (n += 1) {
-        order[n] = @intCast(item.uuid.value & 0xff);
-        kinds[n] = item.kind;
+    while (entities.next()) |item| {
+        const list = switch (item.kind) {
+            .sprite => &sprites,
+            .tilemap => &maps,
+        };
+        try list.append(std.testing.allocator, @intCast(item.uuid.value & 0xff));
     }
-    try std.testing.expectEqualSlices(u8, &.{ 3, 1, 2 }, order[0..n]);
-    try std.testing.expectEqual(.tilemap, kinds[0]);
+    try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3 }, sprites.items);
+    try std.testing.expectEqualSlices(u8, &.{ 4, 5 }, maps.items);
 }

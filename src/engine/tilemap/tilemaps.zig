@@ -11,7 +11,8 @@
 //!   stacked plank rows are two.
 //! - `bodies` describes one static box per rectangle, inset as its tiles are; `addBodies` adds them to
 //!   a world, through the entity's transform.
-//! - `buildQuads` resolves each palette entry once and places a copy per cell.
+//! - `buildQuads` resolves each palette entry once and places a copy per cell, behind whatever stands
+//!   at the map's depth (`backdrop_sort_order`).
 //!
 //! Merged colliders remove seams at the source; the narrow phase's internal-face culling
 //! (`physics/`) still covers seams between *separate* bodies, such as two tilemaps side by side.
@@ -33,6 +34,12 @@ const scene = @import("../scene/scene.zig");
 
 pub const Tilemap = @import("Tilemap.zig");
 const Map = asset.tilemap;
+
+/// The `Renderer2D.Quad.sort_order` of every tile: below the default 0, so a map is the backdrop to
+/// what stands at its depth — a crate on the ground, both at 0.5, is drawn over the ground whatever
+/// order the two were handed to the renderer in. A game wanting something under a map at the map's
+/// depth orders it lower still.
+pub const backdrop_sort_order: i16 = -1;
 
 /// A rectangle of cells that collide alike: columns `x..x+w`, rows `y..y+h`, and how its cells collide.
 pub const CellRect = struct {
@@ -233,13 +240,20 @@ pub fn buildQuads(
             .scale = transform.scale,
         });
     }
+    return tileQuads(allocator, palette, map, component.cell_size, transform);
+}
 
+/// One quad per filled cell, from the palette resolved at the origin: `buildQuads` once the assets
+/// have answered, so it is tested without a device.
+fn tileQuads(allocator: std.mem.Allocator, palette: []const Renderer2D.Quad, map: *const Map, cell_size: f32, transform: scene.Transform) ![]Renderer2D.Quad {
     var quads: std.ArrayList(Renderer2D.Quad) = .empty;
     errdefer quads.deinit(allocator);
     for (0..map.height) |y| for (0..map.width) |x| {
         const cell = map.cells[y * map.width + x];
         if (cell == 0) continue;
-        try quads.append(allocator, placeTile(palette[cell - 1], transform, component.cell_size, @intCast(x), @intCast(y)));
+        var quad = placeTile(palette[cell - 1], transform, cell_size, @intCast(x), @intCast(y));
+        quad.sort_order = backdrop_sort_order;
+        try quads.append(allocator, quad);
     };
     return quads.toOwnedSlice(allocator);
 }
@@ -458,6 +472,19 @@ test "a scaled map spreads its cells and grows its bodies with the scale" {
     // Its centre is half a cell right of the first cell's centre, stretched: x = 0.5 · 2.
     try std.testing.expectApproxEqAbs(@as(f32, 1), run.position.x, 1e-6);
     try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 1.5 }, run.collider.shape.box.half_extents);
+}
+
+test "a map's tiles are one per filled cell, behind what stands at their depth" {
+    const map = testMap(&.{ "#~", " #" });
+    var palette: [test_palette.len]Renderer2D.Quad = undefined;
+    for (&palette) |*quad| quad.* = .{ .transform = .identity, .texture = .next() };
+    const quads = try tileQuads(std.testing.allocator, &palette, &map, 1, .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } });
+    defer std.testing.allocator.free(quads);
+
+    try std.testing.expectEqual(@as(usize, 3), quads.len);
+    // A sprite at the same depth is a quad with the default order; every tile sorts before it.
+    const sprite = Renderer2D.Quad{ .transform = .identity, .texture = palette[0].texture };
+    for (quads) |quad| try std.testing.expect(quad.sort_order < sprite.sort_order);
 }
 
 test "a tile is placed on its cell, its trim offset turning with the map" {
