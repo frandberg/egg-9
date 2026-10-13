@@ -168,7 +168,7 @@ pub fn save(self: *Document) !void {
         self.status.set("save failed: {t} {f}", .{ err, diagnostics });
         return;
     };
-    std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = options.scene_path, .data = out.written() }) catch |err| {
+    writeAtomically(self.io, options.scene_path, out.written()) catch |err| {
         self.status.set("save failed: {t}", .{err});
         return;
     };
@@ -180,7 +180,7 @@ pub fn save(self: *Document) !void {
         var map_out: std.Io.Writer.Allocating = .init(self.allocator);
         defer map_out.deinit();
         try map.current().write(&map_out.writer);
-        std.Io.Dir.cwd().writeFile(self.io, .{ .sub_path = map.source_path, .data = map_out.written() }) catch |err| {
+        writeAtomically(self.io, map.source_path, map_out.written()) catch |err| {
             self.status.set("save failed: {s}: {t}", .{ map.source_path, err });
             return;
         };
@@ -189,6 +189,20 @@ pub fn save(self: *Document) !void {
     }
     self.history.markSaved();
     self.status.set("saved {d} entities and {d} tilemaps", .{ self.scene.count(), maps_saved });
+}
+
+/// Replace the file at `path` with `data`, all or nothing: written to a temporary file beside it, synced,
+/// then renamed over it. `writeFile` truncated the source and wrote into it, so a crash, a full disk or
+/// a failed write mid-save left a level half written — the one file the editor exists to keep. A
+/// rename within a directory is atomic, so the old file is whole until the new one is.
+fn writeAtomically(io: std.Io, path: []const u8, data: []const u8) !void {
+    var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
+    defer atomic.deinit(io);
+    try atomic.file.writeStreamingAll(io, data);
+    // On disk before the rename makes it the file, or a power cut could leave the new name on an
+    // empty file.
+    try atomic.file.sync(io);
+    try atomic.replace(io);
 }
 
 pub fn revert(self: *Document) !void {

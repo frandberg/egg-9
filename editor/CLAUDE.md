@@ -39,8 +39,16 @@ integration's rules.
   the engine facade does not re-export.
 - **It edits the scene *source* file and saves back to it.** The path is baked in at build time
   (`-DEditorScene=…`, default `sandbox/assets/scenes/level.json`, made absolute so the binary finds it
-  from wherever it runs). Loading the built artifact through `Assets` would edit a copy in the build
-  cache; the next `zig build` turns the saved source into the artifact the game loads.
+  from wherever it runs — from the build root when relative, as given when absolute; an absolute path
+  used to be joined onto the root too, and the editor could not start on it). Loading the built
+  artifact through `Assets` would edit a copy in the build cache; the next `zig build` turns the saved
+  source into the artifact the game loads.
+  - **Saves are atomic** (`Document.writeAtomically`): the scene and every painted map are written to a
+    temporary file beside the source, synced, and renamed over it. `writeFile` truncated the source and
+    wrote into it, so a crash or a full disk mid-save left the level half written — the one file the
+    editor exists to keep. Checked by a temporary patch saving a scratch copy of the level opened with
+    `-DEditorScene`: byte-identical, and nothing left beside it. Across files it is one file at a time:
+    a map that fails to save after the scene did is named in the status line.
 - **An editor is built per game, because the game's components and logic are Zig code.** The game
   hands the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports
   as `game`. That module is the whole contract, and it exports one thing: `Game`, the game type, as

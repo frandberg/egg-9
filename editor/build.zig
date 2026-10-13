@@ -46,9 +46,9 @@ pub fn add(
 
     // Absolute, because the editor is run from wherever `zig-out` is and must still find the source.
     const editor_options = b.addOptions();
-    editor_options.addOption([:0]const u8, "scene_path", b.root.joinStringZ(b.allocator, scene_path) catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "scene_path", absolutePath(b, scene_path));
     // The registry's *source*, for asset names: the manifest a build installs knows uuids and files only.
-    editor_options.addOption([:0]const u8, "registry_path", b.root.joinStringZ(b.allocator, project.registry_path) catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "registry_path", absolutePath(b, project.registry_path));
 
     const imports = [_]std.Build.Module.Import{
         .{ .name = "egg-9", .module = engine_modules.engine },
@@ -109,4 +109,12 @@ pub fn add(
     run_cmd.addPassthruArgs();
 
     return &tests.step;
+}
+
+/// `path` as an absolute path: itself when it already is one, from the build root when it is not. It
+/// was always joined onto the root, so `-DEditorScene=/some/scene.json` became a path under the
+/// repository that could not exist, and the editor failed to start.
+fn absolutePath(b: *std.Build, path: []const u8) [:0]const u8 {
+    if (std.fs.path.isAbsolute(path)) return b.allocator.dupeSentinel(u8, path, 0) catch @panic("OOM");
+    return b.root.joinStringZ(b.allocator, path) catch @panic("OOM");
 }
