@@ -7,6 +7,10 @@ writes.
 
 - `add`, `set`, `remove` and `list` **are** meant to be typed, through `zig build asset-reg -- …`.
   `manifest` and `names` are not — each is driven by a cached `Run` in `build/assets/assets.zig`.
+- **Files by concern**: `main.zig` parses the command line and dispatches, `args.zig` derives `add`'s
+  flags, `ops.zig` is the one write path, and `names.zig` generates `asset_names.zig`. The generator
+  sat at the bottom of `main.zig` while this file and `ops.zig` said `main.zig` was argument parsing
+  and nothing else (root `CLAUDE.md`, Structure); moved, its output byte-identical.
 - **`set` exists so correcting a field does not re-mint the uuid.** The alternative is `remove`
   then `add`, which gives the same asset a new identity and churns every constant in the generated
   `asset_names.zig` for a one-field fix. `Registry.find` already returns `?*Entry`, so the whole
