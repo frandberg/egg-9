@@ -164,6 +164,6 @@ After the editor round comes the physics list:
   The editor finds them by type. The sandbox's `Components` add `role` and `spin`. See
   `src/engine/CLAUDE.md`'s `scene/` and `tilemap/` sections.
 - **The live world is the game's fat struct**, `Sprite` in `sandbox/src/Application.zig`, in an
-  `EntityStore`, built by querying the scene.
+  `EntityStore` (now `SlotMap(.entity, …)`), built by querying the scene.
 - **`Renderer2D` takes its output per frame.** Every sampled offscreen target has global bindless
   indices, one per frame slot.

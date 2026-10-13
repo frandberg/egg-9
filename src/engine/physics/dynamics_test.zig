@@ -468,8 +468,8 @@ test "the same world stepped the same way gives bit-identical results" {
     var b = worlds[1].bodies.constIterator();
     while (a.next()) |ea| {
         const eb = b.next().?;
-        try std.testing.expectEqual(ea.entity.position, eb.entity.position);
-        try std.testing.expectEqual(ea.entity.velocity, eb.entity.velocity);
+        try std.testing.expectEqual(ea.value.position, eb.value.position);
+        try std.testing.expectEqual(ea.value.velocity, eb.value.velocity);
     }
 }
 
@@ -676,8 +676,8 @@ test "results are bit-identical between runs at one and at eight substeps" {
         var b = worlds[1].bodies.constIterator();
         while (a.next()) |ea| {
             const eb = b.next().?;
-            try std.testing.expectEqual(ea.entity.position, eb.entity.position);
-            try std.testing.expectEqual(ea.entity.velocity, eb.entity.velocity);
+            try std.testing.expectEqual(ea.value.position, eb.value.position);
+            try std.testing.expectEqual(ea.value.velocity, eb.value.velocity);
         }
     }
 }

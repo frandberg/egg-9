@@ -26,8 +26,8 @@
 //! pointers into a system's own objects — has no place here at all: it belongs in the game's live
 //! entity type, which the engine never sees.
 //!
-//! **An `EntityHandle` is rejected too**, with its own message. It is a live-entity handle, an index
-//! into one store in one process; authored data refers to entities by `EntityUuid`. Without the check
+//! **A live entity's handle (`SlotHandle(.entity)`) is rejected too**, with its own message. It is an
+//! index into one map in one process; authored data refers to entities by `EntityUuid`. Without the check
 //! a handle would serialize silently as `{ index, generation }` — exactly the authored/live mix-up the
 //! two types exist to prevent.
 //!
@@ -42,7 +42,7 @@
 const std = @import("std");
 const utils = @import("utils");
 const scene = @import("scene.zig");
-const EntityHandle = @import("../entities/entity_store.zig").EntityHandle;
+const EntityHandle = utils.SlotHandle(.entity);
 
 const EntityUuid = scene.EntityUuid;
 
@@ -287,7 +287,7 @@ fn pointerUnsupported(comptime T: type, comptime path: []const u8) []const u8 {
 }
 
 fn handleUnsupported(comptime path: []const u8) []const u8 {
-    return path ++ ": EntityHandle is a live-entity handle — authored data refers to entities by EntityUuid";
+    return path ++ ": SlotHandle(.entity) is a live-entity handle — authored data refers to entities by EntityUuid";
 }
 
 fn unsupported(comptime T: type, comptime path: []const u8, comptime why: []const u8) []const u8 {

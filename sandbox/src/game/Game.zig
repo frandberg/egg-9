@@ -12,7 +12,9 @@ const scene_types = @import("scene_types.zig");
 
 /// The **authored** scene: components, in their own file so the editor can read them too.
 const Level = engine.scene.Scene(scene_types.Components);
-const Physics = engine.physics.World(engine.EntityHandle);
+/// A live entity's handle, which a contact hands back as its body's user.
+const EntityHandle = engine.SlotHandle(.entity);
+const Physics = engine.physics.World(EntityHandle);
 
 /// A **live** entity: what the frame works on. The engine never sees this type — `render` hands the
 /// renderer a copy of `quad`.
@@ -33,7 +35,7 @@ const Sprite = struct {
 /// this is the part the physics deliberately leaves to it — the world answers where it can go
 /// (`moveAndSlide`) and whether it is standing on something.
 const Player = struct {
-    entity: engine.EntityHandle,
+    entity: EntityHandle,
     body: engine.physics.BodyHandle,
     spawn: math.Vec2f,
     velocity: math.Vec2f = .{ .x = 0, .y = 0 },
@@ -125,7 +127,7 @@ pub const Game = struct {
     owned: engine.AssetSet,
     /// The live world: one `Sprite` per entity in the scene, built in `init`. `Renderer2D` keeps
     /// nothing between frames, so this is the single source of truth and `render` walks it.
-    world: engine.EntityStore(Sprite),
+    world: engine.SlotMap(.entity, Sprite),
     /// Every tilemap's quads, one per non-empty cell, built once in `init` and drawn every frame.
     /// Tiles never move, so they need no live entity each; the tilemap's one entity is what its bodies
     /// name in contacts.
@@ -145,7 +147,7 @@ pub const Game = struct {
     /// The atlas sprite the markers are drawn with, stretched.
     marker: engine.Renderer2D.Quad,
     /// Coins touched this update, removed after the contact loop.
-    collected: std.ArrayList(engine.EntityHandle),
+    collected: std.ArrayList(EntityHandle),
 
     /// Build the live world from `level`, which is only lent: nothing here points into it.
     pub fn init(self: *Self, services: engine.game.Services, level: *const Level) !void {
@@ -158,7 +160,7 @@ pub const Game = struct {
         errdefer owned.deinit();
         for (backgrounds) |background| _ = try owned.loadTexture(background.texture);
 
-        var world: engine.EntityStore(Sprite) = .init(allocator);
+        var world: engine.SlotMap(.entity, Sprite) = .init(allocator);
         errdefer world.deinit();
 
         var physics: Physics = .init(allocator);
@@ -201,7 +203,7 @@ pub const Game = struct {
             try tiles.appendSlice(allocator, quads);
 
             const handle = try world.create(.{ .quad = null, .tiles = .{ .start = tiles.items.len - quads.len, .len = quads.len }, .tint = .white, .spin_speed = 0, .body = null, .role = null });
-            const bodies = try engine.tilemap.addBodies(engine.EntityHandle, allocator, &physics, map, component, transform, handle);
+            const bodies = try engine.tilemap.addBodies(EntityHandle, allocator, &physics, map, component, transform, handle);
             allocator.free(bodies);
 
             for (engine.tilemap.bounds(map, component, transform).corners()) |corner| level_bounds = level_bounds.extend(corner);
@@ -336,7 +338,7 @@ pub const Game = struct {
     fn spinSprites(self: *Self, dt: f32) void {
         var it = self.world.iterator();
         while (it.next()) |entry| {
-            const sprite = entry.entity;
+            const sprite = entry.value;
             if (sprite.spin_speed == 0) continue;
             const quad = if (sprite.quad) |*quad| quad else continue;
             quad.transform.rotation = @mod(quad.transform.rotation + sprite.spin_speed * dt, std.math.tau);
@@ -356,8 +358,8 @@ pub const Game = struct {
         var hit_hazard = false;
 
         var it = self.world.iterator();
-        while (it.next()) |entry| if (entry.entity.quad) |*quad| {
-            quad.tint = entry.entity.tint;
+        while (it.next()) |entry| if (entry.value.quad) |*quad| {
+            quad.tint = entry.value.tint;
         };
         // A tile's tint is always white: palette entries have none of their own.
         for (self.tiles.items) |*tile| tile.tint = .white;
@@ -414,7 +416,7 @@ pub const Game = struct {
     fn syncSprites(self: *Self) void {
         var it = self.world.iterator();
         while (it.next()) |entry| {
-            const sprite = entry.entity;
+            const sprite = entry.value;
             const body = self.physics.get(sprite.body orelse continue) orelse continue;
             if (body.kind == .static) continue;
             const quad = if (sprite.quad) |*quad| quad else continue;
@@ -446,7 +448,7 @@ pub const Game = struct {
         // (`tilemap.backdrop_sort_order`): a crate on the ground, both at 0.5, is drawn over it.
         for (self.tiles.items) |tile| try self.renderer.draw(tile);
         var it = self.world.constIterator();
-        while (it.next()) |entry| if (entry.entity.quad) |quad| try self.renderer.draw(quad);
+        while (it.next()) |entry| if (entry.value.quad) |quad| try self.renderer.draw(quad);
         for (self.contact_markers.items) |bar| try self.renderer.draw(bar);
         try self.renderer.render(frame, self.camera, output);
     }

@@ -55,7 +55,8 @@ pub fn ResourceManager(comptime frames: u32) type {
         shader_data_set_pools: ShaderDataSetPoolMap = .empty,
         shader_data_sets: ShaderDataSetMap = .empty,
         swapchains: SwapchainMap = .empty,
-        active_writes: ActiveWriteStore = .{},
+        /// The writes begun and not yet ended or cancelled, behind the handles a `WriteDesc` carries.
+        active_writes: ActiveWriteStore,
         pipeline_layouts: PipelineLayoutMap = .empty,
         pipelines: PipelineMap = .empty,
         offscreen_targets: OffscreenTargetMap = .empty,
@@ -67,6 +68,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             return .{
                 .allocator = allocator,
                 .core_handles = core_handles,
+                .active_writes = .init(allocator),
                 .global_tables = try .init(&core_handles, capacity),
             };
         }
@@ -129,7 +131,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 kv.value_ptr.destroy(&self.core_handles);
             }
             self.buffers.deinit(self.allocator);
-            self.active_writes.deinit(self.allocator);
+            self.active_writes.deinit();
             self.global_tables.deinit(self.allocator, &self.core_handles);
         }
 
@@ -261,7 +263,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn destroyBuffer(self: *Self, buffer_handle: BufferHandle) void {
             // A caller can break this, so it is a logged refusal rather than an assert — in ReleaseFast
             // an assert is nothing, and destroying here would leave the open write's bytes dangling.
-            if (self.active_writes.hasBuffer(buffer_handle)) {
+            if (self.hasOpenBufferWrite(buffer_handle)) {
                 log.err("cannot destroy buffer {f} while it has an open write; end or cancel the write first", .{buffer_handle});
                 return;
             }
@@ -308,7 +310,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             if (offset_usize > buffer.size or size > buffer.size - offset_usize) return error.UploadOutOfBounds;
 
             if (buffer.mapped_data) |mapped_memory| {
-                const handle = try self.active_writes.add(self.allocator, .{ .mapped_buffer = buffer_handle });
+                const handle = try self.active_writes.create(.{ .mapped_buffer = buffer_handle });
                 return .{
                     .handle = handle,
                     .bytes = mapped_memory[offset_usize..][0..size],
@@ -316,7 +318,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
 
             const allocation = try transfer_ctx.beginBufferWrite(buffer, offset, size);
-            const handle = self.active_writes.add(self.allocator, .{ .staged_buffer = .{
+            const handle = self.active_writes.create(.{ .staged_buffer = .{
                 .buffer_handle = buffer_handle,
                 .offset = offset,
                 .allocation = allocation,
@@ -332,7 +334,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn endBufferWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Buffer.WriteDesc) !void {
-            const active_write = try self.active_writes.get(write.handle);
+            const active_write = (try self.active_writes.validate(write.handle)).*;
 
             switch (active_write) {
                 .mapped_buffer => {},
@@ -376,7 +378,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
             const mapped_memory = buffer.mapped_data orelse return error.BufferIsNotHostVisible;
 
-            const handle = try self.active_writes.add(self.allocator, .{ .mapped_buffer = buffer_handle });
+            const handle = try self.active_writes.create(.{ .mapped_buffer = buffer_handle });
 
             return .{
                 .handle = handle,
@@ -385,7 +387,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn endFrameBufferWrite(self: *Self, write: Gpu.Buffer.WriteDesc) !void {
-            switch (try self.active_writes.get(write.handle)) {
+            switch ((try self.active_writes.validate(write.handle)).*) {
                 .mapped_buffer => {},
                 .staged_buffer, .staged_texture => return error.InvalidWriteKind,
             }
@@ -423,7 +425,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn destroyTexture(self: *Self, texture_handle: Gpu.Texture.Handle) void {
-            if (self.active_writes.hasTexture(texture_handle)) {
+            if (self.hasOpenTextureWrite(texture_handle)) {
                 log.err("cannot destroy texture {f} while it has an open write; end or cancel the write first", .{texture_handle});
                 return;
             }
@@ -460,7 +462,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn beginTextureWrite(self: *Self, transfer_ctx: *TransferContext, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.UploadDesc) !Gpu.Texture.WriteDesc {
             const texture = self.getTexture(texture_handle) orelse return error.TextureNotFound;
             const transfer_write = try transfer_ctx.beginTextureWrite(texture, desc);
-            const handle = self.active_writes.add(self.allocator, .{ .staged_texture = .{
+            const handle = self.active_writes.create(.{ .staged_texture = .{
                 .texture_handle = texture_handle,
                 .allocation = transfer_write.allocation,
                 .size = transfer_write.size,
@@ -479,7 +481,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn endTextureWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Texture.WriteDesc) !void {
-            const active_write = try self.active_writes.get(write.handle);
+            const active_write = (try self.active_writes.validate(write.handle)).*;
 
             switch (active_write) {
                 .mapped_buffer, .staged_buffer => return error.InvalidWriteKind,
@@ -995,107 +997,27 @@ pub fn ResourceManager(comptime frames: u32) type {
             },
         };
 
-        const ActiveWriteStore = struct {
-            slots: std.ArrayList(Slot) = .empty,
-            first_free: ?u32 = null,
-            occupied_count: usize = 0,
+        /// The one generational container (`utils.SlotMap`), under the handle type `core` names for a
+        /// write. It was a slot map of its own, written out again by hand.
+        const ActiveWriteStore = utils.SlotMap(.gpu_write, ActiveWrite);
 
-            const Handle = Gpu.Write.Handle;
-
-            const SlotState = union(enum) {
-                occupied,
-                free: ?u32,
+        fn hasOpenBufferWrite(self: *const Self, buffer_handle: Gpu.Buffer.Handle) bool {
+            var it = self.active_writes.constIterator();
+            while (it.next()) |entry| switch (entry.value.*) {
+                .mapped_buffer => |mapped| if (mapped.eql(buffer_handle)) return true,
+                .staged_buffer => |write| if (write.buffer_handle.eql(buffer_handle)) return true,
+                .staged_texture => {},
             };
+            return false;
+        }
 
-            const Slot = struct {
-                generation: u32,
-                state: SlotState,
-                value: ActiveWrite,
+        fn hasOpenTextureWrite(self: *const Self, texture_handle: Gpu.Texture.Handle) bool {
+            var it = self.active_writes.constIterator();
+            while (it.next()) |entry| switch (entry.value.*) {
+                .mapped_buffer, .staged_buffer => {},
+                .staged_texture => |write| if (write.texture_handle.eql(texture_handle)) return true,
             };
-
-            pub fn deinit(self: *ActiveWriteStore, allocator: std.mem.Allocator) void {
-                self.slots.deinit(allocator);
-                self.* = undefined;
-            }
-
-            pub fn count(self: *const ActiveWriteStore) usize {
-                return self.occupied_count;
-            }
-
-            pub fn add(self: *ActiveWriteStore, allocator: std.mem.Allocator, value: ActiveWrite) !Handle {
-                if (self.first_free) |free_index| {
-                    const index: usize = free_index;
-                    self.first_free = switch (self.slots.items[index].state) {
-                        .free => |next| next,
-                        .occupied => unreachable,
-                    };
-                    self.slots.items[index].state = .occupied;
-                    self.slots.items[index].value = value;
-                    self.occupied_count += 1;
-                    return .{
-                        .index = free_index,
-                        .generation = self.slots.items[index].generation,
-                    };
-                }
-
-                const index: u32 = @intCast(self.slots.items.len);
-                try self.slots.append(allocator, .{
-                    .generation = 0,
-                    .state = .occupied,
-                    .value = value,
-                });
-                self.occupied_count += 1;
-                return .{ .index = index, .generation = 0 };
-            }
-
-            pub fn get(self: *const ActiveWriteStore, handle: Handle) !ActiveWrite {
-                const index = try self.validate(handle);
-                return self.slots.items[index].value;
-            }
-
-            pub fn take(self: *ActiveWriteStore, handle: Handle) !ActiveWrite {
-                const index = try self.validate(handle);
-                const value = self.slots.items[index].value;
-                self.slots.items[index].generation +%= 1;
-                self.slots.items[index].state = .{ .free = self.first_free };
-                self.first_free = handle.index;
-                self.occupied_count -= 1;
-                return value;
-            }
-
-            pub fn hasBuffer(self: *const ActiveWriteStore, buffer_handle: Gpu.Buffer.Handle) bool {
-                for (self.slots.items) |slot| {
-                    if (std.meta.activeTag(slot.state) != .occupied) continue;
-                    switch (slot.value) {
-                        .mapped_buffer => |mapped| if (mapped.eql(buffer_handle)) return true,
-                        .staged_buffer => |write| if (write.buffer_handle.eql(buffer_handle)) return true,
-                        .staged_texture => {},
-                    }
-                }
-                return false;
-            }
-
-            pub fn hasTexture(self: *const ActiveWriteStore, texture_handle: Gpu.Texture.Handle) bool {
-                for (self.slots.items) |slot| {
-                    if (std.meta.activeTag(slot.state) != .occupied) continue;
-                    switch (slot.value) {
-                        .mapped_buffer, .staged_buffer => {},
-                        .staged_texture => |write| if (write.texture_handle.eql(texture_handle)) return true,
-                    }
-                }
-                return false;
-            }
-
-            fn validate(self: *const ActiveWriteStore, handle: Handle) !usize {
-                if (handle.index >= self.slots.items.len) return error.InvalidWriteHandle;
-
-                const index: usize = handle.index;
-                const slot = &self.slots.items[index];
-                if (slot.generation != handle.generation) return error.StaleWriteHandle;
-                if (std.meta.activeTag(slot.state) != .occupied) return error.InvalidWriteHandle;
-
-                return index;
-            }
-        };
+            return false;
+        }
     };
 }

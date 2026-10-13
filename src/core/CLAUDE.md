@@ -41,7 +41,8 @@ Key pieces:
     no-op on the wrong-kind arms: those skip `transfer_ctx.cancelWrite`, so the staging allocation is
     never handed back and a release build leaks staging memory where Debug panics. They log the handle
     and the error now. Verified by cancelling one write handle twice in a ReleaseFast build:
-    `error.StaleWriteHandle` appears where there was silence.
+    `error.StaleWriteHandle` appears where there was silence (`error.StaleHandle` now: the write store
+    is `utils.SlotMap(.gpu_write, …)`, `Gpu.Write.Handle` its handle).
   - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
     pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
     right one, so two frames never write the same image. `Desc.format` decides depth vs colour — and

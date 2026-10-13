@@ -24,7 +24,7 @@
 //!   each other by `EntityUuid`, in memory as well as on disk, so there is nothing to translate when
 //!   saving.
 //! - **Live** — whatever the game plays with: a fat struct, pointers, handles into systems, caches, a
-//!   layout of its own choosing, in an `EntityStore` or anything else. The engine never sees it.
+//!   layout of its own choosing, in a `SlotMap(.entity, …)` or anything else. The engine never sees it.
 //!
 //! Turning one into the other is game logic. The game loads a `Scene`, queries it, and builds its live
 //! world — the `src/runtime/` module plays no part, and the engine offers no `instantiate`, because

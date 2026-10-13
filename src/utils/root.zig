@@ -22,6 +22,11 @@ pub const isBoundedString = bounded.isBoundedString;
 
 pub const assert = asserts.assert;
 
+/// Values behind generational handles that miss once their value is gone: live entities, physics
+/// bodies, a backend's staged writes. See `slot_map.zig`.
+pub const SlotMap = @import("slot_map.zig").SlotMap;
+pub const SlotHandle = @import("slot_map.zig").SlotHandle;
+
 /// Where an application keeps a user's settings, per platform. See `paths.zig`.
 pub const paths = @import("paths.zig");
 /// The newest lines a program logged, in a locked ring a `logFn` can feed. See `LogBuffer.zig`.
@@ -43,4 +48,5 @@ test {
     _ = @import("bounded.zig");
     _ = @import("paths.zig");
     _ = @import("LogBuffer.zig");
+    _ = @import("slot_map.zig");
 }

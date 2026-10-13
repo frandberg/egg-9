@@ -128,8 +128,8 @@ fn runScenario(seed: u64, outcome: *Outcome) !void {
 
     var it = world.bodies.constIterator();
     while (it.next()) |entry| {
-        if (entry.entity.kind != .dynamic) continue;
-        try outcome.final.append(std.testing.allocator, .{ entry.entity.position, entry.entity.velocity });
+        if (entry.value.kind != .dynamic) continue;
+        try outcome.final.append(std.testing.allocator, .{ entry.value.position, entry.value.velocity });
     }
 }
 
@@ -138,7 +138,7 @@ fn checkFrame(world: *TestWorld, seed: u64, frame: usize, settled: bool) !void {
 
     var it = world.bodies.constIterator();
     while (it.next()) |entry| {
-        const body = entry.entity;
+        const body = entry.value;
         // 1. Finite.
         if (!std.math.isFinite(body.position.x) or !std.math.isFinite(body.position.y) or
             !std.math.isFinite(body.velocity.x) or !std.math.isFinite(body.velocity.y)) return error.NonFiniteBody;

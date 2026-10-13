@@ -55,10 +55,11 @@ pub const Renderer2D = @import("renderer2d/Renderer2D.zig");
 /// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
 /// and loaded in. See `scene/scene.zig` for the authored/live split.
 pub const scene = @import("scene/scene.zig");
-/// An optional container for a game's live entities, behind generational handles. Knows nothing about
-/// scenes or uuids; a game opts in by using it.
-pub const EntityStore = @import("entities/entity_store.zig").EntityStore;
-pub const EntityHandle = @import("entities/entity_store.zig").EntityHandle;
+/// Values behind generational handles — what a game keeps its live entities in, as
+/// `SlotMap(.entity, Live)`, if it likes; the physics world keeps its bodies in one. Knows nothing about
+/// scenes or uuids. See `utils/slot_map.zig`.
+pub const SlotMap = @import("utils").SlotMap;
+pub const SlotHandle = @import("utils").SlotHandle;
 /// Fixed-capacity containers stored inline, for entity fields that would otherwise be a slice: a
 /// name, a short list. See `scene/serialize.zig` for why entities cannot hold slices.
 pub const BoundedArray = @import("utils").BoundedArray;
@@ -102,7 +103,6 @@ test {
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("scene/scene.zig");
-    _ = @import("entities/entity_store.zig");
     _ = @import("scene/serialize.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");

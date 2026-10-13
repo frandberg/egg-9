@@ -34,7 +34,7 @@ else. If something the sandbox needs isn't reachable through
   conversion, the input fold's edges and focus rules, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, component scene save/load round-trips and queries through `engine.scene`, tilemap collider
-  merging and placement, the bounded inline containers, each platform's settings directory, the asset manager loading a scene and a
+  merging and placement, the bounded inline containers, the generational slot map, each platform's settings directory, the asset manager loading a scene and a
   tilemap headless from a real artifact root, the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
   ImGui viewports' mapping and drag payloads, the log ring, and the editor's own logic in
   `editor/src/tests.zig` — selection, history, the clipboard, the grid, tile edits and the overlay
@@ -443,10 +443,11 @@ done: `BatchRenderer` capacity, now `Desc.max_quads` with amortised doubling ins
 `error.TooManyQuads`.
 
 Also done: `engine.scene` — a game's **authored** entity type in a uuid-keyed `scene.Scene`, saved and
-loaded as JSON by reflection — and `engine.EntityStore`, an optional generational container for
-**live** entities that knows nothing about scenes. Building the live world from a scene is game logic;
-see `src/engine/CLAUDE.md`'s `scene/` and `entities/` sections. Strings and short lists in authored
-data are `BoundedString`/`BoundedArray`; raw slices, pointers and `EntityHandle`s stay compile errors
+loaded as JSON by reflection — and `engine.EntityStore` (now `SlotMap(.entity, …)`), an optional
+generational container for **live** entities that knows nothing about scenes. Building the live world
+from a scene is game logic; see `src/engine/CLAUDE.md`'s `scene/` and live-entities sections. Strings
+and short lists in authored data are `BoundedString`/`BoundedArray`; raw slices, pointers and live
+entity handles stay compile errors
 by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loadScene`/`sceneBytes`),
 and the sandbox builds its live world from one (`sandbox/assets/scenes/level.json`). Next for scenes:
 schema export for an editor, and prefabs.

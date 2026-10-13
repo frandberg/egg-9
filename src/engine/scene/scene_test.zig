@@ -9,7 +9,6 @@ const math = @import("math");
 const asset = @import("asset");
 const utils = @import("utils");
 const scene = @import("scene.zig");
-const entities = @import("../entities/entity_store.zig");
 
 const testing = std.testing;
 const EntityUuid = scene.EntityUuid;
@@ -568,7 +567,7 @@ const Guard = struct {
 /// hold.
 const Live = struct {
     hp: u8,
-    target: ?entities.EntityHandle,
+    target: ?utils.SlotHandle(.entity),
     scratch: *const u32,
 };
 
@@ -581,9 +580,9 @@ test "a live world is built from a loaded scene" {
     );
     defer authored.deinit();
 
-    var world = entities.EntityStore(Live).init(testing.allocator);
+    var world = utils.SlotMap(.entity, Live).init(testing.allocator);
     defer world.deinit();
-    var handles: std.AutoHashMapUnmanaged(EntityUuid, entities.EntityHandle) = .empty;
+    var handles: std.AutoHashMapUnmanaged(EntityUuid, utils.SlotHandle(.entity)) = .empty;
     defer handles.deinit(testing.allocator);
     const shared_scratch: u32 = 0;
 

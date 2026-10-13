@@ -1,14 +1,14 @@
 # src/engine/
 
-Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in eight
+Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in seven
 directories: `camera/` (the camera and the opt-in `PanZoom` and `Follow` controllers);
 `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`, `BackgroundPass`,
 `BlitPass`), its `SceneImages` and its shaders private; `scene/`, authored scene data — components —
-and its file format; `entities/`, the optional `EntityStore` for live entities; `sprite/`,
+and its file format; `sprite/`,
 `SpriteRef`, the `Sprite` component and a sprite's placement; `tilemap/`, the `Tilemap` component and what turns
 one into quads and bodies; `physics/`, 2D physics; and `game/`, the interface a game implements so
 that a host — its shell, or the editor — can run it. `time.zig` holds `seconds`. The engine re-exports `core`'s
-interfaces alongside its own.
+interfaces alongside its own, and `utils`' `SlotMap` for a game's live entities (below).
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
 Game-side data in play is **live** (a live entity, the live world); data a level file holds is
@@ -88,7 +88,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   separate allocations. What it cost was a second copy of data the entity already owns, a `QuadId` the
   entity had to carry, and a mirroring discipline where an entity mutation that forgot to write
   through left two sources of truth disagreeing. Scene data belongs to whoever owns the entities;
-  see `sandbox/src/game/Game.zig`, whose live sprites in an `EntityStore` each hold the `Quad`
+  see `sandbox/src/game/Game.zig`, whose live sprites in a `SlotMap` each hold the `Quad`
   they submit.
   - **The draw buffer is scratch, not storage.** `draws` lives on the renderer only to
     keep its capacity across frames, exactly as `order` does. Nothing holds an index into it past a
@@ -649,9 +649,10 @@ keeps one out: it decides something only the game can — which is why there is 
 - **A subsystem-local store**, per the root `CLAUDE.md`. The world keeps its own position and shape
   per body, and the game writes positions in with `setTransform` each frame. Reading a game's entity
   store directly would tie physics to one entity layout. `User` is what comes back with a contact —
-  the sandbox uses `EntityHandle` — so the game needs no reverse map. Bodies live in an
-  `EntityStore(Body)` for the generational handles, behind a distinct `BodyHandle` type so a body
-  handle and an entity handle cannot be swapped.
+  the sandbox uses its entities' handles — so the game needs no reverse map. Bodies live in a
+  `SlotMap(.body, Body)` for the generational handles; `BodyHandle` is `SlotHandle(.body)`, so a body
+  handle and an entity handle cannot be swapped. It was an `EntityStore(Body)` behind a hand-written
+  `BodyHandle` and two conversions, which is what a tag on the handle type replaced.
 - **`BodyDesc` is the authored part of a body** — collider, kind, sensor, one-way, layer, mask,
   gravity scale, damping — and an entity's `body` component. Its own type rather than `Body` with
   fields left out, because `Body` is generic over the game's `User` and an authored component cannot
@@ -861,11 +862,11 @@ defines **two** entity types, and `engine.scene` knows only the first:
   the form the frame works on, references remapped on the way.
 - **Authored references are `EntityUuid`, in memory as well as on disk.** A uuid serializes as
   itself, so the serializer translates nothing, and it is what an editor needs anyway: stable across
-  save, load, copy-paste, undo and prefab overrides. Live references are `EntityHandle`s, and the two
-  being different types is what makes mixing them a compile error.
-- **An `EntityHandle` in authored data is a compile error with its own message**
-  (`components.aim.owner: EntityHandle is a live-entity handle — authored data refers to entities by
-  EntityUuid`). Without it a handle would serialize silently as `{ index, generation }`.
+  save, load, copy-paste, undo and prefab overrides. Live references are handles
+  (`SlotHandle(.entity)`), and the two being different types is what makes mixing them a compile error.
+- **A live entity's handle in authored data is a compile error with its own message**
+  (`components.aim.owner: SlotHandle(.entity) is a live-entity handle — authored data refers to
+  entities by EntityUuid`). Without it a handle would serialize silently as `{ index, generation }`.
 - **Building the live world is game logic, and the engine offers no `instantiate`.** The game loads a
   `Scene`, queries it, and builds its live world. The one subtle part — reserve a live slot for every
   entity before building any, so a reference may point at an entity later in the file — is pinned by
@@ -904,7 +905,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
     can split a UTF-8 character.
   - The serializer recognises both by **type identity**, ahead of the `jsonStringify` check, and the
     containers deliberately have no `jsonStringify` of their own: their elements are walked by the
-    scene code, so every rule — the `EntityHandle` guard included — applies inside one too. A
+    scene code, so every rule — the live-handle guard included — applies inside one too. A
     `BoundedString` must be valid UTF-8 to save (`error.InvalidUtf8`).
   - **Their unused tail is `undefined`, so compare with `eql`, not `==`.**
   - **Long text — dialogue, anything translated — belongs in assets**, referenced by handle, not in
@@ -955,15 +956,24 @@ defines **two** entity types, and `engine.scene` knows only the first:
 - **Helpers by the rule above**: every tiled game writes these, and getting them wrong fails quietly.
   What the tilemap *means* — that the ground kills nothing and stops everything — is still the game's.
 
-## entities/
+## Live entities: `SlotMap`
 
-- **`EntityStore(Live)` is an optional engine container for live entities**, opted into by using it,
-  like `Renderer2D`. It never belongs in `src/runtime/`: the runtime runs the loop and knows no
-  entity type.
+- **A game's live entities go in a `SlotMap(.entity, Live)` if it likes** — `utils`' generational
+  container, re-exported. Optional, opted into by using it, like `Renderer2D`, and never in
+  `src/runtime/`: the runtime runs the loop and knows no entity type.
+- **One container, where there were three — a merge.** This directory was `entities/`, holding
+  `EntityStore`; the physics world kept its bodies in one behind a `BodyHandle` with conversions
+  both ways, and the Vulkan backend's staged writes had a third, written out by hand. A tag on the
+  handle type (`SlotHandle(.entity)`, `.body`, `.gpu_write`) gives each its own handle type with one
+  implementation. Its free slots are threaded through themselves, so removing never allocates —
+  `EntityStore.destroy` had an out-of-memory path that leaked the slot. The body probe was
+  byte-identical across the merge, handle indices and generations included.
 - **Generational handles**: a lookup is an array index plus a generation check, with no hashing, and
   a handle to a destroyed entity misses instead of reaching whichever entity reused its slot.
-  `EntityHandle` is non-generic so a live type can hold `?EntityHandle` fields without defining itself
-  in terms of itself.
+  `SlotHandle` is generic over the tag alone, never the value type, so a live type can hold
+  `?SlotHandle(.entity)` fields without defining itself in terms of itself. `validate` says whether a
+  handle is stale (its value was removed) or was never issued; `take` removes a value and hands it
+  back.
 - **It knows nothing about uuids or scene files.** It used to carry a uuid per slot and a uuid index,
   for the one-type design's save; with authored data in its own `Scene`, a game that builds its world
   from one keeps its own uuid → handle map for exactly as long as it needs it — usually the length of

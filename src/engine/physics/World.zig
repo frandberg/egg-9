@@ -4,7 +4,7 @@ const shapes = @import("shapes.zig");
 const Layers = @import("Layers.zig");
 const narrow = @import("narrow.zig");
 const broad = @import("broad.zig");
-const entity_store = @import("../entities/entity_store.zig");
+const utils = @import("utils");
 
 const Vec2f = math.Vec2f;
 const Vector = math.Vector;
@@ -59,24 +59,9 @@ pub const BodyDesc = struct {
     }
 };
 
-/// A body's identity in a `World`. Distinct from `EntityHandle` though built the same way, so a body
-/// handle and an entity handle cannot be passed for one another.
-pub const BodyHandle = struct {
-    index: u32,
-    generation: u32,
-
-    pub fn eql(lhs: BodyHandle, rhs: BodyHandle) bool {
-        return lhs.index == rhs.index and lhs.generation == rhs.generation;
-    }
-
-    fn fromEntity(handle: entity_store.EntityHandle) BodyHandle {
-        return .{ .index = handle.index, .generation = handle.generation };
-    }
-
-    fn toEntity(handle: BodyHandle) entity_store.EntityHandle {
-        return .{ .index = handle.index, .generation = handle.generation };
-    }
-};
+/// A body's identity in a `World`. Its own tag, so a body handle and a game's entity handle
+/// (`SlotHandle(.entity)`) cannot be passed for one another.
+pub const BodyHandle = utils.SlotHandle(.body);
 
 /// A 2D physics world: bodies with shapes, the contacts between them, and the step that moves them.
 ///
@@ -97,7 +82,7 @@ pub const BodyHandle = struct {
 /// each body's position and shape, and the game writes positions in (`setTransform`) each frame from
 /// whatever owns them. A world reading an entity store directly would tie physics to one game's entity
 /// layout; this way a body is a body whatever the game's entities look like. `User` is what the game
-/// wants back with a contact — usually its `EntityHandle` — so it never needs a reverse map.
+/// wants back with a contact — usually its entity's handle — so it never needs a reverse map.
 pub fn World(comptime User: type) type {
     return struct {
         const Self = @This();
@@ -204,7 +189,7 @@ pub fn World(comptime User: type) type {
         };
 
         allocator: std.mem.Allocator,
-        bodies: entity_store.EntityStore(Body),
+        bodies: utils.SlotMap(.body, Body),
         /// World units per second squared. Down, at a rate that reads as Earth when a unit is a metre;
         /// a game whose unit is a tile will want its own.
         gravity: Vec2f = .{ .x = 0, .y = -9.8 },
@@ -292,7 +277,7 @@ pub fn World(comptime User: type) type {
         }
 
         pub fn add(self: *Self, body: Body) !BodyHandle {
-            return .fromEntity(try self.bodies.create(body));
+            return self.bodies.create(body);
         }
 
         /// A body from its authored description, placed where its entity is and scaled as it is — the
@@ -305,13 +290,13 @@ pub fn World(comptime User: type) type {
             return self.add(body);
         }
 
-        /// A stale handle is logged and ignored, like `EntityStore.destroy`: this is a cleanup path.
+        /// A stale handle is logged and ignored, like `SlotMap.destroy`: this is a cleanup path.
         pub fn remove(self: *Self, handle: BodyHandle) void {
-            self.bodies.destroy(handle.toEntity());
+            self.bodies.destroy(handle);
         }
 
         pub fn get(self: *Self, handle: BodyHandle) ?*Body {
-            return self.bodies.get(handle.toEntity());
+            return self.bodies.get(handle);
         }
 
         pub fn count(self: *const Self) u32 {
@@ -363,8 +348,8 @@ pub fn World(comptime User: type) type {
 
             self.contacts.clearRetainingCapacity();
             for (self.pairs.items) |pair| {
-                const a = self.bodies.get(self.handles.items[pair.a].toEntity()).?;
-                const b = self.bodies.get(self.handles.items[pair.b].toEntity()).?;
+                const a = self.bodies.get(self.handles.items[pair.a]).?;
+                const b = self.bodies.get(self.handles.items[pair.b]).?;
                 if (!a.layer.overlaps(b.mask) or !b.layer.overlaps(a.mask)) continue;
                 const margin: f32 = if (horizon == 0 or a.sensor or b.sensor)
                     0
@@ -404,8 +389,8 @@ pub fn World(comptime User: type) type {
         fn markInternalFaces(self: *Self) void {
             @memset(self.internal.items, 0);
             for (self.pairs.items) |pair| {
-                const a = self.bodies.get(self.handles.items[pair.a].toEntity()).?;
-                const b = self.bodies.get(self.handles.items[pair.b].toEntity()).?;
+                const a = self.bodies.get(self.handles.items[pair.a]).?;
+                const b = self.bodies.get(self.handles.items[pair.b]).?;
                 if (a.kind != .static or b.kind != .static) continue;
                 const placed_a = self.placed.items[pair.a];
                 const placed_b = self.placed.items[pair.b];
@@ -513,7 +498,7 @@ pub fn World(comptime User: type) type {
             for (0..substeps) |_| {
                 var it = self.bodies.iterator();
                 while (it.next()) |entry| {
-                    const body = entry.entity;
+                    const body = entry.value;
                     if (body.kind != .dynamic) continue;
                     body.velocity = Vector.add(body.velocity, scale(self.gravity, body.gravity_scale * h));
                     body.velocity = scale(body.velocity, 1 / (1 + body.linear_damping * h));
@@ -529,7 +514,7 @@ pub fn World(comptime User: type) type {
                 // Kinematic bodies too: their velocity is the game's instruction for this step.
                 it = self.bodies.iterator();
                 while (it.next()) |entry| {
-                    const body = entry.entity;
+                    const body = entry.value;
                     if (body.kind == .static) continue;
                     body.position = Vector.add(body.position, scale(body.velocity, h));
                 }
@@ -683,7 +668,7 @@ pub fn World(comptime User: type) type {
                 var it = self.bodies.iterator();
                 while (it.next()) |entry| {
                     if (entry.handle.index == handle.index) continue;
-                    const other = entry.entity;
+                    const other = entry.value;
                     if (other.sensor) continue;
                     if (!other.layer.overlaps(.{ .bits = body.mask.bits & options.mask.bits }) or !body.layer.overlaps(other.mask)) continue;
                     const mine = shapes.Placed.place(body.collider, body.position, body.rotation);
@@ -732,7 +717,7 @@ pub fn World(comptime User: type) type {
                     } else {
                         slide.on_wall = true;
                     }
-                    try self.hits.append(self.allocator, .{ .body = .fromEntity(entry.handle), .user = other.user, .normal = surface });
+                    try self.hits.append(self.allocator, .{ .body = entry.handle, .user = other.user, .normal = surface });
                 }
             }
 
@@ -748,12 +733,12 @@ pub fn World(comptime User: type) type {
         pub fn queryAabb(self: *Self, allocator: std.mem.Allocator, rect: math.AABB2f, mask: Layers, hits: *std.ArrayList(BodyHandle)) !void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
-                const body = entry.entity;
+                const body = entry.value;
                 if (!body.layer.overlaps(mask)) continue;
                 const bounds = shapes.Placed.place(body.collider, body.position, body.rotation).bounds();
                 if (bounds.min.x > rect.max.x or bounds.max.x < rect.min.x) continue;
                 if (bounds.min.y > rect.max.y or bounds.max.y < rect.min.y) continue;
-                try hits.append(allocator, .fromEntity(entry.handle));
+                try hits.append(allocator, entry.handle);
             }
         }
 
@@ -764,10 +749,10 @@ pub fn World(comptime User: type) type {
         pub fn queryPoint(self: *Self, allocator: std.mem.Allocator, point: Vec2f, mask: Layers, hits: *std.ArrayList(BodyHandle)) !void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
-                const body = entry.entity;
+                const body = entry.value;
                 if (!body.layer.overlaps(mask)) continue;
                 if (!shapes.Placed.place(body.collider, body.position, body.rotation).containsPoint(point)) continue;
-                try hits.append(allocator, .fromEntity(entry.handle));
+                try hits.append(allocator, entry.handle);
             }
         }
 
@@ -785,18 +770,18 @@ pub fn World(comptime User: type) type {
 
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
-                const placed = shapes.Placed.place(entry.entity.collider, entry.entity.position, entry.entity.rotation);
+                const placed = shapes.Placed.place(entry.value.collider, entry.value.position, entry.value.rotation);
                 self.placed.appendAssumeCapacity(placed);
                 var bounds = placed.bounds();
                 if (horizon > 0) {
                     // Wide enough to meet anything this body could reach within the step, so the
                     // broad phase hands the narrow phase every speculative pair.
-                    const reach = self.speculative_margin + Vector.length(entry.entity.velocity) * horizon;
+                    const reach = self.speculative_margin + Vector.length(entry.value.velocity) * horizon;
                     bounds.min = .{ .x = bounds.min.x - reach, .y = bounds.min.y - reach };
                     bounds.max = .{ .x = bounds.max.x + reach, .y = bounds.max.y + reach };
                 }
                 self.bounds.appendAssumeCapacity(bounds);
-                self.handles.appendAssumeCapacity(.fromEntity(entry.handle));
+                self.handles.appendAssumeCapacity(entry.handle);
             }
         }
     };
@@ -956,7 +941,7 @@ fn expectContactsMatchFreshWorld(world: *TestWorld) !void {
     var fresh = TestWorld.init(std.testing.allocator);
     defer fresh.deinit();
     var it = world.bodies.constIterator();
-    while (it.next()) |entry| _ = try fresh.add(entry.entity.*);
+    while (it.next()) |entry| _ = try fresh.add(entry.value.*);
 
     const carried = try world.findContacts();
     const expected = try fresh.findContacts();

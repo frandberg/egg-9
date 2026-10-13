@@ -1,14 +1,4 @@
-const std = @import("std");
-
-pub const Handle = struct {
-    index: u32,
-    generation: u32,
-
-    pub fn eql(lhs: Handle, rhs: Handle) bool {
-        return lhs.index == rhs.index and lhs.generation == rhs.generation;
-    }
-
-    pub fn format(self: Handle, writer: *std.Io.Writer) !void {
-        try writer.print("gpu_write: {}/{}", .{ self.index, self.generation });
-    }
-};
+/// What a staged write is tracked by until it ends or is cancelled: a generational handle into the
+/// backend's write store (`utils.SlotMap(.gpu_write, …)`), so a write ended twice is
+/// `error.StaleHandle` rather than another write's bytes.
+pub const Handle = @import("utils").SlotHandle(.gpu_write);
