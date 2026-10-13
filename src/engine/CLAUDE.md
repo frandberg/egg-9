@@ -1,7 +1,13 @@
 # src/engine/
 
-Module name `egg-9` — higher-level engine features built purely on `core` interfaces, in seven
-directories: `camera/` (the camera and the opt-in `PanZoom` and `Follow` controllers);
+Module name `egg-9` — higher-level engine features built purely on `core` interfaces. **Where code
+goes here is the root `CLAUDE.md`'s Structure section**: this directory holds systems only, and a
+component lives under the system that consumes it. The layout below is not yet in line with it —
+`sprite/` and `tilemap/` belong under `renderer2d/`, and `debug_draw.zig` and `time.zig` are loose at
+the root; the root's placement list has the rest.
+
+Today, eight directories: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and
+`Follow` controllers);
 `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`, `BackgroundPass`,
 `BlitPass`), its `SceneImages` and its shaders private; `scene/`, authored scene data — components —
 and its file format; `sprite/`,
@@ -23,10 +29,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **`camera/` sits outside `renderer2d/` deliberately.** A camera is a *view*, consumed by whatever
   draws (`Renderer2D.render(frame, camera, output)`) — not a thing that records draw work. It also
   has no shaders and no GPU resources, and a second renderer would take the same camera.
-- **`renderer2d/` is one public type and its private parts.** The passes, the scene images and the
-  shaders exist to make one kind of frame, and every clear and load among them has to agree; so the
-  directory exports `Renderer2D` (with its value types `Quad`, `BackgroundLayer`, `Options`) and
-  nothing else. A game wanting a different frame is a different renderer, written against the same
+- **`renderer2d/` is the 2D renderer: one public type, its private parts, and the components it
+  consumes.** The passes, the scene images and the shaders exist to make one kind of frame, and every
+  clear and load among them has to agree; so they are private, and the renderer's own API is
+  `Renderer2D` (with its value types `Quad`, `BackgroundLayer`, `Options`). The components it draws —
+  sprites, tilemaps — belong under it, each in a directory of its own (root `CLAUDE.md`, Structure).
+  A game wanting a different frame is a different renderer, written against the same
   interface — the device's global tables, `Frame`, `CommandBuffer`. `root.zig` already exports
   `rendering = Core.rendering`, the frame-scoped recording namespace, which is one reason the
   directory is not named `rendering/`.
@@ -849,8 +857,10 @@ defines **two** entity types, and `engine.scene` knows only the first:
   unequal — a change check, an editor's undo among them, would see an edit where there was none. `eql` compares live contents
   only and walks into containers, since `BoundedArray.eql` compares its items byte-wise too. The test
   fails against `std.meta.eql`.
-- **The engine's standard components** live beside the subsystem that consumes each:
-  `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
+- **The engine's standard components each belong to the system that consumes them** (root
+  `CLAUDE.md`, Structure) — `scene/` holds only what every system consumes. Today `engine.Sprite`
+  and `engine.Tilemap` still sit at the engine's root, and `Tilemap` holds two systems' data (see
+  `tilemap/` below). They are: `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
   the entity draws and collides with, negative to flip; it defaulted in at `{1, 1}`, so files from
   before it load unchanged), `scene.Name` (a label for people; the uuid identifies), `engine.Sprite` (a
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
@@ -942,13 +952,17 @@ defines **two** entity types, and `engine.scene` knows only the first:
 
 ## tilemap/
 
+**Not yet in line with the root Structure section:** `Tilemap` is one component holding two systems'
+data — `map` and `cell_size` for drawing, `layer`, `mask` and `friction` for physics. By that section
+it is one component per system, sharing the map and the grid through a lower layer, and the drawing
+side belongs under `renderer2d/`.
+
 - **A ground of many tiles is one entity with a `Tilemap` component**, whose cells live in a
   `tilemap` asset (`src/assets/format/tilemap.zig`). One thing to select, move and delete; one place
   the tiles live, which a tile brush will write. Inline in the scene, hundreds of cells would bury
   every other change in a diff, and two scenes sharing a ground would hold two copies.
   - The entity's `Transform` places the **centre of the top-left cell**; cell `(x, y)` is `(x, -y) ·
-    cell_size` from it, scaled and turned with it — row 0 at the top, the file's order. `cell_size` is
-    authored on the component, not in the asset, because scale is the game's decision. The transform's
+    cell_size` from it, scaled and turned with it — row 0 at the top, the file's order. The transform's
     scale stretches the grid, its tiles (each palette entry is resolved at the map's scale) and its
     bodies alike.
 - **`solidRects` merges solid cells into rectangles covering each exactly once**: the widest run

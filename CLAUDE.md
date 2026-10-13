@@ -210,9 +210,96 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
 The engine never names `application`, and the runtime never names the engine: `shell` is the one
 piece that needs both, so it sits above them (`src/shell/CLAUDE.md`).
 
+### Structure
+
+**This section is the source of truth for where code lives.** A module's `CLAUDE.md` that disagrees
+with it is wrong, and so is the code it describes. An exception is recorded here, with its reason,
+before it is written.
+
+The tree is the map of the system: reading the directory listing alone should tell anyone where any
+piece of work is done and where new work goes. Every rule below protects that.
+
+**Where code goes**
+
+- **A file lives in the subsystem whose work it does.** Drawing is the renderer's; a physics world's
+  debug view is physics'; a format conversion is the format file's; a unit conversion is a utility.
+  Name the subsystem before creating the file, and put it there. If none fits, that is a design
+  decision: make the subsystem deliberately — a directory, a line in its `CLAUDE.md` — never a file
+  dropped at the nearest root.
+- **A module's root holds its facade and its principal type, nothing else** (`root.zig`,
+  `backend.zig`). The root is for everything, so nothing specific may live there. `debug_draw.zig`
+  and `time.zig` were added loose at the engine root; `common.zig` and seven more sit at the Vulkan
+  backend's.
+- **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
+  `renderer2d/`, `physics/`, `scene/`, `camera/`, `assets/`, `game/`. A system's directory holds its
+  parts and the components it consumes, each component a directory of its own under it. Nothing moves
+  up a level because it is awkward to place.
+- **A directory holds one concern, named for it.** A subsystem of more than one file gets a directory;
+  a part's helpers live with the part.
+- **Avoid grab-bags.** A file of unrelated helpers is a set of things that each belong somewhere
+  specific. A subsystem may keep a shared-definitions file (`common.zig`) when several of its files
+  need the same definitions and should not import each other; it holds that subsystem's shared
+  vocabulary only, and a definition only one file uses goes back to that file.
+- **Functions follow the same rule, one level down.** A function lives in the file of the concern it
+  answers: the camera's NDC-to-world map is the camera's, not the background pass's; which formats
+  carry stencil is `format.zig`'s, not the render pass's. A function written into the file that first
+  needed it is the loose-file mistake again.
+
+**Components**
+
+- **A component belongs to the system that consumes it.** The sprite and the tilemap are the
+  renderer's (`renderer2d/sprite/`, `renderer2d/tilemap/`); the body description is physics'.
+  `scene/` holds only what every system consumes — `Transform`, `Name`.
+- **A component two systems consume is two components**, one per system, each holding what its system
+  needs — as an entity has a `Sprite` for the renderer and a `BodyDesc` for physics, both placed by its
+  `Transform`. What both need comes from a lower layer (the transform, the asset), never from each
+  other, and the component never moves up a level.
+
+**How subsystems meet**
+
+- **Subsystems do not import sideways.** The renderer knows nothing of physics, physics nothing of the
+  renderer. When work needs both, one side declares an interface the other fills — physics drawing its
+  own debug view through a drawer it declares, which the renderer's line drawing fills.
+- **Layering is enforced by the module graph, not by convention.** What needs two modules neither may
+  see sits above both (`shell`, `vulkan_glfw_integration`). A test that crosses modules lives under
+  `tests/`; no module's test root imports a module its own code may not.
+
+**Namespaces**
+
+- **A namespace mirrors the tree**: one root entry per directory — its namespace, or the one type it
+  exists for — plus the lower modules it forwards. A component sits in its system's namespace, as
+  `physics.BodyDesc` does.
+- **One spelling per thing.** Two names for one declaration means nothing has to choose, and callers
+  split between them.
+- **A facade re-exports; it does not define.** Types and functions go in files.
+
+**One answer per question**
+
+- Knowledge is written once, where its concern lives, and everything asks there — one rotation, one
+  generational container, one place that knows each format. A second copy is a structural defect,
+  not a matter of style: copies drift, and the next person extends whichever one they find first.
+
+**Placement is structure, not naming**
+
+- Moving code to where it belongs is never deferred to a naming pass. A rename — casing, spelling —
+  can wait; a misplaced piece cannot, because whatever is added next copies its placement. This was
+  learned by getting it wrong: the structure pass added `debug_draw.zig` loose at the engine root and
+  filed loose files under "naming, for later".
+
+**Before writing code**
+
+1. Which subsystem does this work? Put it there — file and function alike.
+2. Is it a component? It goes under the system that consumes it; if two consume it, it is two
+   components.
+3. Does it need a module this one cannot see? It sits above both, or behind an interface.
+4. Does the answer already exist? Use it; if it is in the wrong place, move it first.
+5. Would a game call it? If only the editor would, it lives in `editor/` (design principles, below).
+6. Is its name the only spelling of it?
+
 ### Where the rules live
 
-Each module's rationale lives in a `CLAUDE.md` beside the code it constrains. Those files load only
+Each module's rationale lives in a `CLAUDE.md` beside the code it constrains — within the Structure
+section above, which no module file overrides. Those files load only
 when something in their tree enters context, so a change planned from the repo root sees this file
 and nothing else — **read the ones your change touches before you edit anything.**
 
@@ -641,7 +728,7 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
   and the serializer's rules are one tested walk. One rotation (`math.rotate`, `Transform2D.apply`).
   Key names live with input; `Input` is a view of `InputState`, with key sets.
 - **Robustness and the sandbox.** Debug drawing through the renderer (`engine.debug_draw`, solid
-  quads). Atomic saves. The sandbox has no tools of its own; the pipeline's fixtures and their test
+  quads — placed wrong, loose at the engine root; see the placement list below). Atomic saves. The sandbox has no tools of its own; the pipeline's fixtures and their test
   live in `tests/assets/`.
 - **Reversals, each recorded where it applies:** the editor as namespaces over one struct; "an app's
   state is moved after `onInit`"; assets edited in place (`AssetEdits`); "no second user yet" for the
@@ -651,18 +738,65 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
   first-frame quads, identical but for the new fields (every quad `nearest`, tiles at order −1);
   editor probes for play, the gizmo, the brush, undo and save; and each new test inverted once.
 
-**The next pass — naming, layout and residue, deliberately left out of the structure pass:**
-- **Casing and directories.** File names against the type/namespace rule (`sprite/sprites.zig` beside
-  `Sprite.zig`, `tilemap/tilemaps.zig`), and directories whose names no longer say what is in them.
-- **Loose files and facade duplicates.** `engine/root.zig` re-exports that restate another spelling
-  (`SlotMap` and `utils`, `Input` and `core`), `time.zig` and `debug_draw.zig` loose at the top, and
-  `RuntimeContext.present()`, which reads as presenting a frame and returns the presentation service.
-- **Residue and docs drift.** `BatchRenderer` named in the sprite shaders' comments, `utils/root.zig`'s
-  unused `std`, history paragraphs in this file that read as current, and comments describing a
-  general helper by its one caller.
-- **The editor's knowledge of its game.** `place()` puts a dropped entity at depth 0 with a comment
-  about what the sandbox draws; the settings directory is `egg-9` for every app; per-game editor
-  settings and a bundle id.
+**Next: placement, by the Structure section** — found by auditing every module against it, and
+not yet done. Structure, so none of it waits for the naming pass.
+- **Engine:**
+  - `debug_draw.zig` loose at the root — line drawing is the renderer's, the physics view physics'
+    through a drawer it declares;
+  - `time.zig` loose at the root (a utility);
+  - `sprite/` and `tilemap/` at the systems' level instead of under `renderer2d/`;
+  - `Tilemap` one component holding two systems' data (drawing's `map` and `cell_size`, physics'
+    `layer`, `mask` and `friction`);
+  - the tilemap's drawing, bodies and grid in one file;
+  - the camera's NDC-to-world map in `BackgroundPass`;
+  - the root namespace's utilities and second spellings (`SlotMap`, `SlotHandle`, `Bounded*`,
+    `Color`, `Frame`, `CommandBuffer`, `Atlas`, `Tilemap`, and `Sprite`/`SpriteRef` outside
+    `sprite`).
+- **Vulkan backend:**
+  - `core`, `Queue`, `Loader`, `DynamicLibrary`, `TransferContext`, `format` and `common` loose at
+    the root, `common` holding a constant only `Swapchain` uses;
+  - `CommandPool` in `Resources/`, though only the frame side uses it;
+  - format questions answered in `RenderPass`, `Texture` and `Image`, and `shaderStages` written
+    twice;
+  - the backend reading `EGG9_TRANSFER_QUEUE` from the environment, which is the runtime's to read.
+- **Runtime:**
+  - `assets.zig`, `presentation.zig` and `SurfacePairs.zig` loose at the root;
+  - its test root importing the engine for `AssetSet` and scene tests, which cross modules and belong
+    in `tests/`.
+- **Elsewhere:**
+  - `utils/paths.zig`, which is the application contract's;
+  - `bytesFromKB`/`MB`/`GB` and `application`'s `Desc` defined in facades;
+  - `asset_tool`'s name generator in its argument parser;
+  - `imgui/gizmo.zig` outside `gizmo/`;
+  - `build.zig` building test modules that `build/internal/modules.zig` should.
+- **Editor:**
+  - its parts loose beside their helpers — into `document/`, `scene_view/`, `play/` and `panels/`;
+  - `readCatalog` in `Document`, `layoutFile` in `Application`, and the drag kinds in the Assets
+    panel;
+  - its knowledge of its game: `place()` puts a dropped entity at depth 0 with a comment about what
+    the sandbox draws; the settings directory is `egg-9` for every app; per-game editor settings and a
+    bundle id.
+
+**After it: naming and residue.**
+- **Casing:** `sprites.zig`, `tilemaps.zig`, `Platform/`, `AssetManager/`, `Resources/`, and
+  PascalCase files that are namespaces (`math/Vector.zig`).
+- **Directories that no longer say what they hold:** `core/renderer/` and `vulkan/renderer/`, which
+  hold recording.
+- **Names that read as something else:**
+  - `vulkan/core.zig`;
+  - the editor's `handles.zig`;
+  - `RuntimeContext.present()`, which returns the presentation service.
+- **Second spellings outside the engine:**
+  - `core`'s `Atlas` and `Texture`;
+  - `Gpu.SurfaceHandle`;
+  - `rendering.IndexType`;
+  - `Assets`' handle re-exports;
+  - `Config`'s four spellings.
+- **Residue and docs drift:**
+  - `BatchRenderer` and `FullscreenPass` in comments;
+  - `utils/root.zig`'s unused `std`;
+  - history paragraphs in this file that read as current;
+  - comments describing a general helper by its one caller.
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — the manager reloading its
 own files when they change, which needs no app interface — and
