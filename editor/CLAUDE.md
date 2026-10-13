@@ -45,17 +45,13 @@ integration's rules.
   hands the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports
   as `game`. That module is the whole contract, and it exports one thing: `Game`, the game type, as
   `engine.game` defines one. The editor checks it with `engine.game.validate`, so a game that cannot be
-  hosted fails with a sentence naming what it lacks. What the editor reads from it:
-  - `Game.Components` — what the editor edits, the components a scene entity may have, as
-    `engine.scene.Scene` takes them;
-  - `Game.art` (`engine.game.Art`) — the starting zoom, so the viewport shows the scene as the game
-    does. (The size art is drawn at and how it is sampled are the asset's, `pixels_per_unit` and
-    `filter`.) Required, not defaulted: when
-    the sandbox moved to 16 px pixel art, the editor's hardcoded 300 px per unit drew every tile 300 px
-    wide and blurred it, and a default would have hidden that the editor had to be told. They were
-    three loose constants on the game module's root, unchecked; on the game type, `validate` names a
-    missing one.
-  The sandbox's is `sandbox/src/game/root.zig`. It used to be only the components module
+  hosted fails with a sentence naming what it lacks. What the editor reads from it is
+  `Game.Components` — what the editor edits, the components a scene entity may have, as
+  `engine.scene.Scene` takes them — and the game itself, to play. **Nothing about how to show the
+  art**: that was `Game.art` once (a scale, a filter, a starting zoom) after the sandbox moved to 16 px
+  pixel art and the editor's hardcoded 300 px per unit drew every tile 300 px wide and blurred it. The
+  scale and the filter are the asset's now (`pixels_per_unit`, `filter`), so the editor draws the art
+  as the game does with nothing to be told, and it frames the scene itself (below). The sandbox's is `sandbox/src/game/root.zig`. It used to be only the components module
   (`game_scene`); the editor takes the whole game now, so it can play the scene with the game's own
   logic.
 - **The editor knows the engine's components by type, among whatever the game declares.**
@@ -320,6 +316,14 @@ integration's rules.
 - **It owns its window, surface and `Renderer2D`**, as the `shell` module's `Shell` owns a window and surface
   for a game (whose renderer is the game's); the editor's renderer draws into the
   viewport's target.
+- **The editor opens framed on the scene** (`framing.zig`): once the viewport has a size and the
+  first draw has loaded what the bounds need, the view is centred on everything the scene draws and
+  zoomed until it fills the view with a quarter's margin. An empty scene opens at
+  `SceneView.default_scale`, which the zoom range is relative to. It used to open at the game's
+  starting zoom, which described the game's camera rather than the scene, and left a level whose spawn
+  was off-centre half out of view. F frames the selection the same way, but only ever zooms out.
+  The maths is unit-tested, each case inverted; a probe on the installed editor logged the level
+  (−12.5…12.5 × −6.5…2.5) centred, filling 80% of the view's width.
 - **The camera is the viewport's**: the wheel zooms about the cursor (`PanZoom`'s anchor), a middle- or
   right-button drag carries the view with the cursor (`PanZoom.drag`), the arrow keys pan while the
   viewport window has the keyboard, a left click picks. Not WASD, which it was: W, E and R choose the

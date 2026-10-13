@@ -1,11 +1,8 @@
-//! The sandbox's authored components, and how its art is shown.
+//! The sandbox's authored components: the components a scene entity may have — the engine's, which
+//! the editor knows how to draw and edit, and the game's own, which it edits by reflection.
 //!
-//! Part of the game module (`root.zig` beside it), which is what the editor imports: `Game` names
-//! both as part of the game interface (`engine.game`) — the editor contract in `editor/CLAUDE.md`:
-//!
-//! - `Components`, the components a scene entity may have — the engine's, which the editor knows how
-//!   to draw and edit, and the game's own, which it edits by reflection;
-//! - `art`, how the art is shown, so the editor's viewport matches the game.
+//! Part of the game module (`root.zig` beside it), which is what the editor imports: `Game` names them
+//! as part of the game interface (`engine.game`) — the editor contract in `editor/CLAUDE.md`.
 //!
 //! Imports only `egg-9`, so it can become a module of its own again the day something wants the
 //! components without the game — a schema exporter, a converter. Nothing does yet.
@@ -45,11 +42,4 @@ pub const Role = enum {
 pub const Spin = struct {
     /// Radians per second, anticlockwise.
     speed: f32,
-};
-
-/// How the art is shown. Here rather than in the app because the editor must draw what the game draws.
-pub const art: engine.game.Art = .{
-    // Three screen pixels per art pixel at the starting zoom: a whole multiple, so nearest-filtered
-    // art pixels stay square and even. Zooming away from it is allowed and uneven.
-    .pixels_per_unit = 48,
 };

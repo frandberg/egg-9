@@ -405,8 +405,8 @@ keeps one out: it decides something only the game can — which is why there is 
     two jobs in one type.
 - **How art is drawn is the asset's: `pixels_per_unit` and `filter` in atlas and texture metadata**
   (defaults 100, Unity's import default, and `linear`; the sandbox's art says 16 and `nearest`). It was `world_per_pixel`, a number every
-  caller passed — the game declared it (`game.Art`), the editor copied it from there to draw the scene
-  as the game did — which made one property of the art a contract between programs. On the asset, a
+  caller passed — the game declared it (`game.Art`, since removed), the editor copied it from there to
+  draw the scene as the game did — which made one property of the art a contract between programs. On the asset, a
   sprite (`quadFor`), a tile (`buildQuads`) and a background tile (`Texture.worldSize`) are sized the
   same in every program with nothing to restate, and sampled the same (the sprite pass's filter
   bullet). Checked by the first-frame quad probe: identical, since 1/16 is exact either way, and every
@@ -472,16 +472,15 @@ keeps one out: it decides something only the game can — which is why there is 
   alternatives (a separate process; the engine owning the world, Unity-style): `docs/design/game-shell.md`.
 - **The runtime still owns only the loop**, and "apps own their window" stands: the host owns it; the
   game stopped pretending to be the app.
-- **The interface** (`game/game.zig`): `pub const Components`, `pub const art: Art`, `init(self,
-  services, scene: *const Scene(Components)) !void`, `deinit`, `update(input, time_step, view_size) !Request`,
+- **The interface** (`game/game.zig`): `pub const Components`, `init(self, services, scene: *const
+  Scene(Components)) !void`, `deinit`, `update(input, time_step, view_size) !Request`,
   `render(frame, output)`.
-  - **`art` is how the game's art is shown** — the starting zoom: what a host drawing the scene
-    without the game needs to draw it as the game would. Its world units per art pixel and its filter
-    went to the assets (`pixels_per_unit` and `filter` in atlas and texture metadata), where every
-    program reads them. The
-    editor is that host. It was three loose constants on the game module's root that `check` never
-    saw; declared on the game type, a missing one is named like a missing method. The test fails with
-    the check removed.
+  - **There is no `art` declaration — a removal.** `game.Art` told a host drawing the scene without
+    the game how to draw it as the game did: the art's scale, its filter and a starting zoom, which
+    the editor copied. The scale and the filter were the art's, and went to its metadata
+    (`pixels_per_unit`, `filter`), where every program reads them; the starting zoom was the game's
+    camera, and a host showing the scene for editing frames it on what it holds instead. What was
+    left described nothing a second program needs.
   - **Plain verbs, not `on*`.** That prefix is for what the runtime invokes through `reflect.zig`; a
     host calls these directly, and when — whether to call `update` at all, which is how the editor
     pauses — is its decision.

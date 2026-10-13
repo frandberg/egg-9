@@ -65,7 +65,7 @@ pub const Placement = struct {
 ///
 /// **The scale is the atlas's** (`atlas.MetaData.pixels_per_unit`), so every program draws a sprite
 /// at one size with nothing to restate. It was a `world_per_pixel` every caller passed, declared by the
-/// game (`game.Art`) and copied by the editor to draw the scene as the game did.
+/// game (`game.Art`, since removed) and copied by the editor to draw the scene as the game did.
 ///
 /// Sized from the sprite's **untrimmed** pixel size, then moved through `Atlas.Sprite.transform`,
 /// which applies the trim offset and the flip between image y-down and world y-up. Sizing from the

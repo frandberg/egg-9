@@ -65,6 +65,12 @@ const coyote_time: f32 = 0.1;
 const jump_buffer_time: f32 = 0.1;
 const drop_time: f32 = 0.2;
 
+/// Screen pixels per world unit at the starting zoom: three per art pixel, since the art is 16 to a
+/// unit (`pixels_per_unit` in the registry) — a whole multiple, so nearest-filtered art pixels stay
+/// square and even. Zooming away from it is allowed and uneven. The camera's, and so the game's: how
+/// large the art is drawn in the world is the asset's, how much of the world fills the screen is this.
+const screen_pixels_per_unit: f32 = 48;
+
 /// What a sprite in contact is tinted in the debug view.
 const contact_tint = math.Color{ .r = 1, .g = 0.3, .b = 0.3, .a = 1 };
 
@@ -105,8 +111,6 @@ pub const Game = struct {
 
     /// What this game's scenes hold — the editor reads them from here.
     pub const Components = scene_types.Components;
-    /// How the art is shown — the starting zoom and the filter — read by the editor too.
-    pub const art = scene_types.art;
 
     services: engine.game.Services,
     /// The renderer, owned here and handed its output each frame: a window's surface under the
@@ -212,7 +216,7 @@ pub const Game = struct {
             .position = .{ .x = 0, .y = 0, .z = 0 },
         });
 
-        var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = art.pixels_per_unit } });
+        var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = screen_pixels_per_unit } });
         if (player) |p| camera.setTransform(.{ .translation = .{ .x = p.spawn.x, .y = p.spawn.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 
         self.* = .{
@@ -220,7 +224,7 @@ pub const Game = struct {
             .renderer = renderer,
             // `fixed_scale`, so a larger output reveals more of the level rather than rescaling it.
             .camera = camera,
-            .zoom = .{ .zoom_range = .{ 12, 192 } },
+            .zoom = .{ .zoom_range = .{ screen_pixels_per_unit / 4, screen_pixels_per_unit * 4 } },
             // Open sky above the level, so the camera may rise with a jump; nothing below the ground.
             .follow = .{ .dead_zone = .{ .x = 1.5, .y = 1 }, .bounds = .{
                 .min = level_bounds.min,

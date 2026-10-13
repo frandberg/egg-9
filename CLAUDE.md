@@ -590,7 +590,8 @@ them reversed) and `src/engine/CLAUDE.md` (`renderer2d/`).
 Also done: **an architectural cleanup**, checking that each concern sits in the module whose
 knowledge it is.
 - **Config left game code.** `core.Assets` is one type; GPU-only kinds fail with `error.NeedsGpu`. A
-  game is a plain type, with its art scale declared on it (`game.Art`). GPU capabilities are not
+  game is a plain type, with its art scale declared on it (`game.Art` — since gone, the scale and the
+  filter to the asset's metadata). GPU capabilities are not
   Vulkan tuning (`GpuConfig.rendering`/`presentation`).
 - **Ownership:**
   - `Presentation` owns surfaces, and the runtime keeps them their window's size.

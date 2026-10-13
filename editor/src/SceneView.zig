@@ -19,16 +19,21 @@ const TileEdits = @import("TileEdits.zig");
 const handles = @import("handles.zig");
 const grid = @import("grid.zig");
 const theme = @import("theme.zig");
+const framing = @import("framing.zig");
 
 const ig = imgui.ig;
 const Viewport = imgui.Viewport;
 const math = engine.math;
 
-const Game = components.Game;
 const EntityUuid = components.EntityUuid;
 pub const Drawing = @import("SceneDrawing.zig").SceneDrawing(components.Components);
 
 const SceneView = @This();
+
+/// Screen pixels per world unit before anything is framed — what an empty scene opens at — and what
+/// the zoom range is relative to. A scene with something in it opens framed on it instead
+/// (`frameScene`): the editor has no game's word for a starting zoom, and needs none.
+const default_scale: f32 = 64;
 
 /// Degrees a turn snaps to, and the step a stretch snaps to, while snapping.
 pub const rotate_snap = 15;
@@ -63,6 +68,8 @@ brush: TileEdits.Brush = .{},
 /// The scene as it draws — quads in the game's order, drawn rectangles, colliders, picking — with
 /// each tilemap's quads cached (`SceneDrawing.zig`).
 drawing: Drawing,
+/// Whether the view has been framed on the scene, which waits for the viewport to have a size.
+framed: bool = false,
 
 /// `edits` are the maps the drawing's tile cache follows the revisions of; `format` is the UI's
 /// output format, which the viewport's image is drawn into.
@@ -82,9 +89,9 @@ pub fn init(
         .status = status,
         .renderer = renderer,
         .viewport = Viewport.init(gpu, format),
-        // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
-        .camera = .init(.{ .projection = .{ .fixed_scale = Game.art.pixels_per_unit } }),
-        .camera_control = .{ .pan_speed = 8, .zoom_range = .{ Game.art.pixels_per_unit / 8, Game.art.pixels_per_unit * 8 } },
+        // Room to zoom out over a large level and in on one sprite.
+        .camera = .init(.{ .projection = .{ .fixed_scale = default_scale } }),
+        .camera_control = .{ .pan_speed = 8, .zoom_range = .{ default_scale / 32, default_scale * 8 } },
         .drawing = .init(allocator, edits),
     };
 }
@@ -124,6 +131,11 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
     if (self.show_grid) self.drawGrid(draw_list);
     document.seedTilemaps();
     try self.drawing.draw(&document.scene, owned, &self.renderer);
+    // Once, as soon as there is a size to fit to, and after the draw has loaded what the bounds need.
+    if (!self.framed and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
+        self.frameScene(document, owned);
+        self.framed = true;
+    }
     try self.drawOverlays(draw_list, document, owned);
     // After the outlines so the handles are on top, and before picking, which asks whether a click
     // was the gizmo's. While the brush is on, the left button is the brush's instead.
@@ -267,24 +279,28 @@ fn viewportInput(self: *SceneView, document: *Document, owned: *engine.AssetSet,
     }
 }
 
-/// Centre the view on the selection, and zoom out — within the zoom range — if it does not fit.
+/// Centre the view on the selection, and zoom out — within the zoom range — if it does not fit; never
+/// in, which would lose the context around a single small sprite.
 pub fn frameSelection(self: *SceneView, document: *Document, owned: *engine.AssetSet) void {
     var bounds = math.AABB2f.empty;
-    for (document.selection.uuids()) |uuid| {
-        const drawn = self.drawing.bounds(&document.scene, owned, uuid) orelse continue;
-        for (drawn.corners()) |corner| bounds = bounds.extend(corner);
-    }
-    if (bounds.isEmpty()) return;
-    var transform = self.camera.transform();
-    transform.translation.x = (bounds.min.x + bounds.max.x) / 2;
-    transform.translation.y = (bounds.min.y + bounds.max.y) / 2;
-    self.camera.setTransform(transform);
-    // Zoom out until the bounds fit with a margin; never in, which would lose the context around a
-    // single small sprite.
-    const extent = self.camera.visibleExtent(self.viewport.size);
-    const needed = @max((bounds.max.x - bounds.min.x) / extent.width, (bounds.max.y - bounds.min.y) / extent.height) * 1.25;
-    if (needed > 1) self.camera.zoomBy(1 / needed);
-    if (self.camera_control.zoom_range) |range| self.camera.clampZoom(range[0], range[1]);
+    for (document.selection.uuids()) |uuid| bounds = self.extendByDrawn(bounds, document, owned, uuid);
+    framing.frame(&self.camera, self.viewport.size, bounds, .out_only, self.camera_control.zoom_range);
+}
+
+/// Centre the view on everything the scene draws, zoomed to fit it — how the editor opens. An empty
+/// scene stays at `default_scale`.
+fn frameScene(self: *SceneView, document: *Document, owned: *engine.AssetSet) void {
+    var bounds = math.AABB2f.empty;
+    var entities = Drawing.walk(&document.scene);
+    while (entities.next()) |item| bounds = self.extendByDrawn(bounds, document, owned, item.uuid);
+    framing.frame(&self.camera, self.viewport.size, bounds, .fit, self.camera_control.zoom_range);
+}
+
+fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, owned: *engine.AssetSet, uuid: EntityUuid) math.AABB2f {
+    const drawn = self.drawing.bounds(&document.scene, owned, uuid) orelse return bounds;
+    var extended = bounds;
+    for (drawn.corners()) |corner| extended = extended.extend(corner);
+    return extended;
 }
 
 /// The selection's outlines and every collider, drawn by ImGui over the viewport's image — from the
