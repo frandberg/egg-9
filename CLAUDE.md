@@ -34,7 +34,7 @@ else. If something the sandbox needs isn't reachable through
   conversion, the input fold's edges and focus rules, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, the one rotation and the grid, component scene save/load round-trips and queries through `engine.scene` and every rule
-  of what a scene may hold, debug lines and shape outlines, an app initialised where it lives, tilemap collider
+  of what a scene may hold, debug lines, shape outlines and the physics debug view through a recording drawer, an app initialised where it lives, tilemap collider
   merging and placement, the bounded inline containers, the generational slot map, each platform's settings directory, the asset manager loading a scene and a
   tilemap headless from a real artifact root, the asset pipeline end to end on its own fixtures
   (`tests/assets/`: the real `createArtifacts` and `createManifest`, every manifest entry opened and its
@@ -728,8 +728,9 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
   bodies and staged writes; live handles refuse to be saved by their own `live_only` declaration,
   and the serializer's rules are one tested walk. One rotation (`math.rotate`, `Transform2D.apply`).
   Key names live with input; `Input` is a view of `InputState`, with key sets.
-- **Robustness and the sandbox.** Debug drawing through the renderer (`engine.debug_draw`, solid
-  quads — placed wrong, loose at the engine root; see the placement list below). Atomic saves. The sandbox has no tools of its own; the pipeline's fixtures and their test
+- **Robustness and the sandbox.** Debug drawing through the renderer as solid quads — placed wrong
+  at first, as `engine.debug_draw` loose at the engine root; the placement pass made it the renderer's
+  `Lines` and physics' `World.debugDraw`. Atomic saves. The sandbox has no tools of its own; the pipeline's fixtures and their test
   live in `tests/assets/`.
 - **Reversals, each recorded where it applies:** the editor as namespaces over one struct; "an app's
   state is moved after `onInit`"; assets edited in place (`AssetEdits`); "no second user yet" for the
@@ -742,8 +743,6 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
 **Next: placement, by the Structure section** — found by auditing every module against it, and
 not yet done. Structure, so none of it waits for the naming pass.
 - **Engine:**
-  - `debug_draw.zig` loose at the root — line drawing is the renderer's, the physics view physics'
-    through a drawer it declares;
   - `time.zig` loose at the root (a utility);
   - the camera's NDC-to-world map in `BackgroundPass`;
   - the root namespace's utilities and second spellings (`SlotMap`, `SlotHandle`, `Bounded*`,

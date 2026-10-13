@@ -70,7 +70,7 @@ pub const Quad = struct {
     transform: math.Transform2D,
     /// The texture to sample, by its global table index (`Gpu.Context.textureIndex`), resolved by
     /// `render` — or `null` for a quad of solid `tint`, what a debug line or a fade is
-    /// (`engine.debug_draw`). Optional rather than defaulted to a white texture: a solid quad samples
+    /// (`Renderer2D.Lines`). Optional rather than defaulted to a white texture: a solid quad samples
     /// nothing, so it needs no texture loaded to stand for "none", and no default can hide a sprite
     /// whose texture was forgotten — `null` is written out.
     ///

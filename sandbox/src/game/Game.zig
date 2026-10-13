@@ -133,7 +133,7 @@ pub const Game = struct {
     /// Below this the player has fallen out of the level and respawns.
     kill_y: f32,
     /// F1: the physics world drawn over the game — every collider, those touching, each contact's
-    /// normal (`engine.debug_draw.world`).
+    /// normal (`physics.World.debugDraw`, through the renderer's `Lines`).
     debug: bool = false,
     /// The last step's contacts, for the debug view. The world's own memory, valid until the next step,
     /// which is the next update.
@@ -409,7 +409,7 @@ pub const Game = struct {
         for (self.tiles.items) |tile| try self.renderer.draw(tile);
         var it = self.world.constIterator();
         while (it.next()) |entry| if (entry.value.quad) |quad| try self.renderer.draw(quad);
-        if (self.debug) try engine.debug_draw.world(EntityHandle, &self.renderer, &self.physics, self.contacts, .{});
+        if (self.debug) try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
         try self.renderer.render(frame, self.camera, output);
     }
 };

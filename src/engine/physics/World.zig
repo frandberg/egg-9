@@ -31,6 +31,7 @@ pub const Kind = enum {
 
 /// The authored part of a body — an entity's `body` component. See `BodyDesc.zig`.
 const BodyDesc = @import("BodyDesc.zig");
+const debug_draw = @import("debug_draw.zig");
 
 /// A body's identity in a `World`. Its own tag, so a body handle and a game's entity handle
 /// (`SlotHandle(.entity)`) cannot be passed for one another.
@@ -270,6 +271,13 @@ pub fn World(comptime User: type) type {
 
         pub fn get(self: *const Self, handle: BodyHandle) ?*Body {
             return self.bodies.get(handle);
+        }
+
+        /// Draw the world as it stands, and the touching `contacts` the last step returned, through
+        /// `drawer` — anything with `polyline` and `arrow`, which `renderer2d.Renderer2D.Lines` is. See
+        /// `debug_draw.zig`.
+        pub fn debugDraw(self: *const Self, contacts: []const Contact, drawer: anytype, style: debug_draw.DebugStyle) !void {
+            try debug_draw.draw(User, self, contacts, drawer, style);
         }
 
         /// Every body, in handle-slot order — what a debug view draws, or a save of a running world

@@ -43,6 +43,9 @@ pub const Quad = SpritePass.Quad;
 /// A tiled, parallax-scrolled background layer: what `drawBackground` takes. See
 /// `BackgroundPass.Layer`.
 pub const BackgroundLayer = BackgroundPass.Layer;
+/// Lines, polylines and arrows at one width and depth, drawn as solid quads: what `lines` returns.
+/// See `Lines.zig`.
+pub const Lines = @import("Lines.zig");
 
 pub const Options = struct {
     /// The scene images' formats. Linear fp16 and depth by default — see `SceneImages.Formats`.
@@ -88,6 +91,12 @@ pub fn deinit(self: *Renderer2D) void {
 /// Record a sprite for the next `render`. Immediate: nothing is kept past it.
 pub fn draw(self: *Renderer2D, quad: Quad) !void {
     try self.sprites.draw(quad);
+}
+
+/// Lines drawn through this renderer at `style`'s width and depth — for the frame being recorded, as
+/// `draw` is.
+pub fn lines(self: *Renderer2D, style: Lines.Style) Lines {
+    return .{ .renderer = self, .style = style };
 }
 
 /// Record a background layer for the next `render`, in front of the layers already recorded.

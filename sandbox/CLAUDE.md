@@ -53,7 +53,7 @@ implements.
     fractional camera position can sample one texel past a quad's edge; without extrusion that is
     the neighbouring sprite, a seam between ground tiles.
   - `pixel` is one white texel. It was stretched into the contact view's bars; that view is
-    `engine.debug_draw` now, and nothing draws it.
+    the renderer's `Lines` now (`physics.World.debugDraw`), and nothing draws it.
   - The old `test_atlas` (48 px shapes) and `demo.json` went when the level replaced them; the
     checks they carried moved into the level, listed below. Rotated and trimmed frames are still
     covered by `src/core/assets/frame_shapes_test_atlas.json`.
@@ -185,7 +185,7 @@ implements.
     sensor whose spin turns its box collider; touching it, or falling out of the level, respawns.
   - **The camera follows the player** with `camera.Follow`, bounded by the level's extent plus open
     sky above.
-  - **F1 is the physics view, `engine.debug_draw.world`**: every collider outlined, those touching in
+  - **F1 is the physics view, `physics.World.debugDraw` through the renderer's `Lines`**: every collider outlined, those touching in
     red, and an arrow from the second body along each contact's normal — so a normal pointing the
     wrong way is visible, not just a contact's existence. It was the game's own code: sprites tinted
     red and tinted back every update, and a stretched white texel for each bar.

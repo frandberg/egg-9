@@ -19,6 +19,8 @@ pub const Layers = @import("Layers.zig");
 /// Tilemaps, collided: the `TilemapCollider` component and the merged static bodies a map's solid
 /// cells make. See `tilemap/tilemap.zig`.
 pub const tilemap = @import("tilemap/tilemap.zig");
+/// What `World.debugDraw` draws with: its colours, a normal's length, a circle's sides.
+pub const DebugStyle = @import("debug_draw.zig").DebugStyle;
 
 test {
     _ = @import("shapes.zig");
@@ -28,6 +30,7 @@ test {
     _ = @import("BodyDesc.zig");
     _ = @import("tilemap/tilemap.zig");
     _ = @import("tilemap/TilemapCollider.zig");
+    _ = @import("debug_draw.zig");
     _ = @import("Layers.zig");
     _ = @import("dynamics_test.zig");
     _ = @import("invariants_test.zig");

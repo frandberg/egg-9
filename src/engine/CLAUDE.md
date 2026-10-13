@@ -3,7 +3,7 @@
 Module name `egg-9` — higher-level engine features built purely on `core` interfaces. **Where code
 goes here is the root `CLAUDE.md`'s Structure section**: this directory holds systems only, and a
 component lives under the system that consumes it. The layout below is not yet in line with it —
-`debug_draw.zig` and `time.zig` are loose at the root; the root's placement list has the rest.
+`time.zig` is loose at the root; the root's placement list has the rest.
 
 Today: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and `Follow`
 controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`,
@@ -218,7 +218,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **A quad with no texture is a solid quad of its tint** (`Quad.texture = null`, the solid bit;
   `batch.frag` returns the tint without sampling). Optional rather than defaulted, so a forgotten
   texture is not silently a white square, and no white texture has to be loaded to stand for "none".
-  What `engine.debug_draw` draws with. The golden test `"a quad with no texture is its tint,
+  What `Renderer2D.Lines` draws with. The golden test `"a quad with no texture is its tint,
   exactly"` puts a magenta texture at table index 0 — the index a solid quad's word carries, unread —
   and fails with the shader's branch removed, at exactly magenta times the tint.
   - **The golden test passed unchanged on the first run**, all three cases — including depth 3 with a
@@ -341,6 +341,21 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     NDC `y = -1`, which is the top in Vulkan, and samples texel row 0, which is also the top. The
     quad path needs its V inversion because `orthographic` negates Y so world +y is up; the
     triangle writes NDC directly and needs none.
+
+## renderer2d/Lines.zig
+
+- **`renderer.lines(style)` draws lines, polylines and arrows as solid quads** stretched and turned
+  (`lineQuad`, tested against its ends and `atan2`), so they are sorted, culled and blended with the
+  frame's sprites; no second pipeline. Widths are world units, right for what a game shows at its own
+  zoom; an editor's hairline outlines are its UI's, from the same shapes. A value holding the renderer
+  and a width and depth, the colour per call, because a colour per call is what the physics view's
+  drawer asks for (`physics/debug_draw.zig`), and `Lines` is that drawer as it stands.
+- **The renderer's, not a loose helper — a move.** It was `engine.debug_draw` at the engine's root,
+  importing the renderer and physics both, with the physics view in the same file (root `CLAUDE.md`,
+  Structure: drawing is the renderer's, and subsystems do not import sideways). Admitted by the helpers
+  rule all along: the sandbox drew its contact view by hand — a white atlas texel stretched into a
+  bar, its sprites re-tinted and tinted back every update, a tint field kept twice to do it — and every
+  game with physics would.
 
 ## renderer2d/Renderer2D.zig
 
@@ -478,15 +493,6 @@ keeps one out: it decides something only the game can — which is why there is 
     not the one asked for; the test holds the zoom at the range's top and fails if the order is
     swapped. **`drag`** moves the camera so the world point under one pixel ends under another — the
     view follows the mouse — through `screenToWorld`, so a turned or scaled camera drags right too.
-- **`debug_draw` draws lines, arrows and outlines through `Renderer2D`, and `world` draws the physics
-  world with them** — every collider, those in a touching contact again in red, each contact's normal
-  as an arrow from `b`. A line is a solid quad stretched and turned (`lineQuad`, tested against its
-  ends and `atan2`), so it is sorted and culled with the frame's sprites; no second pipeline. Widths
-  are world units, right for a game's debug view at its own zoom. The shapes are physics' own
-  (`Placed.outline`: a box's corners, a circle's sides), so a debug view and the editor trace what the
-  narrow phase tests. Admitted by the helpers rule: the sandbox drew its contact view by hand — a white
-  atlas texel stretched into a bar, its sprites re-tinted and tinted back every update, a tint field
-  kept twice to do it — and every game with physics would.
 - **`time.seconds`**: `Duration` → `f32` seconds, through `f64` because a nanosecond count stops being exact in
   an `f32` (24-bit mantissa) past about 16.7 ms.
 
@@ -562,6 +568,14 @@ keeps one out: it decides something only the game can — which is why there is 
 
 ## physics/
 
+- **The debug view is physics' own, drawn through a drawer it declares** (`debug_draw.zig`,
+  `World.debugDraw(contacts, drawer, style)`): every collider outlined, those in a touching contact
+  again, each touching contact's normal as an arrow from `b`. The drawer is anything with `polyline`
+  and `arrow` — `renderer2d.Renderer2D.Lines` is one — so physics names no renderer and the renderer
+  no physics; Box2D's `b2DebugDraw` is the same shape. The shapes are physics' own (`Placed.outline`:
+  a box's corners, a circle's sides), so a debug view and the editor trace what the narrow phase
+  tests. Tested headless with a recording drawer, which the old view, written against the renderer,
+  could not be: the outline counts and the arrow's base each fail when inverted.
 - **Detection first, then dynamics on exactly those contacts.** `World(User).findContacts` reports
   every overlapping pair with a unit normal (from `a` toward `b`) and a penetration depth; it was the
   whole subsystem first, and the normal and depth are what the solver now consumes. What a contact

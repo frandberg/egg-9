@@ -84,9 +84,6 @@ pub const AssetSet = @import("assets/AssetSet.zig");
 /// 2D collision: colliders, a `World` of bodies, the contacts between them, and the components it
 /// consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
-/// Lines, arrows and outlines drawn through `Renderer2D` for seeing what a game does, and the physics
-/// world drawn with them. See `debug_draw.zig`.
-pub const debug_draw = @import("debug_draw.zig");
 /// Duration-to-seconds for per-second rates in `onUpdate`.
 pub const time = @import("time.zig");
 /// A game as a piece a host runs: the interface a game implements, the `Services` it is handed, and
@@ -105,6 +102,7 @@ test {
     _ = @import("renderer2d/BackgroundPass.zig");
     _ = @import("renderer2d/BlitPass.zig");
     _ = @import("renderer2d/SceneImages.zig");
+    _ = @import("renderer2d/Lines.zig");
     _ = @import("renderer2d/sprite/SpriteRef.zig");
     _ = @import("renderer2d/sprite/Sprite.zig");
     _ = @import("renderer2d/sprite/sprites.zig");
@@ -118,7 +116,6 @@ test {
     _ = @import("camera/Follow.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("time.zig");
-    _ = @import("debug_draw.zig");
     _ = @import("physics/physics.zig");
     _ = @import("game/game.zig");
 }
