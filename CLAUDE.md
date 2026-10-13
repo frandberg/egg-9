@@ -239,6 +239,12 @@ piece of work is done and where new work goes. Every rule below protects that.
   awkward to place.
 - **A directory holds one concern, named for it.** A subsystem of more than one file gets a directory;
   a part's helpers live with the part.
+- **Recorded exception: a module that is one small concern keeps its files at its root.** `math`,
+  `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
+  none a subsystem of the others; `glfw` (a backend and the two parts it owns), `application` (the
+  contract) and `asset_tool` (a tool and its parts) are one concern of a few files. A directory per
+  file there would say nothing its file name does not. The rule above is for modules of several
+  concerns — the engine, the backend, the runtime, the editor — whose root is for everything.
 - **Avoid grab-bags.** A file of unrelated helpers is a set of things that each belong somewhere
   specific. A subsystem may keep a shared-definitions file (`common.zig`) when several of its files
   need the same definitions and should not import each other; it holds that subsystem's shared
@@ -742,10 +748,30 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
   first-frame quads, identical but for the new fields (every quad `nearest`, tiles at order −1);
   editor probes for play, the gizmo, the brush, undo and save; and each new test inverted once.
 
-**Next: placement, by the Structure section** — found by auditing every module against it, and
-not yet done. Structure, so none of it waits for the naming pass.
+Also done: **the placement pass** — the code brought in line with the Structure section above,
+after an audit of every module against it. Each move's rationale is in the `CLAUDE.md` beside it.
+- **Engine:** components under the system that consumes them — `renderer2d/sprite/`,
+  `renderer2d/tilemap/`, `physics/tilemap/`, `physics/BodyDesc.zig` — and the tilemap split into the
+  renderer's `Tilemap` and physics' `TilemapCollider`, its cell size the map file's and its grid
+  `math.Grid`. Lines the renderer's (`Renderer2D.Lines`) and the physics view physics' own
+  (`World.debugDraw` through a drawer it declares). The camera's NDC map on the camera. The root
+  namespace one entry per system plus the forwarded `math`, `utils` and `asset`; `time` a utility.
+- **Vulkan backend:** its root the backend only — `device/`, `renderer/`, `transfer/`, `Resources/` —
+  `common.zig` dissolved, each format question answered once in `format.zig`, and the transfer-queue
+  preference handed in by the runtime that reads the environment.
+- **Runtime and tests:** its services in `AssetManager/` and `presentation/`; its tests no longer
+  importing the engine, the cross-module ones under `tests/assets/`; every test root built in
+  `build/internal/modules.zig`. The settings directory the application contract's.
+- **Editor:** its parts in `document/`, `scene_view/`, `play/` and `panels/`, three functions in their
+  concern's file, and named for its game — no game named in its code.
+- **Elsewhere:** `asset_tool`'s generator in `names.zig`; the gizmo in its directory; facades that
+  define nothing; tests that borrow no game's identities.
+- **Checked** by the 120-frame body probe (bodies identical throughout; the camera's resting point
+  moved only when the display did, from a scale-1 monitor to a scale-2 one, and was identical on each),
+  the first-frame quads, the editor's brush, undo, play and save probes, `level.json` migrated and
+  re-saved byte-identical, and each new test inverted once.
 
-**After it: naming and residue.**
+**Next: naming and residue.**
 - **Casing:** `sprites.zig`, `tilemaps.zig`, `Platform/`, `AssetManager/`, `Resources/`, and
   PascalCase files that are namespaces (`math/Vector.zig`).
 - **Directories that no longer say what they hold:** `core/renderer/` and `vulkan/renderer/`, which
@@ -763,7 +789,8 @@ not yet done. Structure, so none of it waits for the naming pass.
 - **Residue and docs drift:**
   - `BatchRenderer` and `FullscreenPass` in comments;
   - history paragraphs in this file that read as current;
-  - comments describing a general helper by its one caller.
+  - comments describing a general helper by its one caller, and engine comments that name the sandbox
+    as a helper's history (`AssetSet`, `Orthographic`, `format/atlas.zig`, `dynamics_test.zig`).
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — the manager reloading its
 own files when they change, which needs no app interface — and
