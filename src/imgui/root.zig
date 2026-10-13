@@ -14,8 +14,8 @@ pub const Renderer = @import("Renderer.zig");
 /// Edit any plain-data value with widgets chosen by reflection — an authored entity, a settings
 /// struct. See its header for the vocabulary it shares with the scene serializer.
 pub const inspector = @import("inspector.zig");
-/// Move, turn and scale handles over a view, from ImGuizmo. See `gizmo.zig`.
-pub const gizmo = @import("gizmo.zig");
+/// Move, turn and scale handles over a view, from ImGuizmo. See `gizmo/gizmo.zig`.
+pub const gizmo = @import("gizmo/gizmo.zig");
 /// A scene shown in a dockable window: its offscreen target and the mappings through its image.
 pub const Viewport = @import("Viewport.zig");
 /// Typed drag-and-drop values. See `payload.zig`.
@@ -32,7 +32,7 @@ test {
     _ = @import("Platform.zig");
     _ = @import("Renderer.zig");
     _ = @import("inspector.zig");
-    _ = @import("gizmo.zig");
+    _ = @import("gizmo/gizmo.zig");
     _ = @import("Viewport.zig");
     _ = @import("payload.zig");
 }

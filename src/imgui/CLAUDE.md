@@ -129,14 +129,14 @@ first user; any app may import it.
     reads — so `newFrame`, a window, the walk and `render` run with no device and no font upload, and
     ImGui's own checks (an unbalanced ID or tree push asserts) run with them. That is what lets the
     override test drive the real walk rather than a classifier that restates it.
-- **Gizmos are ImGuizmo, through `gizmo.zig`** — move, turn and scale handles over a view, and the
+- **Gizmos are ImGuizmo, through `gizmo/gizmo.zig`** — move, turn and scale handles over a view, and the
   matrices it trades in: `matrices(camera, size)` for the view, `compose(transform)` for an entity and
   `apply(operation, before, handed, returned)` for writing its answer back — only what the operation
   changes, never z, a flip's sign kept and turns past a circle continued. The entity half was the
   editor's; it is ImGuizmo's conventions as much as the camera half, so both live here, tested and
   inverted. Snapping to a grid and carrying a selection stay the editor's. Its API is
   C++ in a namespace, which the bindings generator does not reach, so `gizmo/shim.cpp` exposes the
-  calls an orthographic editor uses as C and `gizmo.zig` declares them by hand. `Operation`'s bits are
+  calls an orthographic editor uses as C and `gizmo.zig`, beside it, declares them by hand. `Operation`'s bits are
   ImGuizmo's; the shim exports its own constants and a test compares them, so an upstream renumbering
   fails a test rather than turning a move handle into a scale handle.
   - **`matrices(camera, size)` adapts the engine's camera to ImGuizmo's conventions.** It undoes the

@@ -459,7 +459,7 @@ fn createImgui(
     return integration;
 }
 
-/// ImGuizmo — transform gizmos drawn with ImGui — plus the C shim `src/imgui/gizmo.zig` calls.
+/// ImGuizmo — transform gizmos drawn with ImGui — plus the C shim `src/imgui/gizmo/gizmo.zig` calls.
 ///
 /// **Compiled against dear_imgui_zig's own ImGui, with its exact flags.** ImGuizmo includes `imgui.h`
 /// and `imgui_internal.h` and reads ImGui's structs directly, so it must see the same configuration

@@ -1,5 +1,6 @@
 //! Transform gizmos — move, turn and scale handles drawn over a view — from ImGuizmo, through the C
-//! shim in `gizmo/shim.cpp`.
+//! shim beside this file (`shim.cpp`). One directory for the gizmo, the Zig half and the C half: the Zig
+//! file sat outside the directory its own shim was in.
 //!
 //! **Hand-written externs**, because ImGuizmo is C++ in a namespace and the bindings generator that
 //! covers Dear ImGui does not reach it. Kept to what an orthographic 2D editor uses; `Operation`'s bits
