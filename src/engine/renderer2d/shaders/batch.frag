@@ -7,11 +7,13 @@ layout(location = 0) out vec4 frag_color;
 layout(location = 0) in vec2 v_tex_coords;
 layout(location = 1) in flat uint v_tex_index;
 layout(location = 2) in vec4 v_color;
+layout(location = 3) in flat uint v_nearest;
 
-// The fragment stage's view of `PushConstants` in `BatchRenderer.zig`: only the sampler, at the offset
-// a comptime assert there pins.
+// The fragment stage's view of `PushConstants` in `SpritePass.zig`: only the samplers, at the offsets
+// comptime asserts there pin.
 layout(push_constant) uniform PushConstants {
-  layout(offset = 72) uint sampler_index;
+  layout(offset = 72) uint linear_sampler;
+  uint nearest_sampler;
 } push_constants;
 
 void main() {
@@ -20,5 +22,8 @@ void main() {
   // `nonuniformEXT` because v_tex_index is a per-primitive value, so neighbouring fragments in one
   // draw can index different textures. Without it the index is assumed uniform across the
   // invocation group and the wrong texture is sampled for some of them.
-  frag_color = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[push_constants.sampler_index]), v_tex_coords) * v_color;
+  // Which sampler is per quad too, so neighbouring fragments can pick different ones: non-uniform as
+  // well.
+  uint sampler_index = v_nearest != 0u ? push_constants.nearest_sampler : push_constants.linear_sampler;
+  frag_color = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), v_tex_coords) * v_color;
 }

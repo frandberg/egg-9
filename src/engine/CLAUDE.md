@@ -137,14 +137,22 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - The pipeline names `.less_or_equal` rather than taking `DepthState`'s `.less` default.
     Farthest-first order means a later quad at the *same* depth must paint over the earlier one;
     under `.less` it is rejected, which silently occludes co-planar sprites — the common 2D case.
-- **`Desc.filter` and `Desc.clear_color`.** `.nearest` is what pixel art wants — one sampler for
-  the pass, so it applies to every texture it draws. `clear_color = null` loads the colour a previous
-  pass drew, which is how `Renderer2D` puts the background underneath; depth is always cleared here,
-  as the one pass that uses it. The golden test's `"nearest filtering keeps a magnified
-  texel hard-edged"` probes either side of a texel boundary and fails under `.linear`.
+- **Filtering is per quad (`Quad.filter`), and comes from the asset** — `filter` in atlas and
+  texture metadata, which `sprite.resolve` and `tilemap.buildQuads` copy onto the quad. It was
+  `Desc.filter`, one sampler for the pass, which made it the game's setting (`game.Art.filter`) and
+  every program drawing the game's art had to be told it — the editor copied it. On the asset, a
+  pixel-art atlas and a painted backdrop in one frame are each sampled as they were made. The pass
+  owns a linear and a nearest sampler, both clamped, pushes both indices, and a flag in each quad's
+  texture word picks one (`nonuniformEXT`, since neighbouring fragments may differ). Two indices
+  pushed and one bit per quad, not a sampler index per quad: the record stays 64 B and
+  `max_samplers` is not capped by a bit field. The golden test's `"each quad is filtered as it asks,
+  nearest and linear in one frame"` probes either side of a texel boundary on one quad of each, and
+  fails with either sampler used for the whole frame.
+- **`Desc.clear_color`.** `null` loads the colour a previous pass drew, which is how `Renderer2D`
+  puts the background underneath; depth is always cleared here, as the one pass that uses it.
 - **Textures reach the shader through the device's global table.** Each quad carries its texture's
-  global index (`Gpu.Context.textureIndex`) in its `GpuQuad`, and the pass's one sampler travels as
-  a push constant by its global index. Nothing is written per frame, per batch or per texture, and
+  global index (`Gpu.Context.textureIndex`) in its `GpuQuad`, and the pass's two samplers travel as
+  push constants by their global indices. Nothing is written per frame, per batch or per texture, and
   `render` issues **one** `draw` however many textures a frame uses. Measured when the pass first went
   bindless: 41 distinct textures in 1 draw where the old 16-slot array needed 3, rewriting 17
   descriptors per batch per frame. It owned a table of its own then (sampler, array, slot map); the
@@ -180,8 +188,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     does four multiply-adds per vertex that the CPU used to; that is free on any GPU.
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere, so it is
-    pinned rather than trusted. The rotated flag rides in bit 31 of the texture index, which is what
-    keeps the record at 64 B; `init` rejects a `max_textures` that would reach that bit.
+    pinned rather than trusted. The flags ride in the texture word's top bits — nearest in bit 29,
+    rotated in 31, 30 free — which is what keeps the record at 64 B; `render` rejects a texture index
+    that would reach them. `"the texture word keeps the index, the nearest flag and the rotated flag
+    apart"` fails with the nearest bit moved into the index or onto the rotated bit.
   - **The golden test passed unchanged on the first run**, all three cases — including depth 3 with a
     decoy in earlier slots, which is what catches a frame handed another slot's address. Checked by
     inversion: swapping the V table, reversing the rotation shift, and handing every frame slot 0's
@@ -322,8 +332,6 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     per call.
   - **The scene clear is the first pass's.** The sprite pass loads (`clear_color = null`) and the
     background pass clears, even with no layers.
-  - **One `filter` for sprites and background.** A game whose sprites are pixel art has pixel-art
-    backgrounds.
   - **An output with no area draws nothing** (a minimised window), and the recorded draws are dropped
     as they would have been after drawing.
   - **`render` is the last scene call, not the last call of the frame.** Command buffers are
@@ -347,7 +355,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **`repeat_y = false` is a band cut off in the shader, not a clamp.** Clamping would smear the
     band's edge row across the rest of the screen; a discard lets the layers behind show through.
   - Immediate, like the sprite pass: `draw` records, `render` draws in recorded order (back first)
-    and forgets. Each layer pushes its texture's global index and the pass's repeat sampler's.
+    and forgets. Each layer pushes its texture's global index and the index of the pass's repeating
+    sampler for the layer's `filter` — its texture's, as for a quad. `"each background layer is
+    filtered as it asks"` puts a nearest and a linear band in one frame, and fails with either sampler
+    used for both.
   - **Golden-tested by probes derived by hand**: tiling and wrap in both directions, the seam, half
     parallax shifting a layer, the band's edges, a half-alpha layer over another. Inverted: dropping
     the V flip, ignoring parallax and ignoring `repeat_y` each fail probes.
@@ -381,13 +392,14 @@ keeps one out: it decides something only the game can — which is why there is 
   - **Sprite resolution left it for `sprite/sprites.zig`** (`engine.sprite`): the set resolved sprites
     into quads as `resolveSprite`, which had it importing the renderer and logging under `.sprite` —
     two jobs in one type.
-- **How large art is drawn is the asset's: `pixels_per_unit` in atlas and texture metadata** (default
-  100, Unity's import default; the sandbox's art says 16). It was `world_per_pixel`, a number every
+- **How art is drawn is the asset's: `pixels_per_unit` and `filter` in atlas and texture metadata**
+  (defaults 100, Unity's import default, and `linear`; the sandbox's art says 16 and `nearest`). It was `world_per_pixel`, a number every
   caller passed — the game declared it (`game.Art`), the editor copied it from there to draw the scene
   as the game did — which made one property of the art a contract between programs. On the asset, a
   sprite (`quadFor`), a tile (`buildQuads`) and a background tile (`Texture.worldSize`) are sized the
-  same in every program with nothing to restate. Checked by the first-frame quad probe: identical,
-  since 1/16 is exact either way.
+  same in every program with nothing to restate, and sampled the same (the sprite pass's filter
+  bullet). Checked by the first-frame quad probe: identical, since 1/16 is exact either way, and every
+  quad `nearest` once the registry said so.
 - **`engine.sprite` turns a named sprite into something drawable.** `lookup(set, ref)` loads the
   atlas through the set, finds the name and logs an unknown one (the error alone cannot say which);
   `resolve(set, ref, placement)` is `lookup` plus `quadFor`: size from the **untrimmed** bounds →
@@ -395,7 +407,7 @@ keeps one out: it decides something only the game can — which is why there is 
   sandbox swaps its player's pose by source rect, and used to resolve three whole quads to read
   `.source` off them.
   - **`resolve` returns a `Renderer2D.Quad`, not a drawable sprite type of its own.** A drawable sprite
-    *is* a quad — the same five fields — and a second struct with identical fields would be a mirror
+    *is* a quad — the same fields — and a second struct with identical fields would be a mirror
     to keep in step. (`engine.Sprite` is the *authored* component, which names a sprite rather than
     drawing one.) The day a sprite needs more than a quad (animation frames), that is a new type with a
     reason to exist.
@@ -452,9 +464,10 @@ keeps one out: it decides something only the game can — which is why there is 
 - **The interface** (`game/game.zig`): `pub const Components`, `pub const art: Art`, `init(self,
   services, scene: *const Scene(Components)) !void`, `deinit`, `update(input, time_step, view_size) !Request`,
   `render(frame, output)`.
-  - **`art` is how the game's art is shown** — the starting zoom and the filter: what a host drawing
-    the scene without the game needs to draw it as the game would. Its world units per art pixel went
-    to the assets (`pixels_per_unit` in atlas and texture metadata), where every program reads it. The
+  - **`art` is how the game's art is shown** — the starting zoom: what a host drawing the scene
+    without the game needs to draw it as the game would. Its world units per art pixel and its filter
+    went to the assets (`pixels_per_unit` and `filter` in atlas and texture metadata), where every
+    program reads them. The
     editor is that host. It was three loose constants on the game module's root that `check` never
     saw; declared on the game type, a missing one is named like a missing method. The test fails with
     the check removed.

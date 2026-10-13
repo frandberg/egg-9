@@ -6,7 +6,8 @@
     "metadata": {
       "texture": {
         "color_space": "srgb",
-        "pixels_per_unit": 100
+        "pixels_per_unit": 100,
+        "filter": "linear"
       }
     }
   },
@@ -39,7 +40,8 @@
     "metadata": {
       "texture": {
         "color_space": "srgb",
-        "pixels_per_unit": 100
+        "pixels_per_unit": 100,
+        "filter": "linear"
       }
     }
   },
@@ -50,7 +52,8 @@
     "metadata": {
       "atlas": {
         "color_space": "srgb",
-        "pixels_per_unit": 16
+        "pixels_per_unit": 16,
+        "filter": "nearest"
       }
     }
   },
@@ -61,7 +64,8 @@
     "metadata": {
       "texture": {
         "color_space": "srgb",
-        "pixels_per_unit": 16
+        "pixels_per_unit": 16,
+        "filter": "nearest"
       }
     }
   },
@@ -72,7 +76,8 @@
     "metadata": {
       "texture": {
         "color_space": "srgb",
-        "pixels_per_unit": 16
+        "pixels_per_unit": 16,
+        "filter": "nearest"
       }
     }
   },
@@ -83,7 +88,8 @@
     "metadata": {
       "texture": {
         "color_space": "srgb",
-        "pixels_per_unit": 16
+        "pixels_per_unit": 16,
+        "filter": "nearest"
       }
     }
   },

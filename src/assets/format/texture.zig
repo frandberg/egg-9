@@ -5,6 +5,13 @@ pub const ColorSpace = enum {
     linear,
 };
 
+/// How the art is sampled when it is drawn larger or smaller than its pixels: `nearest` keeps pixel
+/// art's texels hard-edged squares, `linear` blends them.
+pub const Filter = enum {
+    linear,
+    nearest,
+};
+
 /// A scale is positive and finite: a zero would size everything to nothing, a negative mirror it.
 pub fn validatePixelsPerUnit(pixels_per_unit: f32) !void {
     if (!(pixels_per_unit > 0) or !std.math.isFinite(pixels_per_unit)) return error.InvalidPixelsPerUnit;
@@ -18,6 +25,9 @@ pub const MetaData = struct {
     /// art rather than restated by every program that draws it. 100 by default, as in Unity's import
     /// settings; pixel art sets its grid (16 for a 16-pixel tile).
     pixels_per_unit: f32 = 100,
+    /// How it is sampled — a property of the art, like its scale, so it is sampled the same in every
+    /// program that draws it.
+    filter: Filter = .linear,
 
     pub fn validate(self: MetaData) !void {
         try validatePixelsPerUnit(self.pixels_per_unit);

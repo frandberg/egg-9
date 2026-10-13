@@ -52,6 +52,4 @@ pub const art: engine.game.Art = .{
     // Three screen pixels per art pixel at the starting zoom: a whole multiple, so nearest-filtered
     // art pixels stay square and even. Zooming away from it is allowed and uneven.
     .pixels_per_unit = 48,
-    // Pixel art: a magnified texel stays a hard-edged square.
-    .filter = .nearest,
 };

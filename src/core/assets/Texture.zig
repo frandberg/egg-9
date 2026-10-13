@@ -1,4 +1,4 @@
-//! A loaded texture asset: the GPU texture, its size, and the scale its art is drawn at — what
+//! A loaded texture asset: the GPU texture, its size, and the scale and filter its art is drawn with — what
 //! `Assets.texture` hands back, as `Atlas` is what `Assets.atlas` does.
 //!
 //! **The scale is the asset's** (`texture.MetaData.pixels_per_unit`), so whatever draws the texture
@@ -14,6 +14,8 @@ handle: Gpu.Texture.Handle,
 size: math.Size2Du,
 /// Image pixels per world unit.
 pixels_per_unit: f32,
+/// How it is sampled (`texture.MetaData.filter`).
+filter: Gpu.Sampler.Filter,
 
 /// The texture's size in world units, at its own scale — one tile of a background layer drawn at the
 /// art's density.

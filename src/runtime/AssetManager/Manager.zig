@@ -75,6 +75,14 @@ const LoadedTilemap = struct {
     map: *asset.tilemap,
 };
 
+/// The format's filter as the device names it.
+fn samplerFilter(filter: asset.texture.Filter) Gpu.Sampler.Filter {
+    return switch (filter) {
+        .linear => .linear,
+        .nearest => .nearest,
+    };
+}
+
 const max_manifest_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
 const max_shader_bytes: usize = 16 * 1024 * 1024;
 /// Atlas layouts are JSON listing a few hundred frames at most; this is a sanity bound.
@@ -292,7 +300,7 @@ pub fn Manager(comptime config: Config) type {
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.atlas.page.upload_ticket > completed) return null;
             const metadata = (self.entryFor(.{ .atlas = handle }) catch return null).metadata.atlas;
-            return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout, .pixels_per_unit = metadata.pixels_per_unit };
+            return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout, .pixels_per_unit = metadata.pixels_per_unit, .filter = samplerFilter(metadata.filter) };
         }
 
         /// The GPU texture, or `null` while it is not yet resident.
@@ -309,7 +317,7 @@ pub fn Manager(comptime config: Config) type {
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.texture.upload_ticket > completed) return null;
             const metadata = (self.entryFor(.{ .texture = handle }) catch return null).metadata.texture;
-            return .{ .handle = loaded.texture.handle, .size = loaded.texture.size, .pixels_per_unit = metadata.pixels_per_unit };
+            return .{ .handle = loaded.texture.handle, .size = loaded.texture.size, .pixels_per_unit = metadata.pixels_per_unit, .filter = samplerFilter(metadata.filter) };
         }
 
         /// Block until `handle`'s upload has completed. Intended for load-time paths where blocking is

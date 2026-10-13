@@ -74,8 +74,8 @@ pub fn init(
     edits: *const TileEdits,
     status: *Status,
 ) !void {
-    // The game's filter, so the viewport shows its art as the game does.
-    var renderer = try engine.Renderer2D.init(allocator, gpu, .{ .filter = Game.art.filter });
+    // No filter to say: each quad carries its art's own, so the view samples as the game does.
+    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
     errdefer renderer.deinit();
     self.* = .{
         .allocator = allocator,

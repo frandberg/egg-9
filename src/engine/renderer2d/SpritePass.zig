@@ -20,10 +20,6 @@ pub const Desc = struct {
     /// `VulkanConfig.max_frames_in_flight`: 1024 quads is 192 KB at the default depth of 3, 100k quads
     /// is 19 MB. Growth is amortised doubling, so this is a starting point rather than a limit.
     max_quads: u32 = 1024,
-    /// How textures are filtered when magnified or minified. `.nearest` is what pixel art wants: a
-    /// texel magnified 3× stays a hard-edged square instead of a blur. Applies to every texture this
-    /// renderer draws: one sampler, pushed per draw.
-    filter: Gpu.Sampler.Filter = .linear,
     /// What the colour attachment is cleared to, or `null` to keep what an earlier pass drew there —
     /// a background, say. Depth is always cleared: this is the pass that uses it.
     clear_color: ?rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
@@ -45,11 +41,13 @@ quad_buffer: Gpu.Buffer.Handle,
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
 
-/// Clamped, with `Desc.filter`: under linear filtering, repeat would wrap a sprite's edge into its
-/// opposite one. Its index in the device's global sampler table rides in the push constants; each
-/// quad carries its texture's global index (`Gpu.Context.textureIndex`), so nothing is written
-/// per frame, per batch or per texture — there is no table here at all.
-sampler: Gpu.Sampler.Handle,
+/// One clamped sampler per filter — under linear filtering, repeat would wrap a sprite's edge into
+/// its opposite one. Both indices in the device's global sampler table ride in the push constants,
+/// and each quad says which it samples with (`Quad.filter`, a bit of its record); it also carries its
+/// texture's global index (`Gpu.Context.textureIndex`), so nothing is written per frame, per batch or
+/// per texture — there is no table here at all.
+linear_sampler: Gpu.Sampler.Handle,
+nearest_sampler: Gpu.Sampler.Handle,
 
 /// This frame's recorded draws.
 ///
@@ -93,6 +91,12 @@ pub const Quad = struct {
     /// Multiplied with the sampled texel. White leaves the texture as it is; alpha scales the whole
     /// sprite's opacity.
     tint: math.Color = .white,
+    /// How the texture is sampled: `.nearest` keeps pixel art's texels hard-edged squares when
+    /// magnified. Per quad, not per renderer, because it is the art's — an atlas's
+    /// (`atlas.MetaData.filter`), which `sprite.resolve` copies here — and one frame draws art of both
+    /// kinds. It was one `filter` for the whole renderer, which every program that drew a game's art
+    /// had to restate.
+    filter: Gpu.Sampler.Filter = .linear,
 };
 
 /// One submitted quad, stored column-wise.
@@ -124,6 +128,7 @@ const QuadData = struct {
     source: ?math.Rectf,
     source_rotated: bool,
     tint: math.Color,
+    filter: Gpu.Sampler.Filter = .linear,
 };
 
 /// One quad as the vertex shader reads it — `Quad` in `batch.vert`, in std430 layout.
@@ -139,12 +144,15 @@ const GpuQuad = extern struct {
     /// Columns 0 and 1 of `Transform2D.mat4`, xy only: `(axis_x.x, axis_x.y, axis_y.x, axis_y.y)`.
     axes: [4]f32,
     origin: [3]f32,
-    /// The table index, with `rotated_bit` set for a source rect holding the sprite turned clockwise.
+    /// The table index in the low bits (`index_mask`), `nearest_bit` for a quad sampled nearest and
+    /// `rotated_bit` for a source rect holding the sprite turned clockwise. Bit 30 is free.
     texture_and_flags: u32,
     /// `(u, v, width, height)` of the source rect, top-left origin.
     source: [4]f32,
     tint: [4]f32,
 
+    const index_mask: u32 = (1 << 29) - 1;
+    const nearest_bit: u32 = 1 << 29;
     const rotated_bit: u32 = 1 << 31;
 
     comptime {
@@ -166,11 +174,16 @@ const PushConstants = extern struct {
     view_projection: [4][4]f32,
     /// `CommandBuffer.gpuAddress` of this frame's slot of `quad_buffer`.
     quads: u64,
-    /// `sampler`'s global index, read by `batch.frag` at this offset.
-    sampler_index: u32,
+    /// The two samplers' global indices, read by `batch.frag` at these offsets: one flag per quad
+    /// picks between them. A flag rather than a sampler index packed in the record, so the record stays
+    /// 64 B and the sampler table's size (`VulkanConfig.max_samplers`) is not capped by a field width.
+    linear_sampler: u32,
+    nearest_sampler: u32,
 
     comptime {
-        std.debug.assert(@offsetOf(PushConstants, "sampler_index") == 72);
+        std.debug.assert(@offsetOf(PushConstants, "linear_sampler") == 72);
+        std.debug.assert(@offsetOf(PushConstants, "nearest_sampler") == 76);
+        std.debug.assert(@sizeOf(PushConstants) == 80);
     }
 };
 
@@ -185,13 +198,10 @@ pub fn init(
     const quad_buffer = try createQuadBuffer(gpu, desc.max_quads);
     errdefer gpu.destroyBuffer(quad_buffer);
 
-    const sampler = try gpu.createSampler(.{
-        .min_filter = desc.filter,
-        .mag_filter = desc.filter,
-        .address_u = .clamp_to_edge,
-        .address_v = .clamp_to_edge,
-    });
-    errdefer gpu.destroySampler(sampler);
+    const linear_sampler = try gpu.createSampler(.{ .min_filter = .linear, .mag_filter = .linear, .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
+    errdefer gpu.destroySampler(linear_sampler);
+    const nearest_sampler = try gpu.createSampler(.{ .min_filter = .nearest, .mag_filter = .nearest, .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
+    errdefer gpu.destroySampler(nearest_sampler);
 
     const shader_constant_range = Gpu.ShaderConstants.Range{
         .offset = 0,
@@ -210,7 +220,8 @@ pub fn init(
         .allocator = allocator,
         .max_quads = desc.max_quads,
         .clear_color = desc.clear_color,
-        .sampler = sampler,
+        .linear_sampler = linear_sampler,
+        .nearest_sampler = nearest_sampler,
         .gpu = gpu,
         .quad_buffer = quad_buffer,
         .pipeline_layout = pipeline_layout,
@@ -223,7 +234,8 @@ pub fn deinit(self: *SpritePass) void {
     self.draws.deinit(self.allocator);
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
-    self.gpu.destroySampler(self.sampler);
+    self.gpu.destroySampler(self.nearest_sampler);
+    self.gpu.destroySampler(self.linear_sampler);
     self.gpu.destroyBuffer(self.quad_buffer);
 }
 
@@ -248,6 +260,7 @@ pub fn draw(self: *SpritePass, quad: Quad) !void {
             .source = quad.source,
             .source_rotated = quad.source_rotated,
             .tint = quad.tint,
+            .filter = quad.filter,
         },
     });
 }
@@ -383,8 +396,8 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
         // and so `draw` stays free of device calls.
         for (self.order.items, 0..) |draw_index, slot| {
             const texture_index = try self.gpu.textureIndex(textures[draw_index]);
-            // The rotated flag takes the top bit; a table that large is not a real configuration.
-            if (texture_index >= GpuQuad.rotated_bit) return error.TextureIndexTooLarge;
+            // The flags take the top three bits; a table that large is not a real configuration.
+            if (texture_index > GpuQuad.index_mask) return error.TextureIndexTooLarge;
             const quad = packQuad(quad_data[draw_index], texture_index);
             const offset = slot * @sizeOf(GpuQuad);
             @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(GpuQuad)], std.mem.asBytes(&quad));
@@ -398,7 +411,8 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
     const push_constants = PushConstants{
         .view_projection = @bitCast(ortho_camera.viewProjectionMatrix(target_size)),
         .quads = try cmd_buffer.gpuAddress(self.quad_buffer),
-        .sampler_index = try self.gpu.samplerIndex(self.sampler),
+        .linear_sampler = try self.gpu.samplerIndex(self.linear_sampler),
+        .nearest_sampler = try self.gpu.samplerIndex(self.nearest_sampler),
     };
     // The global tables came with the pipeline; there is nothing else to bind.
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push_constants));
@@ -422,7 +436,9 @@ fn packQuad(quad_data: QuadData, texture_index: u32) GpuQuad {
     return .{
         .axes = .{ matrix[0][0], matrix[0][1], matrix[1][0], matrix[1][1] },
         .origin = .{ matrix[3][0], matrix[3][1], matrix[3][2] },
-        .texture_and_flags = texture_index | (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
+        .texture_and_flags = texture_index |
+            (if (quad_data.filter == .nearest) GpuQuad.nearest_bit else 0) |
+            (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
         .tint = .{ tint.r, tint.g, tint.b, tint.a },
     };
@@ -796,6 +812,28 @@ test "a packed quad carries the transform's linear part and translation as the s
     // No sub-rect is the whole texture.
     try std.testing.expectEqual([4]f32{ 0, 0, 1, 1 }, quad.source);
     try std.testing.expectEqual(@as(u32, 7), quad.texture_and_flags);
+}
+
+test "the texture word keeps the index, the nearest flag and the rotated flag apart" {
+    const quad = packQuad(.{
+        .transform = .identity,
+        .source = null,
+        .source_rotated = true,
+        .tint = .white,
+        .filter = .nearest,
+    }, GpuQuad.index_mask);
+    // Both flags with the largest index: each reads back.
+    try std.testing.expectEqual(GpuQuad.index_mask, quad.texture_and_flags & GpuQuad.index_mask);
+    try std.testing.expect(quad.texture_and_flags & GpuQuad.nearest_bit != 0);
+    try std.testing.expect(quad.texture_and_flags & GpuQuad.rotated_bit != 0);
+    // One flag with a small index: it touches neither the index nor the other flag.
+    const nearest = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .filter = .nearest }, 3);
+    try std.testing.expectEqual(@as(u32, 3), nearest.texture_and_flags & GpuQuad.index_mask);
+    try std.testing.expect(nearest.texture_and_flags & GpuQuad.nearest_bit != 0);
+    try std.testing.expectEqual(@as(u32, 0), nearest.texture_and_flags & GpuQuad.rotated_bit);
+    // Linear is no flag at all.
+    const linear = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, 3);
+    try std.testing.expectEqual(@as(u32, 3), linear.texture_and_flags);
 }
 
 test "a rotated source sets the top bit of the texture word and leaves the index intact" {

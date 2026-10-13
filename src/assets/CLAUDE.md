@@ -48,6 +48,10 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   declaring a `world_per_pixel` and agreeing by hand. `Registry.parse` and `Registry.write` refuse a
   scale that is not positive and finite (`validatePixelsPerUnit`), so the tool cannot write a registry
   the next build would choke on. Its test fails with the check removed.
+- **They say how they are sampled too: `filter`** (`linear` or `nearest`, default `linear`). Pixel
+  art is drawn `nearest` and a painting `linear`, and that is the art's, not the game's: it was a
+  setting on the renderer, so one game could not mix the two, and a second program drawing the game's
+  art had to be told it. Loaded, it is `Gpu.Sampler.Filter` on `core.Atlas` and `core.Texture`.
 - **A tilemap is a grid of atlas sprites in a format of its own** (`format/tilemap.zig`):
   `{"format":"egg9.tilemap","version":1,"atlas":"<uuid>","width","height","palette","cells"}`, cells
   row-major and top row first, `0` empty and `n` naming `palette[n-1]`, each palette entry a sprite

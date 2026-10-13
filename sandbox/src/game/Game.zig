@@ -147,7 +147,7 @@ pub const Game = struct {
     pub fn init(self: *Self, services: engine.game.Services, level: *const Level) !void {
         const allocator = services.allocator;
 
-        var renderer = try engine.Renderer2D.init(allocator, services.gpu, .{ .filter = art.filter, .clear_color = sky_colour });
+        var renderer = try engine.Renderer2D.init(allocator, services.gpu, .{ .clear_color = sky_colour });
         errdefer renderer.deinit();
 
         var owned: engine.AssetSet = .init(allocator, services.assets);
@@ -434,6 +434,7 @@ pub const Game = struct {
             var layer = background.layer;
             layer.texture = texture.handle;
             layer.tile_size = texture.worldSize();
+            layer.filter = texture.filter;
             try self.renderer.drawBackground(layer);
         }
         // `render` sorts by depth and culls against the camera, so the order quads are handed over in

@@ -27,9 +27,10 @@ gpu: Gpu.Context,
 /// `Desc.clear_color`.
 clear_color: ?rendering.RenderPass.ColorClearValue,
 
-/// `repeat` on both axes — what lets a layer tile — with `Desc.filter`. Each layer pushes its
-/// texture's global index and this sampler's; there is no table here.
-sampler: Gpu.Sampler.Handle,
+/// `repeat` on both axes — what lets a layer tile — one per filter. Each layer pushes its texture's
+/// global index and the index of the sampler its `filter` names; there is no table here.
+linear_sampler: Gpu.Sampler.Handle,
+nearest_sampler: Gpu.Sampler.Handle,
 
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
@@ -38,8 +39,6 @@ pipeline: Gpu.Pipeline.Handle,
 layers: std.ArrayList(Layer) = .empty,
 
 pub const Desc = struct {
-    /// `.nearest` for pixel art, as for `SpritePass.Desc.filter`.
-    filter: Gpu.Sampler.Filter = .linear,
     /// What the scene's colour is cleared to before the layers, or `null` to keep it. This pass runs
     /// first, so in `Renderer2D` this is the scene's clear — what shows where no layer covers.
     clear_color: ?rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
@@ -61,6 +60,8 @@ pub const Layer = struct {
     repeat_y: bool = true,
     /// Multiplied in, as `SpritePass.Quad.tint`: dim or fade a layer without new art.
     tint: math.Color = .white,
+    /// How the texture is sampled — its own (`texture.MetaData.filter`), as for `SpritePass.Quad`.
+    filter: Gpu.Sampler.Filter = .linear,
 };
 
 /// What `background.frag` reads, one per layer.
@@ -94,8 +95,10 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, formats: SceneImages
     // `repeat` on both axes, the `Sampler.Desc` default. A band that does not repeat vertically is cut
     // off in the shader rather than by clamping, which would smear its edge row across the rest of the
     // screen.
-    const sampler = try gpu.createSampler(.{ .min_filter = desc.filter, .mag_filter = desc.filter });
-    errdefer gpu.destroySampler(sampler);
+    const linear_sampler = try gpu.createSampler(.{ .min_filter = .linear, .mag_filter = .linear });
+    errdefer gpu.destroySampler(linear_sampler);
+    const nearest_sampler = try gpu.createSampler(.{ .min_filter = .nearest, .mag_filter = .nearest });
+    errdefer gpu.destroySampler(nearest_sampler);
 
     const pipeline_layout = try gpu.createPipelineLayout(.{
         .shader_constants = &.{.{
@@ -113,7 +116,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, formats: SceneImages
         .allocator = allocator,
         .gpu = gpu,
         .clear_color = desc.clear_color,
-        .sampler = sampler,
+        .linear_sampler = linear_sampler,
+        .nearest_sampler = nearest_sampler,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
@@ -123,7 +127,8 @@ pub fn deinit(self: *BackgroundPass) void {
     self.layers.deinit(self.allocator);
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
-    self.gpu.destroySampler(self.sampler);
+    self.gpu.destroySampler(self.nearest_sampler);
+    self.gpu.destroySampler(self.linear_sampler);
 }
 
 /// Records a layer for the next `render`, in front of the ones already recorded.
@@ -157,7 +162,8 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
     if (self.layers.items.len == 0) return;
 
     try cmd_buffer.bindPipeline(self.pipeline);
-    const sampler_index = try self.gpu.samplerIndex(self.sampler);
+    const linear_index = try self.gpu.samplerIndex(self.linear_sampler);
+    const nearest_index = try self.gpu.samplerIndex(self.nearest_sampler);
 
     const view = ndcToWorld(camera, scene.size);
     for (self.layers.items) |layer| {
@@ -171,7 +177,10 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
             .tint = .{ layer.tint.r, layer.tint.g, layer.tint.b, layer.tint.a },
             .texture_index = try self.gpu.textureIndex(layer.texture),
             .flags = if (layer.repeat_y) PushConstants.repeat_y_bit else 0,
-            .sampler_index = sampler_index,
+            .sampler_index = switch (layer.filter) {
+                .linear => linear_index,
+                .nearest => nearest_index,
+            },
         };
         try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
         // Three vertices, no buffers: `fullscreen.vert`'s triangle, shared with `FullscreenPass`.

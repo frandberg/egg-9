@@ -49,9 +49,6 @@ pub const Options = struct {
     formats: SceneImages.Formats = .{},
     /// What shows wherever no background layer covers.
     clear_color: rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
-    /// For sprites and background alike: `.nearest` for pixel art. One setting, because a game whose
-    /// sprites are pixel art has pixel-art backgrounds.
-    filter: Gpu.Sampler.Filter = .linear,
     /// The sprite buffer's starting capacity; it grows. See `SpritePass.Desc`.
     max_quads: u32 = 1024,
 };
@@ -59,7 +56,6 @@ pub const Options = struct {
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !Renderer2D {
     // The first pass into the scene, so it is the one that clears.
     var background = try BackgroundPass.init(allocator, gpu, options.formats, .{
-        .filter = options.filter,
         .clear_color = options.clear_color,
     });
     errdefer background.deinit();
@@ -67,7 +63,6 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !R
     // Loads what the background drew; clears only depth.
     var sprites = try SpritePass.init(allocator, gpu, options.formats, .{
         .max_quads = options.max_quads,
-        .filter = options.filter,
         .clear_color = null,
     });
     errdefer sprites.deinit();

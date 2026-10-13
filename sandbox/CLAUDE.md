@@ -74,14 +74,14 @@ implements.
     switch in the sample app.
 - **`src/game/scene_types.zig` holds the authored components and how the art is shown**:
   `Components` (the engine's `name`, `transform`, `sprite`, `body` and `tilemap`, and the game's own
-  `role` and `spin`) and `art` (`engine.game.Art`: the starting zoom and the filter). The game declares both (`Game.Components`, `Game.art`), and the editor reads them there —
+  `role` and `spin`) and `art` (`engine.game.Art`: the starting zoom). The game declares both (`Game.Components`, `Game.art`), and the editor reads them there —
   the editor contract in `editor/CLAUDE.md`. It was a module of its own while the editor took only the
   components; now that it takes the game, nothing imports it alone, but it still imports only
   `egg-9`, so it can be a module again the day something wants the components without the game.
 - **Scale: 16 art pixels to a world unit, 48 screen pixels to a world unit, nearest filtering.** The
-  first is the art's own — `pixels_per_unit: 16` on the atlas and the three backgrounds in
-  `registry.json` — and sizes sprites, tiles and background tiles alike; the second is the game's
-  starting zoom. A tile is one unit, so the level sits on a whole-number grid, and three screen pixels per art pixel
+  first and the last are the art's own — `pixels_per_unit: 16` and `filter: nearest` on the atlas and
+  the three backgrounds in `registry.json` — and size and sample sprites, tiles and background tiles
+  alike; the second is the game's starting zoom. A tile is one unit, so the level sits on a whole-number grid, and three screen pixels per art pixel
   is a whole multiple, so pixels stay square at the starting zoom. Zooming is allowed and goes
   uneven — mipmaps (a listed priority) are what would make zoomed-out art clean.
 - **The game owns its `Renderer2D` and renders to whatever output it is handed** — the window's

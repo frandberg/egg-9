@@ -14,6 +14,8 @@ page: Gpu.Texture.Handle,
 layout: *const asset.atlas,
 /// Atlas pixels per world unit: the scale every sprite of it is drawn at (`atlas.MetaData`).
 pixels_per_unit: f32,
+/// How its sprites are sampled (`atlas.MetaData.filter`).
+filter: Gpu.Sampler.Filter,
 
 /// One sprite, ready to draw.
 pub const Sprite = struct {
@@ -143,7 +145,7 @@ const test_layout_json = @embedFile("atlas_test_layout");
 fn testAtlas(allocator: std.mem.Allocator) !Atlas {
     const layout = try allocator.create(asset.atlas);
     layout.* = try asset.atlas.parse(allocator, test_layout_json);
-    return .{ .page = .next(), .layout = layout, .pixels_per_unit = 100 };
+    return .{ .page = .next(), .layout = layout, .pixels_per_unit = 100, .filter = .linear };
 }
 
 fn expectApprox(expected: f32, actual: f32) !void {

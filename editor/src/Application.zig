@@ -100,8 +100,9 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
         .clear_color = .{ .float = theme.background },
         .style = &theme.apply,
         .font = .{ .ttf = @embedFile("inter_ttf"), .size = theme.font_size },
-        // Pixel art in a window stays pixel art, as the game shows it.
-        .image_filter = components.Game.art.filter,
+        // The editor's own images — the viewport's, drawn 1:1, and sprite thumbnails — kept hard-edged:
+        // a thumbnail shrinks or grows art of any kind, and blurring pixel art there hides what it is.
+        .image_filter = .nearest,
     });
     errdefer gui.destroy();
     // Dragging inside the viewport is the scene's — a pan, a box select — not a move of its window.

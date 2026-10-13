@@ -307,6 +307,7 @@ test "the generated flags cover every kind and every metadata field" {
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--entry-point ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--color-space ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--pixels-per-unit ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, add_params, "--filter ") != null);
 }
 
 test "a defaulted field left out keeps its default" {
@@ -315,6 +316,7 @@ test "a defaulted field left out keeps its default" {
         .stage = @as(?[]const u8, null),
         .@"entry-point" = @as(?[]const u8, null),
         .@"pixels-per-unit" = @as(?[]const u8, null),
+        .filter = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.texture, std.testing.allocator, parsed);
@@ -328,6 +330,7 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
         .stage = @as(?[]const u8, "fragment"),
         .@"entry-point" = @as(?[]const u8, "vs_main"),
         .@"pixels-per-unit" = @as(?[]const u8, null),
+        .filter = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.shader, allocator, parsed);
@@ -345,6 +348,7 @@ test "a number flag is parsed as a float" {
         .stage = @as(?[]const u8, null),
         .@"entry-point" = @as(?[]const u8, null),
         .@"pixels-per-unit" = @as(?[]const u8, "12.5"),
+        .filter = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.atlas, std.testing.allocator, parsed);

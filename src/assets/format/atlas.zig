@@ -26,6 +26,8 @@ pub const MetaData = struct {
     color_space: texture.ColorSpace = .linear,
     /// Atlas pixels per world unit — the scale every sprite of it is drawn at. See `texture.MetaData`.
     pixels_per_unit: f32 = 100,
+    /// How its sprites are sampled. See `texture.MetaData`.
+    filter: texture.Filter = .linear,
 
     pub fn validate(self: MetaData) !void {
         try texture.validatePixelsPerUnit(self.pixels_per_unit);

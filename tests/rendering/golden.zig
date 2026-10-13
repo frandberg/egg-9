@@ -59,46 +59,91 @@ test "the readback is of the frame that drew the scene, at depth 3" {
     try expectScene(3, .r8g8b8a8_srgb);
 }
 
-test "nearest filtering keeps a magnified texel hard-edged" {
-    // A 2x2 texture on a 16x16 quad, so each texel covers 8x8 pixels. Pixel column 7's centre is at
-    // u = 7.5/16, texel coordinate 0.9375: linear filtering takes 44% of the next texel there
-    // (0.9375 - 0.5), nearest takes none. Column 8 is just past the boundary, the mirror case. No
-    // reference image: these two probes are the whole subject, and both fail under `.linear`.
+test "each quad is filtered as it asks, nearest and linear in one frame" {
+    // A black-and-white 2x1 texture on two 16x16 quads side by side, so each texel covers 8x8
+    // pixels: the left quad nearest, the right one linear. Pixel column 7's centre is at u = 7.5/16,
+    // texel coordinate 0.9375, just short of the boundary; column 8 is just past it, 1.0625. Nearest
+    // takes no part of the next texel at either. Linear takes 0.4375 of white at the first (0.9375 -
+    // 0.5) and 0.5625 at the second — decoded first, since the texture is sRGB, so 0.4375 linear,
+    // encoded 255 * srgb(0.4375) = 176.6, and 0.5625 → 197.6. The texture has one row, and the
+    // sampler clamps, so v plays no part.
+    //
+    // One frame, because which sampler a quad gets is the subject: a pass with one sampler for the
+    // frame fails one pair or the other, whichever it picked.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
-    const small = math.Size2Du{ .width = 16, .height = 16 };
 
-    const checker = try Fixtures.texture(gpu, 2, 2, struct {
-        fn at(x: usize, y: usize) [4]u8 {
-            return if ((x + y) % 2 == 0) Fixtures.black else Fixtures.white;
-        }
-    }.at);
-    defer gpu.destroyTexture(checker);
-    const ticket = gpu.pendingUploadTicket();
-    try gpu.flushUploads();
-    while (try gpu.completedUploads() < ticket) std.atomic.spinLoopHint();
+    const halves = try Fixtures.texture(gpu, 2, 1, Fixtures.blackWhite);
+    defer gpu.destroyTexture(halves);
+    try Fixtures.waitForUploads(gpu);
 
-    var renderer = try engine.Renderer2D.init(allocator, gpu, .{ .filter = .nearest });
+    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
-    const output_desc = Gpu.OffscreenTarget.Desc{ .size = small, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
+    // Columns 0..15 and 16..31, every row.
+    try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = halves, .filter = .nearest });
+    try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = halves, .filter = .linear });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 7, .row = 3, .rgba = Fixtures.black, .what = "nearest quad, before the texel boundary" },
+        .{ .column = 8, .row = 3, .rgba = Fixtures.white, .what = "nearest quad, after the texel boundary" },
+        .{ .column = 23, .row = 3, .rgba = .{ 177, 177, 177, 255 }, .what = "linear quad, before the texel boundary" },
+        .{ .column = 24, .row = 3, .rgba = .{ 198, 198, 198, 255 }, .what = "linear quad, after the texel boundary" },
+    });
+}
+
+test "each background layer is filtered as it asks" {
+    // The same 2x1 texture as two background bands, one tile 16x8 each, at x 0 of the world: the
+    // nearest layer from world y 0 to 8 (rows 0..7), the linear one from -8 to 0 (rows 8..15). The
+    // camera sits at the origin, so pixel column c is at world x c - 15.5, and columns 23 and 24 sit
+    // either side of the texel boundary at x 8 — the same 0.9375 and 1.0625 as the quads above, and
+    // the same bytes. Each layer pushes its own sampler, so one draw call apart is all that keeps
+    // them from sharing one.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const halves = try Fixtures.texture(gpu, 2, 1, Fixtures.blackWhite);
+    defer gpu.destroyTexture(halves);
+    try Fixtures.waitForUploads(gpu);
+
+    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const tile = math.Vec2f{ .x = 16, .y = 8 };
+    try renderer.drawBackground(.{ .texture = halves, .tile_size = tile, .repeat_y = false, .filter = .nearest });
+    try renderer.drawBackground(.{ .texture = halves, .tile_size = tile, .offset = .{ .x = 0, .y = -8 }, .repeat_y = false, .filter = .linear });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 23, .row = 3, .rgba = Fixtures.black, .what = "nearest layer, before the texel boundary" },
+        .{ .column = 24, .row = 3, .rgba = Fixtures.white, .what = "nearest layer, after the texel boundary" },
+        .{ .column = 23, .row = 12, .rgba = .{ 177, 177, 177, 255 }, .what = "linear layer, before the texel boundary" },
+        .{ .column = 24, .row = 12, .rgba = .{ 198, 198, 198, 255 }, .what = "linear layer, after the texel boundary" },
+    });
+}
+
+/// The filtering tests' output: two 16x16 texel pairs side by side.
+const filter_size = math.Size2Du{ .width = 32, .height = 16 };
+
+/// One frame of what `renderer` holds, into a `filter_size` output, read back into `pixels`.
+fn renderSmall(backend: anytype, renderer: *engine.Renderer2D, camera: engine.camera.Orthographic, pixels: []u8) !void {
+    const gpu = backend.gpuContext();
+    const output_desc = Gpu.OffscreenTarget.Desc{ .size = filter_size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
-    try renderer.draw(.{ .transform = quad(0, 0, 0.5, 16), .texture = checker });
     const frame = try backend.beginRendering();
     errdefer vulkan.testing.abandonFrame(backend);
-    try renderer.render(frame, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), .{ .offscreen = output });
+    try renderer.render(frame, camera, .{ .offscreen = output });
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
     try backend.submit();
-
-    const pixels = try gpu.readbackBytes(readback);
-    // Row 3 is in the top texel row: black on the left, white on the right.
-    try std.testing.expectEqualSlices(u8, &Fixtures.black, pixels[(3 * small.width + 7) * 4 ..][0..4]);
-    try std.testing.expectEqualSlices(u8, &Fixtures.white, pixels[(3 * small.width + 8) * 4 ..][0..4]);
+    @memcpy(pixels, try gpu.readbackBytes(readback));
 }
 
 test "background layers tile, scroll with parallax, and band without repeating" {
@@ -128,9 +173,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
         }
     }.at);
     defer gpu.destroyTexture(halves);
-    const ticket = gpu.pendingUploadTicket();
-    try gpu.flushUploads();
-    while (try gpu.completedUploads() < ticket) std.atomic.spinLoopHint();
+    try Fixtures.waitForUploads(gpu);
 
     var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
@@ -161,7 +204,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
     try backend.submit();
 
     const pixels = try gpu.readbackBytes(readback);
-    try expectProbeSet(pixels, &background_probes);
+    try expectProbeSet(pixels, size.width, &background_probes);
     try reference.expect(allocator, size, pixels, "tests/rendering/references/background.png", "tests/rendering/references/background.actual.png");
 }
 
@@ -284,13 +327,7 @@ const Fixtures = struct {
         }.at);
         errdefer gpu.destroyTexture(atlas);
 
-        // Uploads go through the transfer queue; the scene must not sample one before it lands. The
-        // ticket is read *before* the flush: it names the next submission, so read after, it names one
-        // that never comes and this spins forever.
-        const ticket = gpu.pendingUploadTicket();
-        try gpu.flushUploads();
-        while (try gpu.completedUploads() < ticket) std.atomic.spinLoopHint();
-
+        try waitForUploads(gpu);
         return .{ .solid = white_texture, .quadrants = quadrants, .atlas = atlas };
     }
 
@@ -298,6 +335,20 @@ const Fixtures = struct {
         gpu.destroyTexture(self.atlas);
         gpu.destroyTexture(self.quadrants);
         gpu.destroyTexture(self.solid);
+    }
+
+    /// Uploads go through the transfer queue; nothing may sample one before it lands. The ticket is
+    /// read *before* the flush: it names the next submission, so read after, it names one that never
+    /// comes and this spins forever.
+    fn waitForUploads(gpu: Gpu.Context) !void {
+        const ticket = gpu.pendingUploadTicket();
+        try gpu.flushUploads();
+        while (try gpu.completedUploads() < ticket) std.atomic.spinLoopHint();
+    }
+
+    /// Black on the left half, white on the right: one hard texel boundary to filter across.
+    fn blackWhite(x: usize, _: usize) [4]u8 {
+        return if (x == 0) black else white;
     }
 
     fn quadrant(x: usize, y: usize, half: usize, colours: [4][4]u8) [4]u8 {
@@ -399,13 +450,13 @@ const probes = [_]Probe{
 };
 
 fn expectProbes(pixels: []const u8) !void {
-    return expectProbeSet(pixels, &probes);
+    return expectProbeSet(pixels, size.width, &probes);
 }
 
-fn expectProbeSet(pixels: []const u8, set: []const Probe) !void {
+fn expectProbeSet(pixels: []const u8, width: usize, set: []const Probe) !void {
     var failures: usize = 0;
     for (set) |probe| {
-        const got = pixels[(probe.row * size.width + probe.column) * 4 ..][0..4];
+        const got = pixels[(probe.row * width + probe.column) * 4 ..][0..4];
         if (!reference.withinTolerance(got, &probe.rgba)) {
             failures += 1;
             std.debug.print("probe '{s}' at ({}, {}): got {any}, expected {any}\n", .{ probe.what, probe.column, probe.row, got.*, probe.rgba });

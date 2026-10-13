@@ -43,7 +43,10 @@ pub fn lookup(set: *AssetSet, ref: SpriteRef) !Found {
 /// `SpriteRef` and resolve per frame instead.
 pub fn resolve(set: *AssetSet, ref: SpriteRef, placement: Placement) !Renderer2D.Quad {
     const found = try lookup(set, ref);
-    return quadFor(found.atlas.page, found.atlas.pixels_per_unit, found.sprite, placement);
+    var quad = quadFor(found.atlas.page, found.atlas.pixels_per_unit, found.sprite, placement);
+    // The atlas's own filter (`atlas.MetaData.filter`): every program samples its art alike.
+    quad.filter = found.atlas.filter;
+    return quad;
 }
 
 /// Where and how large to draw a resolved sprite.
