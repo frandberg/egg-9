@@ -165,12 +165,13 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
     const linear_index = try self.gpu.samplerIndex(self.linear_sampler);
     const nearest_index = try self.gpu.samplerIndex(self.nearest_sampler);
 
-    const view = ndcToWorld(camera, scene.size);
+    // The camera's NDC → world map, taken once a frame: the shader applies it per pixel.
+    const view = camera.ndcToWorld(scene.size);
     for (self.layers.items) |layer| {
         const constants = PushConstants{
-            .ndc_x = view.x,
-            .ndc_y = view.y,
-            .camera = view.origin,
+            .ndc_x = .{ view.x.x, view.x.y },
+            .ndc_y = .{ view.y.x, view.y.y },
+            .camera = .{ view.origin.x, view.origin.y },
             .offset = .{ layer.offset.x, layer.offset.y },
             .tile_size = .{ layer.tile_size.x, layer.tile_size.y },
             .parallax = .{ layer.parallax.x, layer.parallax.y },
@@ -188,25 +189,6 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
     }
 }
 
-const NdcToWorld = struct { x: [2]f32, y: [2]f32, origin: [2]f32 };
-
-/// The camera's NDC → world map as an affine: `world = origin + ndc.x * x + ndc.y * y`. The same
-/// steps as `Orthographic.screenToWorld` — NDC to view space, undoing the projection's Y negation,
-/// then through `world_matrix` — taken once per frame so the shader does two multiply-adds a pixel.
-/// `origin` is the camera's position, which is also what parallax is measured against.
-fn ndcToWorld(camera: OrthographicCamera, target_size: math.Size2Du) NdcToWorld {
-    const extent = camera.visibleExtent(target_size);
-    const half_width = extent.width * 0.5;
-    const half_height = extent.height * 0.5;
-    const m = camera.worldMatrix();
-    return .{
-        .x = .{ m[0][0] * half_width, m[0][1] * half_width },
-        // NDC y = -1 is the top of the target, and world +y is up.
-        .y = .{ -m[1][0] * half_height, -m[1][1] * half_height },
-        .origin = .{ m[3][0], m[3][1] },
-    };
-}
-
 fn createPipeline(gpu: Gpu.Context, formats: SceneImages.Formats, pipeline_layout: Gpu.PipelineLayout.Handle) !Gpu.Pipeline.Handle {
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_vert_shader")));
     const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("background_frag_shader")));
@@ -222,23 +204,4 @@ fn createPipeline(gpu: Gpu.Context, formats: SceneImages.Formats, pipeline_layou
         .fragment_shader = .{ .code = fragment_shader_code },
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });
-}
-
-test "the NDC map sends the corners to the camera's visible rectangle" {
-    // An unrotated camera at (3, -2), 10 px per unit on a 200 x 100 target: 20 x 10 units visible.
-    var camera = OrthographicCamera.init(.{ .projection = .{ .fixed_scale = 10 } });
-    camera.setTransform(.{ .translation = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
-    const size = math.Size2Du{ .width = 200, .height = 100 };
-    const map = ndcToWorld(camera, size);
-
-    // NDC (-1, -1) is the top-left pixel; it must agree with `screenToWorld` of pixel (0, 0).
-    const top_left = camera.screenToWorld(.{ .x = 0, .y = 0 }, size);
-    try std.testing.expectApproxEqAbs(top_left.x, map.origin[0] - map.x[0] - map.y[0], 1e-5);
-    try std.testing.expectApproxEqAbs(top_left.y, map.origin[1] - map.x[1] - map.y[1], 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, -7), top_left.x, 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, 3), top_left.y, 1e-5);
-
-    const bottom_right = camera.screenToWorld(.{ .x = 200, .y = 100 }, size);
-    try std.testing.expectApproxEqAbs(bottom_right.x, map.origin[0] + map.x[0] + map.y[0], 1e-5);
-    try std.testing.expectApproxEqAbs(bottom_right.y, map.origin[1] + map.x[1] + map.y[1], 1e-5);
 }

@@ -744,7 +744,6 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
 not yet done. Structure, so none of it waits for the naming pass.
 - **Engine:**
   - `time.zig` loose at the root (a utility);
-  - the camera's NDC-to-world map in `BackgroundPass`;
   - the root namespace's utilities and second spellings (`SlotMap`, `SlotHandle`, `Bounded*`,
     `Color`, `Frame`, `CommandBuffer` and `Atlas`).
 - **Vulkan backend:**

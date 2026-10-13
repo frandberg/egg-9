@@ -168,27 +168,54 @@ pub fn worldBounds(self: Orthographic, target_size: math.Size2Du) math.AABB2f {
     };
 }
 
+/// The camera's NDC → world map on a target of `target_size`, as an affine:
+/// `world = origin + ndc.x · x + ndc.y · y`, NDC `(-1, -1)` the target's top-left.
+///
+/// The inverse of `viewProjectionMatrix` for points on the camera's plane, written out rather than
+/// by inverting the matrix: NDC → view space (undoing the projection's Y negation, so world +y stays
+/// up) → world through `world_matrix`, which carries the camera's own rotation and scale. An affine
+/// so it can be taken once and applied many times — a background shader does two multiply-adds a
+/// pixel with it. `origin` is the camera's position.
+///
+/// **The camera's, not a pass's — a move.** It was `BackgroundPass.ndcToWorld`, whose comment called
+/// it "the same steps as `screenToWorld`": the camera's inverse written a second time where it was
+/// first needed. `screenToWorld` is built on it now (root `CLAUDE.md`, Structure).
+pub fn ndcToWorld(self: Orthographic, target_size: math.Size2Du) NdcToWorld {
+    const extent = self.visibleExtent(target_size);
+    const half_width = extent.width * 0.5;
+    const half_height = extent.height * 0.5;
+    const m = self.world_matrix;
+    return .{
+        .x = .{ .x = m[0][0] * half_width, .y = m[0][1] * half_width },
+        // NDC y = -1 is the top of the target, and world +y is up.
+        .y = .{ .x = -m[1][0] * half_height, .y = -m[1][1] * half_height },
+        .origin = .{ .x = m[3][0], .y = m[3][1] },
+    };
+}
+
+pub const NdcToWorld = struct {
+    x: math.Vec2f,
+    y: math.Vec2f,
+    origin: math.Vec2f,
+
+    pub fn apply(self: NdcToWorld, ndc: math.Vec2f) math.Vec2f {
+        return .{
+            .x = self.origin.x + ndc.x * self.x.x + ndc.y * self.y.x,
+            .y = self.origin.y + ndc.x * self.x.y + ndc.y * self.y.y,
+        };
+    }
+};
+
 /// The world point under `pixel`, on a target of `target_size` — pixels from the target's top-left,
 /// as a render target is addressed. What picking with the mouse needs.
 ///
 /// A cursor position from the window system is in **screen coordinates**, not pixels; scale it by
 /// `framebufferSize / windowSize` first, or on a high-DPI display every pick lands at half the
 /// distance from the corner.
-///
-/// The inverse of `viewProjectionMatrix` for points on the camera's plane, written out rather than
-/// by inverting the matrix: pixel → NDC → view space (undoing the projection's Y negation, so world
-/// +y stays up) → world through `world_matrix`, which carries the camera's own rotation and scale.
 pub fn screenToWorld(self: Orthographic, pixel: math.Vec2f, target_size: math.Size2Du) math.Vec2f {
     const width: f32 = @floatFromInt(target_size.width);
     const height: f32 = @floatFromInt(target_size.height);
-    const extent = self.visibleExtent(target_size);
-    const view_x = (pixel.x / width * 2.0 - 1.0) * extent.width * 0.5;
-    const view_y = -(pixel.y / height * 2.0 - 1.0) * extent.height * 0.5;
-    const m = self.world_matrix;
-    return .{
-        .x = m[0][0] * view_x + m[1][0] * view_y + m[3][0],
-        .y = m[0][1] * view_x + m[1][1] * view_y + m[3][1],
-    };
+    return self.ndcToWorld(target_size).apply(.{ .x = pixel.x / width * 2.0 - 1.0, .y = pixel.y / height * 2.0 - 1.0 });
 }
 
 /// The pixel `world` lands on, on a target of `target_size` — the inverse of `screenToWorld`, kept as
@@ -430,4 +457,37 @@ test "worldToScreen and screenToWorld are inverses" {
     const there_and_back = camera.worldToScreen(camera.screenToWorld(pixel, size), size);
     try std.testing.expectApproxEqAbs(pixel.x, there_and_back.x, 1e-3);
     try std.testing.expectApproxEqAbs(pixel.y, there_and_back.y, 1e-3);
+}
+
+test "the NDC map sends the corners to the camera's visible rectangle" {
+    // An unrotated camera at (3, -2), 10 px per unit on a 200 x 100 target: 20 x 10 units visible.
+    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 10 } });
+    camera.setTransform(.{ .translation = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    const size = math.Size2Du{ .width = 200, .height = 100 };
+    const map = camera.ndcToWorld(size);
+
+    // NDC (-1, -1) is the top-left pixel; it must agree with `screenToWorld` of pixel (0, 0).
+    const top_left = camera.screenToWorld(.{ .x = 0, .y = 0 }, size);
+    try std.testing.expectApproxEqAbs(top_left.x, map.origin.x - map.x.x - map.y.x, 1e-5);
+    try std.testing.expectApproxEqAbs(top_left.y, map.origin.y - map.x.y - map.y.y, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, -7), top_left.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 3), top_left.y, 1e-5);
+
+    const bottom_right = camera.screenToWorld(.{ .x = 200, .y = 100 }, size);
+    try std.testing.expectApproxEqAbs(bottom_right.x, map.origin.x + map.x.x + map.y.x, 1e-5);
+    try std.testing.expectApproxEqAbs(bottom_right.y, map.origin.y + map.x.y + map.y.y, 1e-5);
+}
+
+test "the NDC map inverts the projection the shader draws with, turned and stretched" {
+    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 40 } });
+    camera.setTransform(.{ .translation = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1.5, .y = 0.5 }, .rotation = 0.6 });
+    const size = math.Size2Du{ .width = 320, .height = 180 };
+    const map = camera.ndcToWorld(size);
+    // Each NDC point mapped to the world and back through `viewProjectionMatrix` — the shader's own
+    // path — lands on the pixel that NDC point names: the corners, the centre, a point off-axis.
+    for ([_]math.Vec2f{ .{ .x = -1, .y = -1 }, .{ .x = 1, .y = -1 }, .{ .x = 1, .y = 1 }, .{ .x = -1, .y = 1 }, .{ .x = 0, .y = 0 }, .{ .x = 0.25, .y = -0.75 } }) |ndc| {
+        const pixel = camera.worldToScreen(map.apply(ndc), size);
+        try std.testing.expectApproxEqAbs((ndc.x + 1) * 0.5 * 320, pixel.x, 1e-3);
+        try std.testing.expectApproxEqAbs((ndc.y + 1) * 0.5 * 180, pixel.y, 1e-3);
+    }
 }

@@ -65,6 +65,13 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## camera/Orthographic.zig
 
+- **The camera's inverse map is written once: `ndcToWorld(target_size)`**, an affine
+  (`origin + ndc.x·x + ndc.y·y`) that `screenToWorld` applies to a pixel's NDC and the background pass
+  pushes to its shader. It was the background pass's own, whose comment called it "the same steps as
+  `screenToWorld`" (root `CLAUDE.md`, Structure: a function lives with the concern it answers).
+  `"the NDC map inverts the projection the shader draws with, turned and stretched"` sends NDC points
+  through it and back through `viewProjectionMatrix`, a path it shares nothing with; it fails with the
+  Y negation dropped or the camera's own scale ignored.
 - **`Orthographic.Projection` is a union, not a height plus a mode flag**, so each convention
   carries only the parameter it needs and no field is ever meaningless. `fixed_scale` (pixels per
   world unit) keeps things the same size on screen and reveals more or less world on
@@ -392,10 +399,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   which the sprite pass does not use, since clamping is what keeps sprite edges clean. So each layer
   is the full-screen triangle (`fullscreen.vert`, shared with the blit), and
   `background.frag` maps the pixel back to the world and into the layer's tiles.
-  - **NDC → world is an affine taken from the camera once per frame**, not an inverse matrix: the
-    same steps as `Orthographic.screenToWorld`, so zoom and rotation are right for free and the
-    shader does two multiply-adds. `"the NDC map sends the corners to the camera's visible
-    rectangle"` checks it against `screenToWorld` itself.
+  - **NDC → world is an affine taken from the camera once per frame** (`Orthographic.ndcToWorld`),
+    not an inverse matrix, so zoom and rotation are right for free and the shader does two
+    multiply-adds. The camera's, not this pass's — it was a private function here, the camera's
+    inverse written a second time; see the camera's section.
   - **`parallax` per axis; 1 is fixed in the world, 0 fixed on screen.** Zoom applies to every layer
     regardless. A zoom-independent layer would be a field of its own; nothing wants one yet.
   - **`repeat_y = false` is a band cut off in the shader, not a clamp.** Clamping would smear the
