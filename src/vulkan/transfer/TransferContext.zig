@@ -1,10 +1,10 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const core = @import("core.zig");
-const Queue = @import("Queue.zig");
-const Buffer = @import("Resources/Buffer.zig");
-const Texture = @import("Resources/Texture.zig");
+const core = @import("../device/core.zig");
+const Queue = @import("../device/Queue.zig");
+const Buffer = @import("../Resources/Buffer.zig");
+const Texture = @import("../Resources/Texture.zig");
 const engine_core = @import("core");
 
 const Gpu = engine_core.Gpu;

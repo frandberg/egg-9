@@ -3,9 +3,8 @@ const builtin = @import("builtin");
 const vk = @import("vulkan");
 const vma = @import("vma");
 const Loader = @import("Loader.zig");
-const common = @import("common.zig");
 
-const Wsi = @import("Wsi.zig");
+const Wsi = @import("../Wsi.zig");
 const utils = @import("utils");
 const engine_core = @import("core");
 const config = @import("config");
@@ -103,7 +102,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             gpa: std.mem.Allocator,
             loader: Loader,
             wsi: ?Wsi,
-            transfer_preference: common.TransferQueuePreference,
+            transfer_preference: Queue.TransferQueuePreference,
         ) !VulkanCore {
             if (gpu_config.presentation and wsi == null) {
                 return error.PresentationRequiresWindowSystemIntegration;
@@ -458,7 +457,7 @@ fn pickPhysicalDevice(
     arena: std.mem.Allocator,
     instance: Instance,
     requirements: DeviceRequirements,
-    transfer_preference: common.TransferQueuePreference,
+    transfer_preference: Queue.TransferQueuePreference,
 ) !SelectedPhysicalDevice {
     const devices = try instance.enumeratePhysicalDevicesAlloc(arena);
     defer arena.free(devices);
@@ -621,7 +620,7 @@ pub const PhysicalDeviceInfo = struct {
         allocator: std.mem.Allocator,
         instance: Instance,
         physical_device: vk.PhysicalDevice,
-        transfer_preference: common.TransferQueuePreference,
+        transfer_preference: Queue.TransferQueuePreference,
     ) !PhysicalDeviceInfo {
         return .{
             .queue_family_indices = try Queue.findFamilyIndices(allocator, instance, physical_device, wsi, transfer_preference),

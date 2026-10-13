@@ -1,7 +1,7 @@
 const vk = @import("vulkan");
 const engine_core = @import("core");
 
-const core = @import("../core.zig");
+const core = @import("../device/core.zig");
 
 const Gpu = engine_core.Gpu;
 

@@ -1,6 +1,6 @@
 const backend = @import("backend.zig");
 pub const Backend = backend.Backend;
-pub const Loader = @import("Loader.zig");
+pub const Loader = @import("device/Loader.zig");
 /// What a window system presenting through this backend supplies: see `Wsi.zig`.
 pub const Wsi = @import("Wsi.zig");
 /// The headless device harness, for tests outside this module (`tests/rendering/golden.zig`). Test
@@ -13,19 +13,19 @@ test {
     // whether it has tests today or not, following `src/engine/root.zig`: naming only the ones that
     // do is how a later test silently runs nowhere.
     _ = @import("backend.zig");
-    _ = @import("common.zig");
-    _ = @import("core.zig");
-    _ = @import("DynamicLibrary.zig");
-    _ = @import("format.zig");
-    _ = @import("Loader.zig");
-    _ = @import("Queue.zig");
-    _ = @import("TransferContext.zig");
     _ = @import("Wsi.zig");
+    _ = @import("device/DynamicLibrary.zig");
+    _ = @import("device/Loader.zig");
+    _ = @import("device/core.zig");
+    _ = @import("device/Queue.zig");
+    _ = @import("renderer/CommandPool.zig");
     _ = @import("renderer/FrameContext.zig");
     _ = @import("renderer/RenderContext.zig");
     _ = @import("renderer/RenderPass.zig");
+    _ = @import("transfer/TransferContext.zig");
     _ = @import("Resources/Buffer.zig");
-    _ = @import("Resources/CommandPool.zig");
+    _ = @import("Resources/format.zig");
+    _ = @import("Resources/GlobalTables.zig");
     _ = @import("Resources/Image.zig");
     _ = @import("Resources/Manager.zig");
     _ = @import("Resources/memory_usage.zig");

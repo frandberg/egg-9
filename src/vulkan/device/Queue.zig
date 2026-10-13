@@ -1,12 +1,32 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const Wsi = @import("Wsi.zig");
-const common = @import("common.zig");
+const Wsi = @import("../Wsi.zig");
 
 handle: vk.QueueProxy,
 family_index: u32,
 timeline: Timeline,
+
+pub const TransferQueuePreference = enum { dedicated, graphics };
+
+pub const env_transfer_queue = "EGG9_TRANSFER_QUEUE";
+
+/// Which queue family uploads are submitted on.
+///
+/// `dedicated` (the default) prefers a family that transfers but does not render — separate DMA
+/// hardware, so copies overlap rendering instead of making the graphics queue stop and wait.
+/// Capability is not what this decides: every graphics and compute family supports transfer too.
+///
+/// `graphics` forces uploads onto the graphics family. That is what happens anyway where no
+/// dedicated family exists, so forcing it *on hardware that has one* is how the shared-family path
+/// gets exercised somewhere other than a machine with no choice.
+pub fn readTransferQueuePreference(environ: *std.process.Environ.Map) !TransferQueuePreference {
+    const raw = environ.get(env_transfer_queue) orelse return .dedicated;
+    const trimmed = std.mem.trim(u8, raw, " \t");
+
+    return std.meta.stringToEnum(TransferQueuePreference, trimmed) orelse
+        error.InvalidTransferQueuePreference;
+}
 
 pub const Timeline = struct {
     semaphore: vk.Semaphore,
@@ -384,7 +404,7 @@ pub fn findFamilyIndices(
     instance: Instance,
     physical_device: vk.PhysicalDevice,
     wsi: ?Wsi,
-    transfer_preference: common.TransferQueuePreference,
+    transfer_preference: TransferQueuePreference,
 ) !FamilyIndices {
     const family_queue_roles = try getQueueFamilyRoles(
         allocator,
@@ -462,7 +482,7 @@ fn getQueueFamilyRoles(
     return family_roles.toOwnedSlice(allocator);
 }
 
-fn calculateQueueFamilyScore(capabilities: Roles, transfer_preference: common.TransferQueuePreference) FamilyScore {
+fn calculateQueueFamilyScore(capabilities: Roles, transfer_preference: TransferQueuePreference) FamilyScore {
     var score = FamilyScore{
         .graphics = 0,
         .present = 0,

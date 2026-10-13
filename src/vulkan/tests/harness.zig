@@ -15,7 +15,7 @@
 const std = @import("std");
 const config = @import("config");
 const Backend = @import("../backend.zig").Backend;
-const Loader = @import("../Loader.zig");
+const Loader = @import("../device/Loader.zig");
 
 /// The headless backend for `cfg`, created on first use and kept for the rest of the process.
 ///

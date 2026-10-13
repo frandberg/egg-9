@@ -228,7 +228,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   dropped at the nearest root.
 - **A module's root holds its facade and its principal type, nothing else** (`root.zig`,
   `backend.zig`). The root is for everything, so nothing specific may live there. `debug_draw.zig`
-  and `time.zig` were added loose at the engine root; `common.zig` and seven more sit at the Vulkan
+  and `time.zig` were added loose at the engine root; `common.zig` and seven more sat at the Vulkan
   backend's.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
   `renderer2d/`, `physics/`, `scene/`, `camera/`, `assets/`, `game/`. A system's directory holds its
@@ -743,9 +743,6 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
 **Next: placement, by the Structure section** — found by auditing every module against it, and
 not yet done. Structure, so none of it waits for the naming pass.
 - **Vulkan backend:**
-  - `core`, `Queue`, `Loader`, `DynamicLibrary`, `TransferContext`, `format` and `common` loose at
-    the root, `common` holding a constant only `Swapchain` uses;
-  - `CommandPool` in `Resources/`, though only the frame side uses it;
   - format questions answered in `RenderPass`, `Texture` and `Image`, and `shaderStages` written
     twice;
   - the backend reading `EGG9_TRANSFER_QUEUE` from the environment, which is the runtime's to read.
@@ -771,7 +768,7 @@ not yet done. Structure, so none of it waits for the naming pass.
 - **Directories that no longer say what they hold:** `core/renderer/` and `vulkan/renderer/`, which
   hold recording.
 - **Names that read as something else:**
-  - `vulkan/core.zig`;
+  - `vulkan/device/core.zig`;
   - the editor's `handles.zig`;
   - `RuntimeContext.present()`, which returns the presentation service.
 - **Second spellings outside the engine:**

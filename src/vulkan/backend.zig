@@ -1,15 +1,14 @@
 const std = @import("std");
 const vk = @import("vulkan");
 const RenderContext = @import("renderer/RenderContext.zig").RenderContext;
-const TransferContext = @import("TransferContext.zig");
-const core = @import("core.zig");
+const TransferContext = @import("transfer/TransferContext.zig");
+const core = @import("device/core.zig");
 const ResourceManager = @import("Resources/Manager.zig").ResourceManager;
 const engine_core = @import("core");
 const math = @import("math");
-const Queue = @import("Queue.zig");
+const Queue = @import("device/Queue.zig");
 const utils = @import("utils");
-const Loader = @import("Loader.zig");
-const common = @import("common.zig");
+const Loader = @import("device/Loader.zig");
 
 const assert = utils.assert;
 const log = std.log.scoped(.vulkan_backend);
@@ -55,7 +54,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             wsi: ?Wsi,
             environ: *std.process.Environ.Map,
         ) !VulkanBackend {
-            const transfer_preference = try common.readTransferQueuePreference(environ);
+            const transfer_preference = try Queue.readTransferQueuePreference(environ);
             var vulkan_core = try VulkanCore.init(allocator, loader, wsi, transfer_preference);
             errdefer vulkan_core.deinit();
 

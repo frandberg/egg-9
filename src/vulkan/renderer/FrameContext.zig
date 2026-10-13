@@ -1,6 +1,6 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const Queue = @import("../Queue.zig");
+const Queue = @import("../device/Queue.zig");
 const Image = @import("../Resources/Image.zig");
 
 const FrameContext = @This();

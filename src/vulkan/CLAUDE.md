@@ -5,9 +5,28 @@ The concrete Vulkan backend implementation of `core`'s GPU interfaces. The root
 principles; `src/core/CLAUDE.md` holds the contract this implements, and `src/glfw/CLAUDE.md`
 the window-system side.
 
+## Layout
+
+The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root.zig`, `backend.zig`
+(`Backend`, the `Gpu.Context` implementation) and `Wsi.zig` (what a window system hands it). Its parts:
+
+- **`device/`** — bringing a device up: `DynamicLibrary` and `Loader` (opening the Vulkan library),
+  `core` (instance, device, VMA) and `Queue` (queue families — chosen by `TransferQueuePreference` —
+  queues, timelines and tickets).
+- **`renderer/`** — the frame side: `RenderContext`, `FrameContext`, `RenderPass`, and the per-frame
+  `CommandPool` only they use.
+- **`transfer/`** — the upload side, apart from frames: `TransferContext`.
+- **`Resources/`** — what the resource manager creates and tracks, the global tables, and `format`,
+  the core ↔ Vulkan conversions only resources ask.
+- **`tests/`** — the device tests and their harness.
+
+**A move from a flat root.** Eight files sat beside `backend.zig` — the device's bring-up, the upload
+path, the format conversions — and `common.zig` held a constant only `Swapchain` read beside the
+transfer-queue preference `Queue` chooses families by; each is where its users are now.
+
 `vulkan/backend.zig` exposes `Backend(config: Gpu.Config)`, which implements
 `core.Gpu.Context` and owns real GPU resources; `vulkan/Resources/` owns lifetime/tracking
-for buffers, images, pipelines, swapchains, etc. `vulkan/Loader.zig` dlopens `libvulkan`/MoltenVK
+for buffers, images, pipelines, swapchains, etc. `vulkan/device/Loader.zig` dlopens `libvulkan`/MoltenVK
 and resolves
 `vkGetInstanceProcAddr` at *runtime* (constructed via `gpu_backend.Bootstrap.init` in
 `src/runtime/Platform/gpu_backend.zig`) — this used to be a build-time concern
@@ -16,7 +35,7 @@ runtime taking over process startup. `Loader.has_loader` records whether a Khron
 opened or an ICD directly (a macOS dist build bundles only MoltenVK): layers and
 `VK_KHR_portability_enumeration` are *loader* features, so both are dropped when it is false —
 requesting either against a bare ICD fails instance creation outright.
-`vulkan/core.zig` heap-allocates the `vki`/`vkd` dispatch tables on purpose: `instance`/`device`
+`vulkan/device/core.zig` heap-allocates the `vki`/`vkd` dispatch tables on purpose: `instance`/`device`
 are proxies holding a pointer to their table, and `VulkanCore` is returned by value then copied
 into `VulkanBackend` and again into `Runtime.gpu` — inline tables would leave those proxies
 pointing at a dead stack slot, which Debug survives on stale memory and Release does not.
@@ -146,7 +165,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   name and `VULKAN_SDK` is deliberately ignored. The SDK ships no loader on Windows (only the
   `vulkan-1.lib` import library), so there is nothing to point at. Layers are unaffected: the
   loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowsLinux`,
-  which bundles no Vulkan library at all. `DynamicLibrary.zig` exists because Zig 0.16 dropped
+  which bundles no Vulkan library at all. `device/DynamicLibrary.zig` exists because Zig 0.16 dropped
   Windows from `std.DynLib`; it delegates to std everywhere else.
 - **The backend is tested against a real device, headless — `zig build test-gpu`.** The root
   `CLAUDE.md`'s `### Testing` holds the tiers; these are the facts that make this module's half work,

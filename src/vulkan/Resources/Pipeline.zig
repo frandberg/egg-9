@@ -2,7 +2,7 @@ const std = @import("std");
 const vk = @import("vulkan");
 
 const engine_core = @import("core");
-const vk_format = @import("../format.zig");
+const vk_format = @import("format.zig");
 
 const Gpu = engine_core.Gpu;
 

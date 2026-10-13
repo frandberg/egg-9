@@ -1,6 +1,6 @@
 const vk = @import("vulkan");
 const math = @import("math");
-const vk_format = @import("../format.zig");
+const vk_format = @import("format.zig");
 
 handle: vk.Image,
 view: vk.ImageView,

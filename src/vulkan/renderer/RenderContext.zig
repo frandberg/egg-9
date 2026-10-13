@@ -4,12 +4,12 @@ const vk = @import("vulkan");
 const engine_core = @import("core");
 const utils = @import("utils");
 
-const core = @import("../core.zig");
+const core = @import("../device/core.zig");
 const RenderPass = @import("RenderPass.zig").RenderPass;
 const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../Resources/Manager.zig").ResourceManager;
-const CommandPool = @import("../Resources/CommandPool.zig");
-const Queue = @import("../Queue.zig");
+const CommandPool = @import("CommandPool.zig");
+const Queue = @import("../device/Queue.zig");
 
 const Gpu = engine_core.Gpu;
 const rendering = engine_core.rendering;

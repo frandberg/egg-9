@@ -1,8 +1,8 @@
 const vk = @import("vulkan");
 const engine_core = @import("core");
 
-const core = @import("../core.zig");
-const vk_format = @import("../format.zig");
+const core = @import("../device/core.zig");
+const vk_format = @import("format.zig");
 const Image = @import("Image.zig");
 const vma = @import("vma");
 const memory_usage = @import("memory_usage.zig");

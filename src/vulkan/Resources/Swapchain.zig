@@ -3,16 +3,17 @@ const vk = @import("vulkan");
 const math = @import("math");
 const utils = @import("utils");
 
-const core = @import("../core.zig");
+const core = @import("../device/core.zig");
 
-const Queue = @import("../Queue.zig");
-const vk_format = @import("../format.zig");
-
-const vulkan_common = @import("../common.zig");
+const Queue = @import("../device/Queue.zig");
+const vk_format = @import("format.zig");
 
 const Image = @import("Image.zig");
 
-const max_swapchain_images = vulkan_common.max_swapchain_images;
+/// How many swapchain images the engine can hold. Independent of frame pacing: the real count is
+/// chosen by the driver from the surface's capabilities, so unlike `max_frames_in_flight` this one
+/// genuinely is a ceiling with live-count bookkeeping behind it.
+const max_swapchain_images = 8;
 
 const Device = vk.DeviceProxy;
 const log = std.log.scoped(.vk_swapchain);

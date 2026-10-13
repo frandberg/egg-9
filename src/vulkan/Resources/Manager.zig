@@ -4,7 +4,7 @@ const math = @import("math");
 
 const engine_core = @import("core");
 const Gpu = engine_core.Gpu;
-const core = @import("../core.zig");
+const core = @import("../device/core.zig");
 const Buffer = @import("Buffer.zig");
 const Image = @import("Image.zig");
 const PipelineLayout = @import("PipelineLayout.zig");
@@ -14,10 +14,10 @@ const Sampler = @import("Sampler.zig");
 const ShaderData = @import("ShaderData.zig");
 const Target = @import("Target.zig");
 const GlobalTables = @import("GlobalTables.zig");
-const Queue = @import("../Queue.zig");
-const TransferContext = @import("../TransferContext.zig");
+const Queue = @import("../device/Queue.zig");
+const TransferContext = @import("../transfer/TransferContext.zig");
 const Swapchain = @import("Swapchain.zig").Swapchain;
-const format = @import("../format.zig");
+const format = @import("format.zig");
 const utils = @import("utils");
 
 const assert = utils.assert;
