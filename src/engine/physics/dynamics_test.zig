@@ -359,7 +359,7 @@ test "moveAndSlide pushes a dynamic crate from the side by velocity, and the ste
     try std.testing.expect(world.get(crate).?.position.x > 1.2);
 }
 
-/// One frame of a platformer, as the sandbox runs it: the game's gravity into `moveAndSlide`, then
+/// One frame of a platformer as a game runs it: the game's gravity into `moveAndSlide`, then
 /// the world's step.
 fn playerFrame(world: *TestWorld, player: physics.BodyHandle, velocity: *Vec2f) !TestWorld.Slide {
     velocity.y -= 9.8 * dt;
@@ -570,12 +570,12 @@ test "a fast dynamic ball does not tunnel through a thin wall" {
     try std.testing.expect(world.get(ball).?.position.x < 1.95);
 }
 
-/// A tiled floor like the sandbox's: separate 1x1 static boxes, tops at y = 0, from x = -5 to 30.
+/// A tiled floor of separate 1x1 static boxes, tops at y = 0, from x = -5 to 30.
 fn addTiledFloor(world: *TestWorld) !void {
     for (0..36) |i| _ = try world.add(box(@as(f32, @floatFromInt(i)) - 5, -0.5, 0.5, 0.5, .static));
 }
 
-/// The sandbox's player, holding right: run speed 6, ground acceleration 60, gravity 30.
+/// A platformer's player, holding right: run speed 6, ground acceleration 60, gravity 30.
 fn runRight(world: *TestWorld, player: physics.BodyHandle, velocity: *Vec2f) !void {
     velocity.x = velocity.x + std.math.clamp(6 - velocity.x, -60 * dt, 60 * dt);
     velocity.y -= 30 * dt;

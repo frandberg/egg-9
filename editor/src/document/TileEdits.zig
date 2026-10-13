@@ -198,7 +198,7 @@ const test_source =
     \\{
     \\  "format": "egg9.tilemap",
     \\  "version": 1,
-    \\  "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+    \\  "atlas": "00000000-0000-4000-8000-0000000000a1",
     \\  "width": 3,
     \\  "height": 1,
     \\  "cell_size": 1,

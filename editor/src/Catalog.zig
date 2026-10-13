@@ -98,10 +98,10 @@ fn byName(comptime Entry: type) fn (void, Entry, Entry) bool {
 test "atlases and tilemaps are listed by name, and nothing else" {
     const registry =
         \\[
-        \\  { "name": "tiles", "uuid": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8", "source_path": "atlases/tiles.json", "metadata": { "atlas": { "color_space": "srgb" } } },
+        \\  { "name": "tiles", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/tiles.json", "metadata": { "atlas": { "color_space": "srgb" } } },
         \\  { "name": "hero", "uuid": "59872d1c-8aad-4abd-8757-748038857e51", "source_path": "textures/hero.png", "metadata": { "texture": { "color_space": "srgb" } } },
-        \\  { "name": "props", "uuid": "0324302d-4214-43ef-87da-0eabe408ae0e", "source_path": "atlases/props.json", "metadata": { "atlas": { "color_space": "srgb" } } },
-        \\  { "name": "ground", "uuid": "4ab7401d-1de6-4e8a-885f-212047676bc6", "source_path": "tilemaps/ground.json", "metadata": { "tilemap": {} } }
+        \\  { "name": "props", "uuid": "00000000-0000-4000-8000-0000000000a2", "source_path": "atlases/props.json", "metadata": { "atlas": { "color_space": "srgb" } } },
+        \\  { "name": "ground", "uuid": "00000000-0000-4000-8000-0000000000a3", "source_path": "tilemaps/ground.json", "metadata": { "tilemap": {} } }
         \\]
     ;
     // From a buffer freed straight after, as the editor reads the file: the catalog must hold nothing
@@ -116,7 +116,7 @@ test "atlases and tilemaps are listed by name, and nothing else" {
     try std.testing.expectEqual(@as(usize, 1), catalog.tilemaps.len);
     try std.testing.expectEqualStrings("tilemaps/ground.json", catalog.tilemaps[0].source_path);
 
-    const tiles = try engine.asset.AtlasHandle.parse("23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8");
+    const tiles = try engine.asset.AtlasHandle.parse("00000000-0000-4000-8000-0000000000a1");
     try std.testing.expectEqualStrings("tiles", find(Atlas, catalog.atlases, tiles).?.name);
     // The texture's uuid is in the registry, but not as an atlas.
     try std.testing.expect(find(Atlas, catalog.atlases, try .parse("59872d1c-8aad-4abd-8757-748038857e51")) == null);

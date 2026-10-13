@@ -34,7 +34,7 @@ pub fn decode(comptime T: type, bytes: []const u8) ?T {
 
 test "a payload is read back from bytes at any alignment" {
     const engine = @import("egg-9");
-    const ref = engine.renderer2d.sprite.SpriteRef{ .atlas = try .parse("23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8"), .name = try .fromText("crate") };
+    const ref = engine.renderer2d.sprite.SpriteRef{ .atlas = try .parse("00000000-0000-4000-8000-0000000000a1"), .name = try .fromText("crate") };
     var buffer: [@sizeOf(engine.renderer2d.sprite.SpriteRef) + 1]u8 align(16) = undefined;
     // One byte in: a `u128` read in place there would be misaligned.
     @memcpy(buffer[1..], std.mem.asBytes(&ref));

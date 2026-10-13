@@ -38,7 +38,7 @@ pub const Context = struct {
 /// The registry this invocation acts on: `--registry=<path>` when given, else the nearest
 /// `registry.json` at or above the working directory.
 ///
-/// The upward search is what makes the installed binary usable on its own — `cd sandbox/assets` and
+/// The upward search is what makes the installed binary usable on its own — `cd` into the asset tree and
 /// every command finds the registry with no flag. It is also why asset paths tab-complete: you are
 /// standing in the anchor, so the shell can see the tree the stored paths are relative to.
 ///
@@ -244,9 +244,9 @@ test "the anchor is the directory the registry lives in" {
     const nested: Context = .{
         .allocator = undefined,
         .io = undefined,
-        .registry_path = "sandbox/assets/registry.json",
+        .registry_path = "game/assets/registry.json",
     };
-    try std.testing.expectEqualStrings("sandbox/assets", nested.anchor());
+    try std.testing.expectEqualStrings("game/assets", nested.anchor());
 
     // A bare filename anchors on the working directory rather than producing an empty prefix.
     const bare: Context = .{

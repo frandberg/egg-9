@@ -271,13 +271,13 @@ test "a scale that is not positive is refused, on read and on write" {
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
     const zero =
-        \\[{"name": "page", "uuid": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8", "source_path": "atlases/page.json",
+        \\[{"name": "page", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/page.json",
         \\  "metadata": {"atlas": {"color_space": "srgb", "pixels_per_unit": 0}}}]
     ;
     try std.testing.expectError(error.InvalidPixelsPerUnit, Registry.parse(arena.allocator(), zero));
 
     const fine =
-        \\[{"name": "page", "uuid": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8", "source_path": "atlases/page.json",
+        \\[{"name": "page", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/page.json",
         \\  "metadata": {"atlas": {"color_space": "srgb"}}}]
     ;
     var registry = try Registry.parse(arena.allocator(), fine);

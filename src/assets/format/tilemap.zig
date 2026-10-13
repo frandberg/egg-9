@@ -9,7 +9,7 @@
 //!   "height": 2,
 //!   "cell_size": 1,
 //!   "palette": [
-//!     { "sprite": "ground_top", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } }
+//!     { "sprite": "ground", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } }
 //!   ],
 //!   "cells": [
 //!     1, 1, 0,
@@ -231,12 +231,12 @@ const test_tilemap =
     \\{
     \\  "format": "egg9.tilemap",
     \\  "version": 1,
-    \\  "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+    \\  "atlas": "00000000-0000-4000-8000-0000000000a1",
     \\  "width": 3,
     \\  "height": 2,
     \\  "cell_size": 0.5,
     \\  "palette": [
-    \\    { "sprite": "ground_top", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } },
+    \\    { "sprite": "ground", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } },
     \\    { "sprite": "flower \"quoted\"", "solid": false, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } },
     \\    { "sprite": "plank", "solid": true, "one_way": true, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0.625 } }
     \\  ],
@@ -256,7 +256,7 @@ test "a tilemap parses, reads by cell, and writes back byte for byte" {
     try std.testing.expectEqual(@as(u32, 3), map.width);
     try std.testing.expectEqual(@as(f32, 0.5), map.cell_size);
     // Row 0 is the top row: the file's first line.
-    try std.testing.expectEqualStrings("ground_top", map.tile(0, 0).?.sprite);
+    try std.testing.expectEqualStrings("ground", map.tile(0, 0).?.sprite);
     try std.testing.expectEqualStrings("flower \"quoted\"", map.tile(1, 0).?.sprite);
     try std.testing.expectEqual(null, map.tile(2, 0));
     try std.testing.expectEqual(null, map.tile(0, 1));
@@ -296,8 +296,8 @@ test "a tilemap written before one-way tiles and cell sizes reads them as solid 
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const map = try parse(arena_state.allocator(),
-        \\{"format":"egg9.tilemap","version":1,"atlas":"23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8","width":1,"height":1,
-        \\ "palette":[{"sprite":"ground_top","solid":true}],"cells":[1]}
+        \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":1,"height":1,
+        \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1]}
     );
     const entry = map.tile(0, 0).?;
     try std.testing.expect(entry.solid and !entry.one_way and entry.inset.isZero());
@@ -305,15 +305,15 @@ test "a tilemap written before one-way tiles and cell sizes reads them as solid 
 }
 
 test "a malformed tilemap is rejected by name" {
-    const atlas = "\"atlas\":\"23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8\"";
+    const atlas = "\"atlas\":\"00000000-0000-4000-8000-0000000000a1\"";
     const palette = "\"palette\":[{\"sprite\":\"a\"}]";
     try expectRejected(error.NotATilemapFile, "[]");
     try expectRejected(error.NotATilemapFile, "{\"format\":\"egg9.scene\",\"version\":1}");
     try expectRejected(error.UnsupportedTilemapVersion, "{\"format\":\"egg9.tilemap\",\"version\":2}");
-    try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"platformer\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
+    try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"tiles\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     // Well-formed hex, but version 1, then the wrong variant: what `Uuid.parse` refuses.
-    try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"23d87d0e-cb5a-1e3e-b8c0-63e03bee5ff8\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
-    try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"23d87d0e-cb5a-4e3e-78c0-63e03bee5ff8\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
+    try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"00000000-0000-1000-8000-0000000000a1\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
+    try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"00000000-0000-4000-7000-0000000000a1\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapEmpty, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":0,\"height\":1," ++ palette ++ ",\"cells\":[]}");
     // Every cell would land on one point, or the grid would turn inside out.
     try expectRejected(error.TilemapCellSizeInvalid, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"cell_size\":0," ++ palette ++ ",\"cells\":[1]}");

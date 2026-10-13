@@ -184,7 +184,7 @@ fn testMap(comptime rows: []const []const u8) Map {
         break :blk result;
     };
     return .{
-        .atlas = "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+        .atlas = "00000000-0000-4000-8000-0000000000a1",
         .width = width,
         .height = rows.len,
         .palette = &test_palette,
@@ -242,7 +242,7 @@ test "random maps are covered exactly" {
     for (0..200) |_| {
         for (&cells) |*cell| cell.* = random.uintLessThan(u16, test_palette.len + 1);
         const map = Map{
-            .atlas = "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+            .atlas = "00000000-0000-4000-8000-0000000000a1",
             .width = 12,
             .height = 9,
             .palette = &test_palette,
@@ -290,8 +290,8 @@ test "a plank's body is the top of its cell and lets things up through it" {
     defer std.testing.allocator.free(descs);
     try std.testing.expectEqual(@as(usize, 1), descs.len);
     const collider = descs[0].desc.collider;
-    // The sandbox's planks as entities had exactly this collider: half a cell wide per cell, 3/16 tall,
-    // its centre 5/16 above the cell's.
+    // The top three eighths of the two cells, merged: half a cell wide per cell, 3/16 tall, its centre
+    // 5/16 above the cell's.
     try std.testing.expectEqual(math.Vec2f{ .x = 1, .y = 0.1875 }, collider.shape.box.half_extents);
     try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0.3125 }, collider.offset);
     try std.testing.expect(descs[0].desc.one_way);

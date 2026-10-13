@@ -89,7 +89,7 @@ fn placeTile(base: Renderer2D.Quad, cells: math.Grid, x: u32, y: u32) Renderer2D
 test "a map's tiles are one per filled cell, behind what stands at their depth" {
     // Ground, grass, nothing, ground: three filled cells.
     const map = Map{
-        .atlas = "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+        .atlas = "00000000-0000-4000-8000-0000000000a1",
         .width = 2,
         .height = 2,
         .palette = &.{ .{ .sprite = "ground", .solid = true }, .{ .sprite = "grass" } },
