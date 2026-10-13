@@ -82,13 +82,19 @@ pub const Transform = struct {
     ///
     /// Added after files existed, so it defaults to `{1, 1}` and every file written before it loads
     /// unchanged. It used to be left out on purpose — "a sprite's size comes from its art and a
-    /// collider's from its own shape" — and both halves still hold: the art's size is
-    /// `world_per_pixel`, the shape's its own extents. Scale is the third thing, an authored choice
+    /// collider's from its own shape" — and both halves still hold: the art's size is its
+    /// `pixels_per_unit`, the shape's its own extents. Scale is the third thing, an authored choice
     /// about *this* entity, which an editor's scale handle has to have somewhere to write.
     scale: math.Vec2f = .{ .x = 1, .y = 1 },
 
     pub fn xy(self: Transform) math.Vec2f {
         return .{ .x = self.position.x, .y = self.position.y };
+    }
+
+    /// The same placement as a `math.Transform2D`, depth included — for maths written against that
+    /// type: a grid's placement, a quad's.
+    pub fn transform2D(self: Transform) math.Transform2D {
+        return .{ .translation = self.position, .rotation = self.rotation, .scale = self.scale };
     }
 };
 

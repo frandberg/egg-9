@@ -97,56 +97,11 @@ pub fn solidRects(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
     return rects.toOwnedSlice(allocator);
 }
 
-/// Where a point given in cells — `(x, y)`, row 0 at the top, cell centres on whole numbers — lands
-/// in the world under the entity's transform: scaled, then turned, then moved.
-pub fn cellToWorld(transform: scene.Transform, cell_size: f32, x: f32, y: f32) math.Vec2f {
-    return grid(transform, cell_size).apply(.{ .x = x, .y = -y });
-}
-
-/// Where a world point lands in cells — fractional, cell centres on whole numbers, row 0 at the top:
-/// `cellToWorld` inverted. Rounded, it is the cell under a point (`cellAt`): under the player's feet,
-/// under the cursor.
-pub fn worldToCell(transform: scene.Transform, cell_size: f32, point: math.Vec2f) math.Vec2f {
-    const local = grid(transform, cell_size).applyInverse(point);
-    // y counts down in cells.
-    return .{ .x = local.x, .y = -local.y };
-}
-
-/// The map's grid as a transform: a cell is one unit of it, before the entity's own scale.
-fn grid(transform: scene.Transform, cell_size: f32) math.Transform2D {
-    return .{
-        .translation = transform.position,
-        .scale = .{ .x = cell_size * transform.scale.x, .y = cell_size * transform.scale.y },
-        .rotation = transform.rotation,
-    };
-}
-
-/// The cell under a world point, or `null` outside the map.
-pub fn cellAt(map: *const Map, transform: scene.Transform, cell_size: f32, point: math.Vec2f) ?struct { x: u32, y: u32 } {
-    const cell = worldToCell(transform, cell_size, point);
-    const x = @round(cell.x);
-    const y = @round(cell.y);
-    if (!(x >= 0 and y >= 0 and x < @as(f32, @floatFromInt(map.width)) and y < @as(f32, @floatFromInt(map.height)))) return null;
-    return .{ .x = @intFromFloat(x), .y = @intFromFloat(y) };
-}
-
-/// The rectangle a tilemap covers, empty cells included, as the transform of a unit quad: the map's
-/// extent — a level's bounds, a camera's limits, an outline or a pick of the map as one thing.
-pub fn bounds(map: *const Map, component: Tilemap, transform: scene.Transform) math.Transform2D {
-    const centre = cellToWorld(
-        transform,
-        component.cell_size,
-        @as(f32, @floatFromInt(map.width - 1)) / 2,
-        @as(f32, @floatFromInt(map.height - 1)) / 2,
-    );
-    return .{
-        .translation = .{ .x = centre.x, .y = centre.y, .z = transform.position.z },
-        .rotation = transform.rotation,
-        .scale = .{
-            .x = @as(f32, @floatFromInt(map.width)) * component.cell_size * transform.scale.x,
-            .y = @as(f32, @floatFromInt(map.height)) * component.cell_size * transform.scale.y,
-        },
-    };
+/// The map's grid in the world: cell (0, 0)'s centre on the entity's position, a cell `cell_size` of
+/// its units, turned and stretched with it (`math.Grid`) — where a cell is, the cell under a point
+/// (under the player's feet, under the cursor), the map's extent.
+pub fn grid(component: Tilemap, transform: scene.Transform) math.Grid {
+    return .{ .placement = transform.transform2D(), .pitch = component.cell_size };
 }
 
 /// A body one merged rectangle of tiles makes: its authored description, and where in the world its
@@ -164,6 +119,7 @@ pub const TileBody = struct {
 pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: Tilemap, transform: scene.Transform) ![]TileBody {
     const rects = try solidRects(allocator, map);
     defer allocator.free(rects);
+    const cells = grid(component, transform);
     const result = try allocator.alloc(TileBody, rects.len);
     for (rects, result) |rect, *body| {
         const w: f32 = @floatFromInt(rect.w);
@@ -171,7 +127,7 @@ pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: Tilemap,
         const inset = rect.inset;
         // A rectangle's centre in cells is halfway along it, counted from its first cell's centre.
         body.* = .{
-            .position = cellToWorld(transform, component.cell_size, @as(f32, @floatFromInt(rect.x)) + (w - 1) / 2, @as(f32, @floatFromInt(rect.y)) + (h - 1) / 2),
+            .position = cells.cellToWorld(@as(f32, @floatFromInt(rect.x)) + (w - 1) / 2, @as(f32, @floatFromInt(rect.y)) + (h - 1) / 2),
             .desc = .{
                 .collider = .{
                     .shape = .{ .box = .{ .half_extents = .{
@@ -238,18 +194,18 @@ pub fn buildQuads(
             .scale = transform.scale,
         });
     }
-    return tileQuads(allocator, palette, map, component.cell_size, transform);
+    return tileQuads(allocator, palette, map, grid(component, transform));
 }
 
 /// One quad per filled cell, from the palette resolved at the origin: `buildQuads` once the assets
 /// have answered, so it is tested without a device.
-fn tileQuads(allocator: std.mem.Allocator, palette: []const Renderer2D.Quad, map: *const Map, cell_size: f32, transform: scene.Transform) ![]Renderer2D.Quad {
+fn tileQuads(allocator: std.mem.Allocator, palette: []const Renderer2D.Quad, map: *const Map, cells: math.Grid) ![]Renderer2D.Quad {
     var quads: std.ArrayList(Renderer2D.Quad) = .empty;
     errdefer quads.deinit(allocator);
     for (0..map.height) |y| for (0..map.width) |x| {
         const cell = map.cells[y * map.width + x];
         if (cell == 0) continue;
-        var quad = placeTile(palette[cell - 1], transform, cell_size, @intCast(x), @intCast(y));
+        var quad = placeTile(palette[cell - 1], cells, @intCast(x), @intCast(y));
         quad.sort_order = backdrop_sort_order;
         try quads.append(allocator, quad);
     };
@@ -258,17 +214,17 @@ fn tileQuads(allocator: std.mem.Allocator, palette: []const Renderer2D.Quad, map
 
 /// A palette quad resolved at the origin, moved to cell `(x, y)`. Its own translation is the sprite's
 /// trim offset, which turns with the map like everything else.
-fn placeTile(base: Renderer2D.Quad, transform: scene.Transform, cell_size: f32, x: u32, y: u32) Renderer2D.Quad {
-    const centre = cellToWorld(transform, cell_size, @floatFromInt(x), @floatFromInt(y));
+fn placeTile(base: Renderer2D.Quad, cells: math.Grid, x: u32, y: u32) Renderer2D.Quad {
+    const centre = cells.cellToWorld(@floatFromInt(x), @floatFromInt(y));
     const offset = base.transform.translation;
-    const turned = math.rotate(.{ .x = offset.x, .y = offset.y }, transform.rotation);
+    const turned = math.rotate(.{ .x = offset.x, .y = offset.y }, cells.placement.rotation);
     var quad = base;
     quad.transform.translation = .{
         .x = centre.x + turned.x,
         .y = centre.y + turned.y,
-        .z = transform.position.z + offset.z,
+        .z = cells.placement.translation.z + offset.z,
     };
-    quad.transform.rotation = base.transform.rotation + transform.rotation;
+    quad.transform.rotation = base.transform.rotation + cells.placement.rotation;
     return quad;
 }
 
@@ -413,20 +369,6 @@ test "a plank's body is the top of its cell and lets things up through it" {
     try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0 }, descs[0].position);
 }
 
-test "a world point maps back to its cell under a moved, turned, scaled and flipped map" {
-    const transform = scene.Transform{ .position = .{ .x = 3, .y = -2, .z = 0 }, .rotation = 0.7, .scale = .{ .x = -1.5, .y = 2 } };
-    const point = cellToWorld(transform, 0.5, 4, 2);
-    const back = worldToCell(transform, 0.5, point);
-    try std.testing.expectApproxEqAbs(@as(f32, 4), back.x, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 2), back.y, 1e-4);
-
-    const map = testMap(&.{ "#####", "#####", "#####" });
-    const cell = cellAt(&map, transform, 0.5, point).?;
-    try std.testing.expectEqual(@as(u32, 4), cell.x);
-    try std.testing.expectEqual(@as(u32, 2), cell.y);
-    try std.testing.expectEqual(null, cellAt(&map, transform, 0.5, cellToWorld(transform, 0.5, 5, 0)));
-}
-
 test "bodies sit on their cells under a moved and turned map" {
     var world = physics.World(u32).init(std.testing.allocator);
     defer world.deinit();
@@ -461,7 +403,6 @@ test "a scaled map spreads its cells and grows its bodies with the scale" {
     // One 2×1 run, on a map stretched 2× across and 3× up.
     const map = testMap(&.{"##"});
     const transform = scene.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 3 } };
-    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = -3 }, cellToWorld(transform, 1, 1, 1));
 
     const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, transform, 1);
     defer std.testing.allocator.free(handles);
@@ -475,7 +416,7 @@ test "a map's tiles are one per filled cell, behind what stands at their depth" 
     const map = testMap(&.{ "#~", " #" });
     var palette: [test_palette.len]Renderer2D.Quad = undefined;
     for (&palette) |*quad| quad.* = .{ .transform = .identity, .texture = .next() };
-    const quads = try tileQuads(std.testing.allocator, &palette, &map, 1, .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } });
+    const quads = try tileQuads(std.testing.allocator, &palette, &map, .{ .placement = .{ .translation = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 } });
     defer std.testing.allocator.free(quads);
 
     try std.testing.expectEqual(@as(usize, 3), quads.len);
@@ -490,7 +431,7 @@ test "a tile is placed on its cell, its trim offset turning with the map" {
         .texture = .next(),
     };
     const transform = scene.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.4 }, .rotation = std.math.pi / 2.0 };
-    const quad = placeTile(base, transform, 1, 3, 1);
+    const quad = placeTile(base, grid(.{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, transform), 3, 1);
     // Cell (3, 1) is 3 right and 1 down locally; turned a quarter: 1 right and 3 up. The offset
     // (0.25, 0) turns to (0, 0.25).
     try std.testing.expectApproxEqAbs(@as(f32, 2), quad.transform.translation.x, 1e-5);

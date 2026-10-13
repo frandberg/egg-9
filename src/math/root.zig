@@ -17,6 +17,8 @@ pub const Mat4f = Matrix.Mat4f;
 
 pub const Dimension = Geometry.Dimension;
 pub const Transform2D = Transform.Transform2D;
+/// A grid of cells placed in the world, rows counting down — where a tilemap's cells are. See `Grid.zig`.
+pub const Grid = @import("Grid.zig");
 /// A 2D vector turned anticlockwise by an angle in radians — the one place a turn is written.
 pub const rotate = Transform.rotate;
 
@@ -50,4 +52,5 @@ test {
     _ = @import("Vector.zig");
     _ = @import("Matrix.zig");
     _ = @import("Transform.zig");
+    _ = @import("Grid.zig");
 }

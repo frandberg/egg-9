@@ -198,7 +198,7 @@ pub const Game = struct {
             const bodies = try engine.tilemap.addBodies(EntityHandle, allocator, &physics, map, component, transform, handle);
             allocator.free(bodies);
 
-            for (engine.tilemap.bounds(map, component, transform).corners()) |corner| level_bounds = level_bounds.extend(corner);
+            for (engine.tilemap.grid(component, transform).bounds(map.width, map.height).corners()) |corner| level_bounds = level_bounds.extend(corner);
         }
 
         var poses: [3]math.Rectf = undefined;

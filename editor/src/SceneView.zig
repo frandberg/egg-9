@@ -424,7 +424,8 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
     const map = document.tile_edits.get(target.tilemap.map) orelse return false;
     const io = ig.getIO().?;
     const world = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
-    const cell = engine.tilemap.cellAt(map.current(), target.transform, target.tilemap.cell_size, world);
+    const cells = engine.tilemap.grid(target.tilemap, target.transform);
+    const cell = cells.cellAt(world, map.current().width, map.current().height);
     const erasing = ig.isMouseDown(.right) or io.key_shift;
 
     if (self.viewport.hovered and (ig.isMouseClicked(.left) or ig.isMouseClicked(.right))) try document.beginStroke(target.tilemap.map);
@@ -435,12 +436,11 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
     if (cell) |at| {
         const x: f32 = @floatFromInt(at.x);
         const y: f32 = @floatFromInt(at.y);
-        const size = target.tilemap.cell_size;
         const corners = [4]math.Vec2f{
-            engine.tilemap.cellToWorld(target.transform, size, x - 0.5, y - 0.5),
-            engine.tilemap.cellToWorld(target.transform, size, x + 0.5, y - 0.5),
-            engine.tilemap.cellToWorld(target.transform, size, x + 0.5, y + 0.5),
-            engine.tilemap.cellToWorld(target.transform, size, x - 0.5, y + 0.5),
+            cells.cellToWorld(x - 0.5, y - 0.5),
+            cells.cellToWorld(x + 0.5, y - 0.5),
+            cells.cellToWorld(x + 0.5, y + 0.5),
+            cells.cellToWorld(x - 0.5, y + 0.5),
         };
         self.outline(draw_list, &corners, if (erasing) theme.collider else theme.selection, 2);
     }

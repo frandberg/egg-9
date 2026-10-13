@@ -33,7 +33,7 @@ else. If something the sandbox needs isn't reachable through
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
   conversion, the input fold's edges and focus rules, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
-  maths and the one rotation, component scene save/load round-trips and queries through `engine.scene` and every rule
+  maths, the one rotation and the grid, component scene save/load round-trips and queries through `engine.scene` and every rule
   of what a scene may hold, debug lines and shape outlines, an app initialised where it lives, tilemap collider
   merging and placement, the bounded inline containers, the generational slot map, each platform's settings directory, the asset manager loading a scene and a
   tilemap headless from a real artifact root, the asset pipeline end to end on its own fixtures
@@ -389,7 +389,7 @@ made, and add a line here with it.
 
 - **The engine is a library shared by games and the editor; nothing in it is editor-specific.** A
   helper the editor motivated belongs in the engine only if a game would plausibly call it too —
-  `tilemap.cellAt` (the tile under the player), `PanZoom`'s anchor (a map view's zoom),
+  `math.Grid.cellAt` (the tile under the player), `PanZoom`'s anchor (a map view's zoom),
   `Scene.insertCopies` (prefab instancing). Editor behaviour stays in `editor/` even when it looks
   generic: drawing an authored scene without its game, picking rules, carrying an edit across a
   selection, pausing and stepping a hosted game, serving a hosted game edited assets. Engine docs
@@ -747,7 +747,7 @@ not yet done. Structure, so none of it waits for the naming pass.
   - `sprite/` and `tilemap/` at the systems' level instead of under `renderer2d/`;
   - `Tilemap` one component holding two systems' data (drawing's `map` and `cell_size`, physics'
     `layer`, `mask` and `friction`);
-  - the tilemap's drawing, bodies and grid in one file;
+  - the tilemap's drawing and bodies in one file;
   - the camera's NDC-to-world map in `BackgroundPass`;
   - the root namespace's utilities and second spellings (`SlotMap`, `SlotHandle`, `Bounded*`,
     `Color`, `Frame`, `CommandBuffer`, `Atlas`, `Tilemap`, and `Sprite`/`SpriteRef` outside

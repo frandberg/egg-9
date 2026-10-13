@@ -6,7 +6,7 @@
 //! that anything showing a scene without its game would want it. But what it does is interpret the
 //! scene a second time, imitating the game's interpretation, and the picking, outlining and caching on
 //! top are editor choices; nothing a game does needs it. It is built on the per-component engine
-//! functions every host shares — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`bounds`,
+//! functions every host shares — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`grid`,
 //! `BodyDesc.placed`.
 //!
 //! **Stacked as a game stacks them, with nothing to imitate.** Which of two things at one depth is on
@@ -154,7 +154,7 @@ pub fn SceneDrawing(comptime Components: type) type {
             defer self.allocator.free(bodies);
             tiles.bodies = try self.allocator.alloc(physics.Placed, bodies.len);
             for (tiles.bodies, bodies) |*placed, body| placed.* = body.desc.placed(body.position, tiles.transform.rotation, tiles.transform.scale);
-            tiles.bounds = tilemaps.bounds(map, tiles.component, tiles.transform);
+            tiles.bounds = tilemaps.grid(tiles.component, tiles.transform).bounds(map.width, map.height);
         }
 
         /// Why a tilemap entity drew nothing, if it did not.

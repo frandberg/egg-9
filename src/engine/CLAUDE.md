@@ -459,7 +459,7 @@ keeps one out: it decides something only the game can — which is why there is 
 - **There is no engine type for drawing an authored scene without its game.** `SceneDrawing` was one
   here, and it moved to the editor (`editor/src/SceneDrawing.zig`): it interprets the scene a second
   time, imitating the game, and its picking, outlining and caching are editor choices. The pieces any
-  host shares stay here, per component — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`bounds`,
+  host shares stay here, per component — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`grid`,
   `BodyDesc.placed`, `Transform2D.contains`.
 - **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
@@ -986,10 +986,12 @@ side belongs under `renderer2d/`.
   entity. Layer, mask and friction are on the component. `bodies` is separate so an editor outlines
   exactly what the game collides with — it used to outline whole cells. Its collider is in the map's
   own frame and unscaled; `addFromDesc` applies the transform's scale and turn as for any entity.
-- **`worldToCell`/`cellAt` invert `cellToWorld`** — what a tile brush needs to find the cell under the
-  cursor, through a moved, turned, scaled or flipped map. **`bounds`** is the rectangle the whole map
-  covers, empty cells included, as a unit-quad transform: what an editor outlines and picks against.
-  Both were editor code first.
+- **Where a cell is, is `math.Grid`'s** (`tilemap.grid(component, transform)` builds the map's):
+  `cellToWorld`, its inverse `worldToCell`, `cellAt` (the tile under the player, under a brush's
+  cursor) and `bounds` (the rectangle the whole map covers, empty cells included, as a unit-quad
+  transform), through a moved, turned, scaled or flipped map. **A move, by the root Structure section:**
+  the grid was this file's, while drawing, collision, a brush and a game all place cells — so it is
+  the maths below them, answered once. `cellAt` and `bounds` were editor code first.
 - **`buildQuads`** resolves each palette entry once through an `AssetSet` and places a copy per cell —
   one lookup per tile kind rather than per cell, and an unknown sprite name logged once. Tiles are
   drawn at their atlas's scale (`pixels_per_unit`), like every other sprite, and behind whatever
