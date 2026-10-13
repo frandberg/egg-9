@@ -28,19 +28,20 @@ else. If something the sandbox needs isn't reachable through
 - `zig build sandbox` — build and run the sandbox app.
 - `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
   `assets/scenes/level.json` in place; `-DEditorScene=<path>` picks another scene source.
-- `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math`, `asset_tool`/`asset_ops`,
+- `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math`, `application`, `asset_tool`/`asset_ops`,
   asset-manager and `imgui_integration` tests (registry/manifest/atlas/tilemap JSON round-trips, uuid parsing, the artifact-path scheme, the default
   asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
   conversion, the input fold's edges and focus rules, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
-  maths, component scene save/load round-trips and queries through `engine.scene`, tilemap collider
+  maths and the one rotation, component scene save/load round-trips and queries through `engine.scene` and every rule
+  of what a scene may hold, debug lines and shape outlines, an app initialised where it lives, tilemap collider
   merging and placement, the bounded inline containers, the generational slot map, each platform's settings directory, the asset manager loading a scene and a
   tilemap headless from a real artifact root, the asset pipeline end to end on its own fixtures
   (`tests/assets/`: the real `createArtifacts` and `createManifest`, every manifest entry opened and its
   bytes checked — SPIR-V, PNG), the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
   ImGui viewports' mapping and drag payloads, the log ring, and the editor's own logic in
-  `editor/src/tests.zig` — selection, history, the clipboard, the grid, tile edits and the overlay
-  that serves them, the play session, carrying an edit across a selection). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
+  `editor/src/tests.zig` — selection, history, the clipboard, the grid, framing, picking's ranking,
+  tile edits and the overlay that serves them, the play session, carrying an edit across a selection). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   modules to `addTests` in `build.zig` as they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
@@ -603,8 +604,9 @@ knowledge it is.
 - **One drawing of a scene:**
   - one `AssetSet` for every kind;
   - scenes kept in uuid order;
-  - `SceneDrawing` for showing an authored scene in the order a game draws it;
-  - `game.Hosted` for a hosted game's input and pause.
+  - `SceneDrawing` for showing an authored scene in the order a game draws it (since moved to the
+    editor, and the order is the renderer's key now);
+  - `game.Hosted` for a hosted game's input and pause (the pause since moved to the editor).
 - **Moves:**
   - value walks to `engine.scene`;
   - the gizmo's matrices to `imgui.gizmo`;
@@ -614,8 +616,53 @@ knowledge it is.
   - the app's fixed time step.
 
 Every move kept its tests, and the sandbox's 120-frame body probe stayed byte-identical throughout.
-**Not done, and why:**
-- Per-game editor settings and bundle id.
+Per-game editor settings and a bundle id were left for later; they are in the next pass below.
+
+Also done: **the structure pass** — boundaries, ownership and rules where conventions were kept by
+hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
+- **The program around a game.** The runtime↔app contract is the `application` module and the
+  default shell the `shell` module (above). Apps and games initialise in place (`onInit(self: *App,
+  …)`, `init(self: *Game, …)`), so either may point into itself. `App.create` takes the install kind.
+  `vulkan_glfw_integration` is the one place the two backends meet, and GLFW starts after the Vulkan
+  loader, so it uses ours.
+- **The editor owns its state, and editor code left the engine.** Parts that own what they hold
+  (`Document`, `SceneView`, `PlaySession`, panels); `SceneDrawing`, `componentOfType`,
+  `canonicalCopy`, `copyChanged` and `Hosted`'s pause moved to the editor by the shared-library rule
+  (design principles). Loaded assets are immutable again: `TileEdits` serves the painted maps through
+  an `Assets` overlay, and `AssetEdits` went. `Viewport`, drag payloads and the log ring moved to
+  shared modules; inspector overrides hand fields back to reflection.
+- **How a scene draws.** `AssetSet` is ownership only and sprites resolve in `engine.sprite`. The
+  art's scale and filter are its metadata (`pixels_per_unit`, `filter`), per quad. Equal-depth
+  stacking is a renderer key (`Quad.sort_order`, tiles the backdrop), so the editor stacks as Play
+  does with nothing to imitate — checked over all 221 equal-depth pairs in the level. `game.Art` went,
+  and the editor opens framed on the scene.
+- **Shared vocabulary.** One generational container (`utils.SlotMap`) for live entities, physics
+  bodies and staged writes; live handles refuse to be saved by their own `live_only` declaration,
+  and the serializer's rules are one tested walk. One rotation (`math.rotate`, `Transform2D.apply`).
+  Key names live with input; `Input` is a view of `InputState`, with key sets.
+- **Robustness and the sandbox.** Debug drawing through the renderer (`engine.debug_draw`, solid
+  quads). Atomic saves. The sandbox has no tools of its own; the pipeline's fixtures and their test
+  live in `tests/assets/`.
+- **Reversals, each recorded where it applies:** the editor as namespaces over one struct; "an app's
+  state is moved after `onInit`"; assets edited in place (`AssetEdits`); "no second user yet" for the
+  editor's generic parts; one filter per renderer; "tiles first" as a submission convention;
+  `Input`'s vtable "kept for replays"; "these cannot be unit tests" for the serializer's rules.
+- **Checked** by the sandbox's 120-frame body probe, byte-identical after every commit; its
+  first-frame quads, identical but for the new fields (every quad `nearest`, tiles at order −1);
+  editor probes for play, the gizmo, the brush, undo and save; and each new test inverted once.
+
+**The next pass — naming, layout and residue, deliberately left out of the structure pass:**
+- **Casing and directories.** File names against the type/namespace rule (`sprite/sprites.zig` beside
+  `Sprite.zig`, `tilemap/tilemaps.zig`), and directories whose names no longer say what is in them.
+- **Loose files and facade duplicates.** `engine/root.zig` re-exports that restate another spelling
+  (`SlotMap` and `utils`, `Input` and `core`), `time.zig` and `debug_draw.zig` loose at the top, and
+  `RuntimeContext.present()`, which reads as presenting a frame and returns the presentation service.
+- **Residue and docs drift.** `BatchRenderer` named in the sprite shaders' comments, `utils/root.zig`'s
+  unused `std`, history paragraphs in this file that read as current, and comments describing a
+  general helper by its one caller.
+- **The editor's knowledge of its game.** `place()` puts a dropped entity at depth 0 with a comment
+  about what the sandbox draws; the settings directory is `egg-9` for every app; per-game editor
+  settings and a bundle id.
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — the manager reloading its
 own files when they change, which needs no app interface — and
