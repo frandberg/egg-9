@@ -4,7 +4,7 @@
 
 const core = @import("core");
 const application = @import("application");
-const integration = @import("Platform/integration.zig");
+const integration = @import("../Platform/integration.zig");
 
 pub fn create(comptime Runtime: type, comptime config: application.Config, runtime: *Runtime) application.Presentation {
     if (config.gpu == null or !comptime config.gpu.?.enablePresentation() or config.window_system == null) {

@@ -1,5 +1,6 @@
-//! Where an installation's assets live. The `core.Assets` adapter is the manager's own
-//! (`AssetManager.Manager.assets`).
+//! Where an installation's assets live: the root the manager is handed at startup. The asset
+//! manager's input, so beside it — it sat loose at the runtime's root as `assets.zig`, once the home of
+//! the `core.Assets` adapter, which is the manager's own now (`Manager.assets`).
 
 const std = @import("std");
 const install_options = @import("install_options");

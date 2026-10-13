@@ -4,11 +4,11 @@ const config_module = @import("config");
 const application = @import("application");
 const window_system_backend = @import("Platform/window_system_backend.zig");
 const gpu_backend = @import("Platform/gpu_backend.zig");
-const presentation = @import("presentation.zig");
-const assets = @import("assets.zig");
+const presentation = @import("presentation/presentation.zig");
+const install_root = @import("AssetManager/install_root.zig");
 const AssetManager = @import("AssetManager/Manager.zig").Manager;
 const shutdown = @import("shutdown.zig");
-const SurfacePairs = @import("SurfacePairs.zig");
+const SurfacePairs = @import("presentation/SurfacePairs.zig");
 const integration = @import("Platform/integration.zig");
 const InputState = core.InputState;
 
@@ -130,7 +130,7 @@ pub fn Runtime(comptime config: Config) type {
             errdefer shutdown.uninstall(&runtime.shutdown, &runtime.is_running);
 
             {
-                const asset_root = try assets.rootPath(allocator, io);
+                const asset_root = try install_root.rootPath(allocator, io);
                 defer allocator.free(asset_root);
                 runtime.asset_manager = try AssetManager(config).init(
                     allocator,

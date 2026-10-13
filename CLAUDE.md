@@ -743,7 +743,6 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
 **Next: placement, by the Structure section** — found by auditing every module against it, and
 not yet done. Structure, so none of it waits for the naming pass.
 - **Runtime:**
-  - `assets.zig`, `presentation.zig` and `SurfacePairs.zig` loose at the root;
   - its test root importing the engine for `AssetSet` and scene tests, which cross modules and belong
     in `tests/`.
 - **Elsewhere:**

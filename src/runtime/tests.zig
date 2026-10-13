@@ -4,5 +4,5 @@
 
 test {
     _ = @import("AssetManager/Manager.zig");
-    _ = @import("SurfacePairs.zig");
+    _ = @import("presentation/SurfacePairs.zig");
 }

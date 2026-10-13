@@ -62,7 +62,7 @@ pub fn GpuBackend(
             };
         }
 
-        /// Not on `Gpu.Context`: a surface is the presentation service's (`runtime/presentation.zig`).
+        /// Not on `Gpu.Context`: a surface is the presentation service's (`runtime/presentation/`).
         pub fn resizeSurface(self: *Self, surface: Gpu.SurfaceHandle, size: math.Size2Du) !void {
             switch (self.*) {
                 .vulkan => |*vulkan_backend| try vulkan_backend.resizeSurface(surface, size),
