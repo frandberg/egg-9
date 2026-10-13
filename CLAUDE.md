@@ -232,8 +232,9 @@ piece of work is done and where new work goes. Every rule below protects that.
   backend's.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
   `renderer2d/`, `physics/`, `scene/`, `camera/`, `assets/`, `game/`. A system's directory holds its
-  parts and the components it consumes, each component a directory of its own under it. Nothing moves
-  up a level because it is awkward to place.
+  parts and the components it consumes, each component in a file of its own, or a directory when it
+  has parts (`renderer2d/sprite/`, `physics/BodyDesc.zig`). Nothing moves up a level because it is
+  awkward to place.
 - **A directory holds one concern, named for it.** A subsystem of more than one file gets a directory;
   a part's helpers live with the part.
 - **Avoid grab-bags.** A file of unrelated helpers is a set of things that each belong somewhere
@@ -744,13 +745,9 @@ not yet done. Structure, so none of it waits for the naming pass.
   - `debug_draw.zig` loose at the root — line drawing is the renderer's, the physics view physics'
     through a drawer it declares;
   - `time.zig` loose at the root (a utility);
-  - `tilemap/` at the systems' level instead of under `renderer2d/`;
-  - `Tilemap` one component holding two systems' data (drawing's `map` and `cell_size`, physics'
-    `layer`, `mask` and `friction`);
-  - the tilemap's drawing and bodies in one file;
   - the camera's NDC-to-world map in `BackgroundPass`;
   - the root namespace's utilities and second spellings (`SlotMap`, `SlotHandle`, `Bounded*`,
-    `Color`, `Frame`, `CommandBuffer`, `Atlas` and `Tilemap`).
+    `Color`, `Frame`, `CommandBuffer` and `Atlas`).
 - **Vulkan backend:**
   - `core`, `Queue`, `Loader`, `DynamicLibrary`, `TransferContext`, `format` and `common` loose at
     the root, `common` holding a constant only `Swapchain` uses;

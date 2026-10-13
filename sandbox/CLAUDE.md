@@ -71,7 +71,8 @@ implements.
     are recorded in `src/engine/CLAUDE.md`; re-measuring means writing a benchmark, not reviving a
     switch in the sample app.
 - **`src/game/scene_types.zig` holds the authored components**: `Components` (the engine's `name`,
-  `transform`, `sprite`, `body` and `tilemap`, and the game's own `role` and `spin`). The game
+  `transform`, `sprite`, `body`, `tilemap` and `tilemap_collider`, and the game's own `role` and
+  `spin`). The game
   declares them (`Game.Components`), and the editor reads them there — the editor contract in
   `editor/CLAUDE.md`. It was a module of its own while the editor took only the
   components; now that it takes the game, nothing imports it alone, but it still imports only
@@ -93,15 +94,17 @@ implements.
 - **The scene is data: `assets/scenes/level.json`, loaded by the shell and lent to the game's
   `init`.** The file holds
   *components* — every drawn entity a `transform` and a `sprite`, some a `body`, a `role` or a
-  `spin`, the ground, the platforms and the foreground grass a `tilemap` each — and `Sprite` is the
+  `spin`, the ground, the platforms and the foreground grass a `tilemap` each, and the ground and the
+  platforms a `tilemap_collider` — and `Sprite` is the
   *live* type the frame works on, a fat struct: a resolved `Renderer2D.Quad` (or, for a tilemap's
   entity, the range of its quads in `tiles`), the spin, the body, the role.
   The shell loads the scene with `Scene.loadAsset`; the game's `init` walks it with `constQuery`
   (`transform` + `sprite`, with `entity(uuid)` for the optional `role`, `spin` and `body`), resolves
   each sprite through an `AssetSet` (which holds one reference per asset and gives them back in
   `deinit`), makes
-  bodies with `World.addFromDesc`, and builds the tilemap's quads and merged bodies with
-  `engine.tilemap`. It is the full example of the authored → live pattern described in
+  bodies with `World.addFromDesc`, and builds each tilemap's quads with `renderer2d.tilemap` and each
+  colliding one's merged bodies with `physics.tilemap`, both on the map's grid
+  (`transform.grid(map.cell_size)`). It is the full example of the authored → live pattern described in
   `src/engine/CLAUDE.md` — components in the file, whatever shape the game likes at run time.
   - **A role and a spin are absent rather than defaulted**: scenery has no `role` component, and only
     the saw has a `spin`. Absence is the default a component scene gives for free.
@@ -118,20 +121,21 @@ implements.
     diff. It was written by a throwaway script each time the format changed (first written; then
     migrated to components, format 2; then its 69 ground tiles folded into one tilemap entity; then
     every transform given its `scale`, `{1, 1}`; then its 7 planks and 6 grass tiles folded into two
-    more tilemap entities) and checked each time by a temporary patch that parsed
-    and re-saved it at startup: byte-identical. The scale migration was also checked by the sandbox's
-    120-frame body probe, unchanged.
+    more tilemap entities; then each `tilemap` split into the renderer's `{map}` and, where the map has
+    solid tiles, physics' `tilemap_collider`, its cell size moving into the map files) and checked each
+    time by a temporary patch that parsed and re-saved it: byte-identical. The scale and split
+    migrations were also checked by the sandbox's 120-frame body probe, unchanged.
     Edit it with the editor from here on.
 - **What the level's entities are for** — JSON has nowhere to say it, and several are fixtures, not
   decoration. All are on the one `platformer` page, so the whole level is one bound texture and one
   draw.
-  - **The ground is one entity with a `tilemap`** (`assets/tilemaps/ground.json`, 25 × 3 cells from
+  - **The ground is one entity with a `tilemap` and a `tilemap_collider`** (`assets/tilemaps/ground.json`, 25 × 3 cells from
     x = -12, y = -4, at `z = 0.5`), its solid cells merged into two static boxes either side of the gap
     at x = 4..5, which holds the saw. It was 23 `ground_top` entities with a box each and 46
     `ground_fill` entities with none. Checked against that version with a temporary probe: the 69 tile
     quads land exactly where the 69 sprites were, and after 120 frames with no input every body rests
     where it did. The fill is solid now, under a solid top, which changes nothing a body can reach.
-  - **The platforms are one entity with a `tilemap`** (`assets/tilemaps/platforms.json`, 10 × 3
+  - **The platforms are one entity with a `tilemap` and a `tilemap_collider`** (`assets/tilemaps/platforms.json`, 10 × 3
     cells from x = -6, y = 1, at `z = 0.5`: three planks on the top row, four on the bottom, the middle
     row empty). Each plank is a one-way tile whose collider is inset to the top three eighths of its
     cell — exactly the collider the planks had as entities. They were seven entities because a
@@ -157,8 +161,9 @@ implements.
     untinted neighbours.
   - **The `grass` tilemap at `z = 0.1`, in front of the player (`0.3`)**: back-to-front order — and
     why it is a tilemap of its own rather than cells of the ground, since a tilemap has one depth. Six
-    `grass_front` tiles from x = -3, y = -3, none solid. The player starts in it, feet hidden; walking
-    out shows them.
+    `grass_front` tiles from x = -3, y = -3, none solid — and no `tilemap_collider`: it draws and
+    nothing collides with it, which is what splitting the tilemap into the renderer's component and
+    physics' was for. The player starts in it, feet hidden; walking out shows them.
   - **The `saw`, spinning at 3 rad/s with a box collider**: its contacts exercise a *rotating* box
     against the player's circle, and the normal bar visibly turns with it. Without something
     animated, the quad buffer receives identical bytes every frame, which is what once made a

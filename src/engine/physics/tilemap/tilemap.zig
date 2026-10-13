@@ -1,8 +1,10 @@
-//! Tilemaps: drawing one, and giving its solid tiles bodies.
+//! Tilemaps, collided: `TilemapCollider`, the component, and the static bodies a map's solid cells
+//! make — physics' half of a tilemap. What draws one is the renderer's (`renderer2d/tilemap/`), a
+//! component of its own on the same entity: a component two systems consume is two components (root
+//! `CLAUDE.md`, Structure), sharing the map and its grid from below — the `tilemap` asset, `math.Grid`.
 //!
-//! What every tiled game writes, and gets wrong in ways that fail quietly: a body per tile puts a seam
-//! between every pair of tiles for a sliding body to catch on, and a quad per tile resolved by name per
-//! cell repeats one atlas lookup hundreds of times. So:
+//! What every tiled game writes, and gets wrong in a way that fails quietly: a body per tile puts a
+//! seam between every pair of tiles for a sliding body to catch on. So:
 //!
 //! - `solidRects` merges solid cells into as few rectangles as cover them **exactly** — greedy: the
 //!   widest run along a row, extended down while the rows below match. Not minimal (that is NP-hard in
@@ -10,36 +12,23 @@
 //!   cells that collide alike merge, and only where their colliders meet: a plank row is one box, two
 //!   stacked plank rows are two.
 //! - `bodies` describes one static box per rectangle, inset as its tiles are; `addBodies` adds them to
-//!   a world, through the entity's transform.
-//! - `buildQuads` resolves each palette entry once and places a copy per cell, behind whatever stands
-//!   at the map's depth (`backdrop_sort_order`).
+//!   a world, on the map's grid.
 //!
-//! Merged colliders remove seams at the source; the narrow phase's internal-face culling
-//! (`physics/`) still covers seams between *separate* bodies, such as two tilemaps side by side.
-//!
-//! Cell `(x, y)` is column `x` of row `y`, row 0 at the top — the file's order. Its centre sits at
-//! `(x, -y) · cell_size` from the entity's transform, scaled and turned with it: the transform's scale
-//! stretches the grid, its tiles and its bodies alike, and a negative one mirrors the map.
+//! Merged colliders remove seams at the source; the narrow phase's internal-face culling still covers
+//! seams between *separate* bodies, such as two tilemaps side by side.
 
 const std = @import("std");
 const math = @import("math");
-const core = @import("core");
 const asset = @import("asset");
 
-const Renderer2D = @import("../renderer2d/Renderer2D.zig");
-const AssetSet = @import("../assets/AssetSet.zig");
-const sprites = @import("../renderer2d/sprite/sprites.zig");
-const physics = @import("../physics/physics.zig");
-const scene = @import("../scene/scene.zig");
+const World = @import("../World.zig").World;
+const BodyHandle = @import("../World.zig").BodyHandle;
+const Kind = @import("../World.zig").Kind;
+const BodyDesc = @import("../BodyDesc.zig");
 
-pub const Tilemap = @import("Tilemap.zig");
+/// The component: which map's solid cells collide, and how.
+pub const TilemapCollider = @import("TilemapCollider.zig");
 const Map = asset.tilemap;
-
-/// The `Renderer2D.Quad.sort_order` of every tile: below the default 0, so a map is the backdrop to
-/// what stands at its depth — a crate on the ground, both at 0.5, is drawn over the ground whatever
-/// order the two were handed to the renderer in. A game wanting something under a map at the map's
-/// depth orders it lower still.
-pub const backdrop_sort_order: i16 = -1;
 
 /// A rectangle of cells that collide alike: columns `x..x+w`, rows `y..y+h`, and how its cells collide.
 pub const CellRect = struct {
@@ -97,18 +86,11 @@ pub fn solidRects(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
     return rects.toOwnedSlice(allocator);
 }
 
-/// The map's grid in the world: cell (0, 0)'s centre on the entity's position, a cell `cell_size` of
-/// its units, turned and stretched with it (`math.Grid`) — where a cell is, the cell under a point
-/// (under the player's feet, under the cursor), the map's extent.
-pub fn grid(component: Tilemap, transform: scene.Transform) math.Grid {
-    return .{ .placement = transform.transform2D(), .pitch = component.cell_size };
-}
-
 /// A body one merged rectangle of tiles makes: its authored description, and where in the world its
 /// centre lands. The collider is in the map's own frame and unscaled — `World.addFromDesc` (or
-/// `Collider.scaled`) applies the transform's scale and turn, as for any entity.
+/// `Collider.scaled`) applies the grid's scale and turn, as for any entity.
 pub const TileBody = struct {
-    desc: physics.BodyDesc,
+    desc: BodyDesc,
     position: math.Vec2f,
 };
 
@@ -116,10 +98,11 @@ pub const TileBody = struct {
 /// its tiles are — without a world. What `addBodies` adds, for anything that must agree with it about
 /// where a plank's collider is (a debug outline, a query before the world exists). Caller owns the
 /// slice.
-pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: Tilemap, transform: scene.Transform) ![]TileBody {
+///
+/// `cells` is where the map lies: `scene.Transform.grid(map.cell_size)` for an entity's.
+pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: TilemapCollider, cells: math.Grid) ![]TileBody {
     const rects = try solidRects(allocator, map);
     defer allocator.free(rects);
-    const cells = grid(component, transform);
     const result = try allocator.alloc(TileBody, rects.len);
     for (rects, result) |rect, *body| {
         const w: f32 = @floatFromInt(rect.w);
@@ -131,13 +114,13 @@ pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: Tilemap,
             .desc = .{
                 .collider = .{
                     .shape = .{ .box = .{ .half_extents = .{
-                        .x = (w - inset.left - inset.right) * component.cell_size / 2,
-                        .y = (h - inset.top - inset.bottom) * component.cell_size / 2,
+                        .x = (w - inset.left - inset.right) * cells.pitch / 2,
+                        .y = (h - inset.top - inset.bottom) * cells.pitch / 2,
                     } } },
                     // In the map's frame, y up: an inset from the bottom lifts the collider's centre.
                     .offset = .{
-                        .x = (inset.left - inset.right) * component.cell_size / 2,
-                        .y = (inset.bottom - inset.top) * component.cell_size / 2,
+                        .x = (inset.left - inset.right) * cells.pitch / 2,
+                        .y = (inset.bottom - inset.top) * cells.pitch / 2,
                     },
                     .friction = component.friction,
                 },
@@ -155,78 +138,24 @@ pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: Tilemap,
 pub fn addBodies(
     comptime User: type,
     allocator: std.mem.Allocator,
-    world: *physics.World(User),
+    world: *World(User),
     map: *const Map,
-    component: Tilemap,
-    transform: scene.Transform,
+    component: TilemapCollider,
+    cells: math.Grid,
     user: User,
-) ![]physics.BodyHandle {
-    const descs = try bodies(allocator, map, component, transform);
+) ![]BodyHandle {
+    const descs = try bodies(allocator, map, component, cells);
     defer allocator.free(descs);
-    const handles = try allocator.alloc(physics.BodyHandle, descs.len);
+    const handles = try allocator.alloc(BodyHandle, descs.len);
     errdefer allocator.free(handles);
 
     for (descs, handles, 0..) |body, *handle, added| {
         errdefer for (handles[0..added]) |h| world.remove(h);
-        handle.* = try world.addFromDesc(body.desc, body.position, transform.rotation, transform.scale, user);
+        handle.* = try world.addFromDesc(body.desc, body.position, cells.placement.rotation, cells.placement.scale, user);
     }
     return handles;
 }
 
-/// One quad per non-empty cell, drawn at its atlas's scale (`pixels_per_unit`). Each palette entry is resolved once
-/// through `assets` — loading its atlas if needed, and logging an unknown name once rather than once
-/// per cell. Caller owns the slice; it is live data to keep and `draw` each frame.
-pub fn buildQuads(
-    allocator: std.mem.Allocator,
-    assets: *AssetSet,
-    map: *const Map,
-    component: Tilemap,
-    transform: scene.Transform,
-) ![]Renderer2D.Quad {
-    const atlas = try asset.AtlasHandle.parse(map.atlas);
-    const palette = try allocator.alloc(Renderer2D.Quad, map.palette.len);
-    defer allocator.free(palette);
-    // Resolved at the map's scale, so each palette quad is already the size — and, flipped, the
-    // mirror — of a tile on this map; `placeTile` only moves and turns it.
-    for (palette, map.palette) |*quad, tile| {
-        quad.* = try sprites.resolve(assets, .{ .atlas = atlas, .name = try .fromText(tile.sprite) }, .{
-            .position = .{ .x = 0, .y = 0, .z = 0 },
-            .scale = transform.scale,
-        });
-    }
-    return tileQuads(allocator, palette, map, grid(component, transform));
-}
-
-/// One quad per filled cell, from the palette resolved at the origin: `buildQuads` once the assets
-/// have answered, so it is tested without a device.
-fn tileQuads(allocator: std.mem.Allocator, palette: []const Renderer2D.Quad, map: *const Map, cells: math.Grid) ![]Renderer2D.Quad {
-    var quads: std.ArrayList(Renderer2D.Quad) = .empty;
-    errdefer quads.deinit(allocator);
-    for (0..map.height) |y| for (0..map.width) |x| {
-        const cell = map.cells[y * map.width + x];
-        if (cell == 0) continue;
-        var quad = placeTile(palette[cell - 1], cells, @intCast(x), @intCast(y));
-        quad.sort_order = backdrop_sort_order;
-        try quads.append(allocator, quad);
-    };
-    return quads.toOwnedSlice(allocator);
-}
-
-/// A palette quad resolved at the origin, moved to cell `(x, y)`. Its own translation is the sprite's
-/// trim offset, which turns with the map like everything else.
-fn placeTile(base: Renderer2D.Quad, cells: math.Grid, x: u32, y: u32) Renderer2D.Quad {
-    const centre = cells.cellToWorld(@floatFromInt(x), @floatFromInt(y));
-    const offset = base.transform.translation;
-    const turned = math.rotate(.{ .x = offset.x, .y = offset.y }, cells.placement.rotation);
-    var quad = base;
-    quad.transform.translation = .{
-        .x = centre.x + turned.x,
-        .y = centre.y + turned.y,
-        .z = cells.placement.translation.z + offset.z,
-    };
-    quad.transform.rotation = base.transform.rotation + cells.placement.rotation;
-    return quad;
-}
 
 /// `#` is solid, `~` drawn but not solid, `=` a one-way plank (the top three eighths of its cell),
 /// `|` a post inset from both sides, `^` a whole cell that is one-way.
@@ -357,7 +286,7 @@ test "whole one-way cells merge along a row but never down" {
 
 test "a plank's body is the top of its cell and lets things up through it" {
     const map = testMap(&.{"=="});
-    const descs = try bodies(std.testing.allocator, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, .{ .position = .{ .x = 0, .y = 0, .z = 0 } });
+    const descs = try bodies(std.testing.allocator, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, .{ .placement = .identity });
     defer std.testing.allocator.free(descs);
     try std.testing.expectEqual(@as(usize, 1), descs.len);
     const collider = descs[0].desc.collider;
@@ -370,13 +299,16 @@ test "a plank's body is the top of its cell and lets things up through it" {
 }
 
 test "bodies sit on their cells under a moved and turned map" {
-    var world = physics.World(u32).init(std.testing.allocator);
+    var world = World(u32).init(std.testing.allocator);
     defer world.deinit();
 
     // One 2×1 run on the top row and a lone cell below its right end.
     const map = testMap(&.{ "##", ".#" });
-    const transform = scene.Transform{ .position = .{ .x = 10, .y = 5, .z = 0.5 }, .rotation = std.math.pi / 2.0 };
-    const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001), .cell_size = 2 }, transform, 42);
+    const cells = math.Grid{
+        .placement = .{ .translation = .{ .x = 10, .y = 5, .z = 0.5 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } },
+        .pitch = 2,
+    };
+    const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, cells, 42);
     defer std.testing.allocator.free(handles);
     try std.testing.expectEqual(@as(usize, 2), handles.len);
 
@@ -387,24 +319,24 @@ test "bodies sit on their cells under a moved and turned map" {
     try std.testing.expectApproxEqAbs(@as(f32, 6), run.position.y, 1e-5);
     try std.testing.expectEqual(@as(f32, 2), run.collider.shape.box.half_extents.x);
     try std.testing.expectEqual(@as(f32, 1), run.collider.shape.box.half_extents.y);
-    try std.testing.expectEqual(transform.rotation, run.rotation);
+    try std.testing.expectEqual(cells.placement.rotation, run.rotation);
     try std.testing.expectEqual(@as(u32, 42), run.user);
-    try std.testing.expectEqual(physics.Kind.static, run.kind);
+    try std.testing.expectEqual(Kind.static, run.kind);
 
     const lone = world.get(handles[1]).?;
     try std.testing.expectApproxEqAbs(@as(f32, 12), lone.position.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 7), lone.position.y, 1e-5);
 }
 
-test "a scaled map spreads its cells and grows its bodies with the scale" {
-    var world = physics.World(u32).init(std.testing.allocator);
+test "a scaled map grows its bodies with the scale" {
+    var world = World(u32).init(std.testing.allocator);
     defer world.deinit();
 
     // One 2×1 run, on a map stretched 2× across and 3× up.
     const map = testMap(&.{"##"});
-    const transform = scene.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 3 } };
+    const cells = math.Grid{ .placement = .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 3 }, .rotation = 0 } };
 
-    const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, transform, 1);
+    const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, cells, 1);
     defer std.testing.allocator.free(handles);
     const run = world.get(handles[0]).?;
     // Its centre is half a cell right of the first cell's centre, stretched: x = 0.5 · 2.
@@ -412,30 +344,3 @@ test "a scaled map spreads its cells and grows its bodies with the scale" {
     try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 1.5 }, run.collider.shape.box.half_extents);
 }
 
-test "a map's tiles are one per filled cell, behind what stands at their depth" {
-    const map = testMap(&.{ "#~", " #" });
-    var palette: [test_palette.len]Renderer2D.Quad = undefined;
-    for (&palette) |*quad| quad.* = .{ .transform = .identity, .texture = .next() };
-    const quads = try tileQuads(std.testing.allocator, &palette, &map, .{ .placement = .{ .translation = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 } });
-    defer std.testing.allocator.free(quads);
-
-    try std.testing.expectEqual(@as(usize, 3), quads.len);
-    // A sprite at the same depth is a quad with the default order; every tile sorts before it.
-    const sprite = Renderer2D.Quad{ .transform = .identity, .texture = palette[0].texture };
-    for (quads) |quad| try std.testing.expect(quad.sort_order < sprite.sort_order);
-}
-
-test "a tile is placed on its cell, its trim offset turning with the map" {
-    const base = Renderer2D.Quad{
-        .transform = .{ .translation = .{ .x = 0.25, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 },
-        .texture = .next(),
-    };
-    const transform = scene.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.4 }, .rotation = std.math.pi / 2.0 };
-    const quad = placeTile(base, grid(.{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, transform), 3, 1);
-    // Cell (3, 1) is 3 right and 1 down locally; turned a quarter: 1 right and 3 up. The offset
-    // (0.25, 0) turns to (0, 0.25).
-    try std.testing.expectApproxEqAbs(@as(f32, 2), quad.transform.translation.x, 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, 5.25), quad.transform.translation.y, 1e-5);
-    try std.testing.expectEqual(@as(f32, 0.4), quad.transform.translation.z);
-    try std.testing.expectEqual(transform.rotation, quad.transform.rotation);
-}

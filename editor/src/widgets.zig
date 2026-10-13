@@ -37,7 +37,8 @@ pub const Widgets = struct {
     tile_edits: *const TileEdits,
 
     pub fn handles(comptime T: type) bool {
-        return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or T == engine.Tilemap;
+        return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
+            T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -46,7 +47,8 @@ pub const Widgets = struct {
         return switch (T) {
             engine.renderer2d.sprite.Sprite => self.sprite(value),
             engine.renderer2d.sprite.SpriteRef => self.spriteRef(value),
-            engine.Tilemap => self.tilemap(value),
+            engine.renderer2d.tilemap.Tilemap => self.tilemap(value),
+            engine.physics.tilemap.TilemapCollider => self.tilemapCollider(value),
             else => comptime unreachable,
         };
     }
@@ -127,37 +129,49 @@ pub const Widgets = struct {
         return changed;
     }
 
-    fn tilemap(self: *Self, value: *engine.Tilemap) bool {
+    /// The drawn map: which one, and the brush that paints it. A cell's size is the map's own
+    /// (`cell_size` in its file), not the component's.
+    fn tilemap(self: *Self, value: *engine.renderer2d.tilemap.Tilemap) bool {
+        var changed = self.mapPicker(&value.map);
+        changed = inspector.editOtherFields(engine.renderer2d.tilemap.Tilemap, value, &.{"map"}) or changed;
+        self.brushRows(value.map);
+        return changed;
+    }
+
+    /// What a map collides as: which map, and its friction drawn here for its range, which reflection
+    /// does not have — never negative. The collision layers, and whatever the component gains, are
+    /// reflection's.
+    fn tilemapCollider(self: *Self, value: *engine.physics.tilemap.TilemapCollider) bool {
+        var changed = self.mapPicker(&value.map);
+        inspector.row("Friction");
+        changed = ig.dragFloatEx("##friction", &value.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
+        changed = inspector.editOtherFields(engine.physics.tilemap.TilemapCollider, value, &.{ "map", "friction" }) or changed;
+        return changed;
+    }
+
+    /// A tilemap asset, picked from the registry's or dropped from the Assets panel.
+    fn mapPicker(self: *Self, map: *engine.asset.TilemapHandle) bool {
         var changed = false;
         inspector.row("Map");
         var uuid_text: [37]u8 = undefined;
-        const map_entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, value.map);
-        if (ig.beginCombo("##map", if (map_entry) |entry| entry.name else uuidText(&uuid_text, value.map), .{})) {
+        const map_entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, map.*);
+        if (ig.beginCombo("##map", if (map_entry) |entry| entry.name else uuidText(&uuid_text, map.*), .{})) {
             defer ig.endCombo();
             for (self.catalog.tilemaps) |entry| {
-                const selected = entry.handle.eql(value.map);
+                const selected = entry.handle.eql(map.*);
                 if (ig.selectableEx(entry.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                    value.map = entry.handle;
+                    map.* = entry.handle;
                     changed = true;
                 }
             }
         }
         if (ig.beginDragDropTarget()) {
             defer ig.endDragDropTarget();
-            if (imgui.payload.accept(engine.asset.TilemapHandle, payload_kinds.tilemap)) |map| {
-                value.map = map;
+            if (imgui.payload.accept(engine.asset.TilemapHandle, payload_kinds.tilemap)) |dropped| {
+                map.* = dropped;
                 changed = true;
             }
         }
-        // Drawn here for their ranges, which reflection does not have: never zero, never negative.
-        inspector.row("Cell size");
-        // Never zero: every cell would land on one point and the bodies with it.
-        changed = ig.dragFloatEx("##cell_size", &value.cell_size, 0.01, 0.01, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
-        inspector.row("Friction");
-        changed = ig.dragFloatEx("##friction", &value.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
-        // The rest — the collision layers, and whatever the component gains — are reflection's.
-        changed = inspector.editOtherFields(engine.Tilemap, value, &.{ "map", "cell_size", "friction" }) or changed;
-        self.brushRows(value.map);
         return changed;
     }
 

@@ -56,7 +56,13 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   `{"format":"egg9.tilemap","version":1,"atlas":"<uuid>","width","height","palette","cells"}`, cells
   row-major and top row first, `0` empty and `n` naming `palette[n-1]`, each palette entry a sprite
   *name*, whether it is solid, whether it is one-way, and its collider's `inset` from the cell's edges
-  in cells. It is what an `engine.Tilemap` component points at.
+  in cells, and `cell_size`, a cell's side in world units (default 1). It is what the renderer's
+  `Tilemap` and physics' `TilemapCollider` components point at.
+  - **`cell_size` is the map's, in its file** — a move from the component, when one component held
+    both systems' data and the split left two needing it (`src/engine/CLAUDE.md`, tilemaps). Below
+    both, in what they share; in the file rather than the registry because the format is ours, where
+    an atlas's `pixels_per_unit` is registry metadata because an artist's PNG cannot carry it. Written
+    always, validated positive and finite (`TilemapCellSizeInvalid`), read as 1 from an older file.
   - **`one_way` and `inset` arrived so a row of platforms could be one tilemap entity.** A plank's
     collider is the top three eighths of its cell and lets bodies jump up through it; whole-cell solid
     tiles could not say either, which is why the sandbox's planks used to be seven entities. Both are

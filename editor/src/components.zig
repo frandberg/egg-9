@@ -1,7 +1,8 @@
 //! The game the editor is built for, its scene type, and the engine's components among the game's,
 //! found by **type**, not by name — a game may call its transform `place`. The editor knows how to draw
-//! and edit `engine.scene.Transform`, `engine.renderer2d.sprite.Sprite`, `engine.Tilemap`, `physics.BodyDesc` and
-//! `engine.scene.Name`; everything else a game declares it edits by reflection.
+//! and edit `engine.scene.Transform`, `engine.renderer2d.sprite.Sprite`, `engine.renderer2d.tilemap.Tilemap`,
+//! `physics.BodyDesc`, `physics.tilemap.TilemapCollider` and `engine.scene.Name`; everything else a game
+//! declares it edits by reflection.
 //!
 //! The editor's own, not `engine.scene`'s, where it was: a game names its own components, so only a
 //! tool that hosts any game has to find them by type.
@@ -28,7 +29,8 @@ pub const sprite = componentOfType(Components, engine.renderer2d.sprite.Sprite) 
     @compileError("the game's Components need an engine.renderer2d.sprite.Sprite component");
 pub const body = componentOfType(Components, engine.physics.BodyDesc);
 pub const name = componentOfType(Components, engine.scene.Name);
-pub const tilemap = componentOfType(Components, engine.Tilemap);
+pub const tilemap = componentOfType(Components, engine.renderer2d.tilemap.Tilemap);
+pub const tilemap_collider = componentOfType(Components, engine.physics.tilemap.TilemapCollider);
 
 /// The field of `Of` whose type is `T`, or `null` if it has none. The first match, if a
 /// game declares two of one type.

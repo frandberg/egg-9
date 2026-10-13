@@ -7,6 +7,7 @@
 //!   "atlas": "<atlas uuid>",
 //!   "width": 3,
 //!   "height": 2,
+//!   "cell_size": 1,
 //!   "palette": [
 //!     { "sprite": "ground_top", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } }
 //!   ],
@@ -28,10 +29,15 @@
 //!   in cells — a plank is the top few pixels of its cell; `one_way` lets things pass up through it.
 //!   Both mean nothing without `solid`, and a non-solid entry that sets them is rejected rather than
 //!   silently ignored.
+//! - **`cell_size` is a cell's side in world units, before the placing entity's scale**, and the map's:
+//!   drawing it and colliding with it both need it, so it lives below both, in the data they share.
+//!   In the file rather than the registry because this format is ours — the reason an atlas's
+//!   `pixels_per_unit` is registry metadata is that an artist's PNG cannot carry it. It was the
+//!   `Tilemap` component's, when one component held both systems' data. An older file reads it as 1.
 //! - **The atlas is named inside the file, not in the registry's metadata.** This file is what an
 //!   editor's tile brush writes, cells and tileset together, and the registry entry stays as empty as
-//!   a scene's. Pure `std` here, so the reference is the uuid's text; `engine.Tilemap` turns it into an
-//!   `AtlasHandle`.
+//!   a scene's. Pure `std` here, so the reference is the uuid's text; drawing the map
+//!   (`renderer2d.tilemap.buildQuads`) turns it into an `AtlasHandle`.
 //! - **Its own format, not a scene component's inline data**, because a level's ground is hundreds of
 //!   cells: inline they would bury every other change in a scene diff, and a tilemap shared by two
 //!   scenes would be two copies.
@@ -83,6 +89,8 @@ const Tilemap = @This();
 atlas: []const u8,
 width: u32,
 height: u32,
+/// A cell's side in world units, before the placing entity's scale. Positive and finite.
+cell_size: f32 = 1,
 palette: []const Tile,
 /// `width * height` entries, row-major, top row first.
 cells: []const u16,
@@ -110,6 +118,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
         atlas: []const u8,
         width: u32,
         height: u32,
+        cell_size: f32 = 1,
         palette: []const Tile,
         cells: []const u16,
     };
@@ -118,6 +127,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
         .atlas = file.atlas,
         .width = file.width,
         .height = file.height,
+        .cell_size = file.cell_size,
         .palette = file.palette,
         .cells = file.cells,
     };
@@ -128,6 +138,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
 pub fn validate(self: Tilemap) !void {
     if (!isUuidText(self.atlas)) return error.TilemapAtlasNotUuid;
     if (self.width == 0 or self.height == 0) return error.TilemapEmpty;
+    if (!std.math.isFinite(self.cell_size) or self.cell_size <= 0) return error.TilemapCellSizeInvalid;
     if (self.cells.len != @as(u64, self.width) * self.height) return error.TilemapCellCount;
     if (self.palette.len == 0) return error.TilemapEmptyPalette;
     for (self.palette) |entry| {
@@ -148,7 +159,7 @@ pub fn validate(self: Tilemap) !void {
 /// The file, in the shape `parse` reads and with one grid row per line. Does not flush.
 pub fn write(self: Tilemap, writer: *std.Io.Writer) !void {
     try writer.print("{{\n  \"format\": \"{s}\",\n  \"version\": {d},\n", .{ format_name, format_version });
-    try writer.print("  \"atlas\": \"{s}\",\n  \"width\": {d},\n  \"height\": {d},\n", .{ self.atlas, self.width, self.height });
+    try writer.print("  \"atlas\": \"{s}\",\n  \"width\": {d},\n  \"height\": {d},\n  \"cell_size\": {d},\n", .{ self.atlas, self.width, self.height, self.cell_size });
     try writer.writeAll("  \"palette\": [\n");
     for (self.palette, 0..) |entry, index| {
         try writer.writeAll("    { \"sprite\": ");
@@ -191,6 +202,7 @@ pub fn clone(self: Tilemap, allocator: std.mem.Allocator) !Tilemap {
         .atlas = try allocator.dupe(u8, self.atlas),
         .width = self.width,
         .height = self.height,
+        .cell_size = self.cell_size,
         .palette = palette,
         .cells = try allocator.dupe(u16, self.cells),
     };
@@ -222,6 +234,7 @@ const test_tilemap =
     \\  "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
     \\  "width": 3,
     \\  "height": 2,
+    \\  "cell_size": 0.5,
     \\  "palette": [
     \\    { "sprite": "ground_top", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } },
     \\    { "sprite": "flower \"quoted\"", "solid": false, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } },
@@ -241,6 +254,7 @@ test "a tilemap parses, reads by cell, and writes back byte for byte" {
     const map = try parse(arena_state.allocator(), test_tilemap);
 
     try std.testing.expectEqual(@as(u32, 3), map.width);
+    try std.testing.expectEqual(@as(f32, 0.5), map.cell_size);
     // Row 0 is the top row: the file's first line.
     try std.testing.expectEqualStrings("ground_top", map.tile(0, 0).?.sprite);
     try std.testing.expectEqualStrings("flower \"quoted\"", map.tile(1, 0).?.sprite);
@@ -278,7 +292,7 @@ test "a clone shares nothing with what it was copied from" {
     try std.testing.expectEqualStrings(test_tilemap, out.written());
 }
 
-test "a tilemap written before one-way tiles reads them as solid whole cells" {
+test "a tilemap written before one-way tiles and cell sizes reads them as solid whole cells, a unit wide" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const map = try parse(arena_state.allocator(),
@@ -287,6 +301,7 @@ test "a tilemap written before one-way tiles reads them as solid whole cells" {
     );
     const entry = map.tile(0, 0).?;
     try std.testing.expect(entry.solid and !entry.one_way and entry.inset.isZero());
+    try std.testing.expectEqual(@as(f32, 1), map.cell_size);
 }
 
 test "a malformed tilemap is rejected by name" {
@@ -300,6 +315,9 @@ test "a malformed tilemap is rejected by name" {
     try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"23d87d0e-cb5a-1e3e-b8c0-63e03bee5ff8\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"23d87d0e-cb5a-4e3e-78c0-63e03bee5ff8\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapEmpty, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":0,\"height\":1," ++ palette ++ ",\"cells\":[]}");
+    // Every cell would land on one point, or the grid would turn inside out.
+    try expectRejected(error.TilemapCellSizeInvalid, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"cell_size\":0," ++ palette ++ ",\"cells\":[1]}");
+    try expectRejected(error.TilemapCellSizeInvalid, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"cell_size\":-2," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapCellCount, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":2,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapEmptyPalette, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[],\"cells\":[0]}");
     try expectRejected(error.TilemapEmptySpriteName, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[{\"sprite\":\"\"}],\"cells\":[1]}");

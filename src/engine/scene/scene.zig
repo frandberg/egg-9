@@ -3,7 +3,7 @@
 //! An authored entity is a **uuid plus components**, at most one of each type. The game declares
 //! which components exist as a struct type — field name for the key on disk, field type for the
 //! component — mixing the engine's (`Transform`, `Name`, `engine.renderer2d.sprite.Sprite`, `physics.BodyDesc`,
-//! `engine.Tilemap`) with its own:
+//! `renderer2d.tilemap.Tilemap`) with its own:
 //!
 //! ```zig
 //! pub const Components = struct {
@@ -95,6 +95,12 @@ pub const Transform = struct {
     /// type: a grid's placement, a quad's.
     pub fn transform2D(self: Transform) math.Transform2D {
         return .{ .translation = self.position, .rotation = self.rotation, .scale = self.scale };
+    }
+
+    /// The grid this transform places: cell (0, 0)'s centre at its position, a cell `pitch` of its own
+    /// units, turned and stretched with it — a tilemap's, with its map's `cell_size`.
+    pub fn grid(self: Transform, pitch: f32) math.Grid {
+        return .{ .placement = self.transform2D(), .pitch = pitch };
     }
 };
 

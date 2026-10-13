@@ -97,9 +97,9 @@ first user; any app may import it.
     hex widget (`editBits`) had to be exported and the editor's tilemap widget drew every one of its
     fields by hand to use it.
   - **An override can draw some of a value's fields and hand the rest back** (`editOtherFields`,
-    rows of the table already open, the named fields skipped). The editor's tilemap widget draws its
-    map picker, the two fields that need a range reflection does not have, and the brush; whatever
-    else the component holds — its layers, and any field it gains — is reflection's. The test counts
+    rows of the table already open, the named fields skipped). The editor's tilemap collider widget
+    draws its map picker and the friction that needs a range reflection does not have; whatever else
+    the component holds — its layers, and any field it gains — is reflection's. The test counts
     an overridden field drawn by the caller and fails when the skip list is ignored.
   - **Axes are coloured red, green, blue** — X, Y, Z as every 3D tool and gizmo colours them — each a
     button that puts that axis back (0 for a position, 1 for a scale) beside its drag field. Every

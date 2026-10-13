@@ -159,10 +159,11 @@ After the editor round comes the physics list:
   - `scene.Transform` and `scene.Name`;
   - `engine.renderer2d.sprite.Sprite`;
   - `physics.BodyDesc`;
-  - `engine.Tilemap`, whose cells are in a `tilemap` asset.
+  - `renderer2d.tilemap.Tilemap` and `physics.tilemap.TilemapCollider`, whose cells are in a
+    `tilemap` asset.
 
   The editor finds them by type. The sandbox's `Components` add `role` and `spin`. See
-  `src/engine/CLAUDE.md`'s `scene/` and `tilemap/` sections.
+  `src/engine/CLAUDE.md`'s `scene/` and tilemaps sections.
 - **The live world is the game's fat struct**, `Sprite` in `sandbox/src/Application.zig`, in an
   `EntityStore` (now `SlotMap(.entity, …)`), built by querying the scene.
 - **`Renderer2D` takes its output per frame.** Every sampled offscreen target has global bindless

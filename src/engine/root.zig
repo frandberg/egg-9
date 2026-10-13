@@ -61,6 +61,9 @@ pub const renderer2d = struct {
     pub const Renderer2D = @import("renderer2d/Renderer2D.zig");
     /// Sprites: the `Sprite` component, `SpriteRef`, and turning one into a quad.
     pub const sprite = @import("renderer2d/sprite/sprites.zig");
+    /// Tilemaps, drawn: the `Tilemap` component and the quads a map's cells make. What collides is
+    /// physics' (`physics.tilemap`).
+    pub const tilemap = @import("renderer2d/tilemap/tilemaps.zig");
 };
 /// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
 /// and loaded in. See `scene/scene.zig` for the authored/live split.
@@ -78,11 +81,8 @@ pub const BoundedString = @import("utils").BoundedString;
 /// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
 /// `assets/AssetSet.zig`.
 pub const AssetSet = @import("assets/AssetSet.zig");
-/// Tilemaps: a grid of atlas tiles as one authored entity. `Tilemap` is the component; the namespace
-/// turns one into quads and into merged static bodies. See `tilemap/tilemaps.zig`.
-pub const tilemap = @import("tilemap/tilemaps.zig");
-pub const Tilemap = tilemap.Tilemap;
-/// 2D collision detection: colliders, a `World` of bodies, and the contacts between them.
+/// 2D collision: colliders, a `World` of bodies, the contacts between them, and the components it
+/// consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
 /// Lines, arrows and outlines drawn through `Renderer2D` for seeing what a game does, and the physics
 /// world drawn with them. See `debug_draw.zig`.
@@ -108,13 +108,14 @@ test {
     _ = @import("renderer2d/sprite/SpriteRef.zig");
     _ = @import("renderer2d/sprite/Sprite.zig");
     _ = @import("renderer2d/sprite/sprites.zig");
+    _ = @import("renderer2d/tilemap/Tilemap.zig");
+    _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("scene/scene.zig");
     _ = @import("scene/serialize.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
-    _ = @import("tilemap/tilemaps.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("time.zig");
     _ = @import("debug_draw.zig");

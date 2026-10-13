@@ -9,7 +9,7 @@
 //! and turning a sprite name into a quad are two jobs, and the second needs the renderer.
 //!
 //! `sprites.zig`, not `sprite.zig`, beside `Sprite.zig`, because the disk this was written on does not
-//! tell the two apart — as `tilemap/tilemaps.zig` beside `Tilemap.zig`.
+//! tell the two apart — as `renderer2d/tilemap/tilemaps.zig` beside `Tilemap.zig`.
 
 const std = @import("std");
 const math = @import("math");

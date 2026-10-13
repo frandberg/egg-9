@@ -225,7 +225,12 @@ pub fn revert(self: *Document) !void {
 /// Read each tilemap's source the first time the scene names it: what is shown, painted, played and
 /// saved is then the committed file, whatever the last build made of it (`TileEdits.assets`).
 pub fn seedTilemaps(self: *Document) void {
-    const component = components.tilemap orelse return;
+    if (components.tilemap) |component| self.seedMapsOf(component);
+    if (components.tilemap_collider) |component| self.seedMapsOf(component);
+}
+
+/// The maps named by every `component` in the scene — a drawn tilemap's, or a colliding one's.
+fn seedMapsOf(self: *Document, comptime component: Scene.Component) void {
     var maps = self.scene.constQuery(&.{component});
     while (maps.next()) |item| {
         const map = @field(item, @tagName(component)).map;

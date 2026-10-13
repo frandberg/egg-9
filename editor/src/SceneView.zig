@@ -163,10 +163,13 @@ fn place(self: *SceneView, document: *Document, label: []const u8, what: union(e
         .sprite => |ref| @field(entity, @tagName(components.sprite)) = .{ .ref = ref },
         .tilemap => |map| {
             const component = components.tilemap orelse {
-                self.status.set("cannot place a tilemap: the game's components have no engine.Tilemap", .{});
+                self.status.set("cannot place a tilemap: the game's components have no engine.renderer2d.tilemap.Tilemap", .{});
                 return;
             };
             @field(entity, @tagName(component)) = .{ .map = map };
+            // And what it collides as, naming the same map, when the game has the component: a map is
+            // usually both, and taking the collider off scenery is one click.
+            if (components.tilemap_collider) |collider| @field(entity, @tagName(collider)) = .{ .map = map };
         },
     }
     if (components.name) |component| @field(entity, @tagName(component)) = engine.scene.Name.fromText(label[0..@min(label.len, engine.scene.Name.capacity)]) catch null;
@@ -424,7 +427,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
     const map = document.tile_edits.get(target.tilemap.map) orelse return false;
     const io = ig.getIO().?;
     const world = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
-    const cells = engine.tilemap.grid(target.tilemap, target.transform);
+    const cells = target.transform.grid(map.current().cell_size);
     const cell = cells.cellAt(world, map.current().width, map.current().height);
     const erasing = ig.isMouseDown(.right) or io.key_shift;
 
@@ -448,7 +451,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
 }
 
 /// The tilemap the brush paints: the primary selection's, while painting is on and it can be painted.
-fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.Tilemap, transform: engine.scene.Transform } {
+fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, transform: engine.scene.Transform } {
     if (!self.brush.painting) return null;
     const component = components.tilemap orelse return null;
     const primary = document.selection.primary orelse return null;

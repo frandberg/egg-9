@@ -3,15 +3,15 @@
 Module name `egg-9` — higher-level engine features built purely on `core` interfaces. **Where code
 goes here is the root `CLAUDE.md`'s Structure section**: this directory holds systems only, and a
 component lives under the system that consumes it. The layout below is not yet in line with it —
-`tilemap/` belongs under `renderer2d/` (and its physics half under `physics/`), and `debug_draw.zig`
-and `time.zig` are loose at the root; the root's placement list has the rest.
+`debug_draw.zig` and `time.zig` are loose at the root; the root's placement list has the rest.
 
 Today: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and `Follow`
 controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`,
 `BackgroundPass`, `BlitPass`), its `SceneImages` and its shaders private — and under it `sprite/`,
-the `Sprite` component, `SpriteRef` and turning one into a quad; `scene/`, authored scene data —
-components — and its file format; `tilemap/`, the `Tilemap` component and what turns one into quads
-and bodies; `physics/`, 2D physics; and `game/`, the interface a game implements so that a host — its
+the `Sprite` component, `SpriteRef` and turning one into a quad, and `tilemap/`, the `Tilemap`
+component and the quads a map makes; `scene/`, authored scene data — components — and its file format;
+`physics/`, 2D physics, with its components — `BodyDesc`, and under `tilemap/` the `TilemapCollider`
+and the merged bodies a map's solid cells make; and `game/`, the interface a game implements so that a host — its
 shell, or the editor — can run it. `time.zig` holds `seconds`. The engine re-exports `core`'s
 interfaces alongside its own, and `utils`' `SlotMap` for a game's live entities (below).
 
@@ -806,7 +806,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
     at run time builds that from the components the same way.
   - **One of each type per entity.** Two sprites on one entity raise "which one does the gizmo move",
     and the answer is two entities. The case that looked like it needed many — a ground of hundreds
-    of tiles — is one entity with one `Tilemap` component (below).
+    of tiles — is one entity with a `Tilemap` and a `TilemapCollider` (below).
   - **Why a struct of components rather than a list of types**: the names on disk are chosen, not
     derived from type names a rename would change, and one comptime type drives storage, the file
     format and the editor.
@@ -861,13 +861,12 @@ defines **two** entity types, and `engine.scene` knows only the first:
   only and walks into containers, since `BoundedArray.eql` compares its items byte-wise too. The test
   fails against `std.meta.eql`.
 - **The engine's standard components each belong to the system that consumes them** (root
-  `CLAUDE.md`, Structure) — `scene/` holds only what every system consumes. Today `engine.Tilemap`
-  still sits at the engine's root, and holds two systems' data (see `tilemap/` below). They are: `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
+  `CLAUDE.md`, Structure) — `scene/` holds only what every system consumes. They are: `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
   the entity draws and collides with, negative to flip; it defaulted in at `{1, 1}`, so files from
   before it load unchanged), `scene.Name` (a label for people; the uuid identifies), `engine.renderer2d.sprite.Sprite` (a
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
-  `pixels_per_unit`, the entity's on top of it its `scale`), `physics.BodyDesc` (below) and
-  `engine.Tilemap` (below).
+  `pixels_per_unit`, the entity's on top of it its `scale`), `physics.BodyDesc` (below),
+  and a tilemap's two — `renderer2d.tilemap.Tilemap` and `physics.tilemap.TilemapCollider` (below).
   - **Scale was left out until an editor needed somewhere to write it.** The reasons for leaving it
     out — a sprite's size is its art, a collider's its own shape — still hold, and are what an
     atlas's `pixels_per_unit` and a collider's extents are. Scale is the third thing: an authored choice about
@@ -952,27 +951,38 @@ defines **two** entity types, and `engine.scene` knows only the first:
   - **Long text — dialogue, anything translated — belongs in assets**, referenced by handle, not in
     components; so does bulk data, which is why a tilemap's cells are an asset.
 
-## tilemap/
+## Tilemaps: `renderer2d/tilemap/` and `physics/tilemap/`
 
-**Not yet in line with the root Structure section:** `Tilemap` is one component holding two systems'
-data — `map` and `cell_size` for drawing, `layer`, `mask` and `friction` for physics. By that section
-it is one component per system, sharing the map and the grid through a lower layer, and the drawing
-side belongs under `renderer2d/`.
-
-- **A ground of many tiles is one entity with a `Tilemap` component**, whose cells live in a
-  `tilemap` asset (`src/assets/format/tilemap.zig`). One thing to select, move and delete; one place
-  the tiles live, which a tile brush will write. Inline in the scene, hundreds of cells would bury
-  every other change in a diff, and two scenes sharing a ground would hold two copies.
-  - The entity's `Transform` places the **centre of the top-left cell**; cell `(x, y)` is `(x, -y) ·
-    cell_size` from it, scaled and turned with it — row 0 at the top, the file's order. The transform's
-    scale stretches the grid, its tiles (each palette entry is resolved at the map's scale) and its
-    bodies alike.
-- **`solidRects` merges solid cells into rectangles covering each exactly once**: the widest run
-  along a row, extended down while the rows below match. Not minimal (that is hard in general), but
-  exact, deterministic, and one box for a flat floor however long. A body per tile put a seam between
-  every pair for a sliding body to catch on; merging removes them at the source, and the narrow
-  phase's internal-face culling still covers seams between separate bodies. The sandbox's ground went
-  from 23 boxes to 2.
+- **A tilemap is two components, one per system that consumes it** (root `CLAUDE.md`, Structure):
+  the renderer's `renderer2d.tilemap.Tilemap` (which map an entity draws) and physics'
+  `physics.tilemap.TilemapCollider` (which map's solid cells it collides as, on what layers, with what
+  friction). Each lives under its system. **A split:** it was one `engine.Tilemap` at the systems'
+  level holding both systems' data — `map` and `cell_size` for drawing, `layer`, `mask` and
+  `friction` for physics. What both need comes from below: the map from the `tilemap` asset, where a
+  cell is from `math.Grid`, and the cell size from the map's own file (`cell_size`, which was the
+  component's). The two name one map as a rule, which an editor sets together; an entity may have
+  either alone — the sandbox's foreground grass draws and has no collider.
+- **A ground of many tiles is one entity**, whose cells live in a `tilemap` asset
+  (`src/assets/format/tilemap.zig`). One thing to select, move and delete; one place the tiles live,
+  which a tile brush writes. Inline in the scene, hundreds of cells would bury every other change in a
+  diff, and two scenes sharing a ground would hold two copies.
+  - The entity's `Transform` places the **centre of the top-left cell**: its grid is
+    `transform.grid(map.cell_size)` (`scene.Transform.grid`), cell `(x, y)` at `(x, -y) · cell_size`,
+    scaled and turned with it — row 0 at the top, the file's order. The transform's scale stretches the
+    grid, its tiles (each palette entry is resolved at the map's scale) and its bodies alike. Both
+    halves take that grid rather than a transform, so physics still names no scene type.
+- **Where a cell is, is `math.Grid`'s**: `cellToWorld`, its inverse `worldToCell`, `cellAt` (the tile
+  under the player, under a brush's cursor) and `bounds` (the rectangle the whole map covers, empty
+  cells included, as a unit-quad transform), through a moved, turned, scaled or flipped map. **A move,
+  by the root Structure section:** the grid was the tilemap file's, while drawing, collision, a brush
+  and a game all place cells — so it is the maths below them, answered once. `cellAt` and `bounds`
+  were editor code first.
+- **`physics.tilemap.solidRects` merges solid cells into rectangles covering each exactly once**: the
+  widest run along a row, extended down while the rows below match. Not minimal (that is hard in
+  general), but exact, deterministic, and one box for a flat floor however long. A body per tile put a
+  seam between every pair for a sliding body to catch on; merging removes them at the source, and the
+  narrow phase's internal-face culling still covers seams between separate bodies. The sandbox's
+  ground went from 23 boxes to 2.
   - Tested by painting the rectangles and checking every solid cell is covered once and nothing else
     is — on fixed maps and 200 random ones — rather than by restating the algorithm. Inverted: no
     vertical extension, a run one cell too long, and a rectangle centre off by half a cell each fail.
@@ -983,25 +993,23 @@ side belongs under `renderer2d/`.
   and stand it on the upper. So a plank row is one box and two plank rows two. Each rule has a test
   that fails without it — the whole-cell one-way case needed its own, since a plank's inset already
   stops it merging down and hid the missing check.
-- **`bodies` describes the boxes; `addBodies` adds them.** One static box per rectangle, inset and
-  one-way as its tiles are, every body carrying the game's `user` so a contact names the tilemap's
-  entity. Layer, mask and friction are on the component. `bodies` is separate so an editor outlines
-  exactly what the game collides with — it used to outline whole cells. Its collider is in the map's
-  own frame and unscaled; `addFromDesc` applies the transform's scale and turn as for any entity.
-- **Where a cell is, is `math.Grid`'s** (`tilemap.grid(component, transform)` builds the map's):
-  `cellToWorld`, its inverse `worldToCell`, `cellAt` (the tile under the player, under a brush's
-  cursor) and `bounds` (the rectangle the whole map covers, empty cells included, as a unit-quad
-  transform), through a moved, turned, scaled or flipped map. **A move, by the root Structure section:**
-  the grid was this file's, while drawing, collision, a brush and a game all place cells — so it is
-  the maths below them, answered once. `cellAt` and `bounds` were editor code first.
-- **`buildQuads`** resolves each palette entry once through an `AssetSet` and places a copy per cell —
-  one lookup per tile kind rather than per cell, and an unknown sprite name logged once. Tiles are
-  drawn at their atlas's scale (`pixels_per_unit`), like every other sprite, and behind whatever
-  stands at their depth (`backdrop_sort_order`, the sprite pass's sort key). The quads are live data:
-  the game keeps them and draws them each frame. `tileQuads` is its device-free half, and its test
-  fails with the order left at the default.
+- **`physics.tilemap.bodies` describes the boxes; `addBodies` adds them.** One static box per
+  rectangle, inset and one-way as its tiles are, every body carrying the game's `user` so a contact
+  names the tilemap's entity, its layer, mask and friction the collider component's. `bodies` is
+  separate so an editor outlines exactly what the game collides with — it used to outline whole cells.
+  Its collider is in the map's own frame and unscaled; `addFromDesc` applies the grid's scale and turn
+  as for any entity.
+- **`renderer2d.tilemap.buildQuads`** resolves each palette entry once through an `AssetSet` and
+  places a copy per cell — one lookup per tile kind rather than per cell, and an unknown sprite name
+  logged once. Tiles are drawn at their atlas's scale (`pixels_per_unit`), like every other sprite, and
+  behind whatever stands at their depth (`backdrop_sort_order`, the sprite pass's sort key). The quads
+  are live data: the game keeps them and draws them each frame. `tileQuads` is its device-free half,
+  and its test fails with the order left at the default.
 - **Helpers by the rule above**: every tiled game writes these, and getting them wrong fails quietly.
   What the tilemap *means* — that the ground kills nothing and stops everything — is still the game's.
+- **The split was checked** by the sandbox's 120-frame body probe and its first-frame quads, both
+  identical, and by the editor's brush → undo → play probe; `level.json` was migrated by a script and
+  re-saved byte-identical through `Scene.save`.
 
 ## Live entities: `SlotMap`
 

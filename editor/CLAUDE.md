@@ -64,8 +64,8 @@ integration's rules.
   logic.
 - **The editor knows the engine's components by type, among whatever the game declares.**
   `engine.scene.Transform` and `engine.renderer2d.sprite.Sprite` are required — a compile error names the missing one,
-  since without them there is nothing to show — and `physics.BodyDesc`, `engine.Tilemap` and
-  `scene.Name` are used when present. By type, not name, so a game may call its transform `place`
+  since without them there is nothing to show — and `physics.BodyDesc`, `renderer2d.tilemap.Tilemap`,
+  `physics.tilemap.TilemapCollider` and `scene.Name` are used when present. By type, not name, so a game may call its transform `place`
   (`components.zig`, the editor's own: a game names its components, so only a tool hosting any game
   finds them by type).
   This replaced `editorView`, a per-game function mapping a fat struct to what the editor draws: the
@@ -75,9 +75,11 @@ integration's rules.
     order, as the game walks it. Which of two things at one depth is on top is the renderer's key
     (`Quad.sort_order`, a tilemap's tiles the backdrop) and then that order, so the edit view stacks
     equal-depth things as Play does — checked pair by pair against the game's draw order. It used to
-    rest on drawing tilemaps first here because the sandbox did. Each map's quads are cached per entity and rebuilt only when its component or
-    transform changes, so a bad tileset name is reported once (in the inspector) rather than logged
-    every frame; its merged collider rectangles are outlined like any body — every collider through
+    rest on drawing tilemaps first here because the sandbox did. Each drawn map's quads, and each
+    colliding map's bodies, are cached per entity and rebuilt only when that component or the
+    transform changes, or the map's revision, so a bad tileset name is reported once (in the
+    inspector) rather than logged every frame; a `TilemapCollider`'s merged rectangles are outlined
+    like any body — every collider through
     its shape's own outline (`physics.Placed.outline`), as a game's debug view draws it, but on the
     UI's draw list so it stays a hairline at any zoom; and it is picked anywhere
     in the rectangle it covers, empty cells included — it is one entity, and selecting it by its gaps
@@ -271,7 +273,12 @@ integration's rules.
   dragged, not clicked into place**: a sprite or a tilemap dropped on the viewport becomes an entity
   under the cursor (snapped to the grid while snapping is on), named after what was dropped, at depth
   0 — in front, where it is seen — and selected; dropped on a sprite or tilemap field in the inspector,
-  it sets that field. Either is one undo step, by being an edit.
+  it sets that field. Either is one undo step, by being an edit. **A dropped tilemap gets both its
+  components** — the renderer's `Tilemap` and, when the game has one, physics' `TilemapCollider` —
+  naming the one map: a map is usually both, and taking the collider off scenery is one click.
+  - **The inspector no longer edits a map's cell size**: it is the map file's (`cell_size`), like an
+    atlas's `pixels_per_unit`, since the tilemap became two components that both need it. Editing it
+    from here, with undo, would be a feature of its own.
   - **A drag carries a value (`imgui.payload`, the kinds in `AssetBrowser.payload_kinds`)** — the
     `SpriteRef` or the tilemap handle — copied by
     ImGui when the drag starts, never a pointer into the panel. It is read back by copying out of

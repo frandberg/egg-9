@@ -201,6 +201,7 @@ const test_source =
     \\  "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
     \\  "width": 3,
     \\  "height": 1,
+    \\  "cell_size": 1,
     \\  "palette": [
     \\    { "sprite": "grass", "solid": true, "one_way": false, "inset": { "left": 0, "right": 0, "top": 0, "bottom": 0 } }
     \\  ],

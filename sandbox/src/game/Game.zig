@@ -184,21 +184,26 @@ pub const Game = struct {
             }
         }
 
-        // The ground. Its quads join `tiles`; its bodies all name its one live entity.
+        // The tilemaps — the ground, the platforms, the grass. What one draws joins `tiles`, and its
+        // extent the level's.
         var maps = level.constQuery(&.{ .transform, .tilemap });
         while (maps.next()) |authored| {
-            const transform = authored.transform.*;
-            const component = authored.tilemap.*;
-            const map = try owned.loadTilemap(component.map);
-            const quads = try engine.tilemap.buildQuads(allocator, &owned, map, component, transform);
+            const map = try owned.loadTilemap(authored.tilemap.map);
+            const cells = authored.transform.grid(map.cell_size);
+            const quads = try engine.renderer2d.tilemap.buildQuads(allocator, &owned, map, cells);
             defer allocator.free(quads);
             try tiles.appendSlice(allocator, quads);
+            for (cells.bounds(map.width, map.height).corners()) |corner| level_bounds = level_bounds.extend(corner);
+        }
 
+        // What a tilemap collides as: its solid cells' merged bodies, all naming its one live entity.
+        var solid_maps = level.constQuery(&.{ .transform, .tilemap_collider });
+        while (solid_maps.next()) |authored| {
+            const collider = authored.tilemap_collider.*;
+            const map = try owned.loadTilemap(collider.map);
             const handle = try world.create(.{ .quad = null, .spin_speed = 0, .body = null, .role = null });
-            const bodies = try engine.tilemap.addBodies(EntityHandle, allocator, &physics, map, component, transform, handle);
+            const bodies = try engine.physics.tilemap.addBodies(EntityHandle, allocator, &physics, map, collider, authored.transform.grid(map.cell_size), handle);
             allocator.free(bodies);
-
-            for (engine.tilemap.grid(component, transform).bounds(map.width, map.height).corners()) |corner| level_bounds = level_bounds.extend(corner);
         }
 
         var poses: [3]math.Rectf = undefined;

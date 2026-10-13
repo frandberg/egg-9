@@ -13,15 +13,21 @@ pub const World = @import("World.zig").World;
 pub const BodyHandle = @import("World.zig").BodyHandle;
 pub const Kind = @import("World.zig").Kind;
 /// The authored part of a body — an entity's `body` component. `World.addFromDesc` makes it a body.
-pub const BodyDesc = @import("World.zig").BodyDesc;
+pub const BodyDesc = @import("BodyDesc.zig");
 /// Collision layers as bits: a body's `layer` and `mask`. See `Layers.zig`.
 pub const Layers = @import("Layers.zig");
+/// Tilemaps, collided: the `TilemapCollider` component and the merged static bodies a map's solid
+/// cells make. See `tilemap/tilemap.zig`.
+pub const tilemap = @import("tilemap/tilemap.zig");
 
 test {
     _ = @import("shapes.zig");
     _ = @import("narrow.zig");
     _ = @import("broad.zig");
     _ = @import("World.zig");
+    _ = @import("BodyDesc.zig");
+    _ = @import("tilemap/tilemap.zig");
+    _ = @import("tilemap/TilemapCollider.zig");
     _ = @import("Layers.zig");
     _ = @import("dynamics_test.zig");
     _ = @import("invariants_test.zig");

@@ -136,7 +136,7 @@ pub fn sceneBytes(self: Assets, handle: SceneHandle) ?[]const u8 {
 
 /// Reads and parses a tilemap file. Counted, like `loadTexture`, and works without a GPU — it
 /// touches none.
-/// The tileset atlas it names is not loaded: drawing it is `engine.Tilemap`'s job, through an
+/// The tileset atlas it names is not loaded: drawing it is `renderer2d.tilemap`'s job, through an
 /// `AssetSet`, which also owns the atlas's lifetime.
 pub fn loadTilemap(self: Assets, handle: TilemapHandle) !void {
     return self.vtab.loadTilemap(self.ctx, handle);

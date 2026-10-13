@@ -20,9 +20,12 @@ pub const Components = struct {
     /// kinematic; coins and the saw are sensors, the planks one-way. The collider is centred on the
     /// entity's transform and turns with it.
     body: engine.physics.BodyDesc,
-    /// The ground: one entity, its tiles in `assets/tilemaps/ground.json`, its solid cells merged
-    /// into a few static boxes.
-    tilemap: engine.Tilemap,
+    /// A grid of tiles drawn as one entity — the ground, the platforms, the grass in front — its cells
+    /// in `assets/tilemaps/`.
+    tilemap: engine.renderer2d.tilemap.Tilemap,
+    /// What a tilemap's solid cells collide as: merged static boxes. The renderer's component and
+    /// physics' are two, named alike, so a map can draw without colliding.
+    tilemap_collider: engine.physics.tilemap.TilemapCollider,
     /// What touching it does. Absent for scenery.
     role: Role,
     spin: Spin,
