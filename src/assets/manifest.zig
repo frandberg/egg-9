@@ -199,7 +199,8 @@ test "manifest round-trips through json byte-for-byte" {
         \\    "artifact_path": "textures/test_texture.png",
         \\    "metadata": {
         \\      "texture": {
-        \\        "color_space": "linear"
+        \\        "color_space": "linear",
+        \\        "pixels_per_unit": 100
         \\      }
         \\    }
         \\  }

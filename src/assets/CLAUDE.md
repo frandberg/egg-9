@@ -43,6 +43,11 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **Empty rather than speculative**, because the two directions are not symmetric: adding a field
     later costs nothing, removing one breaks every registry that carries it (see `Registry.parse`
     below). `{"scene": {}}` is what an entry looks like, pinned by the registry round-trip test.
+- **Textures and atlases say what scale their art is drawn at: `pixels_per_unit`** (default 100),
+  a property of the art like its colour space — so every program sizes it alike rather than each
+  declaring a `world_per_pixel` and agreeing by hand. `Registry.parse` and `Registry.write` refuse a
+  scale that is not positive and finite (`validatePixelsPerUnit`), so the tool cannot write a registry
+  the next build would choke on. Its test fails with the check removed.
 - **A tilemap is a grid of atlas sprites in a format of its own** (`format/tilemap.zig`):
   `{"format":"egg9.tilemap","version":1,"atlas":"<uuid>","width","height","palette","cells"}`, cells
   row-major and top row first, `0` empty and `n` naming `palette[n-1]`, each palette entry a sprite

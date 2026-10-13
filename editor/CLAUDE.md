@@ -48,8 +48,8 @@ integration's rules.
   hosted fails with a sentence naming what it lacks. What the editor reads from it:
   - `Game.Components` — what the editor edits, the components a scene entity may have, as
     `engine.scene.Scene` takes them;
-  - `Game.art` (`engine.game.Art`) — the scale sprites and tiles are drawn at, the starting zoom and
-    the texture filter, so the viewport shows the scene as the game does. Required, not defaulted: when
+  - `Game.art` (`engine.game.Art`) — the starting zoom and the texture filter, so the viewport shows
+    the scene as the game does. (The size art is drawn at is the asset's, `pixels_per_unit`.) Required, not defaulted: when
     the sandbox moved to 16 px pixel art, the editor's hardcoded 300 px per unit drew every tile 300 px
     wide and blurred it, and a default would have hidden that the editor had to be told. They were
     three loose constants on the game module's root, unchecked; on the game type, `validate` names a

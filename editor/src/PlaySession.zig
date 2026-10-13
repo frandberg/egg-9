@@ -107,7 +107,7 @@ pub fn PlaySession(comptime Game: type) type {
 /// is harmless here, as for `engine.game.check`.
 const Counter = struct {
     pub const Components = struct { name: engine.scene.Name };
-    pub const art: engine.game.Art = .{ .world_per_pixel = 1, .pixels_per_unit = 1, .filter = .nearest };
+    pub const art: engine.game.Art = .{ .pixels_per_unit = 1, .filter = .nearest };
     updates: u32 = 0,
     pub fn init(self: *Counter, _: engine.game.Services, _: *const engine.scene.Scene(Components)) !void {
         self.* = .{};

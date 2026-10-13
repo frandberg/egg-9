@@ -44,17 +44,15 @@ pub const Services = struct {
 };
 
 /// How a game's art is shown — what a host drawing the game's scene *without* the game needs to draw
-/// it as the game does. The editor's view of the scene is that host: it must draw sprites at the
-/// game's size, start at the game's zoom and filter as the game filters.
+/// it as the game does. The editor's view of the scene is that host: it must start at the game's zoom
+/// and filter as the game filters. (The size art is drawn at is the asset's own,
+/// `pixels_per_unit` in its metadata, so it is no longer here.)
 ///
 /// **Part of the interface, not loose declarations beside it.** These were three module-level
 /// constants the editor read off the game's module root, which `check` knew nothing about — a game
 /// missing one got Zig's "no member" three generics deep instead of a sentence. Declared on the game
 /// type, they are checked with the rest, and the game reads its own scale from the same place.
 pub const Art = struct {
-    /// World units per atlas pixel: the one scale every sprite and tile of the game is drawn at
-    /// (`Sprite.placement`, `tilemap.buildQuads`).
-    world_per_pixel: f32,
     /// Screen pixels per world unit at the starting zoom.
     pixels_per_unit: f32,
     /// How the art is sampled: `.nearest` keeps pixel art square.
@@ -145,7 +143,7 @@ pub fn check(comptime Game: type) ?[]const u8 {
         return "engine.game: " ++ @typeName(Game) ++ ".Components must be a struct, one field per component";
     }
     if (!@hasDecl(Game, "art") or @TypeOf(Game.art) != Art) {
-        return "engine.game: " ++ @typeName(Game) ++ " must declare `pub const art: engine.game.Art`, how its art is shown — the scale its sprites are drawn at, its starting zoom and its filter";
+        return "engine.game: " ++ @typeName(Game) ++ " must declare `pub const art: engine.game.Art`, how its art is shown — its starting zoom and its filter";
     }
     const Scene = scene.Scene(Game.Components);
     if (checkMethod(Game, "init", &.{ *Game, Services, *const Scene }, void, .fallible, "pub fn init(self: *Self, services: engine.game.Services, scene: *const engine.scene.Scene(Components)) !void")) |message| return message;
@@ -196,7 +194,7 @@ fn checkMethod(
 
 const TestComponents = struct { health: struct { hp: u8 } };
 const TestScene = scene.Scene(TestComponents);
-const test_art: Art = .{ .world_per_pixel = 1, .pixels_per_unit = 1, .filter = .nearest };
+const test_art: Art = .{ .pixels_per_unit = 1, .filter = .nearest };
 
 const Complete = struct {
     pub const Components = TestComponents;

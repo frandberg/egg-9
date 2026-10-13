@@ -26,7 +26,7 @@ const math = engine.math;
 
 const Game = components.Game;
 const EntityUuid = components.EntityUuid;
-const Drawing = @import("SceneDrawing.zig").SceneDrawing(components.Components);
+pub const Drawing = @import("SceneDrawing.zig").SceneDrawing(components.Components);
 
 const SceneView = @This();
 
@@ -85,7 +85,7 @@ pub fn init(
         // The game's starting scale, with room to zoom out over a whole level and in on one sprite.
         .camera = .init(.{ .projection = .{ .fixed_scale = Game.art.pixels_per_unit } }),
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ Game.art.pixels_per_unit / 8, Game.art.pixels_per_unit * 8 } },
-        .drawing = .init(allocator, Game.art.world_per_pixel, edits),
+        .drawing = .init(allocator, edits),
     };
 }
 

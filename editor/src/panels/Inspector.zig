@@ -94,7 +94,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // A name the atlas lacks — from an older export, or typed into the file — would otherwise show only
     // as the sprite vanishing from the viewport.
     if (document.scene.has(primary, components.transform) and document.scene.has(primary, components.sprite)) {
-        if (view.drawing.sprite(&document.scene, owned, primary)) |_| {} else |err| {
+        if (SceneView.Drawing.sprite(&document.scene, owned, primary)) |_| {} else |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
         }
     }

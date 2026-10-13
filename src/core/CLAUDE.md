@@ -267,6 +267,10 @@ Key pieces:
   - **Tested in-file** (`zig build test`), each test inverted once: an edge lasts one frame, repeat
     is not a press, focus loss releases exactly once, a release without a press is no edge, the first
     cursor move has no delta. It had no tests while it lived in the runtime.
+- `assets/Texture.zig` — a loaded texture asset as `Assets.texture` hands it back: the GPU handle, its
+  size and its `pixels_per_unit` (from its metadata), with `worldSize` — not the bare GPU handle it
+  was, which left whatever drew a texture in the world to know its scale from somewhere else. An
+  atlas carries its `pixels_per_unit` the same way.
 - `assets/Atlas.zig` — a loaded atlas: the page texture plus its layout resolved into normalised
   rects. **This is where the format's pixels become texture coordinates**, because `src/assets/` is
   pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:

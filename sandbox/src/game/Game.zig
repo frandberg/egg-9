@@ -73,26 +73,26 @@ const contact_tint = math.Color{ .r = 1, .g = 0.3, .b = 0.3, .a = 1 };
 const sky_colour = engine.rendering.RenderPass.ColorClearValue{ .float = .{ 0.0685, 0.2159, 0.6724, 1 } };
 
 /// The background, back to front. The sky barely moves and stops at the horizon; the hills are bands
-/// scrolling at a quarter and half the camera's speed — the parallax as the camera follows the player is the check. Tile
-/// sizes keep the art at the sprites' density, 16 px to a world unit.
+/// scrolling at a quarter and half the camera's speed — the parallax as the camera follows the player is the check. Each
+/// tile is its texture at the texture's own scale (`worldSize`), the sprites' density: 16 px to a world unit.
 const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engine.Renderer2D.BackgroundLayer }{
     .{ .texture = asset_names.bg_sky, .layer = .{
         .texture = undefined,
-        .tile_size = .{ .x = 1, .y = 8 },
+        .tile_size = undefined,
         .parallax = .{ .x = 0.05, .y = 0.05 },
         .offset = .{ .x = 0, .y = -3 },
         .repeat_y = false,
     } },
     .{ .texture = asset_names.bg_hills_far, .layer = .{
         .texture = undefined,
-        .tile_size = .{ .x = 8, .y = 3 },
+        .tile_size = undefined,
         .parallax = .{ .x = 0.25, .y = 0.25 },
         .offset = .{ .x = 0, .y = -3 },
         .repeat_y = false,
     } },
     .{ .texture = asset_names.bg_hills_near, .layer = .{
         .texture = undefined,
-        .tile_size = .{ .x = 8, .y = 3 },
+        .tile_size = undefined,
         .parallax = .{ .x = 0.5, .y = 0.5 },
         .offset = .{ .x = 0, .y = -4.5 },
         .repeat_y = false,
@@ -105,7 +105,7 @@ pub const Game = struct {
 
     /// What this game's scenes hold — the editor reads them from here.
     pub const Components = scene_types.Components;
-    /// How the art is shown — the scale every sprite and tile is drawn at, read by the editor too.
+    /// How the art is shown — the starting zoom and the filter — read by the editor too.
     pub const art = scene_types.art;
 
     services: engine.game.Services,
@@ -174,7 +174,7 @@ pub const Game = struct {
         while (drawn.next()) |authored| {
             const transform = authored.transform.*;
             const extras = level.entity(authored.uuid).?;
-            const quad = try engine.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform, art.world_per_pixel));
+            const quad = try engine.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform));
             const spin_speed = if (extras.spin) |spin| spin.speed else 0;
             const handle = try world.create(.{ .quad = quad, .tint = authored.sprite.tint, .spin_speed = spin_speed, .body = null, .role = extras.role });
             const position = transform.xy();
@@ -192,7 +192,7 @@ pub const Game = struct {
             const transform = authored.transform.*;
             const component = authored.tilemap.*;
             const map = try owned.loadTilemap(component.map);
-            const quads = try engine.tilemap.buildQuads(allocator, &owned, map, component, transform, art.world_per_pixel);
+            const quads = try engine.tilemap.buildQuads(allocator, &owned, map, component, transform);
             defer allocator.free(quads);
             try tiles.appendSlice(allocator, quads);
 
@@ -210,7 +210,6 @@ pub const Game = struct {
 
         const marker = try engine.sprite.resolve(&owned, .{ .atlas = asset_names.platformer, .name = try .fromText("pixel") }, .{
             .position = .{ .x = 0, .y = 0, .z = 0 },
-            .world_per_pixel = art.world_per_pixel,
         });
 
         var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = art.pixels_per_unit } });
@@ -431,8 +430,10 @@ pub const Game = struct {
         // Back to front. Resolved every frame, as assets are meant to be (see `Assets`); a layer that is
         // not resident is skipped rather than holding up the frame.
         for (backgrounds) |background| {
+            const texture = self.owned.texture(background.texture) orelse continue;
             var layer = background.layer;
-            layer.texture = self.owned.texture(background.texture) orelse continue;
+            layer.texture = texture.handle;
+            layer.tile_size = texture.worldSize();
             try self.renderer.drawBackground(layer);
         }
         // `render` sorts by depth and culls against the camera, so the order quads are handed over in

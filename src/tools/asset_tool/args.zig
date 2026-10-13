@@ -257,6 +257,10 @@ fn parseValue(
             "--{s} expects an integer, got '{s}'",
             .{ flag, text },
         ),
+        .float => std.fmt.parseFloat(T, text) catch fail(
+            "--{s} expects a number, got '{s}'",
+            .{ flag, text },
+        ),
         .pointer => |pointer| blk: {
             if (pointer.size != .slice or pointer.child != u8) {
                 @compileError("unsupported metadata field type: " ++ @typeName(T));
@@ -302,6 +306,7 @@ test "the generated flags cover every kind and every metadata field" {
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--stage ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--entry-point ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--color-space ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, add_params, "--pixels-per-unit ") != null);
 }
 
 test "a defaulted field left out keeps its default" {
@@ -309,6 +314,7 @@ test "a defaulted field left out keeps its default" {
         .@"color-space" = @as(?[]const u8, null),
         .stage = @as(?[]const u8, null),
         .@"entry-point" = @as(?[]const u8, null),
+        .@"pixels-per-unit" = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.texture, std.testing.allocator, parsed);
@@ -321,6 +327,7 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
         .@"color-space" = @as(?[]const u8, null),
         .stage = @as(?[]const u8, "fragment"),
         .@"entry-point" = @as(?[]const u8, "vs_main"),
+        .@"pixels-per-unit" = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.shader, allocator, parsed);
@@ -330,4 +337,16 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
     try std.testing.expectEqualStrings("vs_main", metadata.entry_point);
     // The sentinel is what `Pipeline.ShaderCode.entry_point` needs, and clap drops it.
     try std.testing.expectEqual(@as(u8, 0), metadata.entry_point[metadata.entry_point.len]);
+}
+
+test "a number flag is parsed as a float" {
+    const parsed = .{
+        .@"color-space" = @as(?[]const u8, "srgb"),
+        .stage = @as(?[]const u8, null),
+        .@"entry-point" = @as(?[]const u8, null),
+        .@"pixels-per-unit" = @as(?[]const u8, "12.5"),
+    };
+
+    const metadata = try metaDataFor(.atlas, std.testing.allocator, parsed);
+    try std.testing.expectEqual(@as(f32, 12.5), metadata.pixels_per_unit);
 }

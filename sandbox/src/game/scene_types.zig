@@ -49,8 +49,6 @@ pub const Spin = struct {
 
 /// How the art is shown. Here rather than in the app because the editor must draw what the game draws.
 pub const art: engine.game.Art = .{
-    // A 16 px tile is one world unit, so a level is laid out on a whole-number grid.
-    .world_per_pixel = 1.0 / 16.0,
     // Three screen pixels per art pixel at the starting zoom: a whole multiple, so nearest-filtered
     // art pixels stay square and even. Zooming away from it is allowed and uneven.
     .pixels_per_unit = 48,

@@ -155,9 +155,9 @@ pub fn echoEntry(ctx: Context, entry: asset.Registry.Entry, verb: []const u8) !v
 
     var buffer: [36]u8 = undefined;
     try w.print("{s} {s}\n", .{ verb, entry.name });
-    try w.print("  {s: <14} {s}\n", .{ "kind", entry.kind().toString() });
-    try w.print("  {s: <14} {s}\n", .{ "source_path", entry.source_path });
-    try w.print("  {s: <14} {s}\n", .{ "uuid", entry.uuid.toString(&buffer) });
+    try w.print("  {s: <16} {s}\n", .{ "kind", entry.kind().toString() });
+    try w.print("  {s: <16} {s}\n", .{ "source_path", entry.source_path });
+    try w.print("  {s: <16} {s}\n", .{ "uuid", entry.uuid.toString(&buffer) });
 
     switch (entry.metadata) {
         inline else => |metadata| {
@@ -170,10 +170,10 @@ pub fn echoEntry(ctx: Context, entry: asset.Registry.Entry, verb: []const u8) !v
                 // `generate_mipmaps: bool` field that `format/texture.zig` anticipates was a build
                 // break waiting to happen. Keep the two in step.
                 switch (@typeInfo(FieldType)) {
-                    .@"enum" => try w.print("  {s: <14} {t}\n", .{ field_name, value }),
-                    .bool => try w.print("  {s: <14} {}\n", .{ field_name, value }),
-                    .int => try w.print("  {s: <14} {d}\n", .{ field_name, value }),
-                    .pointer => try w.print("  {s: <14} {s}\n", .{ field_name, value }),
+                    .@"enum" => try w.print("  {s: <16} {t}\n", .{ field_name, value }),
+                    .bool => try w.print("  {s: <16} {}\n", .{ field_name, value }),
+                    .int, .float => try w.print("  {s: <16} {d}\n", .{ field_name, value }),
+                    .pointer => try w.print("  {s: <16} {s}\n", .{ field_name, value }),
                     else => @compileError("unsupported metadata field type: " ++ @typeName(FieldType)),
                 }
             }

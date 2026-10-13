@@ -49,8 +49,6 @@ pub fn SceneDrawing(comptime Components: type) type {
         const Self = @This();
 
         allocator: std.mem.Allocator,
-        /// The game's art scale (`engine.game.Art.world_per_pixel`).
-        world_per_pixel: f32,
         /// The maps being painted, whose revisions say when a map's cells changed.
         edits: *const TileEdits,
         /// Each tilemap entity's quads, bodies and bounds, rebuilt when its component or transform
@@ -73,8 +71,8 @@ pub fn SceneDrawing(comptime Components: type) type {
         pub const Kind = enum { tilemap, sprite };
         pub const Item = struct { uuid: EntityUuid, kind: Kind };
 
-        pub fn init(allocator: std.mem.Allocator, world_per_pixel: f32, edits: *const TileEdits) Self {
-            return .{ .allocator = allocator, .world_per_pixel = world_per_pixel, .edits = edits };
+        pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits) Self {
+            return .{ .allocator = allocator, .edits = edits };
         }
 
         pub fn deinit(self: *Self) void {
@@ -112,17 +110,17 @@ pub fn SceneDrawing(comptime Components: type) type {
                     const tiles = try self.tilesOf(of, assets, item.uuid);
                     for (tiles.quads) |quad| try renderer.draw(quad);
                 },
-                .sprite => try renderer.draw(self.sprite(of, assets, item.uuid) catch continue),
+                .sprite => try renderer.draw(sprite(of, assets, item.uuid) catch continue),
             };
         }
 
         /// The quad an entity's sprite draws. It must have a transform and a sprite.
-        pub fn sprite(self: *Self, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
+        pub fn sprite(of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
             const component = sprite_component orelse return error.NoSpriteComponent;
             const entity = of.entity(uuid) orelse return error.UnknownEntity;
             const transform = @field(entity, @tagName(transform_component)) orelse return error.NoTransform;
             const authored = @field(entity, @tagName(component)) orelse return error.NoSprite;
-            return engine.sprite.resolve(assets, authored.ref, authored.placement(transform, self.world_per_pixel));
+            return engine.sprite.resolve(assets, authored.ref, authored.placement(transform));
         }
 
         /// A tilemap entity's quads, bodies and bounds, cached. Its map is loaded into `assets` the
@@ -148,7 +146,7 @@ pub fn SceneDrawing(comptime Components: type) type {
 
         fn build(self: *Self, tiles: *Tiles, assets: *AssetSet) !void {
             const map = try assets.loadTilemap(tiles.component.map);
-            tiles.quads = try tilemaps.buildQuads(self.allocator, assets, map, tiles.component, tiles.transform, self.world_per_pixel);
+            tiles.quads = try tilemaps.buildQuads(self.allocator, assets, map, tiles.component, tiles.transform);
             errdefer self.allocator.free(tiles.quads);
             const bodies = try tilemaps.bodies(self.allocator, map, tiles.component, tiles.transform);
             defer self.allocator.free(bodies);
@@ -167,7 +165,7 @@ pub fn SceneDrawing(comptime Components: type) type {
         /// the whole of its tilemap, empty cells included. `null` if it draws nothing that resolves.
         pub fn bounds(self: *Self, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
             if (sprite_component) |component| if (of.has(uuid, component)) {
-                if (self.sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
+                if (sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
             };
             if (tilemap_component) |component| if (of.has(uuid, component)) {
                 const tiles = self.tilesOf(of, assets, uuid) catch return null;
@@ -183,7 +181,7 @@ pub fn SceneDrawing(comptime Components: type) type {
             var entities = walk(of);
             while (entities.next()) |item| {
                 const covered = switch (item.kind) {
-                    .sprite => (self.sprite(of, assets, item.uuid) catch continue).transform,
+                    .sprite => (sprite(of, assets, item.uuid) catch continue).transform,
                     .tilemap => blk: {
                         const tiles = self.tilesOf(of, assets, item.uuid) catch continue;
                         if (tiles.failure != null) continue;

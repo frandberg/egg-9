@@ -48,6 +48,7 @@ pub const AtlasHandle = asset.AtlasHandle;
 pub const SceneHandle = asset.SceneHandle;
 pub const TilemapHandle = asset.TilemapHandle;
 pub const Atlas = @import("Atlas.zig");
+pub const Texture = @import("Texture.zig");
 
 const Assets = @This();
 
@@ -103,7 +104,7 @@ pub fn loadShader(self: Assets, handle: ShaderHandle) !void {
 
 /// The GPU texture for a loaded asset, or `null` if it isn't loaded. Never loads, never
 /// fails — safe to call every frame.
-pub fn texture(self: Assets, handle: TextureHandle) ?Gpu.Texture.Handle {
+pub fn texture(self: Assets, handle: TextureHandle) ?Texture {
     return self.vtab.texture(self.ctx, handle);
 }
 
@@ -163,7 +164,7 @@ pub const VTab = struct {
     /// Without a GPU the implementation fills these with functions failing `error.NeedsGpu`
     /// (the loads) or returning `null` (the accessors).
     loadTexture: *const fn (*anyopaque, TextureHandle) anyerror!void,
-    texture: *const fn (*anyopaque, TextureHandle) ?Gpu.Texture.Handle,
+    texture: *const fn (*anyopaque, TextureHandle) ?Texture,
     waitUntilResident: *const fn (*anyopaque, Handle) anyerror!void,
     loadAtlas: *const fn (*anyopaque, AtlasHandle) anyerror!void,
     atlas: *const fn (*anyopaque, AtlasHandle) ?Atlas,

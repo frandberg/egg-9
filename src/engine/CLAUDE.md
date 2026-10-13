@@ -381,6 +381,13 @@ keeps one out: it decides something only the game can — which is why there is 
   - **Sprite resolution left it for `sprite/sprites.zig`** (`engine.sprite`): the set resolved sprites
     into quads as `resolveSprite`, which had it importing the renderer and logging under `.sprite` —
     two jobs in one type.
+- **How large art is drawn is the asset's: `pixels_per_unit` in atlas and texture metadata** (default
+  100, Unity's import default; the sandbox's art says 16). It was `world_per_pixel`, a number every
+  caller passed — the game declared it (`game.Art`), the editor copied it from there to draw the scene
+  as the game did — which made one property of the art a contract between programs. On the asset, a
+  sprite (`quadFor`), a tile (`buildQuads`) and a background tile (`Texture.worldSize`) are sized the
+  same in every program with nothing to restate. Checked by the first-frame quad probe: identical,
+  since 1/16 is exact either way.
 - **`engine.sprite` turns a named sprite into something drawable.** `lookup(set, ref)` loads the
   atlas through the set, finds the name and logs an unknown one (the error alone cannot say which);
   `resolve(set, ref, placement)` is `lookup` plus `quadFor`: size from the **untrimmed** bounds →
@@ -397,7 +404,7 @@ keeps one out: it decides something only the game can — which is why there is 
     which a unit test cannot (it would fail the test); both compose tested parts — the set's loads and
     `Atlas.find`. The split was checked by a probe diffing the sandbox's first-frame quads: identical.
 - **`sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
-  `placement(transform, world_per_pixel)` the `Placement` that `sprite.resolve` takes. **Tints are
+  `placement(transform)` the `Placement` that `sprite.resolve` takes. **Tints are
   `math.Color` (`engine.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
   so a reflected editor knows a colour by its type. The inspector used to guess one from a field called
   `tint` or `color`.
@@ -445,8 +452,9 @@ keeps one out: it decides something only the game can — which is why there is 
 - **The interface** (`game/game.zig`): `pub const Components`, `pub const art: Art`, `init(self,
   services, scene: *const Scene(Components)) !void`, `deinit`, `update(input, time_step, view_size) !Request`,
   `render(frame, output)`.
-  - **`art` is how the game's art is shown** — world units per art pixel, the starting zoom, the
-    filter: what a host drawing the scene without the game needs to draw it as the game would. The
+  - **`art` is how the game's art is shown** — the starting zoom and the filter: what a host drawing
+    the scene without the game needs to draw it as the game would. Its world units per art pixel went
+    to the assets (`pixels_per_unit` in atlas and texture metadata), where every program reads it. The
     editor is that host. It was three loose constants on the game module's root that `check` never
     saw; declared on the game type, a missing one is named like a missing method. The test fails with
     the check removed.
@@ -803,12 +811,12 @@ defines **two** entity types, and `engine.scene` knows only the first:
   `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
   the entity draws and collides with, negative to flip; it defaulted in at `{1, 1}`, so files from
   before it load unchanged), `scene.Name` (a label for people; the uuid identifies), `engine.Sprite` (a
-  `SpriteRef` and a `Color` tint, placed by the transform: the art's size is the game's one
-  `world_per_pixel`, the entity's on top of it its `scale`), `physics.BodyDesc` (below) and
+  `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
+  `pixels_per_unit`, the entity's on top of it its `scale`), `physics.BodyDesc` (below) and
   `engine.Tilemap` (below).
   - **Scale was left out until an editor needed somewhere to write it.** The reasons for leaving it
-    out — a sprite's size is its art, a collider's its own shape — still hold, and are what
-    `world_per_pixel` and a collider's extents are. Scale is the third thing: an authored choice about
+    out — a sprite's size is its art, a collider's its own shape — still hold, and are what an
+    atlas's `pixels_per_unit` and a collider's extents are. Scale is the third thing: an authored choice about
     one entity, which a scale handle has to land in. It flips with sign: a sprite mirrors, its trim
     offset with it (`Atlas.Sprite.transform` scales the offset by the base's signed scale), and a
     tilemap mirrors its grid.
@@ -917,7 +925,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
   Both were editor code first.
 - **`buildQuads`** resolves each palette entry once through an `AssetSet` and places a copy per cell —
   one lookup per tile kind rather than per cell, and an unknown sprite name logged once. Tiles are
-  drawn at the game's art scale (`world_per_pixel`), like every other sprite. The quads are live data:
+  drawn at their atlas's scale (`pixels_per_unit`), like every other sprite. The quads are live data:
   the game keeps them and draws them each frame.
 - **Helpers by the rule above**: every tiled game writes these, and getting them wrong fails quietly.
   What the tilemap *means* — that the ground kills nothing and stops everything — is still the game's.

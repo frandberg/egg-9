@@ -212,7 +212,7 @@ pub fn addBodies(
     return handles;
 }
 
-/// One quad per non-empty cell, drawn at the game's art scale. Each palette entry is resolved once
+/// One quad per non-empty cell, drawn at its atlas's scale (`pixels_per_unit`). Each palette entry is resolved once
 /// through `assets` — loading its atlas if needed, and logging an unknown name once rather than once
 /// per cell. Caller owns the slice; it is live data to keep and `draw` each frame.
 pub fn buildQuads(
@@ -221,7 +221,6 @@ pub fn buildQuads(
     map: *const Map,
     component: Tilemap,
     transform: scene.Transform,
-    world_per_pixel: f32,
 ) ![]Renderer2D.Quad {
     const atlas = try asset.AtlasHandle.parse(map.atlas);
     const palette = try allocator.alloc(Renderer2D.Quad, map.palette.len);
@@ -231,7 +230,6 @@ pub fn buildQuads(
     for (palette, map.palette) |*quad, tile| {
         quad.* = try sprites.resolve(assets, .{ .atlas = atlas, .name = try .fromText(tile.sprite) }, .{
             .position = .{ .x = 0, .y = 0, .z = 0 },
-            .world_per_pixel = world_per_pixel,
             .scale = transform.scale,
         });
     }

@@ -51,8 +51,10 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Registry {
     return registry;
 }
 
-/// Needs no allocator: `Uuid.jsonStringify` formats into a stack buffer.
+/// Needs no allocator: `Uuid.jsonStringify` formats into a stack buffer. Refuses a registry `parse`
+/// would refuse, so the tool cannot write one the next build cannot read.
 pub fn write(self: Registry, writer: *std.Io.Writer) !void {
+    try self.validate();
     try std.json.Stringify.value(self.entries.items, .{ .whitespace = .indent_2 }, writer);
 }
 
@@ -101,6 +103,9 @@ pub fn remove(self: *Registry, name: []const u8) bool {
 
 fn validate(self: *const Registry) !void {
     for (self.entries.items, 0..) |entry, index| {
+        switch (entry.metadata) {
+            inline else => |metadata| if (comptime std.meta.hasFn(@TypeOf(metadata), "validate")) try metadata.validate(),
+        }
         for (self.entries.items[index + 1 ..]) |other| {
             if (std.mem.eql(u8, entry.name, other.name)) return error.DuplicateAssetName;
             if (entry.uuid.eql(other.uuid)) return error.DuplicateAssetUuid;
@@ -116,7 +121,8 @@ const test_registry_json =
     \\    "source_path": "textures/test_texture.png",
     \\    "metadata": {
     \\      "texture": {
-    \\        "color_space": "linear"
+    \\        "color_space": "linear",
+    \\        "pixels_per_unit": 100
     \\      }
     \\    }
     \\  },
@@ -257,4 +263,27 @@ test "add and remove preserve file order" {
     try std.testing.expectEqualStrings("triangle_vert", registry.entries.items[3].name);
 
     try std.testing.expectError(error.DuplicateAssetName, registry.add(arena.allocator(), added));
+}
+
+test "a scale that is not positive is refused, on read and on write" {
+    const allocator = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const zero =
+        \\[{"name": "page", "uuid": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8", "source_path": "atlases/page.json",
+        \\  "metadata": {"atlas": {"color_space": "srgb", "pixels_per_unit": 0}}}]
+    ;
+    try std.testing.expectError(error.InvalidPixelsPerUnit, Registry.parse(arena.allocator(), zero));
+
+    const fine =
+        \\[{"name": "page", "uuid": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8", "source_path": "atlases/page.json",
+        \\  "metadata": {"atlas": {"color_space": "srgb"}}}]
+    ;
+    var registry = try Registry.parse(arena.allocator(), fine);
+    // Left out, the scale defaults; set to a negative, the registry is not written.
+    try std.testing.expectEqual(@as(f32, 100), registry.entries.items[0].metadata.atlas.pixels_per_unit);
+    registry.entries.items[0].metadata.atlas.pixels_per_unit = -16;
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    try std.testing.expectError(error.InvalidPixelsPerUnit, registry.write(&out.writer));
 }

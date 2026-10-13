@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const core = @import("core");
+const math = @import("math");
 const asset = @import("asset");
 
 const Gpu = core.Gpu;
@@ -23,6 +24,7 @@ pub const Config = @import("config").Config;
 /// consult the manifest.
 const LoadedTexture = struct {
     handle: Gpu.Texture.Handle,
+    size: math.Size2Du,
     /// The upload ticket covering this texture's copy. It is only resident once the transfer queue
     /// has passed this value — see `Manager.texture`.
     upload_ticket: u64,
@@ -228,7 +230,7 @@ pub fn Manager(comptime config: Config) type {
 
             // Staged, not yet copied. The ticket names the batch this upload rides in, so access can tell
             // whether the GPU has actually finished with it.
-            return .{ .handle = gpu_texture, .upload_ticket = self.gpu.pendingUploadTicket() };
+            return .{ .handle = gpu_texture, .size = image.size(), .upload_ticket = self.gpu.pendingUploadTicket() };
         }
 
         /// Reads an atlas's layout and uploads the page image the layout names. Counted, like
@@ -289,7 +291,8 @@ pub fn Manager(comptime config: Config) type {
             const loaded = self.resourceFor(.{ .atlas = handle }) orelse return null;
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.atlas.page.upload_ticket > completed) return null;
-            return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout };
+            const metadata = (self.entryFor(.{ .atlas = handle }) catch return null).metadata.atlas;
+            return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout, .pixels_per_unit = metadata.pixels_per_unit };
         }
 
         /// The GPU texture, or `null` while it is not yet resident.
@@ -298,14 +301,15 @@ pub fn Manager(comptime config: Config) type {
         /// Uploads run on the transfer queue independently of frames, so a texture loaded now typically
         /// becomes available a short time later. Callers substitute a placeholder until then — see
         /// `core.Assets`.
-        pub fn texture(self: *const Self, handle: asset.TextureHandle) ?Gpu.Texture.Handle {
+        pub fn texture(self: *const Self, handle: asset.TextureHandle) ?core.Texture {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
             const loaded = self.resourceFor(.{ .texture = handle }) orelse return null;
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.texture.upload_ticket > completed) return null;
-            return loaded.texture.handle;
+            const metadata = (self.entryFor(.{ .texture = handle }) catch return null).metadata.texture;
+            return .{ .handle = loaded.texture.handle, .size = loaded.texture.size, .pixels_per_unit = metadata.pixels_per_unit };
         }
 
         /// Block until `handle`'s upload has completed. Intended for load-time paths where blocking is
@@ -503,7 +507,7 @@ pub fn Manager(comptime config: Config) type {
             fn loadTexture(ctx: *anyopaque, handle: asset.TextureHandle) anyerror!void {
                 return from(ctx).loadTexture(handle);
             }
-            fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?Gpu.Texture.Handle {
+            fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?core.Texture {
                 return from(ctx).texture(handle);
             }
             fn waitUntilResident(ctx: *anyopaque, handle: asset.Handle) anyerror!void {
@@ -544,7 +548,7 @@ pub fn Manager(comptime config: Config) type {
             fn loadTexture(_: *anyopaque, _: asset.TextureHandle) anyerror!void {
                 return error.NeedsGpu;
             }
-            fn texture(_: *anyopaque, _: asset.TextureHandle) ?Gpu.Texture.Handle {
+            fn texture(_: *anyopaque, _: asset.TextureHandle) ?core.Texture {
                 return null;
             }
             fn waitUntilResident(_: *anyopaque, handle: asset.Handle) anyerror!void {

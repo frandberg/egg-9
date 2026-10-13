@@ -47,7 +47,7 @@ pub fn holds(self: *const AssetSet, handle: asset.Handle) bool {
 /// The texture, loading it and waiting until it is resident if this set has not. Blocking, which is
 /// right for startup and a level load; something loading *while* it renders would call
 /// `Assets.loadTexture` itself and poll.
-pub fn loadTexture(self: *AssetSet, handle: asset.TextureHandle) !core.Gpu.Texture.Handle {
+pub fn loadTexture(self: *AssetSet, handle: asset.TextureHandle) !core.Texture {
     try self.take(.{ .texture = handle });
     return self.assets.texture(handle) orelse error.AssetNotLoaded;
 }
@@ -65,7 +65,7 @@ pub fn loadTilemap(self: *AssetSet, handle: asset.TilemapHandle) !*const asset.t
 }
 
 /// The texture if this set holds it, else `null` — whoever else may have it loaded.
-pub fn texture(self: *const AssetSet, handle: asset.TextureHandle) ?core.Gpu.Texture.Handle {
+pub fn texture(self: *const AssetSet, handle: asset.TextureHandle) ?core.Texture {
     if (!self.holds(.{ .texture = handle })) return null;
     return self.assets.texture(handle);
 }
