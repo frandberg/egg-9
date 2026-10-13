@@ -6,10 +6,10 @@ const engine = @import("egg-9");
 const utils = @import("utils");
 const imgui = @import("imgui_integration");
 const components = @import("../components.zig");
-const Document = @import("../Document.zig");
-const SceneView = @import("../SceneView.zig");
+const Document = @import("../document/Document.zig");
+const SceneView = @import("../scene_view/SceneView.zig");
 const Catalog = @import("../Catalog.zig");
-const Widgets = @import("../widgets.zig").Widgets;
+const Widgets = @import("widgets.zig").Widgets;
 const layout = @import("../layout.zig");
 
 const ig = imgui.ig;

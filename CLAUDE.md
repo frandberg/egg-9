@@ -745,9 +745,6 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
 **Next: placement, by the Structure section** — found by auditing every module against it, and
 not yet done. Structure, so none of it waits for the naming pass.
 - **Editor:**
-  - its parts loose beside their helpers — into `document/`, `scene_view/`, `play/` and `panels/`;
-  - `readCatalog` in `Document`, `layoutFile` in `Application`, and the drag kinds in the Assets
-    panel;
   - its knowledge of its game: `place()` puts a dropped entity at depth 0 with a comment about what
     the sandbox draws; the settings directory is `egg-9` for every app; per-game editor settings and a
     bundle id.

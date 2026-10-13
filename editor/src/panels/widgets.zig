@@ -13,10 +13,10 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
-const Catalog = @import("Catalog.zig");
-const payload_kinds = @import("AssetBrowser.zig").payload_kinds;
-const TileEdits = @import("TileEdits.zig");
-const theme = @import("theme.zig");
+const Catalog = @import("../Catalog.zig");
+const payload_kinds = @import("../payload_kinds.zig");
+const TileEdits = @import("../document/TileEdits.zig");
+const theme = @import("../theme.zig");
 
 const ig = imgui.ig;
 const inspector = imgui.inspector;

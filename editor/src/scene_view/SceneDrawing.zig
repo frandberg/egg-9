@@ -21,8 +21,8 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
-const components = @import("components.zig");
-const TileEdits = @import("TileEdits.zig");
+const components = @import("../components.zig");
+const TileEdits = @import("../document/TileEdits.zig");
 
 const math = engine.math;
 const scene = engine.scene;

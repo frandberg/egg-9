@@ -490,7 +490,7 @@ keeps one out: it decides something only the game can — which is why there is 
   (`Diagnostics.format`). `parse` stays the bytes-taking primitive. It unloads the bytes on every path; an app that wants them kept
   calls `parse` itself.
 - **There is no engine type for drawing an authored scene without its game.** `SceneDrawing` was one
-  here, and it moved to the editor (`editor/src/SceneDrawing.zig`): it interprets the scene a second
+  here, and it moved to the editor (`editor/src/scene_view/SceneDrawing.zig`): it interprets the scene a second
   time, imitating the game, and its picking, outlining and caching are editor choices. The pieces any
   host shares stay here, per component — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`grid`,
   `BodyDesc.placed`, `Transform2D.contains`.

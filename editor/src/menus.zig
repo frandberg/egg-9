@@ -4,7 +4,7 @@ const std = @import("std");
 const imgui = @import("imgui_integration");
 const options = @import("editor_options");
 const Application = @import("Application.zig");
-const handles = @import("handles.zig");
+const handles = @import("scene_view/handles.zig");
 
 const ig = imgui.ig;
 

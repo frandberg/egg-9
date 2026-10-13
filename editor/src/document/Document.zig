@@ -9,13 +9,13 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const options = @import("editor_options");
-const components = @import("components.zig");
+const components = @import("../components.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig").History(Scene);
 const clipboard = @import("clipboard.zig");
-const Catalog = @import("Catalog.zig");
+const Catalog = @import("../Catalog.zig");
 const TileEdits = @import("TileEdits.zig");
-const Status = @import("Status.zig");
+const Status = @import("../Status.zig");
 
 const math = engine.math;
 const log = std.log.scoped(.editor);
@@ -277,20 +277,6 @@ pub fn endStroke(self: *Document) !void {
     const map = self.tile_edits.get(stroke.map) orelse return;
     if (std.mem.eql(u16, stroke.before, map.cells)) return;
     try self.history.recordTiles(stroke.map, stroke.before, map.cells);
-}
-
-/// The game's registry as a catalog, or an empty one — with a warning, since the editor still edits
-/// without names, showing uuids where they would be.
-pub fn readCatalog(allocator: std.mem.Allocator, io: std.Io) Catalog {
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, options.registry_path, allocator, .limited(4 << 20)) catch |err| {
-        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
-        return .empty(allocator);
-    };
-    defer allocator.free(bytes);
-    return Catalog.parse(allocator, bytes) catch |err| {
-        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
-        return .empty(allocator);
-    };
 }
 
 /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next

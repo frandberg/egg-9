@@ -10,6 +10,9 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const asset = @import("asset");
+const options = @import("editor_options");
+
+const log = std.log.scoped(.editor);
 
 const Catalog = @This();
 
@@ -29,6 +32,20 @@ arena: std.heap.ArenaAllocator,
 /// By name, so a picker lists them in an order a person can scan.
 atlases: []const Atlas = &.{},
 tilemaps: []const Tilemap = &.{},
+
+/// The game's registry as a catalog, or an empty one — with a warning, since the editor still edits
+/// without names, showing uuids where they would be.
+pub fn read(allocator: std.mem.Allocator, io: std.Io) Catalog {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, options.registry_path, allocator, .limited(4 << 20)) catch |err| {
+        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
+        return .empty(allocator);
+    };
+    defer allocator.free(bytes);
+    return Catalog.parse(allocator, bytes) catch |err| {
+        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
+        return .empty(allocator);
+    };
+}
 
 /// Nothing to pick from: the editor still runs, showing handles as uuids.
 pub fn empty(allocator: std.mem.Allocator) Catalog {

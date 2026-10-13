@@ -8,10 +8,18 @@
 //! nothing of a window added since, which would then open floating wherever ImGui chose; bumping the
 //! version starts from the default instead. Bump it whenever the default gains or loses a window.
 
+const std = @import("std");
 const imgui = @import("imgui_integration");
 const ig = imgui.ig;
 
 pub const version = 3;
+
+/// The file the layout is kept in, in the settings directory `dir`: named for `version`, so a layout
+/// an editor with other windows saved is never read back. The layout's, beside its version — it was
+/// written out in the application, which knew the version only by reaching in here for it.
+pub fn settingsFile(allocator: std.mem.Allocator, dir: []const u8) ?[:0]u8 {
+    return std.fmt.allocPrintSentinel(allocator, "{s}/editor-layout-v{d}.ini", .{ dir, version }, 0) catch null;
+}
 
 // The windows' names, which are also ImGui's ids for them: what the layout docks, and play focuses.
 pub const hierarchy = "Hierarchy";

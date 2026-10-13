@@ -11,19 +11,13 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
-const Catalog = @import("Catalog.zig");
-const layout = @import("layout.zig");
+const Catalog = @import("../Catalog.zig");
+const layout = @import("../layout.zig");
 
 const ig = imgui.ig;
 
-/// What a drag from this panel carries, by kind (`imgui.payload`): what the viewport and the
-/// inspector's fields accept.
-pub const payload_kinds = struct {
-    /// An `engine.renderer2d.sprite.SpriteRef`: an atlas and a sprite in it.
-    pub const sprite = "EGG9_SPRITE";
-    /// An `asset.TilemapHandle`.
-    pub const tilemap = "EGG9_TILEMAP";
-};
+/// What a drag from this panel carries, by kind: shared with the drop targets. See `payload_kinds.zig`.
+const payload_kinds = @import("../payload_kinds.zig");
 
 pub const AssetBrowser = struct {
     const Self = @This();

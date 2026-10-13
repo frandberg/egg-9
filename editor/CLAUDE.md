@@ -9,21 +9,31 @@ integration's rules.
 - **The editor is parts that own their state — a reversal.** `Application.zig` is the composition and
   the four callbacks, holding only what every part shares: the window and the UI, the registry's
   `Catalog`, the editor's `AssetSet`, the `Status` line. The parts:
-  - `Document` — the scene, the selection, the history, the tilemaps being painted (`TileEdits`) and
-    a brush stroke under way, and what changes them as a whole: the clipboard, undo, redo, save,
-    revert, reading tile sources;
-  - `SceneView` — the viewport and the scene seen through it: the edit view's renderer and drawing,
-    the camera, picking, box selection, the gizmo, the grid, the brush's settings, and the cursor
-    mapped into a playing game's view (`gameEvent`);
-  - `PlaySession(Game)` — the game playing the scene, paused or stepped;
-  - `panels/` — `hierarchy.show(*Document)`, and `Inspector` and `Log`, which own their own state
-    (the sprite filter; the log's lines and its debug toggle);
+  - `document/Document` — the scene, the selection, the history, the tilemaps being painted
+    (`TileEdits`) and a brush stroke under way, and what changes them as a whole: the clipboard, undo,
+    redo, save, revert, reading tile sources;
+  - `scene_view/SceneView` — the viewport and the scene seen through it: the edit view's renderer and
+    drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings, and the
+    cursor mapped into a playing game's view (`gameEvent`);
+  - `play/PlaySession(Game)` — the game playing the scene, paused or stepped;
+  - `panels/` — `hierarchy.show(*Document)`, `Inspector` with its widgets, `Log`, and the Assets panel
+    (`AssetBrowser`), each owning its own state (the sprite filter; the log's lines and its debug
+    toggle);
   - `menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog, the one
     part that reaches every other, and so the only one that takes `*Application`.
   Each part takes what it reads of the others on each call — a panel that edits the scene takes a
   `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits`, the
   `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game's types and the
   engine components the editor knows by type are `components.zig`'s.
+  - **Each part in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
+    `document/` (`Document`, `Selection`, `History`, `clipboard`, `TileEdits`), `scene_view/`
+    (`SceneView`, `SceneDrawing`, `framing`, `grid`, `handles`), `play/`, `panels/`. The root holds the
+    program — `root`, `Application`, `menus`, `layout`, `theme` — and what every part shares:
+    `components`, `Catalog`, `Status`, `log`, and `payload_kinds`, the drag kinds the Assets panel
+    offers and the viewport and the inspector accept. **A move:** after the parts came to own their
+    state, they and their helpers still sat flat in `src/`, twenty files at one level; and three
+    functions sat in the file that first needed them — the catalog's reading in `Document`, the layout
+    file's name in `Application`, the drag kinds in the Assets panel. Each is in its concern's file.
   - **The split before this moved functions, not ownership:** one struct of about forty fields, every
     concern file a namespace of `fn(self: *Application)` copying a 26-name alias header, every helper
     `pub`. Its reason — "every part reads the same state" — was true only because nothing owned
@@ -70,7 +80,7 @@ integration's rules.
   finds them by type).
   This replaced `editorView`, a per-game function mapping a fat struct to what the editor draws: the
   component types *are* that mapping, and every game would have written the same one.
-  - **The scene is drawn, outlined and picked through `SceneDrawing.zig`** — the editor's, moved out
+  - **The scene is drawn, outlined and picked through `scene_view/SceneDrawing.zig`** — the editor's, moved out
     of the engine (a second interpreter of the scene is a tool's, not a game's) — each kind in uuid
     order, as the game walks it. Which of two things at one depth is on top is the renderer's key
     (`Quad.sort_order`, a tilemap's tiles the backdrop) and then that order, so the edit view stacks
@@ -101,7 +111,7 @@ integration's rules.
   the game adds, so a new component or field is editable with no editor change. Closing a header
   removes the component; "Add component" lists the absent ones and fills a new one with
   `engine.scene.defaultValue`.
-  - **The editor's own widgets are what needs the game's assets (`widgets.zig`)**, handed to the
+  - **The editor's own widgets are what needs the game's assets (`panels/widgets.zig`)**, handed to the
     inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a
     list with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map is picked by
     name, its cell size and friction drawn with their ranges, and the rest handed back to reflection
@@ -136,7 +146,7 @@ integration's rules.
     tilemaps.
 - **Entities are listed by their `name` component**, or by uuid when they have none. "New" makes an
   empty entity; "Duplicate" copies every selected entity; "Delete" takes every selected entity.
-- **Copy, cut and paste carry a scene file (`clipboard.zig`)** — the selected entities saved in the
+- **Copy, cut and paste carry a scene file (`document/clipboard.zig`)** — the selected entities saved in the
   scene format, put on the system clipboard as text. So a copy survives a trip through a text editor,
   pastes into a second editor of the same game, and is checked on the way in by the parser that loads
   a level: text that is not a scene is refused with the parser's own error, in the status bar. A
@@ -147,7 +157,7 @@ integration's rules.
     selection, so a paste is seen rather than hidden exactly on top, and can be dragged away at once.
   - **Duplicate is copy-and-paste that leaves the clipboard alone** — the same fragment, never handed
     to the system — so duplicating does not destroy something copied from another program.
-  - Each is one undo step, by being an edit (`History.zig` below). Checked by a temporary patch that
+  - Each is one undo step, by being an edit (`document/History.zig` below). Checked by a temporary patch that
     duplicated two of the level's 20 entities and undid it: 22, then 20 and the scene clean. The system
     clipboard was left out of that probe on purpose — it is the user's; the unit tests cover the round
     trip.
@@ -160,7 +170,7 @@ integration's rules.
     route, but only for a field that asked first; checking the flag does not depend on the order.
   - **Only F5, F6, F10 and Ctrl+S while playing.** Every other key belongs to the game, and an edit
     made mid-play would be one the history records against a scene the player cannot see.
-- **Every change can be undone (`History.zig`)** — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y
+- **Every change can be undone (`document/History.zig`)** — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y
   (Cmd on a Mac).
   - **Changes are found by diffing the scene, not reported by whoever made them.** A session snapshots
     the whole scene and, on commit, records every entity that was created, destroyed or edited as one
@@ -188,7 +198,7 @@ integration's rules.
     would apply them to one they were not made against.
   - The 256 oldest steps are kept; checked by a scripted edit, delete and two undos whose scene saved
     byte-identical to the file on disk.
-- **Several entities can be selected (`Selection.zig`)**: an ordered set plus a *primary* — the last
+- **Several entities can be selected (`document/Selection.zig`)**: an ordered set plus a *primary* — the last
   picked — which the inspector shows and outlines more heavily. In the hierarchy a click selects one,
   Ctrl (Cmd) toggles one and Shift selects the range from the anchor, which stays put so the range can
   be extended again; in the viewport Shift adds and Ctrl/Cmd toggles, and a left drag past ImGui's
@@ -251,7 +261,7 @@ integration's rules.
   - **Only what the drag changes is written, and never z (`imgui.gizmo.apply`).** ImGuizmo hands back
     a whole matrix; decomposing it would round every field each frame and lose two things a matrix
     cannot hold — a flip, and turns past a circle. Those are ImGuizmo's conventions, so the write-back
-    lives with `gizmo.matrices` in `src/imgui/`; the editor's `handles.zig` keeps what is its own: the
+    lives with `gizmo.matrices` in `src/imgui/`; the editor's `scene_view/handles.zig` keeps what is its own: the
     grid snap and carrying the selection.
   - **ImGuizmo activates only where no ImGui item is hovered**, so the viewport is a plain `ig.image`,
     which is not an item; an `invisibleButton` there would keep every handle dead. A click on a handle
@@ -268,7 +278,7 @@ integration's rules.
   - **Checked** by a temporary patch that fed ImGui a press on the X handle and a 60-point drag with
     snapping on: the crate went from −10 to −9 with y and z untouched, the selection stayed as it was,
     and one undo put it back with the scene clean — one step for the whole drag.
-- **The Assets panel (`AssetBrowser.zig`) lists the game's atlases and tilemaps** from the registry,
+- **The Assets panel (`panels/AssetBrowser.zig`) lists the game's atlases and tilemaps** from the registry,
   and an atlas's sprites as thumbnails, filtered by name, at a size the slider sets. **Its assets are
   dragged, not clicked into place**: a sprite or a tilemap dropped on the viewport becomes an entity
   under the cursor (snapped to the grid while snapping is on), named after what was dropped, at depth
@@ -279,7 +289,7 @@ integration's rules.
   - **The inspector no longer edits a map's cell size**: it is the map file's (`cell_size`), like an
     atlas's `pixels_per_unit`, since the tilemap became two components that both need it. Editing it
     from here, with undo, would be a feature of its own.
-  - **A drag carries a value (`imgui.payload`, the kinds in `AssetBrowser.payload_kinds`)** — the
+  - **A drag carries a value (`imgui.payload`, the kinds in `payload_kinds.zig`)** — the
     `SpriteRef` or the tilemap handle — copied by
     ImGui when the drag starts, never a pointer into the panel. It is read back by copying out of
     ImGui's buffer, not by pointing into it: the buffer has no alignment promise and a `SpriteRef`
@@ -290,7 +300,7 @@ integration's rules.
   - **Checked** by a temporary patch that fed ImGui a press on the crate's tile and a drag into the
     viewport's centre: one crate entity, named "crate", under the drop point (to the point ImGui floors
     a cursor to), selected; one undo removed it and left the scene clean.
-- **Tilemaps are painted in the viewport (`TileEdits.zig`)**: Paint in a tilemap's panel, or B, and
+- **Tilemaps are painted in the viewport (`document/TileEdits.zig`)**: Paint in a tilemap's panel, or B, and
   the left button paints the tile picked from its palette's thumbnails, the right button or Shift
   erases, the cell under the cursor outlined in the colour of what a press would do. Picking, the
   gizmo and right-button panning give way while it is on; the middle button still pans. Painting is
@@ -333,7 +343,7 @@ integration's rules.
 - **It owns its window, surface and `Renderer2D`**, as the `shell` module's `Shell` owns a window and surface
   for a game (whose renderer is the game's); the editor's renderer draws into the
   viewport's target.
-- **The editor opens framed on the scene** (`framing.zig`): once the viewport has a size and the
+- **The editor opens framed on the scene** (`scene_view/framing.zig`): once the viewport has a size and the
   first draw has loaded what the bounds need, the view is centred on everything the scene draws and
   zoomed until it fills the view with a quarter's margin. An empty scene opens at
   `SceneView.default_scale`, which the zoom range is relative to. It used to open at the game's
@@ -354,7 +364,7 @@ integration's rules.
   game stops it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
   `docs/design/game-shell.md`; it replaced an earlier plan for a physics-only preview with no game
   logic at all.
-  - **`PlaySession.zig` is the session**: the hosted game, paused or stepping, and a start or stop
+  - **`play/PlaySession.zig` is the session**: the hosted game, paused or stepping, and a start or stop
     waiting for the next `onUpdate`. Generic over the game type, so its tests host a fake game; the
     sandbox's makes a renderer, which needs a device.
   - **The game is handed a save→parse round trip of the scene (`PlaySession.start`), not the

@@ -3,17 +3,17 @@
 //! editor's root module is a whole app, which a test binary cannot be.
 
 test {
-    _ = @import("Selection.zig");
-    _ = @import("History.zig");
-    _ = @import("clipboard.zig");
+    _ = @import("document/Selection.zig");
+    _ = @import("document/History.zig");
+    _ = @import("document/clipboard.zig");
     _ = @import("Catalog.zig");
-    _ = @import("widgets.zig");
-    _ = @import("handles.zig");
-    _ = @import("grid.zig");
-    _ = @import("framing.zig");
-    _ = @import("TileEdits.zig");
-    _ = @import("SceneDrawing.zig");
+    _ = @import("panels/widgets.zig");
+    _ = @import("scene_view/handles.zig");
+    _ = @import("scene_view/grid.zig");
+    _ = @import("scene_view/framing.zig");
+    _ = @import("document/TileEdits.zig");
+    _ = @import("scene_view/SceneDrawing.zig");
     _ = @import("components.zig");
-    _ = @import("PlaySession.zig");
+    _ = @import("play/PlaySession.zig");
     _ = @import("panels/Inspector.zig");
 }

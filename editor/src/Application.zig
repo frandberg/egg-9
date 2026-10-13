@@ -19,12 +19,12 @@ const application = @import("application");
 const imgui = @import("imgui_integration");
 const options = @import("editor_options");
 const components = @import("components.zig");
-const Document = @import("Document.zig");
-const SceneView = @import("SceneView.zig");
-const PlaySession = @import("PlaySession.zig").PlaySession;
+const Document = @import("document/Document.zig");
+const SceneView = @import("scene_view/SceneView.zig");
+const PlaySession = @import("play/PlaySession.zig").PlaySession;
 const Status = @import("Status.zig");
 const Catalog = @import("Catalog.zig");
-const AssetBrowser = @import("AssetBrowser.zig").AssetBrowser;
+const AssetBrowser = @import("panels/AssetBrowser.zig").AssetBrowser;
 const theme = @import("theme.zig");
 const layout = @import("layout.zig");
 const menus = @import("menus.zig");
@@ -109,7 +109,7 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
     ig.getIO().?.config_windows_move_from_title_bar_only = true;
     const format = try gui.outputFormat();
 
-    var catalog = Document.readCatalog(ctx.allocator, ctx.io);
+    var catalog = Catalog.read(ctx.allocator, ctx.io);
     errdefer catalog.deinit();
 
     self.* = .{
@@ -270,9 +270,9 @@ pub fn togglePlay(self: *Application) void {
     self.play.pending = if (self.play.playing()) .stop else .play;
 }
 
-/// The settings file for the window layout, in the user's settings directory, which is made if it is
-/// missing. `null` — with a warning — when there is none: the editor then works with the default layout
-/// every run rather than writing somewhere arbitrary, like its working directory.
+/// The window layout's settings file (`layout.settingsFile`), in the editor's settings directory, which
+/// is made if it is missing. `null` — with a warning — when there is none: the editor then works with
+/// the default layout every run rather than writing somewhere arbitrary, like its working directory.
 fn layoutFile(ctx: *RuntimeContext) ?[:0]u8 {
     const dir = ctx.userConfigDir(ctx.allocator, "egg-9") catch |err| {
         log.warn("no settings directory ({t}); the window layout will not be remembered", .{err});
@@ -283,5 +283,5 @@ fn layoutFile(ctx: *RuntimeContext) ?[:0]u8 {
         log.warn("cannot create {s} ({t}); the window layout will not be remembered", .{ dir, err });
         return null;
     };
-    return std.fmt.allocPrintSentinel(ctx.allocator, "{s}/editor-layout-v{d}.ini", .{ dir, layout.version }, 0) catch null;
+    return layout.settingsFile(ctx.allocator, dir);
 }

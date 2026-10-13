@@ -155,7 +155,7 @@ Key pieces:
     should not: **a host decides what its game sees** — as it already does for input — so the editor
     hands its game, and its own drawing, an `Assets` over the runtime's that answers the maps it is
     painting from its own edits and forwards everything else, loads and unloads included
-    (`editor/src/TileEdits.zig`). That second implementation is also what keeps `Assets` an
+    (`editor/src/document/TileEdits.zig`). That second implementation is also what keeps `Assets` an
     interface. A hot reload is the manager reloading its own files, which needs no app interface
     either.
   - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`), so a load names what it returns and
