@@ -151,8 +151,8 @@ pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
 }
 
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
-/// named after it, and selected. Depth 0: in front of everything the sandbox draws behind its play
-/// layer, where a dropped thing is seen.
+/// named after it, and selected. Depth 0, the nearest a camera sees, so whatever is dropped is in front
+/// of what is there and seen.
 fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.renderer2d.sprite.SpriteRef, tilemap: engine.asset.TilemapHandle }) !void {
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);

@@ -706,7 +706,7 @@ knowledge it is.
   - the app's fixed time step.
 
 Every move kept its tests, and the sandbox's 120-frame body probe stayed byte-identical throughout.
-Per-game editor settings and a bundle id were left for later; they are in the next pass below.
+Per-game editor settings and a bundle id were left for later, and came with the placement pass.
 
 Also done: **the structure pass** — boundaries, ownership and rules where conventions were kept by
 hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
@@ -744,10 +744,6 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
 
 **Next: placement, by the Structure section** — found by auditing every module against it, and
 not yet done. Structure, so none of it waits for the naming pass.
-- **Editor:**
-  - its knowledge of its game: `place()` puts a dropped entity at depth 0 with a comment about what
-    the sandbox draws; the settings directory is `egg-9` for every app; per-game editor settings and a
-    bundle id.
 
 **After it: naming and residue.**
 - **Casing:** `sprites.zig`, `tilemaps.zig`, `Platform/`, `AssetManager/`, `Resources/`, and

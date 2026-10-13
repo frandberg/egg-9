@@ -18,6 +18,11 @@ const modules = @import("../build/internal/modules.zig");
 
 /// The game the editor is built for.
 pub const Project = struct {
+    /// The game's name. The editor built for it is "<name> Editor" — its bundle, its window and its
+    /// settings directory — so two games' editors keep their layouts and identities apart.
+    name: []const u8,
+    /// The game's bundle identifier; the editor's is it with `.editor` after.
+    bundle_identifier: []const u8,
     /// Exports `Game` — the game type, which names its `Components` —
     /// and how the art is shown. See `editor/CLAUDE.md` for the contract.
     game_module: *std.Build.Module,
@@ -25,11 +30,6 @@ pub const Project = struct {
     /// The scene source file opened at startup, relative to the build root. The editor saves back to
     /// it, so it is the committed source, not the built artifact.
     scene_path: []const u8,
-};
-
-const mac_os_bundle_config = App.MacOSBundleConfig{
-    .bundle_identifier = "dev.frandberg.egg-9.editor",
-    .bundle_name = "Editor",
 };
 
 /// Adds the editor app and its steps, and returns the step that runs its unit tests, for the root
@@ -44,8 +44,13 @@ pub fn add(
     const installation_kind = b.option(App.InstallationKind, "EDInstallKind", "How to install the Editor app") orelse .default;
     const scene_path = b.option([]const u8, "EditorScene", "Scene source file the editor opens") orelse project.scene_path;
 
+    // What the editor built for this game is called. It was "Editor", with one settings directory and
+    // one bundle identifier for every game's editor.
+    const editor_name = b.fmt("{s} Editor", .{project.name});
+
     // Absolute, because the editor is run from wherever `zig-out` is and must still find the source.
     const editor_options = b.addOptions();
+    editor_options.addOption([:0]const u8, "editor_name", b.allocator.dupeSentinel(u8, editor_name, 0) catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "scene_path", absolutePath(b, scene_path));
     // The registry's *source*, for asset names: the manifest a build installs knows uuids and files only.
     editor_options.addOption([:0]const u8, "registry_path", absolutePath(b, project.registry_path));
@@ -96,7 +101,10 @@ pub fn add(
             .registry_path = project.registry_path,
         },
         .gfx_backend = .vulkan,
-        .macos_info_plist = .{ .generated = mac_os_bundle_config },
+        .macos_info_plist = .{ .generated = .{
+            .bundle_identifier = b.fmt("{s}.editor", .{project.bundle_identifier}),
+            .bundle_name = editor_name,
+        } },
     });
 
     const install_step = app.install();

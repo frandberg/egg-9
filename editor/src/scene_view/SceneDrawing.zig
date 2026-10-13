@@ -13,7 +13,7 @@
 //! top is the renderer's key (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below
 //! a sprite), then submission order, and each kind is walked in scene order — uuid order, which every
 //! `Scene` is kept in, as a game walking its scene does. It used to be a convention instead: tilemaps
-//! handed over before sprites, here and in the sandbox's game alike, kept in step by hand.
+//! handed over before sprites, here and in a game alike, kept in step by hand.
 //!
 //! The engine's components are found by type (`components.zig`): a `Transform` is required; `Sprite`
 //! and `Tilemap` are drawn, and `physics.BodyDesc` and `TilemapCollider` outlined and collided, when the

@@ -42,11 +42,17 @@ integration's rules.
     ground's empty cell (painted, one undo step, undone), a gizmo drag on the X arrow (moved along X
     only, one undo step, undone with the scene clean), a save of the unchanged scene (byte-identical),
     painting then Play (the game's tiles 82 → 83), and Play, pause, step and stop.
-- **`editor/build.zig` owns `Project`, what the editor is built for** — the game module, its
-  registry, the scene to open — and the root build assembles one from what the sandbox's build
-  produced (`sandbox/build.zig`'s `Built`). The sandbox used to declare the editor's type itself,
-  field for field. The editor imports the `asset` module for the registry its catalog reads, which
-  the engine facade does not re-export.
+- **`editor/build.zig` owns `Project`, what the editor is built for** — the game's name and bundle
+  identifier, its module, its registry, the scene to open — and the root build assembles one from what
+  the sandbox's build produced (`sandbox/build.zig`'s `Built`). The sandbox used to declare the
+  editor's type itself, field for field. The editor imports the `asset` module for the registry its
+  catalog reads, which the engine facade does not re-export.
+  - **The editor is named for its game: "<name> Editor"** — its window, its macOS bundle (identifier
+    the game's plus `.editor`) and its settings directory, so two games' editors keep their layouts
+    and identities apart. It was "Editor", with the settings directory `egg-9` and one bundle
+    identifier for every game's editor — knowledge of no game, which is the same mistake as knowing one.
+    The executable stays `Editor`. Nothing in the editor's code names a game: its comments described
+    what the sandbox draws and makes, and say what any game does now.
 - **It edits the scene *source* file and saves back to it.** The path is baked in at build time
   (`-DEditorScene=…`, default `sandbox/assets/scenes/level.json`, made absolute so the binary finds it
   from wherever it runs — from the build root when relative, as given when absolute; an absolute path
@@ -365,8 +371,8 @@ integration's rules.
   `docs/design/game-shell.md`; it replaced an earlier plan for a physics-only preview with no game
   logic at all.
   - **`play/PlaySession.zig` is the session**: the hosted game, paused or stepping, and a start or stop
-    waiting for the next `onUpdate`. Generic over the game type, so its tests host a fake game; the
-    sandbox's makes a renderer, which needs a device.
+    waiting for the next `onUpdate`. Generic over the game type, so its tests host a fake game; a real
+    one makes a renderer, which needs a device.
   - **The game is handed a save→parse round trip of the scene (`PlaySession.start`), not the
     scene**, so a scene that could not be saved does not play either, with the save's diagnostics in
     the status line — the editor's rule, so it is the editor's code; it was `Scene.canonicalCopy`, an

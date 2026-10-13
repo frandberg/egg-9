@@ -82,7 +82,7 @@ inspector: Inspector = .{},
 log_panel: Log = .{},
 
 pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
-    const window = try ctx.windowSystem().createWindow(.{ .size = .{ .width = 1280, .height = 800 }, .title = "egg-9 editor" });
+    const window = try ctx.windowSystem().createWindow(.{ .size = .{ .width = 1280, .height = 800 }, .title = options.editor_name });
     errdefer ctx.windowSystem().destroyWindow(window);
     const surface = try ctx.present().createSurfaceForWindow(window);
     errdefer ctx.present().destroySurface(surface);
@@ -274,7 +274,8 @@ pub fn togglePlay(self: *Application) void {
 /// is made if it is missing. `null` — with a warning — when there is none: the editor then works with
 /// the default layout every run rather than writing somewhere arbitrary, like its working directory.
 fn layoutFile(ctx: *RuntimeContext) ?[:0]u8 {
-    const dir = ctx.userConfigDir(ctx.allocator, "egg-9") catch |err| {
+    // The editor's own, per game: one shared by every game's editor mixed their layouts.
+    const dir = ctx.userConfigDir(ctx.allocator, options.editor_name) catch |err| {
         log.warn("no settings directory ({t}); the window layout will not be remembered", .{err});
         return null;
     };

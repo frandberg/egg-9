@@ -31,6 +31,9 @@ const registry_path_str = "sandbox/assets/registry.json";
 /// its asset registry is, and the scene it starts in. The root build hands these to the editor
 /// (`editor.Project`); the sandbox does not declare the editor's shape.
 pub const Built = struct {
+    /// The game's name and bundle identifier, which an editor built for it is named after.
+    name: []const u8,
+    bundle_identifier: []const u8,
     /// The game as a module — `Game`, its components and how its art is shown.
     game_module: *std.Build.Module,
     registry_path: []const u8,
@@ -124,6 +127,8 @@ pub fn add(
     run_cmd.addPassthruArgs();
 
     return .{
+        .name = mac_os_bundle_config.bundle_name,
+        .bundle_identifier = mac_os_bundle_config.bundle_identifier,
         .game_module = game_module,
         .registry_path = registry_path_str,
         .level_source_path = "sandbox/assets/scenes/level.json",

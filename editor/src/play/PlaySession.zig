@@ -10,8 +10,8 @@
 //! be saved does not play either, and says why, rather than playing something the file could never
 //! hold. It used to be `Scene.canonicalCopy`, an engine method for this one rule.
 //!
-//! Generic over the game, so its tests can host a fake one: the sandbox's game makes a renderer, which
-//! needs a device.
+//! Generic over the game, so its tests can host a fake one: a real game makes a renderer, which needs
+//! a device.
 
 const std = @import("std");
 const engine = @import("egg-9");
