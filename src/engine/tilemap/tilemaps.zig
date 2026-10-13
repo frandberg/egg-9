@@ -100,27 +100,25 @@ pub fn solidRects(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
 /// Where a point given in cells — `(x, y)`, row 0 at the top, cell centres on whole numbers — lands
 /// in the world under the entity's transform: scaled, then turned, then moved.
 pub fn cellToWorld(transform: scene.Transform, cell_size: f32, x: f32, y: f32) math.Vec2f {
-    const local = math.Vec2f{ .x = x * cell_size * transform.scale.x, .y = -y * cell_size * transform.scale.y };
-    const cos = @cos(transform.rotation);
-    const sin = @sin(transform.rotation);
-    return .{
-        .x = transform.position.x + local.x * cos - local.y * sin,
-        .y = transform.position.y + local.x * sin + local.y * cos,
-    };
+    return grid(transform, cell_size).apply(.{ .x = x, .y = -y });
 }
 
 /// Where a world point lands in cells — fractional, cell centres on whole numbers, row 0 at the top:
 /// `cellToWorld` inverted. Rounded, it is the cell under a point (`cellAt`): under the player's feet,
 /// under the cursor.
 pub fn worldToCell(transform: scene.Transform, cell_size: f32, point: math.Vec2f) math.Vec2f {
-    const dx = point.x - transform.position.x;
-    const dy = point.y - transform.position.y;
-    const cos = @cos(transform.rotation);
-    const sin = @sin(transform.rotation);
-    // Undo the turn, then the scale and the cell size; y counts down in cells.
-    const local_x = dx * cos + dy * sin;
-    const local_y = -dx * sin + dy * cos;
-    return .{ .x = local_x / (cell_size * transform.scale.x), .y = -local_y / (cell_size * transform.scale.y) };
+    const local = grid(transform, cell_size).applyInverse(point);
+    // y counts down in cells.
+    return .{ .x = local.x, .y = -local.y };
+}
+
+/// The map's grid as a transform: a cell is one unit of it, before the entity's own scale.
+fn grid(transform: scene.Transform, cell_size: f32) math.Transform2D {
+    return .{
+        .translation = transform.position,
+        .scale = .{ .x = cell_size * transform.scale.x, .y = cell_size * transform.scale.y },
+        .rotation = transform.rotation,
+    };
 }
 
 /// The cell under a world point, or `null` outside the map.
@@ -262,13 +260,12 @@ fn tileQuads(allocator: std.mem.Allocator, palette: []const Renderer2D.Quad, map
 /// trim offset, which turns with the map like everything else.
 fn placeTile(base: Renderer2D.Quad, transform: scene.Transform, cell_size: f32, x: u32, y: u32) Renderer2D.Quad {
     const centre = cellToWorld(transform, cell_size, @floatFromInt(x), @floatFromInt(y));
-    const cos = @cos(transform.rotation);
-    const sin = @sin(transform.rotation);
     const offset = base.transform.translation;
+    const turned = math.rotate(.{ .x = offset.x, .y = offset.y }, transform.rotation);
     var quad = base;
     quad.transform.translation = .{
-        .x = centre.x + offset.x * cos - offset.y * sin,
-        .y = centre.y + offset.x * sin + offset.y * cos,
+        .x = centre.x + turned.x,
+        .y = centre.y + turned.y,
         .z = transform.position.z + offset.z,
     };
     quad.transform.rotation = base.transform.rotation + transform.rotation;

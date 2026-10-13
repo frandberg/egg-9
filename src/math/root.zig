@@ -17,6 +17,8 @@ pub const Mat4f = Matrix.Mat4f;
 
 pub const Dimension = Geometry.Dimension;
 pub const Transform2D = Transform.Transform2D;
+/// A 2D vector turned anticlockwise by an angle in radians — the one place a turn is written.
+pub const rotate = Transform.rotate;
 
 pub const Recti = Geometry.Recti;
 pub const Rectf = Geometry.Rectf;

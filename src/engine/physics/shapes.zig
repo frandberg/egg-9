@@ -103,17 +103,13 @@ pub const Placed = union(enum) {
     },
 
     pub fn place(collider: Collider, position: Vec2f, rotation: f32) Placed {
-        const cos = @cos(rotation);
-        const sin = @sin(rotation);
-        const center = Vec2f{
-            .x = position.x + collider.offset.x * cos - collider.offset.y * sin,
-            .y = position.y + collider.offset.x * sin + collider.offset.y * cos,
-        };
+        const offset = math.rotate(collider.offset, rotation);
+        const center = Vec2f{ .x = position.x + offset.x, .y = position.y + offset.y };
         return switch (collider.shape) {
             .circle => |circle| .{ .circle = .{ .center = center, .radius = circle.radius } },
             .box => |box| .{ .box = .{
                 .center = center,
-                .axes = .{ .{ .x = cos, .y = sin }, .{ .x = -sin, .y = cos } },
+                .axes = .{ math.rotate(.{ .x = 1, .y = 0 }, rotation), math.rotate(.{ .x = 0, .y = 1 }, rotation) },
                 .half_extents = box.half_extents,
             } },
         };

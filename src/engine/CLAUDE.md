@@ -251,9 +251,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **No knob.** There is no reason to want offscreen geometry drawn, unlike the sort-order
     question where a future opaque pass genuinely wants the opposite. A pipeline that displaced
     vertices would break the bound — the knob would belong to that pipeline, not to culling.
-  - `quadBounds` ignores `source`: it moves texture coordinates, never geometry. It is **exact
-    unrotated and conservative rotated**, which is the only safe direction — keeping an offscreen
-    quad costs one 64-byte write, dropping a visible one leaves a hole. `Orthographic.worldBounds`
+  - The bound is the quad's transform's own (`math.Transform2D.bounds`, which was the private
+    `quadBounds` here before `math` gained one rotation for every site), and ignores `source`: it moves
+    texture coordinates, never geometry. It is the **exact** box around the turned quad, and never
+    smaller, which is the only safe direction — keeping an offscreen quad costs one 64-byte write,
+    dropping a visible one leaves a hole. `Orthographic.worldBounds`
     makes the same trade and is derived from `world_matrix` rather than `visibleExtent` alone,
     since the camera's own scale lives in the transform. Tests project the bound's corners through
     the real `viewProjectionMatrix` rather than re-deriving the expected numbers, which is what

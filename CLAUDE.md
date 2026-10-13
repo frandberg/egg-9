@@ -125,7 +125,7 @@ automated coverage; those are verified by building and smoke-testing the sandbox
 **Where a test file goes follows from what it tests, not from which tier it is in:**
 
 - **A test of a file's own logic sits in that file**, usually because it needs the file's private
-  declarations — `quadBounds`, `computeDrawOrder`, `packQuad`. Most unit tests are this kind; the
+  declarations — `computeDrawOrder`, `packQuad`, `tileQuads`. Most unit tests are this kind; the
   exceptions are whole-format round trips that reach nothing private, which get a `*_test.zig` beside
   the code (`scene/scene_test.zig`, `AssetManager/manager_test.zig`).
 - **A test that sets up real resources and checks behaviour through the public API gets its own
@@ -346,7 +346,8 @@ made, and add a line here with it.
   - `"a sub-rect does not shrink a quad's bounds"` asserted a property `quadBounds` cannot violate:
     its only parameter is a `Transform2D`, so there is no `source` to consult. It was replaced by the
     coverage actually missing — that the bound is *tight* — because the containment test beside it is
-    one-sided and a `quadBounds` returning ±1e9 satisfied the whole file.
+    one-sided and a `quadBounds` returning ±1e9 satisfied the whole file. (`quadBounds` is
+    `math.Transform2D.bounds` now, and both tests went with it.)
 
   The shape to watch for: a test whose assertion restates the implementation in different arithmetic,
   or that reaches past the function named in its own comment to the helper underneath. Both pass

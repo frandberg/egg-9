@@ -53,7 +53,7 @@ pub fn carry(operation: Operation, primary_before: Transform, primary_after: Tra
         },
         .rotate => {
             const angle = primary_after.rotation - primary_before.rotation;
-            const turned = rotated(offset, angle);
+            const turned = math.rotate(offset, angle);
             after.position.x = pivot.x + turned.x;
             after.position.y = pivot.y + turned.y;
             after.rotation += angle;
@@ -65,8 +65,8 @@ pub fn carry(operation: Operation, primary_before: Transform, primary_after: Tra
                 .x = ratio(primary_after.scale.x, primary_before.scale.x),
                 .y = ratio(primary_after.scale.y, primary_before.scale.y),
             };
-            const local = rotated(offset, -primary_before.rotation);
-            const stretched = rotated(.{ .x = local.x * factor.x, .y = local.y * factor.y }, primary_before.rotation);
+            const local = math.rotate(offset, -primary_before.rotation);
+            const stretched = math.rotate(.{ .x = local.x * factor.x, .y = local.y * factor.y }, primary_before.rotation);
             after.position.x = pivot.x + stretched.x;
             after.position.y = pivot.y + stretched.y;
             after.scale.x *= factor.x;
@@ -78,12 +78,6 @@ pub fn carry(operation: Operation, primary_before: Transform, primary_after: Tra
 
 fn ratio(after: f32, before: f32) f32 {
     return if (before == 0) 1 else after / before;
-}
-
-fn rotated(v: math.Vec2f, angle: f32) math.Vec2f {
-    const cos = @cos(angle);
-    const sin = @sin(angle);
-    return .{ .x = v.x * cos - v.y * sin, .y = v.x * sin + v.y * cos };
 }
 
 const tolerance = 1e-5;

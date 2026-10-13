@@ -46,18 +46,15 @@ pub const Sprite = struct {
         const centre_x = (self.local.origin.x + self.local.size.width * 0.5) - 0.5;
         const centre_y = 0.5 - (self.local.origin.y + self.local.size.height * 0.5);
 
-        // Scaled into the base's units, then turned by its rotation — otherwise a rotated sprite's
-        // trimmed content drifts off its own centre.
-        const scaled_x = centre_x * base.scale.x;
-        const scaled_y = centre_y * base.scale.y;
-        const cos = @cos(base.rotation);
-        const sin = @sin(base.rotation);
+        // A point of the base's quad, so scaled into its units and turned by its rotation — otherwise a
+        // rotated sprite's trimmed content drifts off its own centre.
+        const centre = base.apply(.{ .x = centre_x, .y = centre_y });
 
         var result = base;
         result.scale.x = base.scale.x * self.local.size.width;
         result.scale.y = base.scale.y * self.local.size.height;
-        result.translation.x = base.translation.x + scaled_x * cos - scaled_y * sin;
-        result.translation.y = base.translation.y + scaled_x * sin + scaled_y * cos;
+        result.translation.x = centre.x;
+        result.translation.y = centre.y;
         return result;
     }
 

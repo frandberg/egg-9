@@ -124,7 +124,7 @@ pub fn World(comptime User: type) type {
 
             /// Local +y in the world: the side a one-way body blocks from.
             fn up(self: Body) Vec2f {
-                return .{ .x = -@sin(self.rotation), .y = @cos(self.rotation) };
+                return math.rotate(.{ .x = 0, .y = 1 }, self.rotation);
             }
         };
 

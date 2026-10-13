@@ -293,30 +293,6 @@ fn reset(self: *SpritePass) void {
     self.order.clearRetainingCapacity();
 }
 
-/// The world-space bounds of the unit quad under `transform`.
-///
-/// `batch.vert` places the local corners at ±0.5, so the half-extents are the absolute linear
-/// part of the transform applied to that — exact for an unrotated quad, conservative for a rotated
-/// one. Conservative is the only safe direction: keeping an offscreen quad costs one 64-byte quad write,
-/// dropping a visible one leaves a hole.
-///
-/// `source` is deliberately not consulted. It moves texture coordinates, never geometry, so a
-/// sub-rect draws over the same rectangle as the whole texture would.
-fn quadBounds(transform: math.Transform2D) math.AABB2f {
-    const cos_abs = @abs(@cos(transform.rotation));
-    const sin_abs = @abs(@sin(transform.rotation));
-    const scale_x = @abs(transform.scale.x);
-    const scale_y = @abs(transform.scale.y);
-
-    const half_x = (cos_abs * scale_x + sin_abs * scale_y) * 0.5;
-    const half_y = (sin_abs * scale_x + cos_abs * scale_y) * 0.5;
-
-    return .{
-        .min = .{ .x = transform.translation.x - half_x, .y = transform.translation.y - half_y },
-        .max = .{ .x = transform.translation.x + half_x, .y = transform.translation.y + half_y },
-    };
-}
-
 /// Farthest first; between equal depths, lowest `sort_order` first.
 fn drawsBefore(keys: []const SortKey, lhs: u32, rhs: u32) bool {
     const a = keys[lhs];
@@ -348,7 +324,7 @@ fn computeDrawOrder(
 ) !void {
     order.clearRetainingCapacity();
     for (quad_data, 0..) |quad, index| {
-        if (!view_bounds.overlaps(quadBounds(quad.transform))) continue;
+        if (!view_bounds.overlaps(quad.transform.bounds())) continue;
         try order.append(allocator, @intCast(index));
     }
     std.mem.sort(u32, order.items, keys, drawsBefore);
@@ -560,7 +536,7 @@ fn createPipeline(
 
 /// A renderer with no GPU behind it.
 ///
-/// `draw`, `reset`, `quadBounds` and `computeDrawOrder` touch only the allocator and the recorded
+/// `draw`, `reset` and `computeDrawOrder` touch only the allocator and the recorded
 /// columns, so the whole ordering and culling policy is testable this way — `init` needs a device,
 /// which is otherwise the only way to get a `SpritePass`. Teardown is local for the same reason:
 /// `deinit` would try to destroy handles that were never created.
@@ -738,76 +714,6 @@ test "culling leaves the surviving quads in depth order" {
 
     // Culling runs before the sort, so it removes elements from the order rather than reordering it.
     try std.testing.expectEqualSlices(u32, &.{ 2, 0 }, renderer.order.items);
-}
-
-test "a rotated quad's bounds contain its corners" {
-    const transform = math.Transform2D{
-        .translation = .{ .x = 3.0, .y = -2.0, .z = 0.0 },
-        .scale = .{ .x = 2.0, .y = 0.5 },
-        .rotation = 0.7,
-    };
-
-    const bounds = quadBounds(transform);
-    const matrix = transform.mat4();
-
-    // The same ±0.5 corners `batch.vert` generates. Bounds failing to contain one of these would
-    // cull a quad that is partly on screen — the one direction culling is not allowed to be wrong in.
-    for ([_]math.Vec3f{
-        .{ .x = -0.5, .y = -0.5, .z = 0.0 },
-        .{ .x = 0.5, .y = -0.5, .z = 0.0 },
-        .{ .x = 0.5, .y = 0.5, .z = 0.0 },
-        .{ .x = -0.5, .y = 0.5, .z = 0.0 },
-    }) |corner| {
-        const world = math.Matrix.mulVecAffine(matrix, corner);
-        try std.testing.expect(world.x >= bounds.min.x - 1e-5);
-        try std.testing.expect(world.x <= bounds.max.x + 1e-5);
-        try std.testing.expect(world.y >= bounds.min.y - 1e-5);
-        try std.testing.expect(world.y <= bounds.max.y + 1e-5);
-    }
-}
-
-test "a quad's bounds are the tight box around its corners" {
-    // The previous version of this test was named for `source` not shrinking the bounds — which
-    // `quadBounds` cannot get wrong, because its only parameter is a `Transform2D` and there is no
-    // `source` to consult. It asserted that an identity transform gives ±0.5 on x, and would have
-    // passed whatever the formula did with rotation or scale.
-    //
-    // Tightness is what was actually missing: the containment test above is one-sided, so a
-    // `quadBounds` returning ±1e9 would satisfy it. Rotated *and* non-uniformly scaled, because a
-    // square is the case where a wrong formula is most likely to look right.
-    const transform = math.Transform2D{
-        .translation = .{ .x = 3.0, .y = -2.0, .z = 0.0 },
-        .scale = .{ .x = 2.0, .y = 0.5 },
-        .rotation = std.math.pi / 6.0,
-    };
-
-    const bounds = quadBounds(transform);
-
-    const matrix = transform.mat4();
-    var expected = math.AABB2f{
-        .min = .{ .x = std.math.floatMax(f32), .y = std.math.floatMax(f32) },
-        .max = .{ .x = -std.math.floatMax(f32), .y = -std.math.floatMax(f32) },
-    };
-    for ([_]math.Vec3f{
-        .{ .x = -0.5, .y = -0.5, .z = 0.0 },
-        .{ .x = 0.5, .y = -0.5, .z = 0.0 },
-        .{ .x = 0.5, .y = 0.5, .z = 0.0 },
-        .{ .x = -0.5, .y = 0.5, .z = 0.0 },
-    }) |corner| {
-        const world = math.Matrix.mulVecAffine(matrix, corner);
-        expected.min.x = @min(expected.min.x, world.x);
-        expected.min.y = @min(expected.min.y, world.y);
-        expected.max.x = @max(expected.max.x, world.x);
-        expected.max.y = @max(expected.max.y, world.y);
-    }
-
-    // Equality, not containment: the formula is the exact AABB of the transformed rect, so any slack
-    // is a bug rather than conservatism.
-    const tolerance = 1e-5;
-    try std.testing.expectApproxEqAbs(expected.min.x, bounds.min.x, tolerance);
-    try std.testing.expectApproxEqAbs(expected.min.y, bounds.min.y, tolerance);
-    try std.testing.expectApproxEqAbs(expected.max.x, bounds.max.x, tolerance);
-    try std.testing.expectApproxEqAbs(expected.max.y, bounds.max.y, tolerance);
 }
 
 test "draws do not survive a frame that failed" {

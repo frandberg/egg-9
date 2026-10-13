@@ -234,13 +234,10 @@ test "the eye sits behind every depth the camera shows" {
 /// `matrix` turned by `angle` about its own position — what a rotate handle hands back.
 fn turnedBy(matrix: Matrix, angle: f32) Matrix {
     var result = matrix;
-    const cos = @cos(angle);
-    const sin = @sin(angle);
     for (0..2) |column| {
-        const x = matrix[column * 4];
-        const y = matrix[column * 4 + 1];
-        result[column * 4] = x * cos - y * sin;
-        result[column * 4 + 1] = x * sin + y * cos;
+        const turned = math.rotate(.{ .x = matrix[column * 4], .y = matrix[column * 4 + 1] }, angle);
+        result[column * 4] = turned.x;
+        result[column * 4 + 1] = turned.y;
     }
     return result;
 }
