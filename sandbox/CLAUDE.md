@@ -34,24 +34,21 @@ implements.
 - **`sandbox/assets/` is the asset tree with `registry.json` at its root**, which is what makes
   the registry's own directory the single anchor for every `source_path` — see
   `src/assets/CLAUDE.md`. The entries:
-  - `platformer` (atlas) and `bg_sky`/`bg_hills_far`/`bg_hills_near` (textures) are the art,
-    **generated** by `sandbox/tools/art.zig` — see below.
+  - `platformer` (atlas) and `bg_sky`/`bg_hills_far`/`bg_hills_near` (textures) are the art —
+    placeholder pixel art, see below.
   - `level` is the scene; `ground`, `platforms` and `grass` are tilemaps, each pointed at by the
     scene entity of the same name.
-  - `test_alpha.png` is RGBA with a left-to-right alpha ramp, so blending is *observable*;
-    `test_texture.png` is opaque. Nothing draws either now; they keep the texture pipeline's
-    artifact path exercised by the build.
-  - `triangle_vert`/`triangle_frag` are the only shader-kind assets, kept for the same reason
-    though nothing loads them at run time.
-  - Every one declares `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
+  - The atlas and the textures declare `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
     why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
-- **The art is drawn from code: `zig build sandbox-art`.** `sandbox/tools/art.zig` writes the
-  atlas PNG and its Aseprite-array JSON, and the three background PNGs, through `zigimg`. Its
-  "noise" is a hash of the coordinates, so a re-run is byte-identical — checked by hashing before
-  and after — and a change to the art is a diff of that file. It is placeholder art: a real
-  export with the same frame names drops in with no other change.
-  - **Opt-in**, like `asset-reg`, because it writes committed sources. It never touches the
-    registry or a scene; registering a new frame's atlas is still `asset-reg`.
+- **The art is placeholder pixel art, committed as files**: the atlas PNG and its Aseprite-array JSON,
+  and the three background PNGs. A real export with the same frame names drops in with no other
+  change; edit them as any game's art is edited.
+  - **The sandbox has no tools of its own — a removal.** The art was drawn from code by
+    `zig build sandbox-art` (`sandbox/tools/art.zig`), and two textures and two shaders nothing
+    loaded sat in its registry so the build had something to compile. The sandbox is a use case of
+    the engine; a tool written for it alone is engine work aimed at the wrong place. The fixtures
+    moved to `tests/assets/`, where the asset pipeline's own test builds them, and the art stays as
+    the files the tool last wrote.
   - **16 px cells on a 20 px grid, edges extruded 2 px into the gaps.** Nearest filtering at a
     fractional camera position can sample one texel past a quad's edge; without extrusion that is
     the neighbouring sprite, a seam between ground tiles.

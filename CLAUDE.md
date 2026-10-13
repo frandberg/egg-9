@@ -35,7 +35,9 @@ else. If something the sandbox needs isn't reachable through
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, component scene save/load round-trips and queries through `engine.scene`, tilemap collider
   merging and placement, the bounded inline containers, the generational slot map, each platform's settings directory, the asset manager loading a scene and a
-  tilemap headless from a real artifact root, the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
+  tilemap headless from a real artifact root, the asset pipeline end to end on its own fixtures
+  (`tests/assets/`: the real `createArtifacts` and `createManifest`, every manifest entry opened and its
+  bytes checked — SPIR-V, PNG), the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
   ImGui viewports' mapping and drag payloads, the log ring, and the editor's own logic in
   `editor/src/tests.zig` — selection, history, the clipboard, the grid, tile edits and the overlay
   that serves them, the play session, carrying an edit across a selection). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
@@ -66,10 +68,6 @@ else. If something the sandbox needs isn't reachable through
   through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
-- `zig build sandbox-art` — regenerate the sandbox's placeholder pixel art (`sandbox/tools/art.zig`):
-  the `platformer` atlas and the `bg_*` background layers, drawn from code and byte-identical on
-  every run. **Opt-in, like `asset-reg`**: it writes committed sources. It never touches a scene or
-  the registry.
 - `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_tool`:
 
   ```sh
@@ -532,7 +530,8 @@ each piece and how it was checked. **Next for the editor:**
 Also done: `Renderer2D` — the 2D chain owned in one place (since made private; see the rendering
 cleanup below) — and tiled parallax background layers behind the sprites. The sprite pass gained `filter`
 (`.nearest` for pixel art) and an optional clear. The sandbox is now a small platformer level on
-generated pixel art (`zig build sandbox-art`). Along the way `destroyPipeline`, `destroySampler` and
+generated pixel art (by `zig build sandbox-art`, since removed: the sandbox is a use case, and has no
+tools of its own). Along the way `destroyPipeline`, `destroySampler` and
 `destroyShaderDataSetPool` were found destroying resources an in-flight frame still used, and now
 wait. See `src/engine/CLAUDE.md`'s `Renderer2D` and `BackgroundPass` sections.
 

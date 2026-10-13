@@ -55,7 +55,7 @@ pub fn add(
         .asset_tool = engine_modules.asset_tool,
     };
 
-    // Names every registry asset as a typed handle, so `asset_names.test_texture` is a compile
+    // Names every registry asset as a typed handle, so `asset_names.platformer` is a compile
     // error if the asset is renamed or removed — rather than an `AssetNotFound` at run time.
     //
     // **One module, imported by both the game and the program.** Two `addAnonymousImport`s of the same
@@ -97,25 +97,6 @@ pub fn add(
     // visible to the *next* `zig build`.
     const asset_registry_step = b.step("asset-reg", "Add, set, remove or list assets in registry.json");
     asset_registry_step.dependOn(assets.registryCommand(b, tools.asset_tool, registry_path_str));
-
-    // The placeholder art is generated, not drawn by hand — `zig build sandbox-art`. Opt-in for the
-    // same reason as `asset-reg`: it writes committed sources. Host-targeted, because it runs during
-    // the build. `zigimg` is the sandbox's own dependency here (it happens to share the engine's
-    // `build.zig.zon` in-tree; a downstream game would declare it in its own).
-    const art_tool = b.addExecutable(.{
-        .name = "sandbox-art",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("sandbox/tools/art.zig"),
-            .target = b.graph.host,
-            .optimize = .ReleaseSafe,
-            .imports = &.{.{ .name = "zigimg", .module = b.dependency("zigimg", .{ .target = b.graph.host, .optimize = .ReleaseSafe }).module("zigimg") }},
-        }),
-    });
-    const run_art = b.addRunArtifact(art_tool);
-    run_art.has_side_effects = true;
-    run_art.addDirectoryArg(b.path("sandbox/assets"));
-    const art_step = b.step("sandbox-art", "Regenerate the sandbox's placeholder pixel art (writes committed sources)");
-    art_step.dependOn(&run_art.step);
 
     const app = App.create(b, .{
         .name = "Sandbox",
