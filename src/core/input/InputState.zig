@@ -3,9 +3,9 @@ const math = @import("math");
 const WindowSystem = @import("../window_system/WindowSystem.zig");
 const Input = @import("Input.zig");
 
-const Key = WindowSystem.Key;
-const MouseButton = WindowSystem.MouseButton;
-const Modifiers = WindowSystem.Modifiers;
+const Key = Input.Key;
+const MouseButton = Input.MouseButton;
+const Modifiers = Input.Modifiers;
 const Event = WindowSystem.Event;
 
 /// The polled input state, folded from the window system's event stream, and the `Input` that reads it.
@@ -218,7 +218,7 @@ fn from(ctx: *anyopaque) *InputState {
 
 const test_window: WindowSystem.WindowHandle = .{ .value = 1 };
 
-fn keyEvent(key: Key, action: WindowSystem.KeyAction) Event {
+fn keyEvent(key: Key, action: Input.KeyAction) Event {
     return .{ .key = .{ .window = test_window, .key = key, .action = action, .mods = .{} } };
 }
 
@@ -288,7 +288,7 @@ test "the first cursor event sets the position without a delta" {
     try std.testing.expectEqual(math.Vec2f{ .x = 10, .y = -5 }, state.input().cursorDelta());
 }
 
-fn buttonEvent(action: WindowSystem.KeyAction) Event {
+fn buttonEvent(action: Input.KeyAction) Event {
     return .{ .mouse_button = .{ .window = test_window, .button = .left, .action = action, .mods = .{} } };
 }
 

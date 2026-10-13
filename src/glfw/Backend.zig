@@ -246,7 +246,7 @@ const EventCallbacks = struct {
     }
 };
 
-fn keyFromGlfw(key: glfw.Key) WindowSystem.Key {
+fn keyFromGlfw(key: glfw.Key) core.Input.Key {
     return switch (key) {
         .unknown => .unknown,
         .space => .space,
@@ -372,7 +372,7 @@ fn keyFromGlfw(key: glfw.Key) WindowSystem.Key {
     };
 }
 
-fn actionFromGlfw(action: glfw.Action) WindowSystem.KeyAction {
+fn actionFromGlfw(action: glfw.Action) core.Input.KeyAction {
     return switch (action) {
         .press => .press,
         .release => .release,
@@ -380,7 +380,7 @@ fn actionFromGlfw(action: glfw.Action) WindowSystem.KeyAction {
     };
 }
 
-fn buttonFromGlfw(button: glfw.MouseButton) WindowSystem.MouseButton {
+fn buttonFromGlfw(button: glfw.MouseButton) core.Input.MouseButton {
     return switch (button) {
         .left => .left,
         .right => .right,
@@ -393,7 +393,7 @@ fn buttonFromGlfw(button: glfw.MouseButton) WindowSystem.MouseButton {
     };
 }
 
-fn modsFromGlfw(mods: glfw.Mods) WindowSystem.Modifiers {
+fn modsFromGlfw(mods: glfw.Mods) core.Input.Modifiers {
     return .{
         .shift = mods.shift,
         .control = mods.control,

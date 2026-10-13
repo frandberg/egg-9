@@ -1,6 +1,6 @@
 const math = @import("math");
 const window = @import("window.zig");
-const input = @import("input.zig");
+const cursor = @import("cursor.zig");
 
 const Context = @This();
 
@@ -21,7 +21,7 @@ pub fn destroyWindow(self: Context, handle: window.Handle) void {
 ///
 /// Only here, not also on `Input`: it acts on a window, not on accumulated state, and `Input` is also
 /// what a hosted game reads, which has no window to name.
-pub fn setCursorMode(self: Context, handle: window.Handle, mode: input.CursorMode) !void {
+pub fn setCursorMode(self: Context, handle: window.Handle, mode: cursor.CursorMode) !void {
     try self.vtab.set_cursor_mode(self.ctx, handle, mode);
 }
 
@@ -47,7 +47,7 @@ pub fn contentScale(self: Context, handle: window.Handle) !math.Vec2f {
 }
 
 /// Change the pointer's shape while it is over `handle`.
-pub fn setCursorShape(self: Context, handle: window.Handle, shape: input.CursorShape) !void {
+pub fn setCursorShape(self: Context, handle: window.Handle, shape: cursor.CursorShape) !void {
     try self.vtab.set_cursor_shape(self.ctx, handle, shape);
 }
 
@@ -67,11 +67,11 @@ pub fn setClipboardText(self: Context, handle: window.Handle, text: [:0]const u8
 pub const VTab = struct {
     create_window: *const fn (*anyopaque, window.Handle, window.Spec) anyerror!void,
     destroy_window: *const fn (*anyopaque, window.Handle) void,
-    set_cursor_mode: *const fn (*anyopaque, window.Handle, input.CursorMode) anyerror!void,
+    set_cursor_mode: *const fn (*anyopaque, window.Handle, cursor.CursorMode) anyerror!void,
     framebuffer_size: *const fn (*anyopaque, window.Handle) anyerror!math.Size2Du,
     window_size: *const fn (*anyopaque, window.Handle) anyerror!math.Size2Du,
     content_scale: *const fn (*anyopaque, window.Handle) anyerror!math.Vec2f,
-    set_cursor_shape: *const fn (*anyopaque, window.Handle, input.CursorShape) anyerror!void,
+    set_cursor_shape: *const fn (*anyopaque, window.Handle, cursor.CursorShape) anyerror!void,
     clipboard_text: *const fn (*anyopaque, window.Handle) ?[:0]const u8,
     set_clipboard_text: *const fn (*anyopaque, window.Handle, [:0]const u8) void,
 };

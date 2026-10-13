@@ -454,22 +454,22 @@ pub const Game = struct {
     }
 };
 
-fn anyDown(input: engine.Input, keys: []const engine.WindowSystem.Key) bool {
+fn anyDown(input: engine.Input, keys: []const engine.Input.Key) bool {
     for (keys) |key| if (input.isKeyDown(key)) return true;
     return false;
 }
 
-fn anyPressed(input: engine.Input, keys: []const engine.WindowSystem.Key) bool {
+fn anyPressed(input: engine.Input, keys: []const engine.Input.Key) bool {
     for (keys) |key| if (input.wasKeyPressed(key)) return true;
     return false;
 }
 
-fn anyReleased(input: engine.Input, keys: []const engine.WindowSystem.Key) bool {
+fn anyReleased(input: engine.Input, keys: []const engine.Input.Key) bool {
     for (keys) |key| if (input.wasKeyReleased(key)) return true;
     return false;
 }
 
-const jump_keys = [_]engine.WindowSystem.Key{ .space, .up, .w };
+const jump_keys = [_]engine.Input.Key{ .space, .up, .w };
 
 fn approach(value: f32, target: f32, max_change: f32) f32 {
     return value + std.math.clamp(target - value, -max_change, max_change);

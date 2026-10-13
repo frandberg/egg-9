@@ -200,18 +200,9 @@ Key pieces:
     transition at `bindShaderData` time cannot work.
   - `RenderTarget` is the attachment *reference* (`.surface` or `.offscreen`), not a resource. A
     surface is as much a target as an offscreen image, which is why neither variant is `.target`.
-- `window_system/` — `WindowSystem.Context`, windows, events, sizes, cursor and clipboard, and the input
-  vocabulary in `input.zig`, all backend-agnostic.
-  - **`Key` is positional, `char_input` is layout-resolved.** `Key` names US-layout *positions*, so
-    a WASD binding keeps its shape under the fingers on any layout — which makes it the wrong
-    thing to build text from, since on AZERTY that `a` is the key labelled Q. Text comes from
-    `char_input`. Both exist for that reason; do not collapse them.
-  - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honour it
-    while a one-shot game action ignores it.
-  - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are **hand-written**, mirroring the
-    binding's enum. The mapping switch has no `else`, so a GLFW key missing from the mapping is a
-    compile error — but a key added to `core`'s enum alone compiles fine and is simply never
-    produced. Add to both together.
+- `window_system/` — `WindowSystem.Context`, windows, events, sizes, the cursor's shape and mode
+  (`cursor.zig`) and clipboard, all backend-agnostic. Its events carry input's vocabulary
+  (`input/keys.zig`).
   - **Two coordinate spaces, and the API names which one.** `window_resized` and
     `Context.framebufferSize` are in **pixels** — what surfaces and render targets are sized in.
     `WindowSpec.size`, `Context.windowSize` and `cursor_moved` are in **screen coordinates**. On a
@@ -232,7 +223,22 @@ Key pieces:
   - Losing focus releases everything held: no window system reports a key coming up while
     unfocused, so without `window_focus_changed` a key held at that moment stays down forever.
 - `input/` — `Input`, the polled state an app reads through `ctx.input()` and a hosted game is
-  handed by its host, and `InputState`, the fold that fills it.
+  handed by its host; `InputState`, the fold that fills it; and the vocabulary both speak
+  (`keys.zig`), exported as `Input.Key`, `Input.KeyAction`, `Input.MouseButton`, `Input.Modifiers`.
+  - **The vocabulary is input's, not the window system's — a move.** It was `window_system/input.zig`,
+    so a game bound its jump to a `WindowSystem.Key` — naming the one interface a hosted game is never
+    handed, for the keys of the one it is. The window system's events carry these types; the cursor's
+    shape and mode act on a window and stayed there.
+  - **`Key` is positional, `char_input` is layout-resolved.** `Key` names US-layout *positions*, so
+    a WASD binding keeps its shape under the fingers on any layout — which makes it the wrong
+    thing to build text from, since on AZERTY that `a` is the key labelled Q. Text comes from
+    `char_input`. Both exist for that reason; do not collapse them.
+  - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honour it
+    while a one-shot game action ignores it.
+  - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are **hand-written**, mirroring the
+    binding's enum. The mapping switch has no `else`, so a GLFW key missing from the mapping is a
+    compile error — but a key added to `core`'s enum alone compiles fine and is simply never
+    produced. Add to both together.
   - It is a **fold over the event stream**, not a query: the zglfw binding exposes no `getKey` or
     `getMouseButton`, so held state cannot be asked for, only accumulated. `InputState` does the
     accumulating, and `InputState.input()` is the `Input` over it.

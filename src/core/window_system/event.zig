@@ -1,6 +1,6 @@
 const math = @import("math");
 const window = @import("window.zig");
-const input = @import("input.zig");
+const input = @import("../input/keys.zig");
 
 const WindowHandle = window.Handle;
 
@@ -22,7 +22,7 @@ pub const Event = union(enum) {
     },
 
     /// A key changed state, identified by physical position. For text, use `char_input` — see
-    /// `input.Key`.
+    /// `Input.Key`.
     key: struct {
         window: WindowHandle,
         key: input.Key,

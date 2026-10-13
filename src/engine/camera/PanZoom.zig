@@ -2,7 +2,7 @@ const math = @import("math");
 const core = @import("core");
 
 const Orthographic = @import("Orthographic.zig");
-const Key = core.WindowSystem.Key;
+const Key = core.Input.Key;
 
 const PanZoom = @This();
 

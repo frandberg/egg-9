@@ -1,4 +1,10 @@
-//! Backend-agnostic input vocabulary.
+//! The input vocabulary: keys, mouse buttons, modifiers — what a window system reports and what
+//! `Input` is asked about, exported as `Input.Key`, `Input.MouseButton` and the rest.
+//!
+//! **With input, not with the window system — a move.** It lived in `window_system/` and a game named
+//! `WindowSystem.Key` to bind a jump, which made the one interface a hosted game is never handed the
+//! place its key names came from. The window system's events carry these; the cursor's shape and mode
+//! act on a window, and stayed with it (`window_system/cursor.zig`).
 
 /// A key by its *physical position*, named for the US layout.
 ///
@@ -157,32 +163,4 @@ pub const Modifiers = packed struct {
     super: bool = false,
     caps_lock: bool = false,
     num_lock: bool = false,
-};
-
-/// What the pointer looks like over a window. The standard set every desktop window system offers —
-/// GLFW's standard cursors, which map onto the platform's own — so a UI can say "this is a text field"
-/// or "this edge resizes" the way native applications do.
-pub const CursorShape = enum {
-    arrow,
-    /// The I-beam, over editable text.
-    text,
-    crosshair,
-    /// A pointing hand, over something clickable.
-    hand,
-    resize_ew,
-    resize_ns,
-    resize_nesw,
-    resize_nwse,
-    resize_all,
-    not_allowed,
-};
-
-pub const CursorMode = enum {
-    /// Visible, and free to leave the window.
-    normal,
-    /// Hidden while over the window, but still positioned normally.
-    hidden,
-    /// Hidden and locked to the window, giving unbounded relative motion. What mouse-look wants;
-    /// `cursorPosition` stops being meaningful and `cursorDelta` is what to read.
-    captured,
 };

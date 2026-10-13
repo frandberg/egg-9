@@ -161,7 +161,7 @@ fn setClipboardText(ctx: ?*ig.Context, text: [*c]const u8) callconv(.c) void {
 /// the same US-layout positions, so most keys map to the field of the same name; the switch below
 /// lists only where the spellings differ. A key the engine has and ImGui does not (`f25`, `world_1`)
 /// maps to `.none`, decided at compile time by `@hasField` rather than by a table that could drift.
-fn imguiKey(key: WindowSystem.Key) ig.Key {
+fn imguiKey(key: core.Input.Key) ig.Key {
     return switch (key) {
         // `ImGuiKey_Tab` and `ImGuiKey_NamedKey_BEGIN` are both 512, and the generated enum keeps
         // only the second name — there is no `.tab`. Without this line Tab silently maps to `.none`;
@@ -223,12 +223,12 @@ test "keys map by name, with the renamed ones spelled out" {
 test "only keys ImGui genuinely lacks map to none" {
     // The exact set, so a rename missing from the switch fails here: it falls through to the
     // by-name lookup, finds nothing, and adds itself to this list.
-    const unmapped = [_]WindowSystem.Key{ .unknown, .world_1, .world_2, .f25 };
+    const unmapped = [_]core.Input.Key{ .unknown, .world_1, .world_2, .f25 };
     var count: usize = 0;
-    inline for (comptime std.meta.tags(WindowSystem.Key)) |key| {
+    inline for (comptime std.meta.tags(core.Input.Key)) |key| {
         if (imguiKey(key) == .none) {
             count += 1;
-            try std.testing.expect(std.mem.indexOfScalar(WindowSystem.Key, &unmapped, key) != null);
+            try std.testing.expect(std.mem.indexOfScalar(core.Input.Key, &unmapped, key) != null);
         }
     }
     try std.testing.expectEqual(unmapped.len, count);

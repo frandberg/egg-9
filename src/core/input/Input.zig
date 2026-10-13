@@ -1,9 +1,11 @@
 const math = @import("math");
-const WindowSystem = @import("../window_system/WindowSystem.zig");
+const keys = @import("keys.zig");
 
-const Key = WindowSystem.Key;
-const MouseButton = WindowSystem.MouseButton;
-const Modifiers = WindowSystem.Modifiers;
+/// A key by its physical position. See `keys.zig`.
+pub const Key = keys.Key;
+pub const KeyAction = keys.KeyAction;
+pub const MouseButton = keys.MouseButton;
+pub const Modifiers = keys.Modifiers;
 
 /// The polled input an app or a hosted game reads: held state, this frame's edges, the cursor and the
 /// wheel. Read-only — `InputState` is the fold that fills it, and whoever feeds that decides what a
