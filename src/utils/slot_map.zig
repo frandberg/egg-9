@@ -120,13 +120,13 @@ pub fn SlotMap(comptime tag: @EnumLiteral(), comptime T: type) type {
         }
 
         /// The value a handle names, or `null` if it is gone or never was.
-        pub fn get(self: *Self, handle: Handle) ?*T {
+        pub fn get(self: *const Self, handle: Handle) ?*T {
             return self.validate(handle) catch null;
         }
 
         /// The value a handle names, or why not: `StaleHandle` for one whose value was removed, which
         /// is a use after free in the caller; `InvalidHandle` for one this map never issued.
-        pub fn validate(self: *Self, handle: Handle) error{ InvalidHandle, StaleHandle }!*T {
+        pub fn validate(self: *const Self, handle: Handle) error{ InvalidHandle, StaleHandle }!*T {
             if (handle.index >= self.slots.items.len) return error.InvalidHandle;
             const slot = &self.slots.items[handle.index];
             if (slot.generation != handle.generation) return error.StaleHandle;

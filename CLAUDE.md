@@ -63,7 +63,7 @@ else. If something the sandbox needs isn't reachable through
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
   `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
-  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; and one fixed ImGui frame through `imgui_integration.Renderer`, against
+  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build sandbox-art` — regenerate the sandbox's placeholder pixel art (`sandbox/tools/art.zig`):

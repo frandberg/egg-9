@@ -69,13 +69,16 @@ pub const Quad = struct {
     /// per quad in `packQuad`.
     transform: math.Transform2D,
     /// The texture to sample, by its global table index (`Gpu.Context.textureIndex`), resolved by
-    /// `render`.
+    /// `render` — or `null` for a quad of solid `tint`, what a debug line or a fade is
+    /// (`engine.debug_draw`). Optional rather than defaulted to a white texture: a solid quad samples
+    /// nothing, so it needs no texture loaded to stand for "none", and no default can hide a sprite
+    /// whose texture was forgotten — `null` is written out.
     ///
     /// A texture, not an offscreen target. A sampled target does have global indices, one per frame
     /// slot, but which one is current is known only while recording (`offscreenTextureIndex`), so a
     /// quad naming one would carry a target handle that `render` resolves on the recorder — a small
     /// change, waiting for something that draws a render target as a sprite.
-    texture: Gpu.Texture.Handle,
+    texture: ?Gpu.Texture.Handle,
     /// Which part of the texture to draw, in 0..1 texture space with the origin at its top-left.
     /// `null` draws all of it.
     ///
@@ -132,7 +135,7 @@ const Draw = struct {
     sort_key: SortKey,
     /// Resolved to a table slot by `render`, not here: `draw` is a plain append with no device
     /// interaction, which is also what keeps the ordering and culling logic testable without a GPU.
-    texture: Gpu.Texture.Handle,
+    texture: ?Gpu.Texture.Handle,
     quad_data: QuadData,
 };
 
@@ -159,8 +162,9 @@ const GpuQuad = extern struct {
     /// Columns 0 and 1 of `Transform2D.mat4`, xy only: `(axis_x.x, axis_x.y, axis_y.x, axis_y.y)`.
     axes: [4]f32,
     origin: [3]f32,
-    /// The table index in the low bits (`index_mask`), `nearest_bit` for a quad sampled nearest and
-    /// `rotated_bit` for a source rect holding the sprite turned clockwise. Bit 30 is free.
+    /// The table index in the low bits (`index_mask`), `nearest_bit` for a quad sampled nearest,
+    /// `solid_bit` for one that samples nothing (index 0, unread), and `rotated_bit` for a source rect
+    /// holding the sprite turned clockwise.
     texture_and_flags: u32,
     /// `(u, v, width, height)` of the source rect, top-left origin.
     source: [4]f32,
@@ -168,6 +172,7 @@ const GpuQuad = extern struct {
 
     const index_mask: u32 = (1 << 29) - 1;
     const nearest_bit: u32 = 1 << 29;
+    const solid_bit: u32 = 1 << 30;
     const rotated_bit: u32 = 1 << 31;
 
     comptime {
@@ -390,9 +395,9 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
         // Resolved here rather than in `draw`, so only the quads that survived culling cost a lookup —
         // and so `draw` stays free of device calls.
         for (self.order.items, 0..) |draw_index, slot| {
-            const texture_index = try self.gpu.textureIndex(textures[draw_index]);
+            const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
             // The flags take the top three bits; a table that large is not a real configuration.
-            if (texture_index > GpuQuad.index_mask) return error.TextureIndexTooLarge;
+            if ((texture_index orelse 0) > GpuQuad.index_mask) return error.TextureIndexTooLarge;
             const quad = packQuad(quad_data[draw_index], texture_index);
             const offset = slot * @sizeOf(GpuQuad);
             @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(GpuQuad)], std.mem.asBytes(&quad));
@@ -417,8 +422,9 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
 }
 
 /// One quad as `batch.vert` reads it. Everything per-vertex — the corners, the V flip, the rotated
-/// corner shift — happens in the shader; this is only the per-quad half.
-fn packQuad(quad_data: QuadData, texture_index: u32) GpuQuad {
+/// corner shift — happens in the shader; this is only the per-quad half. A `null` index is a solid
+/// quad.
+fn packQuad(quad_data: QuadData, texture_index: ?u32) GpuQuad {
     // `mat4` rather than re-deriving the linear part here, so this and every other consumer of the
     // transform (the camera's inverse, the culling bound's tests) agree on one definition of it.
     const matrix = quad_data.transform.mat4();
@@ -431,7 +437,8 @@ fn packQuad(quad_data: QuadData, texture_index: u32) GpuQuad {
     return .{
         .axes = .{ matrix[0][0], matrix[0][1], matrix[1][0], matrix[1][1] },
         .origin = .{ matrix[3][0], matrix[3][1], matrix[3][2] },
-        .texture_and_flags = texture_index |
+        .texture_and_flags = (texture_index orelse 0) |
+            (if (texture_index == null) GpuQuad.solid_bit else 0) |
             (if (quad_data.filter == .nearest) GpuQuad.nearest_bit else 0) |
             (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
@@ -758,7 +765,7 @@ test "a packed quad carries the transform's linear part and translation as the s
     try std.testing.expectEqual(@as(u32, 7), quad.texture_and_flags);
 }
 
-test "the texture word keeps the index, the nearest flag and the rotated flag apart" {
+test "the texture word keeps the index, the nearest, solid and rotated flags apart" {
     const quad = packQuad(.{
         .transform = .identity,
         .source = null,
@@ -778,6 +785,9 @@ test "the texture word keeps the index, the nearest flag and the rotated flag ap
     // Linear is no flag at all.
     const linear = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, 3);
     try std.testing.expectEqual(@as(u32, 3), linear.texture_and_flags);
+    // No texture is the solid flag alone, over index 0, which the shader then never reads.
+    const solid = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest }, null);
+    try std.testing.expectEqual(GpuQuad.solid_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, solid.texture_and_flags);
 }
 
 test "a rotated source sets the top bit of the texture word and leaves the index intact" {

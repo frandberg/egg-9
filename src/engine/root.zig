@@ -82,6 +82,9 @@ pub const tilemap = @import("tilemap/tilemaps.zig");
 pub const Tilemap = tilemap.Tilemap;
 /// 2D collision detection: colliders, a `World` of bodies, and the contacts between them.
 pub const physics = @import("physics/physics.zig");
+/// Lines, arrows and outlines drawn through `Renderer2D` for seeing what a game does, and the physics
+/// world drawn with them. See `debug_draw.zig`.
+pub const debug_draw = @import("debug_draw.zig");
 /// Duration-to-seconds for per-second rates in `onUpdate`.
 pub const time = @import("time.zig");
 /// A game as a piece a host runs: the interface a game implements, the `Services` it is handed, and
@@ -112,6 +115,7 @@ test {
     _ = @import("sprite/sprites.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("time.zig");
+    _ = @import("debug_draw.zig");
     _ = @import("physics/physics.zig");
     _ = @import("game/game.zig");
 }

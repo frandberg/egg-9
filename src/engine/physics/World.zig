@@ -295,9 +295,17 @@ pub fn World(comptime User: type) type {
             self.bodies.destroy(handle);
         }
 
-        pub fn get(self: *Self, handle: BodyHandle) ?*Body {
+        pub fn get(self: *const Self, handle: BodyHandle) ?*Body {
             return self.bodies.get(handle);
         }
+
+        /// Every body, in handle-slot order — what a debug view draws, or a save of a running world
+        /// walks.
+        pub fn iterator(self: *const Self) BodyIterator {
+            return self.bodies.constIterator();
+        }
+
+        pub const BodyIterator = utils.SlotMap(.body, Body).ConstIterator;
 
         pub fn count(self: *const Self) u32 {
             return self.bodies.count();

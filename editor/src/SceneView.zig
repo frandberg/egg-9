@@ -312,20 +312,16 @@ fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, 
     while (entities.next()) |item| {
         const selected = document.selection.contains(item.uuid);
         if (selected) if (self.drawing.bounds(&document.scene, owned, item.uuid)) |drawn| {
-            self.outline(draw_list, drawn.corners(), theme.selection, outlineWidth(document, item.uuid));
+            self.outline(draw_list, &drawn.corners(), theme.selection, outlineWidth(document, item.uuid));
         };
         if (!self.show_colliders) continue;
         shapes.clearRetainingCapacity();
         try self.drawing.colliders(&document.scene, owned, item.uuid, &shapes);
         const colour: u32 = if (selected) theme.collider_selected else theme.collider;
-        for (shapes.items) |shape| switch (shape) {
-            .circle => |circle| {
-                const centre = self.toScreen(circle.center);
-                const edge = self.toScreen(.{ .x = circle.center.x + circle.radius, .y = circle.center.y });
-                draw_list.addCircleEx(centre, @abs(edge.x - centre.x), colour, 0, 1.5);
-            },
-            .box => |box| self.outline(draw_list, box.corners(), colour, 1.5),
-        };
+        // The shapes' own outlines (`Placed.outline`), so the editor traces what the narrow phase
+        // tests, as a game's debug view does — drawn here as hairlines at any zoom.
+        var points: [max_outline_points]math.Vec2f = undefined;
+        for (shapes.items) |shape| self.outline(draw_list, shape.outline(&points), colour, 1.5);
     }
 }
 
@@ -334,9 +330,15 @@ fn outlineWidth(document: *const Document, uuid: EntityUuid) f32 {
     return if (document.selection.primary) |primary| (if (primary.eql(uuid)) 2.5 else 1.5) else 1.5;
 }
 
-/// A closed outline through four world-space corners.
-fn outline(self: *SceneView, draw_list: *ig.DrawList, corners: [4]math.Vec2f, colour: u32, thickness: f32) void {
-    draw_list.addQuadEx(self.toScreen(corners[0]), self.toScreen(corners[1]), self.toScreen(corners[2]), self.toScreen(corners[3]), colour, thickness);
+/// How many points an outline may have: a circle's sides.
+const max_outline_points = 32;
+
+/// A closed outline through world-space points.
+fn outline(self: *SceneView, draw_list: *ig.DrawList, points: []const math.Vec2f, colour: u32, thickness: f32) void {
+    var screen: [max_outline_points]ig.Vec2 = undefined;
+    const count = @min(points.len, screen.len);
+    for (points[0..count], screen[0..count]) |point, *on_screen| on_screen.* = self.toScreen(point);
+    draw_list.addPolyline(&screen[0], @intCast(count), colour, .{ .closed = true }, thickness);
 }
 
 /// World to ImGui's coordinates: through the camera to the target's pixels, then through the image.
@@ -440,7 +442,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
             engine.tilemap.cellToWorld(target.transform, size, x + 0.5, y + 0.5),
             engine.tilemap.cellToWorld(target.transform, size, x - 0.5, y + 0.5),
         };
-        self.outline(draw_list, corners, if (erasing) theme.collider else theme.selection, 2);
+        self.outline(draw_list, &corners, if (erasing) theme.collider else theme.selection, 2);
     }
     return true;
 }

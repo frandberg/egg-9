@@ -200,9 +200,16 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere, so it is
     pinned rather than trusted. The flags ride in the texture word's top bits — nearest in bit 29,
-    rotated in 31, 30 free — which is what keeps the record at 64 B; `render` rejects a texture index
-    that would reach them. `"the texture word keeps the index, the nearest flag and the rotated flag
-    apart"` fails with the nearest bit moved into the index or onto the rotated bit.
+    solid in 30, rotated in 31 — which is what keeps the record at 64 B; `render` rejects a texture
+    index that would reach them. `"the texture word keeps the index, the nearest, solid and rotated
+    flags apart"` fails with the nearest bit moved into the index or onto the rotated bit, or the solid
+    bit not packed.
+- **A quad with no texture is a solid quad of its tint** (`Quad.texture = null`, the solid bit;
+  `batch.frag` returns the tint without sampling). Optional rather than defaulted, so a forgotten
+  texture is not silently a white square, and no white texture has to be loaded to stand for "none".
+  What `engine.debug_draw` draws with. The golden test `"a quad with no texture is its tint,
+  exactly"` puts a magenta texture at table index 0 — the index a solid quad's word carries, unread —
+  and fails with the shader's branch removed, at exactly magenta times the tint.
   - **The golden test passed unchanged on the first run**, all three cases — including depth 3 with a
     decoy in earlier slots, which is what catches a frame handed another slot's address. Checked by
     inversion: swapping the V table, reversing the rotation shift, and handing every frame slot 0's
@@ -460,6 +467,15 @@ keeps one out: it decides something only the game can — which is why there is 
     not the one asked for; the test holds the zoom at the range's top and fails if the order is
     swapped. **`drag`** moves the camera so the world point under one pixel ends under another — the
     view follows the mouse — through `screenToWorld`, so a turned or scaled camera drags right too.
+- **`debug_draw` draws lines, arrows and outlines through `Renderer2D`, and `world` draws the physics
+  world with them** — every collider, those in a touching contact again in red, each contact's normal
+  as an arrow from `b`. A line is a solid quad stretched and turned (`lineQuad`, tested against its
+  ends and `atan2`), so it is sorted and culled with the frame's sprites; no second pipeline. Widths
+  are world units, right for a game's debug view at its own zoom. The shapes are physics' own
+  (`Placed.outline`: a box's corners, a circle's sides), so a debug view and the editor trace what the
+  narrow phase tests. Admitted by the helpers rule: the sandbox drew its contact view by hand — a white
+  atlas texel stretched into a bar, its sprites re-tinted and tinted back every update, a tint field
+  kept twice to do it — and every game with physics would.
 - **`time.seconds`**: `Duration` → `f32` seconds, through `f64` because a nanosecond count stops being exact in
   an `f32` (24-bit mantissa) past about 16.7 ms.
 

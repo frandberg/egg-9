@@ -133,6 +133,29 @@ pub const Placed = union(enum) {
         }
     }
 
+    /// The shape's outline as a closed polygon, written into `points` and returned as the part used: a
+    /// box's four corners, anticlockwise from its own `(-x, -y)`, or a circle as `points.len` points
+    /// evenly round it (at least three). What a debug view or an editor draws, so both trace the shape
+    /// the narrow phase tests rather than an outline of their own.
+    pub fn outline(self: Placed, points: []Vec2f) []Vec2f {
+        switch (self) {
+            .box => |box| {
+                std.debug.assert(points.len >= 4);
+                points[0..4].* = box.corners();
+                return points[0..4];
+            },
+            .circle => |circle| {
+                std.debug.assert(points.len >= 3);
+                for (points, 0..) |*point, index| {
+                    const angle = std.math.tau * @as(f32, @floatFromInt(index)) / @as(f32, @floatFromInt(points.len));
+                    const spoke = math.rotate(.{ .x = circle.radius, .y = 0 }, angle);
+                    point.* = .{ .x = circle.center.x + spoke.x, .y = circle.center.y + spoke.y };
+                }
+                return points;
+            },
+        }
+    }
+
     /// Whether `point` is inside the shape. The boundary counts as inside, so a click exactly on an
     /// edge selects.
     pub fn containsPoint(self: Placed, point: Vec2f) bool {
@@ -160,6 +183,27 @@ test "a scaled box scales per axis, a circle by its larger axis, and an offset m
 
     const circle = Collider{ .shape = .{ .circle = .{ .radius = 1 } } };
     try std.testing.expectEqual(@as(f32, 3), circle.scaled(.{ .x = 2, .y = -3 }).shape.circle.radius);
+}
+
+test "a box's outline is its corners, anticlockwise from its own bottom left" {
+    const box = Placed.place(.{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 1 } } } }, .{ .x = 1, .y = 2 }, 0);
+    var buffer: [16]Vec2f = undefined;
+    const points = box.outline(&buffer);
+    try std.testing.expectEqual(@as(usize, 4), points.len);
+    try std.testing.expectEqualSlices(Vec2f, &.{ .{ .x = -1, .y = 1 }, .{ .x = 3, .y = 1 }, .{ .x = 3, .y = 3 }, .{ .x = -1, .y = 3 } }, points);
+}
+
+test "a circle's outline goes evenly round it on its radius" {
+    const circle = Placed.place(.{ .shape = .{ .circle = .{ .radius = 0.5 } } }, .{ .x = -3, .y = 1 }, 0);
+    var buffer: [8]Vec2f = undefined;
+    const points = circle.outline(&buffer);
+    try std.testing.expectEqual(@as(usize, 8), points.len);
+    for (points, 0..) |point, index| {
+        try std.testing.expectApproxEqAbs(@as(f32, 0.5), std.math.hypot(point.x + 3, point.y - 1), 1e-5);
+        const next = points[(index + 1) % points.len];
+        // An eighth of the way round each: the chord of a 45° arc of radius 0.5.
+        try std.testing.expectApproxEqAbs(@as(f32, 2 * 0.5 * @sin(std.math.pi / 8.0)), std.math.hypot(next.x - point.x, next.y - point.y), 1e-5);
+    }
 }
 
 test "a box's corners are on its boundary" {

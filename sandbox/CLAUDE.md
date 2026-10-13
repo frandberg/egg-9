@@ -55,7 +55,8 @@ implements.
   - **16 px cells on a 20 px grid, edges extruded 2 px into the gaps.** Nearest filtering at a
     fractional camera position can sample one texel past a quad's edge; without extrusion that is
     the neighbouring sprite, a seam between ground tiles.
-  - `pixel` is one white texel, stretched by the contact markers.
+  - `pixel` is one white texel. It was stretched into the contact view's bars; that view is
+    `engine.debug_draw` now, and nothing draws it.
   - The old `test_atlas` (48 px shapes) and `demo.json` went when the level replaced them; the
     checks they carried moved into the level, listed below. Rotated and trimmed frames are still
     covered by `src/core/assets/frame_shapes_test_atlas.json`.
@@ -182,10 +183,10 @@ implements.
     sensor whose spin turns its box collider; touching it, or falling out of the level, respawns.
   - **The camera follows the player** with `camera.Follow`, bounded by the level's extent plus open
     sky above.
-  - **F1 is the contact view**: both sprites of every contact tinted red and a bar from the second
-    body along the normal — so a normal pointing the wrong way is visible, not just a contact's
-    existence. A tilemap is one entity, so the whole map lights up when any of its bodies is touched:
-    the planks together, the ground under the player.
+  - **F1 is the physics view, `engine.debug_draw.world`**: every collider outlined, those touching in
+    red, and an arrow from the second body along each contact's normal — so a normal pointing the
+    wrong way is visible, not just a contact's existence. It was the game's own code: sprites tinted
+    red and tinted back every update, and a stretched white texel for each bar.
   - Coins' glows stay when the coin is taken; they are separate entities, and tying them together
     is a parent reference the scene format does not have yet.
   - Checked by a temporary run with no input: the player stands on the floor at exactly its

@@ -125,6 +125,41 @@ test "each background layer is filtered as it asks" {
     });
 }
 
+test "a quad with no texture is its tint, exactly" {
+    // A solid quad (`texture = null`) samples nothing, so its colour is its tint, encoded once: the
+    // scene's tint probe's (0.314, 0.153, 0.107), so (152, 109, 92). Beside it a magenta texture, made
+    // first so that it is index 0 of the table — the index a solid quad's word carries, unread. A
+    // shader that ignored the solid flag would sample it: magenta times the tint, (152, 0, 92).
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const magenta = try Fixtures.texture(gpu, 1, 1, struct {
+        fn at(_: usize, _: usize) [4]u8 {
+            return Fixtures.magenta;
+        }
+    }.at);
+    defer gpu.destroyTexture(magenta);
+    try Fixtures.waitForUploads(gpu);
+    // The precondition the inversion needs: without it the flag could be ignored onto some other
+    // texture, white say, and this would pass.
+    try std.testing.expectEqual(@as(u32, 0), try gpu.textureIndex(magenta));
+
+    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const tint = engine.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
+    // Columns 0..15 and 16..31.
+    try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = tint });
+    try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = magenta });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 4, .row = 8, .rgba = .{ 152, 109, 92, 255 }, .what = "solid quad, its tint" },
+        .{ .column = 20, .row = 8, .rgba = Fixtures.magenta, .what = "textured quad beside it" },
+    });
+}
+
 /// The filtering tests' output: two 16x16 texel pairs side by side.
 const filter_size = math.Size2Du{ .width = 32, .height = 16 };
 

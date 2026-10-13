@@ -7,7 +7,11 @@ layout(location = 0) out vec4 frag_color;
 layout(location = 0) in vec2 v_tex_coords;
 layout(location = 1) in flat uint v_tex_index;
 layout(location = 2) in vec4 v_color;
-layout(location = 3) in flat uint v_nearest;
+// `GpuQuad`'s flag bits, as `batch.vert` passes them.
+layout(location = 3) in flat uint v_flags;
+
+const uint nearest_bit = 0x20000000u;
+const uint solid_bit = 0x40000000u;
 
 // The fragment stage's view of `PushConstants` in `SpritePass.zig`: only the samplers, at the offsets
 // comptime asserts there pin.
@@ -17,6 +21,12 @@ layout(push_constant) uniform PushConstants {
 } push_constants;
 
 void main() {
+  // A solid quad is its tint. Per primitive, so a 2x2 shading quad never mixes the two branches and
+  // the sample below keeps its derivatives.
+  if ((v_flags & solid_bit) != 0u) {
+    frag_color = v_color;
+    return;
+  }
   // Multiplicative tint: white leaves the texture untouched, and alpha scales the whole sprite's
   // opacity, which is what a fade wants.
   // `nonuniformEXT` because v_tex_index is a per-primitive value, so neighbouring fragments in one
@@ -24,6 +34,6 @@ void main() {
   // invocation group and the wrong texture is sampled for some of them.
   // Which sampler is per quad too, so neighbouring fragments can pick different ones: non-uniform as
   // well.
-  uint sampler_index = v_nearest != 0u ? push_constants.nearest_sampler : push_constants.linear_sampler;
+  uint sampler_index = (v_flags & nearest_bit) != 0u ? push_constants.nearest_sampler : push_constants.linear_sampler;
   frag_color = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), v_tex_coords) * v_color;
 }

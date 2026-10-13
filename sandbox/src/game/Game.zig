@@ -21,11 +21,6 @@ const Physics = engine.physics.World(EntityHandle);
 const Sprite = struct {
     /// `null` for a tilemap, whose quads are in `tiles`.
     quad: ?engine.Renderer2D.Quad,
-    /// A tilemap's quads: where in `tiles` they start, and how many. What the debug view tints when the
-    /// tilemap is in a contact.
-    tiles: ?struct { start: usize, len: usize } = null,
-    /// The authored tint, restored every update before the debug view recolours contacts.
-    tint: math.Color,
     spin_speed: f32,
     body: ?engine.physics.BodyHandle,
     role: ?scene_types.Role,
@@ -72,9 +67,6 @@ const drop_time: f32 = 0.2;
 /// square and even. Zooming away from it is allowed and uneven. The camera's, and so the game's: how
 /// large the art is drawn in the world is the asset's, how much of the world fills the screen is this.
 const screen_pixels_per_unit: f32 = 48;
-
-/// What a sprite in contact is tinted in the debug view.
-const contact_tint = math.Color{ .r = 1, .g = 0.3, .b = 0.3, .a = 1 };
 
 /// What shows above the sky layer: its own top colour (sRGB 74, 128, 214), in the scene's linear
 /// space, so the sky has no edge to find.
@@ -140,12 +132,12 @@ pub const Game = struct {
     poses: [3]math.Rectf,
     /// Below this the player has fallen out of the level and respawns.
     kill_y: f32,
-    /// F1: tint sprites in contact and draw each contact's normal as a bar.
+    /// F1: the physics world drawn over the game — every collider, those touching, each contact's
+    /// normal (`engine.debug_draw.world`).
     debug: bool = false,
-    /// This frame's contact normals, drawn as bars when `debug`. Rebuilt every update.
-    contact_markers: std.ArrayList(engine.Renderer2D.Quad),
-    /// The atlas sprite the markers are drawn with, stretched.
-    marker: engine.Renderer2D.Quad,
+    /// The last step's contacts, for the debug view. The world's own memory, valid until the next step,
+    /// which is the next update.
+    contacts: []const Physics.Contact = &.{},
     /// Coins touched this update, removed after the contact loop.
     collected: std.ArrayList(EntityHandle),
 
@@ -182,7 +174,7 @@ pub const Game = struct {
             const extras = level.entity(authored.uuid).?;
             const quad = try engine.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform));
             const spin_speed = if (extras.spin) |spin| spin.speed else 0;
-            const handle = try world.create(.{ .quad = quad, .tint = authored.sprite.tint, .spin_speed = spin_speed, .body = null, .role = extras.role });
+            const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = extras.role });
             const position = transform.xy();
             level_bounds = level_bounds.extend(.{ .x = position.x - 0.5, .y = position.y - 0.5 }).extend(.{ .x = position.x + 0.5, .y = position.y + 0.5 });
             if (extras.body) |desc| {
@@ -202,7 +194,7 @@ pub const Game = struct {
             defer allocator.free(quads);
             try tiles.appendSlice(allocator, quads);
 
-            const handle = try world.create(.{ .quad = null, .tiles = .{ .start = tiles.items.len - quads.len, .len = quads.len }, .tint = .white, .spin_speed = 0, .body = null, .role = null });
+            const handle = try world.create(.{ .quad = null, .spin_speed = 0, .body = null, .role = null });
             const bodies = try engine.tilemap.addBodies(EntityHandle, allocator, &physics, map, component, transform, handle);
             allocator.free(bodies);
 
@@ -213,10 +205,6 @@ pub const Game = struct {
         for (&poses, [_][]const u8{ "player_idle", "player_run", "player_jump" }) |*pose, name| {
             pose.* = (try engine.sprite.lookup(&owned, .{ .atlas = asset_names.platformer, .name = try .fromText(name) })).sprite.uv;
         }
-
-        const marker = try engine.sprite.resolve(&owned, .{ .atlas = asset_names.platformer, .name = try .fromText("pixel") }, .{
-            .position = .{ .x = 0, .y = 0, .z = 0 },
-        });
 
         var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = screen_pixels_per_unit } });
         if (player) |p| camera.setTransform(.{ .translation = .{ .x = p.spawn.x, .y = p.spawn.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
@@ -239,8 +227,6 @@ pub const Game = struct {
             .player = player,
             .poses = poses,
             .kill_y = level_bounds.min.y - 4,
-            .contact_markers = .empty,
-            .marker = marker,
             .collected = .empty,
         };
     }
@@ -248,7 +234,6 @@ pub const Game = struct {
     pub fn deinit(self: *Self) void {
         const allocator = self.services.allocator;
         self.collected.deinit(allocator);
-        self.contact_markers.deinit(allocator);
         self.physics.deinit();
         self.tiles.deinit(allocator);
         self.world.deinit();
@@ -275,6 +260,7 @@ pub const Game = struct {
         try self.movePlayer(input, dt);
         self.spinSprites(dt);
         const contacts = try self.physics.step(dt);
+        self.contacts = contacts;
         try self.handleContacts(contacts);
         self.syncSprites();
 
@@ -350,24 +336,12 @@ pub const Game = struct {
 
     /// What touching things means: coins are collected, hazards send the player back to the start. The
     /// physics reports sensors' contacts and resolves nothing for them; this is where they mean something.
-    /// With the debug view on, every contact also tints its sprites and draws its normal.
     fn handleContacts(self: *Self, contacts: []const Physics.Contact) !void {
         const allocator = self.services.allocator;
         self.collected.clearRetainingCapacity();
-        self.contact_markers.clearRetainingCapacity();
         var hit_hazard = false;
 
-        var it = self.world.iterator();
-        while (it.next()) |entry| if (entry.value.quad) |*quad| {
-            quad.tint = entry.value.tint;
-        };
-        // A tile's tint is always white: palette entries have none of their own.
-        for (self.tiles.items) |*tile| tile.tint = .white;
-
         for (contacts) |contact| {
-            // Speculative contacts are near misses the solver constrained, not touches; the debug view
-            // shows what actually overlaps.
-            if (self.debug and contact.touching()) try self.markContact(contact);
             const player = self.player orelse continue;
             const other = if (contact.users[0].eql(player.entity))
                 contact.users[1]
@@ -390,25 +364,6 @@ pub const Game = struct {
             self.world.destroy(coin);
         }
         if (hit_hazard) self.respawn();
-    }
-
-    fn markContact(self: *Self, contact: Physics.Contact) !void {
-        for (contact.users) |user| if (self.world.get(user)) |sprite| {
-            if (sprite.quad) |*quad| quad.tint = contact_tint;
-            // A tilemap is one entity, so the whole map shows the contact — the platforms light up
-            // together, as the one body-owning entity they are.
-            if (sprite.tiles) |range| for (self.tiles.items[range.start..][0..range.len]) |*tile| {
-                tile.tint = contact_tint;
-            };
-        };
-        const b = self.physics.get(contact.b) orelse return;
-        var bar = self.marker;
-        bar.transform = .{
-            .translation = .{ .x = b.position.x + contact.normal.x * 0.4, .y = b.position.y + contact.normal.y * 0.4, .z = 0.01 },
-            .rotation = std.math.atan2(contact.normal.y, contact.normal.x),
-            .scale = .{ .x = 0.8, .y = 0.08 },
-        };
-        try self.contact_markers.append(self.services.allocator, bar);
     }
 
     /// Copy positions back from the physics, which owns them for everything it moves, and dress the
@@ -449,7 +404,7 @@ pub const Game = struct {
         for (self.tiles.items) |tile| try self.renderer.draw(tile);
         var it = self.world.constIterator();
         while (it.next()) |entry| if (entry.value.quad) |quad| try self.renderer.draw(quad);
-        for (self.contact_markers.items) |bar| try self.renderer.draw(bar);
+        if (self.debug) try engine.debug_draw.world(EntityHandle, &self.renderer, &self.physics, self.contacts, .{});
         try self.renderer.render(frame, self.camera, output);
     }
 };

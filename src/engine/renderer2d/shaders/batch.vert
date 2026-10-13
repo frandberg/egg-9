@@ -12,9 +12,9 @@ struct Quad {
   // The transform's linear part as two columns: (axis_x.xy, axis_y.xy).
   vec4 axes;
   vec3 origin;
-  // Bits 0-28: the texture's index in the device's global table. Bit 29: sample nearest. Bit 31: the
-  // source rect holds the sprite turned 90° clockwise. One word rather than three keeps the record at
-  // 64 bytes.
+  // Bits 0-28: the texture's index in the device's global table. Bit 29: sample nearest. Bit 30: solid,
+  // no texture — the index is 0 and unread. Bit 31: the source rect holds the sprite turned 90°
+  // clockwise. One word rather than four keeps the record at 64 bytes.
   uint texture_and_flags;
   // The source rect in texture space: origin (u, v of its top-left) and size.
   vec4 source;
@@ -36,7 +36,8 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) out vec2 out_texcoord;
 layout(location = 1) out flat uint out_texture_index;
 layout(location = 2) out vec4 out_color;
-layout(location = 3) out flat uint out_nearest;
+// The flag bits above the index (nearest, solid, rotated), for `batch.frag` to read the first two.
+layout(location = 3) out flat uint out_flags;
 
 // The unit quad, anticlockwise from bottom-left, +y up.
 const vec2 corner_positions[4] = vec2[](vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, 0.5));
@@ -49,7 +50,6 @@ const uint corner_of_vertex[6] = uint[](0, 1, 2, 2, 3, 0);
 const vec2 corner_texcoords[4] = vec2[](vec2(0, 1), vec2(1, 1), vec2(1, 0), vec2(0, 0));
 
 const uint index_mask = 0x1FFFFFFFu;
-const uint nearest_bit = 0x20000000u;
 const uint rotated_bit = 0x80000000u;
 
 void main() {
@@ -71,7 +71,7 @@ void main() {
 
   out_texcoord = quad.source.xy + quad.source.zw * corner_texcoords[sample_corner];
   out_texture_index = quad.texture_and_flags & index_mask;
-  out_nearest = (quad.texture_and_flags & nearest_bit) != 0u ? 1u : 0u;
+  out_flags = quad.texture_and_flags & ~index_mask;
   out_color = quad.tint;
   gl_Position = push_constants.view_projection * vec4(world, 1.0);
 }

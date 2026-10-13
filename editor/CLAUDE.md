@@ -69,7 +69,9 @@ integration's rules.
     equal-depth things as Play does — checked pair by pair against the game's draw order. It used to
     rest on drawing tilemaps first here because the sandbox did. Each map's quads are cached per entity and rebuilt only when its component or
     transform changes, so a bad tileset name is reported once (in the inspector) rather than logged
-    every frame; its merged collider rectangles are outlined like any body; and it is picked anywhere
+    every frame; its merged collider rectangles are outlined like any body — every collider through
+    its shape's own outline (`physics.Placed.outline`), as a game's debug view draws it, but on the
+    UI's draw list so it stays a hairline at any zoom; and it is picked anywhere
     in the rectangle it covers, empty cells included — it is one entity, and selecting it by its gaps
     would be a hunt for a tile.
   - **The editor holds a reference to each tilemap it draws** (through an `engine.AssetSet`, with its atlases), and decides
