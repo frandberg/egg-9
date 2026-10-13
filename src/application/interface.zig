@@ -1,6 +1,5 @@
 const std = @import("std");
 const builtin = @import("builtin");
-const utils = @import("utils");
 
 const core = @import("core");
 const config = @import("config");
@@ -11,6 +10,7 @@ const Gpu = core.Gpu;
 const Input = core.Input;
 const Assets = core.Assets;
 const Presentation = @import("Presentation.zig");
+const paths = @import("paths.zig");
 
 pub const Config = config.Config;
 
@@ -97,7 +97,7 @@ pub fn RuntimeContext(comptime config_value: Config) type {
         /// also made the engine re-export `utils.paths` for it. Configuration the runtime decides from
         /// the environment (`EGG9_TRANSFER_QUEUE`, the Vulkan SDK) stays the runtime's.
         pub fn userConfigDir(self: *const Self, allocator: std.mem.Allocator, app: []const u8) ![]u8 {
-            return utils.paths.userConfigDir(allocator, builtin.os.tag, self.services.environ, app);
+            return paths.userConfigDir(allocator, builtin.os.tag, self.services.environ, app);
         }
 
         /// Always available — see `core.Assets`. Without a GPU, texture and atlas loads fail with

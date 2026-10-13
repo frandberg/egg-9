@@ -61,12 +61,15 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, th
     literal and its own call after. `"an app is initialised where it lives, defaults included"` fails
     both ways: initialised in a local and copied, and assigned field by field.
 - **`RuntimeContext.userConfigDir(allocator, app)` is where an app keeps a user's settings** —
-  Application Support, `%APPDATA%`, `$XDG_CONFIG_HOME` — computed by `utils.paths.userConfigDir` from
+  Application Support, `%APPDATA%`, `$XDG_CONFIG_HOME` — computed by `paths.userConfigDir` (beside this file) from
   the environment the runtime holds. It replaced `RuntimeContext.environ`, the raw process
   environment handed to every app for one caller's settings path (the editor's layout), which also
   had the engine re-export `utils.paths`. The runtime reads the environment; an app asks for what it
   needs from it. What the runtime decides from the environment (`EGG9_TRANSFER_QUEUE`, the Vulkan
   SDK) stays the runtime's.
+  - **`paths.zig` is this module's, not `utils`' — a move.** Where an application keeps a user's
+    settings is platform policy about applications, and this contract is its one caller; `utils` is
+    containers and identity (root `CLAUDE.md`, Structure). Its per-platform test moved with it.
 - **`onEvent` returns nothing.** It returned a `bool` — "handled", for a layer stack that was never
   built — which the runtime discarded and every app answered `true`. Routing events between the
   things an app composes is the app's job (`core.InputState.forwards`). An app still declaring

@@ -754,7 +754,6 @@ not yet done. Structure, so none of it waits for the naming pass.
   - its test root importing the engine for `AssetSet` and scene tests, which cross modules and belong
     in `tests/`.
 - **Elsewhere:**
-  - `utils/paths.zig`, which is the application contract's;
   - `asset_tool`'s name generator in its argument parser;
   - `imgui/gizmo.zig` outside `gizmo/`;
   - `build.zig` building test modules that `build/internal/modules.zig` should.

@@ -25,4 +25,5 @@ test {
     // Zig collects tests only from files the root pulls in for analysis; a `pub const` alone is not
     // enough (root `CLAUDE.md`).
     _ = @import("reflect.zig");
+    _ = @import("paths.zig");
 }

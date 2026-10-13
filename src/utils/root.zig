@@ -25,8 +25,6 @@ pub const assert = asserts.assert;
 pub const SlotMap = @import("slot_map.zig").SlotMap;
 pub const SlotHandle = @import("slot_map.zig").SlotHandle;
 
-/// Where an application keeps a user's settings, per platform. See `paths.zig`.
-pub const paths = @import("paths.zig");
 /// The newest lines a program logged, in a locked ring a `logFn` can feed. See `LogBuffer.zig`.
 pub const LogBuffer = @import("LogBuffer.zig").LogBuffer;
 /// A time step as fractional seconds, for per-second rates. See `time.zig`.
@@ -35,7 +33,6 @@ pub const time = @import("time.zig");
 test {
     _ = @import("uuid.zig");
     _ = @import("bounded.zig");
-    _ = @import("paths.zig");
     _ = @import("LogBuffer.zig");
     _ = @import("slot_map.zig");
     _ = @import("time.zig");

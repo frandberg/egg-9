@@ -107,7 +107,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/application/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ core_import, config_import, utils_import },
+        .imports = &.{ core_import, config_import },
     });
     const application_import = std.Build.Module.Import{ .name = "application", .module = application };
 
