@@ -4,7 +4,7 @@
 
 const math = @import("math");
 const SpriteRef = @import("SpriteRef.zig");
-const Transform = @import("../scene/scene.zig").Transform;
+const Transform = @import("../../scene/scene.zig").Transform;
 const Placement = @import("sprites.zig").Placement;
 
 ref: SpriteRef,

@@ -20,7 +20,7 @@ const Physics = engine.physics.World(EntityHandle);
 /// renderer a copy of `quad`.
 const Sprite = struct {
     /// `null` for a tilemap, whose quads are in `tiles`.
-    quad: ?engine.Renderer2D.Quad,
+    quad: ?engine.renderer2d.Renderer2D.Quad,
     spin_speed: f32,
     body: ?engine.physics.BodyHandle,
     role: ?scene_types.Role,
@@ -75,7 +75,7 @@ const sky_colour = engine.rendering.RenderPass.ColorClearValue{ .float = .{ 0.06
 /// The background, back to front. The sky barely moves and stops at the horizon; the hills are bands
 /// scrolling at a quarter and half the camera's speed — the parallax as the camera follows the player is the check. Each
 /// tile is its texture at the texture's own scale (`worldSize`), the sprites' density: 16 px to a world unit.
-const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engine.Renderer2D.BackgroundLayer }{
+const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engine.renderer2d.Renderer2D.BackgroundLayer }{
     .{ .texture = asset_names.bg_sky, .layer = .{
         .texture = undefined,
         .tile_size = undefined,
@@ -109,7 +109,7 @@ pub const Game = struct {
     services: engine.game.Services,
     /// The renderer, owned here and handed its output each frame: a window's surface under the
     /// shell, the editor's viewport while it plays. It knows nothing of windows.
-    renderer: engine.Renderer2D,
+    renderer: engine.renderer2d.Renderer2D,
     camera: engine.camera.Orthographic,
     /// The scroll wheel zooms; the camera otherwise follows the player.
     zoom: engine.camera.PanZoom,
@@ -123,7 +123,7 @@ pub const Game = struct {
     /// Every tilemap's quads, one per non-empty cell, built once in `init` and drawn every frame.
     /// Tiles never move, so they need no live entity each; the tilemap's one entity is what its bodies
     /// name in contacts.
-    tiles: std.ArrayList(engine.Renderer2D.Quad),
+    tiles: std.ArrayList(engine.renderer2d.Renderer2D.Quad),
     /// One body per sprite that has a collider. Physics owns the positions of what it moves — the player
     /// through `moveAndSlide`, crates through `step` — and `syncSprites` copies them back each update.
     physics: Physics,
@@ -145,7 +145,7 @@ pub const Game = struct {
     pub fn init(self: *Self, services: engine.game.Services, level: *const Level) !void {
         const allocator = services.allocator;
 
-        var renderer = try engine.Renderer2D.init(allocator, services.gpu, .{ .clear_color = sky_colour });
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, services.gpu, .{ .clear_color = sky_colour });
         errdefer renderer.deinit();
 
         var owned: engine.AssetSet = .init(allocator, services.assets);
@@ -159,7 +159,7 @@ pub const Game = struct {
         errdefer physics.deinit();
         physics.gravity = .{ .x = 0, .y = -gravity };
         var player: ?Player = null;
-        var tiles: std.ArrayList(engine.Renderer2D.Quad) = .empty;
+        var tiles: std.ArrayList(engine.renderer2d.Renderer2D.Quad) = .empty;
         errdefer tiles.deinit(allocator);
         var level_bounds = math.AABB2f.empty;
 
@@ -172,7 +172,7 @@ pub const Game = struct {
         while (drawn.next()) |authored| {
             const transform = authored.transform.*;
             const extras = level.entity(authored.uuid).?;
-            const quad = try engine.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform));
+            const quad = try engine.renderer2d.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform));
             const spin_speed = if (extras.spin) |spin| spin.speed else 0;
             const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = extras.role });
             const position = transform.xy();
@@ -203,7 +203,7 @@ pub const Game = struct {
 
         var poses: [3]math.Rectf = undefined;
         for (&poses, [_][]const u8{ "player_idle", "player_run", "player_jump" }) |*pose, name| {
-            pose.* = (try engine.sprite.lookup(&owned, .{ .atlas = asset_names.platformer, .name = try .fromText(name) })).sprite.uv;
+            pose.* = (try engine.renderer2d.sprite.lookup(&owned, .{ .atlas = asset_names.platformer, .name = try .fromText(name) })).sprite.uv;
         }
 
         var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = screen_pixels_per_unit } });

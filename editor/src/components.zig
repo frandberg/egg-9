@@ -1,6 +1,6 @@
 //! The game the editor is built for, its scene type, and the engine's components among the game's,
 //! found by **type**, not by name — a game may call its transform `place`. The editor knows how to draw
-//! and edit `engine.scene.Transform`, `engine.Sprite`, `engine.Tilemap`, `physics.BodyDesc` and
+//! and edit `engine.scene.Transform`, `engine.renderer2d.sprite.Sprite`, `engine.Tilemap`, `physics.BodyDesc` and
 //! `engine.scene.Name`; everything else a game declares it edits by reflection.
 //!
 //! The editor's own, not `engine.scene`'s, where it was: a game names its own components, so only a
@@ -24,8 +24,8 @@ pub const EntityUuid = engine.scene.EntityUuid;
 /// without them the editor has nothing to show. The rest are shown when the game has them.
 pub const transform = componentOfType(Components, engine.scene.Transform) orelse
     @compileError("the game's Components need an engine.scene.Transform component");
-pub const sprite = componentOfType(Components, engine.Sprite) orelse
-    @compileError("the game's Components need an engine.Sprite component");
+pub const sprite = componentOfType(Components, engine.renderer2d.sprite.Sprite) orelse
+    @compileError("the game's Components need an engine.renderer2d.sprite.Sprite component");
 pub const body = componentOfType(Components, engine.physics.BodyDesc);
 pub const name = componentOfType(Components, engine.scene.Name);
 pub const tilemap = componentOfType(Components, engine.Tilemap);

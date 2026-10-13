@@ -2,14 +2,14 @@
 //!
 //! An authored entity is a **uuid plus components**, at most one of each type. The game declares
 //! which components exist as a struct type — field name for the key on disk, field type for the
-//! component — mixing the engine's (`Transform`, `Name`, `engine.Sprite`, `physics.BodyDesc`,
+//! component — mixing the engine's (`Transform`, `Name`, `engine.renderer2d.sprite.Sprite`, `physics.BodyDesc`,
 //! `engine.Tilemap`) with its own:
 //!
 //! ```zig
 //! pub const Components = struct {
 //!     name: engine.scene.Name,
 //!     transform: engine.scene.Transform,
-//!     sprite: engine.Sprite,
+//!     sprite: engine.renderer2d.sprite.Sprite,
 //!     role: Role,
 //! };
 //! var level = try engine.scene.Scene(Components).loadAsset(gpa, assets, asset_names.level);

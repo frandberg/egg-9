@@ -1,5 +1,9 @@
-//! Sprites named in authored data, made drawable: `lookup` finds one in its atlas, `resolve` builds the
-//! quad that draws it, `quadFor` is the pure half of that.
+//! Sprites: the component an authored entity draws one with (`Sprite`, naming it by `SpriteRef`), and
+//! what makes it drawable — `lookup` finds one in its atlas, `resolve` builds the quad that draws it,
+//! `quadFor` is the pure half of that.
+//!
+//! **The renderer's, under it** (root `CLAUDE.md`, Structure): a sprite is a component the renderer
+//! consumes, so it lives with the system that draws it, not at the systems' level beside it.
 //!
 //! **Its own namespace, apart from the asset set** whose `resolveSprite` this was: owning loaded assets
 //! and turning a sprite name into a quad are two jobs, and the second needs the renderer.
@@ -11,9 +15,12 @@ const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 
-const Renderer2D = @import("../renderer2d/Renderer2D.zig");
-const AssetSet = @import("../assets/AssetSet.zig");
-const SpriteRef = @import("SpriteRef.zig");
+const Renderer2D = @import("../Renderer2D.zig");
+const AssetSet = @import("../../assets/AssetSet.zig");
+/// The standard sprite component: which sprite an entity draws, and its tint.
+pub const Sprite = @import("Sprite.zig");
+/// A sprite named in authored data: atlas plus sprite *name*.
+pub const SpriteRef = @import("SpriteRef.zig");
 
 const log = std.log.scoped(.sprite);
 

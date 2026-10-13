@@ -28,7 +28,7 @@ const asset = @import("asset");
 
 const Renderer2D = @import("../renderer2d/Renderer2D.zig");
 const AssetSet = @import("../assets/AssetSet.zig");
-const sprites = @import("../sprite/sprites.zig");
+const sprites = @import("../renderer2d/sprite/sprites.zig");
 const physics = @import("../physics/physics.zig");
 const scene = @import("../scene/scene.zig");
 

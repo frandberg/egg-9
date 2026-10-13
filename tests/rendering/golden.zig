@@ -78,7 +78,7 @@ test "each quad is filtered as it asks, nearest and linear in one frame" {
     defer gpu.destroyTexture(halves);
     try Fixtures.waitForUploads(gpu);
 
-    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
     // Columns 0..15 and 16..31, every row.
     try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = halves, .filter = .nearest });
@@ -109,7 +109,7 @@ test "each background layer is filtered as it asks" {
     defer gpu.destroyTexture(halves);
     try Fixtures.waitForUploads(gpu);
 
-    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
     const tile = math.Vec2f{ .x = 16, .y = 8 };
     try renderer.drawBackground(.{ .texture = halves, .tile_size = tile, .repeat_y = false, .filter = .nearest });
@@ -145,7 +145,7 @@ test "a quad with no texture is its tint, exactly" {
     // texture, white say, and this would pass.
     try std.testing.expectEqual(@as(u32, 0), try gpu.textureIndex(magenta));
 
-    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
     const tint = engine.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
     // Columns 0..15 and 16..31.
@@ -164,7 +164,7 @@ test "a quad with no texture is its tint, exactly" {
 const filter_size = math.Size2Du{ .width = 32, .height = 16 };
 
 /// One frame of what `renderer` holds, into a `filter_size` output, read back into `pixels`.
-fn renderSmall(backend: anytype, renderer: *engine.Renderer2D, camera: engine.camera.Orthographic, pixels: []u8) !void {
+fn renderSmall(backend: anytype, renderer: *engine.renderer2d.Renderer2D, camera: engine.camera.Orthographic, pixels: []u8) !void {
     const gpu = backend.gpuContext();
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = filter_size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
@@ -210,7 +210,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
     defer gpu.destroyTexture(halves);
     try Fixtures.waitForUploads(gpu);
 
-    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
@@ -297,7 +297,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
         // `destroyShaderDataSetPool` not waiting for the frame that used them. Keep the scoping.
         //
         // Defaults throughout: depth, linear fp16, and the same 0.1 grey clear the probes expect.
-        var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
         defer renderer.deinit();
         for (0..frames) |frame_number| {
             const is_last = frame_number == frames - 1;
@@ -408,7 +408,7 @@ fn quad(x: f32, y: f32, z: f32, side: f32) math.Transform2D {
 
 /// Every quad in pixel units: a quad centred on (x, y) with side s covers columns `x + 32 - s/2`
 /// onwards and rows `32 - y - s/2` onwards (row 0 is the top; +y is up in the world).
-fn drawScene(batch: *engine.Renderer2D, fixtures: Fixtures) !void {
+fn drawScene(batch: *engine.renderer2d.Renderer2D, fixtures: Fixtures) !void {
     // Top left: the quadrant texture, 1:1. Columns 8..23, rows 8..23.
     try batch.draw(.{ .transform = quad(-16, 16, 0.5, 16), .texture = fixtures.quadrants });
 
@@ -437,7 +437,7 @@ fn drawScene(batch: *engine.Renderer2D, fixtures: Fixtures) !void {
 }
 
 /// Something visibly not the scene, for the slots the real frame must not be read from.
-fn drawDecoy(batch: *engine.Renderer2D, fixtures: Fixtures) !void {
+fn drawDecoy(batch: *engine.renderer2d.Renderer2D, fixtures: Fixtures) !void {
     try batch.draw(.{ .transform = quad(0, 0, 0.5, 64), .texture = fixtures.atlas, .source = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 0.5, .height = 1 } } });
 }
 

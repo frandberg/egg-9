@@ -22,7 +22,7 @@ const ig = imgui.ig;
 const inspector = imgui.inspector;
 const math = engine.math;
 
-const name_capacity = @FieldType(engine.SpriteRef, "name").capacity;
+const name_capacity = @FieldType(engine.renderer2d.sprite.SpriteRef, "name").capacity;
 
 pub const Widgets = struct {
     const Self = @This();
@@ -37,15 +37,15 @@ pub const Widgets = struct {
     tile_edits: *const TileEdits,
 
     pub fn handles(comptime T: type) bool {
-        return T == engine.Sprite or T == engine.SpriteRef or T == engine.Tilemap;
+        return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or T == engine.Tilemap;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
         if (!inspector.beginGroup(label)) return false;
         defer inspector.endGroup(label);
         return switch (T) {
-            engine.Sprite => self.sprite(value),
-            engine.SpriteRef => self.spriteRef(value),
+            engine.renderer2d.sprite.Sprite => self.sprite(value),
+            engine.renderer2d.sprite.SpriteRef => self.spriteRef(value),
             engine.Tilemap => self.tilemap(value),
             else => comptime unreachable,
         };
@@ -53,12 +53,12 @@ pub const Widgets = struct {
 
     /// The engine's sprite component flat — the picker's rows, then the tint — rather than the
     /// picker folded under a row called "Ref".
-    fn sprite(self: *Self, value: *engine.Sprite) bool {
+    fn sprite(self: *Self, value: *engine.renderer2d.sprite.Sprite) bool {
         const changed = self.spriteRef(&value.ref);
         return inspector.edit(math.Color, "Tint", &value.tint) or changed;
     }
 
-    fn spriteRef(self: *Self, ref: *engine.SpriteRef) bool {
+    fn spriteRef(self: *Self, ref: *engine.renderer2d.sprite.SpriteRef) bool {
         var changed = false;
         inspector.row("Atlas");
         var uuid_text: [37]u8 = undefined;
@@ -101,7 +101,7 @@ pub const Widgets = struct {
 
     /// The sprite combo's list: a filter field, then every sprite whose name holds what is typed,
     /// each with its thumbnail.
-    fn pickSprite(self: *Self, atlas: engine.Atlas, ref: *engine.SpriteRef) bool {
+    fn pickSprite(self: *Self, atlas: engine.Atlas, ref: *engine.renderer2d.sprite.SpriteRef) bool {
         if (ig.isWindowAppearing()) {
             self.filter[0] = 0;
             ig.setKeyboardFocusHere();
@@ -214,10 +214,10 @@ pub const Widgets = struct {
 };
 
 /// A sprite dragged from the Assets panel and dropped on the last item, written into `ref`.
-fn dropSprite(ref: *engine.SpriteRef) bool {
+fn dropSprite(ref: *engine.renderer2d.sprite.SpriteRef) bool {
     if (!ig.beginDragDropTarget()) return false;
     defer ig.endDragDropTarget();
-    ref.* = imgui.payload.accept(engine.SpriteRef, payload_kinds.sprite) orelse return false;
+    ref.* = imgui.payload.accept(engine.renderer2d.sprite.SpriteRef, payload_kinds.sprite) orelse return false;
     return true;
 }
 

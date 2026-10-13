@@ -718,7 +718,7 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
   (design principles). Loaded assets are immutable again: `TileEdits` serves the painted maps through
   an `Assets` overlay, and `AssetEdits` went. `Viewport`, drag payloads and the log ring moved to
   shared modules; inspector overrides hand fields back to reflection.
-- **How a scene draws.** `AssetSet` is ownership only and sprites resolve in `engine.sprite`. The
+- **How a scene draws.** `AssetSet` is ownership only and sprites resolve in `engine.renderer2d.sprite`. The
   art's scale and filter are its metadata (`pixels_per_unit`, `filter`), per quad. Equal-depth
   stacking is a renderer key (`Quad.sort_order`, tiles the backdrop), so the editor stacks as Play
   does with nothing to imitate — checked over all 221 equal-depth pairs in the level. `game.Art` went,
@@ -744,14 +744,13 @@ not yet done. Structure, so none of it waits for the naming pass.
   - `debug_draw.zig` loose at the root — line drawing is the renderer's, the physics view physics'
     through a drawer it declares;
   - `time.zig` loose at the root (a utility);
-  - `sprite/` and `tilemap/` at the systems' level instead of under `renderer2d/`;
+  - `tilemap/` at the systems' level instead of under `renderer2d/`;
   - `Tilemap` one component holding two systems' data (drawing's `map` and `cell_size`, physics'
     `layer`, `mask` and `friction`);
   - the tilemap's drawing and bodies in one file;
   - the camera's NDC-to-world map in `BackgroundPass`;
   - the root namespace's utilities and second spellings (`SlotMap`, `SlotHandle`, `Bounded*`,
-    `Color`, `Frame`, `CommandBuffer`, `Atlas`, `Tilemap`, and `Sprite`/`SpriteRef` outside
-    `sprite`).
+    `Color`, `Frame`, `CommandBuffer`, `Atlas` and `Tilemap`).
 - **Vulkan backend:**
   - `core`, `Queue`, `Loader`, `DynamicLibrary`, `TransferContext`, `format` and `common` loose at
     the root, `common` holding a constant only `Swapchain` uses;

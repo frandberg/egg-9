@@ -15,7 +15,7 @@ pub const Components = struct {
     name: engine.scene.Name,
     /// `z` is depth: farther is larger, and `Renderer2D` draws farthest first.
     transform: engine.scene.Transform,
-    sprite: engine.Sprite,
+    sprite: engine.renderer2d.sprite.Sprite,
     /// Physics: the level is static, crates are dynamic, the player and the spinning saw are
     /// kinematic; coins and the saw are sensors, the planks one-way. The collider is centred on the
     /// entity's transform and turns with it.

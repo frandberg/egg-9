@@ -19,7 +19,7 @@ const ig = imgui.ig;
 /// What a drag from this panel carries, by kind (`imgui.payload`): what the viewport and the
 /// inspector's fields accept.
 pub const payload_kinds = struct {
-    /// An `engine.SpriteRef`: an atlas and a sprite in it.
+    /// An `engine.renderer2d.sprite.SpriteRef`: an atlas and a sprite in it.
     pub const sprite = "EGG9_SPRITE";
     /// An `asset.TilemapHandle`.
     pub const tilemap = "EGG9_TILEMAP";
@@ -110,7 +110,7 @@ pub const AssetBrowser = struct {
             draw_list.popClipRect();
 
             if (ig.beginDragDropSource(.{})) {
-                var ref: engine.SpriteRef = .{ .atlas = entry.handle, .name = .{} };
+                var ref: engine.renderer2d.sprite.SpriteRef = .{ .atlas = entry.handle, .name = .{} };
                 ref.name.set(frame.filename) catch {};
                 imgui.payload.offer(payload_kinds.sprite, ref);
                 const preview_origin = ig.getCursorScreenPos();

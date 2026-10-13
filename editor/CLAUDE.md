@@ -63,7 +63,7 @@ integration's rules.
   (`game_scene`); the editor takes the whole game now, so it can play the scene with the game's own
   logic.
 - **The editor knows the engine's components by type, among whatever the game declares.**
-  `engine.scene.Transform` and `engine.Sprite` are required — a compile error names the missing one,
+  `engine.scene.Transform` and `engine.renderer2d.sprite.Sprite` are required — a compile error names the missing one,
   since without them there is nothing to show — and `physics.BodyDesc`, `engine.Tilemap` and
   `scene.Name` are used when present. By type, not name, so a game may call its transform `place`
   (`components.zig`, the editor's own: a game names its components, so only a tool hosting any game

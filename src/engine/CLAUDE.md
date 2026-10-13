@@ -3,17 +3,16 @@
 Module name `egg-9` — higher-level engine features built purely on `core` interfaces. **Where code
 goes here is the root `CLAUDE.md`'s Structure section**: this directory holds systems only, and a
 component lives under the system that consumes it. The layout below is not yet in line with it —
-`sprite/` and `tilemap/` belong under `renderer2d/`, and `debug_draw.zig` and `time.zig` are loose at
-the root; the root's placement list has the rest.
+`tilemap/` belongs under `renderer2d/` (and its physics half under `physics/`), and `debug_draw.zig`
+and `time.zig` are loose at the root; the root's placement list has the rest.
 
-Today, eight directories: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and
-`Follow` controllers);
-`renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`, `BackgroundPass`,
-`BlitPass`), its `SceneImages` and its shaders private; `scene/`, authored scene data — components —
-and its file format; `sprite/`,
-`SpriteRef`, the `Sprite` component and a sprite's placement; `tilemap/`, the `Tilemap` component and what turns
-one into quads and bodies; `physics/`, 2D physics; and `game/`, the interface a game implements so
-that a host — its shell, or the editor — can run it. `time.zig` holds `seconds`. The engine re-exports `core`'s
+Today: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and `Follow`
+controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`,
+`BackgroundPass`, `BlitPass`), its `SceneImages` and its shaders private — and under it `sprite/`,
+the `Sprite` component, `SpriteRef` and turning one into a quad; `scene/`, authored scene data —
+components — and its file format; `tilemap/`, the `Tilemap` component and what turns one into quads
+and bodies; `physics/`, 2D physics; and `game/`, the interface a game implements so that a host — its
+shell, or the editor — can run it. `time.zig` holds `seconds`. The engine re-exports `core`'s
 interfaces alongside its own, and `utils`' `SlotMap` for a game's live entities (below).
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
@@ -33,7 +32,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   consumes.** The passes, the scene images and the shaders exist to make one kind of frame, and every
   clear and load among them has to agree; so they are private, and the renderer's own API is
   `Renderer2D` (with its value types `Quad`, `BackgroundLayer`, `Options`). The components it draws —
-  sprites, tilemaps — belong under it, each in a directory of its own (root `CLAUDE.md`, Structure).
+  sprites, tilemaps — belong under it, each in a directory of its own (root `CLAUDE.md`, Structure);
+  `sprite/` is there. The facade groups them as `engine.renderer2d` (`.Renderer2D`, `.sprite`) in
+  `root.zig` itself, not in a namespace file in the directory: that file would be `renderer2d.zig`
+  beside `Renderer2D.zig`, which a case-insensitive disk takes for one file — writing it overwrote
+  the renderer once.
   A game wanting a different frame is a different renderer, written against the same
   interface — the device's global tables, `Frame`, `CommandBuffer`. `root.zig` already exports
   `rendering = Core.rendering`, the frame-scoped recording namespace, which is one reason the
@@ -417,7 +420,7 @@ keeps one out: it decides something only the game can — which is why there is 
   - **One set, not one per kind — a merge.** It was `AtlasSet` and `TilemapSet`, the same list twice,
     while the sandbox counted its background textures by hand with an errdefer of its own; the rules
     are the count's, which knows no kinds.
-  - **Sprite resolution left it for `sprite/sprites.zig`** (`engine.sprite`): the set resolved sprites
+  - **Sprite resolution left it for `renderer2d/sprite/sprites.zig`** (`engine.renderer2d.sprite`): the set resolved sprites
     into quads as `resolveSprite`, which had it importing the renderer and logging under `.sprite` —
     two jobs in one type.
 - **How art is drawn is the asset's: `pixels_per_unit` and `filter` in atlas and texture metadata**
@@ -428,7 +431,7 @@ keeps one out: it decides something only the game can — which is why there is 
   same in every program with nothing to restate, and sampled the same (the sprite pass's filter
   bullet). Checked by the first-frame quad probe: identical, since 1/16 is exact either way, and every
   quad `nearest` once the registry said so.
-- **`engine.sprite` turns a named sprite into something drawable.** `lookup(set, ref)` loads the
+- **`engine.renderer2d.sprite` turns a named sprite into something drawable.** `lookup(set, ref)` loads the
   atlas through the set, finds the name and logs an unknown one (the error alone cannot say which);
   `resolve(set, ref, placement)` is `lookup` plus `quadFor`: size from the **untrimmed** bounds →
   `Atlas.Sprite.transform`. `lookup` alone is for what needs a sprite's rects without a quad — the
@@ -436,19 +439,19 @@ keeps one out: it decides something only the game can — which is why there is 
   `.source` off them.
   - **`resolve` returns a `Renderer2D.Quad`, not a drawable sprite type of its own.** A drawable sprite
     *is* a quad — the same fields — and a second struct with identical fields would be a mirror
-    to keep in step. (`engine.Sprite` is the *authored* component, which names a sprite rather than
+    to keep in step. (`engine.renderer2d.sprite.Sprite` is the *authored* component, which names a sprite rather than
     drawing one.) The day a sprite needs more than a quad (animation frames), that is a new type with a
     reason to exist.
   - `quadFor` is the pure part and is what the unit tests drive, with a hand-built `Atlas.Sprite`;
     `lookup` and `resolve` need a loaded atlas and so a device, and log at `.err` on an unknown name,
     which a unit test cannot (it would fail the test); both compose tested parts — the set's loads and
     `Atlas.find`. The split was checked by a probe diffing the sandbox's first-frame quads: identical.
-- **`sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
+- **`renderer2d/sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
   `placement(transform)` the `Placement` that `sprite.resolve` takes. **Tints are
   `math.Color` (`engine.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
   so a reflected editor knows a colour by its type. The inspector used to guess one from a field called
   `tint` or `color`.
-- **`sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus `BoundedString(32)`
+- **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus `BoundedString(32)`
   name, which serializes by reflection as a nested object with no code of its own. Named, not
   indexed, for the reason in `sandbox/CLAUDE.md`.
 - **`Scene.loadAsset` was declined once and admitted later; the reason changed.** It was declined
@@ -858,11 +861,10 @@ defines **two** entity types, and `engine.scene` knows only the first:
   only and walks into containers, since `BoundedArray.eql` compares its items byte-wise too. The test
   fails against `std.meta.eql`.
 - **The engine's standard components each belong to the system that consumes them** (root
-  `CLAUDE.md`, Structure) — `scene/` holds only what every system consumes. Today `engine.Sprite`
-  and `engine.Tilemap` still sit at the engine's root, and `Tilemap` holds two systems' data (see
-  `tilemap/` below). They are: `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
+  `CLAUDE.md`, Structure) — `scene/` holds only what every system consumes. Today `engine.Tilemap`
+  still sits at the engine's root, and holds two systems' data (see `tilemap/` below). They are: `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
   the entity draws and collides with, negative to flip; it defaulted in at `{1, 1}`, so files from
-  before it load unchanged), `scene.Name` (a label for people; the uuid identifies), `engine.Sprite` (a
+  before it load unchanged), `scene.Name` (a label for people; the uuid identifies), `engine.renderer2d.sprite.Sprite` (a
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
   `pixels_per_unit`, the entity's on top of it its `scale`), `physics.BodyDesc` (below) and
   `engine.Tilemap` (below).

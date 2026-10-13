@@ -34,13 +34,13 @@ pub fn decode(comptime T: type, bytes: []const u8) ?T {
 
 test "a payload is read back from bytes at any alignment" {
     const engine = @import("egg-9");
-    const ref = engine.SpriteRef{ .atlas = try .parse("23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8"), .name = try .fromText("crate") };
-    var buffer: [@sizeOf(engine.SpriteRef) + 1]u8 align(16) = undefined;
+    const ref = engine.renderer2d.sprite.SpriteRef{ .atlas = try .parse("23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8"), .name = try .fromText("crate") };
+    var buffer: [@sizeOf(engine.renderer2d.sprite.SpriteRef) + 1]u8 align(16) = undefined;
     // One byte in: a `u128` read in place there would be misaligned.
     @memcpy(buffer[1..], std.mem.asBytes(&ref));
-    const read = decode(engine.SpriteRef, buffer[1..]).?;
+    const read = decode(engine.renderer2d.sprite.SpriteRef, buffer[1..]).?;
     try std.testing.expect(read.atlas.eql(ref.atlas));
     try std.testing.expectEqualStrings("crate", read.name.text());
     // Another kind's bytes, of another size, are not a `SpriteRef`.
-    try std.testing.expect(decode(engine.SpriteRef, buffer[1..17]) == null);
+    try std.testing.expect(decode(engine.renderer2d.sprite.SpriteRef, buffer[1..17]) == null);
 }

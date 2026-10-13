@@ -157,7 +157,7 @@ After the editor round comes the physics list:
 - **Authored entities are components:** `engine.scene.Scene(Components)`, format version 2. The
   engine components are:
   - `scene.Transform` and `scene.Name`;
-  - `engine.Sprite`;
+  - `engine.renderer2d.sprite.Sprite`;
   - `physics.BodyDesc`;
   - `engine.Tilemap`, whose cells are in a `tilemap` asset.
 

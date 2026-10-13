@@ -1,7 +1,7 @@
 //! The assets one owner has loaded — one reference each, of any kind, however often it is loaded
 //! through the set, given back together in `deinit`. Ownership and nothing else: it also turned sprite
-//! names into quads once, which made the set import the renderer; that is `engine.sprite`'s now
-//! (`sprite/sprites.zig`), built on this.
+//! names into quads once, which made the set import the renderer; that is `engine.renderer2d.sprite`'s now
+//! (`renderer2d/sprite/sprites.zig`), built on this.
 //!
 //! **Ownership is the point.** `Assets` counts loads (`src/core/CLAUDE.md`), so every load must be
 //! balanced by exactly one unload — an extra one frees an asset another owner is still using, since the

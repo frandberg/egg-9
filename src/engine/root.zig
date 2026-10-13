@@ -49,9 +49,19 @@ pub const Assets = Core.Assets;
 /// `ctx.assets().atlas(handle)`.
 pub const Atlas = Core.Atlas;
 
-/// The engine's 2D renderer: background layers, then depth-sorted sprites, into scene images it owns,
-/// copied to whatever output `render` is handed. Its passes are private; see `renderer2d/`.
-pub const Renderer2D = @import("renderer2d/Renderer2D.zig");
+/// The 2D renderer and the components it draws (root `CLAUDE.md`, Structure: a component lives under
+/// the system that consumes it). Its passes, scene images and shaders are private; see `renderer2d/`.
+///
+/// Grouped here rather than in a namespace file inside the directory, as `camera/camera.zig` is: that
+/// file would be `renderer2d.zig` beside `Renderer2D.zig`, which a case-insensitive disk takes for the
+/// same file.
+pub const renderer2d = struct {
+    /// The renderer: background layers, then depth-sorted sprites, into scene images it owns, copied
+    /// to whatever output `render` is handed.
+    pub const Renderer2D = @import("renderer2d/Renderer2D.zig");
+    /// Sprites: the `Sprite` component, `SpriteRef`, and turning one into a quad.
+    pub const sprite = @import("renderer2d/sprite/sprites.zig");
+};
 /// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
 /// and loaded in. See `scene/scene.zig` for the authored/live split.
 pub const scene = @import("scene/scene.zig");
@@ -65,14 +75,6 @@ pub const SlotHandle = @import("utils").SlotHandle;
 pub const BoundedArray = @import("utils").BoundedArray;
 pub const BoundedString = @import("utils").BoundedString;
 
-/// A sprite named in authored data — atlas plus sprite *name*; `sprite.resolve` turns one
-/// into a drawable `Renderer2D.Quad`.
-pub const SpriteRef = @import("sprite/SpriteRef.zig");
-/// The standard sprite component of an authored entity: a `SpriteRef` and a tint, placed by the
-/// entity's `scene.Transform`.
-pub const Sprite = @import("sprite/Sprite.zig");
-/// Sprites made drawable: `lookup` in an atlas, `resolve` to a quad, `Placement`. See `sprite/sprites.zig`.
-pub const sprite = @import("sprite/sprites.zig");
 /// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
 /// `assets/AssetSet.zig`.
 pub const AssetSet = @import("assets/AssetSet.zig");
@@ -103,16 +105,16 @@ test {
     _ = @import("renderer2d/BackgroundPass.zig");
     _ = @import("renderer2d/BlitPass.zig");
     _ = @import("renderer2d/SceneImages.zig");
+    _ = @import("renderer2d/sprite/SpriteRef.zig");
+    _ = @import("renderer2d/sprite/Sprite.zig");
+    _ = @import("renderer2d/sprite/sprites.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("scene/scene.zig");
     _ = @import("scene/serialize.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
-    _ = @import("sprite/SpriteRef.zig");
-    _ = @import("sprite/Sprite.zig");
     _ = @import("tilemap/tilemaps.zig");
-    _ = @import("sprite/sprites.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("time.zig");
     _ = @import("debug_draw.zig");

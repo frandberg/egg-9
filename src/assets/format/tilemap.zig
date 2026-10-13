@@ -19,7 +19,7 @@
 //!
 //! - **Cells are row-major, top row first**, the way the file reads. `0` is empty; `n` is
 //!   `palette[n - 1]`.
-//! - **The palette names sprites, never atlas indices**, by the same rule as `engine.SpriteRef`: a name
+//! - **The palette names sprites, never atlas indices**, by the same rule as `engine.renderer2d.sprite.SpriteRef`: a name
 //!   survives the atlas being re-exported in another order, an index silently draws something else.
 //!   Names are checked against the atlas when the tilemap is drawn, which needs the atlas loaded; the
 //!   build checks everything else.

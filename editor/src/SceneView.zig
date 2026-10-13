@@ -42,7 +42,7 @@ pub const scale_snap = 0.25;
 allocator: std.mem.Allocator,
 status: *Status,
 /// Draws the edit view into the viewport's target.
-renderer: engine.Renderer2D,
+renderer: engine.renderer2d.Renderer2D,
 viewport: Viewport,
 camera: engine.camera.Orthographic,
 camera_control: engine.camera.PanZoom,
@@ -82,7 +82,7 @@ pub fn init(
     status: *Status,
 ) !void {
     // No filter to say: each quad carries its art's own, so the view samples as the game does.
-    var renderer = try engine.Renderer2D.init(allocator, gpu, .{});
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     errdefer renderer.deinit();
     self.* = .{
         .allocator = allocator,
@@ -117,7 +117,7 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
     // An asset dragged from the Assets panel becomes an entity where it is dropped.
     if (ig.beginDragDropTarget()) {
         defer ig.endDragDropTarget();
-        if (imgui.payload.accept(engine.SpriteRef, payload_kinds.sprite)) |ref| try self.place(document, ref.name.text(), .{ .sprite = ref });
+        if (imgui.payload.accept(engine.renderer2d.sprite.SpriteRef, payload_kinds.sprite)) |ref| try self.place(document, ref.name.text(), .{ .sprite = ref });
         if (imgui.payload.accept(engine.asset.TilemapHandle, payload_kinds.tilemap)) |map| {
             const entry = Catalog.find(Catalog.Tilemap, catalog.tilemaps, map);
             try self.place(document, if (entry) |found| found.name else "tilemap", .{ .tilemap = map });
@@ -153,7 +153,7 @@ pub fn render(self: *SceneView, frame: engine.Frame) !void {
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
 /// named after it, and selected. Depth 0: in front of everything the sandbox draws behind its play
 /// layer, where a dropped thing is seen.
-fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.SpriteRef, tilemap: engine.asset.TilemapHandle }) !void {
+fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.renderer2d.sprite.SpriteRef, tilemap: engine.asset.TilemapHandle }) !void {
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
     if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };

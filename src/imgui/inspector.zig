@@ -579,7 +579,7 @@ test "an app's widget is used wherever its type is, not only at the top" {
     const Overrides = struct {
         sprite_refs: usize = 0,
         pub fn handles(comptime T: type) bool {
-            return T == engine.SpriteRef;
+            return T == engine.renderer2d.sprite.SpriteRef;
         }
         pub fn edit(self: *@This(), comptime T: type, label: ?[:0]const u8, value: *T) bool {
             _ = label;
@@ -589,17 +589,17 @@ test "an app's widget is used wherever its type is, not only at the top" {
         }
     };
     // A game's component holding a sprite two levels down, and the engine's `Sprite` holding one.
-    const Pickup = struct { icon: struct { sprite: engine.SpriteRef, scale: f32 = 1 }, sound: ?u32 = null };
+    const Pickup = struct { icon: struct { sprite: engine.renderer2d.sprite.SpriteRef, scale: f32 = 1 }, sound: ?u32 = null };
     var overrides: Overrides = .{};
     var pickup = engine.scene.defaultValue(Pickup);
-    var sprite = engine.scene.defaultValue(engine.Sprite);
-    var ref = engine.scene.defaultValue(engine.SpriteRef);
+    var sprite = engine.scene.defaultValue(engine.renderer2d.sprite.Sprite);
+    var ref = engine.scene.defaultValue(engine.renderer2d.sprite.SpriteRef);
     const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
     try testFrame(struct {
-        fn draw(i: Inspector(Overrides), p: *Pickup, s: *engine.Sprite, r: *engine.SpriteRef) void {
+        fn draw(i: Inspector(Overrides), p: *Pickup, s: *engine.renderer2d.sprite.Sprite, r: *engine.renderer2d.sprite.SpriteRef) void {
             _ = i.editFields(Pickup, p);
-            _ = i.editFields(engine.Sprite, s);
-            _ = i.editFields(engine.SpriteRef, r);
+            _ = i.editFields(engine.renderer2d.sprite.Sprite, s);
+            _ = i.editFields(engine.renderer2d.sprite.SpriteRef, r);
         }
     }.draw, .{ inspector, &pickup, &sprite, &ref });
     try std.testing.expectEqual(@as(usize, 3), overrides.sprite_refs);
@@ -609,7 +609,7 @@ test "an override may hand the fields it does not draw back to reflection" {
     const Overrides = struct {
         sprite_refs: usize = 0,
         pub fn handles(comptime T: type) bool {
-            return T == engine.SpriteRef;
+            return T == engine.renderer2d.sprite.SpriteRef;
         }
         pub fn edit(self: *@This(), comptime T: type, label: ?[:0]const u8, value: *T) bool {
             _ = label;
@@ -619,7 +619,7 @@ test "an override may hand the fields it does not draw back to reflection" {
         }
     };
     // Two of the overridden type: the first drawn by the caller, so only the second is reflection's.
-    const Pair = struct { first: engine.SpriteRef, second: engine.SpriteRef };
+    const Pair = struct { first: engine.renderer2d.sprite.SpriteRef, second: engine.renderer2d.sprite.SpriteRef };
     var overrides: Overrides = .{};
     var pair = engine.scene.defaultValue(Pair);
     const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
@@ -639,7 +639,7 @@ test "the built-in panels and reflection draw every engine component without an 
     const Everything = struct {
         transform: Transform,
         body: BodyDesc,
-        sprite: engine.Sprite,
+        sprite: engine.renderer2d.sprite.Sprite,
         tilemap: engine.Tilemap,
         name: engine.scene.Name,
         list: [2]?math.Vec2f,

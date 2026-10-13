@@ -27,8 +27,8 @@ const TileEdits = @import("TileEdits.zig");
 const math = engine.math;
 const scene = engine.scene;
 const AssetSet = engine.AssetSet;
-const Renderer2D = engine.Renderer2D;
-const Sprite = engine.Sprite;
+const Renderer2D = engine.renderer2d.Renderer2D;
+const Sprite = engine.renderer2d.sprite.Sprite;
 const tilemaps = engine.tilemap;
 const physics = engine.physics;
 
@@ -122,7 +122,7 @@ pub fn SceneDrawing(comptime Components: type) type {
             const entity = of.entity(uuid) orelse return error.UnknownEntity;
             const transform = @field(entity, @tagName(transform_component)) orelse return error.NoTransform;
             const authored = @field(entity, @tagName(component)) orelse return error.NoSprite;
-            return engine.sprite.resolve(assets, authored.ref, authored.placement(transform));
+            return engine.renderer2d.sprite.resolve(assets, authored.ref, authored.placement(transform));
         }
 
         /// A tilemap entity's quads, bodies and bounds, cached. Its map is loaded into `assets` the
