@@ -3,6 +3,11 @@ pub const Backend = backend.Backend;
 pub const Loader = @import("device/Loader.zig");
 /// What a window system presenting through this backend supplies: see `Wsi.zig`.
 pub const Wsi = @import("Wsi.zig");
+/// Which queue family uploads are submitted on — `Backend.init` is handed it, and
+/// `readTransferQueuePreference` reads it from `EGG9_TRANSFER_QUEUE` for whoever holds the
+/// environment. See `device/Queue.zig`.
+pub const TransferQueuePreference = @import("device/Queue.zig").TransferQueuePreference;
+pub const readTransferQueuePreference = @import("device/Queue.zig").readTransferQueuePreference;
 /// The headless device harness, for tests outside this module (`tests/rendering/golden.zig`). Test
 /// builds only: anything else that names it is a compile error, so it can never reach an app.
 pub const testing = if (@import("builtin").is_test) @import("tests/harness.zig") else @compileError("vulkan.testing is for test builds");

@@ -7,6 +7,7 @@ const rendering = engine_core.rendering;
 const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../Resources/Manager.zig").ResourceManager;
 const Image = @import("../Resources/Image.zig");
+const vk_format = @import("../Resources/format.zig");
 
 pub const AcquiredAttachment = struct {
     image: *Image,
@@ -77,7 +78,7 @@ pub fn RenderPass(comptime frames: u32) type {
                 };
             }
 
-            var depth_aspects: Aspects = .{ .depth = false, .stencil = false };
+            var depth_aspects: vk.ImageAspectFlags = .{};
             const depth_attachment: ?vk.RenderingAttachmentInfo = if (desc.depth_stencil_attachment) |attachment| blk: {
                 const acquired = (try acquireAttachment(
                     resource_manager,
@@ -94,7 +95,8 @@ pub fn RenderPass(comptime frames: u32) type {
                     else => return error.NotADepthStencilAttachment,
                 }
                 acquired.image.transition(cmd_buffer, acquired.attachment_usage);
-                depth_aspects = aspectsOf(acquired.image.format);
+                // Which attachment slots it fills: depth, stencil, or both.
+                depth_aspects = vk_format.aspectMask(acquired.image.format);
 
                 break :blk vk.RenderingAttachmentInfo{
                     .image_view = acquired.image.view,
@@ -287,21 +289,4 @@ pub fn RenderPass(comptime frames: u32) type {
             };
         }
     };
-}
-
-const Aspects = struct { depth: bool, stencil: bool };
-
-/// Which aspects a depth/stencil format has, so it is attached in the right `RenderingInfo` slots.
-fn aspectsOf(format: vk.Format) Aspects {
-    return switch (format) {
-        .s8_uint => .{ .depth = false, .stencil = true },
-        .d16_unorm_s8_uint, .d24_unorm_s8_uint, .d32_sfloat_s8_uint => .{ .depth = true, .stencil = true },
-        else => .{ .depth = true, .stencil = false },
-    };
-}
-
-test "a stencil-only format attaches as stencil, a combined one as both" {
-    try @import("std").testing.expectEqual(Aspects{ .depth = false, .stencil = true }, aspectsOf(.s8_uint));
-    try @import("std").testing.expectEqual(Aspects{ .depth = true, .stencil = true }, aspectsOf(.d24_unorm_s8_uint));
-    try @import("std").testing.expectEqual(Aspects{ .depth = true, .stencil = false }, aspectsOf(.d32_sfloat));
 }

@@ -5,6 +5,7 @@ const core = @import("../device/core.zig");
 const Queue = @import("../device/Queue.zig");
 const Buffer = @import("../Resources/Buffer.zig");
 const Texture = @import("../Resources/Texture.zig");
+const vk_format = @import("../Resources/format.zig");
 const engine_core = @import("core");
 
 const Gpu = engine_core.Gpu;
@@ -148,7 +149,7 @@ pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDes
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureUploadSize;
     if (desc.size.width > dst.image.size.width or desc.size.height > dst.image.size.height) return error.UploadOutOfBounds;
 
-    const texel_size = try Texture.texelSize(dst.format);
+    const texel_size = try vk_format.texelSize(dst.format);
     const row_size = @as(usize, @intCast(desc.size.width)) * texel_size;
     const row_pitch = desc.bytes_per_row orelse row_size;
     if (row_pitch < row_size) return error.InvalidTextureRowPitch;

@@ -101,7 +101,7 @@ fn barrier(
 
         .image = self.handle,
         .subresource_range = .{
-            .aspect_mask = aspectMaskForFormat(self.format),
+            .aspect_mask = vk_format.aspectMask(self.format),
             .base_mip_level = 0,
             .level_count = 1,
             .base_array_layer = 0,
@@ -154,9 +154,4 @@ fn stateFromUsage(usage: Usage) State {
             .stage = .{ .bottom_of_pipe = true },
         },
     };
-}
-
-fn aspectMaskForFormat(raw_format: vk.Format) vk.ImageAspectFlags {
-    const attachment_format = vk_format.attachmentFromVulkan(raw_format) catch return .{ .color = true };
-    return vk_format.attachmentAspectMask(attachment_format);
 }

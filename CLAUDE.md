@@ -742,10 +742,6 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
 
 **Next: placement, by the Structure section** — found by auditing every module against it, and
 not yet done. Structure, so none of it waits for the naming pass.
-- **Vulkan backend:**
-  - format questions answered in `RenderPass`, `Texture` and `Image`, and `shaderStages` written
-    twice;
-  - the backend reading `EGG9_TRANSFER_QUEUE` from the environment, which is the runtime's to read.
 - **Runtime:**
   - `assets.zig`, `presentation.zig` and `SurfacePairs.zig` loose at the root;
   - its test root importing the engine for `AssetSet` and scene tests, which cross modules and belong

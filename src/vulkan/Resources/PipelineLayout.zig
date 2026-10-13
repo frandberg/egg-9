@@ -2,6 +2,7 @@ const std = @import("std");
 const vk = @import("vulkan");
 
 const engine_core = @import("core");
+const shaderStages = @import("ShaderData.zig").shaderStages;
 
 const Gpu = engine_core.Gpu;
 
@@ -71,13 +72,6 @@ pub fn shaderConstantStages(self: *const PipelineLayout, offset: u32, size: u32)
 
     if (!found) return error.ShaderConstantsRangeNotFound;
     return stages;
-}
-
-fn shaderStages(visibility: Gpu.ShaderData.Visibility) vk.ShaderStageFlags {
-    return .{
-        .vertex = visibility.vertex,
-        .fragment = visibility.fragment,
-    };
 }
 
 fn mergeStages(lhs: vk.ShaderStageFlags, rhs: vk.ShaderStageFlags) vk.ShaderStageFlags {

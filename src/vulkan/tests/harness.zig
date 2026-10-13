@@ -16,6 +16,7 @@ const std = @import("std");
 const config = @import("config");
 const Backend = @import("../backend.zig").Backend;
 const Loader = @import("../device/Loader.zig");
+const Queue = @import("../device/Queue.zig");
 
 /// The headless backend for `cfg`, created on first use and kept for the rest of the process.
 ///
@@ -51,7 +52,7 @@ pub fn device(comptime cfg: config.GpuConfig) !*Backend(cfg) {
         std.debug.print("\nNOTE: no Khronos loader, so no validation layer — device tests will not catch validation errors.\n", .{});
     }
 
-    state.backend = try Backend(cfg).init(allocator, state.loader, null, &state.environ);
+    state.backend = try Backend(cfg).init(allocator, state.loader, null, try Queue.readTransferQueuePreference(&state.environ));
     Holder.state = state;
     return &state.backend;
 }

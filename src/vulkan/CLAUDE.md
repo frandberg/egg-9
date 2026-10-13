@@ -17,7 +17,8 @@ The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root
   `CommandPool` only they use.
 - **`transfer/`** — the upload side, apart from frames: `TransferContext`.
 - **`Resources/`** — what the resource manager creates and tracks, the global tables, and `format`,
-  the core ↔ Vulkan conversions only resources ask.
+  the core ↔ Vulkan conversions: each format question answered once there — an image's aspects, a
+  texel's size — where the render pass, images and uploads each kept a copy of their own.
 - **`tests/`** — the device tests and their harness.
 
 **A move from a flat root.** Eight files sat beside `backend.zig` — the device's bring-up, the upload
@@ -131,6 +132,11 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     so capability is never the question. Forcing `graphics` on hardware that has a dedicated family
     is the only way to exercise the shared path there — and conversely, a machine with no dedicated
     family (MoltenVK, most integrated GPUs) never exercises concurrent sharing at all.
+    **The runtime reads it; the backend is handed it** (`Backend.init`'s `transfer_preference`,
+    parsed by `readTransferQueuePreference`). The backend took the whole process environment to read
+    this one variable, while the runtime already read `VULKAN_SDK` and passed the result — the
+    application contract says what is decided from the environment is the runtime's, and now it is.
+    The device-test harness reads it the same way.
   - Resources written on transfer and read on graphics use **concurrent sharing** when the families
     differ (`core.Handles.sharingWithTransfer`), not ownership transfers. An acquire barrier would
     have to be recorded into a *graphics* command buffer, coupling uploads back into the frame they

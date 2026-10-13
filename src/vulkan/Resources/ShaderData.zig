@@ -291,7 +291,8 @@ pub fn descriptorType(kind: Gpu.ShaderData.BindingKind) vk.DescriptorType {
     };
 }
 
-fn shaderStages(visibility: Gpu.ShaderData.Visibility) vk.ShaderStageFlags {
+/// The stages a `Visibility` names — a binding's, or a push-constant range's (`PipelineLayout`).
+pub fn shaderStages(visibility: Gpu.ShaderData.Visibility) vk.ShaderStageFlags {
     return .{
         .vertex = visibility.vertex,
         .fragment = visibility.fragment,

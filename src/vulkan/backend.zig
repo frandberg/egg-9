@@ -52,9 +52,10 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             loader: Loader,
             /// What the window system presenting through this backend needs; `null` for headless.
             wsi: ?Wsi,
-            environ: *std.process.Environ.Map,
+            /// Which family uploads go on. The caller's to decide — the runtime reads it from the
+            /// environment (`readTransferQueuePreference`); the backend never sees the environment.
+            transfer_preference: Queue.TransferQueuePreference,
         ) !VulkanBackend {
-            const transfer_preference = try Queue.readTransferQueuePreference(environ);
             var vulkan_core = try VulkanCore.init(allocator, loader, wsi, transfer_preference);
             errdefer vulkan_core.deinit();
 

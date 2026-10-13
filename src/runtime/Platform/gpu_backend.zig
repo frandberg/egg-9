@@ -57,7 +57,7 @@ pub fn GpuBackend(
                     allocator,
                     loader,
                     if (window_system) |ws| try integration.vulkanWsi(ws) else null,
-                    environ,
+                    try vulkan.readTransferQueuePreference(environ),
                 ) },
             };
         }
