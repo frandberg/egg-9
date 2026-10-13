@@ -38,11 +38,13 @@ else. If something the sandbox needs isn't reachable through
   merging and placement, the bounded inline containers, the generational slot map, a time step in seconds, each platform's settings directory, the asset manager loading a scene and a
   tilemap headless from a real artifact root, the asset pipeline end to end on its own fixtures
   (`tests/assets/`: the real `createArtifacts` and `createManifest`, every manifest entry opened and its
-  bytes checked — SPIR-V, PNG), the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
+  bytes checked — SPIR-V, PNG), the engine's `AssetSet` and scene format against the real asset manager
+  (`tests/assets/asset_set.zig`), the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
   ImGui viewports' mapping and drag payloads, the log ring, and the editor's own logic in
   `editor/src/tests.zig` — selection, history, the clipboard, the grid, framing, picking's ranking,
   tile edits and the overlay that serves them, the play session, carrying an edit across a selection). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
-  modules to `addTests` in `build.zig` as they gain tests. **A module needs a
+  roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
+  they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
   the test binary builds, reports success and runs nothing.
   - **Both halves are required, and the failure is silent twice over.** `math` demonstrated it: its
@@ -742,13 +744,9 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
 
 **Next: placement, by the Structure section** — found by auditing every module against it, and
 not yet done. Structure, so none of it waits for the naming pass.
-- **Runtime:**
-  - its test root importing the engine for `AssetSet` and scene tests, which cross modules and belong
-    in `tests/`.
 - **Elsewhere:**
   - `asset_tool`'s name generator in its argument parser;
   - `imgui/gizmo.zig` outside `gizmo/`;
-  - `build.zig` building test modules that `build/internal/modules.zig` should.
 - **Editor:**
   - its parts loose beside their helpers — into `document/`, `scene_view/`, `play/` and `panels/`;
   - `readCatalog` in `Document`, `layoutFile` in `Application`, and the drag kinds in the Assets

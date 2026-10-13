@@ -445,7 +445,8 @@ keeps one out: it decides something only the game can — which is why there is 
   failure only then — unloading after a failed load would release another owner's. **Its getters
   (`texture`, `atlas`, `tilemap`) answer for what the set holds, never for what is loaded**: a map a
   hosted game loaded vanished from under the editor when the game stopped, because the editor had
-  asked the manager. Each rule has a headless test against a real manager that fails without it.
+  asked the manager. Each rule has a headless test against a real manager that fails without it
+  (`tests/assets/asset_set.zig`, which crosses from the engine into the runtime).
   - **One set, not one per kind — a merge.** It was `AtlasSet` and `TilemapSet`, the same list twice,
     while the sandbox counted its background textures by hand with an errdefer of its own; the rules
     are the count's, which knows no kinds.

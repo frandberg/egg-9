@@ -83,8 +83,12 @@ the runtime hands to an app.
     reasonable, and the result is a plausible image that is merely *wrong*. The sandbox shipped
     every texture as `linear` from the start and nobody noticed until artwork with real mid-tones
     arrived.
-  - **The manager has headless tests** (`AssetManager/manager_test.zig`, in `zig build test`):
-    `Manager(.{})` with no GPU, against a real artifact root in `std.testing.tmpDir` whose manifest is
+  - **The manager has headless tests** (`AssetManager/manager_test.zig`, in `zig build test`), on an
+    artifact root they share as `Manager.testing` (`testing.zig`, test builds only). **The engine's
+    half is not here**: `AssetSet` against the manager, and `Scene.parse` reading what it loads, are
+    `tests/assets/asset_set.zig`, because a test that crosses modules lives under `tests/` — they were
+    here once, and made the runtime's tests import the engine the runtime never names. Its own tests
+    run `Manager(.{})` with no GPU, against a real artifact root in `std.testing.tmpDir` whose manifest is
     written with `asset.Manifest`'s own `write`, so the test cannot drift from the format. They cover
     what works without a GPU — scenes and tilemaps today, reference counting through them (the count
     is kind-independent, so a tilemap stands for an atlas), and the place shader and manifest tests

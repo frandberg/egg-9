@@ -14,8 +14,11 @@ by relative path.
   `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
   resolves it by name the way a consumer would. Besides the modules an app links (`engine`,
   `application`, `shell`, `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler` and `asset_tool` the asset
-  pipeline drives, and test roots that need `createModules`' private imports (`asset_ops`, `math`,
-  `runtime_tests`, `gpu_tests`).
+  pipeline drives, and every test and benchmark root — they need `createModules`' private imports
+  (`asset_ops`, `math`, `runtime_tests`, `asset_pipeline_tests`, `asset_set_tests`, `bench_physics`,
+  `gpu_tests`). **Roots are built here; `build.zig` only wires steps to them.** The pipeline's
+  fixture module and the benchmark's root were built inline in `build.zig`'s `addTests` beside the
+  step wiring, while every other root was built here.
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
   input packaging needs (exe, name, asset tree, bundle config) is already a property of the app,
   so `app.install()` is a method rather than a second namespace re-describing the same thing.

@@ -32,6 +32,15 @@ pub const Modules = struct {
     /// neither of which a test has. Covers what works without a GPU or a window — the asset manager's
     /// scenes, tilemaps and manifest, and the pure pieces the run loop keeps.
     runtime_tests: *std.Build.Module,
+    /// `tests/assets/pipeline.zig`: the asset pipeline end to end on fixtures of its own
+    /// (`tests/assets/`) — the real `createArtifacts` and `createManifest` over a registry that is no
+    /// app's, handed to the test as the `fixtures` options.
+    asset_pipeline_tests: *std.Build.Module,
+    /// `tests/assets/asset_set.zig`: the engine's `AssetSet` and scene format against the runtime's
+    /// real asset manager — tests that cross modules, so neither module's own test root holds them.
+    asset_set_tests: *std.Build.Module,
+    /// `bench/physics.zig`, the physics benchmark's root.
+    bench_physics: *std.Build.Module,
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui from `dear_imgui_zig`. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
@@ -234,7 +243,46 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/runtime/tests.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ core_import, asset_import, math_import, zigimg_import, engine_import, config_import },
+        // No `egg-9`: the runtime never names the engine, and neither do its tests. What crosses from
+        // the engine into the manager is `asset_set_tests`, under `tests/`.
+        .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
+    });
+
+    // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —
+    // the runtime module itself is a per-app template no test can import.
+    const asset_manager_tests_import = std.Build.Module.Import{ .name = "asset_manager", .module = b.createModule(.{
+        .root_source_file = b.path("src/runtime/AssetManager/Manager.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
+    }) };
+    const asset_set_tests = b.createModule(.{
+        .root_source_file = b.path("tests/assets/asset_set.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ engine_import, asset_manager_tests_import },
+    });
+
+    // The pipeline's fixtures, built at configure time by the real pipeline — what an app's install
+    // does — and handed to the test as paths. The fixtures were the sandbox's once: two textures and
+    // two shaders nothing loaded, kept in a sample game so the build had something to compile.
+    const fixture_registry = "tests/assets/registry.json";
+    const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler, fixture_registry, optimize);
+    const fixture_options = b.addOptions();
+    fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
+    fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, asset_tools.tool, fixture_registry, fixture_artifacts));
+    const asset_pipeline_tests = b.createModule(.{
+        .root_source_file = b.path("tests/assets/pipeline.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ asset_import, .{ .name = "fixtures", .module = fixture_options.createModule() } },
+    });
+
+    const bench_physics = b.createModule(.{
+        .root_source_file = b.path("bench/physics.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{engine_import},
     });
 
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import, shader_compiler);
@@ -251,6 +299,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .application = application,
         .shell = shell,
         .runtime_tests = runtime_tests,
+        .asset_pipeline_tests = asset_pipeline_tests,
+        .asset_set_tests = asset_set_tests,
+        .bench_physics = bench_physics,
         .imgui = imgui,
         .asset = assets,
         .utils = utils,

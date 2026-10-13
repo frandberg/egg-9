@@ -1,0 +1,48 @@
+//! What the asset manager's tests share: an artifact root on disk — a scene and a tilemap, and the
+//! manifest naming them, written with `asset.Manifest`'s own `write` so no test drifts from the format.
+//!
+//! **Test builds only**, reached as `Manager.testing` — by the manager's own tests and by
+//! `tests/assets/asset_set.zig`, which drives the engine's `AssetSet` against a real manager — as
+//! `vulkan.testing` is the device harness. The identities are made up: nothing here is any game's.
+
+const std = @import("std");
+const asset = @import("asset");
+
+pub const scene_bytes =
+    \\{"format":"egg9.scene","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"health":{"hp":7}}}
+    \\]}
+;
+
+pub const tilemap_bytes =
+    \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":2,"height":1,
+    \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0]}
+;
+
+const registry_json =
+    \\[{"name":"demo","uuid":"8a6f2c1e-3b4d-4e5f-9a0b-1c2d3e4f5a6b","source_path":"scenes/demo.json","metadata":{"scene":{}}},
+    \\ {"name":"ground","uuid":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d","source_path":"tilemaps/ground.json","metadata":{"tilemap":{}}}]
+;
+
+/// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
+/// scene and tilemap it names. Returns the root's path relative to the working directory, which is where
+/// `std.testing.tmpDir` puts it.
+pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]const u8 {
+    const registry = try asset.Registry.parse(arena, registry_json);
+    const manifest = try asset.Manifest.fromRegistry(arena, registry, null);
+
+    var manifest_out: std.Io.Writer.Allocating = .init(arena);
+    try manifest.write(&manifest_out.writer);
+
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
+    try tmp.dir.createDirPath(std.testing.io, "scenes");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/demo.json", .data = scene_bytes });
+    try tmp.dir.createDirPath(std.testing.io, "tilemaps");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tilemaps/ground.json", .data = tilemap_bytes });
+
+    return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+}
+
+pub const demo: asset.SceneHandle = .fromInt(0x8a6f2c1e_3b4d_4e5f_9a0b_1c2d3e4f5a6b);
+
+pub const ground: asset.TilemapHandle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2a3b4c5d);

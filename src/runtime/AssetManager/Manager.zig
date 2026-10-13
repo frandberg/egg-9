@@ -604,6 +604,10 @@ comptime {
     _ = &Headless.unload;
 }
 
+/// The artifact root its tests share — test builds only, so it can never reach an app. See
+/// `testing.zig`.
+pub const testing = if (@import("builtin").is_test) @import("testing.zig") else @compileError("Manager.testing is for test builds");
+
 test {
     _ = @import("manager_test.zig");
 }

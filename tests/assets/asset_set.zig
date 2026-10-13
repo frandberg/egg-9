@@ -1,0 +1,114 @@
+//! The engine's asset ownership and scene format against the runtime's real asset manager, headless:
+//! `engine.AssetSet` over a `Manager(.{})`'s `Assets`, and `engine.scene` reading what it loads.
+//!
+//! **A test that crosses modules, so it lives here** (root `CLAUDE.md`, Testing and Structure). These
+//! were in the runtime's own test root, which made the runtime's tests import the engine — a module
+//! the runtime never names. The manager is reached through a test-only module rooted at its file
+//! (`build/internal/modules.zig`), and its artifact root through `Manager.testing`.
+
+const std = @import("std");
+const engine = @import("egg-9");
+const asset_manager = @import("asset_manager");
+
+const Manager = asset_manager.Manager;
+const fixtures = asset_manager.testing;
+const makeArtifactRoot = fixtures.makeArtifactRoot;
+const demo = fixtures.demo;
+const ground = fixtures.ground;
+const asset = engine.asset;
+
+const testing = std.testing;
+
+test "what the manager hands back is what Scene.parse reads, and the scene outlives the bytes" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    try manager.loadScene(demo);
+    const Authored = struct { health: struct { hp: u8 } };
+    var level = try engine.scene.Scene(Authored).parse(testing.allocator, manager.sceneBytes(demo).?, null);
+    defer level.deinit();
+    manager.unload(.{ .scene = demo });
+
+    // `parse` copied what it needed, so the scene outlives the bytes.
+    try testing.expectEqual(null, manager.sceneBytes(demo));
+    try testing.expectEqual(@as(usize, 1), level.count());
+    try testing.expectEqual(@as(u8, 7), level.all(.health).values[0].hp);
+}
+
+test "two sets share a map: it outlives the set that goes first, and goes with the other" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    // The editor's set, and a game's it hosts. The game's asks twice — one reference all the same.
+    var editors: engine.AssetSet = .init(testing.allocator, manager.assets());
+    defer editors.deinit();
+    var games: engine.AssetSet = .init(testing.allocator, manager.assets());
+    const map = try editors.loadTilemap(ground);
+    _ = try games.loadTilemap(ground);
+    try testing.expectEqual(map, try games.loadTilemap(ground));
+    try testing.expect(games.holds(.{ .tilemap = ground }));
+
+    games.deinit();
+    try testing.expectEqual(map, manager.tilemap(ground).?);
+    try testing.expect(editors.holds(.{ .tilemap = ground }));
+
+    // A set holds its own references, not whatever is loaded: one that never asked holds nothing,
+    // with the map resident all along — which is what the editor's "already loaded?" check got wrong.
+    var bystander: engine.AssetSet = .init(testing.allocator, manager.assets());
+    defer bystander.deinit();
+    try testing.expect(!bystander.holds(.{ .tilemap = ground }));
+}
+
+test "a set's getters answer for what it holds, not for what is loaded" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    var other: engine.AssetSet = .init(testing.allocator, manager.assets());
+    defer other.deinit();
+    _ = try other.loadTilemap(ground);
+    var mine: engine.AssetSet = .init(testing.allocator, manager.assets());
+    defer mine.deinit();
+    // Loaded, by someone else: not this set's to rely on.
+    try testing.expect(manager.tilemap(ground) != null);
+    try testing.expectEqual(null, mine.tilemap(ground));
+    _ = try mine.loadTilemap(ground);
+    try testing.expect(mine.tilemap(ground) != null);
+}
+
+test "a load that fails takes no reference, so the set gives back none" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    // Another owner's reference, which this set's failed loads must never give back.
+    try manager.loadTilemap(ground);
+    defer manager.unload(.{ .tilemap = ground });
+    var set: engine.AssetSet = .init(testing.allocator, manager.assets());
+    const unknown: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_000000000099);
+    try testing.expectError(error.AssetNotFound, set.loadTilemap(unknown));
+    try testing.expectError(error.NeedsGpu, set.loadTexture(.fromInt(0x00000000_0000_4000_8000_000000000011)));
+    try testing.expect(!set.holds(.{ .tilemap = unknown }));
+    set.deinit();
+    try testing.expect(manager.tilemap(ground) != null);
+}
