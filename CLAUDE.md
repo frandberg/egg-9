@@ -35,7 +35,7 @@ else. If something the sandbox needs isn't reachable through
   detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
   maths, the one rotation and the grid, component scene save/load round-trips and queries through `engine.scene` and every rule
   of what a scene may hold, debug lines, shape outlines and the physics debug view through a recording drawer, an app initialised where it lives, tilemap collider
-  merging and placement, the bounded inline containers, the generational slot map, each platform's settings directory, the asset manager loading a scene and a
+  merging and placement, the bounded inline containers, the generational slot map, a time step in seconds, each platform's settings directory, the asset manager loading a scene and a
   tilemap headless from a real artifact root, the asset pipeline end to end on its own fixtures
   (`tests/assets/`: the real `createArtifacts` and `createManifest`, every manifest entry opened and its
   bytes checked — SPIR-V, PNG), the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
@@ -742,10 +742,6 @@ hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
 
 **Next: placement, by the Structure section** — found by auditing every module against it, and
 not yet done. Structure, so none of it waits for the naming pass.
-- **Engine:**
-  - `time.zig` loose at the root (a utility);
-  - the root namespace's utilities and second spellings (`SlotMap`, `SlotHandle`, `Bounded*`,
-    `Color`, `Frame`, `CommandBuffer` and `Atlas`).
 - **Vulkan backend:**
   - `core`, `Queue`, `Loader`, `DynamicLibrary`, `TransferContext`, `format` and `common` loose at
     the root, `common` holding a constant only `Swapchain` uses;
@@ -759,7 +755,6 @@ not yet done. Structure, so none of it waits for the naming pass.
     in `tests/`.
 - **Elsewhere:**
   - `utils/paths.zig`, which is the application contract's;
-  - `bytesFromKB`/`MB`/`GB` and `application`'s `Desc` defined in facades;
   - `asset_tool`'s name generator in its argument parser;
   - `imgui/gizmo.zig` outside `gizmo/`;
   - `build.zig` building test modules that `build/internal/modules.zig` should.
@@ -788,7 +783,6 @@ not yet done. Structure, so none of it waits for the naming pass.
   - `Config`'s four spellings.
 - **Residue and docs drift:**
   - `BatchRenderer` and `FullscreenPass` in comments;
-  - `utils/root.zig`'s unused `std`;
   - history paragraphs in this file that read as current;
   - comments describing a general helper by its one caller.
 

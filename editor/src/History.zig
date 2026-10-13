@@ -212,7 +212,7 @@ pub fn History(comptime Scene: type) type {
     };
 }
 
-const TestScene = engine.scene.Scene(struct { health: struct { hp: u8 }, tag: engine.BoundedString(8) });
+const TestScene = engine.scene.Scene(struct { health: struct { hp: u8 }, tag: engine.utils.BoundedString(8) });
 
 fn testUuid(n: u8) EntityUuid {
     return EntityUuid.fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));

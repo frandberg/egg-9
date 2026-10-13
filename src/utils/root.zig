@@ -1,5 +1,3 @@
-const std = @import("std");
-
 const asserts = @import("asserts.zig");
 const distinct_int = @import("distinct_int.zig");
 const uuid = @import("uuid.zig");
@@ -31,17 +29,8 @@ pub const SlotHandle = @import("slot_map.zig").SlotHandle;
 pub const paths = @import("paths.zig");
 /// The newest lines a program logged, in a locked ring a `logFn` can feed. See `LogBuffer.zig`.
 pub const LogBuffer = @import("LogBuffer.zig").LogBuffer;
-
-pub fn bytesFromKB(kilobytes: usize) usize {
-    return kilobytes * 1024;
-}
-pub fn bytesFromMB(megabytes: usize) usize {
-    return megabytes * 1024 * 1024;
-}
-
-pub fn bytesFromGB(gigabytes: usize) usize {
-    return gigabytes * 1024 * 1024 * 1024;
-}
+/// A time step as fractional seconds, for per-second rates. See `time.zig`.
+pub const time = @import("time.zig");
 
 test {
     _ = @import("uuid.zig");
@@ -49,4 +38,5 @@ test {
     _ = @import("paths.zig");
     _ = @import("LogBuffer.zig");
     _ = @import("slot_map.zig");
+    _ = @import("time.zig");
 }

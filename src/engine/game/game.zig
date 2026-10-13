@@ -129,7 +129,7 @@ pub fn check(comptime Game: type) ?[]const u8 {
     if (checkMethod(Game, "init", &.{ *Game, Services, *const Scene }, void, .fallible, "pub fn init(self: *Self, services: engine.game.Services, scene: *const engine.scene.Scene(Components)) !void")) |message| return message;
     if (checkMethod(Game, "deinit", &.{*Game}, void, .infallible, "pub fn deinit(self: *Self) void")) |message| return message;
     if (checkMethod(Game, "update", &.{ *Game, core.Input, std.Io.Duration, math.Size2Du }, Request, .fallible, "pub fn update(self: *Self, input: engine.Input, time_step: std.Io.Duration, view_size: math.Size2Du) !engine.game.Request")) |message| return message;
-    if (checkMethod(Game, "render", &.{ *Game, core.rendering.Frame, core.rendering.RenderTarget }, void, .fallible, "pub fn render(self: *Self, frame: engine.Frame, output: engine.rendering.RenderTarget) !void")) |message| return message;
+    if (checkMethod(Game, "render", &.{ *Game, core.rendering.Frame, core.rendering.RenderTarget }, void, .fallible, "pub fn render(self: *Self, frame: engine.rendering.Frame, output: engine.rendering.RenderTarget) !void")) |message| return message;
     return null;
 }
 

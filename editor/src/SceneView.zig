@@ -145,7 +145,7 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
 }
 
 /// The edit view into the viewport's image, if it has one.
-pub fn render(self: *SceneView, frame: engine.Frame) !void {
+pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
     const output = self.viewport.output() orelse return;
     try self.renderer.render(frame, self.camera, output);
 }

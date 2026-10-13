@@ -86,7 +86,7 @@ pub fn PlaySession(comptime Game: type) type {
             return hosted.tick(time_step, view_size);
         }
 
-        pub fn render(self: *Self, frame: engine.Frame, output: engine.rendering.RenderTarget) !void {
+        pub fn render(self: *Self, frame: engine.rendering.Frame, output: engine.rendering.RenderTarget) !void {
             if (self.hosted) |*hosted| try hosted.render(frame, output);
         }
 
@@ -116,7 +116,7 @@ const Counter = struct {
         self.updates += 1;
         return .none;
     }
-    pub fn render(_: *Counter, _: engine.Frame, _: engine.rendering.RenderTarget) !void {}
+    pub fn render(_: *Counter, _: engine.rendering.Frame, _: engine.rendering.RenderTarget) !void {}
 };
 
 const test_services: engine.game.Services = .{ .allocator = std.testing.allocator, .io = undefined, .gpu = undefined, .assets = undefined };

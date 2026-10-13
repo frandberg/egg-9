@@ -147,7 +147,7 @@ test "a quad with no texture is its tint, exactly" {
 
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
-    const tint = engine.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
+    const tint = engine.math.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
     // Columns 0..15 and 16..31.
     try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = tint });
     try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = magenta });

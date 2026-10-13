@@ -9,7 +9,7 @@ const log = std.log.scoped(.editor);
 
 const Status = @This();
 
-message: engine.BoundedString(160) = .{},
+message: engine.utils.BoundedString(160) = .{},
 
 pub fn set(self: *Status, comptime format: []const u8, args: anytype) void {
     var buffer: [160]u8 = undefined;

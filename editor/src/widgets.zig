@@ -103,7 +103,7 @@ pub const Widgets = struct {
 
     /// The sprite combo's list: a filter field, then every sprite whose name holds what is typed,
     /// each with its thumbnail.
-    fn pickSprite(self: *Self, atlas: engine.Atlas, ref: *engine.renderer2d.sprite.SpriteRef) bool {
+    fn pickSprite(self: *Self, atlas: engine.Assets.Atlas, ref: *engine.renderer2d.sprite.SpriteRef) bool {
         if (ig.isWindowAppearing()) {
             self.filter[0] = 0;
             ig.setKeyboardFocusHere();
@@ -214,13 +214,13 @@ pub const Widgets = struct {
     /// The atlas behind `handle`, loaded if this is the first look — or `null` for one the registry
     /// does not list, which is never loaded: the editor would only be told it does not exist, every
     /// frame.
-    fn view(self: *Self, handle: engine.asset.AtlasHandle) ?engine.Atlas {
+    fn view(self: *Self, handle: engine.asset.AtlasHandle) ?engine.Assets.Atlas {
         _ = Catalog.find(Catalog.Atlas, self.catalog.atlases, handle) orelse return null;
         return self.owned.loadAtlas(handle) catch null;
     }
 
     /// Sprite `index` of `atlas` as an item of `size` points square at the cursor.
-    fn thumbnail(self: *Self, atlas: engine.Atlas, index: u32, size: f32) void {
+    fn thumbnail(self: *Self, atlas: engine.Assets.Atlas, index: u32, size: f32) void {
         const origin = ig.getCursorScreenPos();
         ig.dummy(.{ .x = size, .y = size });
         self.gui.drawSprite(ig.getWindowDrawList().?, atlas, index, origin, size);

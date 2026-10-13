@@ -1,22 +1,25 @@
+//! The engine's surface (root `CLAUDE.md`, Structure: a namespace mirrors the tree). Three kinds of
+//! entry and nothing else:
+//!
+//! - **the lower modules a game uses, forwarded whole** — `math`, `utils`, the `asset` vocabulary — so
+//!   a game imports `egg-9` alone;
+//! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
+//!   `InputState`, `Assets`;
+//! - **one entry per engine system**, each its directory's namespace or the one type it exists for —
+//!   `AssetSet`, `camera`, `renderer2d`, `scene`, `physics`, `game`.
+//!
+//! One spelling per thing: a colour is `math.Color`, a frame `rendering.Frame`, a live-entity map
+//! `utils.SlotMap`. The root used to restate those flat beside their namespaces, and carried
+//! `debug_draw` and `time` as loose files of its own.
+
 const Core = @import("core");
 const asset_module = @import("asset");
 
 pub const math = @import("math");
-/// A linear RGBA colour — a tint, a clear colour. Its own type rather than a `Vec4f`, so an editor
-/// knows a colour when it sees one (`imgui_integration.inspector` shows a picker for it).
-pub const Color = math.Color;
-pub const WindowSystem = Core.WindowSystem;
-/// The polled input state `ctx.input()` returns, and what a hosted game's `update` is handed. Exported
-/// because engine APIs take it (`camera.PanZoom.update`) and a game passing it to its own functions has
-/// to name it.
-pub const Input = Core.Input;
-/// The fold from window events to an `Input`. A host keeps one to give a game only the events meant for
-/// it — the editor, while it plays the scene.
-pub const InputState = Core.InputState;
-pub const Gpu = Core.Gpu;
-pub const rendering = Core.rendering;
-pub const Frame = Core.rendering.Frame;
-pub const CommandBuffer = Core.rendering.CommandBuffer;
+/// Containers and identity a game's data is built from — `SlotMap` for live entities,
+/// `BoundedString`/`BoundedArray` for authored fields that would otherwise be slices, `Uuid` — and
+/// `time.seconds` for per-second rates. See `src/utils/`.
+pub const utils = @import("utils");
 /// The asset vocabulary a game uses: handles, kinds and the formats it reads — atlas layouts, tilemaps,
 /// the shader and texture metadata.
 ///
@@ -39,16 +42,27 @@ pub const asset = struct {
     pub const tilemap = asset_module.tilemap;
     pub const MetaData = asset_module.MetaData;
 };
-pub const camera = @import("camera/camera.zig");
 
+pub const WindowSystem = Core.WindowSystem;
+/// The polled input state `ctx.input()` returns, and what a hosted game's `update` is handed. Exported
+/// because engine APIs take it (`camera.PanZoom.update`) and a game passing it to its own functions has
+/// to name it.
+pub const Input = Core.Input;
+/// The fold from window events to an `Input`. A host keeps one to give a game only the events meant for
+/// it — the editor, while it plays the scene.
+pub const InputState = Core.InputState;
+pub const Gpu = Core.Gpu;
+/// Frame-scoped recording: `Frame`, `CommandBuffer`, `RenderPass`, `RenderTarget`.
+pub const rendering = Core.rendering;
 /// The asset service: what a game is handed as `game.Services.assets` and an app reaches through
 /// `ctx.assets()`. An interface, so a host can hand its game one over its own — the editor serves the
-/// tilemaps it is painting this way.
+/// tilemaps it is painting this way. A loaded atlas is `Assets.Atlas`, a texture `Assets.Texture`.
 pub const Assets = Core.Assets;
-/// A loaded sprite atlas: page texture plus normalised sprite rects. Reached through
-/// `ctx.assets().atlas(handle)`.
-pub const Atlas = Core.Atlas;
 
+/// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
+/// `assets/AssetSet.zig`.
+pub const AssetSet = @import("assets/AssetSet.zig");
+pub const camera = @import("camera/camera.zig");
 /// The 2D renderer and the components it draws (root `CLAUDE.md`, Structure: a component lives under
 /// the system that consumes it). Its passes, scene images and shaders are private; see `renderer2d/`.
 ///
@@ -68,24 +82,9 @@ pub const renderer2d = struct {
 /// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
 /// and loaded in. See `scene/scene.zig` for the authored/live split.
 pub const scene = @import("scene/scene.zig");
-/// Values behind generational handles — what a game keeps its live entities in, as
-/// `SlotMap(.entity, Live)`, if it likes; the physics world keeps its bodies in one. Knows nothing about
-/// scenes or uuids. See `utils/slot_map.zig`.
-pub const SlotMap = @import("utils").SlotMap;
-pub const SlotHandle = @import("utils").SlotHandle;
-/// Fixed-capacity containers stored inline, for entity fields that would otherwise be a slice: a
-/// name, a short list. See `scene/serialize.zig` for why entities cannot hold slices.
-pub const BoundedArray = @import("utils").BoundedArray;
-pub const BoundedString = @import("utils").BoundedString;
-
-/// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
-/// `assets/AssetSet.zig`.
-pub const AssetSet = @import("assets/AssetSet.zig");
 /// 2D collision: colliders, a `World` of bodies, the contacts between them, and the components it
 /// consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
-/// Duration-to-seconds for per-second rates in `onUpdate`.
-pub const time = @import("time.zig");
 /// A game as a piece a host runs: the interface a game implements, the `Services` it is handed, and
 /// what it may ask of its host. See `game/game.zig`.
 pub const game = @import("game/game.zig");
@@ -115,7 +114,6 @@ test {
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
     _ = @import("assets/AssetSet.zig");
-    _ = @import("time.zig");
     _ = @import("physics/physics.zig");
     _ = @import("game/game.zig");
 }

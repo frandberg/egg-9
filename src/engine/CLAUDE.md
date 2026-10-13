@@ -2,18 +2,17 @@
 
 Module name `egg-9` — higher-level engine features built purely on `core` interfaces. **Where code
 goes here is the root `CLAUDE.md`'s Structure section**: this directory holds systems only, and a
-component lives under the system that consumes it. The layout below is not yet in line with it —
-`time.zig` is loose at the root; the root's placement list has the rest.
+component lives under the system that consumes it, and the root holds `root.zig` alone.
 
-Today: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and `Follow`
+The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and `Follow`
 controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`,
 `BackgroundPass`, `BlitPass`), its `SceneImages` and its shaders private — and under it `sprite/`,
 the `Sprite` component, `SpriteRef` and turning one into a quad, and `tilemap/`, the `Tilemap`
 component and the quads a map makes; `scene/`, authored scene data — components — and its file format;
 `physics/`, 2D physics, with its components — `BodyDesc`, and under `tilemap/` the `TilemapCollider`
 and the merged bodies a map's solid cells make; and `game/`, the interface a game implements so that a host — its
-shell, or the editor — can run it. `time.zig` holds `seconds`. The engine re-exports `core`'s
-interfaces alongside its own, and `utils`' `SlotMap` for a game's live entities (below).
+shell, or the editor — can run it. The engine forwards `math`, `utils` and the `asset` vocabulary,
+and `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
 Game-side data in play is **live** (a live entity, the live world); data a level file holds is
@@ -62,6 +61,14 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   duplicates became visible and went: flat `Config`/`GpuApi`/`WindowSystemApi`/`RuntimeContext`
   restated `application.*`, under neither spelling read by anything. `asset` is snake_case because
   it has no top-level fields, which is the root `CLAUDE.md`'s own test for a namespace.
+- **The root namespace mirrors the tree** (root `CLAUDE.md`, Structure): the lower modules a game
+  uses, forwarded whole (`math`, `utils`, `asset`); `core`'s vocabulary by its own namespaces (`Gpu`,
+  `rendering`, `WindowSystem`, `Input`, `InputState`, `Assets`); and one entry per system. **A
+  reduction:** it also held `Color`, `Frame`, `CommandBuffer` and `Atlas` flat beside the namespaces
+  that hold them, `utils`' `SlotMap`, `SlotHandle`, `BoundedArray` and `BoundedString` loose, and
+  `debug_draw` and `time` as files of its own at the root. Each is one spelling now —
+  `math.Color`, `rendering.Frame`, `Assets.Atlas`, `utils.SlotMap`, `utils.time.seconds` — so a game
+  still imports `egg-9` alone and finds each thing where its module keeps it.
 
 ## camera/Orthographic.zig
 
@@ -470,7 +477,7 @@ keeps one out: it decides something only the game can — which is why there is 
     `Atlas.find`. The split was checked by a probe diffing the sandbox's first-frame quads: identical.
 - **`renderer2d/sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
   `placement(transform)` the `Placement` that `sprite.resolve` takes. **Tints are
-  `math.Color` (`engine.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
+  `math.Color` (`engine.math.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
   so a reflected editor knows a colour by its type. The inspector used to guess one from a field called
   `tint` or `color`.
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus `BoundedString(32)`
@@ -500,8 +507,6 @@ keeps one out: it decides something only the game can — which is why there is 
     not the one asked for; the test holds the zoom at the range's top and fails if the order is
     swapped. **`drag`** moves the camera so the world point under one pixel ends under another — the
     view follows the mouse — through `screenToWorld`, so a turned or scaled camera drags right too.
-- **`time.seconds`**: `Duration` → `f32` seconds, through `f64` because a nanosecond count stops being exact in
-  an `f32` (24-bit mantissa) past about 16.7 ms.
 
 ## game/
 
@@ -961,7 +966,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
     ownership semantics: copying it makes two owners of the same bytes, every edit has to go through
     an allocator, and every destroy path has to remember a free.
   - **Strings and short lists are `BoundedString(N)` / `BoundedArray(T, N)`** (`src/utils/bounded.zig`,
-    re-exported as `engine.BoundedString`/`engine.BoundedArray`), stored inline so a component stays a
+    re-exported as `engine.utils.BoundedString`/`engine.utils.BoundedArray`), stored inline so a component stays a
     plain value. Overflow is `error.CapacityExceeded`, never truncation: cutting text at a byte limit
     can split a UTF-8 character.
   - The serializer recognises both by **type identity**, ahead of the `jsonStringify` check, and the

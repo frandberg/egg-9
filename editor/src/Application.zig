@@ -151,7 +151,7 @@ pub fn onDeinit(self: *Application) void {
 }
 
 pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
-    self.dt = engine.time.seconds(time_step);
+    self.dt = engine.utils.time.seconds(time_step);
     // Here, between frames, because recreating the target waits for the device: see `applyResize`.
     self.view.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     if (self.play.pending) |transition| {
@@ -193,7 +193,7 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     }
 }
 
-pub fn onRender(self: *Application, frame: engine.Frame) !void {
+pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     try self.gui.newFrame(self.dt);
     imgui.gizmo.beginFrame();
     // Every edit this frame — and on until no widget is held — is one session of the history.

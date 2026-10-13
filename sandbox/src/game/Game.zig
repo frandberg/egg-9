@@ -13,7 +13,7 @@ const scene_types = @import("scene_types.zig");
 /// The **authored** scene: components, in their own file so the editor can read them too.
 const Level = engine.scene.Scene(scene_types.Components);
 /// A live entity's handle, which a contact hands back as its body's user.
-const EntityHandle = engine.SlotHandle(.entity);
+const EntityHandle = engine.utils.SlotHandle(.entity);
 const Physics = engine.physics.World(EntityHandle);
 
 /// A **live** entity: what the frame works on. The engine never sees this type — `render` hands the
@@ -119,7 +119,7 @@ pub const Game = struct {
     owned: engine.AssetSet,
     /// The live world: one `Sprite` per entity in the scene, built in `init`. `Renderer2D` keeps
     /// nothing between frames, so this is the single source of truth and `render` walks it.
-    world: engine.SlotMap(.entity, Sprite),
+    world: engine.utils.SlotMap(.entity, Sprite),
     /// Every tilemap's quads, one per non-empty cell, built once in `init` and drawn every frame.
     /// Tiles never move, so they need no live entity each; the tilemap's one entity is what its bodies
     /// name in contacts.
@@ -152,7 +152,7 @@ pub const Game = struct {
         errdefer owned.deinit();
         for (backgrounds) |background| _ = try owned.loadTexture(background.texture);
 
-        var world: engine.SlotMap(.entity, Sprite) = .init(allocator);
+        var world: engine.utils.SlotMap(.entity, Sprite) = .init(allocator);
         errdefer world.deinit();
 
         var physics: Physics = .init(allocator);
@@ -250,7 +250,7 @@ pub const Game = struct {
         // Asked of the host rather than done: the shell quits the program, the editor stops playing.
         if (input.wasKeyPressed(.escape)) return .quit;
 
-        const dt = engine.time.seconds(time_step);
+        const dt = engine.utils.time.seconds(time_step);
         self.zoom.apply(&self.camera, .{ .scroll = input.scrollDelta().y }, dt);
         if (input.wasKeyPressed(.f1)) self.debug = !self.debug;
         // The physics accuracy knob, live: fewer sub-steps is cheaper and squishier, more is firmer.
@@ -392,7 +392,7 @@ pub const Game = struct {
         quad.transform.scale.x = @abs(quad.transform.scale.x) * player.facing;
     }
 
-    pub fn render(self: *Self, frame: engine.Frame, output: engine.rendering.RenderTarget) !void {
+    pub fn render(self: *Self, frame: engine.rendering.Frame, output: engine.rendering.RenderTarget) !void {
         // Back to front. Resolved every frame, as assets are meant to be (see `Assets`); a layer that is
         // not resident is skipped rather than holding up the frame.
         for (backgrounds) |background| {
