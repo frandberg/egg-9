@@ -291,8 +291,8 @@ pub const Game = struct {
         const player = if (self.player) |*p| p else return;
 
         var direction: f32 = 0;
-        if (anyDown(input, &.{ .left, .a })) direction -= 1;
-        if (anyDown(input, &.{ .right, .d })) direction += 1;
+        if (input.anyDown(&.{ .left, .a })) direction -= 1;
+        if (input.anyDown(&.{ .right, .d })) direction += 1;
         if (direction != 0) player.facing = direction;
         const acceleration = if (player.on_floor) ground_acceleration else air_acceleration;
         player.velocity.x = approach(player.velocity.x, direction * run_speed, acceleration * dt);
@@ -300,10 +300,10 @@ pub const Game = struct {
         // Both timers count down from the last moment the thing was true, so each grants a few frames of
         // grace in its own direction: a jump slightly after leaving the ground, or slightly before landing.
         player.coyote = if (player.on_floor) coyote_time else @max(player.coyote - dt, 0);
-        player.jump_buffer = if (anyPressed(input, &jump_keys)) jump_buffer_time else @max(player.jump_buffer - dt, 0);
+        player.jump_buffer = if (input.anyPressed(&jump_keys)) jump_buffer_time else @max(player.jump_buffer - dt, 0);
         player.drop = @max(player.drop - dt, 0);
 
-        if (player.jump_buffer > 0 and player.on_floor and anyDown(input, &.{ .down, .s })) {
+        if (player.jump_buffer > 0 and player.on_floor and input.anyDown(&.{ .down, .s })) {
             player.drop = drop_time;
             player.jump_buffer = 0;
         } else if (player.jump_buffer > 0 and player.coyote > 0) {
@@ -311,7 +311,7 @@ pub const Game = struct {
             player.jump_buffer = 0;
             player.coyote = 0;
         }
-        if (anyReleased(input, &jump_keys) and player.velocity.y > 0) player.velocity.y *= jump_cut;
+        if (input.anyReleased(&jump_keys) and player.velocity.y > 0) player.velocity.y *= jump_cut;
 
         // Gravity is the game's to apply: the player is kinematic, so `step` does not move it.
         player.velocity.y = @max(player.velocity.y - gravity * dt, -max_fall_speed);
@@ -453,21 +453,6 @@ pub const Game = struct {
         try self.renderer.render(frame, self.camera, output);
     }
 };
-
-fn anyDown(input: engine.Input, keys: []const engine.Input.Key) bool {
-    for (keys) |key| if (input.isKeyDown(key)) return true;
-    return false;
-}
-
-fn anyPressed(input: engine.Input, keys: []const engine.Input.Key) bool {
-    for (keys) |key| if (input.wasKeyPressed(key)) return true;
-    return false;
-}
-
-fn anyReleased(input: engine.Input, keys: []const engine.Input.Key) bool {
-    for (keys) |key| if (input.wasKeyReleased(key)) return true;
-    return false;
-}
 
 const jump_keys = [_]engine.Input.Key{ .space, .up, .w };
 

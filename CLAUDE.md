@@ -616,7 +616,6 @@ knowledge it is.
 
 Every move kept its tests, and the sandbox's 120-frame body probe stayed byte-identical throughout.
 **Not done, and why:**
-- `Input`'s one-implementation vtable: kept for replays, which deterministic physics makes plausible.
 - Per-game editor settings and bundle id.
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — the manager reloading its

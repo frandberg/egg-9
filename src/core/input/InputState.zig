@@ -41,9 +41,9 @@ modifiers: Modifiers = .{},
 /// violent camera snap.
 cursor_seen: bool = false,
 
-/// The `Input` an app or a hosted game reads. Valid while this state is; it holds a pointer to it.
-pub fn input(self: *InputState) Input {
-    return .{ .ctx = self, .vtab = &vtab };
+/// The `Input` an app or a hosted game reads: a view of this state, valid while it is.
+pub fn input(self: *const InputState) Input {
+    return .{ .state = self };
 }
 
 /// Clear what only describes one frame. Must run *before* the frame's events are applied: do it
@@ -144,78 +144,6 @@ fn releaseEverythingHeld(self: *InputState) void {
     self.buttons_down = @splat(false);
 }
 
-pub fn isKeyDown(self: *const InputState, key: Key) bool {
-    return self.keys_down[@intFromEnum(key)];
-}
-
-pub fn wasKeyPressed(self: *const InputState, key: Key) bool {
-    return self.keys_pressed[@intFromEnum(key)];
-}
-
-pub fn wasKeyReleased(self: *const InputState, key: Key) bool {
-    return self.keys_released[@intFromEnum(key)];
-}
-
-pub fn isMouseButtonDown(self: *const InputState, button: MouseButton) bool {
-    return self.buttons_down[@intFromEnum(button)];
-}
-
-pub fn wasMouseButtonPressed(self: *const InputState, button: MouseButton) bool {
-    return self.buttons_pressed[@intFromEnum(button)];
-}
-
-const vtab = Input.VTab{
-    .isKeyDown = &struct {
-        fn f(ctx: *anyopaque, key: Key) bool {
-            return from(ctx).isKeyDown(key);
-        }
-    }.f,
-    .wasKeyPressed = &struct {
-        fn f(ctx: *anyopaque, key: Key) bool {
-            return from(ctx).wasKeyPressed(key);
-        }
-    }.f,
-    .wasKeyReleased = &struct {
-        fn f(ctx: *anyopaque, key: Key) bool {
-            return from(ctx).wasKeyReleased(key);
-        }
-    }.f,
-    .isMouseButtonDown = &struct {
-        fn f(ctx: *anyopaque, button: MouseButton) bool {
-            return from(ctx).isMouseButtonDown(button);
-        }
-    }.f,
-    .wasMouseButtonPressed = &struct {
-        fn f(ctx: *anyopaque, button: MouseButton) bool {
-            return from(ctx).wasMouseButtonPressed(button);
-        }
-    }.f,
-    .cursorPosition = &struct {
-        fn f(ctx: *anyopaque) math.Vec2f {
-            return from(ctx).cursor_position;
-        }
-    }.f,
-    .cursorDelta = &struct {
-        fn f(ctx: *anyopaque) math.Vec2f {
-            return from(ctx).cursor_delta;
-        }
-    }.f,
-    .scrollDelta = &struct {
-        fn f(ctx: *anyopaque) math.Vec2f {
-            return from(ctx).scroll_delta;
-        }
-    }.f,
-    .modifiers = &struct {
-        fn f(ctx: *anyopaque) Modifiers {
-            return from(ctx).modifiers;
-        }
-    }.f,
-};
-
-fn from(ctx: *anyopaque) *InputState {
-    return @ptrCast(@alignCast(ctx));
-}
-
 const test_window: WindowSystem.WindowHandle = .{ .value = 1 };
 
 fn keyEvent(key: Key, action: Input.KeyAction) Event {
@@ -244,43 +172,64 @@ test "a press is an edge for one frame and held until released, through the Inpu
 
 test "auto-repeat is not a press" {
     var state: InputState = .{};
+    const in = state.input();
     state.apply(keyEvent(.a, .press));
     state.beginFrame();
     state.apply(keyEvent(.a, .repeat));
-    try std.testing.expect(!state.wasKeyPressed(.a));
-    try std.testing.expect(state.isKeyDown(.a));
+    try std.testing.expect(!in.wasKeyPressed(.a));
+    try std.testing.expect(in.isKeyDown(.a));
 }
 
 test "losing focus releases every held key exactly once" {
     var state: InputState = .{};
+    const in = state.input();
     state.apply(keyEvent(.left, .press));
     state.apply(.{ .mouse_button = .{ .window = test_window, .button = .left, .action = .press, .mods = .{} } });
 
     state.beginFrame();
     state.apply(.{ .window_focus_changed = .{ .window = test_window, .focused = false } });
-    try std.testing.expect(state.wasKeyReleased(.left));
-    try std.testing.expect(!state.isKeyDown(.left));
-    try std.testing.expect(!state.isMouseButtonDown(.left));
+    try std.testing.expect(in.wasKeyReleased(.left));
+    try std.testing.expect(!in.isKeyDown(.left));
+    try std.testing.expect(!in.isMouseButtonDown(.left));
     // A key that was not held does not come up.
-    try std.testing.expect(!state.wasKeyReleased(.right));
+    try std.testing.expect(!in.wasKeyReleased(.right));
 
     // The real release arriving later is not a second edge.
     state.beginFrame();
     state.apply(keyEvent(.left, .release));
-    try std.testing.expect(!state.wasKeyReleased(.left));
+    try std.testing.expect(!in.wasKeyReleased(.left));
 }
 
 test "a release with no press before it is not an edge" {
     var state: InputState = .{};
     state.apply(keyEvent(.space, .release));
-    try std.testing.expect(!state.wasKeyReleased(.space));
-    try std.testing.expect(!state.isKeyDown(.space));
+    try std.testing.expect(!state.input().wasKeyReleased(.space));
+    try std.testing.expect(!state.input().isKeyDown(.space));
+}
+
+test "a key set is down, pressed or released when any one of its keys is" {
+    var state: InputState = .{};
+    const in = state.input();
+    const jump = [_]Key{ .space, .up, .w };
+
+    state.beginFrame();
+    state.apply(keyEvent(.up, .press));
+    try std.testing.expect(in.anyPressed(&jump));
+    try std.testing.expect(in.anyDown(&jump));
+    try std.testing.expect(!in.anyReleased(&jump));
+    try std.testing.expect(!in.anyDown(&.{ .left, .a }));
+
+    state.beginFrame();
+    state.apply(keyEvent(.up, .release));
+    try std.testing.expect(in.anyReleased(&jump));
+    try std.testing.expect(!in.anyPressed(&jump));
+    try std.testing.expect(!in.anyDown(&jump));
 }
 
 test "the first cursor event sets the position without a delta" {
     var state: InputState = .{};
     state.apply(.{ .cursor_moved = .{ .window = test_window, .position = .{ .x = 300, .y = 200 } } });
-    try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, state.cursor_delta);
+    try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, state.input().cursorDelta());
     try std.testing.expectEqual(math.Vec2f{ .x = 300, .y = 200 }, state.input().cursorPosition());
 
     state.beginFrame();

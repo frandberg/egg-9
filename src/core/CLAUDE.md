@@ -254,7 +254,14 @@ Key pieces:
     that wants the cursor captured will ask its host, the way it asks to quit (`engine.game.Request`),
     when one does.
   - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
-    since a jump should fire once rather than every frame the key is held.
+    since a jump should fire once rather than every frame the key is held — and each over a set of
+    keys (`anyDown`, `anyPressed`, `anyReleased`), for one action on several keys. The sandbox wrote
+    those three loops itself; every game with arrows *and* WASD would.
+  - **`Input` is a view of an `InputState`, not an interface — a reversal.** It was a vtable of nine
+    entries with one implementation, kept because a replay might want a second. A replay records the
+    events and feeds them to an `InputState`, so the fold is what replays; `Input` is how its result
+    is read, a `*const InputState` and the queries as methods. The tests go through `input()`, so the
+    view is what they pin.
   - **`InputState.forwards(event, keyboard, pointer)` is the one rule for what reaches a consumer
     beneath another** — a game under an editor's UI, a scene under ImGui. Only what *starts* something
     is held back (presses, repeats, text with the keyboard; button presses and the wheel with the
