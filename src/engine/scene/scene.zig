@@ -119,6 +119,9 @@ pub fn Scene(comptime Components: type) type {
     for (component_info.field_attrs, component_info.field_names) |attrs, name| {
         if (attrs.@"comptime") @compileError("Scene(Components): '" ++ name ++ "' is a comptime field, not a component");
     }
+    // Every rule the file format keeps, here rather than at the first `save`: a component that can
+    // never be saved fails where the scene type is made, with the field's path.
+    if (comptime serialize.unsupportedReason(Components, "components")) |reason| @compileError(reason);
     const names = component_info.field_names;
     const types = component_info.field_types;
 

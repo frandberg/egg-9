@@ -7,6 +7,11 @@ pub fn DistinctInt(comptime tag: @EnumLiteral(), IntT: type) type {
     return struct {
         value: IntT,
 
+        /// Minted fresh by this process, so a scene refuses to hold one, with this as the reason
+        /// (`engine.scene`'s serializer reads the declaration).
+        pub const live_only = "a " ++ @tagName(tag) ++ " handle minted by this process, meaningless in a file; " ++
+            "authored data names an asset by its asset handle";
+
         /// Per handle type, for the process: the one piece of global state minting needs. It is
         /// identity, not state anyone reads — a value is never reused, so a stale handle misses rather
         /// than aliasing something live — and it is atomic, because handles are minted in `core`'s

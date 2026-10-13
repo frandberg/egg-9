@@ -11,13 +11,20 @@
 //! | structs, including packed and extern | an object keyed by field name |
 //! | `union(enum)` | `{ "<tag>": payload }`, `std.json`'s own shape; a `void` payload is `{}` |
 //! | `[N]T` | an array of exactly N |
-//! | anything with `jsonStringify`/`jsonParseFromValue` | whatever it says — uuids and asset handles |
+//! | anything with both `jsonStringify` and `jsonParseFromValue` | whatever it says — uuids and asset handles |
 //! | `EntityUuid` | itself, like any other uuid |
 //! | `BoundedString(N)` | a string of at most N bytes, which must be valid UTF-8 |
 //! | `BoundedArray(T, N)` | an array of its `len` items, each walked as `T` |
 //!
-//! Anything else — untagged unions, non-exhaustive enums, tuples — is a **compile error naming the
-//! field's path**, not a silent skip.
+//! Anything else — untagged unions, non-exhaustive enums, tuples, a type with only one of the two JSON
+//! hooks — is a **compile error naming the field's path**, not a silent skip.
+//!
+//! **Every rule is one walk, `unsupportedReason`, run when `Scene(Components)` is made** — not at the
+//! first `save`, and not as compile errors scattered through the writer and the reader, which is what
+//! they were: a component that could never be saved compiled until something saved it, and no rule
+//! could be unit-tested, since a test cannot expect a compile error. The walk returns the sentence
+//! instead, so each rule has a test that fails without it, and the writer and the reader reach the
+//! same sentence if they are ever handed a type that skipped it.
 //!
 //! **Pointers and slices are rejected for good, not pending.** A pointer is an address, which means
 //! nothing on disk; references to entities and assets already have types that serialize. A slice
@@ -26,10 +33,13 @@
 //! pointers into a system's own objects — has no place here at all: it belongs in the game's live
 //! entity type, which the engine never sees.
 //!
-//! **A live entity's handle (`SlotHandle(.entity)`) is rejected too**, with its own message. It is an
-//! index into one map in one process; authored data refers to entities by `EntityUuid`. Without the check
-//! a handle would serialize silently as `{ index, generation }` — exactly the authored/live mix-up the
-//! two types exist to prevent.
+//! **A live handle is rejected too, by its own declaration**: a type with `pub const live_only` — a
+//! sentence saying why — cannot be saved, whatever else it is. `SlotHandle` declares it (live entities,
+//! physics bodies) and so does `DistinctInt` (every GPU and window handle), and a game may mark its own
+//! types the same way. Without it a handle would serialize silently as `{ index, generation }` —
+//! exactly the authored/live mix-up the two kinds of reference exist to prevent. It used to be one
+//! type compared by identity (`T == EntityHandle`), which made the serializer import the entity store
+//! and let every other handle through.
 //!
 //! **Fields are matched by name**, which is what lets a game's entity type evolve under existing
 //! files: a field the file lacks takes its default (or fails with `error.MissingField` if it has
@@ -42,7 +52,6 @@
 const std = @import("std");
 const utils = @import("utils");
 const scene = @import("scene.zig");
-const EntityHandle = utils.SlotHandle(.entity);
 
 const EntityUuid = scene.EntityUuid;
 
@@ -77,6 +86,66 @@ pub const Diagnostics = struct {
     }
 };
 
+/// Why `T`, found at `path`, cannot be saved in a scene — a sentence naming the path and saying what to
+/// use instead — or `null` if it can. Every rule the writer and the reader keep, in the order they keep
+/// them: a live handle first (it may have JSON hooks of its own, and must still be refused), then the
+/// inline containers, whose elements are walked here too, then leaves, then the type's shape.
+pub fn unsupportedReason(comptime T: type, comptime path: []const u8) ?[]const u8 {
+    @setEvalBranchQuota(100_000);
+    if (comptime isLiveOnly(T)) return path ++ ": " ++ @typeName(T) ++ " cannot be saved in a scene — " ++ T.live_only;
+    if (comptime isBoundedString(T)) return null;
+    if (comptime isBoundedArray(T)) return unsupportedReason(T.Element, path ++ "[]");
+    const writes = std.meta.hasFn(T, "jsonStringify");
+    const reads = std.meta.hasFn(T, "jsonParseFromValue");
+    // The writer keys on one hook and the reader on the other, so a type with only one would be
+    // written one way and read back another.
+    if (writes and reads) return null;
+    if (writes or reads) return unsupported(T, path, "it has one of `jsonStringify` and `jsonParseFromValue` but not the other, so it would be written one way and read back another");
+
+    switch (@typeInfo(T)) {
+        .bool, .int, .float => return null,
+        .@"enum" => |info| return if (info.mode == .exhaustive) null else unsupported(T, path, "a non-exhaustive enum has values with no name"),
+        .optional => |info| return unsupportedReason(info.child, path),
+        .array => |info| return unsupportedReason(info.child, path ++ "[]"),
+        .@"struct" => |info| {
+            if (info.is_tuple) return unsupported(T, path, "tuples have no field names to key on");
+            inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
+                if (attrs.@"comptime") continue;
+                if (unsupportedReason(FieldType, path ++ "." ++ field_name)) |reason| return reason;
+            }
+            return null;
+        },
+        .@"union" => |info| {
+            if (info.tag_type == null) return unsupported(T, path, "an untagged union cannot say which field is live");
+            inline for (info.field_names, info.field_types) |field_name, FieldType| {
+                if (FieldType == void) continue;
+                if (unsupportedReason(FieldType, path ++ "." ++ field_name)) |reason| return reason;
+            }
+            return null;
+        },
+        .pointer => return pointerUnsupported(T, path),
+        else => return unsupported(T, path, "the type has no scene representation"),
+    }
+}
+
+/// A compile error with `unsupportedReason`'s sentence, for the writer's and reader's arms that a type
+/// checked by it never reaches.
+fn refuse(comptime T: type, comptime path: []const u8) noreturn {
+    @compileError(unsupportedReason(T, path) orelse "serialize: " ++ path ++ ": " ++ @typeName(T) ++ " passed the scene's type check but has no case here");
+}
+
+fn isLiveOnly(comptime T: type) bool {
+    return switch (@typeInfo(T)) {
+        .@"struct", .@"union", .@"enum", .@"opaque" => @hasDecl(T, "live_only"),
+        else => false,
+    };
+}
+
+/// A type the writer and reader hand to its own hooks, as `unsupportedReason` allows only with both.
+fn isLeaf(comptime T: type) bool {
+    return std.meta.hasFn(T, "jsonStringify") and std.meta.hasFn(T, "jsonParseFromValue");
+}
+
 pub fn writeValue(
     comptime T: type,
     comptime path: []const u8,
@@ -84,7 +153,7 @@ pub fn writeValue(
     jws: *std.json.Stringify,
     diagnostics: ?*Diagnostics,
 ) WriteError!void {
-    if (T == EntityHandle) @compileError(handleUnsupported(path));
+    if (comptime isLiveOnly(T)) refuse(T, path);
     // Before the `jsonStringify` check, and the containers deliberately have none: their elements are
     // walked here, so every rule above applies inside one too.
     if (comptime isBoundedString(T)) {
@@ -103,7 +172,7 @@ pub fn writeValue(
         try jws.endArray();
         return;
     }
-    if (comptime std.meta.hasFn(T, "jsonStringify")) return jws.write(value);
+    if (comptime isLeaf(T)) return jws.write(value);
 
     switch (@typeInfo(T)) {
         .bool, .int => return jws.write(value),
@@ -117,7 +186,7 @@ pub fn writeValue(
             return jws.print("{d}", .{value});
         },
         .@"enum" => |info| {
-            if (info.mode != .exhaustive) @compileError(unsupported(T, path, "a non-exhaustive enum has values with no name"));
+            if (info.mode != .exhaustive) refuse(T, path);
             return jws.write(@tagName(value));
         },
         .optional => |info| {
@@ -130,7 +199,7 @@ pub fn writeValue(
             try jws.endArray();
         },
         .@"struct" => |info| {
-            if (info.is_tuple) @compileError(unsupported(T, path, "tuples have no field names to key on"));
+            if (info.is_tuple) refuse(T, path);
             try jws.beginObject();
             inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
                 if (attrs.@"comptime") continue;
@@ -140,7 +209,7 @@ pub fn writeValue(
             try jws.endObject();
         },
         .@"union" => |info| {
-            if (info.tag_type == null) @compileError(unsupported(T, path, "an untagged union cannot say which field is live"));
+            if (info.tag_type == null) refuse(T, path);
             try jws.beginObject();
             switch (value) {
                 inline else => |payload, tag| {
@@ -155,8 +224,7 @@ pub fn writeValue(
             }
             try jws.endObject();
         },
-        .pointer => @compileError(pointerUnsupported(T, path)),
-        else => @compileError(unsupported(T, path, "the type has no scene representation")),
+        else => refuse(T, path),
     }
 }
 
@@ -169,7 +237,7 @@ pub fn readValue(
     json: std.json.Value,
     diagnostics: ?*Diagnostics,
 ) ReadError!T {
-    if (T == EntityHandle) @compileError(handleUnsupported(path));
+    if (comptime isLiveOnly(T)) refuse(T, path);
     errdefer Diagnostics.note(diagnostics, path);
 
     if (comptime isBoundedString(T)) {
@@ -191,7 +259,7 @@ pub fn readValue(
         }
         return result;
     }
-    if (comptime std.meta.hasFn(T, "jsonParseFromValue")) return T.jsonParseFromValue(allocator, json, .{});
+    if (comptime isLeaf(T)) return T.jsonParseFromValue(allocator, json, .{});
 
     switch (@typeInfo(T)) {
         .bool => return switch (json) {
@@ -209,7 +277,7 @@ pub fn readValue(
             else => error.UnexpectedToken,
         },
         .@"enum" => |info| {
-            if (info.mode != .exhaustive) @compileError(unsupported(T, path, "a non-exhaustive enum has values with no name"));
+            if (info.mode != .exhaustive) refuse(T, path);
             return switch (json) {
                 .string => |name| std.meta.stringToEnum(T, name) orelse error.InvalidEnumTag,
                 else => error.UnexpectedToken,
@@ -232,7 +300,7 @@ pub fn readValue(
             return result;
         },
         .@"struct" => |info| {
-            if (info.is_tuple) @compileError(unsupported(T, path, "tuples have no field names to key on"));
+            if (info.is_tuple) refuse(T, path);
             const object = switch (json) {
                 .object => |object| object,
                 else => return error.UnexpectedToken,
@@ -254,7 +322,7 @@ pub fn readValue(
             return result;
         },
         .@"union" => |info| {
-            if (info.tag_type == null) @compileError(unsupported(T, path, "an untagged union cannot say which field is live"));
+            if (info.tag_type == null) refuse(T, path);
             const object = switch (json) {
                 .object => |object| object,
                 else => return error.UnexpectedToken,
@@ -272,8 +340,7 @@ pub fn readValue(
             // is no other variant to fall back to.
             return error.InvalidEnumTag;
         },
-        .pointer => @compileError(pointerUnsupported(T, path)),
-        else => @compileError(unsupported(T, path, "the type has no scene representation")),
+        else => refuse(T, path),
     }
 }
 
@@ -286,10 +353,80 @@ fn pointerUnsupported(comptime T: type, comptime path: []const u8) []const u8 {
         "state belongs in the game's live entity type";
 }
 
-fn handleUnsupported(comptime path: []const u8) []const u8 {
-    return path ++ ": SlotHandle(.entity) is a live-entity handle — authored data refers to entities by EntityUuid";
-}
-
 fn unsupported(comptime T: type, comptime path: []const u8, comptime why: []const u8) []const u8 {
     return path ++ ": " ++ @typeName(T) ++ " cannot be saved in a scene — " ++ why;
+}
+
+fn expectRefused(comptime T: type, comptime needles: []const []const u8) !void {
+    const refusal = comptime unsupportedReason(T, "components");
+    const reason = refusal orelse return error.TestExpectedRefusal;
+    inline for (needles) |needle| {
+        if (std.mem.indexOf(u8, reason, needle) == null) {
+            std.debug.print("\"{s}\" does not say \"{s}\"\n", .{ reason, needle });
+            return error.TestRefusalSaysTheWrongThing;
+        }
+    }
+}
+
+/// A game's own type marked live, with JSON hooks of its own: still refused.
+const MarkedLive = struct {
+    id: u32,
+    pub const live_only = "a test's live type";
+    pub fn jsonStringify(self: MarkedLive, jws: anytype) !void {
+        try jws.write(self.id);
+    }
+    pub fn jsonParseFromValue(_: std.mem.Allocator, _: std.json.Value, _: std.json.ParseOptions) !MarkedLive {
+        return .{ .id = 0 };
+    }
+};
+
+test "a live handle is refused by its declaration, wherever it sits" {
+    try expectRefused(struct { owner: utils.SlotHandle(.entity) }, &.{ "components.owner:", "SlotMap(.entity" });
+    try expectRefused(struct { body: ?utils.SlotHandle(.body) }, &.{ "components.body:", "SlotMap(.body" });
+    try expectRefused(struct { textures: utils.BoundedArray(utils.DistinctInt(.texture, u32), 2) }, &.{ "components.textures[]:", "texture handle" });
+    try expectRefused(struct { mine: MarkedLive }, &.{ "components.mine:", "a test's live type" });
+}
+
+test "pointers and slices are refused, saying what to use instead" {
+    try expectRefused(struct { owner: *u32 }, &.{ "components.owner:", "BoundedString(N)", "EntityUuid" });
+    try expectRefused(struct { name: []const u8 }, &.{ "components.name:", "BoundedString(N)" });
+}
+
+test "an untagged union is refused" {
+    try expectRefused(struct { value: union { a: u8, b: f32 } }, &.{ "components.value:", "untagged union" });
+}
+
+test "a non-exhaustive enum is refused" {
+    try expectRefused(struct { kind: enum(u8) { a, _ } }, &.{ "components.kind:", "non-exhaustive" });
+}
+
+test "a tuple is refused" {
+    try expectRefused(struct { pair: struct { u8, u8 } }, &.{ "components.pair:", "tuples" });
+}
+
+test "a type with only one of the JSON hooks is refused" {
+    const WritesOnly = struct {
+        value: u8,
+        pub fn jsonStringify(self: @This(), jws: anytype) !void {
+            try jws.write(self.value);
+        }
+    };
+    try expectRefused(struct { half: WritesOnly }, &.{ "components.half:", "written one way and read back another" });
+}
+
+test "every kind of value a scene holds passes" {
+    const Everything = struct {
+        flag: bool,
+        count: u16,
+        scale: f32,
+        kind: enum { a, b },
+        maybe: ?i32,
+        grid: [2][3]u8,
+        nested: struct { x: f32 = 0 },
+        choice: union(enum) { none, amount: f32 },
+        name: utils.BoundedString(8),
+        list: utils.BoundedArray(EntityUuid, 4),
+        target: ?EntityUuid,
+    };
+    try std.testing.expectEqual(@as(?[]const u8, null), comptime unsupportedReason(Everything, "components"));
 }

@@ -21,6 +21,11 @@ pub fn SlotHandle(comptime tag: @EnumLiteral()) type {
         index: u32,
         generation: u32,
 
+        /// Means something only to the map in this process that issued it, so a scene refuses to hold
+        /// one, with this as the reason (`engine.scene`'s serializer reads the declaration).
+        pub const live_only = "a handle into one process's SlotMap(." ++ @tagName(tag) ++ ", …); authored data refers to " ++
+            "entities by EntityUuid and to assets by asset handle; in-play state belongs in the game's live entity type";
+
         pub fn eql(lhs: @This(), rhs: @This()) bool {
             return lhs.index == rhs.index and lhs.generation == rhs.generation;
         }

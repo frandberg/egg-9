@@ -864,9 +864,14 @@ defines **two** entity types, and `engine.scene` knows only the first:
   itself, so the serializer translates nothing, and it is what an editor needs anyway: stable across
   save, load, copy-paste, undo and prefab overrides. Live references are handles
   (`SlotHandle(.entity)`), and the two being different types is what makes mixing them a compile error.
-- **A live entity's handle in authored data is a compile error with its own message**
-  (`components.aim.owner: SlotHandle(.entity) is a live-entity handle — authored data refers to
-  entities by EntityUuid`). Without it a handle would serialize silently as `{ index, generation }`.
+- **A live handle in authored data is a compile error, by the handle's own declaration.** A type with
+  `pub const live_only` — the sentence saying why — is refused wherever it sits, JSON hooks or not:
+  `SlotHandle` declares it (live entities, physics bodies), `DistinctInt` too (every GPU and window
+  handle), and a game may mark its own types. `components.aim.owner: slot_map.SlotHandle(.entity)
+  cannot be saved in a scene — a handle into one process's SlotMap(.entity, …); authored data refers
+  to entities by EntityUuid…`. Without it a handle would serialize silently as `{ index, generation }`.
+  It was one type compared by identity, `T == EntityHandle`, which let every other live handle through
+  and had the serializer importing the entity store.
 - **Building the live world is game logic, and the engine offers no `instantiate`.** The game loads a
   `Scene`, queries it, and builds its live world. The one subtle part — reserve a live slot for every
   entity before building any, so a reference may point at an entity later in the file — is pinned by
@@ -888,8 +893,14 @@ defines **two** entity types, and `engine.scene` knows only the first:
 - `Diagnostics` exists because a Zig error carries no payload. It records the innermost failing path
   (`components.door.opens`) and the entity's uuid. Logging the path instead was not an option: an
   `.err` log fails the very tests that check those errors.
-- **Unsupported types are compile errors naming the field path**, not silent skips: untagged unions,
-  non-exhaustive enums, tuples. These cannot be unit tests in Zig; each was checked once by hand.
+- **Unsupported types are compile errors naming the field path, raised where `Scene(Components)` is
+  made**, not silent skips and not at the first `save`: live handles, pointers and slices, untagged
+  unions, non-exhaustive enums, tuples, and a type with only one of `jsonStringify` and
+  `jsonParseFromValue` (the writer keys on one, the reader on the other). **One comptime walk,
+  `serialize.unsupportedReason`, returns the sentence or `null`** — a reversal of "these cannot be unit
+  tests": as compile errors spread through the writer and the reader they could not be, since a test
+  cannot expect a compile error; returned as a value, each rule has a test that fails with the rule
+  removed. The writer and the reader raise the same sentence for a type that skipped the walk.
 - **Pointers and slices are rejected for good, and the error says what to use instead:**
   `components.owner: *u32 cannot be saved in a scene — for owned data use BoundedString(N) or
   BoundedArray(T, N); to refer to an entity use EntityUuid, to an asset an asset handle; in-play
