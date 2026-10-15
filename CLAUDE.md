@@ -772,6 +772,9 @@ after an audit of every module against it. Each move's rationale is in the `CLAU
   re-saved byte-identical, and each new test inverted once.
 
 **Next: naming and residue.**
+- **`engine.game` → `engine.applet`, and the engine's wording made neutral** — this is a
+  real-time application engine, games among its uses. Planned, not started:
+  `docs/design/applet-rename.md`.
 - **Casing:** `sprites.zig`, `tilemaps.zig`, `Platform/`, `AssetManager/`, `Resources/`, and
   PascalCase files that are namespaces (`math/Vector.zig`).
 - **Directories that no longer say what they hold:** `core/renderer/` and `vulkan/renderer/`, which
