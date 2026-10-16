@@ -7,7 +7,7 @@ pub const Shape = @import("shapes.zig").Shape;
 /// A collider resolved to world space, with bounds and point containment.
 pub const Placed = @import("shapes.zig").Placed;
 pub const Manifold = @import("narrow.zig").Manifold;
-/// The narrow phase on its own, for a game testing two shapes without a world.
+/// The narrow phase on its own, for a caller testing two shapes without a world.
 pub const collide = @import("narrow.zig").collide;
 pub const World = @import("World.zig").World;
 pub const BodyHandle = @import("World.zig").BodyHandle;

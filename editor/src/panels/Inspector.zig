@@ -126,7 +126,7 @@ fn selectionHas(document: *Document, comptime component: Scene.Component) enum {
 /// `eql`, so an unchanged name with a different undefined tail is no change.
 ///
 /// The editor's, not `engine.scene`'s, where it lived for a while: carrying one edit across a
-/// selection is how this inspector behaves, not an operation on a scene a game would make.
+/// selection is how this inspector behaves, not an operation on a scene an applet would make.
 pub fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) void {
     if (comptime isLeaf(T)) {
         if (!engine.scene.eql(T, before.*, after.*)) target.* = after.*;

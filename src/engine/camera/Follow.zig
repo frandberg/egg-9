@@ -8,8 +8,8 @@ const Follow = @This();
 /// A camera controller that follows a point — a platformer's player — with a dead zone, smoothing and
 /// optional level bounds.
 ///
-/// **A controller beside the camera, like `PanZoom`, not a camera mode.** How a camera moves is a
-/// gameplay decision; this is the one nearly every side-on game writes, and the parts that are easy to
+/// **A controller beside the camera, like `PanZoom`, not a camera mode.** How a camera moves is the
+/// applet's decision; this is the one nearly every side-on view writes, and the parts that are easy to
 /// get wrong are the same every time: smoothing that depends on the frame rate, and bounds that let
 /// the view show past the level's edge.
 ///

@@ -3,12 +3,12 @@
 //! Like `sandbox/build.zig`, built by the engine's own `build.zig` and only through its public build
 //! API — `App` and `assets` — plus `Modules` passed in where a consumer would call `b.dependency`.
 //!
-//! **An editor is built per game.** It edits a game's authored components and plays its scenes with
-//! the game's own logic, both of which are Zig code, so the game hands its module in at build time
-//! (`Project.game_module`) — the editor imports it as `game`. A schema-driven editor that could open
-//! any game's scenes without rebuilding is what scene schema export, a listed next step, would allow
-//! (playing them would still need the game). The game's registry is the editor's too, so the editor
-//! loads and draws the same atlases the game does.
+//! **An editor is built per project.** It edits an applet's authored components and plays its scenes
+//! with the applet's own logic, both of which are Zig code, so the project hands its applet module in
+//! at build time (`Project.applet_module`) — the editor imports it as `applet`. A schema-driven editor
+//! that could open any project's scenes without rebuilding is what scene schema export, a listed next
+//! step, would allow (playing them would still need the applet). The project's registry is the
+//! editor's too, so the editor loads and draws the same atlases the applet does.
 
 const std = @import("std");
 
@@ -16,16 +16,16 @@ const egg9 = @import("../build.zig");
 const App = egg9.App;
 const modules = @import("../build/internal/modules.zig");
 
-/// The game the editor is built for.
+/// The project the editor is built for.
 pub const Project = struct {
-    /// The game's name. The editor built for it is "<name> Editor" — its bundle, its window and its
-    /// settings directory — so two games' editors keep their layouts and identities apart.
+    /// The project's name. The editor built for it is "<name> Editor" — its bundle, its window and its
+    /// settings directory — so two projects' editors keep their layouts and identities apart.
     name: []const u8,
-    /// The game's bundle identifier; the editor's is it with `.editor` after.
+    /// The project's bundle identifier; the editor's is it with `.editor` after.
     bundle_identifier: []const u8,
-    /// The game type itself: the module's root file is the type, which names its `Components`. See
+    /// The applet type itself: the module's root file is the type, which names its `Components`. See
     /// `editor/CLAUDE.md` for the contract.
-    game_module: *std.Build.Module,
+    applet_module: *std.Build.Module,
     registry_path: []const u8,
     /// The scene source file opened at startup, relative to the build root. The editor saves back to
     /// it, so it is the committed source, not the built artifact.
@@ -44,8 +44,8 @@ pub fn add(
     const installation_kind = b.option(App.InstallationKind, "EDInstallKind", "How to install the Editor app") orelse .default;
     const scene_path = b.option([]const u8, "EditorScene", "Scene source file the editor opens") orelse project.scene_path;
 
-    // What the editor built for this game is called. It was "Editor", with one settings directory and
-    // one bundle identifier for every game's editor.
+    // What the editor built for this project is called. It was "Editor", with one settings directory
+    // and one bundle identifier for every project's editor.
     const editor_name = b.fmt("{s} Editor", .{project.name});
 
     // Absolute, because the editor is run from wherever `zig-out` is and must still find the source.
@@ -59,9 +59,9 @@ pub fn add(
         .{ .name = "egg-9", .module = engine_modules.engine },
         .{ .name = "application", .module = engine_modules.application },
         .{ .name = "imgui_integration", .module = engine_modules.imgui },
-        .{ .name = "game", .module = project.game_module },
+        .{ .name = "applet", .module = project.applet_module },
         // The authoring formats — the registry the asset catalog reads — which the engine facade does
-        // not re-export: a game has no use for them.
+        // not re-export: an applet has no use for them.
         .{ .name = "asset", .module = engine_modules.asset },
         // `isBoundedString` and its kin, for carrying an edit across a selection leaf by leaf.
         .{ .name = "utils", .module = engine_modules.utils },

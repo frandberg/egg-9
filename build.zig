@@ -41,11 +41,11 @@ pub fn build(b: *std.Build) void {
     const sandbox_built = sandbox.add(b, target, optimize, engine_modules);
 
     // The scene editor, built for the sandbox: it edits the sandbox's authored entities and loads its
-    // assets. See `editor/build.zig` for why an editor is built per game.
+    // assets. See `editor/build.zig` for why an editor is built per project.
     const editor_tests = editor.add(b, target, optimize, engine_modules, .{
         .name = sandbox_built.name,
         .bundle_identifier = sandbox_built.bundle_identifier,
-        .game_module = sandbox_built.game_module,
+        .applet_module = sandbox_built.game_module,
         .registry_path = sandbox_built.registry_path,
         .scene_path = sandbox_built.level_source_path,
     });

@@ -2,7 +2,7 @@ pub const WindowSystem = @import("window_system/WindowSystem.zig");
 pub const Gpu = @import("gpu/gpu.zig");
 pub const rendering = @import("renderer/rendering.zig");
 pub const Input = @import("input/Input.zig");
-/// The fold from window events to `Input`'s state. Public so a host — an editor running a game — can
+/// The fold from window events to `Input`'s state. Public so a host — an editor running an applet — can
 /// keep its own, fed with only the events meant for what it hosts.
 pub const InputState = @import("input/InputState.zig");
 pub const Assets = @import("assets/Assets.zig");

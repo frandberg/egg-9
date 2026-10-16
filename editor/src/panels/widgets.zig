@@ -1,10 +1,10 @@
-//! The editor's own inspector widgets: types whose editing needs the game's assets, which the
+//! The editor's own inspector widgets: types whose editing needs the project's assets, which the
 //! inspector (`imgui_integration.inspector`) cannot see. Handed to it as `Inspector(Widgets)`'s
-//! overrides, so a `SpriteRef` gets a picker wherever one is — the engine's `Sprite`, or inside a
-//! game's own component.
+//! overrides, so a `SpriteRef` gets a picker wherever one is — the engine's `Sprite`, or inside an
+//! applet's own component.
 //!
 //! **Picked, not typed.** A sprite used to be named by typing into a text field, and a half-typed name
-//! drew nothing until it was right; an atlas was a uuid. Both are choices among things the game's
+//! drew nothing until it was right; an atlas was a uuid. Both are choices among things the project's
 //! registry and atlases already list, so the widgets list them: atlases and tilemaps by their registry
 //! name (`Catalog`), sprites by name with a thumbnail of each. A handle the registry does not have is
 //! shown as its uuid, so a scene naming a removed asset still says what it names. A sprite or a tilemap

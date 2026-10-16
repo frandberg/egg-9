@@ -125,7 +125,7 @@ pub fn wantsKeyboard(self: *const Gui) bool {
     return ig.getIO().?.want_capture_keyboard;
 }
 
-/// Whether ImGui keeps `event` from whatever is drawn beneath it this frame — a game, a scene view.
+/// Whether ImGui keeps `event` from whatever is drawn beneath it this frame — an applet, a scene view.
 /// Forward an event to it only when this is false: what beneath receives is what a consumer without the
 /// devices ImGui wants would (`core.InputState.forwards`).
 pub fn captures(self: *const Gui, event: WindowSystem.Event) bool {

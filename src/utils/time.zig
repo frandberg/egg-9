@@ -3,7 +3,7 @@ const std = @import("std");
 /// A time step as fractional seconds — what per-second rates (`speed * dt`) want.
 ///
 /// `onUpdate` receives a `std.Io.Duration`, which is integer nanoseconds and correct for the loop's
-/// own bookkeeping. Every rate in game code is per second, though, so every app was writing the same
+/// own bookkeeping. Every rate in applet code is per second, though, so every app was writing the same
 /// two-line conversion. Through `f64` because a nanosecond count is not exact in an `f32` mantissa past
 /// about 16 ms, and the result is `f32` because that is what the maths it feeds is in.
 pub fn seconds(step: std.Io.Duration) f32 {

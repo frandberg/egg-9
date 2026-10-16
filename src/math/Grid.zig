@@ -4,7 +4,7 @@
 //! or mirrored grid answers the same questions.
 //!
 //! **Maths, below every system that has a grid.** A tilemap is drawn by the renderer and collided by
-//! physics, and a game asks it for the tile under the player; each of them places cells, so where a
+//! physics, and an applet asks it for the tile under the player; each of them places cells, so where a
 //! cell is is answered here, once, rather than by one of them for the others.
 
 const Vector = @import("Vector.zig");

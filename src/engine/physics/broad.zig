@@ -206,7 +206,7 @@ fn bruteForce(allocator: std.mem.Allocator, bounds: []const math.AABB2f, out: *s
 }
 
 test "a carried order gives the same pairs as a fresh sort, frame after frame" {
-    // Bodies drift a little each frame, as in a running game, so the carried order goes slightly out
+    // Bodies drift a little each frame, as in a running world, so the carried order goes slightly out
     // of date every time and the insertion sort repairs it. Every frame must match brute force.
     const allocator = std.testing.allocator;
     var prng: std.Random.DefaultPrng = .init(0xc04e);

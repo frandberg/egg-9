@@ -3,5 +3,5 @@ pub const Orthographic = @import("Orthographic.zig");
 /// the camera.
 pub const PanZoom = @import("PanZoom.zig");
 /// An opt-in follow controller for `Orthographic`: dead zone, frame-rate-independent smoothing and
-/// level bounds. What a side-on game's camera wants.
+/// level bounds. What a side-on view's camera wants.
 pub const Follow = @import("Follow.zig");

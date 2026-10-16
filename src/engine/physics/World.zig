@@ -16,13 +16,13 @@ const scale = math.Vector.mulScalar;
 pub const Kind = enum {
     /// Never moves. The level.
     static,
-    /// Moved only as the game says, never by contacts: its mass is infinite by kind, so it pushes
+    /// Moved only as its owner says, never by contacts: its mass is infinite by kind, so it pushes
     /// dynamic bodies and is never pushed. Two ways to move one:
     /// - **set its `velocity`**, and `step` moves it — a moving platform, a door. The solver knows
     ///   where it is going, so what it carries or shoves moves with it;
     /// - **move it yourself** — `World.moveAndSlide` for a character, or `setTransform` to teleport.
     ///   `moveAndSlide` leaves `velocity` at zero, since the motion has already happened.
-    /// A player is usually this, because physically correct motion feels wrong to play; the game owns
+    /// A player is usually this, because physically correct motion feels wrong to play; the caller owns
     /// its movement and asks the world what is in the way.
     kinematic,
     /// Moved by `World.step`: gravity, velocity, and contacts pushing it out. Crates, debris.
@@ -33,30 +33,30 @@ pub const Kind = enum {
 const BodyDesc = @import("BodyDesc.zig");
 const debug_draw = @import("debug_draw.zig");
 
-/// A body's identity in a `World`. Its own tag, so a body handle and a game's entity handle
+/// A body's identity in a `World`. Its own tag, so a body handle and the caller's entity handle
 /// (`SlotHandle(.entity)`) cannot be passed for one another.
 pub const BodyHandle = utils.SlotHandle(.body);
 
 /// A 2D physics world: bodies with shapes, the contacts between them, and the step that moves them.
 ///
-/// **One call by default, two phases when the game needs a say.** `step(dt)` is `predictContacts`,
-/// then `solve`. A game with a rule of its own — a door that lets one team through,
+/// **One call by default, two phases when the caller needs a say.** `step(dt)` is `predictContacts`,
+/// then `solve`. A caller with a rule of its own — a door that lets one team through,
 /// a platform that ignores a body for a moment — calls the phases itself and clears
 /// `Contact.enabled` on the contacts it wants ignored before `solve`. No callback per pair: the
-/// rule is ordinary game code over an array, with all of the game's state in reach.
+/// rule is ordinary code over an array, with all of the caller's state in reach.
 ///
 /// **Common rules are data, not hooks**: `Kind`, `sensor`, `one_way`, layer masks. They keep the
 /// solver a plain loop.
 ///
 /// **Bodies do not rotate under dynamics yet.** A dynamic body has linear velocity only; its rotation
-/// is whatever the game sets. The narrow phase's one normal and depth per pair is exactly what that
+/// is whatever the caller sets. The narrow phase's one normal and depth per pair is exactly what that
 /// needs — rotation needs contact *points*, inertia and warm starting, and comes with them.
 ///
 /// **A subsystem-local store**, per the root `CLAUDE.md`'s principle: the world keeps its own copy of
-/// each body's position and shape, and the game writes positions in (`setTransform`) each frame from
-/// whatever owns them. A world reading an entity store directly would tie physics to one game's entity
-/// layout; this way a body is a body whatever the game's entities look like. `User` is what the game
-/// wants back with a contact — usually its entity's handle — so it never needs a reverse map.
+/// each body's position and shape, and the caller writes positions in (`setTransform`) each frame from
+/// whatever owns them. A world reading an entity store directly would tie physics to one entity
+/// layout; this way a body is a body whatever the caller's entities look like. `User` is what the
+/// caller wants back with a contact — usually its entity's handle — so it never needs a reverse map.
 pub fn World(comptime User: type) type {
     return struct {
         const Self = @This();
@@ -106,7 +106,7 @@ pub fn World(comptime User: type) type {
         pub const Contact = struct {
             a: BodyHandle,
             b: BodyHandle,
-            /// `a`'s and `b`'s `user` values, copied, so a game handling a contact need not look the
+            /// `a`'s and `b`'s `user` values, copied, so a caller handling a contact need not look the
             /// bodies back up.
             users: [2]User,
             /// Unit vector from `a` toward `b`.
@@ -115,12 +115,12 @@ pub fn World(comptime User: type) type {
             /// positive — touching is not a contact. From `predictContacts` it may be zero or negative:
             /// the gap of a speculative contact.
             depth: f32,
-            /// Cleared by the game between `predictContacts` and `solve` to have this contact ignored.
-            /// `solve` clears it too, on a one-way contact it lets through, so the game can see which.
+            /// Cleared by the caller between `predictContacts` and `solve` to have this contact ignored.
+            /// `solve` clears it too, on a one-way contact it lets through, so the caller can see which.
             enabled: bool = true,
 
             /// Whether the pair actually overlaps, rather than being a speculative contact — close
-            /// enough that it could meet within the step. A game reacting to touches filters on this.
+            /// enough that it could meet within the step. A caller reacting to touches filters on this.
             pub fn touching(self: Contact) bool {
                 return self.depth > 0;
             }
@@ -165,7 +165,7 @@ pub fn World(comptime User: type) type {
         allocator: std.mem.Allocator,
         bodies: utils.SlotMap(.body, Body),
         /// World units per second squared. Down, at a rate that reads as Earth when a unit is a metre;
-        /// a game whose unit is a tile will want its own.
+        /// a world whose unit is a tile will want its own.
         gravity: Vec2f = .{ .x = 0, .y = -9.8 },
         /// **The accuracy knob.** `solve` splits each step into this many sub-steps, each integrating
         /// and solving every contact again. More holds tall stacks firmer and resolves fast chains more
@@ -292,7 +292,7 @@ pub fn World(comptime User: type) type {
             return self.bodies.count();
         }
 
-        /// Move a body to where its owner now is. Takes a `Transform2D` because that is what a game's
+        /// Move a body to where its owner now is. Takes a `Transform2D` because that is what an owner's
         /// sprites already hold; only the translation's xy and the rotation are used — a quad's scale is
         /// its drawn size, not the collider's, and the entity's own scale was applied when the body was
         /// made (`addFromDesc`).
@@ -304,10 +304,10 @@ pub fn World(comptime User: type) type {
 
         /// Every overlapping pair of bodies whose layers allow it, sorted by `(a, b)` handle index.
         /// Valid until the next call; the world reuses the storage. Detection only: overlaps, never
-        /// near misses — what a game asking "what touches what" wants.
+        /// near misses — what a caller asking "what touches what" wants.
         ///
         /// Recomputed from scratch each call rather than tracked across calls, so there is no
-        /// begin/stay/end bookkeeping to go stale when a body is moved by hand. A game that wants
+        /// begin/stay/end bookkeeping to go stale when a body is moved by hand. A caller that wants
         /// "started touching" events diffs two calls' results — the sort order is what makes that a
         /// linear merge.
         pub fn findContacts(self: *Self) ![]Contact {
@@ -500,7 +500,7 @@ pub fn World(comptime User: type) type {
 
                 for (0..@max(self.solver_iterations, 1)) |_| self.solveContacts(h, true);
 
-                // Kinematic bodies too: their velocity is the game's instruction for this step.
+                // Kinematic bodies too: their velocity is the owner's instruction for this step.
                 it = self.bodies.iterator();
                 while (it.next()) |entry| {
                     const body = entry.value;
@@ -732,7 +732,7 @@ pub fn World(comptime User: type) type {
         }
 
         /// Append to `hits` every body containing `point` whose layer is in `mask`, in handle order.
-        /// What an editor's click-to-select or a game's mouse picking wants; ordering by depth is the
+        /// What an editor's click-to-select or an applet's mouse picking wants; ordering by depth is the
         /// caller's, since the world has no notion of draw order.
         /// `allocator` is the one `hits` was built with, which need not be the world's.
         pub fn queryPoint(self: *Self, allocator: std.mem.Allocator, point: Vec2f, mask: Layers, hits: *std.ArrayList(BodyHandle)) !void {

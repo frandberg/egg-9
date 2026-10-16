@@ -12,7 +12,7 @@ pub const Kind = enum {
     /// A sprite sheet: one page image plus named regions, in Aseprite/TexturePacker JSON. One asset
     /// rather than a texture plus a layout referencing it — see `atlas.zig`.
     atlas,
-    /// Authored entities, in `engine.scene`'s JSON format. Read by the game as bytes; see `scene.zig`.
+    /// Authored entities, in `engine.scene`'s JSON format. Read by the applet as bytes; see `scene.zig`.
     scene,
     /// A grid of atlas sprites, in `tilemap.zig`'s format. Parsed by the build and the loader alike.
     tilemap,

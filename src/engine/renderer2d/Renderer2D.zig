@@ -19,7 +19,7 @@ const Renderer2D = @This();
 /// **It owns the whole chain, privately.** The background clears the scene and draws first; the
 /// sprites load what it drew and clear depth; the blit samples the result into the output. Each pass
 /// is correct only with every clear and load agreeing, which is why none of them is public: they
-/// exist to make this frame, and a game wanting a different frame is a different renderer, built on
+/// exist to make this frame, and an applet wanting a different frame is a different renderer, built on
 /// the same interface (the device's global tables, `Frame`, `CommandBuffer`).
 ///
 /// **It is handed its output each frame and sizes itself from it.** A window's surface, an editor

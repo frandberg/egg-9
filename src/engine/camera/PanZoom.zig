@@ -8,7 +8,7 @@ const PanZoom = @This();
 
 /// A pan-and-zoom controller for an `Orthographic` camera: held keys pan, the scroll wheel zooms.
 ///
-/// **Opt-in, and separate from the camera.** A camera is a view; how it moves is a gameplay decision
+/// **Opt-in, and separate from the camera.** A camera is a view; how it moves is the applet's decision
 /// — a platformer follows the player, a strategy game pans at the screen edge. This is the
 /// controller a debug view, a sandbox or an editor viewport wants, so it is offered rather than
 /// built in. Every field has a default, so `.{}` is a working controller.

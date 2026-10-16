@@ -70,7 +70,7 @@ pub fn add(
     });
 
     // The game, apart from the program: what the shell below runs, and what the editor hosts to play
-    // the scene it is editing. See `engine.game`.
+    // the scene it is editing. See `engine.applet`.
     const game_module = b.createModule(.{
         .root_source_file = b.path("sandbox/src/game/Game.zig"),
         .target = target,

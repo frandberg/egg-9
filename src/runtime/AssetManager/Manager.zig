@@ -45,9 +45,9 @@ const LoadedAtlas = struct {
 /// A loaded asset and the number of loads not yet balanced by an `unload`.
 ///
 /// **Counted, because two owners can hold one asset without knowing about each other.** An editor
-/// hosting a game is the case that forced it: both resolve sprites from the same atlas through their
-/// own `AtlasSet`s, and when the game stopped, its `deinit` destroyed the page the editor was still
-/// drawing with. Neither side can know about the other — the game is written to run alone — so the
+/// hosting an applet is the case that forced it: both resolve sprites from the same atlas through their
+/// own `AtlasSet`s, and when the applet stopped, its `deinit` destroyed the page the editor was still
+/// drawing with. Neither side can know about the other — the applet is written to run alone — so the
 /// manager, the one place both go through, keeps the count.
 const Counted = struct {
     references: u32,
@@ -61,7 +61,7 @@ const Loaded = union(asset.Kind) {
     shader: Gpu.Pipeline.ShaderCode,
     atlas: LoadedAtlas,
     /// The scene file as authored, owned by the manager's allocator. Kept resident until `unload`
-    /// like shader code: `Scene.parse` copies everything out, so a game done with the bytes unloads
+    /// like shader code: `Scene.parse` copies everything out, so an applet done with the bytes unloads
     /// them, and one that wants to re-parse (or, later, hot-reload) keeps them.
     scene: []const u8,
     tilemap: LoadedTilemap,
@@ -405,7 +405,7 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Reads a scene file's bytes. Counted, like `loadTexture`, and works without a GPU. Parsing them is the
-        /// engine's job (`engine.scene.Scene(Authored).parse`), since only the game's authored type
+        /// engine's job (`engine.scene.Scene(Authored).parse`), since only the applet's authored type
         /// says what the fields are — `core`, and so this loader, cannot see it.
         pub fn loadScene(self: *Self, handle: asset.SceneHandle) !void {
             const asset_handle: asset.Handle = .{ .scene = handle };
@@ -480,7 +480,7 @@ pub fn Manager(comptime config: Config) type {
             self.release(removed.value.resource);
         }
 
-        /// This manager as the `core.Assets` an app or a game sees. Holds `self`, so it is valid while
+        /// This manager as the `core.Assets` an app or an applet sees. Holds `self`, so it is valid while
         /// the manager does not move — the runtime keeps it in place for its whole life.
         ///
         /// **The adapter lives here rather than in the runtime**, which used to erase the *runtime* and

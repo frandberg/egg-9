@@ -1,12 +1,12 @@
 //! The engine's surface (root `CLAUDE.md`, Structure: a namespace mirrors the tree). Three kinds of
 //! entry and nothing else:
 //!
-//! - **the lower modules a game uses, forwarded whole** — `math`, `utils`, the `asset` vocabulary — so
-//!   a game imports `egg-9` alone;
+//! - **the lower modules an applet uses, forwarded whole** — `math`, `utils`, the `asset` vocabulary — so
+//!   an applet imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`;
 //! - **one entry per engine system**, each its directory's namespace or the one type it exists for —
-//!   `AssetSet`, `camera`, `renderer2d`, `scene`, `physics`, `game`.
+//!   `AssetSet`, `camera`, `renderer2d`, `scene`, `physics`, `applet`.
 //!
 //! One spelling per thing: a colour is `math.Color`, a frame `rendering.Frame`, a live-entity map
 //! `utils.SlotMap`. The root used to restate those flat beside their namespaces, and carried
@@ -16,11 +16,11 @@ const Core = @import("core");
 const asset_module = @import("asset");
 
 pub const math = @import("math");
-/// Containers and identity a game's data is built from — `SlotMap` for live entities,
+/// Containers and identity an applet's data is built from — `SlotMap` for live entities,
 /// `BoundedString`/`BoundedArray` for authored fields that would otherwise be slices, `Uuid` — and
 /// `time.seconds` for per-second rates. See `src/utils/`.
 pub const utils = @import("utils");
-/// The asset vocabulary a game uses: handles, kinds and the formats it reads — atlas layouts, tilemaps,
+/// The asset vocabulary an applet uses: handles, kinds and the formats it reads — atlas layouts, tilemaps,
 /// the shader and texture metadata.
 ///
 /// No `Manager` and no `Config`, deliberately: the loader is a *runtime* service, reached through
@@ -44,18 +44,18 @@ pub const asset = struct {
 };
 
 pub const WindowSystem = Core.WindowSystem;
-/// The polled input state `ctx.input()` returns, and what a hosted game's `update` is handed. Exported
-/// because engine APIs take it (`camera.PanZoom.update`) and a game passing it to its own functions has
+/// The polled input state `ctx.input()` returns, and what a hosted applet's `update` is handed. Exported
+/// because engine APIs take it (`camera.PanZoom.update`) and an applet passing it to its own functions has
 /// to name it.
 pub const Input = Core.Input;
-/// The fold from window events to an `Input`. A host keeps one to give a game only the events meant for
+/// The fold from window events to an `Input`. A host keeps one to give an applet only the events meant for
 /// it — the editor, while it plays the scene.
 pub const InputState = Core.InputState;
 pub const Gpu = Core.Gpu;
 /// Frame-scoped recording: `Frame`, `CommandBuffer`, `RenderPass`, `RenderTarget`.
 pub const rendering = Core.rendering;
-/// The asset service: what a game is handed as `game.Services.assets` and an app reaches through
-/// `ctx.assets()`. An interface, so a host can hand its game one over its own — the editor serves the
+/// The asset service: what an applet is handed as `applet.Services.assets` and an app reaches through
+/// `ctx.assets()`. An interface, so a host can hand its applet one over its own — the editor serves the
 /// tilemaps it is painting this way. A loaded atlas is `Assets.Atlas`, a texture `Assets.Texture`.
 pub const Assets = Core.Assets;
 
@@ -79,15 +79,15 @@ pub const renderer2d = struct {
     /// physics' (`physics.tilemap`).
     pub const tilemap = @import("renderer2d/tilemap/tilemaps.zig");
 };
-/// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
+/// Authored scene data — an applet-defined entity type keyed by uuid — and the JSON format it is saved
 /// and loaded in. See `scene/scene.zig` for the authored/live split.
 pub const scene = @import("scene/scene.zig");
 /// 2D collision: colliders, a `World` of bodies, the contacts between them, and the components it
 /// consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
-/// A game as a piece a host runs: the interface a game implements, the `Services` it is handed, and
-/// what it may ask of its host. See `game/game.zig`.
-pub const game = @import("game/game.zig");
+/// An applet, the piece a host runs: the interface an applet implements, the `Services` it is handed,
+/// and what it may ask of its host. See `applet/applet.zig`.
+pub const applet = @import("applet/applet.zig");
 
 test {
     // Zig collects tests only from files the root pulls in — without this the binary builds,
@@ -115,5 +115,5 @@ test {
     _ = @import("camera/Follow.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics/physics.zig");
-    _ = @import("game/game.zig");
+    _ = @import("applet/applet.zig");
 }

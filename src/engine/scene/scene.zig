@@ -1,6 +1,6 @@
-//! Scenes: a game's **authored** entities, and the JSON format they are saved and loaded in.
+//! Scenes: an applet's **authored** entities, and the JSON format they are saved and loaded in.
 //!
-//! An authored entity is a **uuid plus components**, at most one of each type. The game declares
+//! An authored entity is a **uuid plus components**, at most one of each type. The applet declares
 //! which components exist as a struct type — field name for the key on disk, field type for the
 //! component — mixing the engine's (`Transform`, `Name`, `engine.renderer2d.sprite.Sprite`, `physics.BodyDesc`,
 //! `renderer2d.tilemap.Tilemap`) with its own:
@@ -15,7 +15,7 @@
 //! var level = try engine.scene.Scene(Components).loadAsset(gpa, assets, asset_names.level);
 //! ```
 //!
-//! This is the authored side only, and it is **not a runtime ECS**. A game defines two entity types,
+//! This is the authored side only, and it is **not a runtime ECS**. An applet defines two entity types,
 //! and this namespace knows only the first:
 //!
 //! - **Authored** — these components: plain data, what a level file holds and what an editor edits.
@@ -23,12 +23,12 @@
 //!   colour to pick, a tilemap to paint — where a fat struct only had field names. Entities refer to
 //!   each other by `EntityUuid`, in memory as well as on disk, so there is nothing to translate when
 //!   saving.
-//! - **Live** — whatever the game plays with: a fat struct, pointers, handles into systems, caches, a
+//! - **Live** — whatever the applet works with: a fat struct, pointers, handles into systems, caches, a
 //!   layout of its own choosing, in a `SlotMap(.entity, …)` or anything else. The engine never sees it.
 //!
-//! Turning one into the other is game logic. The game loads a `Scene`, queries it, and builds its live
+//! Turning one into the other is applet logic. The applet loads a `Scene`, queries it, and builds its live
 //! world — the `src/runtime/` module plays no part, and the engine offers no `instantiate`, because
-//! what an authored entity becomes is the decision the game exists to make. The "a live world is
+//! what an authored entity becomes is the decision the applet exists to make. The "a live world is
 //! built from a loaded scene" test in `scene_test.zig` is the pattern, including the one subtle part:
 //! reserve a live slot for every entity before building any, so a reference may point at an entity
 //! later in the file.
@@ -36,9 +36,9 @@
 //! This is Handmade Hero's stored/sim entity split: compact stored entities, unpacked into the form
 //! the frame works on, references remapped on the way.
 //!
-//! A scene reaches a game as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes —
+//! A scene reaches an applet as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes —
 //! `Scene.loadAsset` is the one-call path, `parse` the primitive under it. Bytes because `core.Assets`
-//! cannot see this module, and because only the game's `Components` say what the fields are.
+//! cannot see this module, and because only the applet's `Components` say what the fields are.
 
 const std = @import("std");
 const math = @import("math");
@@ -64,7 +64,7 @@ pub const EntityUuid = utils.Uuid(.entity);
 
 /// The `"format"` every scene file carries, so a file that is merely JSON is rejected by name.
 pub const format_name = "egg9.scene";
-/// The engine's format version: 2 since entities became components. A game's own schema is not
+/// The engine's format version: 2 since entities became components. An applet's own schema is not
 /// versioned here — it evolves through component and field names and defaults, which is what
 /// `load`'s missing/unknown rules are for.
 pub const format_version = 2;
@@ -110,7 +110,7 @@ pub const Name = utils.BoundedString(32);
 
 pub const SaveError = serialize.WriteError || std.mem.Allocator.Error;
 
-/// A game's authored entities: an entity set keyed by uuid, and one sparse map per component type.
+/// An applet's authored entities: an entity set keyed by uuid, and one sparse map per component type.
 ///
 /// `Components` is a struct type whose fields are the components: the field name is the key on disk
 /// and in every call here (`get(id, .transform)`), the field type the component. A struct rather than
@@ -243,7 +243,7 @@ pub fn Scene(comptime Components: type) type {
         /// Take an entity and every component it has out of the scene.
         ///
         /// References to it elsewhere in the scene are left as they are: whether they still name
-        /// something is the game's question when it builds its live world, and an editor's when it
+        /// something is the applet's question when it builds its live world, and an editor's when it
         /// deletes.
         pub fn destroy(self: *Self, uuid: EntityUuid) bool {
             inline for (names) |name| _ = @field(self.maps, name).orderedRemove(uuid);
@@ -320,7 +320,7 @@ pub fn Scene(comptime Components: type) type {
         }
 
         /// `query` through a `*const Scene`, yielding `*const` components: the same walk for a reader
-        /// that may not edit — a game building its live world from a scene its host lent it.
+        /// that may not edit — an applet building its live world from a scene its host lent it.
         pub fn constQuery(self: *const Self, comptime wanted: []const Component) ConstQuery(wanted) {
             return .{ .scene = self };
         }
@@ -456,7 +456,7 @@ pub fn Scene(comptime Components: type) type {
         /// handle to authored entities, in one call.
         ///
         /// `parse` stays the primitive, and takes bytes so this module does not depend on the asset
-        /// service. This exists because every game wrote the same seven lines around it: load,
+        /// service. This exists because every applet wrote the same seven lines around it: load,
         /// parse, unload, and — the part that earns a helper — turn a failure into a log line that
         /// names the field and the entity, since a bare `error.MissingField` is useless in a real
         /// file.
@@ -486,7 +486,7 @@ pub fn Scene(comptime Components: type) type {
         ///
         /// One pass: references are uuids and are read as themselves, so there is nothing to resolve
         /// against the rest of the file. A component key `Components` does not have is ignored, by the
-        /// same rule as an unknown field: removing a component type from a game must not turn every
+        /// same rule as an unknown field: removing a component type from an applet must not turn every
         /// level into a migration.
         pub fn load(allocator: std.mem.Allocator, reader: *std.Io.Reader, diagnostics: ?*Diagnostics) !Self {
             var arena_state = std.heap.ArenaAllocator.init(allocator);

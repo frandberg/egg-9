@@ -9,6 +9,6 @@
 //! which this directory cannot import (it is pure `std`, and that module needs `utils`), and
 //! restating the check here would make a second definition of it. A malformed scene fails at
 //! `Scene.parse`, where `Diagnostics` names the field and the entity — a better error than a build
-//! could give, since only the game's authored type knows what the fields should be.
+//! could give, since only the applet's authored type knows what the fields should be.
 
 pub const MetaData = struct {};

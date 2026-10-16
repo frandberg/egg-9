@@ -1,5 +1,5 @@
 //! The tilemaps the editor draws and paints, each read from its **source** file — and served, edits
-//! included, to whatever the editor hands an `Assets`: its own drawing, and the game it plays.
+//! included, to whatever the editor hands an `Assets`: its own drawing, and the applet it plays.
 //!
 //! **Seeded from the source, not the loaded artifact.** The artifact is whatever the last build made;
 //! the source may have changed since. Painting on the artifact and saving would write that stale copy
@@ -7,13 +7,13 @@
 //! and from then on what the viewport shows, what the brush paints, what Play runs and what Save writes
 //! are the same cells.
 //!
-//! **Served, not pushed** (`assets`). The editor's drawing and the game it hosts read tilemaps through
+//! **Served, not pushed** (`assets`). The editor's drawing and the applet it hosts read tilemaps through
 //! an `Assets` over the runtime's whose `tilemap` answers from here for every map read from its source,
 //! and forwards everything else — loads and unloads included, so the counting is the runtime's as
 //! before. It replaced `AssetEdits.replaceTilemap`, which overwrote the loaded asset in the runtime's
 //! manager: an interface in `core`, an implementation in the runtime and a sync step here, so that a
 //! shared, counted asset could change under every holder. Now loaded assets are immutable, and the
-//! host decides what its game sees, as it already does for input.
+//! host decides what its applet sees, as it already does for input.
 //!
 //! **Each map has a revision**, bumped by every change — a paint, an undo, a re-read — which is how
 //! anything built from its cells (the scene view's tile quads) knows to rebuild, with no notification

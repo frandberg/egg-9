@@ -1,7 +1,7 @@
 //! Generational slot maps: values behind handles that miss once their value is gone, instead of
 //! reaching whatever took its slot.
 //!
-//! **One container where there were three.** A game's live entities (`EntityStore`), the physics
+//! **One container where there were three.** An applet's live entities (`EntityStore`), the physics
 //! world's bodies and the Vulkan backend's staged writes each had one, the second built on the first
 //! with conversions back and forth so its handles could be a type of their own, the third written out
 //! again by hand. A tag makes a distinct handle type without a second container: `SlotHandle(.body)`
@@ -24,7 +24,7 @@ pub fn SlotHandle(comptime tag: @EnumLiteral()) type {
         /// Means something only to the map in this process that issued it, so a scene refuses to hold
         /// one, with this as the reason (`engine.scene`'s serializer reads the declaration).
         pub const live_only = "a handle into one process's SlotMap(." ++ @tagName(tag) ++ ", …); authored data refers to " ++
-            "entities by EntityUuid and to assets by asset handle; in-play state belongs in the game's live entity type";
+            "entities by EntityUuid and to assets by asset handle; in-play state belongs in a live entity type";
 
         pub fn eql(lhs: @This(), rhs: @This()) bool {
             return lhs.index == rhs.index and lhs.generation == rhs.generation;

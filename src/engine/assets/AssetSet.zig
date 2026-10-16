@@ -13,9 +13,9 @@
 //! errdefer. The rules are the kind-independent ones the count imposes, so they are written once:
 //! - **A reference is recorded only once its load succeeded**, and given back on a later failure only
 //!   then. Unloading after a failed load would give back *another owner's* reference — the editor's,
-//!   while it hosts a game — and free an asset still in use.
-//! - **The getters answer for what this set holds, never for what is loaded.** A map a hosted game
-//!   loaded is gone when the game unloads it, so "is it loaded?" says nothing about whether this owner
+//!   while it hosts an applet — and free an asset still in use.
+//! - **The getters answer for what this set holds, never for what is loaded.** A map a hosted applet
+//!   loaded is gone when the applet unloads it, so "is it loaded?" says nothing about whether this owner
 //!   may rely on it; the editor's own check once made exactly that mistake.
 
 const std = @import("std");

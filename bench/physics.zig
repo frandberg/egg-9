@@ -3,7 +3,7 @@
 //! Times `World.findContacts` at several body counts in two scenes:
 //!
 //! - **static** — the same world queried repeatedly;
-//! - **moving** — every body drifts a little between queries, as in a running game. This is the case
+//! - **moving** — every body drifts a little between queries, as in a running world. This is the case
 //!   temporal coherence is about: bodies barely move between frames, so last frame's sort order is
 //!   nearly right;
 //! - **step @N** — the same bodies made dynamic, with their drift as velocity and no gravity, timed
@@ -81,7 +81,7 @@ pub fn main(init: std.process.Init) !void {
 
         var moving_total: u64 = 0;
         for (0..moving_frames) |_| {
-            // Moving the bodies is the game's work, not the query's, so it is outside the timing.
+            // Moving the bodies is the caller's work, not the query's, so it is outside the timing.
             for (handles, velocities) |handle, velocity| {
                 const body = world.get(handle).?;
                 body.position.x += velocity.x;

@@ -1,23 +1,23 @@
 //! The editor's view of the scene it edits: what each entity draws, the rectangle it covers, what it
 //! collides with, and which one is under a point — read from the authored components every frame,
-//! since the editor shows the scene without running its game.
+//! since the editor shows the scene without running its applet.
 //!
 //! **The editor's, not the engine's.** It lived in the engine as `engine.SceneDrawing`, on the argument
-//! that anything showing a scene without its game would want it. But what it does is interpret the
-//! scene a second time, imitating the game's interpretation, and the picking, outlining and caching on
-//! top are editor choices; nothing a game does needs it. It is built on the per-component engine
+//! that anything showing a scene without its applet would want it. But what it does is interpret the
+//! scene a second time, imitating the applet's interpretation, and the picking, outlining and caching on
+//! top are editor choices; nothing an applet does needs it. It is built on the per-component engine
 //! functions every host shares — `renderer2d.sprite` resolution, `renderer2d.tilemap.buildQuads`,
 //! `physics.tilemap.bodies`, `math.Grid`, `BodyDesc.placed`.
 //!
-//! **Stacked as a game stacks them, with nothing to imitate.** Which of two things at one depth is on
+//! **Stacked as an applet stacks them, with nothing to imitate.** Which of two things at one depth is on
 //! top is the renderer's key (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below
 //! a sprite), then submission order, and each kind is walked in scene order — uuid order, which every
-//! `Scene` is kept in, as a game walking its scene does. It used to be a convention instead: tilemaps
-//! handed over before sprites, here and in a game alike, kept in step by hand.
+//! `Scene` is kept in, as an applet walking its scene does. It used to be a convention instead: tilemaps
+//! handed over before sprites, here and in an applet alike, kept in step by hand.
 //!
 //! The engine's components are found by type (`components.zig`): a `Transform` is required; `Sprite`
 //! and `Tilemap` are drawn, and `physics.BodyDesc` and `TilemapCollider` outlined and collided, when the
-//! game has them. Assets come from an `AssetSet` the caller passes in on each call.
+//! applet has them. Assets come from an `AssetSet` the caller passes in on each call.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -73,7 +73,7 @@ pub fn SceneDrawing(comptime Components: type) type {
         pub const TileBodies = struct {
             component: TilemapCollider,
             transform: scene.Transform,
-            /// Where the bodies the game would make for it collide (`physics.tilemap.bodies`).
+            /// Where the bodies the applet would make for it collide (`physics.tilemap.bodies`).
             bodies: []physics.Placed = &.{},
             failure: ?anyerror = null,
             revision: u32,
@@ -233,7 +233,7 @@ pub fn SceneDrawing(comptime Components: type) type {
             return topmost.best;
         }
 
-        /// Where an entity collides, as the shapes the game's bodies would have: its `body`, and its
+        /// Where an entity collides, as the shapes the applet's bodies would have: its `body`, and its
         /// tilemap collider's merged boxes. Appended to `out`.
         pub fn colliders(self: *Self, of: *const Scene, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) !void {
             const entity = of.entity(uuid) orelse return;
@@ -311,7 +311,7 @@ test "each kind is walked in uuid order" {
     try authored.put(testUuid(1), .{ .transform = transform, .sprite = sprite });
 
     // Submission order is the tie-break left after depth and `sort_order`, which only ever falls
-    // between two of a kind: so each kind must come in the order a game walking the scene meets it.
+    // between two of a kind: so each kind must come in the order an applet walking the scene meets it.
     var sprites: std.ArrayList(u8) = .empty;
     defer sprites.deinit(std.testing.allocator);
     var maps: std.ArrayList(u8) = .empty;

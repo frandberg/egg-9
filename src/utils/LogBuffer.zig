@@ -1,4 +1,4 @@
-//! The last lines a program logged — what a log panel, an in-game console or a crash report shows.
+//! The last lines a program logged — what a log panel, an in-app console or a crash report shows.
 
 const std = @import("std");
 

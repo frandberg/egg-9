@@ -169,7 +169,7 @@ fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []cons
 }
 
 /// Parses a tilemap at configure time, so a malformed one fails `zig build` with the format's own
-/// error name rather than failing the game at load. The format is pure `std` (`format/tilemap.zig`),
+/// error name rather than failing the applet at load. The format is pure `std` (`format/tilemap.zig`),
 /// which is what lets the build check it at all — unlike a scene, whose format is the engine's. The
 /// sprite names are not checked here: that needs the atlas's layout, and a tilemap names its atlas by
 /// uuid, which only the registry tool resolves.
@@ -299,7 +299,7 @@ pub fn createManifest(
 ///     .root_source_file = assets.assetNames(b, tools.asset_tool, registry_path),
 ///     .imports = &.{.{ .name = "asset", .module = asset_module }},
 /// });
-/// game_module.addImport("asset_names", asset_names);
+/// applet_module.addImport("asset_names", asset_names);
 /// app_module.addImport("asset_names", asset_names);
 /// ```
 /// Make it **one** module and import that wherever it is needed: two `addAnonymousImport`s of this

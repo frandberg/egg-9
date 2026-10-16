@@ -30,7 +30,7 @@ allocator: std.mem.Allocator,
 io: std.Io,
 /// The window whose system clipboard copied entities go through.
 system_clipboard: struct { window_system: engine.WindowSystem.Context, window: engine.WindowSystem.WindowHandle },
-/// Where each tilemap's source is: the game's registry.
+/// Where each tilemap's source is: the project's registry.
 catalog: *const Catalog,
 status: *Status,
 /// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
@@ -172,7 +172,7 @@ pub fn save(self: *Document) !void {
         self.status.set("save failed: {t}", .{err});
         return;
     };
-    // Every painted map to its source, which the next build turns into the artifact the game ships.
+    // Every painted map to its source, which the next build turns into the artifact the project ships.
     var maps_saved: usize = 0;
     for (self.tile_edits.maps.values()) |held| {
         const map = held orelse continue;
@@ -280,7 +280,7 @@ pub fn endStroke(self: *Document) !void {
 }
 
 /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
-/// `zig build` turns it into the artifact the game loads.
+/// `zig build` turns it into the artifact the applet loads.
 pub fn readScene(allocator: std.mem.Allocator, io: std.Io) !Scene {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, options.scene_path, allocator, .limited(16 << 20));
     defer allocator.free(bytes);

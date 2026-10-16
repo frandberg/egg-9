@@ -125,7 +125,7 @@ test "two owners of one asset: it outlives the first to unload and goes with the
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    // An editor holds the tilemap; a game it hosts loads it too, and stops first.
+    // An editor holds the tilemap; an applet it hosts loads it too, and stops first.
     try manager.loadTilemap(ground);
     const editors = manager.tilemap(ground).?;
     try manager.loadTilemap(ground);

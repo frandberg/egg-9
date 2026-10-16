@@ -1,6 +1,6 @@
 //! The sandbox's game: a small platformer over a scene of components.
 //!
-//! A game, not a program (`engine.game`): it is handed services, input and an output, and never makes
+//! A game, and to the engine an applet (`engine.applet`): it is handed services, input and an output, and never makes
 //! a window or quits the process. The default shell (the `shell` module) runs it alone (`sandbox/src/root.zig`); the
 //! editor runs the same type to play the scene it is editing.
 //!
@@ -107,7 +107,7 @@ const Self = @This();
 /// What this game's scenes hold — the editor reads them from here.
 pub const Components = scene_types.Components;
 
-services: engine.game.Services,
+services: engine.applet.Services,
 /// The renderer, owned here and handed its output each frame: a window's surface under the
 /// shell, the editor's viewport while it plays. It knows nothing of windows.
 renderer: engine.renderer2d.Renderer2D,
@@ -143,7 +143,7 @@ contacts: []const Physics.Contact = &.{},
 collected: std.ArrayList(EntityHandle),
 
 /// Build the live world from `level`, which is only lent: nothing here points into it.
-pub fn init(self: *Self, services: engine.game.Services, level: *const Level) !void {
+pub fn init(self: *Self, services: engine.applet.Services, level: *const Level) !void {
     const allocator = services.allocator;
 
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, services.gpu, .{ .clear_color = sky_colour });
@@ -247,7 +247,7 @@ pub fn deinit(self: *Self) void {
     self.renderer.deinit();
 }
 
-pub fn update(self: *Self, input: engine.Input, time_step: std.Io.Duration, view_size: math.Size2Du) !engine.game.Request {
+pub fn update(self: *Self, input: engine.Input, time_step: std.Io.Duration, view_size: math.Size2Du) !engine.applet.Request {
     // Asked of the host rather than done: the shell quits the program, the editor stops playing.
     if (input.wasKeyPressed(.escape)) return .quit;
 

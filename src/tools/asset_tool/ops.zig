@@ -244,9 +244,9 @@ test "the anchor is the directory the registry lives in" {
     const nested: Context = .{
         .allocator = undefined,
         .io = undefined,
-        .registry_path = "game/assets/registry.json",
+        .registry_path = "project/assets/registry.json",
     };
-    try std.testing.expectEqualStrings("game/assets", nested.anchor());
+    try std.testing.expectEqualStrings("project/assets", nested.anchor());
 
     // A bare filename anchors on the working directory rather than producing an empty prefix.
     const bare: Context = .{

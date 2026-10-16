@@ -1,22 +1,22 @@
-//! The backend-agnostic asset service an application sees, and that a hosted game is handed.
+//! The backend-agnostic asset service an application sees, and that a hosted applet is handed.
 //!
 //! Always present: loading files off disk has no platform constraint, so there is no config flag for
 //! it. **Textures and atlases need a GPU, and without one their loads fail with `error.NeedsGpu`** —
 //! a named error at the load, not a compile error and not a silent no-op:
 //! - Not a compile error any more. It was one, which made this type a function of the app's `Config`
 //!   — and with it everything that holds one: `AtlasSet`, `TilemapSet`, `Scene.loadAsset`,
-//!   `tilemap.buildQuads`, the game interface's `Services`, and so every game (`Game(config)`), whose
+//!   `tilemap.buildQuads`, the applet interface's `Services`, and so every applet (`Game(config)`), whose
 //!   type then differed between two configs that differed in nothing it used. One bit of the config
 //!   was being threaded through every layer above to turn a mistake no app had made into a compile
 //!   error.
-//! - Not a no-op either. The case that would want one — the same game under a shell without a GPU —
-//!   needs the game to know it is headless anyway (it creates renderers, and is handed a device), and
-//!   a game that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
+//! - Not a no-op either. The case that would want one — the same applet under a shell without a GPU —
+//!   needs the applet to know it is headless anyway (it creates renderers, and is handed a device), and
+//!   an applet that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
 //!   The error fails at the load that should not have happened.
 //!
 //! Modelled on `application.Presentation`: a fat pointer. The runtime implements it
 //! (`runtime/AssetManager/Manager.zig`, `Manager.assets()`) — `core` cannot import `runtime`, so the
-//! interface has to live here — and a host may hand its game one over the runtime's: the editor
+//! interface has to live here — and a host may hand its applet one over the runtime's: the editor
 //! serves the tilemaps it is painting that way (`editor/src/TileEdits.zig`).
 //!
 //! **Loading and access are separate, deliberately.** `loadTexture`/`loadShader` are where the cost
@@ -25,7 +25,7 @@
 //!
 //! **Loads are counted.** The first load does the work; each later one takes another reference and
 //! returns at once; each `unload` drops one, and the asset is freed when the last goes. So two owners
-//! that know nothing of each other — an editor and the game it hosts — can hold one atlas, and either
+//! that know nothing of each other — an editor and the applet it hosts — can hold one atlas, and either
 //! may finish first. The rule that comes with it: **balance every load with exactly one unload**, and
 //! never unload what you did not load, because the count cannot tell owners apart and an extra unload
 //! frees an asset someone else is still using.
@@ -117,14 +117,14 @@ pub fn shaderCode(self: Assets, handle: ShaderHandle) ?Gpu.Pipeline.ShaderCode {
 /// Reads a scene file. Counted, like `loadTexture`, and works without a GPU — it touches none.
 ///
 /// Bytes only: parsing them into authored entities is `engine.scene.Scene(Authored).parse`,
-/// because only the game's authored type says what a scene's fields are, and `core` cannot
+/// because only the applet's authored type says what a scene's fields are, and `core` cannot
 /// see `engine`.
 pub fn loadScene(self: Assets, handle: SceneHandle) !void {
     return self.vtab.loadScene(self.ctx, handle);
 }
 
 /// A loaded scene file's bytes, or `null` if it isn't loaded. Never loads and never fails.
-/// Valid until the asset is unloaded; `Scene.parse` copies everything it needs, so a game can
+/// Valid until the asset is unloaded; `Scene.parse` copies everything it needs, so an applet can
 /// unload straight after parsing.
 ///
 /// Bytes rather than a reader: an accessor that may be called any number of times must not

@@ -1,9 +1,9 @@
 //! The authored part of a body: everything a level file says about it, and nothing that only exists
-//! in play — position, rotation and velocity come from the entity or the step, `user` from the game.
+//! in play — position, rotation and velocity come from the entity or the step, `user` from the caller.
 //! An authored entity's `body` component, and `World.addFromDesc` makes it a body.
 //!
 //! Its own type rather than `World(User).Body` with fields left out, because `Body` is generic over
-//! the game's `User` and an authored component cannot be: the scene file is written before any live
+//! the caller's `User` and an authored component cannot be: the scene file is written before any live
 //! handle exists. Every field here is also a `Body` field of the same name and type, which
 //! `addFromDesc` relies on and its test pins.
 //!

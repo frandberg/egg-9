@@ -1,5 +1,5 @@
 //! Scene files end to end: authored entities into a string through `save`, and back through `load`.
-//! Plus the pattern a game uses to build its live world from a loaded scene.
+//! Plus the pattern an applet uses to build its live world from a loaded scene.
 //!
 //! Their own file rather than beside the code, per the root `CLAUDE.md`'s placement rule: these use
 //! nothing private, and each one exercises the container, the walkers and the file format at once.
@@ -238,7 +238,7 @@ test "a const query walks a lent scene and yields the same entities, read-only" 
     try authored.put(uuid(2), .{ .health = .{ .hp = 2 } });
     try authored.put(uuid(4), .{ .health = .{ .hp = 4 }, .mode = .idle });
 
-    // How a game is handed the scene it builds from: it may read, not edit.
+    // How an applet is handed the scene it builds from: it may read, not edit.
     const lent: *const SmallScene = &authored;
     var found: [4]u8 = undefined;
     var n: usize = 0;
@@ -282,9 +282,9 @@ test "after a save and a parse, entities are walked in uuid order whatever order
     // Out of uuid order, as an editor adds them: each new entity goes on the end.
     for ([_]u8{ 3, 1, 4, 2 }) |n| try authored.put(uuid(n), .{ .health = .{ .hp = n } });
 
-    // What a game building its live world walks — and live entities made in that order break depth
+    // What an applet building its live world walks — and live entities made in that order break depth
     // ties in that order. An editor playing its in-memory scene must hand over this order, the one a
-    // standalone run loads, or two sprites at one depth swap between play and the shipped game.
+    // standalone run loads, or two sprites at one depth swap between play and the shipped program.
     const written = try saveToString(Small, &authored);
     defer testing.allocator.free(written);
     var reloaded = try loadFromString(Small, written);
@@ -384,8 +384,8 @@ const Evolving = struct {
     },
 };
 
-test "a file from an older or newer version of the game's components still loads" {
-    // `removed` is a field the component no longer has; `gone` a component the game no longer has;
+test "a file from an older or newer version of its components still loads" {
+    // `removed` is a field the component no longer has; `gone` a component the applet no longer has;
     // `added_with_default` a field the file predates.
     var authored = try loadFromString(Evolving,
         \\{"format":"egg9.scene","version":2,"entities":[
@@ -553,7 +553,7 @@ test "saving text that is not UTF-8 fails, and says which component" {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// The pattern a game uses to turn a loaded scene into its live world. Game code, not engine code: the
+// The pattern an applet uses to turn a loaded scene into its live world. Applet code, not engine code: the
 // engine never sees `Live`, and nothing here is a library call the engine provides.
 
 /// What the level file holds: two components. `target` points at an entity that comes *later* in the
@@ -563,7 +563,7 @@ const Guard = struct {
     aim: struct { target: ?EntityUuid },
 };
 
-/// What the game plays with: a handle instead of a uuid, and a pointer the scene file could never
+/// What the applet works with: a handle instead of a uuid, and a pointer the scene file could never
 /// hold.
 const Live = struct {
     hp: u8,
@@ -591,7 +591,7 @@ test "a live world is built from a loaded scene" {
     for (authored.uuids()) |id| {
         try handles.put(testing.allocator, id, try world.create(undefined));
     }
-    // 2. Build each live entity, resolving uuid references to handles. An unknown uuid is the game's
+    // 2. Build each live entity, resolving uuid references to handles. An unknown uuid is the applet's
     //    to decide about; here it is an error.
     var guards = authored.query(&.{ .health, .aim });
     while (guards.next()) |guard| {

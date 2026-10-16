@@ -9,11 +9,11 @@ const dot = math.Vector.dot;
 
 /// A body's shape, in world units, relative to the body's position and rotation.
 ///
-/// Plain data, so it serializes in an authored scene by reflection: a game puts a `?Collider` on its
+/// Plain data, so it serializes in an authored scene by reflection: an applet puts a `?Collider` on its
 /// authored entity type and the scene file carries it.
 ///
 /// **Its own dimensions, never the art's.** A sprite's drawn size is padded, trimmed or animated, and
-/// deriving the collider from it would let art changes move gameplay — which is why physics engines
+/// deriving the collider from it would let art changes move what collides — which is why physics engines
 /// (Box2D, Chipmunk, Godot's 2D server) give shapes their own dimensions. An entity's *authored* scale
 /// is different: it is a deliberate choice about the thing, so it applies (`scaled`, which
 /// `World.addFromDesc` calls). Rotation applies too: a box turns with its body.

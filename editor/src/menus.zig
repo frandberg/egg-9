@@ -163,7 +163,7 @@ pub fn statusBar(self: *Application) void {
 
 /// The editor's shortcuts, all routed globally — so they work whichever panel has focus — and all
 /// below a focused text field, which keeps its own Ctrl+C, Ctrl+Z and Delete. Editing ones are off
-/// while the game plays, when the keys are the game's; the play keys and Save always work.
+/// while the applet plays, when the keys are the applet's; the play keys and Save always work.
 fn shortcuts(self: *Application) !void {
     const global: ig.InputFlags = .{ .route_global = true };
     const ctrl = @intFromEnum(ig.Key.mod_ctrl);

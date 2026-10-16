@@ -3,7 +3,7 @@
 //! The hand-written tests in `dynamics_test.zig` pin cases someone thought of. These are for the ones
 //! nobody did: each seed builds a small level — a tiled floor, walls, a few static blocks, a pile of
 //! crates and balls — sets a random sub-step count, and drives a kinematic player through it with
-//! random input, the way a game would, then lets it settle. After **every** frame:
+//! random input, the way a caller would, then lets it settle. After **every** frame:
 //!
 //! 1. nothing is NaN or infinite;
 //! 2. no dynamic body has gone through the floor or out through a wall;

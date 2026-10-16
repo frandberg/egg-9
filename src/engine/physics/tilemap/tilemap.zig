@@ -3,7 +3,7 @@
 //! component of its own on the same entity: a component two systems consume is two components (root
 //! `CLAUDE.md`, Structure), sharing the map and its grid from below — the `tilemap` asset, `math.Grid`.
 //!
-//! What every tiled game writes, and gets wrong in a way that fails quietly: a body per tile puts a
+//! What every program with a tiled map writes, and gets wrong in a way that fails quietly: a body per tile puts a
 //! seam between every pair of tiles for a sliding body to catch on. So:
 //!
 //! - `solidRects` merges solid cells into as few rectangles as cover them **exactly** — greedy: the

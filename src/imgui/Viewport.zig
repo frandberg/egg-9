@@ -4,8 +4,8 @@
 //!
 //! **The scene lives in a window, not behind the UI.** The editor drew its scene to the whole surface
 //! behind a passthrough dockspace first, which is why its view could not be docked, tabbed or sized.
-//! Written there, moved here: any app with a UI showing a scene — a level viewer, a debug overlay, a
-//! game's own tools — wants the same rectangle and the same mappings.
+//! Written there, moved here: any app with a UI showing a scene — a level viewer, a debug overlay, an
+//! applet's own tools — wants the same rectangle and the same mappings.
 
 const std = @import("std");
 const engine = @import("egg-9");

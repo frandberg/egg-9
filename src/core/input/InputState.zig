@@ -13,9 +13,9 @@ const Event = WindowSystem.Event;
 /// **A fold, not a query**: the window system exposes no "is this key down", so held state cannot be
 /// asked for, only accumulated from events. The runtime keeps one for the app (`ctx.input()`).
 ///
-/// **In `core`, not the runtime, so a host can keep its own.** An editor hosting a game folds only the
-/// events meant for the game — not the keys typed into a text field — into a second one and hands the
-/// game its `input()`. The fold is the same either way; only who feeds it differs.
+/// **In `core`, not the runtime, so a host can keep its own.** An editor hosting an applet folds only the
+/// events meant for the applet — not the keys typed into a text field — into a second one and hands the
+/// applet its `input()`. The fold is the same either way; only who feeds it differs.
 const InputState = @This();
 
 const key_count = std.meta.fieldNames(Key).len;
@@ -41,7 +41,7 @@ modifiers: Modifiers = .{},
 /// violent camera snap.
 cursor_seen: bool = false,
 
-/// The `Input` an app or a hosted game reads: a view of this state, valid while it is.
+/// The `Input` an app or a hosted applet reads: a view of this state, valid while it is.
 pub fn input(self: *const InputState) Input {
     return .{ .state = self };
 }
@@ -68,7 +68,7 @@ pub fn apply(self: *InputState, event: Event) void {
                 },
                 // Only a key that was held comes *up*. A release with no press before it — the key went
                 // down while this state was not being fed, as for a key typed into an editor's text
-                // field while it hosts a game — is not an edge: a game reading it would act on a key
+                // field while it hosts an applet — is not an edge: an applet reading it would act on a key
                 // the player never pressed for it (a jump cut short).
                 .release => {
                     if (self.keys_down[index]) self.keys_released[index] = true;
@@ -113,18 +113,18 @@ pub fn apply(self: *InputState, event: Event) void {
     }
 }
 
-/// Whether an input consumer beneath another — a game under an editor's UI, a scene under ImGui —
+/// Whether an input consumer beneath another — an applet under an editor's UI, a scene under ImGui —
 /// receives `event`, given whether it has the keyboard and the pointer this frame.
 ///
 /// **Only what starts something is held back: presses, repeats, typed text, button presses and the
 /// wheel.** A release, a cursor move, a focus change and every window-level event always pass. A
-/// release held back would leave a key down beneath for good — pressed while the game had the
+/// release held back would leave a key down beneath for good — pressed while the applet had the
 /// keyboard, released after a click on a panel — and a cursor held back would jump when it came back.
 /// A consumer sees a release it never saw the press of only as "not held", which this fold makes no
 /// edge.
 ///
 /// **One rule for every host.** It was written twice: `Gui.captures`, for what ImGui keeps from a
-/// scene beneath it, and the editor's routing of events to the game it plays. The two disagreed only on
+/// scene beneath it, and the editor's routing of events to the applet it plays. The two disagreed only on
 /// window-level events, which a fold ignores anyway.
 pub fn forwards(event: Event, keyboard: bool, pointer: bool) bool {
     return switch (event) {

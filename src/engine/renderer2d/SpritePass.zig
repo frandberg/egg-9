@@ -97,14 +97,14 @@ pub const Quad = struct {
     /// How the texture is sampled: `.nearest` keeps pixel art's texels hard-edged squares when
     /// magnified. Per quad, not per renderer, because it is the art's — an atlas's
     /// (`atlas.MetaData.filter`), which `sprite.resolve` copies here — and one frame draws art of both
-    /// kinds. It was one `filter` for the whole renderer, which every program that drew a game's art
+    /// kinds. It was one `filter` for the whole renderer, which every program that drew an applet's art
     /// had to restate.
     filter: Gpu.Sampler.Filter = .linear,
     /// Which of two quads at the same depth is on top: the lower draws first, so the higher covers it.
     /// Depth always decides first; this breaks its ties, and submission order breaks what is left.
     ///
     /// A key rather than a convention about submission order. "Hand tiles over before sprites" was
-    /// that convention, kept by hand in the game and copied into the editor so its view stacked as
+    /// that convention, kept by hand in the sandbox and copied into the editor so its view stacked as
     /// Play did; a key is honoured whoever submits and in whatever order. A tilemap's tiles are
     /// `tilemap.backdrop_sort_order` (−1), so a map is the backdrop to what stands at its depth.
     /// `i16`, as Unity's sorting order is: a handful of named bands, never a second depth.

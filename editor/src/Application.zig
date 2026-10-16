@@ -5,7 +5,7 @@
 //!   changes them as a whole: the clipboard, undo and redo, save, revert, a brush stroke;
 //! - `SceneView` — the viewport window and the scene seen through it: drawing, overlays, grid, gizmo,
 //!   camera, picking, the brush;
-//! - `PlaySession` — the game playing the scene, paused or stepped;
+//! - `PlaySession` — the applet playing the scene, paused or stepped;
 //! - `panels/` — the Hierarchy, Inspector and Log panels;
 //! - `menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog: the one
 //!   part that reaches every other, so the one that takes the application.
@@ -63,21 +63,21 @@ confirm: ?enum { quit, revert } = null,
 dt: f32 = 1.0 / 60.0,
 show_demo: bool = false,
 status: Status = .{},
-/// The game's atlases and tilemaps by name, from its registry: what the pickers and the Assets panel
+/// The project's atlases and tilemaps by name, from its registry: what the pickers and the Assets panel
 /// offer, and where each tilemap's source is.
 catalog: Catalog,
 /// The editor's own references to what it draws — atlases and tilemaps — never whether something is
-/// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
+/// loaded: a map a hosted applet loaded is gone when the applet unloads it (`engine.AssetSet`). Loaded
 /// through `document.tile_edits.assets()`, so a map being painted is drawn as painted.
 owned: engine.AssetSet,
 asset_browser: AssetBrowser = .{},
 document: Document,
 view: SceneView,
-/// The game playing the scene, while it is. Its input is its own: the runtime's events routed to it
+/// The applet playing the scene, while it is. Its input is its own: the runtime's events routed to it
 /// as to a consumer with the keyboard while the viewport window is focused and the pointer while its
 /// image is hovered (`engine.InputState.forwards`), with the cursor mapped into its view, so keys
 /// typed into the inspector never reach it.
-play: PlaySession(components.Game) = .{},
+play: PlaySession(components.Applet) = .{},
 inspector: Inspector = .{},
 log_panel: Log = .{},
 
@@ -129,14 +129,14 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
     errdefer self.document.deinit();
     try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.status);
     errdefer self.view.deinit();
-    // Through the tile edits, as the game it plays will be: the maps being painted are served as
+    // Through the tile edits, as the applet it plays will be: the maps being painted are served as
     // painted.
     self.owned = .init(ctx.allocator, self.document.tile_edits.assets());
     self.status.set("opened {s}", .{options.scene_path});
 }
 
 pub fn onDeinit(self: *Application) void {
-    // The game first: it renders into the viewport's target.
+    // The applet first: it renders into the viewport's target.
     self.play.stop();
     self.view.deinit();
     // The references before the edits they are served through.
@@ -164,11 +164,11 @@ pub fn onUpdate(self: *Application, time_step: std.Io.Duration) !void {
 
     if (self.play.playing()) {
         const request = self.play.tick(time_step, self.view.viewport.size) catch |err| {
-            log.err("game update failed: {t}", .{err});
-            self.stopPlay("stopped: the game's update failed ({t})", .{err});
+            log.err("applet update failed: {t}", .{err});
+            self.stopPlay("stopped: the applet's update failed ({t})", .{err});
             return;
         };
-        if (request == .quit) self.stopPlay("stopped by the game", .{});
+        if (request == .quit) self.stopPlay("stopped by the applet", .{});
     }
 }
 
@@ -176,11 +176,11 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     self.gui.handleEvent(event);
     if (self.play.playing()) {
         // Not `Gui.captures`: with the scene in a window of the UI, ImGui wants the keyboard whenever that
-        // window is focused, and would keep every key from the game. The game has the keyboard while the
+        // window is focused, and would keep every key from the applet. The applet has the keyboard while the
         // viewport is focused and the pointer while its image is hovered — last frame's, since events
         // arrive before this frame's UI is built.
         if (engine.InputState.forwards(event, self.view.viewport.focused, self.view.viewport.hovered)) {
-            self.play.feed(self.view.gameEvent(event));
+            self.play.feed(self.view.appletEvent(event));
         }
     }
     switch (event) {
@@ -211,7 +211,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     } else if (layout.ensure(dockspace, main_viewport.work_size)) self.front_assets = 2;
     _ = ig.dockSpaceOverViewportEx(dockspace, main_viewport, .{}, null);
 
-    // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
+    // Starting play hands the applet the keyboard: it reads keys while the viewport window is focused
     // (`InputState.forwards`), and choosing Play from the menu leaves the focus on whatever had it.
     if (self.play.pending) |transition| if (transition == .play) ig.setWindowFocusStr(layout.viewport);
     try hierarchy.show(&self.document);
@@ -231,21 +231,21 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try self.document.history.commit(&self.document.scene);
 
     if (self.play.playing()) {
-        // The game draws itself, through its own camera, into the viewport. The authored scene and its
+        // The applet draws itself, through its own camera, into the viewport. The authored scene and its
         // overlays wait until play stops.
         if (self.view.viewport.output()) |output| self.play.render(frame, output) catch |err| {
-            log.err("game render failed: {t}", .{err});
-            self.status.set("stopping: the game's render failed ({t})", .{err});
+            log.err("applet render failed: {t}", .{err});
+            self.status.set("stopping: the applet's render failed ({t})", .{err});
             self.play.pending = .stop;
         };
     } else try self.view.render(frame);
     try self.gui.render(frame);
 }
 
-/// Start the game on the scene as it is now, unsaved edits included (`PlaySession.start`), with the
+/// Start the applet on the scene as it is now, unsaved edits included (`PlaySession.start`), with the
 /// maps being painted served as painted.
 fn startPlay(self: *Application) void {
-    const services: engine.game.Services = .{
+    const services: engine.applet.Services = .{
         .allocator = self.runtime_ctx.allocator,
         .io = self.runtime_ctx.io,
         .gpu = self.runtime_ctx.gpu(),
@@ -274,7 +274,7 @@ pub fn togglePlay(self: *Application) void {
 /// is made if it is missing. `null` — with a warning — when there is none: the editor then works with
 /// the default layout every run rather than writing somewhere arbitrary, like its working directory.
 fn layoutFile(ctx: *RuntimeContext) ?[:0]u8 {
-    // The editor's own, per game: one shared by every game's editor mixed their layouts.
+    // The editor's own, per project: one shared by every project's editor mixed their layouts.
     const dir = ctx.userConfigDir(ctx.allocator, options.editor_name) catch |err| {
         log.warn("no settings directory ({t}); the window layout will not be remembered", .{err});
         return null;

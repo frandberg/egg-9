@@ -2,7 +2,7 @@
 //! the editor knows how to draw and edit, and the game's own, which it edits by reflection.
 //!
 //! Part of the game module (`Game.zig` beside it, the module's root and the game type), which is what
-//! the editor imports: the type names them as part of the game interface (`engine.game`) — the editor contract in `editor/CLAUDE.md`.
+//! the editor imports: the type names them as part of the applet interface (`engine.applet`) — the editor contract in `editor/CLAUDE.md`.
 //!
 //! Imports only `egg-9`, so it can become a module of its own again the day something wants the
 //! components without the game — a schema exporter, a converter. Nothing does yet.

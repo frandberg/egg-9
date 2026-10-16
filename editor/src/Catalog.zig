@@ -1,4 +1,4 @@
-//! The game's assets by name, read from its registry: what the inspector's pickers list, and how a
+//! The project's assets by name, read from its registry: what the inspector's pickers list, and how a
 //! handle in the scene is shown as something a person recognises.
 //!
 //! **The registry, not the manifest or the asset manager.** A handle is a uuid, and only the
@@ -33,7 +33,7 @@ arena: std.heap.ArenaAllocator,
 atlases: []const Atlas = &.{},
 tilemaps: []const Tilemap = &.{},
 
-/// The game's registry as a catalog, or an empty one — with a warning, since the editor still edits
+/// The project's registry as a catalog, or an empty one — with a warning, since the editor still edits
 /// without names, showing uuids where they would be.
 pub fn read(allocator: std.mem.Allocator, io: std.Io) Catalog {
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, options.registry_path, allocator, .limited(4 << 20)) catch |err| {

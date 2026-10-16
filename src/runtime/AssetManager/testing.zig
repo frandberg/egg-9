@@ -3,7 +3,7 @@
 //!
 //! **Test builds only**, reached as `Manager.testing` — by the manager's own tests and by
 //! `tests/assets/asset_set.zig`, which drives the engine's `AssetSet` against a real manager — as
-//! `vulkan.testing` is the device harness. The identities are made up: nothing here is any game's.
+//! `vulkan.testing` is the device harness. The identities are made up: nothing here is any project's.
 
 const std = @import("std");
 const asset = @import("asset");

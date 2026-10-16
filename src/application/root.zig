@@ -3,7 +3,7 @@
 //!
 //! Its own module, between `core` and the two sides of the contract — the runtime, and the programs
 //! (`shell`, the editor). It used to be `core.application`, but `core` is the vocabulary engine code
-//! and games program against, and neither ever names this. See `CLAUDE.md` beside this file.
+//! and applets program against, and neither ever names this. See `CLAUDE.md` beside this file.
 
 const config = @import("config");
 const interface = @import("interface.zig");

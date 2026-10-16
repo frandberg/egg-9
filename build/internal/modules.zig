@@ -12,7 +12,7 @@ pub const Modules = struct {
     /// The runtime↔program contract (`src/application/`): what an app declares and what the runtime
     /// hands it. The runtime imports it, and so does every program the runtime runs.
     application: *std.Build.Module,
-    /// The default program around a game (`src/shell/`), above both `egg-9` and `application` — the
+    /// The default program around an applet (`src/shell/`), above both `egg-9` and `application` — the
     /// one piece that needs both, so neither has to name the other.
     shell: *std.Build.Module,
     asset: *std.Build.Module,
@@ -111,7 +111,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const core_import = std.Build.Module.Import{ .name = "core", .module = core };
 
     // The contract between the runtime and the program it runs. Not part of `core`, which is the
-    // vocabulary engine code and games program against: neither ever names this.
+    // vocabulary engine code and applets program against: neither ever names this.
     const application = b.addModule("application", .{
         .root_source_file = b.path("src/application/root.zig"),
         .target = target,

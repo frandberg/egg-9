@@ -236,7 +236,7 @@ test "a sensor reports its contact and resolves nothing" {
     try std.testing.expectEqual(@as(f32, 0.6), world.get(ball).?.position.y);
 }
 
-test "a contact the game disables between the phases is not resolved" {
+test "a contact the caller disables between the phases is not resolved" {
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
     _ = try addFloor(&world);
@@ -247,7 +247,7 @@ test "a contact the game disables between the phases is not resolved" {
     // Default path pushes it out of the 0.1 overlap...
     var copy = try world.predictContacts(dt);
     try std.testing.expectEqual(@as(usize, 1), copy.len);
-    // ...but the game says no.
+    // ...but the caller says no.
     copy[0].enabled = false;
     try world.solve(copy, dt);
     try std.testing.expectEqual(@as(f32, 0.4), world.get(handle).?.position.y);

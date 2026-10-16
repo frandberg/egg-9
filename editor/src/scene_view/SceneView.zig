@@ -1,6 +1,6 @@
 //! The viewport window and the scene seen through it: the edit view drawn, outlined and gridded, the
 //! camera, picking, box selection, the gizmo and the tile brush — every mapping through the image's
-//! rectangle (`Viewport.zig`). While the game plays it shows the game instead.
+//! rectangle (`Viewport.zig`). While the applet plays it shows the applet instead.
 //!
 //! **An owner, not a namespace.** It holds how the scene is viewed — the camera, the gizmo's and the
 //! grid's settings, the brush, the drawing and its tile cache — and takes the `Document` it views on
@@ -32,7 +32,7 @@ const SceneView = @This();
 
 /// Screen pixels per world unit before anything is framed — what an empty scene opens at — and what
 /// the zoom range is relative to. A scene with something in it opens framed on it instead
-/// (`frameScene`): the editor has no game's word for a starting zoom, and needs none.
+/// (`frameScene`): the editor has no applet's word for a starting zoom, and needs none.
 const default_scale: f32 = 64;
 
 /// Degrees a turn snaps to, and the step a stretch snaps to, while snapping.
@@ -65,7 +65,7 @@ snap: bool = false,
 grid_step: f32 = 0.5,
 /// The tile brush's settings; a stroke under way is the document's.
 brush: TileEdits.Brush = .{},
-/// The scene as it draws — quads in the game's order, drawn rectangles, colliders, picking — with
+/// The scene as it draws — quads in the applet's order, drawn rectangles, colliders, picking — with
 /// each tilemap's quads cached (`SceneDrawing.zig`).
 drawing: Drawing,
 /// Whether the view has been framed on the scene, which waits for the viewport to have a size.
@@ -81,7 +81,7 @@ pub fn init(
     edits: *const TileEdits,
     status: *Status,
 ) !void {
-    // No filter to say: each quad carries its art's own, so the view samples as the game does.
+    // No filter to say: each quad carries its art's own, so the view samples as the applet does.
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     errdefer renderer.deinit();
     self.* = .{
@@ -163,11 +163,11 @@ fn place(self: *SceneView, document: *Document, label: []const u8, what: union(e
         .sprite => |ref| @field(entity, @tagName(components.sprite)) = .{ .ref = ref },
         .tilemap => |map| {
             const component = components.tilemap orelse {
-                self.status.set("cannot place a tilemap: the game's components have no engine.renderer2d.tilemap.Tilemap", .{});
+                self.status.set("cannot place a tilemap: the applet's components have no engine.renderer2d.tilemap.Tilemap", .{});
                 return;
             };
             @field(entity, @tagName(component)) = .{ .map = map };
-            // And what it collides as, naming the same map, when the game has the component: a map is
+            // And what it collides as, naming the same map, when the applet has the component: a map is
             // usually both, and taking the collider off scenery is one click.
             if (components.tilemap_collider) |collider| @field(entity, @tagName(collider)) = .{ .map = map };
         },
@@ -307,7 +307,7 @@ fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, own
 }
 
 /// The selection's outlines and every collider, drawn by ImGui over the viewport's image — from the
-/// drawing, so an outline is where the entity draws and a collider where the game's body would be.
+/// drawing, so an outline is where the entity draws and a collider where the applet's body would be.
 fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, owned: *engine.AssetSet) !void {
     var shapes: std.ArrayList(engine.physics.Placed) = .empty;
     defer shapes.deinit(self.allocator);
@@ -322,7 +322,7 @@ fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, 
         try self.drawing.colliders(&document.scene, owned, item.uuid, &shapes);
         const colour: u32 = if (selected) theme.collider_selected else theme.collider;
         // The shapes' own outlines (`Placed.outline`), so the editor traces what the narrow phase
-        // tests, as a game's debug view does — drawn here as hairlines at any zoom.
+        // tests, as an applet's debug view does — drawn here as hairlines at any zoom.
         var points: [max_outline_points]math.Vec2f = undefined;
         for (shapes.items) |shape| self.outline(draw_list, shape.outline(&points), colour, 1.5);
     }
@@ -410,7 +410,7 @@ fn insideBox(point: ig.Vec2, min: math.Vec2f, max: math.Vec2f) bool {
 /// The entity drawn on top under a point in ImGui's coordinates, or `null` over empty space
 /// (`SceneDrawing.pick`: by drawn rectangle, nearest depth, and the later-drawn of two at one depth).
 /// A tilemap is picked anywhere in the rectangle it covers, empty cells included: it is one entity,
-/// and selecting it by its gaps would be a game of finding a tile.
+/// and selecting it by its gaps would be a hunt for a tile.
 fn pick(self: *SceneView, document: *Document, owned: *engine.AssetSet, cursor: math.Vec2f) ?EntityUuid {
     const world = self.camera.screenToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
     return self.drawing.pick(&document.scene, owned, world);
@@ -461,9 +461,9 @@ fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: e
     return .{ .tilemap = tilemap.*, .transform = transform.* };
 }
 
-/// An event as the game in the viewport sees it: a cursor position from its view's top-left, in screen
+/// An event as the applet in the viewport sees it: a cursor position from its view's top-left, in screen
 /// coordinates (`Input`'s units), through the image wherever the window is.
-pub fn gameEvent(self: *const SceneView, event: engine.WindowSystem.Event) engine.WindowSystem.Event {
+pub fn appletEvent(self: *const SceneView, event: engine.WindowSystem.Event) engine.WindowSystem.Event {
     var mapped = event;
     switch (mapped) {
         .cursor_moved => |*moved| {

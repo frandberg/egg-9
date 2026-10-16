@@ -51,16 +51,16 @@ test "two sets share a map: it outlives the set that goes first, and goes with t
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    // The editor's set, and a game's it hosts. The game's asks twice — one reference all the same.
+    // The editor's set, and an applet's it hosts. The applet's asks twice — one reference all the same.
     var editors: engine.AssetSet = .init(testing.allocator, manager.assets());
     defer editors.deinit();
-    var games: engine.AssetSet = .init(testing.allocator, manager.assets());
+    var applets: engine.AssetSet = .init(testing.allocator, manager.assets());
     const map = try editors.loadTilemap(ground);
-    _ = try games.loadTilemap(ground);
-    try testing.expectEqual(map, try games.loadTilemap(ground));
-    try testing.expect(games.holds(.{ .tilemap = ground }));
+    _ = try applets.loadTilemap(ground);
+    try testing.expectEqual(map, try applets.loadTilemap(ground));
+    try testing.expect(applets.holds(.{ .tilemap = ground }));
 
-    games.deinit();
+    applets.deinit();
     try testing.expectEqual(map, manager.tilemap(ground).?);
     try testing.expect(editors.holds(.{ .tilemap = ground }));
 

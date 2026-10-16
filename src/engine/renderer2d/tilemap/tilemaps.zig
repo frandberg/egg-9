@@ -3,7 +3,7 @@
 //! entity: a component two systems consume is two components (root `CLAUDE.md`, Structure), sharing
 //! the map and its grid from below — the `tilemap` asset, `math.Grid`.
 //!
-//! What every tiled game writes, and gets wrong in a way that fails quietly: a quad per tile resolved
+//! What every program with a tiled map writes, and gets wrong in a way that fails quietly: a quad per tile resolved
 //! by name per cell repeats one atlas lookup hundreds of times. So `buildQuads` resolves each palette
 //! entry once and places a copy per cell, behind whatever stands at the map's depth
 //! (`backdrop_sort_order`).
@@ -26,7 +26,7 @@ const Map = asset.tilemap;
 
 /// The `Renderer2D.Quad.sort_order` of every tile: below the default 0, so a map is the backdrop to
 /// what stands at its depth — a crate on the ground, both at 0.5, is drawn over the ground whatever
-/// order the two were handed to the renderer in. A game wanting something under a map at the map's
+/// order the two were handed to the renderer in. An applet wanting something under a map at the map's
 /// depth orders it lower still.
 pub const backdrop_sort_order: i16 = -1;
 

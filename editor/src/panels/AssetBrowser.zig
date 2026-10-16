@@ -1,4 +1,4 @@
-//! The Assets panel: the game's atlases and tilemaps, to drag into the scene.
+//! The Assets panel: the project's atlases and tilemaps, to drag into the scene.
 //!
 //! **Dragged, not clicked into place.** A sprite or a tilemap dragged onto the viewport becomes an
 //! entity where it is dropped; dropped on a sprite or tilemap field in the inspector, it sets that
