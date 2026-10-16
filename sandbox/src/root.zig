@@ -9,7 +9,7 @@ const game = @import("game");
 const asset_names = @import("asset_names");
 
 const Shell = @import("shell").Shell(.{
-    .game = game.Game,
+    .game = game,
     .config = .{
         .window_system = .{ .glfw = .{} },
         .gpu = .{ .rendering = true, .presentation = true },

@@ -34,7 +34,7 @@ pub const Built = struct {
     /// The game's name and bundle identifier, which an editor built for it is named after.
     name: []const u8,
     bundle_identifier: []const u8,
-    /// The game as a module — `Game`, its components and how its art is shown.
+    /// The game as a module whose root file is the game type, which names its components.
     game_module: *std.Build.Module,
     registry_path: []const u8,
     /// The starting scene's *source*, relative to the build root.
@@ -72,7 +72,7 @@ pub fn add(
     // The game, apart from the program: what the shell below runs, and what the editor hosts to play
     // the scene it is editing. See `engine.game`.
     const game_module = b.createModule(.{
-        .root_source_file = b.path("sandbox/src/game/root.zig"),
+        .root_source_file = b.path("sandbox/src/game/Game.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{

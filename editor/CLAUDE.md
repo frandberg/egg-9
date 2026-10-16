@@ -67,15 +67,16 @@ integration's rules.
     a map that fails to save after the scene did is named in the status line.
 - **An editor is built per game, because the game's components and logic are Zig code.** The game
   hands the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports
-  as `game`. That module is the whole contract, and it exports one thing: `Game`, the game type, as
-  `engine.game` defines one. The editor checks it with `engine.game.validate`, so a game that cannot be
+  as `game`. That module is the whole contract, and it *is* one thing: the game type, as `engine.game`
+  defines one — its root file is the type (`const Game = @import("game");`), so the contract names
+  no declaration and the game has one spelling. The editor checks it with `engine.game.validate`, so a game that cannot be
   hosted fails with a sentence naming what it lacks. What the editor reads from it is
   `Game.Components` — what the editor edits, the components a scene entity may have, as
   `engine.scene.Scene` takes them — and the game itself, to play. **Nothing about how to show the
   art**: that was `Game.art` once (a scale, a filter, a starting zoom) after the sandbox moved to 16 px
   pixel art and the editor's hardcoded 300 px per unit drew every tile 300 px wide and blurred it. The
   scale and the filter are the asset's now (`pixels_per_unit`, `filter`), so the editor draws the art
-  as the game does with nothing to be told, and it frames the scene itself (below). The sandbox's is `sandbox/src/game/root.zig`. It used to be only the components module
+  as the game does with nothing to be told, and it frames the scene itself (below). The sandbox's is `sandbox/src/game/Game.zig`. It used to be only the components module
   (`game_scene`); the editor takes the whole game now, so it can play the scene with the game's own
   logic.
 - **The editor knows the engine's components by type, among whatever the game declares.**

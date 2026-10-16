@@ -12,7 +12,7 @@ const engine = @import("egg-9");
 
 /// The game this editor is built for. Checked against the interface here, so a game that cannot be
 /// hosted fails with a sentence naming what it lacks.
-pub const Game = @import("game").Game;
+pub const Game = @import("game");
 comptime {
     engine.game.validate(Game);
 }

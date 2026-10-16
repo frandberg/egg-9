@@ -10,8 +10,9 @@ implements.
   `build/`, it is in the wrong file.
 - **`sandbox/` is a game and a shell, apart** (`engine.game`; design in
   `docs/design/game-shell.md`).
-  - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, the
-    components in `scene_types.zig`, and `root.zig` exporting `Game` plus how the art is shown. It
+  - **The game is `src/game/`, a module of its own** (`game`): the module's root file
+    is the game type itself (`Game.zig`, a file-level struct), and the components are in
+    `scene_types.zig`. It
     is handed `Services`, an `Input` and an output by whoever hosts it, never creates a window and
     never quits — Escape returns `.quit` from `update`, and the host decides what that means. Game data
     (camera, live world, physics, renderer) lives here, owned by the game. The asset *manager* does
