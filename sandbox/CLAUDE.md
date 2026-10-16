@@ -8,11 +8,11 @@ implements.
   sandbox-specific value lives here and nowhere else: the registry/source paths, the bundle config,
   the `"Sandbox"` name, `SBInstallKind`. If one of those appears under
   `build/`, it is in the wrong file.
-- **`sandbox/` is a game and a shell, apart** (`engine.game`; design in
-  `docs/design/game-shell.md`).
-  - **The game is `src/game/`, a module of its own** (`game`): the module's root file
-    is the game type itself (`Game.zig`, a file-level struct), and the components are in
-    `scene_types.zig`. It
+- **`sandbox/` is a game and a shell, apart** (`engine.applet`; design in
+  `docs/design/applet-shell.md`).
+  - **The game is `src/game/`, a module of its own** (`game`) — a game, and to the engine an
+    applet: the module's root file is the game type itself (`Game.zig`, a file-level struct), and
+    the components are in `scene_types.zig`. It
     is handed `Services`, an `Input` and an output by whoever hosts it, never creates a window and
     never quits — Escape returns `.quit` from `update`, and the host decides what that means. Game data
     (camera, live world, physics, renderer) lives here, owned by the game. The asset *manager* does
@@ -20,9 +20,9 @@ implements.
   - **The program is `src/root.zig`: the default shell around the game** —
     the `shell` module's `Shell` with the platform config, the window and the scene to start in, wrapped as
     `app_desc` for the runtime. The shell owns the window and surface, loads the scene asset, feeds
-    the game every event its window gets (`engine.game.Hosted`) and the window's framebuffer size, renders it to the surface,
+    the game every event its window gets (`engine.applet.Hosted`) and the window's framebuffer size, renders it to the surface,
     and quits. Nothing in it is sandbox-specific beyond those four values, which is
-    the point: a game wanting more of a program writes its own shell against the same interface, as
+    the point: an applet wanting more of a program writes its own shell against the same interface, as
     the editor does to play the scene.
   - **It used to be one `Application.zig`**, which made the game impossible to host: its `onInit`
     created the window and loaded the *built* scene, so the editor could not play its unsaved edits
@@ -43,7 +43,7 @@ implements.
     why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
 - **The art is placeholder pixel art, committed as files**: the atlas PNG and its Aseprite-array JSON,
   and the three background PNGs. A real export with the same frame names drops in with no other
-  change; edit them as any game's art is edited.
+  change; edit them as any project's art is edited.
   - **The sandbox has no tools of its own — a removal.** The art was drawn from code by
     `zig build sandbox-art` (`sandbox/tools/art.zig`), and two textures and two shaders nothing
     loaded sat in its registry so the build had something to compile. The sandbox is a use case of
@@ -59,10 +59,10 @@ implements.
     checks they carried moved into the level, listed below. Rotated and trimmed frames are still
     covered by `src/core/assets/frame_shapes_test_atlas.json`.
 - **The sandbox is the engine's feature test bed, and its code is only engine calls plus game
-  logic.** Every new engine feature gets exercised here, through the same public surface a game
-  would use. Anything an app would otherwise write as plumbing — the window/surface/target/renderer
-  chain, atlas ownership, sprite resolution, scene loading, camera control, the program around the
-  game — belongs in the engine, and `src/game/Game.zig` is the check: if a feature needs scaffolding
+  logic.** Every new engine feature gets exercised here, through the same public surface an applet
+  would use. Anything an applet would otherwise write as plumbing — the window/surface/target/renderer
+  chain, atlas ownership, sprite resolution, scene loading, camera control, the program around an
+  applet — belongs in the engine, and `src/game/Game.zig` is the check: if a feature needs scaffolding
   here, the engine is missing an API. It went from 398 lines to 125 (before physics was added to it) when a window helper, `AtlasSet`, `SpriteRef`,
   `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` arrived, and the first frame's quads
   (transform, source rect, rotation flag, tint) were diffed identical against the version it
@@ -179,7 +179,7 @@ implements.
     **coyote time** and a **jump buffer** (0.1 s each — the grace frames that make jumps feel fair),
     a variable jump height (releasing cuts upward speed), and down + jump setting `pass_one_way` for
     0.2 s. This is the split the engine is built around: the world says where the player can go and
-    whether it landed; how a jump feels is the game's.
+    whether it landed; how a jump feels is the caller's — here, the game's.
   - **Crates are dynamic**: they fall and stack, can be stood on without moving, and are pushed by
     walking or jumping into their side. **Coins** are sensors, collected on touch
     (body and sprite removed after the contact loop, never during it). **The saw** is a kinematic

@@ -1,9 +1,10 @@
 # Design: the game as a hostable piece, separate from the app that hosts it
 
-**Status:** implemented (2026-10-12): `engine.game` with its default `Shell` (since moved to a
+**Status:** implemented (2026-10-12), and renamed (2026-10-16): the piece was called a game when this
+was written and is an applet now (`docs/design/applet-rename.md`). `engine.applet` with its default `Shell` (since moved to a
 `shell` module of its own, above the engine and the `application` contract), the sandbox as
-`Game` in a game module (once `Game(config)`; the config went with `Assets`'s genericity), and the editor's play mode. The rationale now lives beside the code
-— `src/engine/CLAUDE.md` (`game/`), `editor/CLAUDE.md` (play), `src/core/CLAUDE.md` (counted asset
+`Game` in a game module, an applet to the engine (once `Game(config)`; the config went with `Assets`'s genericity), and the editor's play mode. The rationale now lives beside the code
+— `src/engine/CLAUDE.md` (`applet/`), `editor/CLAUDE.md` (play), `src/core/CLAUDE.md` (counted asset
 loads, `InputState` in `core`) and `src/imgui/CLAUDE.md` (`Gui.captures`, since folded into `core.InputState.forwards`); this file is the record of
 the options weighed. How the "work this implies" questions were settled:
 
@@ -14,9 +15,9 @@ the options weighed. How the "work this implies" questions were settled:
 - **Scene** — lent to `init` as `*const`, read with `Scene.constQuery`; the editor lends a save→parse
   round trip so play walks entities in the file's order.
 - **Assets** — the asset manager counts loads.
-- **Camera** — the game's own during play; detaching to the editor's is not done.
-- **Build contract** — the editor imports the whole game module (`Project.game_module`).
-- **Name** — `engine.game`, plain verbs, checked formally by `game.validate`.
+- **Camera** — the applet's own during play; detaching to the editor's is not done.
+- **Build contract** — the editor imports the whole applet module (`Project.applet_module`).
+- **Name** — `engine.applet` (`engine.game` until the rename), plain verbs, checked formally by `applet.validate`.
 - **The shell** — `engine.game.Shell` then, the `shell` module now; a provided default; the sandbox's program is one instance of it.
 
 Written at commit `5970525`, before any of it.

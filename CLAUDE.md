@@ -4,9 +4,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-egg-9 is a small Zig game/graphics engine with a Vulkan backend and GLFW windowing, built around
-explicit rendering control rather than a scene-graph engine. `sandbox/` is the sample app used to
-exercise engine features. Zig `0.17.0` is required (see `build.zig.zon`).
+egg-9 is a small Zig engine for real-time applications, games among them, with a Vulkan backend
+and GLFW windowing, built around explicit rendering control rather than a scene-graph engine.
+`sandbox/` is the sample app used to exercise engine features. Zig `0.17.0` is required (see
+`build.zig.zon`).
 
 ## Build & run
 
@@ -198,11 +199,11 @@ math, utils                     leaf modules — no engine dependencies
   └─ core                       backend-agnostic interfaces (src/core/)
        └─ engine ("egg-9")      camera/rendering/scenes/physics, built on core interfaces
             └─ imgui_integration Dear ImGui on core + engine (src/imgui/)
-            └─ sandbox game     sample game (engine.game)
+            └─ sandbox game     the sandbox's game, an applet (engine.applet)
        └─ application           the runtime↔program contract: Desc, RuntimeContext, Presentation
-            └─ shell            the default program around a game (above engine and application)
+            └─ shell            the default program around an applet (above engine and application)
                  └─ sandbox     the sandbox program: its game in a shell
-            └─ editor           scene editor app, on imgui_integration; hosts the sandbox's game
+            └─ editor           scene editor app, on imgui_integration; hosts an applet (the sandbox's game)
 
 glfw_api, vulkan_api            concrete backend implementations of core interfaces
   └─ vulkan_glfw_integration    where the two meet: the loader hint, WSI, surfaces (neither imports the other)
@@ -233,7 +234,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   and `time.zig` were added loose at the engine root; `common.zig` and seven more sat at the Vulkan
   backend's.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
-  `renderer2d/`, `physics/`, `scene/`, `camera/`, `assets/`, `game/`. A system's directory holds its
+  `renderer2d/`, `physics/`, `scene/`, `camera/`, `assets/`, `applet/`. A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.
@@ -302,7 +303,7 @@ piece of work is done and where new work goes. Every rule below protects that.
    components.
 3. Does it need a module this one cannot see? It sits above both, or behind an interface.
 4. Does the answer already exist? Use it; if it is in the wrong place, move it first.
-5. Would a game call it? If only the editor would, it lives in `editor/` (design principles, below).
+5. Would an applet call it? If only the editor would, it lives in `editor/` (design principles, below).
 6. Is its name the only spelling of it?
 
 ### Where the rules live
@@ -314,15 +315,15 @@ and nothing else — **read the ones your change touches before you edit anythin
 
 - `src/core/CLAUDE.md` — the backend-agnostic contract: `Gpu.Context`, the `Assets` service, the
   `Frame`/`CommandBuffer` recording API, the window-system and input vocabulary. Read it before
-  changing any interface a game, an app or a backend sees.
+  changing any interface an applet, an app or a backend sees.
 - `src/application/CLAUDE.md` — the runtime↔program contract: the `Application` interface,
   `RuntimeContext`, `Presentation`, and why it is a module of its own.
-- `src/shell/CLAUDE.md` — the default program around a game, and why it sits above both the engine
+- `src/shell/CLAUDE.md` — the default program around an applet, and why it sits above both the engine
   and the contract.
 - `src/engine/CLAUDE.md` — `Renderer2D` and its private passes in `renderer2d/` (immediate sprite
   submission, the depth sort, capacity growth, view culling, background layers, the blit, the scene
   images it owns and sizes from its output), the cameras and controllers, scenes, entities, physics,
-  the hostable-game interface (`game/`), and what the engine facade exports. The largest of these; read it before touching any
+  the applet interface (`applet/`), and what the engine facade exports. The largest of these; read it before touching any
   render path.
 - `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
   residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
@@ -341,7 +342,7 @@ and nothing else — **read the ones your change touches before you edit anythin
   the hazards that are not compile errors.
 - `sandbox/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
   rather than arbitrary.
-- `editor/CLAUDE.md` — the scene editor app: the per-game contract (the `game` module), the engine
+- `editor/CLAUDE.md` — the scene editor app: the per-project contract (the `applet` module), the engine
   components it knows by type, saving to the scene source, picking.
 - `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and
   texture protocol, the reflected inspector.
@@ -396,14 +397,14 @@ made, and add a line here with it.
 
 ### Design principles
 
-- **The engine is a library shared by games and the editor; nothing in it is editor-specific.** A
-  helper the editor motivated belongs in the engine only if a game would plausibly call it too —
+- **The engine is a library shared by applets and the editor; nothing in it is editor-specific.** A
+  helper the editor motivated belongs in the engine only if an applet would plausibly call it too —
   `math.Grid.cellAt` (the tile under the player), `PanZoom`'s anchor (a map view's zoom),
   `Scene.insertCopies` (prefab instancing). Editor behaviour stays in `editor/` even when it looks
-  generic: drawing an authored scene without its game, picking rules, carrying an edit across a
-  selection, pausing and stepping a hosted game, serving a hosted game edited assets. Engine docs
-  describe the general use, never "what an editor does with this". The test is one question: would a
-  game call it?
+  generic: drawing an authored scene without its applet, picking rules, carrying an edit across a
+  selection, pausing and stepping a hosted applet, serving a hosted applet edited assets. Engine docs
+  describe the general use, never "what an editor does with this". The test is one question: would an
+  applet call it?
   - **It was learned by getting it wrong.** One cleanup put `SceneDrawing`, `game.Art`,
     `AssetEdits`, `Scene.canonicalCopy`, `scene.copyChanged`, `scene.componentOfType` and `Hosted`'s
     pause into the engine and core, each with a reason that sounded general; the next moved them out.
@@ -416,10 +417,10 @@ made, and add a line here with it.
     whatever thread calls an interface. A `logFn` has no context, so a log sink is global (the
     editor's `log.zig`); a signal handler has none either (`runtime/shutdown.zig`); and ImGui's
     context is ImGui's (one `Gui` per process).
-- `Runtime` owns the main loop only: it calls the app's `on*` callbacks and knows no game types.
-  Scene and game data belong to whoever uses them — the game, or the host running it — never the
+- `Runtime` owns the main loop only: it calls the app's `on*` callbacks and knows no applet types.
+  Scene and applet data belong to whoever uses them — the applet, or the host running it — never the
   runtime or engine core.
-- **Composition is explicit; there is no layer stack.** A host calls what it hosts (`engine.game`)
+- **Composition is explicit; there is no layer stack.** A host calls what it hosts (`engine.applet`)
   and decides when it updates, which events reach it and where it draws — the editor's pause, step
   and input routing are exactly those decisions. A stack of peer layers hands every layer every frame
   and every event in order, so each of them becomes a special case on the stack, and its usual
@@ -449,9 +450,9 @@ made, and add a line here with it.
   forever and neither is load-bearing. `src/assets/format/atlas.zig`'s rotation tests were written
   this way deliberately — "checked to fail when inverted, not merely to pass" — and that is the
   standard.
-- **"No callers" is not the test for dead code.** This is a game engine: it uses one corner of each
-  vocabulary today and says nothing about the rest. `Format.Color`'s 220 variants, `BlendFactor`,
-  `CompareOp`, `IndexType.u16`, `Filter.nearest`, `BlendState.additive`, the uniform/storage buffer
+- **"No callers" is not the test for dead code.** This is an engine for real-time applications:
+  it uses one corner of each vocabulary today and says nothing about the rest. `Format.Color`'s 220
+  variants, `BlendFactor`, `CompareOp`, `IndexType.u16`, `Filter.nearest`, `BlendState.additive`, the uniform/storage buffer
   bindings, the integer clear values — the backend implements every one, and `.nearest` is what pixel
   art needs the day someone draws some. A switch arm that works is an arm nobody has needed yet.
   Before deleting, ask the three questions that actually separate the cases:
@@ -475,6 +476,9 @@ made, and add a line here with it.
   names only where a concept is genuinely backend-specific, `*_integration` for modules bridging two
   concrete implementations. `root.zig` is reserved for the root of an actual build module, not just a
   directory's re-export file.
+  - **`applet` for the piece a host runs.** An `Application` hosts applets: the shell runs one alone,
+    the editor plays one. Why that word, and the names it beat, are in `src/engine/CLAUDE.md`'s
+    `applet/` section.
   - **`Gpu`, not `Graphics`, because the interface is the device, not its rendering.** It was
     `Graphics`, and by the time of the rename only `Surface`, `OffscreenTarget` and the graphics
     pipeline description were about drawing at all — buffers, textures, samplers, shader data,
@@ -538,10 +542,10 @@ narrow-phase view culling — see `src/engine/CLAUDE.md` for all three rationale
 done: `BatchRenderer` capacity, now `Desc.max_quads` with amortised doubling instead of a hard
 `error.TooManyQuads`.
 
-Also done: `engine.scene` — a game's **authored** entity type in a uuid-keyed `scene.Scene`, saved and
+Also done: `engine.scene` — an applet's **authored** entity type in a uuid-keyed `scene.Scene`, saved and
 loaded as JSON by reflection — and `engine.EntityStore` (now `SlotMap(.entity, …)`), an optional
 generational container for **live** entities that knows nothing about scenes. Building the live world
-from a scene is game logic; see `src/engine/CLAUDE.md`'s `scene/` and live-entities sections. Strings
+from a scene is applet logic; see `src/engine/CLAUDE.md`'s `scene/` and live-entities sections. Strings
 and short lists in authored data are `BoundedString`/`BoundedArray`; raw slices, pointers and live
 entity handles stay compile errors
 by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loadScene`/`sceneBytes`),
@@ -549,8 +553,8 @@ and the sandbox builds its live world from one (`sandbox/assets/scenes/level.jso
 schema export for an editor, and prefabs.
 
 Also done: **authored entities are components** — a uuid plus at most one component of each type,
-the game declaring its set as a struct (`scene.Scene(Components)`, format version 2), with the
-engine's `Transform`, `Name`, `Sprite`, `physics.BodyDesc` and `Tilemap` beside the game's own. It
+the applet declaring its set as a struct (`scene.Scene(Components)`, format version 2), with the
+engine's `Transform`, `Name`, `Sprite`, `physics.BodyDesc` and `Tilemap` beside the applet's own. It
 is not a runtime ECS: the sandbox still builds a fat live struct from it. The editor knows the
 engine's components by type and edits each under its own header, and tints became `math.Color` so a
 colour is known by type too. A ground of many tiles is one entity with a `Tilemap` component, its
@@ -559,16 +563,16 @@ rectangles — the sandbox's ground went from 69 entities and 23 bodies to one e
 See `src/engine/CLAUDE.md`'s `scene/` and `tilemap/` sections and `src/assets/CLAUDE.md`. The editor
 round on top of components is done too; see the editor paragraph below.
 
-Also done: **the game split from the program that hosts it** (`engine.game`; design and rejected
-options in `docs/design/game-shell.md`). A game is a type: logic over a live world it
+Also done: **the applet split from the program that hosts it** (`engine.applet`; design and rejected
+options in `docs/design/applet-shell.md`). An applet is a type: logic over a live world it
 builds from a scene it is lent, handed `Services` (allocator, io, device, assets — no window system),
 an `Input` and an output, and asking its host for what it cannot do (`Request.quit`). Its default
 host is the `shell` module's `Shell`, the whole sandbox program now; the editor is a second host and plays
 the scene being edited, unsaved edits included, with pause, step and stop. What it took: asset loads
-are counted, so a game and the editor can hold one atlas (`src/core/CLAUDE.md`); the input fold moved
+are counted, so an applet and the editor can hold one atlas (`src/core/CLAUDE.md`); the input fold moved
 into `core` so a host can feed its own (`InputState`), and `Input.setCursorMode` went;
 `Scene.constQuery`; a rule for routing events to what sits beneath a UI (`InputState.forwards`). The sandbox's split was checked
-byte-identical by a 120-frame body probe. See `src/engine/CLAUDE.md` (`game/`) and `editor/CLAUDE.md`.
+byte-identical by a 120-frame body probe. See `src/engine/CLAUDE.md` (`applet/`) and `editor/CLAUDE.md`.
 
 Also done: the sandbox reduced to engine calls plus game logic — `WindowView`, `AtlasSet`,
 `SpriteRef`, `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` replaced its plumbing (see
@@ -617,8 +621,8 @@ Also done: **the editor round.**
 
 The sandbox's platforms and foreground grass became two tilemap entities. See `editor/CLAUDE.md` for
 each piece and how it was checked. **Next for the editor:**
-- scene schema export, which would let one editor binary open any game's scenes (playing them still
-  needs the game, so play stays per-game);
+- scene schema export, which would let one editor binary open any project's scenes (playing them still
+  needs the applet, so play stays per-project);
 - prefabs;
 - mixed values shown in a multi-selection;
 - a brush that grows a map;
@@ -667,14 +671,14 @@ Undone, roughly in the order they unblock each other:
 4. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is only a startup transient rather than a steady-state signal.
    - **This is where an `onSceneLoad` callback belongs, and not before.** It was proposed while scenes
-     became assets and declined: `loadScene` is synchronous, so whoever asks — the game's shell, now
+     became assets and declined: `loadScene` is synchronous, so whoever asks — the applet's shell, now
      — has the scene on the line after, and a callback fired from inside that call adds a callback without adding
      information. An `on*` callback exists for a moment only the runtime can know — init, a tick, an
-     event, a frame — and an *asynchronous* scene request is such a moment: the game requests, keeps
+     event, a frame — and an *asynchronous* scene request is such a moment: the applet requests, keeps
      running frames, and is told when the scene is ready. When that arrives, the runtime can also
      parse it, since it knows the app's type at comptime: the app declares its components and
      `onSceneLoad` receives a parsed `Scene(App.Components)` plus the asset handle. Until then the
-     runtime stays the run loop, and building the live world stays game code.
+     runtime stays the run loop, and building the live world stays applet code.
 
 Also done: the rendering cleanup. The device owns **one global bindless table** — every texture and
 sampler has a stable index (`Gpu.Context.textureIndex`), sampled offscreen targets a run per frame
@@ -687,22 +691,22 @@ them reversed) and `src/engine/CLAUDE.md` (`renderer2d/`).
 
 Also done: **an architectural cleanup**, checking that each concern sits in the module whose
 knowledge it is.
-- **Config left game code.** `core.Assets` is one type; GPU-only kinds fail with `error.NeedsGpu`. A
-  game is a plain type, with its art scale declared on it (`game.Art` — since gone, the scale and the
+- **Config left applet code.** `core.Assets` is one type; GPU-only kinds fail with `error.NeedsGpu`. An
+  applet is a plain type, with its art scale declared on it (`game.Art` — since gone, the scale and the
   filter to the asset's metadata). GPU capabilities are not
   Vulkan tuning (`GpuConfig.rendering`/`presentation`).
 - **Ownership:**
   - `Presentation` owns surfaces, and the runtime keeps them their window's size.
-  - Changing a loaded asset is an app's capability (`AssetEdits`), not a game's — since removed: a
-    loaded asset is immutable, and the editor serves its edits to its game itself.
+  - Changing a loaded asset is an app's capability (`AssetEdits`), not an applet's — since removed: a
+    loaded asset is immutable, and the editor serves its edits to its applet itself.
   - Apps ask for a settings directory (`userConfigDir`), not the environment.
   - Handle minting is atomic, and the remaining globals are named.
 - **One drawing of a scene:**
   - one `AssetSet` for every kind;
   - scenes kept in uuid order;
-  - `SceneDrawing` for showing an authored scene in the order a game draws it (since moved to the
+  - `SceneDrawing` for showing an authored scene in the order an applet draws it (since moved to the
     editor, and the order is the renderer's key now);
-  - `game.Hosted` for a hosted game's input and pause (the pause since moved to the editor).
+  - `applet.Hosted` for a hosted applet's input and pause (the pause since moved to the editor).
 - **Moves:**
   - value walks to `engine.scene`;
   - the gizmo's matrices to `imgui.gizmo`;
@@ -712,13 +716,13 @@ knowledge it is.
   - the app's fixed time step.
 
 Every move kept its tests, and the sandbox's 120-frame body probe stayed byte-identical throughout.
-Per-game editor settings and a bundle id were left for later, and came with the placement pass.
+Per-project editor settings and a bundle id were left for later, and came with the placement pass.
 
 Also done: **the structure pass** — boundaries, ownership and rules where conventions were kept by
 hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
-- **The program around a game.** The runtime↔app contract is the `application` module and the
-  default shell the `shell` module (above). Apps and games initialise in place (`onInit(self: *App,
-  …)`, `init(self: *Game, …)`), so either may point into itself. `App.create` takes the install kind.
+- **The program around an applet.** The runtime↔app contract is the `application` module and the
+  default shell the `shell` module (above). Apps and applets initialise in place (`onInit(self: *App,
+  …)`, `init(self: *Applet, …)`), so either may point into itself. `App.create` takes the install kind.
   `vulkan_glfw_integration` is the one place the two backends meet, and GLFW starts after the Vulkan
   loader, so it uses ours.
 - **The editor owns its state, and editor code left the engine.** Parts that own what they hold
@@ -763,18 +767,19 @@ after an audit of every module against it. Each move's rationale is in the `CLAU
   importing the engine, the cross-module ones under `tests/assets/`; every test root built in
   `build/internal/modules.zig`. The settings directory the application contract's.
 - **Editor:** its parts in `document/`, `scene_view/`, `play/` and `panels/`, three functions in their
-  concern's file, and named for its game — no game named in its code.
+  concern's file, and named for its project — no project named in its code.
 - **Elsewhere:** `asset_tool`'s generator in `names.zig`; the gizmo in its directory; facades that
-  define nothing; tests that borrow no game's identities.
+  define nothing; tests that borrow no project's identities.
 - **Checked** by the 120-frame body probe (bodies identical throughout; the camera's resting point
   moved only when the display did, from a scale-1 monitor to a scale-2 one, and was identical on each),
   the first-frame quads, the editor's brush, undo, play and save probes, `level.json` migrated and
   re-saved byte-identical, and each new test inverted once.
 
+Also done: **`engine.game` is `engine.applet`, and the engine's wording is neutral** — this is an
+engine for real-time applications, games among them, and the piece a host runs is an applet. The
+sandbox stays a game. See `docs/design/applet-rename.md`.
+
 **Next: naming and residue.**
-- **`engine.game` → `engine.applet`, and the engine's wording made neutral** — this is a
-  real-time application engine, games among its uses. Planned, not started:
-  `docs/design/applet-rename.md`.
 - **Casing:** `sprites.zig`, `tilemaps.zig`, `Platform/`, `AssetManager/`, `Resources/`, and
   PascalCase files that are namespaces (`math/Vector.zig`).
 - **Directories that no longer say what they hold:** `core/renderer/` and `vulkan/renderer/`, which

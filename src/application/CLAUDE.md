@@ -13,8 +13,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, th
 
 - **Between `core` and the two sides of the contract.** The runtime imports it to drive an app; the
   programs it runs import it to be one — `shell`, the editor. It used to be `core.application` and
-  `core.Presentation`, but `core` is the vocabulary engine code and games program against, and
-  neither ever names this: a game is handed `engine.game.Services`, plain fields, and the engine
+  `core.Presentation`, but `core` is the vocabulary engine code and applets program against, and
+  neither ever names this: an applet is handed `engine.applet.Services`, plain fields, and the engine
   re-exported the contract only to pass it through.
 - **Not in `runtime`, which root `CLAUDE.md` priority 4 proposed.** Every program would then import
   the runtime module to name its context — and with it the concrete backends, Vulkan and GLFW, and
@@ -23,10 +23,10 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, th
   - **What the proposal promised and this does not give: concrete types in the context.** Priority 4
     hoped `RuntimeContext` could then hold the runtime's own types, so `Assets` would not need a
     vtable for one implementation. A sibling module cannot see the runtime's types either, so
-    `Assets` stays an interface — and since the editor serves its edited tilemaps to a hosted game
+    `Assets` stays an interface — and since the editor serves its edited tilemaps to a hosted applet
     as a second `Assets` over the runtime's, an interface is what it needs to be anyway.
 - **`engine.game.Shell` left the engine for a module of its own (`src/shell/`) at the same time.**
-  It is the one piece that needs both the game interface and this contract; anywhere else, either the
+  It is the one piece that needs both the applet interface and this contract; anywhere else, either the
   engine would name the runtime's contract or the runtime would depend on the engine.
 - **Named `application`, not `app`**: `src/runtime/main.zig` already imports the program being built
   as `"app"`.
@@ -51,8 +51,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, th
   pointer dangled after the copy. It had already bent an API — the editor's scene drawing took its
   asset set on every call rather than holding a pointer — and an `Assets` over the editor's own tile
   edits needs a stable address outright. Now the runtime allocates the slot and `onInit` fills it,
-  and `reflect` refuses the old signature with a sentence. The game interface follows the same rule
-  (`init(self: *Game, …)`, `engine.game`), and so does `Hosted.start`.
+  and `reflect` refuses the old signature with a sentence. The applet interface follows the same rule
+  (`init(self: *Applet, …)`, `engine.applet`), and so does `Hosted.start`.
   - **Write the struct whole, then work on it.** `allocator.create` returns undefined memory, so a
     field-by-field `onInit` silently drops every default (`play: ?Hosted = null` becomes garbage).
     Build what can fail into locals with their `errdefer`s, then `self.* = .{ … }` once — a literal,
@@ -93,5 +93,5 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, th
     the same forwarding line (the shell and the editor), and a third would forget it — silently,
     except on Wayland. And a surface's lifecycle was split across two services: created through
     `Presentation`, destroyed through either it or `Gpu.Context`, resized only through the latter —
-    so any holder of the device, a hosted game included, could destroy its host's surface. The
+    so any holder of the device, a hosted applet included, could destroy its host's surface. The
     table's test fails when its lookup ignores the window and when a destroyed surface is kept.

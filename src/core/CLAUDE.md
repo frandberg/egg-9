@@ -108,18 +108,18 @@ Key pieces:
     used to travel up as `null`, then a vtab `bool`, then an optional on `Context` — and both engine
     callers wrote `orelse return error.ShaderDataSetPoolFull`. An optional whose every consumer
     converts it to an error is an error.
-- `assets/` — `Assets`, the asset service an app sees and a hosted game is handed. A fat-pointer
+- `assets/` — `Assets`, the asset service an app sees and a hosted applet is handed. A fat-pointer
   interface, implemented by the runtime's manager (`src/runtime/`) — `core` cannot import `runtime`,
-  so the interface has to live here — and by whatever a host serves its game over that: the editor's
+  so the interface has to live here — and by whatever a host serves its applet over that: the editor's
   `TileEdits.assets()`, answering the maps being painted. Same shape as `application.Presentation`.
   - **One type for every config — a reversal.** It was `Assets(config)`, so that a texture or atlas
     operation in an app without a GPU was a compile error. The gate read one bit of the config, and
     the type it made forced the config onto everything holding one: `AtlasSet`, `TilemapSet`,
-    `Scene.loadAsset`, `tilemap.buildQuads`, the game interface's `Services` and so every game
+    `Scene.loadAsset`, `tilemap.buildQuads`, the applet interface's `Services` and so every applet
     (`Game(config)`), which became a different type under two configs that differed in anything —
     window size limits, frames in flight. Without a GPU the texture and atlas loads now fail with
     **`error.NeedsGpu`** and their accessors return `null`; the manager fills those entries
-    (`Manager.NoGpu`). A named error rather than a no-op: a game run by a GPU-less host has to know it
+    (`Manager.NoGpu`). A named error rather than a no-op: an applet run by a GPU-less host has to know it
     is headless anyway — it creates renderers and is handed a device — and one that forgot would pass
     a no-op load and fail later in `resolve`, far from the cause. Headless-tested, both entries
     inverted.
@@ -135,10 +135,10 @@ Key pieces:
     deliberate addition with an accessor.
   - **Scenes follow the shader pattern: `loadScene` reads, `sceneBytes` hands back bytes.** Both work
     without a GPU. Bytes, not a parsed scene, because `core` cannot see `engine.scene` and only the
-    game's components say what a scene's fields are — the game calls
+    applet's components say what a scene's fields are — the applet calls
     `engine.scene.Scene(Components).parse` on them. Bytes, not a `*std.Io.Reader`, because an accessor
     that may be called any number of times must not hand out a shared, stateful cursor. `parse`
-    copies everything it needs, so a game can `unload` the bytes straight after; they stay resident
+    copies everything it needs, so an applet can `unload` the bytes straight after; they stay resident
     otherwise, like shader code, for a re-parse or a later hot-reload.
   - **Tilemaps are parsed here, unlike scenes: `loadTilemap` reads and parses, `tilemap` hands back
     the parsed `*const asset.tilemap`.** The difference is where the format lives: a tilemap's is
@@ -150,10 +150,10 @@ Key pieces:
     map's cells in place, for the editor's tile brush: an interface in `core`, an implementation in the
     runtime's manager, a `RuntimeContext.assetEdits()` accessor and a sync step in the editor, so that a
     shared, counted asset could change under every holder, and `tilemap()`'s pointer was valid "until
-    unloaded or replaced". It was judged by whether a game could reach it (it had moved off `Assets`
-    so a hosted game could not), when the question was whether the mutation should exist at all. It
-    should not: **a host decides what its game sees** — as it already does for input — so the editor
-    hands its game, and its own drawing, an `Assets` over the runtime's that answers the maps it is
+    unloaded or replaced". It was judged by whether an applet could reach it (it had moved off `Assets`
+    so a hosted applet could not), when the question was whether the mutation should exist at all. It
+    should not: **a host decides what its applet sees** — as it already does for input — so the editor
+    hands its applet, and its own drawing, an `Assets` over the runtime's that answers the maps it is
     painting from its own edits and forwards everything else, loads and unloads included
     (`editor/src/document/TileEdits.zig`). That second implementation is also what keeps `Assets` an
     interface. A hot reload is the manager reloading its own files, which needs no app interface
@@ -165,9 +165,9 @@ Key pieces:
     reference and returns at once, and `unload` drops one; the asset is freed with the last. Loads
     used to be idempotent with no count, so whoever loaded had to unload exactly once *and* never
     unload what another owner still used — a rule every owner could keep only by knowing every other
-    owner. That held while one app owned everything. It broke when the editor came to host a game
-    (`engine.game`): both resolve sprites from the same atlas through their own `AtlasSet`s, and
-    stopping play destroyed the page the editor was still drawing. The game is written to run alone
+    owner. That held while one app owned everything. It broke when the editor came to host an applet
+    (`engine.applet`): both resolve sprites from the same atlas through their own `AtlasSet`s, and
+    stopping play destroyed the page the editor was still drawing. The applet is written to run alone
     and cannot know about its host, so the count lives in the one place both go through.
     - **The rule now: balance every load with exactly one unload, and never unload what you did not
       load.** The count cannot tell owners apart, so an extra unload frees an asset someone else is
@@ -222,11 +222,11 @@ Key pieces:
     Standard cursors are created on first use and destroyed with the backend.
   - Losing focus releases everything held: no window system reports a key coming up while
     unfocused, so without `window_focus_changed` a key held at that moment stays down forever.
-- `input/` — `Input`, the polled state an app reads through `ctx.input()` and a hosted game is
+- `input/` — `Input`, the polled state an app reads through `ctx.input()` and a hosted applet is
   handed by its host; `InputState`, the fold that fills it; and the vocabulary both speak
   (`keys.zig`), exported as `Input.Key`, `Input.KeyAction`, `Input.MouseButton`, `Input.Modifiers`.
   - **The vocabulary is input's, not the window system's — a move.** It was `window_system/input.zig`,
-    so a game bound its jump to a `WindowSystem.Key` — naming the one interface a hosted game is never
+    so the sandbox bound its jump to a `WindowSystem.Key` — naming the one interface a hosted applet is never
     handed, for the keys of the one it is. The window system's events carry these types; the cursor's
     shape and mode act on a window and stayed there.
   - **`Key` is positional, `char_input` is layout-resolved.** `Key` names US-layout *positions*, so
@@ -234,7 +234,7 @@ Key pieces:
     thing to build text from, since on AZERTY that `a` is the key labelled Q. Text comes from
     `char_input`. Both exist for that reason; do not collapse them.
   - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honour it
-    while a one-shot game action ignores it.
+    while a one-shot action ignores it.
   - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are **hand-written**, mirroring the
     binding's enum. The mapping switch has no `else`, so a GLFW key missing from the mapping is a
     compile error — but a key added to `core`'s enum alone compiles fine and is simply never
@@ -244,36 +244,36 @@ Key pieces:
     accumulating, and `InputState.input()` is the `Input` over it.
   - **`InputState` is in `core`, not the runtime, so a host can keep its own.** It lived in
     `src/runtime/`, where only the runtime could build one. The editor, playing the scene, folds only
-    the events meant for the game into a second one — not the keys typed into an inspector field —
-    and hands the game its `input()`. The fold is identical either way; what differs is who feeds it.
+    the events meant for the applet into a second one — not the keys typed into an inspector field —
+    and hands the applet its `input()`. The fold is identical either way; what differs is who feeds it.
   - **`Input` has no `setCursorMode` any more.** It forwarded to `WindowSystem.Context.setCursorMode`
     so callers had "one place to look", and the runtime kept an adapter (`runtime/input.zig`) only to
     reach the window system for it. It was a second spelling of that call with no caller (ImGui's
-    platform calls the window system directly), and it took a window handle — which a hosted game
-    does not have. Changing the cursor acts on a window, so it stays with the window's owner. A game
-    that wants the cursor captured will ask its host, the way it asks to quit (`engine.game.Request`),
+    platform calls the window system directly), and it took a window handle — which a hosted applet
+    does not have. Changing the cursor acts on a window, so it stays with the window's owner. An applet
+    that wants the cursor captured will ask its host, the way it asks to quit (`engine.applet.Request`),
     when one does.
   - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
     since a jump should fire once rather than every frame the key is held — and each over a set of
     keys (`anyDown`, `anyPressed`, `anyReleased`), for one action on several keys. The sandbox wrote
-    those three loops itself; every game with arrows *and* WASD would.
+    those three loops itself; every applet with arrows *and* WASD would.
   - **`Input` is a view of an `InputState`, not an interface — a reversal.** It was a vtable of nine
     entries with one implementation, kept because a replay might want a second. A replay records the
     events and feeds them to an `InputState`, so the fold is what replays; `Input` is how its result
     is read, a `*const InputState` and the queries as methods. The tests go through `input()`, so the
     view is what they pin.
   - **`InputState.forwards(event, keyboard, pointer)` is the one rule for what reaches a consumer
-    beneath another** — a game under an editor's UI, a scene under ImGui. Only what *starts* something
+    beneath another** — an applet under an editor's UI, a scene under ImGui. Only what *starts* something
     is held back (presses, repeats, text with the keyboard; button presses and the wheel with the
     pointer); releases, moves, focus changes and window events always pass, since a release held back
     leaves a key down beneath for good. It was written twice — `Gui.captures` and the editor's routing
-    to the game it plays — and the copies disagreed only on window events, which a fold ignores. Tested
+    to the applet it plays — and the copies disagreed only on window events, which a fold ignores. Tested
     here, each case inverted (releases gated, text ungated, the wheel by the keyboard, moves gated).
   - **`processEvents` clears the per-frame state before draining events, never after.** Inverted,
     every edge query and delta describes the previous frame, which presents as input lag and is
     near-impossible to trace back here.
   - **Only a held key comes up.** A release with no press before it is not an edge: the key went down
-    while the state was not being fed — typed into an editor's text field while it hosts a game, or
+    while the state was not being fed — typed into an editor's text field while it hosts an applet, or
     held as the window gained focus — and a reader acting on it would act on a key never pressed for
     it. The sandbox's jump is cut short on a release, which is the case that made it matter.
   - `cursorDelta` suppresses its first value, or the initial delta spans from the origin to

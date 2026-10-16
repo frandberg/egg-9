@@ -1,7 +1,9 @@
 # Design: `engine.game` becomes `engine.applet`, and the engine's wording made neutral
 
-**Status:** planned 2026-10-15, not started. Written at commit `f38c2e0`, before any of it. The
-counts and line numbers below are from that commit, so re-check them before relying on them.
+**Status:** implemented 2026-10-16, in three commits on a branch rather than straight to main: the
+sandbox's module as its type, then every `.zig` file (identifiers, strings, test names and comments),
+then every `CLAUDE.md`. The rest of this file is the plan as written at commit `f38c2e0`, before any
+of it, and its counts and line numbers are from that commit.
 
 ## Why
 

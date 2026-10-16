@@ -14,8 +14,8 @@ integration's rules.
     redo, save, revert, reading tile sources;
   - `scene_view/SceneView` — the viewport and the scene seen through it: the edit view's renderer and
     drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings, and the
-    cursor mapped into a playing game's view (`gameEvent`);
-  - `play/PlaySession(Game)` — the game playing the scene, paused or stepped;
+    cursor mapped into a playing applet's view (`appletEvent`);
+  - `play/PlaySession(Applet)` — the applet playing the scene, paused or stepped;
   - `panels/` — `hierarchy.show(*Document)`, `Inspector` with its widgets, `Log`, and the Assets panel
     (`AssetBrowser`), each owning its own state (the sprite filter; the log's lines and its debug
     toggle);
@@ -23,7 +23,7 @@ integration's rules.
     part that reaches every other, and so the only one that takes `*Application`.
   Each part takes what it reads of the others on each call — a panel that edits the scene takes a
   `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits`, the
-  `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game's types and the
+  `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The applet's types and the
   engine components the editor knows by type are `components.zig`'s.
   - **Each part in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
     `document/` (`Document`, `Selection`, `History`, `clipboard`, `TileEdits`), `scene_view/`
@@ -41,72 +41,74 @@ integration's rules.
   - Checked by temporary patches driving ImGui's input on the installed binary: a brush stroke on the
     ground's empty cell (painted, one undo step, undone), a gizmo drag on the X arrow (moved along X
     only, one undo step, undone with the scene clean), a save of the unchanged scene (byte-identical),
-    painting then Play (the game's tiles 82 → 83), and Play, pause, step and stop.
-- **`editor/build.zig` owns `Project`, what the editor is built for** — the game's name and bundle
-  identifier, its module, its registry, the scene to open — and the root build assembles one from what
+    painting then Play (the applet's tiles 82 → 83), and Play, pause, step and stop.
+- **`editor/build.zig` owns `Project`, the project the editor is built for** — its name and bundle
+  identifier, its applet's module, its registry, the scene to open — and the root build assembles one from what
   the sandbox's build produced (`sandbox/build.zig`'s `Built`). The sandbox used to declare the
   editor's type itself, field for field. The editor imports the `asset` module for the registry its
   catalog reads, which the engine facade does not re-export.
-  - **The editor is named for its game: "<name> Editor"** — its window, its macOS bundle (identifier
-    the game's plus `.editor`) and its settings directory, so two games' editors keep their layouts
-    and identities apart. It was "Editor", with the settings directory `egg-9` and one bundle
-    identifier for every game's editor — knowledge of no game, which is the same mistake as knowing one.
-    The executable stays `Editor`. Nothing in the editor's code names a game: its comments described
-    what the sandbox draws and makes, and say what any game does now.
+  - **The editor is named for its project: "<name> Editor"** — its window, its macOS bundle
+    (identifier the project's plus `.editor`) and its settings directory, so two projects' editors keep
+    their layouts and identities apart. It was "Editor", with the settings directory `egg-9` and one
+    bundle identifier for every project's editor — knowledge of no project, which is the same mistake
+    as knowing one. The executable stays `Editor`. Nothing in the editor's code names a project: its
+    comments described what the sandbox draws and makes, and say what any applet does now.
 - **It edits the scene *source* file and saves back to it.** The path is baked in at build time
   (`-DEditorScene=…`, default `sandbox/assets/scenes/level.json`, made absolute so the binary finds it
   from wherever it runs — from the build root when relative, as given when absolute; an absolute path
   used to be joined onto the root too, and the editor could not start on it). Loading the built
   artifact through `Assets` would edit a copy in the build cache; the next `zig build` turns the saved
-  source into the artifact the game loads.
+  source into the artifact the applet loads.
   - **Saves are atomic** (`Document.writeAtomically`): the scene and every painted map are written to a
     temporary file beside the source, synced, and renamed over it. `writeFile` truncated the source and
     wrote into it, so a crash or a full disk mid-save left the level half written — the one file the
     editor exists to keep. Checked by a temporary patch saving a scratch copy of the level opened with
     `-DEditorScene`: byte-identical, and nothing left beside it. Across files it is one file at a time:
     a map that fails to save after the scene did is named in the status line.
-- **An editor is built per game, because the game's components and logic are Zig code.** The game
-  hands the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports
-  as `game`. That module is the whole contract, and it *is* one thing: the game type, as `engine.game`
-  defines one — its root file is the type (`const Game = @import("game");`), so the contract names
-  no declaration and the game has one spelling. The editor checks it with `engine.game.validate`, so a game that cannot be
-  hosted fails with a sentence naming what it lacks. What the editor reads from it is
-  `Game.Components` — what the editor edits, the components a scene entity may have, as
-  `engine.scene.Scene` takes them — and the game itself, to play. **Nothing about how to show the
+- **An editor is built per project, because the applet's components and logic are Zig code.** The
+  project hands the editor its applet's module (`editor/build.zig`'s `Project.applet_module`), which
+  the editor imports as `applet`. That module is the whole contract, and it *is* one thing: the applet
+  type, as `engine.applet` defines one — its root file is the type
+  (`const Applet = @import("applet");`), so the contract names no declaration and the applet has one
+  spelling. The editor checks it with `engine.applet.validate`, so an applet that cannot be hosted
+  fails with a sentence naming what it lacks. What the editor reads from it is
+  `Applet.Components` — what the editor edits, the components a scene entity may have, as
+  `engine.scene.Scene` takes them — and the applet itself, to play. **Nothing about how to show the
   art**: that was `Game.art` once (a scale, a filter, a starting zoom) after the sandbox moved to 16 px
   pixel art and the editor's hardcoded 300 px per unit drew every tile 300 px wide and blurred it. The
   scale and the filter are the asset's now (`pixels_per_unit`, `filter`), so the editor draws the art
-  as the game does with nothing to be told, and it frames the scene itself (below). The sandbox's is `sandbox/src/game/Game.zig`. It used to be only the components module
-  (`game_scene`); the editor takes the whole game now, so it can play the scene with the game's own
-  logic.
-- **The editor knows the engine's components by type, among whatever the game declares.**
+  as the applet does with nothing to be told, and it frames the scene itself (below). The sandbox's
+  is `sandbox/src/game/Game.zig`, its game. It used to be only the components module
+  (`game_scene`); the editor takes the whole applet now, so it can play the scene with the applet's
+  own logic.
+- **The editor knows the engine's components by type, among whatever the applet declares.**
   `engine.scene.Transform` and `engine.renderer2d.sprite.Sprite` are required — a compile error names the missing one,
   since without them there is nothing to show — and `physics.BodyDesc`, `renderer2d.tilemap.Tilemap`,
-  `physics.tilemap.TilemapCollider` and `scene.Name` are used when present. By type, not name, so a game may call its transform `place`
-  (`components.zig`, the editor's own: a game names its components, so only a tool hosting any game
-  finds them by type).
-  This replaced `editorView`, a per-game function mapping a fat struct to what the editor draws: the
-  component types *are* that mapping, and every game would have written the same one.
+  `physics.tilemap.TilemapCollider` and `scene.Name` are used when present. By type, not name, so an applet may call its transform `place`
+  (`components.zig`, the editor's own: an applet names its components, so only a tool hosting any
+  applet finds them by type).
+  This replaced `editorView`, a per-applet function mapping a fat struct to what the editor draws: the
+  component types *are* that mapping, and every applet would have written the same one.
   - **The scene is drawn, outlined and picked through `scene_view/SceneDrawing.zig`** — the editor's, moved out
-    of the engine (a second interpreter of the scene is a tool's, not a game's) — each kind in uuid
-    order, as the game walks it. Which of two things at one depth is on top is the renderer's key
+    of the engine (a second interpreter of the scene is a tool's, not an applet's) — each kind in uuid
+    order, as the applet walks it. Which of two things at one depth is on top is the renderer's key
     (`Quad.sort_order`, a tilemap's tiles the backdrop) and then that order, so the edit view stacks
-    equal-depth things as Play does — checked pair by pair against the game's draw order. It used to
+    equal-depth things as Play does — checked pair by pair against the applet's draw order. It used to
     rest on drawing tilemaps first here because the sandbox did. Each drawn map's quads, and each
     colliding map's bodies, are cached per entity and rebuilt only when that component or the
     transform changes, or the map's revision, so a bad tileset name is reported once (in the
     inspector) rather than logged every frame; a `TilemapCollider`'s merged rectangles are outlined
     like any body — every collider through
-    its shape's own outline (`physics.Placed.outline`), as a game's debug view draws it, but on the
+    its shape's own outline (`physics.Placed.outline`), as an applet's debug view draws it, but on the
     UI's draw list so it stays a hairline at any zoom; and it is picked anywhere
     in the rectangle it covers, empty cells included — it is one entity, and selecting it by its gaps
     would be a hunt for a tile.
   - **The editor holds a reference to each tilemap it draws** (through an `engine.AssetSet`, with its atlases), and decides
     whether to load by what it holds, not by whether the asset is loaded. Loads are counted
-    (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads it, so
-    "already loaded" was never the editor's to rely on. The game's registry is the editor's too, so the
-  editor draws with the game's own atlases at the game's own scale. The alternative — an editor that
-  opens any game's scenes without rebuilding — needs the authored type described as data, which is
+    (`src/core/CLAUDE.md`): a tilemap a hosted applet loaded is gone when the applet unloads it, so
+    "already loaded" was never the editor's to rely on. The project's registry is the editor's too, so
+  the editor draws with the project's own atlases at their own scale. The alternative — an editor that
+  opens any project's scenes without rebuilding — needs the authored type described as data, which is
   scene schema export, still a listed next step.
 - **The scene is the single source of truth, redrawn every frame.** The inspector writes straight
   into `Scene`'s entities and the viewport resolves each one afresh, so an edit is on screen the frame
@@ -115,10 +117,10 @@ integration's rules.
 - **The inspector is a panel per component type, and reflection for the rest** — one collapsing
   header per component, each through `imgui_integration.inspector` (`src/imgui/CLAUDE.md`): the
   engine's panels for `Transform` (X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection for what
-  the game adds, so a new component or field is editable with no editor change. Closing a header
+  the applet adds, so a new component or field is editable with no editor change. Closing a header
   removes the component; "Add component" lists the absent ones and fills a new one with
   `engine.scene.defaultValue`.
-  - **The editor's own widgets are what needs the game's assets (`panels/widgets.zig`)**, handed to the
+  - **The editor's own widgets are what needs the project's assets (`panels/widgets.zig`)**, handed to the
     inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a
     list with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map is picked by
     name, its cell size and friction drawn with their ranges, and the rest handed back to reflection
@@ -155,7 +157,7 @@ integration's rules.
   empty entity; "Duplicate" copies every selected entity; "Delete" takes every selected entity.
 - **Copy, cut and paste carry a scene file (`document/clipboard.zig`)** — the selected entities saved in the
   scene format, put on the system clipboard as text. So a copy survives a trip through a text editor,
-  pastes into a second editor of the same game, and is checked on the way in by the parser that loads
+  pastes into a second editor of the same project, and is checked on the way in by the parser that loads
   a level: text that is not a scene is refused with the parser's own error, in the status bar. A
   private clipboard of `Entity` values would have been simpler and would have done none of that.
   - **Pasted entities are copies**: fresh uuids (`Scene.insertCopies`), with references among the
@@ -175,7 +177,7 @@ integration's rules.
   - **None of them while a field takes text** (`io.want_text_input`): those keys are the field's own —
     its undo, its clipboard, its letters. ImGui's routing already ranks a focused field above a global
     route, but only for a field that asked first; checking the flag does not depend on the order.
-  - **Only F5, F6, F10 and Ctrl+S while playing.** Every other key belongs to the game, and an edit
+  - **Only F5, F6, F10 and Ctrl+S while playing.** Every other key belongs to the applet, and an edit
     made mid-play would be one the history records against a scene the player cannot see.
 - **Every change can be undone (`document/History.zig`)** — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y
   (Cmd on a Mac).
@@ -236,7 +238,7 @@ integration's rules.
   - **The file's name carries `layout.version`.** A layout saved by an older editor knows nothing of a
     window added since, which would then float wherever ImGui put it; a new version starts from the
     default. Bump it when the default gains or loses a window.
-- **The Log panel shows what the program logged** — the editor's messages, the engine's, the game's
+- **The Log panel shows what the program logged** — the editor's messages, the engine's, the applet's
   while it plays — coloured by level, debug lines on request, following the newest while scrolled to the
   bottom. The editor installs a `logFn` through its root's `std_options` (forwarded by the runtime), which
   writes to stderr as before and keeps the line in `log.buffer`, a ring of the newest 512. That buffer
@@ -247,7 +249,7 @@ integration's rules.
   `window_quit` is a request the editor can hold — and File → Revert asks before reloading. A failed
   save keeps the editor open, with the reason in the status bar and the log.
 - **The scene is in a dockable window, the viewport (`imgui.Viewport`, `src/imgui/`)**: an offscreen target the size
-  of the window, which the edit view (and the playing game) renders into and the window shows with
+  of the window, which the edit view (and the playing applet) renders into and the window shows with
   `Gui.imageRef`. It used to be drawn to the whole surface behind a passthrough dockspace, so it could
   not be docked, tabbed or sized, and every mapping was "the window's pixels". Now the UI is the only
   thing drawing to the surface, so `Gui.Desc.clear_color` clears it.
@@ -285,13 +287,13 @@ integration's rules.
   - **Checked** by a temporary patch that fed ImGui a press on the X handle and a 60-point drag with
     snapping on: the crate went from −10 to −9 with y and z untouched, the selection stayed as it was,
     and one undo put it back with the scene clean — one step for the whole drag.
-- **The Assets panel (`panels/AssetBrowser.zig`) lists the game's atlases and tilemaps** from the registry,
+- **The Assets panel (`panels/AssetBrowser.zig`) lists the project's atlases and tilemaps** from the registry,
   and an atlas's sprites as thumbnails, filtered by name, at a size the slider sets. **Its assets are
   dragged, not clicked into place**: a sprite or a tilemap dropped on the viewport becomes an entity
   under the cursor (snapped to the grid while snapping is on), named after what was dropped, at depth
   0 — in front, where it is seen — and selected; dropped on a sprite or tilemap field in the inspector,
   it sets that field. Either is one undo step, by being an edit. **A dropped tilemap gets both its
-  components** — the renderer's `Tilemap` and, when the game has one, physics' `TilemapCollider` —
+  components** — the renderer's `Tilemap` and, when the applet declares one, physics' `TilemapCollider` —
   naming the one map: a map is usually both, and taking the collider off scenery is one click.
   - **The inspector no longer edits a map's cell size**: it is the map file's (`cell_size`), like an
     atlas's `pixels_per_unit`, since the tilemap became two components that both need it. Editing it
@@ -313,13 +315,13 @@ integration's rules.
   gizmo and right-button panning give way while it is on; the middle button still pans. Painting is
   inside the map: it does not grow.
   - **Each map is read from its source file the first time the editor draws it**, and that is what
-    the editor's drawing and the game it plays are served (`TileEdits.assets`). The loaded artifact is
+    the editor's drawing and the applet it plays are served (`TileEdits.assets`). The loaded artifact is
     whatever the last build made, and the source may be newer: painting on the artifact and saving
     would write the stale copy plus the edits over it. So what is shown, painted, played and saved are
     the same cells. A map whose source cannot be read is drawn as built and is not paintable, with a
     warning naming why.
   - **Painted cells reach the viewport, the outlines and Play with no rebuild, and nothing is pushed
-    anywhere.** The editor's `AssetSet` and the hosted game's `Services.assets` are both
+    anywhere.** The editor's `AssetSet` and the hosted applet's `Services.assets` are both
     `TileEdits.assets()`: an `Assets` over the runtime's whose `tilemap` answers a map being painted
     from the edits — the same `Map`, kept where it is through a re-read, so a pointer stays valid —
     and forwards everything else, loads and unloads included, so counting is the runtime's. It
@@ -327,7 +329,7 @@ integration's rules.
     step after every stroke, undo and revert (`src/core/CLAUDE.md`, the reversal). **Each map has a
     revision** bumped by every change, which the drawing's tile cache compares — so an undo, a redo,
     a revert and a first read refresh it with no notification to forget. Checked by a temporary patch
-    that painted the ground's empty cell: the edit view's tile quads went 69 → 70, the game's 82 → 83
+    that painted the ground's empty cell: the edit view's tile quads went 69 → 70, the applet's 82 → 83
     in Play, and setting the cells back returned the view to 69. The overlay's routing is unit-tested
     against a fake `Assets` (every entry but `tilemap` is a generated forward), each case inverted.
   - **Save writes every changed map to its source** (`tilemap.write`, one row per line), and Revert
@@ -348,13 +350,13 @@ integration's rules.
   fails without the key. A click in the viewport goes through the image to a target pixel, then
   `Orthographic.screenToWorld`; outlines go the other way through `worldToScreen` and the image.
 - **It owns its window, surface and `Renderer2D`**, as the `shell` module's `Shell` owns a window and surface
-  for a game (whose renderer is the game's); the editor's renderer draws into the
+  for an applet (whose renderer is the applet's); the editor's renderer draws into the
   viewport's target.
 - **The editor opens framed on the scene** (`scene_view/framing.zig`): once the viewport has a size and the
   first draw has loaded what the bounds need, the view is centred on everything the scene draws and
   zoomed until it fills the view with a quarter's margin. An empty scene opens at
-  `SceneView.default_scale`, which the zoom range is relative to. It used to open at the game's
-  starting zoom, which described the game's camera rather than the scene, and left a level whose spawn
+  `SceneView.default_scale`, which the zoom range is relative to. It used to open at the applet's
+  starting zoom, which described the applet's camera rather than the scene, and left a level whose spawn
   was off-centre half out of view. F frames the selection the same way, but only ever zooms out.
   The maths is unit-tested, each case inverted; a probe on the installed editor logged the level
   (−12.5…12.5 × −6.5…2.5) centred, filling 80% of the view's width.
@@ -365,59 +367,59 @@ integration's rules.
   — hovered, focused — rather than gated on `Gui.wantsMouse`, which is always true over a window.
   Dragging a window's body does not move it (`config_windows_move_from_title_bar_only`): a drag in the
   viewport is the scene's.
-- **Play runs the game on the scene being edited, unsaved edits included** — the game's own type
-  (`Game`, from the `game` module), hosted the way the `shell` module's `Shell` hosts it alone. Play
-  menu, or F5 to play and stop, F6 to pause and resume, F10 to step once while paused; Escape in the
-  game stops it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
-  `docs/design/game-shell.md`; it replaced an earlier plan for a physics-only preview with no game
-  logic at all.
-  - **`play/PlaySession.zig` is the session**: the hosted game, paused or stepping, and a start or stop
-    waiting for the next `onUpdate`. Generic over the game type, so its tests host a fake game; a real
-    one makes a renderer, which needs a device.
-  - **The game is handed a save→parse round trip of the scene (`PlaySession.start`), not the
+- **Play runs the applet on the scene being edited, unsaved edits included** — the applet's own type
+  (`Applet`, the `applet` module), hosted the way the `shell` module's `Shell` hosts it alone. Play
+  menu, or F5 to play and stop, F6 to pause and resume, F10 to step once while paused; an applet that
+  asks to quit (`Request.quit`, Escape in the sandbox) is stopped, and the editor decides what that
+  means. Design: `docs/design/applet-shell.md`; it replaced an earlier plan for a physics-only preview
+  with no applet logic at all.
+  - **`play/PlaySession.zig` is the session**: the hosted applet, paused or stepping, and a start or
+    stop waiting for the next `onUpdate`. Generic over the applet type, so its tests host a fake
+    applet; a real one makes a renderer, which needs a device.
+  - **The applet is handed a save→parse round trip of the scene (`PlaySession.start`), not the
     scene**, so a scene that could not be saved does not play either, with the save's diagnostics in
     the status line — the editor's rule, so it is the editor's code; it was `Scene.canonicalCopy`, an
-    engine method for this one caller. The game borrows the copy for `init` only (`*const`); the
-    authored scene is never the game's to touch. `"a scene that cannot be saved does not play, and
+    engine method for this one caller. The applet borrows the copy for `init` only (`*const`); the
+    authored scene is never the applet's to touch. `"a scene that cannot be saved does not play, and
     says where"` fails when the save is skipped.
-  - **The game is an `engine.game.Hosted`**, as the shell's is, for its own input and the edge rule.
-    **Pause and step are the session's, not `Hosted`'s** — a reversal: holding a game still is this
-    host's decision, and the shell never makes it. Paused, a tick calls `Hosted.idle` (edges cleared,
-    no update); a step is one `tick`. The editor owns the loop the game runs in, so there is nothing to
-    add to the game for either. `"paused, the game does not update; a step updates it exactly once"`
-    fails with `step` ignored.
+  - **The applet is an `engine.applet.Hosted`**, as the shell's is, for its own input and the edge
+    rule. **Pause and step are the session's, not `Hosted`'s** — a reversal: holding an applet still
+    is this host's decision, and the shell never makes it. Paused, a tick calls `Hosted.idle` (edges
+    cleared, no update); a step is one `tick`. The editor owns the loop the applet runs in, so there is
+    nothing to add to the applet for either. `"paused, the applet does not update; a step updates it
+    exactly once"` fails with `step` ignored.
   - **Stop is `deinit`.** Ownership is explicit and nothing is global, so there is no state to reset
-    by hand. The assets the game loaded are counted (`src/core/CLAUDE.md`), so its atlases going do
+    by hand. The assets the applet loaded are counted (`src/core/CLAUDE.md`), so its atlases going do
     not take the editor's with them — checked by playing, stopping, playing and stopping again with a
     probe counting the editor's sprites whose atlas was still resident: 30 of 30 each time, and 0 of
     30 with the count disabled, which also lost the editor's tilemap on the second Play.
   - **Starting and stopping are applied at the top of `onUpdate`, never where they are asked for.**
-    The menu is built in `onRender`, mid-recording; stopping there would destroy the game's renderer
+    The menu is built in `onRender`, mid-recording; stopping there would destroy the applet's renderer
     while the frame being recorded still uses it, since `destroy*` waits only for submitted work.
     `onUpdate` is between frames. A failed `update` stops play at once; a failed `render` asks for a
     stop at the next `onUpdate`.
-  - **The game reads its own `InputState`, routed by `engine.InputState.forwards`** as to a consumer
+  - **The applet reads its own `InputState`, routed by `engine.InputState.forwards`** as to a consumer
     with the keyboard while the viewport window is focused and the pointer while its image is
     hovered: key presses and text
     while the viewport window is focused, button presses and the wheel while the image is under the
     cursor, and every release, cursor move and focus change — so keys typed into the inspector never
     reach it, and a key released over a panel still comes up. Not `Gui.captures`: with the scene in a
     window, ImGui wants the keyboard whenever that window has focus, and would keep every key from the
-    game. The cursor is mapped through the image to the game's own view (`SceneView.gameEvent`), in screen
+    applet. The cursor is mapped through the image to the applet's own view (`SceneView.appletEvent`), in screen
     coordinates from its top-left as `Input` promises. The routing uses the previous frame's hover and
     focus, since events arrive before the frame's UI is built. Its edges are cleared after every tick,
     paused or not (`Hosted.tick` and `Hosted.idle`, `src/engine/CLAUDE.md`).
-  - **Play focuses the viewport window**, so the game has the keyboard at once — choosing Play from the
+  - **Play focuses the viewport window**, so the applet has the keyboard at once — choosing Play from the
     menu would otherwise leave the focus wherever it was. The play shortcuts are routed globally so they
-    work while the game has the keyboard — the game sees them too, and ignores them.
-  - **The game draws itself, through its own camera, into the viewport**, where the edit view draws;
-    overlays and picking are off while it plays, and clicks are the game's. The panels stay editable on
+    work while the applet has the keyboard — the applet sees them too, and ignores them.
+  - **The applet draws itself, through its own camera, into the viewport**, where the edit view draws;
+    overlays and picking are off while it plays, and clicks are the applet's. The panels stay editable on
     the authored scene, and edits apply at the next Play.
   - **Limits.** What plays unsaved is the scene's components and the painted tiles (the brush hands
     them to the asset manager, below); any other asset edit reaches play after a rebuild, since the
-    game loads built artifacts. Two `Renderer2D`s are live
+    applet loads built artifacts. Two `Renderer2D`s are live
     while playing, each with full-size scene images per frame in flight (about 150 MB extra at
-    2560×1600 and three frames). Stop stalls once, destroying the game's renderer and background
+    2560×1600 and three frames). Stop stalls once, destroying the applet's renderer and background
     textures, which is affordable for a button press. Detaching the view to the editor's camera
     during play is not done.
   - **Checked** by a temporary patch that played at startup, stopped, played and stopped again, and

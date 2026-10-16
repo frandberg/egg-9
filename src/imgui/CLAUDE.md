@@ -24,11 +24,11 @@ first user; any app may import it.
   `dockspace_node_flags` names the one private DockBuilder flag the bindings lack, which the editor's
   layout spelled `1 << 10`. (The editor's `LogBuffer` went to `utils` for the same reason: it is no
   ImGui code at all.)
-- **`Gui.captures(event)` says which events ImGui keeps from what is drawn beneath it** — a game
-  under an in-game UI, a scene view. It is `core.InputState.forwards` (`src/core/CLAUDE.md`) asked for a
+- **`Gui.captures(event)` says which events ImGui keeps from what is drawn beneath it** — an applet
+  under an in-app UI, a scene view. It is `core.InputState.forwards` (`src/core/CLAUDE.md`) asked for a
   consumer without the devices ImGui wants this frame: only what *starts* something is kept, and
   releases, cursor moves and focus changes always pass. That rule was written here first and again in
-  the editor's routing of events to the game it plays; it is one function in core now, tested there.
+  the editor's routing of events to the applet it plays; it is one function in core now, tested there.
   The editor does not call this: with its scene in a window of the UI, ImGui wants the keyboard
   whenever that window is focused, so the editor asks `forwards` itself with the viewport's focus and
   hover (`editor/CLAUDE.md`).
@@ -80,7 +80,7 @@ first user; any app may import it.
 - **`inspector.zig` edits any plain-data value: the app's widgets, then the engine's panels, then
   reflection.** The reflection is the scene serializer's type walk aimed at widgets, with the same
   vocabulary — `BoundedString` and `Uuid` by type identity, tagged unions only, pointers rejected at
-  compile time — so a component or field a game adds is editable with no UI written for it.
+  compile time — so a component or field an applet adds is editable with no UI written for it.
   - **A widget comes from a type, never from a field's name.** A `math.Color` gets an RGBA picker with
     an alpha bar because it is a `Color`; a `Vec4f` is four floats whatever it is called. It used to be
     a name guess — a `Vec4f` called `tint` or `color` — which is exactly the knowledge a component
@@ -110,9 +110,9 @@ first user; any app may import it.
     indented under it (ImGui indents only a table's first column). Labels are field names read as
     words (`title`: `gravity_scale` is "Gravity scale").
   - **`Inspector(Overrides)` lets an app supply widgets for types it knows better** — the editor's
-    sprite picker knows the game's atlases, which this module cannot. `Overrides.handles(T)` is asked
+    sprite picker knows the project's atlases, which this module cannot. `Overrides.handles(T)` is asked
     **at every level of the walk**, before the engine's panels, so the picker appears wherever a
-    `SpriteRef` is — inside the engine's `Sprite`, inside a game's own component — not only where a
+    `SpriteRef` is — inside the engine's `Sprite`, inside an applet's own component — not only where a
     component is one. Asking only at the top was the obvious first version; the test fails against it.
     An override draws its own rows (`row`, `beginGroup`/`endGroup`); a `null` label means it is the
     whole of what is edited — a component under its header — and draws its rows with no group.

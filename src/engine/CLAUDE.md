@@ -10,12 +10,12 @@ controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes
 the `Sprite` component, `SpriteRef` and turning one into a quad, and `tilemap/`, the `Tilemap`
 component and the quads a map makes; `scene/`, authored scene data — components — and its file format;
 `physics/`, 2D physics, with its components — `BodyDesc`, and under `tilemap/` the `TilemapCollider`
-and the merged bodies a map's solid cells make; and `game/`, the interface a game implements so that a host — its
-shell, or the editor — can run it. The engine forwards `math`, `utils` and the `asset` vocabulary,
+and the merged bodies a map's solid cells make; and `applet/`, the interface an applet implements so
+that a host — the shell, or the editor — can run it. The engine forwards `math`, `utils` and the `asset` vocabulary,
 and `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
-Game-side data in play is **live** (a live entity, the live world); data a level file holds is
+An applet's data in play is **live** (a live entity, the live world); data a level file holds is
 **authored**. Keep the words apart in comments and test names: "runtime entity" reads as if entities
 belonged in `src/runtime/`, and they never do.
 
@@ -36,7 +36,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `root.zig` itself, not in a namespace file in the directory: that file would be `renderer2d.zig`
   beside `Renderer2D.zig`, which a case-insensitive disk takes for one file — writing it overwrote
   the renderer once.
-  A game wanting a different frame is a different renderer, written against the same
+  An applet wanting a different frame is a different renderer, written against the same
   interface — the device's global tables, `Frame`, `CommandBuffer`. `root.zig` already exports
   `rendering = Core.rendering`, the frame-scoped recording namespace, which is one reason the
   directory is not named `rendering/`.
@@ -49,7 +49,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 - **Asset loading does not live here.** See `src/assets/CLAUDE.md` for the formats and
   `src/runtime/AssetManager/` for the loader. `engine/root.zig`'s `asset` facade re-exports the
-  vocabulary a game uses — handles, kinds, the formats it reads (atlas, tilemap, shader and texture
+  vocabulary an applet uses — handles, kinds, the formats it reads (atlas, tilemap, shader and texture
   metadata) — and deliberately has no `Manager`/`Config`: the loader is a runtime service reached via
   `ctx.assets()`, not something an app constructs. **Nor `Registry`/`Manifest`**: the authoring and
   install formats were re-exported for the editor's asset catalog alone; a tool imports the `asset`
@@ -61,14 +61,14 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   duplicates became visible and went: flat `Config`/`GpuApi`/`WindowSystemApi`/`RuntimeContext`
   restated `application.*`, under neither spelling read by anything. `asset` is snake_case because
   it has no top-level fields, which is the root `CLAUDE.md`'s own test for a namespace.
-- **The root namespace mirrors the tree** (root `CLAUDE.md`, Structure): the lower modules a game
-  uses, forwarded whole (`math`, `utils`, `asset`); `core`'s vocabulary by its own namespaces (`Gpu`,
+- **The root namespace mirrors the tree** (root `CLAUDE.md`, Structure): the lower modules an
+  applet uses, forwarded whole (`math`, `utils`, `asset`); `core`'s vocabulary by its own namespaces (`Gpu`,
   `rendering`, `WindowSystem`, `Input`, `InputState`, `Assets`); and one entry per system. **A
   reduction:** it also held `Color`, `Frame`, `CommandBuffer` and `Atlas` flat beside the namespaces
   that hold them, `utils`' `SlotMap`, `SlotHandle`, `BoundedArray` and `BoundedString` loose, and
   `debug_draw` and `time` as files of its own at the root. Each is one spelling now —
-  `math.Color`, `rendering.Frame`, `Assets.Atlas`, `utils.SlotMap`, `utils.time.seconds` — so a game
-  still imports `egg-9` alone and finds each thing where its module keeps it.
+  `math.Color`, `rendering.Frame`, `Assets.Atlas`, `utils.SlotMap`, `utils.time.seconds` — so an
+  applet still imports `egg-9` alone and finds each thing where its module keeps it.
 
 ## camera/Orthographic.zig
 
@@ -84,7 +84,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   world unit) keeps things the same size on screen and reveals more or less world on
   *both* axes; `fit_height`/`fit_width` pin one axis's world extent, which fixes the field of view
   in that axis at the cost of rescaling content when the window changes in it. This is a visible
-  gameplay decision — a fitted axis means a player can widen the window to see further — so the
+  decision about what is shown — a fitted axis means a wider window sees further — so the
   camera makes the app choose rather than assuming, which is why `Desc.projection` has no
   default. `zoomBy` exists because the scalars move in opposite directions: zooming in *raises*
   pixels-per-unit but *lowers* a fitted extent.
@@ -161,7 +161,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     like Unity's sorting order: a few bands, never a second depth. `"at one depth the lower sort
     order draws first, whatever order they came in"` fails with the key ignored. Checked by a probe
     logging both programs' full draw order: every one of the level's 221 touching or overlapping
-    equal-depth pairs stacks alike in the editor's view and the game, and walking sprites first
+    equal-depth pairs stacks alike in the editor's view and the sandbox, and walking sprites first
     without the key flips the 9 tile-against-sprite pairs.
   - **Stability is load-bearing.** Everything at one z is the common 2D case, and an unstable sort
     would let tied quads swap between frames — flicker that is near-impossible to trace back here.
@@ -175,10 +175,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     under `.less` it is rejected, which silently occludes co-planar sprites — the common 2D case.
 - **Filtering is per quad (`Quad.filter`), and comes from the asset** — `filter` in atlas and
   texture metadata, which `sprite.resolve` and `tilemap.buildQuads` copy onto the quad. It was
-  `Desc.filter`, one sampler for the pass, which made it the game's setting (`game.Art.filter`) and
-  every program drawing the game's art had to be told it — the editor copied it. On the asset, a
-  pixel-art atlas and a painted backdrop in one frame are each sampled as they were made. The pass
-  owns a linear and a nearest sampler, both clamped, pushes both indices, and a flag in each quad's
+  `Desc.filter`, one sampler for the pass, which made it the applet's setting (`game.Art.filter`,
+  since removed) and every program drawing the applet's art had to be told it — the editor copied it.
+  On the asset, a pixel-art atlas and a painted backdrop in one frame are each sampled as they were
+  made. The pass owns a linear and a nearest sampler, both clamped, pushes both indices, and a flag in each quad's
   texture word picks one (`nonuniformEXT`, since neighbouring fragments may differ). Two indices
   pushed and one bit per quad, not a sampler index per quad: the record stays 64 B and
   `max_samplers` is not capped by a bit field. The golden test's `"each quad is filtered as it asks,
@@ -360,8 +360,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 - **`renderer.lines(style)` draws lines, polylines and arrows as solid quads** stretched and turned
   (`lineQuad`, tested against its ends and `atan2`), so they are sorted, culled and blended with the
-  frame's sprites; no second pipeline. Widths are world units, right for what a game shows at its own
-  zoom; an editor's hairline outlines are its UI's, from the same shapes. A value holding the renderer
+  frame's sprites; no second pipeline. Widths are world units, right for what an applet shows at
+  its own zoom; an editor's hairline outlines are its UI's, from the same shapes. A value holding the renderer
   and a width and depth, the colour per call, because a colour per call is what the physics view's
   drawer asks for (`physics/debug_draw.zig`), and `Lines` is that drawer as it stands.
 - **The renderer's, not a loose helper — a move.** It was `engine.debug_draw` at the engine's root,
@@ -369,7 +369,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   Structure: drawing is the renderer's, and subsystems do not import sideways). Admitted by the helpers
   rule all along: the sandbox drew its contact view by hand — a white atlas texel stretched into a
   bar, its sprites re-tinted and tinted back every update, a tint field kept twice to do it — and every
-  game with physics would.
+  applet with physics would.
 
 ## renderer2d/Renderer2D.zig
 
@@ -377,8 +377,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   it owns, copied to whatever output it is handed.** The chain is correct only with every clear and
   load agreeing — the background clears, the sprites load colour and clear depth, the blit samples —
   and that agreement lives here, once.
-  - **The passes are private — a reversal.** They were public, on the argument that a game wanting
-    two sprite passes on one depth buffer or a post-process would assemble its own chain from them.
+  - **The passes are private — a reversal.** They were public, on the argument that an applet
+    wanting two sprite passes on one depth buffer or a post-process would assemble its own chain from them.
     In practice they exist to make this frame, a public pass is a contract on its internals (the
     scene images, the clear order), and the global tables mean a different renderer needs none of
     them: it is written against `Gpu.Context` the way this one is. The golden test drives
@@ -428,23 +428,23 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 The sandbox is the check on these: its `game/Game.zig` is meant to be engine calls plus game logic,
 and every one of these replaced code that was plumbing there (see `sandbox/CLAUDE.md`). The rule that
 admits one: **it is the same code in every app, and getting it wrong fails silently.** The rule that
-keeps one out: it decides something only the game can — which is why there is still no
-`instantiate`, and why the authored → live loop stays in game code.
+keeps one out: it decides something only the applet can — which is why there is still no
+`instantiate`, and why the authored → live loop stays in applet code.
 
 - **There is no window helper inside an app any more.** `WindowView` bundled a window, its surface,
   the scene images and the passes, and shrank as `Renderer2D` took the renderer's parts; once the
   renderer was handed its output per frame, what was left was creating a window and a surface — two
   calls an app makes directly (the editor does), now that the runtime keeps a surface its window's
   size. The
-  window came back as a whole program, not a helper: the `shell` module's `Shell` is the app around a
-  game that has no window of its own — see `src/shell/CLAUDE.md` for why that is a different thing.
+  window came back as a whole program, not a helper: the `shell` module's `Shell` is the app around an
+  applet that has no window of its own — see `src/shell/CLAUDE.md` for why that is a different thing.
 - **`assets/AssetSet.zig` is asset *ownership*, for every kind, and nothing else.** `Assets` counts loads, so every load needs
   exactly one unload, and an extra one frees an asset another owner is using (`src/core/CLAUDE.md`).
   The set holds one reference per asset however often it is loaded through it, and `deinit` gives back
   exactly those. A reference is recorded only once its load succeeded, and given back on a later
   failure only then — unloading after a failed load would release another owner's. **Its getters
   (`texture`, `atlas`, `tilemap`) answer for what the set holds, never for what is loaded**: a map a
-  hosted game loaded vanished from under the editor when the game stopped, because the editor had
+  hosted applet loaded vanished from under the editor when the applet stopped, because the editor had
   asked the manager. Each rule has a headless test against a real manager that fails without it
   (`tests/assets/asset_set.zig`, which crosses from the engine into the runtime).
   - **One set, not one per kind — a merge.** It was `AtlasSet` and `TilemapSet`, the same list twice,
@@ -455,8 +455,8 @@ keeps one out: it decides something only the game can — which is why there is 
     two jobs in one type.
 - **How art is drawn is the asset's: `pixels_per_unit` and `filter` in atlas and texture metadata**
   (defaults 100, Unity's import default, and `linear`; the sandbox's art says 16 and `nearest`). It was `world_per_pixel`, a number every
-  caller passed — the game declared it (`game.Art`, since removed), the editor copied it from there to
-  draw the scene as the game did — which made one property of the art a contract between programs. On the asset, a
+  caller passed — the applet declared it (`game.Art`, since removed), the editor copied it from there to
+  draw the scene as the applet did — which made one property of the art a contract between programs. On the asset, a
   sprite (`quadFor`), a tile (`buildQuads`) and a background tile (`Texture.worldSize`) are sized the
   same in every program with nothing to restate, and sampled the same (the sprite pass's filter
   bullet). Checked by the first-frame quad probe: identical, since 1/16 is exact either way, and every
@@ -489,17 +489,17 @@ keeps one out: it decides something only the game can — which is why there is 
   part that earns it is turning a parse failure into a log line naming the field and the entity
   (`Diagnostics.format`). `parse` stays the bytes-taking primitive. It unloads the bytes on every path; an app that wants them kept
   calls `parse` itself.
-- **There is no engine type for drawing an authored scene without its game.** `SceneDrawing` was one
+- **There is no engine type for drawing an authored scene without its applet.** `SceneDrawing` was one
   here, and it moved to the editor (`editor/src/scene_view/SceneDrawing.zig`): it interprets the scene a second
-  time, imitating the game, and its picking, outlining and caching are editor choices. The pieces any
+  time, imitating the applet, and its picking, outlining and caching are editor choices. The pieces any
   host shares stay here, per component — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`grid`,
   `BodyDesc.placed`, `Transform2D.contains`.
 - **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
-  side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
+  side-on view writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
   dependent, overshoots past 1) instead of `1 − exp(−rate·dt)`, and bounds that ignore the view's
   own extent. Each is pinned by a test that fails when inverted.
 - **`camera/PanZoom.zig` is a controller beside the camera, not a mode of it.** How a camera moves
-  is a gameplay decision; this is the one a debug view, a sandbox or an editor viewport wants.
+  is the applet's decision; this is the one a debug view, a sandbox or an editor viewport wants.
   `update` reads `Input` and `apply` does the maths on an `Intent`, so the maths is tested without
   faking `Input`. It clamps every frame, not only after a zoom, so a range set while out of range
   takes hold at once.
@@ -509,73 +509,91 @@ keeps one out: it decides something only the game can — which is why there is 
     swapped. **`drag`** moves the camera so the world point under one pixel ends under another — the
     view follows the mouse — through `screenToWorld`, so a turned or scaled camera drags right too.
 
-## game/
+## applet/
 
-- **A game is a piece a host runs, apart from the program that hosts it.** The sandbox's
+- **An applet is a piece a host runs, apart from the program that hosts it.** The sandbox's
   `Application` used to be both: it created its window, loaded the *built* scene and read the
   runtime's input, so the editor could not play the scene it was editing — calling those hooks would
-  have opened a second window on the last saved file. Now the game is logic over a live world it
+  have opened a second window on the last saved file. Now the applet is logic over a live world it
   builds from a scene it is lent; it is handed `Services`, an `Input` and an output to draw into, and
   never creates a window or quits the process. Whoever hosts it owns the rest. Design and rejected
-  alternatives (a separate process; the engine owning the world, Unity-style): `docs/design/game-shell.md`.
+  alternatives (a separate process; the engine owning the world, Unity-style):
+  `docs/design/applet-shell.md`.
+- **`applet`, not `game`: a rename.** The piece was `engine.game`, which said every program on the
+  engine is a game; the engine is for real-time applications, games among them. An applet is the
+  piece a host runs — logic over a live world it builds from a scene it is lent, handed services,
+  input and an output — and an `Application` hosts it: the shell runs one alone, the editor plays
+  one. Nothing else in the tree uses the word, which is what the alternatives lacked:
+  - **`app` or `Application`** is already the runtime contract, and the editor is one — "would an
+    app call it?" would include the editor, and the shared-library test would stop meaning anything.
+  - **`program`** is the docs' word for any executable.
+  - **`sim`** reads as the physics step beside `physics/`, and a viewer is not a simulation.
+  - **`guest`** is an odd name for the main thing a project writes.
+
+  The sandbox's `Game` is a game written as an applet: a platformer, so it, `sandbox/src/game/` and
+  its `game` module keep their names, and to the engine it is an applet like any other.
 - **The runtime still owns only the loop**, and "apps own their window" stands: the host owns it; the
-  game stopped pretending to be the app.
-- **The interface** (`game/game.zig`): `pub const Components`, `init(self, services, scene: *const
+  applet stopped pretending to be the app.
+- **The interface** (`applet/applet.zig`): `pub const Components`, `init(self, services, scene: *const
   Scene(Components)) !void`, `deinit`, `update(input, time_step, view_size) !Request`,
   `render(frame, output)`.
   - **There is no `art` declaration — a removal.** `game.Art` told a host drawing the scene without
-    the game how to draw it as the game did: the art's scale, its filter and a starting zoom, which
-    the editor copied. The scale and the filter were the art's, and went to its metadata
-    (`pixels_per_unit`, `filter`), where every program reads them; the starting zoom was the game's
-    camera, and a host showing the scene for editing frames it on what it holds instead. What was
-    left described nothing a second program needs.
+    the applet how to draw it as the applet did: the art's scale, its filter and a starting zoom,
+    which the editor copied. The scale and the filter were the art's, and went to its metadata
+    (`pixels_per_unit`, `filter`), where every program reads them; the starting zoom was the
+    applet's camera, and a host showing the scene for editing frames it on what it holds instead.
+    What was left described nothing a second program needs.
   - **Plain verbs, not `on*`.** That prefix is for what the runtime invokes through `reflect.zig`; a
     host calls these directly, and when — whether to call `update` at all, which is how the editor
     pauses — is its decision.
-  - **`init` fills the game where it lives** (`self: *Game`), as an app's `onInit` does, so a game
-    may keep pointers into itself; `Hosted.start` gives it its slot. `check` names a by-value `init`.
-    Why, and how to write one without losing defaults: `src/application/CLAUDE.md`.
+  - **`init` fills the applet where it lives** (`self: *Applet`), as an app's `onInit` does, so an
+    applet may keep pointers into itself; `Hosted.start` gives it its slot. `check` names a by-value
+    `init`. Why, and how to write one without losing defaults: `src/application/CLAUDE.md`.
   - **`init` takes the scene by `*const`**, so a host's authored data is untouched by construction
-    — the editor's, for one. The game queries it with `constQuery` and keeps nothing pointing into
+    — the editor's, for one. The applet queries it with `constQuery` and keeps nothing pointing into
     it.
   - **`view_size` is the size of the output the next `render` receives.** A camera that follows
-    and clamps to a level needs it during update (`camera.Follow`), and the game has no window to
+    and clamps to a level needs it during update (`camera.Follow`), and the applet has no window to
     ask.
-  - **`Request` is how a game asks its host for something it cannot do itself** — today only `quit`.
-    The game asks; the host decides: the shell quits the process, the editor stops playing. Cursor
-    capture is the obvious next variant, the day a game wants one.
-  - **No `event` method.** Discrete input is the edge queries (`wasKeyPressed`); a game with text
+  - **`Request` is how an applet asks its host for something it cannot do itself** — today only
+    `quit`. The applet asks; the host decides: the shell quits the process, the editor stops playing.
+    Cursor capture is the obvious next variant, the day an applet wants one.
+  - **No `event` method.** Discrete input is the edge queries (`wasKeyPressed`); an applet with text
     entry would need `char_input`, and that is when an `event` method earns its place.
 - **`Services` is a plain struct the host fills in: allocator, io, the device and the assets** — not
-  the window system, not presentation, so the interface itself keeps a game from opening a window or
-  quitting. Deliberately not built from a `RuntimeContext`, so no engine code names the runtime's
+  the window system, not presentation, so the interface itself keeps an applet from opening a window
+  or quitting. Deliberately not built from a `RuntimeContext`, so no engine code names the runtime's
   contract at all — the shell, the one host that needs both, is a module above the two
-  (`src/shell/`). It also keeps a game hostable by something that is not an app (a test, a replay).
+  (`src/shell/`). It also keeps an applet hostable by something that is not an app (a test, a
+  replay).
 - **`check`/`validate`: the interface is checked formally**, with a sentence naming what is missing
   or mistyped and the exact signature expected. Two hosts call the same methods, so a mismatch should
   fail at the host's door rather than three generics deep. `check` returns the message instead of
-  failing so it is testable: `game.zig`'s tests run fake games through it — faking is harmless here,
-  since a check reads types and calls nothing — and each was inverted by dropping the check it pins.
-- **A game is one type, not a function of the app's `Config`.** It was `Game(config)`, only because
-  `core.Assets` was generic, which made the same game a different type under every config. `Assets`
-  is one type now (`src/core/CLAUDE.md`), and what a host's platform must offer is the host's to
-  check: the shell refuses a config without rendering and presentation, which `Services` used to.
-- **`Hosted(Game)` is a game as a host runs it**: the game and the input it reads. `feed` folds an
-  event the host routed to it into the game's own `InputState`; `tick` updates and **clears the
-  edges**; `idle` clears them without updating, for a host holding its game still; `render`; the
-  game's `Request` comes back to the host.
+  failing so it is testable: `applet.zig`'s tests run fake applets through it — faking is harmless
+  here, since a check reads types and calls nothing — and each was inverted by dropping the check it
+  pins.
+- **An applet is one type, not a function of the app's `Config`.** It was `Game(config)`, only
+  because `core.Assets` was generic, which made the same applet a different type under every config.
+  `Assets` is one type now (`src/core/CLAUDE.md`), and what a host's platform must offer is the
+  host's to check: the shell refuses a config without rendering and presentation, which `Services`
+  used to.
+- **`Hosted(Applet)` is an applet as a host runs it**: the applet and the input it reads. `feed`
+  folds an event the host routed to it into the applet's own `InputState`; `tick` updates and
+  **clears the edges**; `idle` clears them without updating, for a host holding its applet still;
+  `render`; the applet's `Request` comes back to the host.
   - **Both hosts wrote this, and the clearing is the part that fails silently.** Skipping the clear
-    while the game is held still keeps a press made in the meantime and fires it on the resume;
+    while the applet is held still keeps a press made in the meantime and fires it on the resume;
     clearing before the update hides every press. After the update, before the next events, is
     `InputState`'s own "clear before the drain" by another route. The editor had it right and the
-    shell read the runtime's input instead — the same rule twice by two routes. Tested on a fake game
-    (harmless here, as for `check`: the subject is the host's control flow), each rule inverted.
+    shell read the runtime's input instead — the same rule twice by two routes. Tested on a fake
+    applet (harmless here, as for `check`: the subject is the host's control flow), each rule
+    inverted.
   - **Pause and step are not here — a reversal.** They were, as `paused`, `stepping`, `togglePause`
-    and `step`; but holding a game still is a host's decision only the editor makes, and the shell
+    and `step`; but holding an applet still is a host's decision only the editor makes, and the shell
     never does. The editor's `PlaySession` pauses by calling `idle` instead of `tick`, so the rule
     that fails silently stays in one place and the policy goes where it is used.
-  - **The input is the game's own, not the runtime's**, so a host decides what reaches the game: the
-    editor routes only viewport input to it; the shell feeds it every event its window gets.
+  - **The input is the applet's own, not the runtime's**, so a host decides what reaches the applet:
+    the editor routes only viewport input to it; the shell feeds it every event its window gets.
 - **The default host, `Shell`, is not here**: it is the `shell` module (`src/shell/CLAUDE.md`),
   above both the engine and the runtime's contract, so no engine code names `RuntimeContext`.
 
@@ -592,12 +610,12 @@ keeps one out: it decides something only the game can — which is why there is 
 - **Detection first, then dynamics on exactly those contacts.** `World(User).findContacts` reports
   every overlapping pair with a unit normal (from `a` toward `b`) and a penetration depth; it was the
   whole subsystem first, and the normal and depth are what the solver now consumes. What a contact
-  *means* beyond a push — a trigger, damage, a pickup — stays the game's call.
-- **`step(dt)` is one call by default and two public phases when the game needs a say:**
-  `predictContacts`, then `solve`. A game with a rule of its own clears `Contact.enabled` between
-  them. That is the flexibility point instead of a per-pair callback: the rule is ordinary game code
-  over an array with all of the game's state in reach, and the solver stays a plain loop. The rules
-  every game wants are **data** instead — `Kind`, `sensor`, `one_way`, layer masks — so they cost a
+  *means* beyond a push — a trigger, damage, a pickup — stays the caller's to decide.
+- **`step(dt)` is one call by default and two public phases when the caller needs a say:**
+  `predictContacts`, then `solve`. A caller with a rule of its own clears `Contact.enabled` between
+  them. That is the flexibility point instead of a per-pair callback: the rule is ordinary applet
+  code over an array with all of the caller's state in reach, and the solver stays a plain loop. The
+  rules every caller wants are **data** instead — `Kind`, `sensor`, `one_way`, layer masks — so they cost a
   field, not a hook.
 - **Three kinds: static, kinematic, dynamic.** A kinematic body has infinite mass *by kind* (not by
   a large density), so it pushes dynamic bodies and is never pushed. Its `velocity` means one thing:
@@ -665,7 +683,7 @@ keeps one out: it decides something only the game can — which is why there is 
   speculative contact now, so the one step of overlap that used to be possible there is gone — and is
   eventually squeezed out *backwards*. Removing either fails the test.
   - **Crush reporting is not done.** A dynamic body with opposing infinite-mass contacts is crushed;
-    what that means — the player dies, the platform stops, the crate breaks — is the game's decision,
+    what that means — the player dies, the platform stops, the crate breaks — is the caller's decision,
     so the engine would report it rather than act. It waits for a moving platform to test it with.
 - **One-way bodies block only what arrives from above:** the other body on the top side, not
   rising, and penetrating no deeper than this step's fall plus four slops (a speculative contact's
@@ -703,15 +721,15 @@ keeps one out: it decides something only the game can — which is why there is 
   It found the falling-player and one-pass bugs above on its first runs. `runScenario` takes only a
   seed, the shape Zig's `--fuzz` can drive.
 - **A subsystem-local store**, per the root `CLAUDE.md`. The world keeps its own position and shape
-  per body, and the game writes positions in with `setTransform` each frame. Reading a game's entity
-  store directly would tie physics to one entity layout. `User` is what comes back with a contact —
-  the sandbox uses its entities' handles — so the game needs no reverse map. Bodies live in a
+  per body, and the owner writes positions in with `setTransform` each frame. Reading the owner's
+  entity store directly would tie physics to one entity layout. `User` is what comes back with a
+  contact — the sandbox uses its entities' handles — so the owner needs no reverse map. Bodies live in a
   `SlotMap(.body, Body)` for the generational handles; `BodyHandle` is `SlotHandle(.body)`, so a body
   handle and an entity handle cannot be swapped. It was an `EntityStore(Body)` behind a hand-written
   `BodyHandle` and two conversions, which is what a tag on the handle type replaced.
 - **`BodyDesc` is the authored part of a body** — collider, kind, sensor, one-way, layer, mask,
   gravity scale, damping — and an entity's `body` component. Its own type rather than `Body` with
-  fields left out, because `Body` is generic over the game's `User` and an authored component cannot
+  fields left out, because `Body` is generic over the owner's `User` and an authored component cannot
   be: the file is written before any live handle exists. `World.addFromDesc(desc, position, rotation,
   scale, user)` copies every field by name; its test sets each one away from its default and fails if a
   field is dropped. **`BodyDesc.placed(position, rotation, scale)`** is the same collider placed —
@@ -719,7 +737,7 @@ keeps one out: it decides something only the game can — which is why there is 
   body `addFromDesc` made, and fails if the scale is dropped.
 - **A collider has its own dimensions, never the art's; the entity's authored scale applies — a
   reversal.** A sprite's drawn size is padded, trimmed, animated, and deriving a collider from it would
-  let art changes move gameplay, which is why Box2D, Chipmunk and Godot give shapes their own
+  let art changes move collision, which is why Box2D, Chipmunk and Godot give shapes their own
   dimensions. That rule stands. What changed is that `scene.Transform` gained `scale`: this bullet used
   to read "colliders ignore the body's scale", when the only scale there was the art's. An authored
   scale is a deliberate choice about the entity, so `Collider.scaled` applies it when the body is made
@@ -776,8 +794,8 @@ keeps one out: it decides something only the game can — which is why there is 
 - **Deterministic, and the order is part of the contract.** Contacts come out sorted by `(a, b)` handle
   index, independent of where bodies are in space (the sweep's own order is not). That makes the
   results reproducible, and makes "started touching" events a linear merge of two calls' results — the
-  world tracks no begin/stay/end state of its own, which would go stale the moment a game moved a body
-  by hand. Skipping the per-bucket pair ordering fails the brute-force and the carried-order tests.
+  world tracks no begin/stay/end state of its own, which would go stale the moment the caller moved a
+  body by hand. Skipping the per-bucket pair ordering fails the brute-force and the carried-order tests.
 - **Layer masks are symmetric**: a pair collides only when each body's mask has a bit of the other's
   layer, so neither side's settings can force a contact on the other.
 - **Layers and masks are `physics.Layers`, not `u32`**, so a tool knows a bit set by its type — the
@@ -813,24 +831,24 @@ keeps one out: it decides something only the game can — which is why there is 
 
 ## scene/
 
-**An authored entity is a uuid plus components, at most one of each type.** The game declares its
-component set as a struct type — field name for the key on disk and in every call (`get(id,
-.transform)`), field type for the component — and `scene.Scene(Components)` holds them. A game still
-defines **two** entity types, and `engine.scene` knows only the first:
+**An authored entity is a uuid plus components, at most one of each type.** The applet declares
+its component set as a struct type — field name for the key on disk and in every call (`get(id,
+.transform)`), field type for the component — and `scene.Scene(Components)` holds them. An applet
+still defines **two** entity types, and `engine.scene` knows only the first:
 
 - **Authored** — the components: plain data, what a level file holds and what an editor edits.
-- **Live** — whatever the game plays with: a fat struct, pointers, handles into systems, caches, its
+- **Live** — whatever the applet runs on: a fat struct, pointers, handles into systems, caches, its
   own layout. The engine never sees it.
 
 - **Components, because an editor has to know what things *are*.** The authored side used to be one
-  game-defined fat struct, and an editor saw it only by reflection plus a hand-written `editorView`:
+  applet-defined fat struct, and an editor saw it only by reflection plus a hand-written `editorView`:
   a transform was a field named `position`, a colour a `Vec4f` the inspector guessed from the name
   `tint`, a collider an optional buried in the struct. Gizmos, colour pickers and tile brushes each
   need to recognise a *kind* of data, and a component type is that kind. The editor finds the
-  engine's components among the game's **by type**, so a game may name its transform anything.
+  engine's components among the applet's **by type**, so an applet may name its transform anything.
   - **It is not a runtime ECS**, and that is deliberate: no systems, no archetypes, no iteration
-    order anyone depends on. The sandbox still builds a fat live struct from it. A game wanting an ECS
-    at run time builds that from the components the same way.
+    order anyone depends on. The sandbox still builds a fat live struct from it. An applet wanting an
+    ECS at run time builds that from the components the same way.
   - **One of each type per entity.** Two sprites on one entity raise "which one does the gizmo move",
     and the answer is two entities. The case that looked like it needed many — a ground of hundreds
     of tiles — is one entity with a `Tilemap` and a `TilemapCollider` (below).
@@ -850,14 +868,14 @@ defines **two** entity types, and `engine.scene` knows only the first:
   enough for authored data, which is walked at load and by an editor per frame. `"a query yields
   exactly the entities with every wanted component"` fails if only the first is checked.
   - **`constQuery` is the same walk through a `*const Scene`**, yielding `*const` components — what a
-    hosted game builds its live world with, since its host lends it the scene (`engine.game`). One
+    hosted applet builds its live world with, since its host lends it the scene (`engine.applet`). One
     implementation serves both, differing only in the pointer types, so the query tests cover it;
     single lookups need nothing extra, since `entity(uuid)` is already const and returns every
     component at once.
   - **A scene is kept in uuid order — the order `save` writes — however its entities and components
     were added.** Every insertion that lands out of order re-sorts that map (`keepSorted`); a file
-    loads in order already, so loading never does. The order matters because a game creating live
-    entities as it walks inherits it, and the sprite pass's stable sort makes it the tie-break
+    loads in order already, so loading never does. The order matters because an applet creating
+    live entities as it walks inherits it, and the sprite pass's stable sort makes it the tie-break
     between quads equal in depth and `sort_order`.
     - **A reversal.** Walk order was insertion order, which a loaded file happened to make uuid
       order. An editor appending a new, pasted or undo-restored entity got a scene that walked one
@@ -879,9 +897,9 @@ defines **two** entity types, and `engine.scene` knows only the first:
 - **What left for the editor, by the shared-library rule** (root `CLAUDE.md`): `canonicalCopy` (the
   save→parse round trip play is handed — "a scene that cannot be saved does not play" is the
   editor's rule), `copyChanged` (one edit carried across a multi-selection leaf by leaf — inspector
-  behaviour) and `componentOfType` (a game names its own components; only a tool hosting any game
-  finds them by type). Each had come here as "a walk over authored values" or "every tool needs it";
-  neither made it something a game would call.
+  behaviour) and `componentOfType` (an applet names its own components; only a tool hosting any
+  applet finds them by type). Each had come here as "a walk over authored values" or "every tool needs
+  it"; neither made it something an applet would call.
 - **`scene.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
   `BoundedString`'s unused tail is `undefined`, so two names reading the same text could compare
   unequal — a change check, an editor's undo among them, would see an edit where there was none. `eql` compares live contents
@@ -900,7 +918,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
     one entity, which a scale handle has to land in. It flips with sign: a sprite mirrors, its trim
     offset with it (`Atlas.Sprite.transform` scales the offset by the base's signed scale), and a
     tilemap mirrors its grid.
-- **A scene reaches the game as an asset, as bytes.** Registered with
+- **A scene reaches the applet as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
   turned into components with `Scene(Components).parse(gpa, assets.sceneBytes(handle).?, &diag)` —
   `parse` is `load` over a fixed reader. `Scene.loadAsset` is the one-call path on top (see the
@@ -913,7 +931,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
   diff shows only what an edit touched. Writing components in map order fails the byte-format test.
 - **Two types, not one with transient fields.** It was one type, and keeping in-play state in it
   needed `scene_transient`, a handle↔uuid translation context threaded through the serializer, a uuid
-  side table in the store and a two-pass load — all to let one struct be both the file and the game.
+  side table in the store and a two-pass load — all to let one struct be both the file and the live world.
   Splitting them is Handmade Hero's stored/sim entity design: compact stored entities, unpacked into
   the form the frame works on, references remapped on the way.
 - **Authored references are `EntityUuid`, in memory as well as on disk.** A uuid serializes as
@@ -923,25 +941,25 @@ defines **two** entity types, and `engine.scene` knows only the first:
 - **A live handle in authored data is a compile error, by the handle's own declaration.** A type with
   `pub const live_only` — the sentence saying why — is refused wherever it sits, JSON hooks or not:
   `SlotHandle` declares it (live entities, physics bodies), `DistinctInt` too (every GPU and window
-  handle), and a game may mark its own types. `components.aim.owner: slot_map.SlotHandle(.entity)
+  handle), and an applet may mark its own types. `components.aim.owner: slot_map.SlotHandle(.entity)
   cannot be saved in a scene — a handle into one process's SlotMap(.entity, …); authored data refers
   to entities by EntityUuid…`. Without it a handle would serialize silently as `{ index, generation }`.
   It was one type compared by identity, `T == EntityHandle`, which let every other live handle through
   and had the serializer importing the entity store.
-- **Building the live world is game logic, and the engine offers no `instantiate`.** The game loads a
+- **Building the live world is applet logic, and the engine offers no `instantiate`.** The applet loads a
   `Scene`, queries it, and builds its live world. The one subtle part — reserve a live slot for every
   entity before building any, so a reference may point at an entity later in the file — is pinned by
   `"a live world is built from a loaded scene"` in `scene_test.zig`, which fails if the reservation
   pass is folded into the build pass. The sandbox's game (`init`) is the full working example. The
   `src/runtime/` module plays no part either way.
-- **A uuid reference that names nothing is found by whoever resolves it**: the game while building its
+- **A uuid reference that names nothing is found by whoever resolves it**: the applet while building its
   live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
   reference may legitimately point outside the file once scenes link to each other.
 - **`load` returns a new `Scene`**, so a failed load returns an error and nothing else; the testing
   allocator's leak check is what proves the partly built scene is freed.
-- **Fields and components are matched by name, so the game's types can evolve under existing
+- **Fields and components are matched by name, so the applet's types can evolve under existing
   files.** A field the file lacks takes its default, or fails with `error.MissingField`; a field or a
-  whole component the game no longer has is ignored, because refusing it would turn every removal into
+  whole component the applet no longer has is ignored, because refusing it would turn every removal into
   a migration. A union variant the type no longer has is an error — there is nothing to fall back to.
 - **Numbers are parsed in the field's own type.** `load` asks `std.json` to keep numbers as text
   (`parse_numbers = false`), so an `f32` is parsed as an `f32` and a `u64` as a `u64`, never through
@@ -960,7 +978,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
 - **Pointers and slices are rejected for good, and the error says what to use instead:**
   `components.owner: *u32 cannot be saved in a scene — for owned data use BoundedString(N) or
   BoundedArray(T, N); to refer to an entity use EntityUuid, to an asset an asset handle; in-play
-  state belongs in the game's live entity type`.
+  state belongs in a live entity type`.
   - **A pointer is an address, meaningless on disk**, and every legitimate reference already has a
     type that serializes: `EntityUuid` for entities, asset handles for assets.
   - **An owned slice was the convenient answer for strings, and the wrong one.** It gives a component
@@ -1002,7 +1020,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
   under the player, under a brush's cursor) and `bounds` (the rectangle the whole map covers, empty
   cells included, as a unit-quad transform), through a moved, turned, scaled or flipped map. **A move,
   by the root Structure section:** the grid was the tilemap file's, while drawing, collision, a brush
-  and a game all place cells — so it is the maths below them, answered once. `cellAt` and `bounds`
+  and an applet all place cells — so it is the maths below them, answered once. `cellAt` and `bounds`
   were editor code first.
 - **`physics.tilemap.solidRects` merges solid cells into rectangles covering each exactly once**: the
   widest run along a row, extended down while the rows below match. Not minimal (that is hard in
@@ -1021,26 +1039,27 @@ defines **two** entity types, and `engine.scene` knows only the first:
   that fails without it — the whole-cell one-way case needed its own, since a plank's inset already
   stops it merging down and hid the missing check.
 - **`physics.tilemap.bodies` describes the boxes; `addBodies` adds them.** One static box per
-  rectangle, inset and one-way as its tiles are, every body carrying the game's `user` so a contact
+  rectangle, inset and one-way as its tiles are, every body carrying the caller's `user` so a contact
   names the tilemap's entity, its layer, mask and friction the collider component's. `bodies` is
-  separate so an editor outlines exactly what the game collides with — it used to outline whole cells.
+  separate so an editor outlines exactly what the applet collides with — it used to outline whole cells.
   Its collider is in the map's own frame and unscaled; `addFromDesc` applies the grid's scale and turn
   as for any entity.
 - **`renderer2d.tilemap.buildQuads`** resolves each palette entry once through an `AssetSet` and
   places a copy per cell — one lookup per tile kind rather than per cell, and an unknown sprite name
   logged once. Tiles are drawn at their atlas's scale (`pixels_per_unit`), like every other sprite, and
   behind whatever stands at their depth (`backdrop_sort_order`, the sprite pass's sort key). The quads
-  are live data: the game keeps them and draws them each frame. `tileQuads` is its device-free half,
+  are live data: the applet keeps them and draws them each frame. `tileQuads` is its device-free half,
   and its test fails with the order left at the default.
-- **Helpers by the rule above**: every tiled game writes these, and getting them wrong fails quietly.
-  What the tilemap *means* — that the ground kills nothing and stops everything — is still the game's.
+- **Helpers by the rule above**: every applet with a tilemap writes these, and getting them wrong
+  fails quietly. What the tilemap *means* — that the ground kills nothing and stops everything — is
+  still the applet's.
 - **The split was checked** by the sandbox's 120-frame body probe and its first-frame quads, both
   identical, and by the editor's brush → undo → play probe; `level.json` was migrated by a script and
   re-saved byte-identical through `Scene.save`.
 
 ## Live entities: `SlotMap`
 
-- **A game's live entities go in a `SlotMap(.entity, Live)` if it likes** — `utils`' generational
+- **An applet's live entities go in a `SlotMap(.entity, Live)` if it likes** — `utils`' generational
   container, re-exported. Optional, opted into by using it, like `Renderer2D`, and never in
   `src/runtime/`: the runtime runs the loop and knows no entity type.
 - **One container, where there were three — a merge.** This directory was `entities/`, holding
@@ -1057,7 +1076,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
   handle is stale (its value was removed) or was never issued; `take` removes a value and hands it
   back.
 - **It knows nothing about uuids or scene files.** It used to carry a uuid per slot and a uuid index,
-  for the one-type design's save; with authored data in its own `Scene`, a game that builds its world
+  for the one-type design's save; with authored data in its own `Scene`, an applet that builds its world
   from one keeps its own uuid → handle map for exactly as long as it needs it — usually the length of
   the load.
 - `create(undefined)` is legitimate, and is how the live-world recipe reserves a slot before filling

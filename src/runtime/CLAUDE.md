@@ -8,7 +8,7 @@ the runtime hands to an app.
   `app` module's `app_desc` (an `application.Desc { application, config, fixed_time_step }` — the
   `application` module is the contract, `src/application/CLAUDE.md`) and runs
   it.
-  - **The fixed time step is the app's** (`Desc.fixed_time_step`, 60 Hz by default): a game's physics is
+  - **The fixed time step is the app's** (`Desc.fixed_time_step`, 60 Hz by default): an applet's physics is
     tuned to its step. `Runtime.Desc` had the field and `main` always passed the default, so no app
     could choose.
   - **It forwards the app's `std_options`** when the app's root module declares one. Only an
@@ -17,7 +17,7 @@ the runtime hands to an app.
     A `logFn` has no context argument, so whatever it feeds is global by necessity.
 - `runtime.zig` defines `Runtime(comptime config: Config)`, a comptime-specialized struct that
   owns the fixed-timestep main loop: poll events → update → render → submit → present, gated at
-  compile time by which services are enabled. It owns program lifecycle only — no game scene data.
+  compile time by which services are enabled. It owns program lifecycle only — no scene or applet data.
   `context()` is where services are handed to the app; add one there, on `RuntimeServices`, and on
   `Config`.
   - **`init` builds every subsystem straight into `runtime`, and every `errdefer` names
