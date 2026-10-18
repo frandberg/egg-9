@@ -24,14 +24,14 @@ const Prefabs = engine.scene.Prefabs;
 /// Whether `component` on the instance `uuid` comes from its prefab: the prefab has one and the
 /// instance does not. What the inspector shows read-only, with "Override".
 pub fn fromPrefab(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, comptime component: Scene.Component) bool {
-    const prefab = prefabOf(scene, prefabs, uuid) orelse return false;
+    const prefab = findPrefab(scene, prefabs, uuid) orelse return false;
     return @field(prefab, @tagName(component)) != null and !scene.has(uuid, component);
 }
 
 /// Whether the instance `uuid`'s own `component` overrides one its prefab has. What the inspector marks
 /// with "Revert to prefab".
 pub fn overrides(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, comptime component: Scene.Component) bool {
-    const prefab = prefabOf(scene, prefabs, uuid) orelse return false;
+    const prefab = findPrefab(scene, prefabs, uuid) orelse return false;
     return @field(prefab, @tagName(component)) != null and scene.has(uuid, component);
 }
 
@@ -40,7 +40,7 @@ pub fn overrides(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, compt
 pub fn override(scene: *Scene, prefabs: *Prefabs, uuids: []const EntityUuid, comptime component: Scene.Component) !void {
     for (uuids) |uuid| {
         if (!fromPrefab(scene, prefabs, uuid, component)) continue;
-        const prefab = prefabOf(scene, prefabs, uuid).?;
+        const prefab = findPrefab(scene, prefabs, uuid).?;
         try scene.add(uuid, component, @field(prefab, @tagName(component)).?);
     }
 }
@@ -55,7 +55,7 @@ pub fn revert(scene: *Scene, prefabs: *Prefabs, uuids: []const EntityUuid, compt
 
 /// The prefab `uuid` is an instance of, or `null` for an entity that is none, or one whose prefab
 /// cannot be had.
-pub fn prefabOf(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid) ?Entity {
+pub fn findPrefab(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid) ?Entity {
     const entity = scene.entity(uuid) orelse return null;
     return prefabs.get(entity.prefab orelse return null) catch null;
 }

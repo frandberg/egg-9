@@ -156,7 +156,7 @@ pub fn Context(comptime declaration: Declaration) type {
 
         /// The canvas the app declared as `name` — `ctx.canvas(.main)`; a name it did not declare is a
         /// compile error. The name is the handle, and the canvas a plain value an app may keep. A
-        /// literal, so the error is a sentence; a name chosen at run time — from `canvasOf` — picks its
+        /// literal, so the error is a sentence; a name chosen at run time — from `findCanvas` — picks its
         /// canvas through `switch`, one literal per branch.
         pub fn canvas(self: Self, comptime name: @EnumLiteral()) WindowSystem.Canvas {
             if (comptime !@hasField(Name, @tagName(name))) @compileError("application: this app declares no canvas ." ++ @tagName(name) ++ "; add it to `.canvases` in its declaration");
@@ -165,7 +165,7 @@ pub fn Context(comptime declaration: Declaration) type {
 
         /// Which declared canvas `event` is about, or `null` for one about none of them — `window_quit`,
         /// which names no window.
-        pub fn canvasOf(self: Self, event: WindowSystem.Event) ?Name {
+        pub fn findCanvas(self: Self, event: WindowSystem.Event) ?Name {
             const window = event.window() orelse return null;
             for (std.enums.values(Name)) |name| {
                 if (self.canvases.get(name).id.eql(window)) return name;
@@ -181,7 +181,7 @@ pub fn Context(comptime declaration: Declaration) type {
     };
 }
 
-/// Two canvases that only carry ids: `canvasOf` reads nothing else.
+/// Two canvases that only carry ids: `findCanvas` reads nothing else.
 const two_canvases: Declaration = .{
     .canvases = &.{ .main, .map },
     .gpu = false,
@@ -203,10 +203,10 @@ test "an event is mapped to the canvas it is about, and window_quit to none" {
         }
     };
     const Name = CanvasName(two_canvases);
-    try std.testing.expectEqual(@as(?Name, .map), ctx.canvasOf(on.key(11)));
-    try std.testing.expectEqual(@as(?Name, .main), ctx.canvasOf(on.key(10)));
-    try std.testing.expectEqual(@as(?Name, null), ctx.canvasOf(on.key(12)));
-    try std.testing.expectEqual(@as(?Name, null), ctx.canvasOf(.window_quit));
+    try std.testing.expectEqual(@as(?Name, .map), ctx.findCanvas(on.key(11)));
+    try std.testing.expectEqual(@as(?Name, .main), ctx.findCanvas(on.key(10)));
+    try std.testing.expectEqual(@as(?Name, null), ctx.findCanvas(on.key(12)));
+    try std.testing.expectEqual(@as(?Name, null), ctx.findCanvas(.window_quit));
 }
 
 test "a step in hertz is never the zero that seconds would be" {

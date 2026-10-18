@@ -298,7 +298,7 @@ fn frameScene(self: *SceneView, document: *Document, owned: *engine.AssetSet) vo
 }
 
 fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, owned: *engine.AssetSet, uuid: EntityUuid) math.AABB2f {
-    const drawn = self.drawing.bounds(&document.resolved, owned, uuid) orelse return bounds;
+    const drawn = self.drawing.measureBounds(&document.resolved, owned, uuid) orelse return bounds;
     var extended = bounds;
     for (drawn.corners()) |corner| extended = extended.extend(corner);
     return extended;
@@ -312,12 +312,12 @@ fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, 
     var entities = Drawing.walk(&document.resolved);
     while (entities.next()) |item| {
         const selected = document.selection.contains(item.uuid);
-        if (selected) if (self.drawing.bounds(&document.resolved, owned, item.uuid)) |drawn| {
+        if (selected) if (self.drawing.measureBounds(&document.resolved, owned, item.uuid)) |drawn| {
             self.outline(draw_list, &drawn.corners(), theme.selection, outlineWidth(document, item.uuid));
         };
         if (!self.show_colliders) continue;
         shapes.clearRetainingCapacity();
-        try self.drawing.colliders(&document.resolved, owned, item.uuid, &shapes);
+        try self.drawing.appendColliders(&document.resolved, owned, item.uuid, &shapes);
         const colour: u32 = if (selected) theme.collider_selected else theme.collider;
         // The shapes' own outlines (`Placed.outline`), so the editor traces what the narrow phase
         // tests, as a game's debug view does — drawn here as hairlines at any zoom.
@@ -394,7 +394,7 @@ fn inBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math
     errdefer found.deinit(self.allocator);
     var entities = Drawing.walk(&document.resolved);
     while (entities.next()) |item| {
-        const drawn = self.drawing.bounds(&document.resolved, owned, item.uuid) orelse continue;
+        const drawn = self.drawing.measureBounds(&document.resolved, owned, item.uuid) orelse continue;
         const centre = self.toScreen(.{ .x = drawn.translation.x, .y = drawn.translation.y });
         if (box.contains(.{ .x = centre.x, .y = centre.y })) try found.append(self.allocator, item.uuid);
     }

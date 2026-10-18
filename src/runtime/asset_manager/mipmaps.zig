@@ -13,7 +13,7 @@ const math = @import("math");
 const asset = @import("asset");
 const core = @import("core");
 
-const levelSize = core.Gpu.Texture.levelSize;
+const computeLevelSize = core.Gpu.Texture.computeLevelSize;
 
 /// One level below the first: its RGBA8 pixels, tight rows.
 pub const Level = struct {
@@ -25,11 +25,11 @@ pub const Level = struct {
 /// caller's own. Free with `freeLevels`.
 ///
 /// Each texel is its four parents averaged. A side that halves from an odd length drops its last row
-/// or column, and one already 1 keeps it — the usual box filter, whose levels are `levelSize`'s.
+/// or column, and one already 1 keeps it — the usual box filter, whose levels are `computeLevelSize`'s.
 /// Colour is weighted by alpha, so a transparent texel's colour — whatever an exporter left there —
 /// does not darken an edge; and an `srgb` image is averaged as light (`math.srgbToLinear`), not as its
 /// encoded bytes, which would come out too dark.
-pub fn build(allocator: std.mem.Allocator, pixels: []const u8, size: math.Size2Du, color_space: asset.texture.ColorSpace, levels: u32) ![]Level {
+pub fn buildLevels(allocator: std.mem.Allocator, pixels: []const u8, size: math.Size2Du, color_space: asset.texture.ColorSpace, levels: u32) ![]Level {
     std.debug.assert(pixels.len == @as(usize, size.width) * size.height * 4);
     if (levels <= 1) return &.{};
     const built = try allocator.alloc(Level, levels - 1);
@@ -42,7 +42,7 @@ pub fn build(allocator: std.mem.Allocator, pixels: []const u8, size: math.Size2D
     var parent = pixels;
     var parent_size = size;
     for (built, 1..) |*level, index| {
-        const child_size = levelSize(size, @intCast(index));
+        const child_size = computeLevelSize(size, @intCast(index));
         const child = try allocator.alloc(u8, @as(usize, child_size.width) * child_size.height * 4);
         downsample(parent, parent_size, child, child_size, color_space);
         level.* = .{ .pixels = child, .size = child_size };
@@ -104,14 +104,14 @@ test "a sRGB checker averages to half its light, encoded 188; the same bytes as 
         255, 255, 255, 255, 0,   0,   0,   255,
     };
     const size: math.Size2Du = .{ .width = 2, .height = 2 };
-    const srgb = try build(std.testing.allocator, &checker, size, .srgb, 2);
+    const srgb = try buildLevels(std.testing.allocator, &checker, size, .srgb, 2);
     defer freeLevels(std.testing.allocator, srgb);
     try std.testing.expectEqual(math.Size2Du{ .width = 1, .height = 1 }, srgb[0].size);
     // Half the light, 0.5 linear, is sRGB 0.735: 188 of 255 — not the 128 that averaging the
     // encoded bytes gives, which reads as a darker grey than the checker it stands for.
     try std.testing.expectEqualSlices(u8, &.{ 188, 188, 188, 255 }, srgb[0].pixels);
 
-    const linear = try build(std.testing.allocator, &checker, size, .linear, 2);
+    const linear = try buildLevels(std.testing.allocator, &checker, size, .linear, 2);
     defer freeLevels(std.testing.allocator, linear);
     try std.testing.expectEqualSlices(u8, &.{ 128, 128, 128, 255 }, linear[0].pixels);
 }
@@ -124,7 +124,7 @@ test "sRGB is averaged as light, not as its bytes: black and sRGB 188 average to
         0,   0,   0,   255, 188, 188, 188, 255,
         188, 188, 188, 255, 0,   0,   0,   255,
     };
-    const levels = try build(std.testing.allocator, &pair, .{ .width = 2, .height = 2 }, .srgb, 2);
+    const levels = try buildLevels(std.testing.allocator, &pair, .{ .width = 2, .height = 2 }, .srgb, 2);
     defer freeLevels(std.testing.allocator, levels);
     try std.testing.expectEqualSlices(u8, &.{ 137, 137, 137, 255 }, levels[0].pixels);
 }
@@ -136,21 +136,21 @@ test "a transparent texel's colour does not bleed into its opaque neighbour's" {
         255, 0, 0, 255, 0, 0, 0, 0,
         0,   0, 0, 0,   0, 0, 0, 0,
     };
-    const levels = try build(std.testing.allocator, &sprite, .{ .width = 2, .height = 2 }, .srgb, 2);
+    const levels = try buildLevels(std.testing.allocator, &sprite, .{ .width = 2, .height = 2 }, .srgb, 2);
     defer freeLevels(std.testing.allocator, levels);
     try std.testing.expectEqualSlices(u8, &.{ 255, 0, 0, 64 }, levels[0].pixels);
 }
 
-test "levels follow levelSize down to 1×1, an odd side dropping its last column" {
+test "levels follow computeLevelSize down to 1×1, an odd side dropping its last column" {
     // 3×1: level 1 is 1×1, the average of the first two texels; the third is dropped.
     const row = [_]u8{ 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255 };
-    const levels = try build(std.testing.allocator, &row, .{ .width = 3, .height = 1 }, .linear, 2);
+    const levels = try buildLevels(std.testing.allocator, &row, .{ .width = 3, .height = 1 }, .linear, 2);
     defer freeLevels(std.testing.allocator, levels);
     try std.testing.expectEqualSlices(u8, &.{ 0, 0, 0, 255 }, levels[0].pixels);
 
     const page: math.Size2Du = .{ .width = 8, .height = 2 };
     const blank: [8 * 2 * 4]u8 = @splat(0);
-    const chain = try build(std.testing.allocator, &blank, page, .srgb, core.Gpu.Texture.levelCount(page));
+    const chain = try buildLevels(std.testing.allocator, &blank, page, .srgb, core.Gpu.Texture.countLevels(page));
     defer freeLevels(std.testing.allocator, chain);
     try std.testing.expectEqual(@as(usize, 3), chain.len);
     try std.testing.expectEqual(math.Size2Du{ .width = 1, .height = 1 }, chain[2].size);

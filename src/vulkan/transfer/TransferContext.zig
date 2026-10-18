@@ -170,7 +170,7 @@ pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDes
     var write: TextureWrite = .{ .allocation = undefined, .levels = .{}, .texel_size = texel_size };
     var upload_size: usize = 0;
     for (0..level_count) |level| {
-        const level_size = Gpu.Texture.levelSize(size, @intCast(level));
+        const level_size = Gpu.Texture.computeLevelSize(size, @intCast(level));
         const row_size = @as(usize, level_size.width) * texel_size;
         const row_pitch = pitch orelse row_size;
         if (row_pitch < row_size) return error.InvalidTextureRowPitch;

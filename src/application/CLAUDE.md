@@ -110,7 +110,7 @@ what it replaced: `docs/design/app-is-the-game.md`.
     the declaration where the call is compiled — in the type.
   - **`canvas` takes its name as a literal**, so an undeclared one gets that sentence rather than
     Zig's "no member" over the whole declaration printed out. A name chosen at run time, from
-    `canvasOf`, picks its canvas through a `switch`.
+    `findCanvas`, picks its canvas through a `switch`.
 - **Generic over the declaration, not the app (`Context(declaration)`), and never the platform
   `Config`.** The declaration is all it checks: two apps declaring the same things are handed the same
   type, and a test needs a declaration, not a fake app. It was `Context(App)`. A context that changed
@@ -118,9 +118,9 @@ what it replaced: `docs/design/app-is-the-game.md`.
   reason `Game(config)` was undone, and `RuntimeContext(config)` with it. A declaration is
   compile-time-known where an app writes it, as a container-level constant; a local one in a function
   is not, and cannot parameterise a context.
-- **The name is the handle: `ctx.canvas(.main)`, `ctx.canvasOf(event)`.** No runtime id to store, no
+- **The name is the handle: `ctx.canvas(.main)`, `ctx.findCanvas(event)`.** No runtime id to store, no
   lookup that can fail, a name not declared is a compile error, a switch over canvases is exhaustive.
-  A `Canvas` is a plain value an app may also keep in a field. `canvasOf` maps an event to the canvas
+  A `Canvas` is a plain value an app may also keep in a field. `findCanvas` maps an event to the canvas
   it is about by the canvas's `id`, which the runtime's events already carry and the editor rewrites
   into (`imgui.Viewport.mapEvent`). Tested, inverted to answer the first name.
 - **`userConfigDir(allocator, app)` is where an app keeps a user's settings** — Application Support,

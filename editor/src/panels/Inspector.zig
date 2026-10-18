@@ -146,7 +146,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         }
     }
     if (document.resolved.has(primary, .tilemap) and document.resolved.has(primary, .transform)) {
-        if (view.drawing.failure(primary)) |err| {
+        if (view.drawing.findFailure(primary)) |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw tilemap: %s", @errorName(err).ptr);
         }
     }

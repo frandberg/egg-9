@@ -115,7 +115,7 @@ pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: 
     var walking = walk(of);
     while (walking.next()) |item| switch (item.kind) {
         .tilemap => {
-            const tiles = try self.tilesOf(of, assets, item.uuid);
+            const tiles = try self.resolveTiles(of, assets, item.uuid);
             for (tiles.quads) |quad| try renderer.draw(quad);
         },
         .sprite => try renderer.draw(sprite(of, assets, item.uuid) catch continue),
@@ -145,7 +145,7 @@ pub fn sprite(of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D
 }
 
 /// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
-pub fn tilesOf(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const Tiles {
+pub fn resolveTiles(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const Tiles {
     const entity = of.entity(uuid) orelse return error.UnknownEntity;
     const transform = entity.transform orelse return error.NoTransform;
     const component = entity.tilemap orelse return error.NoTilemap;
@@ -170,8 +170,8 @@ fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) !void {
     tiles.bounds = cells.bounds(map.width, map.height);
 }
 
-/// A colliding tilemap's bodies, placed, cached as `tilesOf` caches what one draws.
-fn bodiesOf(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
+/// A colliding tilemap's bodies, placed, cached as `resolveTiles` caches what one draws.
+fn resolveTileBodies(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
     const entity = of.entity(uuid) orelse return error.UnknownEntity;
     const transform = entity.transform orelse return error.NoTransform;
     const component = entity.tilemap_collider orelse return error.NoTilemapCollider;
@@ -198,19 +198,19 @@ fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet)
 }
 
 /// Why a tilemap entity drew nothing, if it did not.
-pub fn failure(self: *const SceneDrawing, uuid: EntityUuid) ?anyerror {
+pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid) ?anyerror {
     const tiles = self.tiles.get(uuid) orelse return null;
     return tiles.failure;
 }
 
 /// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, or
 /// the whole of its tilemap, empty cells included. `null` if it draws nothing that resolves.
-pub fn bounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
+pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
     if (of.has(uuid, .sprite)) {
         if (sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
     }
     if (of.has(uuid, .tilemap)) {
-        const tiles = self.tilesOf(of, assets, uuid) catch return null;
+        const tiles = self.resolveTiles(of, assets, uuid) catch return null;
         if (tiles.failure == null) return tiles.bounds;
     }
     return null;
@@ -228,7 +228,7 @@ pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: mat
                 topmost.consider(item.uuid, quad.transform, quad.sort_order, point);
             },
             .tilemap => {
-                const tiles = self.tilesOf(of, assets, item.uuid) catch continue;
+                const tiles = self.resolveTiles(of, assets, item.uuid) catch continue;
                 if (tiles.failure != null) continue;
                 topmost.consider(item.uuid, tiles.bounds, tilemaps.backdrop_sort_order, point);
             },
@@ -239,14 +239,14 @@ pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: mat
 
 /// Where an entity collides, as the shapes the game's bodies would have: its `body`, and its
 /// tilemap collider's merged boxes. Appended to `out`.
-pub fn colliders(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) !void {
+pub fn appendColliders(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) !void {
     const entity = of.entity(uuid) orelse return;
     const transform = entity.transform orelse return;
     if (entity.body) |desc| {
         try out.append(self.allocator, desc.placed(transform.xy(), transform.rotation, transform.scale));
     }
     if (entity.tilemap_collider != null) {
-        const tile_bodies = self.bodiesOf(of, assets, uuid) catch return;
+        const tile_bodies = self.resolveTileBodies(of, assets, uuid) catch return;
         try out.appendSlice(self.allocator, tile_bodies.bodies);
     }
 }

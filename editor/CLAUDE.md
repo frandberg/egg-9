@@ -480,7 +480,7 @@ integration's rules.
     and a key released over a panel still comes up. Not `Gui.captures`: with the scene in a window,
     ImGui wants the keyboard whenever that window has focus, and would keep every key from the game.
     Each event goes to the canvas under the pointer (or the focused one, or the first), about that
-    canvas's id and with the cursor in its view (`Viewport.mapEvent`), so `ctx.canvasOf` answers in
+    canvas's id and with the cursor in its view (`Viewport.mapEvent`), so `ctx.findCanvas` answers in
     the game as under the runtime. The editor's own window events — its closing, resizing and display
     scale — are not the game's. The routing uses the previous frame's hover and focus, since events
     arrive before the frame's UI is built. Its edges are cleared after every tick, paused or not

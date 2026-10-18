@@ -29,7 +29,7 @@ pub const parsePrefab = prefab.parsePrefab;
 pub const resolve = prefab.resolve;
 pub const MissingPrefab = prefab.MissingPrefab;
 pub const resolveInstances = prefab.resolveInstances;
-pub const instancesOf = prefab.instancesOf;
+pub const findInstances = prefab.findInstances;
 pub const Instances = prefab.Instances;
 
 /// The box around what a scene draws. See `bounds.zig`.

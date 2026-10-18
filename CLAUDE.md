@@ -537,7 +537,7 @@ made, and add a line here with it.
   - **`on*` callbacks**, whose prefix says something else drives the call (below);
   - **functions returning a type**, which are PascalCase like the type (`Store(…)`, `Context(…)`);
   - **plain accessors** reading what a value holds, where the receiver makes them read as a property —
-    `ctx.gpu()`, `assets.texture(handle)`, `write.levels()`. A function that computes or searches is
+    `ctx.gpu()`, `assets.texture(handle)`, `ctx.canvas(.main)`. A function that computes or searches is
     never an accessor, receiver or not;
   - **a `bool` result is named as a question** — `isSrgb`, `hasCanvases`, `contains`.
 - **Types are named as nouns**: what one value of the type is — `Canvas`, `Declaration`,

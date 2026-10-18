@@ -988,7 +988,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     the file. Whole components are simple to save and to explain; a changed sprite field freezes the
     sprite, which the editor's "Revert to prefab" undoes.
   - **The engine resolves at load** (`loadAsset`): each instance handed over whole, still naming its
-    prefab, so the game finds every coin by `entity.prefab`/`instancesOf` without naming one. Nothing
+    prefab, so the game finds every coin by `entity.prefab`/`findInstances` without naming one. Nothing
     is spawned: `resolve` completes authored data, and what an entity becomes is the game's
     world-building, as before. Named `resolve`, not `instantiate`, which read as the engine making live
     entities. The alternative — the game merging instances itself — had every game write the same merge.

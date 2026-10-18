@@ -239,13 +239,13 @@ pub fn Manager(comptime config: Config) type {
             var image = try ImageLoader.loadRgba8(self.allocator, self.io, path);
             defer image.deinit(self.allocator);
 
-            const full = Gpu.Texture.levelCount(image.size());
+            const full = Gpu.Texture.countLevels(image.size());
             const levels = switch (mips) {
                 .none => 1,
                 .full => full,
                 .atlas => |layout| layout.countMipLevels(full),
             };
-            const below = try mipmaps.build(self.allocator, image.rgbaBytes(), image.size(), color_space, levels);
+            const below = try mipmaps.buildLevels(self.allocator, image.rgbaBytes(), image.size(), color_space, levels);
             defer mipmaps.freeLevels(self.allocator, below);
 
             const gpu_texture = try self.gpu.createTexture(.{

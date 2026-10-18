@@ -15,7 +15,7 @@ test "a mip chain is written in one write, each level its own size" {
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();
     const size: @import("math").Size2Du = .{ .width = 16, .height = 4 };
-    const levels = Gpu.Texture.levelCount(size);
+    const levels = Gpu.Texture.countLevels(size);
     try std.testing.expectEqual(@as(u32, 5), levels);
 
     const texture = try gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_srgb, .mip_levels = levels });
@@ -25,7 +25,7 @@ test "a mip chain is written in one write, each level its own size" {
 
     try std.testing.expectEqual(@as(usize, levels), write.levels.len);
     for (write.levels.constSlice(), 0..) |level, index| {
-        try std.testing.expectEqual(Gpu.Texture.levelSize(size, @intCast(index)), level.size);
+        try std.testing.expectEqual(Gpu.Texture.computeLevelSize(size, @intCast(index)), level.size);
         try std.testing.expectEqual(@as(usize, level.size.width) * 4, level.bytes_per_row);
         try std.testing.expectEqual(level.bytes_per_row * level.size.height, level.bytes.len);
         @memset(level.bytes, @intCast(index * 40));

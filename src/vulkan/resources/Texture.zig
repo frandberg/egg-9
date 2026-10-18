@@ -18,7 +18,7 @@ table_index: u32 = undefined,
 
 pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Texture {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;
-    if (desc.mip_levels == 0 or desc.mip_levels > Gpu.Texture.levelCount(desc.size)) return error.InvalidMipLevels;
+    if (desc.mip_levels == 0 or desc.mip_levels > Gpu.Texture.countLevels(desc.size)) return error.InvalidMipLevels;
 
     const format = vk_format.toVulkanColor(desc.format);
     const sharing = core_handles.sharingWithTransfer();

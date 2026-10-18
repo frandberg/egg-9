@@ -13,8 +13,8 @@ pub const max_levels = 16;
 pub const Desc = struct {
     size: math.Size2Du,
     format: Format.Color,
-    /// Mip levels, level 0 the full size and each the one before halved (`levelSize`). One is no
-    /// mipmaps; a full chain is `levelCount(size)`. Never more than `levelCount(size)`.
+    /// Mip levels, level 0 the full size and each the one before halved (`computeLevelSize`). One is no
+    /// mipmaps; a full chain is `countLevels(size)`. Never more than `countLevels(size)`.
     mip_levels: u32 = 1,
 };
 
@@ -32,7 +32,7 @@ pub const UploadDesc = union(enum) {
     };
 
     /// Levels `0..levels`, each whole and tight: level 0 is the texture's size, each after it halved
-    /// (`levelSize`).
+    /// (`computeLevelSize`).
     pub const Chain = struct {
         levels: u32,
     };
@@ -52,7 +52,7 @@ pub const WriteDesc = struct {
 };
 
 /// Level `level`'s size for a level-0 `size`: each side halved per level, never below 1.
-pub fn levelSize(size: math.Size2Du, level: u32) math.Size2Du {
+pub fn computeLevelSize(size: math.Size2Du, level: u32) math.Size2Du {
     return .{
         .width = @max(1, size.width >> @intCast(level)),
         .height = @max(1, size.height >> @intCast(level)),
@@ -60,7 +60,7 @@ pub fn levelSize(size: math.Size2Du, level: u32) math.Size2Du {
 }
 
 /// The levels of a full chain for `size`, down to 1×1: `floor(log2(max(w, h))) + 1`.
-pub fn levelCount(size: math.Size2Du) u32 {
+pub fn countLevels(size: math.Size2Du) u32 {
     const largest = @max(size.width, size.height);
     if (largest == 0) return 0;
     return std.math.log2_int(u32, largest) + 1;
@@ -68,11 +68,11 @@ pub fn levelCount(size: math.Size2Du) u32 {
 
 test "a chain halves each side to 1, the longer side setting its length" {
     const page: math.Size2Du = .{ .width = 160, .height = 40 };
-    try std.testing.expectEqual(@as(u32, 8), levelCount(page));
-    try std.testing.expectEqual(math.Size2Du{ .width = 80, .height = 20 }, levelSize(page, 1));
-    try std.testing.expectEqual(math.Size2Du{ .width = 10, .height = 2 }, levelSize(page, 4));
-    try std.testing.expectEqual(math.Size2Du{ .width = 5, .height = 1 }, levelSize(page, 5));
-    try std.testing.expectEqual(math.Size2Du{ .width = 1, .height = 1 }, levelSize(page, 7));
-    try std.testing.expectEqual(@as(u32, 1), levelCount(.{ .width = 1, .height = 1 }));
-    try std.testing.expectEqual(@as(u32, 5), levelCount(.{ .width = 16, .height = 3 }));
+    try std.testing.expectEqual(@as(u32, 8), countLevels(page));
+    try std.testing.expectEqual(math.Size2Du{ .width = 80, .height = 20 }, computeLevelSize(page, 1));
+    try std.testing.expectEqual(math.Size2Du{ .width = 10, .height = 2 }, computeLevelSize(page, 4));
+    try std.testing.expectEqual(math.Size2Du{ .width = 5, .height = 1 }, computeLevelSize(page, 5));
+    try std.testing.expectEqual(math.Size2Du{ .width = 1, .height = 1 }, computeLevelSize(page, 7));
+    try std.testing.expectEqual(@as(u32, 1), countLevels(.{ .width = 1, .height = 1 }));
+    try std.testing.expectEqual(@as(u32, 5), countLevels(.{ .width = 16, .height = 3 }));
 }

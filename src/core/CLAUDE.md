@@ -95,8 +95,8 @@ Key pieces:
     format fails when the target is made rather than at the first screenshot. Exists for screenshots and
     for `zig build test-golden`.
   - **A texture has `mip_levels`, and one write fills a chain** (`UploadDesc.chain`): `WriteDesc.levels`
-    holds a slice per level, each tight, written as rows like level 0. `Texture.levelSize` and
-    `levelCount` are the one statement of a chain's sizes. One write rather than one per level, so an
+    holds a slice per level, each tight, written as rows like level 0. `Texture.computeLevelSize` and
+    `countLevels` are the one statement of a chain's sizes. One write rather than one per level, so an
     image is transitioned whole and the backend keeps one usage per image, not per level. A chain is
     written whole: its smaller levels have no region of their own to aim at.
     - **`UploadDesc` is a union, `region` or `chain`**, so a chain with a row pitch or one covering

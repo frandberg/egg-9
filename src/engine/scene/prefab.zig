@@ -70,7 +70,7 @@ pub fn resolveInstances(into: *Scene, from: *const Scene, prefabs: *Prefabs, mis
 }
 
 /// The instances of `prefab` in `of`, by uuid: how a game finds every coin without naming each.
-pub fn instancesOf(of: *const Scene, prefab: asset.PrefabHandle) Instances {
+pub fn findInstances(of: *const Scene, prefab: asset.PrefabHandle) Instances {
     return .{ .walk = of.constQuery(&.{.prefab}), .prefab = prefab };
 }
 
@@ -148,7 +148,7 @@ test "the instances of one prefab are found, and only those" {
     try authored.put(testUuid(2), .{ .prefab = testPrefab(2) });
     try authored.put(testUuid(3), .{});
     try authored.put(testUuid(4), .{ .prefab = testPrefab(1) });
-    var coins = instancesOf(&authored, testPrefab(1));
+    var coins = findInstances(&authored, testPrefab(1));
     try std.testing.expect(coins.next().?.eql(testUuid(1)));
     try std.testing.expect(coins.next().?.eql(testUuid(4)));
     try std.testing.expectEqual(@as(?asset.EntityUuid, null), coins.next());
