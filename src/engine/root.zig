@@ -121,4 +121,5 @@ test {
     _ = @import("scene/scene.zig");
     _ = @import("scene/Components.zig");
     _ = @import("scene/Prefabs.zig");
+    _ = @import("scene/bounds.zig");
 }

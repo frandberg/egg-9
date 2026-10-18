@@ -9,16 +9,36 @@
 //! version starts from the default instead. Bump it whenever the default gains or loses a window.
 
 const std = @import("std");
+const application = @import("application");
 const imgui = @import("imgui_integration");
+const options = @import("editor_options");
+const Application = @import("Application.zig");
 const ig = imgui.ig;
+
+/// `log` is the Log window's name, below.
+const editor_log = std.log.scoped(.editor);
 
 pub const version = 3;
 
-/// The file the layout is kept in, in the settings directory `dir`: named for `version`, so a layout
-/// an editor with other windows saved is never read back. The layout's, beside its version — it was
-/// written out in the application, which knew the version only by reaching in here for it.
-pub fn settingsFile(allocator: std.mem.Allocator, dir: []const u8) ?[:0]u8 {
-    return std.fmt.allocPrintSentinel(allocator, "{s}/editor-layout-v{d}.ini", .{ dir, version }, 0) catch null;
+/// The file the layout is kept in — in the editor's settings directory, made if it is missing, and
+/// named for `version`, so a layout an editor with other windows saved is never read back. `null`, with
+/// a warning, when there is no such directory: the editor then works with the default layout every run
+/// rather than writing somewhere arbitrary, like its working directory. Caller owns the path.
+///
+/// The layout's, beside its version: it was written out in the application, which knew the version
+/// only by reaching in here for it.
+pub fn findSettingsFile(ctx: application.Context(Application.declaration)) ?[:0]u8 {
+    // The editor's own, per game: one shared by every game's editor mixed their layouts.
+    const dir = ctx.userConfigDir(ctx.allocator, options.editor_name) catch |err| {
+        editor_log.warn("no settings directory ({t}); the window layout will not be remembered", .{err});
+        return null;
+    };
+    defer ctx.allocator.free(dir);
+    std.Io.Dir.cwd().createDirPath(ctx.io, dir) catch |err| {
+        editor_log.warn("cannot create {s} ({t}); the window layout will not be remembered", .{ dir, err });
+        return null;
+    };
+    return std.fmt.allocPrintSentinel(ctx.allocator, "{s}/editor-layout-v{d}.ini", .{ dir, version }, 0) catch null;
 }
 
 // The windows' names, which are also ImGui's ids for them: what the layout docks, and play focuses.

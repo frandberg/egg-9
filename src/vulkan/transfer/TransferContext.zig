@@ -7,7 +7,6 @@ const core = @import("../device/core.zig");
 const Queue = @import("../device/Queue.zig");
 const Buffer = @import("../Resources/Buffer.zig");
 const Texture = @import("../Resources/Texture.zig");
-const vk_format = @import("../Resources/format.zig");
 const engine_core = @import("core");
 
 const Gpu = engine_core.Gpu;
@@ -166,7 +165,7 @@ pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDes
     if (size.width > dst.image.size.width or size.height > dst.image.size.height) return error.UploadOutOfBounds;
     if (level_count == 0 or level_count > dst.image.mip_levels) return error.InvalidMipLevels;
 
-    const texel_size = try vk_format.texelSize(dst.format);
+    const texel_size = dst.format.texelSize() orelse return error.UnsupportedTextureUploadFormat;
     const alignment = textureCopyAlignment(texel_size);
     var write: TextureWrite = .{ .allocation = undefined, .levels = .{}, .texel_size = texel_size };
     var upload_size: usize = 0;

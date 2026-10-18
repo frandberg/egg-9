@@ -1,0 +1,36 @@
+//! What a scene draws over, as one box: what a camera that frames a level, or keeps to it, needs.
+//!
+//! **The scene's, above the systems**: it reads two systems' components — the renderer's `Sprite` and
+//! `Tilemap` — as `Components` names them, and asks each system how its own is drawn. An app framing
+//! its level wrote it by hand (a sprite guessed at a unit square around its position), and the editor
+//! wrote it again through its own drawing.
+
+const std = @import("std");
+const math = @import("math");
+const scene = @import("scene.zig");
+const AssetSet = @import("../assets/AssetSet.zig");
+const sprites = @import("../renderer2d/sprite/sprites.zig");
+
+/// The box around everything `authored` draws: each sprite's quad as the renderer draws it — sized by
+/// its art, turned and scaled by its transform — and each tilemap's whole grid, empty cells included.
+/// `empty` (`isEmpty`) for a scene that draws nothing. What it draws is loaded through `assets`; what
+/// cannot be — a sprite its atlas lacks, a map that will not load — draws nothing and is left out, as
+/// the renderer would leave it.
+pub fn measureDrawnBounds(authored: *const scene.Scene, assets: *AssetSet) math.AABB2f {
+    var bounds = math.AABB2f.empty;
+    var drawn = authored.constQuery(&.{ .transform, .sprite });
+    while (drawn.next()) |entity| {
+        const quad = sprites.resolve(assets, entity.sprite.ref, entity.sprite.placement(entity.transform.*)) catch continue;
+        bounds = include(bounds, quad.transform.bounds());
+    }
+    var maps = authored.constQuery(&.{ .transform, .tilemap });
+    while (maps.next()) |entity| {
+        const map = assets.loadTilemap(entity.tilemap.map) catch continue;
+        bounds = include(bounds, entity.transform.grid(map.cell_size).bounds(map.width, map.height).bounds());
+    }
+    return bounds;
+}
+
+fn include(bounds: math.AABB2f, box: math.AABB2f) math.AABB2f {
+    return bounds.extend(box.min).extend(box.max);
+}

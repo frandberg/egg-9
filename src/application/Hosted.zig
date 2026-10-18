@@ -58,7 +58,6 @@ pub fn Hosted(comptime App: type) type {
             self.input.beginFrame();
         }
 
-    
         pub fn render(self: *Self, frame: core.rendering.Frame) !void {
             if (@hasDecl(App, "onRender")) try self.app.onRender(frame);
         }
@@ -74,8 +73,13 @@ const Counter = struct {
     quit_next: bool = false,
     /// Where `onInit` ran.
     address: usize = 0,
+    /// Field by field, as an app initialising itself in place may: what `Hosted` holds beside the app
+    /// is then `Hosted`'s to have set, which is what the first test checks.
     pub fn onInit(self: *Counter, _: interface.Context(declaration)) !void {
-        self.* = .{ .address = @intFromPtr(self) };
+        self.updates = 0;
+        self.saw_press = false;
+        self.quit_next = false;
+        self.address = @intFromPtr(self);
     }
     pub fn onDeinit(_: *Counter) void {}
     pub fn onUpdate(self: *Counter, input: core.Input, _: std.Io.Duration) !interface.Request {
@@ -94,12 +98,17 @@ fn testContext() interface.Context(Counter.declaration) {
     return ctx;
 }
 
-test "an app is initialised where it lives, defaults included" {
+test "an app is initialised where it lives, and what it reads starts at its defaults" {
     var hosted: Hosted(Counter) = undefined;
     try hosted.start(testContext());
     defer hosted.stop();
     try std.testing.expectEqual(@intFromPtr(&hosted.app), hosted.app.address);
-    try std.testing.expectEqual(@as(u32, 0), hosted.app.updates);
+    // `hosted` began as undefined memory, and the app set only its own fields: the input reads as at
+    // rest because `start` reset it. Its deltas, since Debug's undefined bytes read as `false` but
+    // not as 0.
+    const input = hosted.input.input();
+    try std.testing.expectEqual(@as(@TypeOf(input.scrollDelta()), .{ .x = 0, .y = 0 }), input.scrollDelta());
+    try std.testing.expectEqual(@as(@TypeOf(input.cursorDelta()), .{ .x = 0, .y = 0 }), input.cursorDelta());
 }
 
 test "a press is seen by exactly one update" {

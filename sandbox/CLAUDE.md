@@ -72,9 +72,9 @@ implements.
     switch in the sample app.
 - **The level holds the engine's components only; what an entity means is the game's.** A scene
   holds `engine.scene.Components` and nothing a game defines (`src/engine/CLAUDE.md`, `scene/`).
-  - **One-offs by name:** the player and the saw are the constants the build generates from their
-    names (`asset_names.level_entities.player`, `saw`), and the saw turns at `saw_spin_speed`, a
-    constant in game code.
+  - **One-offs by tag:** the player and the saw are the constants the build generates from their
+    tags (`asset_names.level_entities.player`, `saw`, which the game reads as `tagged`), and the saw
+    turns at `saw_spin_speed`, a constant in game code.
   - **Kinds by prefab:** the five coins and four crates are instances of `prefabs/coin.json` and
     `prefabs/crate.json`, their sprite and body there once; a coin is a coin by being an instance of
     `asset_names.coin`, so one placed in the editor is one. `crate_4`, tinted blue, keeps its own
@@ -193,8 +193,8 @@ implements.
     walking or jumping into their side. **Coins** are sensors, collected on touch
     (body and sprite removed after the contact loop, never during it). **The saw** is a kinematic
     sensor whose spin turns its box collider; touching it, or falling out of the level, respawns.
-  - **The camera follows the player** with `camera.Follow`, bounded by the level's extent plus open
-    sky above.
+  - **The camera follows the player** with `camera.Follow`, bounded by the level's extent
+    (`engine.scene.measureDrawnBounds`) plus open sky above.
   - **F1 is the physics view, `physics.World.debugDraw` through the renderer's `Lines`**: every collider outlined, those touching in
     red, and an arrow from the second body along each contact's normal — so a normal pointing the
     wrong way is visible, not just a contact's existence. It was the game's own code: sprites tinted

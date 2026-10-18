@@ -54,6 +54,11 @@ pub fn AABB2(comptime T: type) type {
             return self.min.x > self.max.x or self.min.y > self.max.y;
         }
 
+        /// Whether `point` is in the box, edges included.
+        pub fn contains(self: @This(), point: Vec2(T)) bool {
+            return point.x >= self.min.x and point.x <= self.max.x and point.y >= self.min.y and point.y <= self.max.y;
+        }
+
         /// The box grown to hold `point` too: bounds gathered point by point, the hand-written
         /// min/max pair every caller wrote.
         pub fn extend(self: @This(), point: Vec2(T)) @This() {
@@ -146,4 +151,13 @@ test "a box gathered point by point holds every point and nothing more" {
     try std.testing.expect(!box.isEmpty());
     try std.testing.expectEqual(Vec2f{ .x = -3, .y = -2 }, box.min);
     try std.testing.expectEqual(Vec2f{ .x = 1, .y = 4 }, box.max);
+}
+
+test "a box contains what is inside it and on its edges, and nothing past them" {
+    const box: AABB2(f32) = .{ .min = .{ .x = -1, .y = 0 }, .max = .{ .x = 2, .y = 3 } };
+    try std.testing.expect(box.contains(.{ .x = 0, .y = 1 }));
+    try std.testing.expect(box.contains(.{ .x = -1, .y = 3 }));
+    try std.testing.expect(!box.contains(.{ .x = 2.01, .y = 1 }));
+    try std.testing.expect(!box.contains(.{ .x = 0, .y = -0.01 }));
+    try std.testing.expect(!AABB2(f32).empty.contains(.{ .x = 0, .y = 0 }));
 }

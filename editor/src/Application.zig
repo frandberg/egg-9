@@ -94,7 +94,7 @@ inspector: Inspector = .{},
 log_panel: Log = .{},
 
 pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
-    const ini_path = layoutFile(ctx);
+    const ini_path = layout.findSettingsFile(ctx);
     errdefer if (ini_path) |path| ctx.allocator.free(path);
 
     // The only thing drawing to the canvas, so it clears it; the scene is an image in a window.
@@ -286,21 +286,4 @@ fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void
 /// Play or stop, at the next `onUpdate` (`PlaySession.pending`).
 pub fn togglePlay(self: *Application) void {
     self.play.pending = if (self.play.playing()) .stop else .play;
-}
-
-/// The window layout's settings file (`layout.settingsFile`), in the editor's settings directory, which
-/// is made if it is missing. `null` — with a warning — when there is none: the editor then works with
-/// the default layout every run rather than writing somewhere arbitrary, like its working directory.
-fn layoutFile(ctx: application.Context(declaration)) ?[:0]u8 {
-    // The editor's own, per game: one shared by every game's editor mixed their layouts.
-    const dir = ctx.userConfigDir(ctx.allocator, options.editor_name) catch |err| {
-        log.warn("no settings directory ({t}); the window layout will not be remembered", .{err});
-        return null;
-    };
-    defer ctx.allocator.free(dir);
-    std.Io.Dir.cwd().createDirPath(ctx.io, dir) catch |err| {
-        log.warn("cannot create {s} ({t}); the window layout will not be remembered", .{ dir, err });
-        return null;
-    };
-    return layout.settingsFile(ctx.allocator, dir);
 }

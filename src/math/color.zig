@@ -16,6 +16,23 @@ pub const Color = extern struct {
     pub const yellow: Color = .{ .r = 1.0, .g = 1.0, .b = 0.0, .a = 1.0 };
     pub const magenta: Color = .{ .r = 1.0, .g = 0.0, .b = 1.0, .a = 1.0 };
     pub const turquoise: Color = .{ .r = 0.0, .g = 1.0, .b = 1.0, .a = 1.0 };
+
+    /// The colour an 8-bit sRGB picker or an image editor shows as `r, g, b`, with alpha `a` (which is
+    /// linear already), as linear light — converted at compile time, so a colour named in code reads as
+    /// the numbers a person picked rather than their linear values worked out by hand.
+    pub fn fromSrgb8(comptime r: u8, comptime g: u8, comptime b: u8, comptime a: u8) Color {
+        return comptime .{
+            .r = srgbToLinear(@as(f32, r) / 255),
+            .g = srgbToLinear(@as(f32, g) / 255),
+            .b = srgbToLinear(@as(f32, b) / 255),
+            .a = @as(f32, a) / 255,
+        };
+    }
+
+    /// The four channels in order, as a clear value or a shader constant wants them.
+    pub fn toArray(self: Color) [4]f32 {
+        return .{ self.r, self.g, self.b, self.a };
+    }
 };
 
 /// An sRGB-encoded channel in `[0, 1]` as linear light: the curve a GPU applies sampling an `_srgb`
@@ -40,4 +57,15 @@ test "the sRGB curve: mid-grey is 0.214 of the light, half the light encodes as 
     try std.testing.expectEqual(@as(f32, 0), srgbToLinear(0));
     try std.testing.expectApproxEqAbs(@as(f32, 1), linearToSrgb(1), 1e-6);
     for ([_]f32{ 0.0, 0.02, 0.2, 0.5, 0.9, 1.0 }) |x| try std.testing.expectApproxEqAbs(x, linearToSrgb(srgbToLinear(x)), 1e-5);
+}
+
+test "an 8-bit sRGB colour is its channels decoded, alpha as it is" {
+    const sky = Color.fromSrgb8(74, 128, 214, 255);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.0685), sky.r, 0.0001);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2159), sky.g, 0.0001);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6724), sky.b, 0.0001);
+    try std.testing.expectEqual(@as(f32, 1), sky.a);
+    // Alpha is not a colour channel: half is half, not sRGB 128's 0.216.
+    try std.testing.expectApproxEqAbs(@as(f32, 128.0 / 255.0), Color.fromSrgb8(0, 0, 0, 128).a, 1e-6);
+    try std.testing.expectEqual([4]f32{ sky.r, sky.g, sky.b, 1 }, sky.toArray());
 }

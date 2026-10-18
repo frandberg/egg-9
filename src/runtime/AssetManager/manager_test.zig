@@ -61,8 +61,13 @@ test "a prefab asset is read on load as its file's bytes, and resident until its
     try manager.loadPrefab(coin);
     try manager.loadPrefab(coin);
     try testing.expectEqualStrings(fixtures.prefab_bytes, manager.prefabBytes(coin).?);
-    // Its own kind: the scene's bytes are not what a prefab handle reads, nor the other way.
-    try testing.expectEqual(null, manager.sceneBytes(demo));
+    // Its own kind, with both loaded: the prefab's uuid asked as a scene reads nothing, and so does the
+    // scene's asked as a prefab. (A scene that is not loaded would read nothing whatever the keying.)
+    try manager.loadScene(demo);
+    defer manager.unload(.{ .scene = demo });
+    try testing.expectEqual(null, manager.sceneBytes(.fromInt(coin.value)));
+    try testing.expectEqual(null, manager.prefabBytes(.fromInt(demo.value)));
+    try testing.expectEqualStrings(fixtures.scene_bytes, manager.sceneBytes(demo).?);
     manager.unload(.{ .prefab = coin });
     try testing.expectEqualStrings(fixtures.prefab_bytes, manager.prefabBytes(coin).?);
     manager.unload(.{ .prefab = coin });

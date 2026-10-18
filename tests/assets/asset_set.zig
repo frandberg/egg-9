@@ -139,3 +139,38 @@ test "a load that fails takes no reference, so the set gives back none" {
     set.deinit();
     try testing.expect(manager.tilemap(ground) != null);
 }
+
+test "what a scene draws over is each tilemap's whole grid, and a sprite that cannot be drawn is left out" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    var set: engine.AssetSet = .init(testing.allocator, manager.assets());
+    defer set.deinit();
+
+    var level: engine.scene.Scene = .init(testing.allocator);
+    defer level.deinit();
+    try testing.expect(engine.scene.measureDrawnBounds(&level, &set).isEmpty());
+    // The two-cell ground, its first cell's centre at (3, 1): cells 1 wide, from x = 2.5 to 4.5.
+    try level.put(try .parse("00000000-0000-4000-8000-000000000021"), .{
+        .transform = .{ .position = .{ .x = 3, .y = 1, .z = 0 } },
+        .tilemap = .{ .map = ground },
+    });
+    // The same map at twice the size: cells 2 wide, centred at x = -10 and -8.
+    try level.put(try .parse("00000000-0000-4000-8000-000000000022"), .{
+        .transform = .{ .position = .{ .x = -10, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 2 } },
+        .tilemap = .{ .map = ground },
+    });
+    // A sprite a headless manager cannot draw — its atlas needs a GPU — far outside the rest.
+    try level.put(try .parse("00000000-0000-4000-8000-000000000023"), .{
+        .transform = .{ .position = .{ .x = 100, .y = 100, .z = 0 } },
+        .sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("ground") } },
+    });
+
+    const bounds = engine.scene.measureDrawnBounds(&level, &set);
+    try testing.expectEqual(engine.math.Vec2f{ .x = -11, .y = -1 }, bounds.min);
+    try testing.expectEqual(engine.math.Vec2f{ .x = 4.5, .y = 1.5 }, bounds.max);
+}

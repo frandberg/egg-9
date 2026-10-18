@@ -86,7 +86,7 @@ pub fn isOver() bool {
 /// Draw the handles for `matrix` and apply a drag to it. True while it changed this frame. `snap` is
 /// per operation: units for a move, degrees for a turn, a factor for a scale.
 pub fn manipulate(view: *const Matrices, operation: Operation, mode: Mode, matrix: *[16]f32, snap: ?*const [3]f32) bool {
-    return egg9_gizmo_manipulate(&view.view, &view.projection, @bitCast(operation), @intFromEnum(mode), matrix, null, snap);
+    return egg9_gizmo_manipulate(&view.view, &view.projection, @bitCast(operation), @backingInt(mode), matrix, null, snap);
 }
 
 /// An entity's matrix as ImGuizmo reads it: column-major.
@@ -105,16 +105,16 @@ pub const Matrix = [16]f32;
 /// Depth is the entity's draw order, not something a 2D handle moves. These were the editor's; they
 /// are ImGuizmo's conventions, as `matrices` is, so they live beside it.
 pub fn compose(transform: engine.entities.Transform) Matrix {
-    const cos = @cos(transform.rotation);
-    const sin = @sin(transform.rotation);
-    const sx = @abs(transform.scale.x);
-    const sy = @abs(transform.scale.y);
-    return .{
-        cos * sx,              sin * sx,              0, 0,
-        -sin * sy,             cos * sy,              0, 0,
-        0,                     0,                     1, 0,
-        transform.position.x, transform.position.y, transform.position.z, 1,
+    // The entity's own matrix (`Transform2D.mat4`, column-major as ImGuizmo's is), with the scale's
+    // magnitudes: one construction of it, where this wrote it out again.
+    var magnitudes = transform.transform2D();
+    magnitudes.scale = .{ .x = @abs(transform.scale.x), .y = @abs(transform.scale.y) };
+    const columns = magnitudes.mat4();
+    var flat: Matrix = undefined;
+    inline for (0..4) |column| inline for (0..4) |row| {
+        flat[column * 4 + row] = columns[column][row];
     };
+    return flat;
 }
 
 /// `before` with what `operation` changed between the matrix it was handed (`compose`) and the one it
@@ -191,8 +191,8 @@ test "the operation bits and modes are ImGuizmo's own" {
     try std.testing.expectEqual(egg9_gizmo_translate_x | egg9_gizmo_translate_y, @as(u32, @bitCast(Operation.translate)));
     try std.testing.expectEqual(egg9_gizmo_rotate_z, @as(u32, @bitCast(Operation.rotate)));
     try std.testing.expectEqual(egg9_gizmo_scale_x | egg9_gizmo_scale_y, @as(u32, @bitCast(Operation.scale)));
-    try std.testing.expectEqual(egg9_gizmo_mode_local, @intFromEnum(Mode.local));
-    try std.testing.expectEqual(egg9_gizmo_mode_world, @intFromEnum(Mode.world));
+    try std.testing.expectEqual(egg9_gizmo_mode_local, @backingInt(Mode.local));
+    try std.testing.expectEqual(egg9_gizmo_mode_world, @backingInt(Mode.world));
 }
 
 /// Where ImGuizmo puts a world point on screen, written out from its source (`worldToPos`): through
@@ -244,6 +244,19 @@ fn turnedBy(matrix: Matrix, angle: f32) Matrix {
 }
 
 const tolerance = 1e-5;
+
+test "ImGuizmo is handed a flip's magnitudes, so it sees the entity's own turn" {
+    const flipped = engine.entities.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = -2 } };
+    var upright = flipped;
+    upright.scale = .{ .x = 1, .y = 2 };
+    // A negative scale in the matrix is a half turn to ImGuizmo, whose handles would then point away.
+    try std.testing.expectEqual(compose(upright), compose(flipped));
+    // And the matrix is the entity's own: its x axis turned by its rotation, its position in the last column.
+    const matrix = compose(upright);
+    try std.testing.expectApproxEqAbs(@cos(@as(f32, 0.25)), matrix[0], tolerance);
+    try std.testing.expectApproxEqAbs(@sin(@as(f32, 0.25)), matrix[1], tolerance);
+    try std.testing.expectEqual([4]f32{ 1, 2, 0.5, 1 }, matrix[12..16].*);
+}
 
 test "a flip survives a turn" {
     const before = engine.entities.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = 2 } };

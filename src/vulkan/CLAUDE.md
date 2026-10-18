@@ -17,8 +17,9 @@ The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root
   `CommandPool` only they use.
 - **`transfer/`** — the upload side, apart from frames: `TransferContext`.
 - **`Resources/`** — what the resource manager creates and tracks, the global tables, and `format`,
-  the core ↔ Vulkan conversions: each format question answered once there — an image's aspects, a
-  texel's size — where the render pass, images and uploads each kept a copy of their own.
+  the core ↔ Vulkan conversions: each Vulkan format question answered once there — an image's
+  aspects — where the render pass and images each kept a copy of their own. A texel's size is not a
+  Vulkan question, and is `core`'s (`Format.Color.texelSize`), which readback sizes its rows by too.
 - **`tests/`** — the device tests and their harness.
 
 **A move from a flat root.** Eight files sat beside `backend.zig` — the device's bring-up, the upload

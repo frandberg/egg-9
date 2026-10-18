@@ -278,6 +278,63 @@ pub const Format = union(enum) {
             }
             return false;
         }
+
+        /// Bytes per texel, or `null` for a format without a whole number of bytes per texel — a
+        /// compressed one, or one this list does not know: what a staged copy sizes its buffer by, and
+        /// a readback its rows. **The one place a texel's size is answered**: the backend's upload path
+        /// and `OffscreenTarget.readbackSize` each kept a table of their own.
+        pub fn texelSize(format: Color) ?usize {
+            return switch (format) {
+                .r8_unorm, .r8_snorm, .r8_uscaled, .r8_sscaled, .r8_uint, .r8_sint, .r8_srgb => 1,
+                .r8g8_unorm, .r8g8_snorm, .r8g8_uscaled, .r8g8_sscaled, .r8g8_uint, .r8g8_sint, .r8g8_srgb => 2,
+                .r8g8b8_unorm,
+                .r8g8b8_snorm,
+                .r8g8b8_uscaled,
+                .r8g8b8_sscaled,
+                .r8g8b8_uint,
+                .r8g8b8_sint,
+                .r8g8b8_srgb,
+                .b8g8r8_unorm,
+                .b8g8r8_snorm,
+                .b8g8r8_uscaled,
+                .b8g8r8_sscaled,
+                .b8g8r8_uint,
+                .b8g8r8_sint,
+                .b8g8r8_srgb,
+                => 3,
+                .r8g8b8a8_unorm,
+                .r8g8b8a8_snorm,
+                .r8g8b8a8_uscaled,
+                .r8g8b8a8_sscaled,
+                .r8g8b8a8_uint,
+                .r8g8b8a8_sint,
+                .r8g8b8a8_srgb,
+                .b8g8r8a8_unorm,
+                .b8g8r8a8_snorm,
+                .b8g8r8a8_uscaled,
+                .b8g8r8a8_sscaled,
+                .b8g8r8a8_uint,
+                .b8g8r8a8_sint,
+                .b8g8r8a8_srgb,
+                .a8b8g8r8_unorm_pack32,
+                .a8b8g8r8_snorm_pack32,
+                .a8b8g8r8_uscaled_pack32,
+                .a8b8g8r8_sscaled_pack32,
+                .a8b8g8r8_uint_pack32,
+                .a8b8g8r8_sint_pack32,
+                .a8b8g8r8_srgb_pack32,
+                => 4,
+                .r16_unorm, .r16_snorm, .r16_uscaled, .r16_sscaled, .r16_uint, .r16_sint, .r16_sfloat => 2,
+                .r16g16_unorm, .r16g16_snorm, .r16g16_uscaled, .r16g16_sscaled, .r16g16_uint, .r16g16_sint, .r16g16_sfloat => 4,
+                .r16g16b16_unorm, .r16g16b16_snorm, .r16g16b16_uscaled, .r16g16b16_sscaled, .r16g16b16_uint, .r16g16b16_sint, .r16g16b16_sfloat => 6,
+                .r16g16b16a16_unorm, .r16g16b16a16_snorm, .r16g16b16a16_uscaled, .r16g16b16a16_sscaled, .r16g16b16a16_uint, .r16g16b16a16_sint, .r16g16b16a16_sfloat => 8,
+                .r32_uint, .r32_sint, .r32_sfloat => 4,
+                .r32g32_uint, .r32g32_sint, .r32g32_sfloat => 8,
+                .r32g32b32_uint, .r32g32b32_sint, .r32g32b32_sfloat => 12,
+                .r32g32b32a32_uint, .r32g32b32a32_sint, .r32g32b32a32_sfloat => 16,
+                else => null,
+            };
+        }
     };
 
     pub const Depth = enum {
@@ -311,4 +368,12 @@ test "sRGB formats are recognised wherever the segment falls in the name" {
     try std.testing.expect(!Format.Color.r16g16b16a16_sfloat.isSrgb());
     // `srgb` must match as a whole segment: this is the engine's own scene format and is linear.
     try std.testing.expect(!Format.Color.r8g8b8a8_unorm.isSrgb());
+}
+
+test "a texel's size is its channels' bytes, and a compressed format has none" {
+    try std.testing.expectEqual(@as(?usize, 4), Format.Color.r8g8b8a8_srgb.texelSize());
+    try std.testing.expectEqual(@as(?usize, 4), Format.Color.a8b8g8r8_unorm_pack32.texelSize());
+    try std.testing.expectEqual(@as(?usize, 8), Format.Color.r16g16b16a16_sfloat.texelSize());
+    try std.testing.expectEqual(@as(?usize, 12), Format.Color.r32g32b32_sfloat.texelSize());
+    try std.testing.expectEqual(@as(?usize, null), Format.Color.bc1_rgba_srgb_block.texelSize());
 }

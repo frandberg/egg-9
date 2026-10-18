@@ -160,8 +160,10 @@ test "a quad drawn at half size samples its first mip level, and one without lev
 
 test "a background layer drawn at half size samples its first mip level" {
     // The same checker as a repeating layer whose 16-texel tile is 8 world units, at one unit to a
-    // pixel: level 1 again, everywhere — the marker grey over the whole output, the band's edges
-    // included now that the layer samples before it discards.
+    // pixel: level 1 again, everywhere — the marker grey over the whole output. A layer repeating in
+    // both directions discards nothing, so this says nothing of a band's edge rows: sampling before the
+    // discard is what keeps their level right, and a wrong one is undefined behaviour no probe can
+    // reliably show (`src/engine/CLAUDE.md`, the background pass).
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;

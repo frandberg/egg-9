@@ -20,6 +20,7 @@ pub const Scene = entities.Store(Components);
 pub const Entity = Scene.Entity;
 
 pub const Prefabs = @import("Prefabs.zig");
+pub const measureDrawnBounds = @import("bounds.zig").measureDrawnBounds;
 
 comptime {
     // The build reads entities' tags from scene files under `asset.scene.tag_component`, without

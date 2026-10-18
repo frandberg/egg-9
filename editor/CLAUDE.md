@@ -398,7 +398,9 @@ integration's rules.
 - **It owns its `Renderer2D`, which draws into the viewport's target**; the window and surface are
   its declared canvas's, made by the runtime.
 - **The editor opens framed on the scene** (`scene_view/framing.zig`): once the viewport has a size and the
-  first draw has loaded what the bounds need, the view is centred on everything the scene draws and
+  first draw has loaded what the bounds need, the view is centred on everything the scene draws
+  (`engine.scene.measureDrawnBounds`, over the scene as drawn — the editor once gathered it through its
+  own drawing, as the sandbox did by hand) and
   zoomed until it fills the view with a quarter's margin. An empty scene opens at
   `SceneView.default_scale`, which the zoom range is relative to. It used to open at the game's
   starting zoom, which described the game's camera rather than the scene, and left a level whose spawn

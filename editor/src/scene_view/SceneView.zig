@@ -290,12 +290,10 @@ pub fn frameSelection(self: *SceneView, document: *Document, owned: *engine.Asse
     framing.frame(&self.camera, self.viewport.size, bounds, .out_only, self.camera_control.zoom_range);
 }
 
-/// Centre the view on everything the scene draws, zoomed to fit it — how the editor opens. An empty
-/// scene stays at `default_scale`.
+/// Centre the view on everything the scene draws (`engine.scene.measureDrawnBounds`, over the scene as
+/// drawn), zoomed to fit it — how the editor opens. An empty scene stays at `default_scale`.
 fn frameScene(self: *SceneView, document: *Document, owned: *engine.AssetSet) void {
-    var bounds = math.AABB2f.empty;
-    var entities = Drawing.walk(&document.resolved);
-    while (entities.next()) |item| bounds = self.extendByDrawn(bounds, document, owned, item.uuid);
+    const bounds = engine.scene.measureDrawnBounds(&document.resolved, owned);
     framing.frame(&self.camera, self.viewport.size, bounds, .fit, self.camera_control.zoom_range);
 }
 
@@ -391,20 +389,16 @@ fn selectInput(self: *SceneView, document: *Document, owned: *engine.AssetSet, m
 /// Every entity whose centre — on screen, as drawn — lies in the box between two points of ImGui's
 /// coordinates. Caller owns the slice.
 fn inBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math.Vec2f, b: math.Vec2f) ![]EntityUuid {
-    const min = math.Vec2f{ .x = @min(a.x, b.x), .y = @min(a.y, b.y) };
-    const max = math.Vec2f{ .x = @max(a.x, b.x), .y = @max(a.y, b.y) };
+    const box = math.AABB2f.empty.extend(a).extend(b);
     var found: std.ArrayList(EntityUuid) = .empty;
     errdefer found.deinit(self.allocator);
     var entities = Drawing.walk(&document.resolved);
     while (entities.next()) |item| {
         const drawn = self.drawing.bounds(&document.resolved, owned, item.uuid) orelse continue;
-        if (insideBox(self.toScreen(.{ .x = drawn.translation.x, .y = drawn.translation.y }), min, max)) try found.append(self.allocator, item.uuid);
+        const centre = self.toScreen(.{ .x = drawn.translation.x, .y = drawn.translation.y });
+        if (box.contains(.{ .x = centre.x, .y = centre.y })) try found.append(self.allocator, item.uuid);
     }
     return found.toOwnedSlice(self.allocator);
-}
-
-fn insideBox(point: ig.Vec2, min: math.Vec2f, max: math.Vec2f) bool {
-    return point.x >= min.x and point.x <= max.x and point.y >= min.y and point.y <= max.y;
 }
 
 /// The entity drawn on top under a point in ImGui's coordinates, or `null` over empty space

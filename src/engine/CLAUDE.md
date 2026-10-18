@@ -496,6 +496,14 @@ keeps one out: it decides something only the game can — which is why there is 
   calls `parse` itself. It is `engine.scene`'s now, not the generic storage's, because it also
   resolves prefab instances (`scene/`, below) — a loader that did not would be a second, wrong way to
   load a scene.
+- **`scene.measureDrawnBounds(scene, *AssetSet)` is the box around what a scene draws** — each
+  sprite's quad as the renderer draws it, each tilemap's whole grid — for a camera that frames a level
+  or keeps to it. The sandbox built it by hand, a sprite guessed at a unit square around its position,
+  and the editor through its own drawing; both ask here now. What cannot be resolved draws nothing and
+  is left out. Tested against the real manager headless (`tests/assets/asset_set.zig`), inverted for
+  the tilemaps and for their scale.
+- **`math.Color.fromSrgb8(r, g, b, a)` names a colour as a picker shows it**, converted at compile
+  time: the sandbox's sky was its linear values worked out by hand.
 - **There is no engine type for drawing an authored scene without its game.** `SceneDrawing` was one
   here, and it moved to the editor (`editor/src/scene_view/SceneDrawing.zig`): it interprets the scene a second
   time, imitating the game, and its picking, outlining and caching are editor choices. The pieces any

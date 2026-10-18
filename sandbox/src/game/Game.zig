@@ -13,9 +13,9 @@ const asset_names = @import("asset_names");
 /// The **authored** scene: the engine's components, and nothing of this game's.
 const Level = engine.scene.Scene;
 const EntityUuid = engine.asset.EntityUuid;
-/// The level's named entities, generated from the scene as asset names are from the registry:
-/// renaming one in the scene breaks this build rather than losing it at run time.
-const entities = asset_names.level_entities;
+/// The level's tagged entities, generated from the scene as asset names are from the registry:
+/// retagging one in the scene breaks this build rather than losing it at run time.
+const tagged = asset_names.level_entities;
 /// A live entity's handle, which a contact hands back as its body's user.
 const EntityHandle = engine.utils.SlotHandle(.entity);
 const Physics = engine.physics.World(EntityHandle);
@@ -41,11 +41,11 @@ const Role = enum {
     hazard,
 };
 
-/// What a level entity is to this game, or `null` for scenery: the one-offs by name, and every coin by
+/// What a level entity is to this game, or `null` for scenery: the one-offs by tag, and every coin by
 /// being an instance of the coin prefab — so a coin placed in the editor is one.
 fn roleOf(uuid: EntityUuid, entity: Level.Entity) ?Role {
-    if (uuid.eql(entities.player)) return .player;
-    if (uuid.eql(entities.saw)) return .hazard;
+    if (uuid.eql(tagged.player)) return .player;
+    if (uuid.eql(tagged.saw)) return .hazard;
     if (entity.prefab) |prefab| if (prefab.eql(asset_names.coin)) return .coin;
     return null;
 }
@@ -96,9 +96,8 @@ const drop_time: f32 = 0.2;
 /// large the art is drawn in the world is the asset's, how much of the world fills the screen is this.
 const screen_pixels_per_unit: f32 = 48;
 
-/// What shows above the sky layer: its own top colour (sRGB 74, 128, 214), in the scene's linear
-/// space, so the sky has no edge to find.
-const sky_colour = engine.rendering.RenderPass.ColorClearValue{ .float = .{ 0.0685, 0.2159, 0.6724, 1 } };
+/// What shows above the sky layer: its own top colour, so the sky has no edge to find.
+const sky_colour = math.Color.fromSrgb8(74, 128, 214, 255);
 
 /// The background, back to front. The sky barely moves and stops at the horizon; the hills are bands
 /// scrolling at a quarter and half the camera's speed — the parallax as the camera follows the player is the check. Each
@@ -149,12 +148,12 @@ pub const Game = struct {
     zoom: engine.camera.PanZoom,
     follow: engine.camera.Follow,
     /// Everything this game loaded — the scene's atlases and tilemaps, the background layers — one
-    /// reference each, given back together in `deinit`.
+    /// reference each, given back together in `onDeinit`.
     owned: engine.AssetSet,
-    /// The live world: one `Sprite` per entity in the scene, built in `init`. `Renderer2D` keeps
+    /// The live world: one `Sprite` per entity in the scene, built in `onInit`. `Renderer2D` keeps
     /// nothing between frames, so this is the single source of truth and `render` walks it.
     world: engine.utils.SlotMap(.entity, Sprite),
-    /// Every tilemap's quads, one per non-empty cell, built once in `init` and drawn every frame.
+    /// Every tilemap's quads, one per non-empty cell, built once in `onInit` and drawn every frame.
     /// Tiles never move, so they need no live entity each; the tilemap's one entity is what its bodies
     /// name in contacts.
     tiles: std.ArrayList(engine.renderer2d.Renderer2D.Quad),
@@ -184,7 +183,7 @@ pub const Game = struct {
         var level = try engine.scene.loadAsset(allocator, ctx.assets, asset_names.level);
         defer level.deinit();
 
-        var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu(), .{ .clear_color = sky_colour });
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu(), .{ .clear_color = .{ .float = sky_colour.toArray() } });
         errdefer renderer.deinit();
 
         var owned: engine.AssetSet = .init(allocator, ctx.assets);
@@ -200,24 +199,22 @@ pub const Game = struct {
         var player: ?Player = null;
         var tiles: std.ArrayList(engine.renderer2d.Renderer2D.Quad) = .empty;
         errdefer tiles.deinit(allocator);
-        var level_bounds = math.AABB2f.empty;
 
         // Building the live world is game code: what an authored entity becomes is this game's
         // decision. One pass, because no sprite refers to another — the two-pass recipe in
-        // `src/engine/scene/scene_test.zig` is what to copy the day one does.
+        // `src/engine/entities/store_test.zig` is what to copy the day one does.
         //
         // Every drawn entity is a transform and a sprite, and may have a body. What it is to the game —
-        // a role, a spin — is decided here, by its name.
+        // a role, a spin — is decided here, by its tag or its prefab.
         var drawn = level.constQuery(&.{ .transform, .sprite });
         while (drawn.next()) |authored| {
             const transform = authored.transform.*;
             const extras = level.entity(authored.uuid).?;
             const quad = try engine.renderer2d.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform));
             const role = roleOf(authored.uuid, extras);
-            const spin_speed: f32 = if (authored.uuid.eql(entities.saw)) saw_spin_speed else 0;
+            const spin_speed: f32 = if (authored.uuid.eql(tagged.saw)) saw_spin_speed else 0;
             const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = role });
             const position = transform.xy();
-            level_bounds = level_bounds.extend(.{ .x = position.x - 0.5, .y = position.y - 0.5 }).extend(.{ .x = position.x + 0.5, .y = position.y + 0.5 });
             if (extras.body) |desc| {
                 const body = try physics.addFromDesc(desc, position, transform.rotation, transform.scale, handle);
                 world.get(handle).?.body = body;
@@ -225,8 +222,7 @@ pub const Game = struct {
             }
         }
 
-        // The tilemaps — the ground, the platforms, the grass. What one draws joins `tiles`, and its
-        // extent the level's.
+        // The tilemaps — the ground, the platforms, the grass. What one draws joins `tiles`.
         var maps = level.constQuery(&.{ .transform, .tilemap });
         while (maps.next()) |authored| {
             const map = try owned.loadTilemap(authored.tilemap.map);
@@ -234,7 +230,6 @@ pub const Game = struct {
             const quads = try engine.renderer2d.tilemap.buildQuads(allocator, &owned, map, cells);
             defer allocator.free(quads);
             try tiles.appendSlice(allocator, quads);
-            for (cells.bounds(map.width, map.height).corners()) |corner| level_bounds = level_bounds.extend(corner);
         }
 
         // What a tilemap collides as: its solid cells' merged bodies, all naming its one live entity.
@@ -252,6 +247,8 @@ pub const Game = struct {
             pose.* = (try engine.renderer2d.sprite.lookup(&owned, .{ .atlas = asset_names.platformer, .name = try .fromText(name) })).sprite.uv;
         }
 
+        // Everything the level draws: where the camera may go, and what falling out of it means.
+        const level_bounds = engine.scene.measureDrawnBounds(&level, &owned);
         var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = screen_pixels_per_unit } });
         if (player) |p| camera.setTransform(.{ .translation = .{ .x = p.spawn.x, .y = p.spawn.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 
@@ -430,7 +427,7 @@ pub const Game = struct {
         const sprite = self.world.get(player.entity) orelse return;
         const quad = if (sprite.quad) |*quad| quad else return;
         const pose: Pose = if (!player.on_floor) .jump else if (@abs(player.velocity.x) > 0.5) .run else .idle;
-        quad.source = self.poses[@intFromEnum(pose)];
+        quad.source = self.poses[@backingInt(pose)];
         quad.transform.scale.x = @abs(quad.transform.scale.x) * player.facing;
     }
 
