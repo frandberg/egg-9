@@ -642,7 +642,7 @@ test "the built-in panels and reflection draw every engine component without an 
         sprite: engine.renderer2d.sprite.Sprite,
         tilemap: engine.renderer2d.tilemap.Tilemap,
         tilemap_collider: engine.physics.tilemap.TilemapCollider,
-        name: engine.entities.Name,
+        tag: engine.entities.Tag,
         list: [2]?math.Vec2f,
         choice: union(enum) { none, value: f32, nested: struct { flag: bool } },
     };
@@ -651,7 +651,7 @@ test "the built-in panels and reflection draw every engine component without an 
     try testFrame(struct {
         fn draw(v: *Everything) void {
             _ = editFields(Everything, v);
-            _ = editFields(engine.entities.Name, &v.name);
+            _ = editFields(engine.entities.Tag, &v.tag);
         }
     }.draw, .{&value});
 }

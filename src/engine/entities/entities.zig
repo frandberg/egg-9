@@ -1,6 +1,6 @@
 //! **Authored** entities and how they are stored and saved: a uuid plus components, at most one of
 //! each type, keyed by uuid, in the JSON format a scene file holds — generic over the component set
-//! (`Store(Components)`), with the components every system consumes, `Transform` and `Name`.
+//! (`Store(Components)`), with the components every system consumes, `Transform` and `Tag`.
 //!
 //! **This is the machinery; what a scene holds is `engine.scene`**, which fixes the component set to
 //! the engine's (`scene.Scene = Store(scene.Components)`). Generic so its rules are tested on sets of
@@ -55,6 +55,8 @@ const EntityUuid = asset.EntityUuid;
 /// The envelope's name and version, defined where the build can read them too (`asset.scene`).
 const format_name = asset.scene.format_name;
 const format_version = asset.scene.format_version;
+/// The key a tag is stored under, which the build reads from the file.
+const tag_component = asset.scene.tag_component;
 
 /// Where an entity is, which way it turns and how large it is: the engine's standard placement
 /// component. `z` is depth — farther is larger, and `Renderer2D` draws farthest first.
@@ -91,11 +93,17 @@ pub const Transform = struct {
     }
 };
 
-/// A label for people: what a list, a debugger or an editor shows the entity as. It identifies nothing — the uuid does — so
-/// two entities may share one.
-pub const Name = utils.BoundedString(32);
+/// The entity's tag: what code finds it by, as a constant the build generates
+/// (`asset_names.level_entities.player`), and what an editor lists it as. **One entity's within its
+/// scene, and never empty** — "no tag" is the component being absent. The uuid is the entity's
+/// identity; the tag is a name for it that a person chose.
+///
+/// Stored under `asset.scene.tag_component`, where the build reads it without the engine, so a
+/// `Store` refuses an empty one there as it reads or writes a file (`error.EmptyTag`); that two
+/// entities share one is a question about the whole scene (`engine.scene.findTagConflicts`).
+pub const Tag = utils.BoundedString(32);
 
-pub const SaveError = serialize.WriteError || std.mem.Allocator.Error;
+pub const SaveError = serialize.WriteError || std.mem.Allocator.Error || error{EmptyTag};
 
 /// A game's authored entities: an entity set keyed by uuid, and one sparse map per component type.
 ///
@@ -121,6 +129,11 @@ pub fn Store(comptime Components: type) type {
     // Every rule the file format keeps, here rather than at the first `save`: a component that can
     // never be saved fails where the scene type is made, with the field's path.
     if (comptime serialize.unsupportedReason(Components, "components")) |reason| @compileError(reason);
+    // The build reads a tag from the file as a string under this key, and the store refuses an empty
+    // one there, so a set that uses the key uses it for a tag.
+    if (@hasField(Components, tag_component) and !utils.isBoundedString(@FieldType(Components, tag_component))) {
+        @compileError("Store(Components): '" ++ tag_component ++ "' is the key a tag is read from (`asset.scene.tag_component`), so it must be a `Tag`");
+    }
     const names = component_info.field_names;
     const types = component_info.field_types;
 
@@ -171,6 +184,13 @@ pub fn Store(comptime Components: type) type {
         pub fn deinit(self: *Self) void {
             inline for (names) |name| @field(self.maps, name).deinit(self.allocator);
             self.entity_set.deinit(self.allocator);
+        }
+
+        /// Every entity gone, the memory kept: for a store refilled often, such as a view rebuilt
+        /// every frame.
+        pub fn clearRetainingCapacity(self: *Self) void {
+            inline for (names) |name| @field(self.maps, name).clearRetainingCapacity();
+            self.entity_set.clearRetainingCapacity();
         }
 
         /// Add an entity under a fresh uuid: an authored entity made at run time — spawned by a level
@@ -394,6 +414,7 @@ pub fn Store(comptime Components: type) type {
                 try jws.beginObject();
                 inline for (names, types) |name, T| {
                     if (@field(self.maps, name).get(uuid)) |value| {
+                        try refuseEmptyTag(name, value, diagnostics);
                         try jws.objectField(name);
                         try serialize.writeValue(T, "components." ++ name, value, &jws, diagnostics);
                     }
@@ -435,6 +456,17 @@ pub fn Store(comptime Components: type) type {
             return fresh;
         }
 
+        /// `error.EmptyTag` when `value` is the component stored under `tag_component` and empty: where
+        /// text becomes a tag, as a file is read, and where a tag becomes text, as one is written.
+        fn refuseEmptyTag(comptime name: []const u8, value: anytype, diagnostics: ?*Diagnostics) error{EmptyTag}!void {
+            if (comptime !std.mem.eql(u8, name, tag_component)) return;
+            if (value.text().len != 0) return;
+            if (diagnostics) |d| if (d.path.len == 0) {
+                d.path = "components." ++ name;
+            };
+            return error.EmptyTag;
+        }
+
         fn byUuid(keys: []const EntityUuid, lhs: u32, rhs: u32) bool {
             return keys[lhs].value < keys[rhs].value;
         }
@@ -462,39 +494,27 @@ pub fn Store(comptime Components: type) type {
             // an `f32` and a `u64` as a `u64` — never through an `f64`, which would round both.
             const root = try std.json.parseFromTokenSourceLeaky(std.json.Value, arena, &json_reader, .{ .parse_numbers = false });
 
-            const document = switch (root) {
-                .object => |object| object,
-                else => return error.NotASceneFile,
-            };
-            const format = document.get("format") orelse return error.NotASceneFile;
-            if (format != .string or !std.mem.eql(u8, format.string, format_name)) return error.NotASceneFile;
-            const version = document.get("version") orelse return error.NotASceneFile;
-            if (version != .number_string or (std.fmt.parseInt(u32, version.number_string, 10) catch return error.NotASceneFile) != format_version) {
-                return error.UnsupportedSceneVersion;
-            }
-            const items = switch (document.get("entities") orelse return error.NotASceneFile) {
-                .array => |array| array.items,
-                else => return error.NotASceneFile,
-            };
+            const items = try asset.scene.checkEnvelope(root);
 
             var result = Self.init(allocator);
             errdefer result.deinit();
             try result.entity_set.ensureTotalCapacity(allocator, items.len);
 
             for (items) |item| {
-                if (item != .object) return error.NotASceneFile;
+                if (item != .object) return error.SceneMalformed;
                 const uuid_json = item.object.get("uuid") orelse return error.MissingField;
                 if (uuid_json != .string) return error.InvalidEntityUuid;
                 const uuid = EntityUuid.parse(uuid_json.string) catch return error.InvalidEntityUuid;
                 if (diagnostics) |d| d.entity = uuid;
                 const components = switch (item.object.get("components") orelse return error.MissingField) {
                     .object => |object| object,
-                    else => return error.NotASceneFile,
+                    else => return error.SceneMalformed,
                 };
                 var value: Entity = .{};
                 inline for (names, types) |name, T| {
                     if (components.get(name)) |json| {
                         @field(value, name) = try serialize.readValue(T, "components." ++ name, arena, json, diagnostics);
+                        try refuseEmptyTag(name, @field(value, name).?, diagnostics);
                     }
                 }
                 try result.put(uuid, value);

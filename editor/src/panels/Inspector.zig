@@ -5,7 +5,6 @@ const std = @import("std");
 const engine = @import("egg-9");
 const utils = @import("utils");
 const imgui = @import("imgui_integration");
-const naming = @import("../document/naming.zig");
 const instances = @import("../document/instances.zig");
 const Document = @import("../document/Document.zig");
 const SceneView = @import("../scene_view/SceneView.zig");
@@ -56,15 +55,15 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             var keep = true;
             if (ig.collapsingHeaderBoolPtr(comptime imgui.inspector.title(name), &keep, .{ .default_open = true })) {
                 const before = value.*;
-                // A name is one entity's — its tag in the game's code — so it is the primary's alone,
-                // never carried to the rest of the selection.
-                if (inspector.editFields(T, value) and component != .name) {
+                // A tag is one entity's — what the game's code finds it by — so it is the primary's
+                // alone, never carried to the rest of the selection.
+                if (inspector.editFields(T, value) and component != .tag) {
                     for (document.selection.uuids()) |uuid| {
                         if (uuid.eql(primary)) continue;
                         copyChanged(T, &before, value, document.scene.get(uuid, component).?);
                     }
                 }
-                if (component == .name) nameWarning(document, primary, value.text());
+                if (component == .tag) tagWarning(document, primary, value.text());
                 // An instance's own component that its prefab also has is an override: dropping it
                 // shows the prefab's again. Last, since it removes what `value` points at.
                 if (allOverride(document, component) and ig.smallButton("Revert to prefab")) {
@@ -80,14 +79,14 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // What the prefab gives: shown as the game will see it, read-only, each with "Override" to make it
     // the instance's own. Only while every selected entity is an instance of one prefab, which is what
     // they would all be overridden from.
-    if (sharedPrefab(document)) |prefab_handle| if (document.prefabs.get(prefab_handle)) |prefab| {
+    if (sharedPrefab(document)) |prefab_handle| if (document.prefabs.get(prefab_handle) catch null) |prefab| {
         var title: [64:0]u8 = undefined;
         const prefab_name = if (Catalog.find(Catalog.Prefab, catalog.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
         const heading: [:0]const u8 = std.fmt.bufPrintSentinel(&title, "From {s}", .{prefab_name}, 0) catch "From its prefab";
         ig.separatorText(heading.ptr);
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
-            if (comptime component != .name and component != .prefab) {
+            if (comptime component != .tag and component != .prefab) {
                 if (allFromPrefab(document, component)) {
                     ig.pushID("from_prefab_" ++ name);
                     defer ig.popID();
@@ -149,15 +148,15 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     }
 }
 
-/// Under a name another entity has, or an empty one, say so: the scene will not save until it is
-/// changed (`Document.save`), since the build makes a constant of each name. Flagged rather than
-/// refused as it is typed — refusing would stop a name being cleared and retyped, or typed through a
+/// Under a tag another entity has, or an empty one, say so: the scene will not save until it is
+/// changed (`Document.save`), since the build makes a constant of each tag. Flagged rather than
+/// refused as it is typed — refusing would stop a tag being cleared and retyped, or typed through a
 /// prefix another entity has.
-fn nameWarning(document: *Document, primary: engine.asset.EntityUuid, name: []const u8) void {
-    const why: [:0]const u8 = if (name.len == 0)
-        "An entity's name cannot be empty; remove the component instead. The scene will not save."
-    else if (naming.taken(&document.scene, name, primary))
-        "Another entity has this name, and a name is one entity's. The scene will not save."
+fn tagWarning(document: *Document, primary: engine.asset.EntityUuid, tag: []const u8) void {
+    const why: [:0]const u8 = if (tag.len == 0)
+        "An empty tag; remove the component instead. The scene will not save."
+    else if (engine.scene.findTagOwner(&document.scene, tag, primary) != null)
+        "Another entity has this tag, and a tag is one entity's. The scene will not save."
     else
         return;
     ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "%s", why.ptr);

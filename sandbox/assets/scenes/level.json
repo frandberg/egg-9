@@ -5,7 +5,7 @@
     {
       "uuid": "1ed0d802-4684-46e3-be53-a676b54a2137",
       "components": {
-        "name": "crate_2",
+        "tag": "crate_2",
         "prefab": "9f19a0d0-bda0-4b5a-8a16-89779161c22a",
         "transform": {
           "position": {
@@ -24,7 +24,7 @@
     {
       "uuid": "241e7abb-d473-49d8-a9c2-edab8d059af9",
       "components": {
-        "name": "flower",
+        "tag": "flower",
         "transform": {
           "position": {
             "x": 1.5,
@@ -54,7 +54,7 @@
     {
       "uuid": "2fec2bc3-3d18-497d-90ba-53507864651a",
       "components": {
-        "name": "ground",
+        "tag": "ground",
         "transform": {
           "position": {
             "x": -12,
@@ -81,7 +81,7 @@
     {
       "uuid": "351b3c45-61d2-4829-8b0b-93d6bf8dafd0",
       "components": {
-        "name": "grass",
+        "tag": "grass",
         "transform": {
           "position": {
             "x": -3,
@@ -102,7 +102,7 @@
     {
       "uuid": "5b6103e1-372d-4961-9ddd-f55b915188ad",
       "components": {
-        "name": "crate_3",
+        "tag": "crate_3",
         "prefab": "9f19a0d0-bda0-4b5a-8a16-89779161c22a",
         "transform": {
           "position": {
@@ -121,7 +121,7 @@
     {
       "uuid": "72175db7-9810-44f6-a2b5-5fd7dd2c9802",
       "components": {
-        "name": "glow_2",
+        "tag": "glow_2",
         "transform": {
           "position": {
             "x": -4.5,
@@ -151,7 +151,7 @@
     {
       "uuid": "742bf5c0-3308-4e48-af37-e3bebce153da",
       "components": {
-        "name": "glow_1",
+        "tag": "glow_1",
         "transform": {
           "position": {
             "x": -5.5,
@@ -181,7 +181,7 @@
     {
       "uuid": "82c575c1-0a62-4f3d-9ca9-fcb9f8edba09",
       "components": {
-        "name": "glow_3",
+        "tag": "glow_3",
         "transform": {
           "position": {
             "x": -3.5,
@@ -211,7 +211,7 @@
     {
       "uuid": "84c4b1d1-e364-4b46-b4a9-887b6ef49280",
       "components": {
-        "name": "coin_3",
+        "tag": "coin_3",
         "prefab": "f3c913cd-3ef3-4275-99df-3c955530789c",
         "transform": {
           "position": {
@@ -230,7 +230,7 @@
     {
       "uuid": "85313e06-a14d-43ec-8a3a-b87df5deef18",
       "components": {
-        "name": "coin_5",
+        "tag": "coin_5",
         "prefab": "f3c913cd-3ef3-4275-99df-3c955530789c",
         "transform": {
           "position": {
@@ -249,7 +249,7 @@
     {
       "uuid": "8e77f352-9e8a-4ad9-9faa-db7717c8890f",
       "components": {
-        "name": "player",
+        "tag": "player",
         "transform": {
           "position": {
             "x": -2,
@@ -302,7 +302,7 @@
     {
       "uuid": "9683c27c-24c8-48f2-894a-54bfbc146700",
       "components": {
-        "name": "saw",
+        "tag": "saw",
         "transform": {
           "position": {
             "x": 4.5,
@@ -358,7 +358,7 @@
     {
       "uuid": "a4ba878f-d973-49f1-9a25-ec5ce946b31e",
       "components": {
-        "name": "bush_1",
+        "tag": "bush_1",
         "transform": {
           "position": {
             "x": -1,
@@ -388,7 +388,7 @@
     {
       "uuid": "b61a4bea-3225-4efb-afe3-8672c3a6b467",
       "components": {
-        "name": "platforms",
+        "tag": "platforms",
         "transform": {
           "position": {
             "x": -6,
@@ -415,7 +415,7 @@
     {
       "uuid": "bfa357e9-cdd5-468d-86fa-70ae7e7f4599",
       "components": {
-        "name": "bush_2",
+        "tag": "bush_2",
         "transform": {
           "position": {
             "x": -0.25,
@@ -445,7 +445,7 @@
     {
       "uuid": "c3d556a7-b4b5-4382-834e-9b77f11aaf84",
       "components": {
-        "name": "crate_4",
+        "tag": "crate_4",
         "prefab": "9f19a0d0-bda0-4b5a-8a16-89779161c22a",
         "transform": {
           "position": {
@@ -476,7 +476,7 @@
     {
       "uuid": "c4d29143-a638-4b41-b4f0-162865907f43",
       "components": {
-        "name": "crate_1",
+        "tag": "crate_1",
         "prefab": "9f19a0d0-bda0-4b5a-8a16-89779161c22a",
         "transform": {
           "position": {
@@ -495,7 +495,7 @@
     {
       "uuid": "cd6b89c5-a66a-46f1-8120-4271a996f1ab",
       "components": {
-        "name": "coin_2",
+        "tag": "coin_2",
         "prefab": "f3c913cd-3ef3-4275-99df-3c955530789c",
         "transform": {
           "position": {
@@ -514,7 +514,7 @@
     {
       "uuid": "fb9fea76-ae48-404e-bc58-24db350ecfe7",
       "components": {
-        "name": "coin_1",
+        "tag": "coin_1",
         "prefab": "f3c913cd-3ef3-4275-99df-3c955530789c",
         "transform": {
           "position": {
@@ -533,7 +533,7 @@
     {
       "uuid": "fd4110f1-1cda-4f8a-a62b-a87f9f09fc17",
       "components": {
-        "name": "coin_4",
+        "tag": "coin_4",
         "prefab": "f3c913cd-3ef3-4275-99df-3c955530789c",
         "transform": {
           "position": {

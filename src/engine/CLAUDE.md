@@ -850,7 +850,7 @@ knows only the first:
 - **The engine's standard components each belong to the system that consumes them** (root
   `CLAUDE.md`, Structure) — `entities/` holds only what every system consumes. They are: `entities.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
   the entity draws and collides with, negative to flip; it defaulted in at `{1, 1}`, so files from
-  before it load unchanged), `entities.Name` (the entity's tag — see `scene/`), `engine.renderer2d.sprite.Sprite` (a
+  before it load unchanged), `entities.Tag` (what code finds the entity by — see `scene/`), `engine.renderer2d.sprite.Sprite` (a
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
   `pixels_per_unit`, the entity's on top of it its `scale`), `physics.BodyDesc` (below),
   and a tilemap's two — `renderer2d.tilemap.Tilemap` and `physics.tilemap.TilemapCollider` (below).
@@ -940,7 +940,7 @@ knows only the first:
 
 ## scene/
 
-**A scene holds the engine's components and nothing else** (`scene/Components.zig`: `name`,
+**A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `prefab`,
 `transform`, `sprite`, `body`, `tilemap`, `tilemap_collider`), and `scene.Scene` is
 `entities.Store` of exactly those. It is what a game uses — `engine.scene.Scene`, its queries — and
 was `engine.authoring` until the rename above. Design and what was weighed: `docs/design/closed-scene-format.md`.
@@ -954,33 +954,41 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
 - **The set names every system's components, so it sits above them**, a directory of its own — not
   in `entities/`, which the renderer imports for `Transform`, nor at the root, which re-exports and does
   not define. Each component still lives with the system that consumes it.
-- **An entity's name is its tag, and the game finds entities by it**, as it finds assets: unique
-  within its scene, never empty, optional. The build generates `asset_names.<scene>_entities.<name>`,
-  each an `asset.EntityUuid` (`src/tools/asset_tool/CLAUDE.md`), so renaming an entity breaks the
+- **An entity's tag is what the game finds it by**, as it finds assets: unique within its scene,
+  never empty, optional (`entities.Tag`). The build generates `asset_names.<scene>_entities.<tag>`,
+  each an `asset.EntityUuid` (`src/tools/asset_tool/CLAUDE.md`), so retagging an entity breaks the
   build of the code that named it rather than losing it at run time. It was a free label for people
-  that five coins shared.
-  - **`nameProblem` applies the rule to a scene in memory** — what a tool checks before writing a
-    scene the build would refuse — through `asset.scene.nameProblem`, the one statement of it, which
-    the build applies to the file. Tested, inverted. A compile-time check pins `asset.scene
-    .name_component` to the `entities.Name` component, so the build reads names under the right key.
-- **Game data that differs per entity is game code keyed by name** — the saw's spin speed in the
+  that five coins shared, then the `name` component made the tag — and spelled `tag` once that was
+  what it was, since its doc comment still said two entities could share one.
+  - **`findTagConflicts` applies the rule to a scene in memory** — what a tool checks before writing a
+    scene the build would refuse — through `asset.scene.findTagConflicts`, the one statement of it,
+    which the build applies to the file; **`findTagOwner`** is whose a tag is, for a tool about to give
+    it to another entity. Tested, inverted. An empty tag is refused where text becomes a tag and back:
+    `entities.Store` reads and writes the tag key (`asset.scene.tag_component`) and fails with
+    `error.EmptyTag` there. A compile-time check pins that key to the `entities.Tag` component, so the
+    build reads tags under the right key.
+- **Game data that differs per entity is game code keyed by tag** — the saw's spin speed in the
   sandbox. A kind of entity the game knows without naming each one is a prefab's instances, below.
 - **A prefab is one entity's components without a place, as an asset** (`src/assets/CLAUDE.md`: a
   scene file of exactly one entity, `parsePrefab`). **An instance is an entity naming it**
   (`prefab: asset.PrefabHandle`), with its place and its overrides.
   - **Overrides are whole components.** Each component is the instance's own if it has one, else the
-    prefab's — except `name`, a tag being one entity's, and `prefab` itself. `resolve(prefab,
+    prefab's — except `tag`, being one entity's, and `prefab` itself. `resolve(prefab,
     instance)` is the one statement of the rule, which loading applies and the editor draws with;
     tested, inverted. Per-field overrides (one tint on one coin, the rest following the prefab) were
     weighed: what Unity does, at the cost of diffing against the prefab on save and field paths in
     the file. Whole components are simple to save and to explain; a changed sprite field freezes the
     sprite, which the editor's "Revert to prefab" undoes.
-  - **The engine resolves at load** (`loadAsset`): each prefab is loaded once, and each instance
-    handed over whole, still naming its prefab, so the game finds every coin by
-    `entity.prefab`/`instancesOf` without naming one. Nothing is spawned: `resolve` completes authored
-    data, and what an entity becomes is the game's world-building, as before. Named `resolve`, not
-    `instantiate`, which read as the engine making live entities. The alternative — the game merging
-    instances itself — had every game write the same merge.
+  - **The engine resolves at load** (`loadAsset`): each instance handed over whole, still naming its
+    prefab, so the game finds every coin by `entity.prefab`/`instancesOf` without naming one. Nothing
+    is spawned: `resolve` completes authored data, and what an entity becomes is the game's
+    world-building, as before. Named `resolve`, not `instantiate`, which read as the engine making live
+    entities. The alternative — the game merging instances itself — had every game write the same merge.
+  - **One resolution, `resolveInstances(into, from, *Prefabs, missing)`, for a scene loaded once and a
+    scene redrawn every frame.** `Prefabs` is the cache: each prefab loaded, parsed and unloaded once,
+    and a failure kept as its error and logged once. `missing` says what a prefab that cannot be had
+    means — `.fail` for a load, `.keep_own` for an editor drawing a scene whatever else is wrong. It was
+    written twice, the editor's copy with a cache of its own, and the two differed when a prefab failed.
   - **Nested prefabs are refused** (`error.NestedPrefab`), as is a prefab file of more or fewer than
     one entity: not built, and an explicit failure rather than half a resolution. Not
     built either: prefabs of several entities, per-field overrides, and editing a prefab in the editor.

@@ -276,11 +276,11 @@ test "a scene that cannot be saved does not play, and says where" {
     var authored = PlaySession(Counter).Scene.init(std.testing.allocator);
     defer authored.deinit();
     var prng = std.Random.DefaultPrng.init(1);
-    _ = try authored.create(prng.random(), .{ .name = try .fromText("\xff") });
+    _ = try authored.create(prng.random(), .{ .tag = try .fromText("\xff") });
 
     var session: PlaySession(Counter) = .{};
     var diagnostics: engine.entities.Diagnostics = .{};
     try std.testing.expectError(error.InvalidUtf8, session.start(test_lent, &authored, null, &diagnostics));
     try std.testing.expect(!session.playing());
-    try std.testing.expectEqualStrings("components.name", diagnostics.path);
+    try std.testing.expectEqualStrings("components.tag", diagnostics.path);
 }

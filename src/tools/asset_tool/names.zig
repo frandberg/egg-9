@@ -62,16 +62,20 @@ pub fn renderNames(
             .scene => {
                 const scene_path = pathFor(scene_names, scene_paths, entry.name) orelse
                     return fail("no --scene-source given for scene '{s}'", .{entry.name});
-                const named = asset.scene.entityNames(ctx.allocator, try ops.readFile(ctx, scene_path)) catch |err| {
+                const tagged = asset.scene.readEntityTags(ctx.allocator, try ops.readFile(ctx, scene_path)) catch |err| {
                     return fail("unable to read the entities of scene '{s}' ({s}): {t}", .{ entry.name, scene_path, err });
                 };
-                const problem = renderSceneEntities(ctx.allocator, writer, entry.name, named) catch |err| {
+                const conflicts = renderSceneEntities(ctx.allocator, writer, entry.name, tagged) catch |err| {
                     return fail("scene '{s}' ({s}): {t}", .{ entry.name, scene_path, err });
                 };
-                if (problem) |found| switch (found) {
-                    .empty => |index| return fail("scene '{s}' ({s}): entity {s} has an empty name — an entity is named or has no name at all", .{ entry.name, scene_path, named[index].uuid }),
-                    .duplicate => |pair| return fail("scene '{s}' ({s}): entities {s} and {s} are both named '{s}' — a name is one entity's", .{ entry.name, scene_path, named[pair.first].uuid, named[pair.second].uuid, named[pair.first].name }),
-                };
+                if (conflicts.len != 0) {
+                    var message: std.Io.Writer.Allocating = .init(ctx.allocator);
+                    for (conflicts) |conflict| {
+                        try message.writer.print("\n  '{s}' is the tag of", .{conflict.tag});
+                        for (conflict.entities) |index| try message.writer.print(" {s}", .{tagged[index].uuid});
+                    }
+                    return fail("scene '{s}' ({s}): a tag is one entity's, and these are shared:{s}", .{ entry.name, scene_path, message.written() });
+                }
             },
             else => {},
         }
@@ -91,38 +95,39 @@ fn pathFor(
     return null;
 }
 
-/// A namespace of entity uuids per scene, one per named entity, so a game finds its player the way it
-/// finds an asset and renaming the entity breaks the build rather than losing it at run time:
+/// A namespace of entity uuids per scene, one per tagged entity, so an app finds its player the way it
+/// finds an asset and retagging the entity breaks the build rather than losing it at run time:
 ///
 ///     pub const level_entities = struct { pub const player: asset.EntityUuid = .fromInt(0x…); };
 ///
-/// Returns what is wrong with the scene's names instead, writing nothing, when a name is empty or used
-/// twice (`asset.scene.nameProblem`) — the caller names the entities.
+/// Returns the scene's tag conflicts instead, writing nothing, when a tag is used twice
+/// (`asset.scene.findTagConflicts`) — the caller names the entities. Empty when it wrote the namespace.
+/// What it returns is in `allocator`, freed with the arena the tool runs in.
 fn renderSceneEntities(
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
     name: []const u8,
-    named: []const asset.scene.Named,
-) !?asset.scene.NameProblem {
-    const entity_names = try allocator.alloc([]const u8, named.len);
-    defer allocator.free(entity_names);
-    for (named, entity_names) |entity, *entity_name| entity_name.* = entity.name;
-    if (asset.scene.nameProblem(entity_names)) |problem| return problem;
+    tagged: []const asset.scene.Tagged,
+) ![]const asset.scene.TagConflict {
+    const tags = try allocator.alloc([]const u8, tagged.len);
+    for (tagged, tags) |entity, *tag| tag.* = entity.tag;
+    const conflicts = try asset.scene.findTagConflicts(allocator, tags);
+    if (conflicts.len != 0) return conflicts;
 
-    try writer.print("/// The named entities of the scene `{s}`, each its uuid.\n", .{name});
+    try writer.print("/// The tagged entities of the scene `{s}`, each its uuid.\n", .{name});
     try writer.writeAll("pub const ");
     const namespace = try std.fmt.allocPrint(allocator, "{s}_entities", .{name});
     defer allocator.free(namespace);
     try writeIdentifier(writer, namespace);
     try writer.writeAll(" = struct {\n");
-    for (named) |entity| {
+    for (tagged) |entity| {
         const uuid = try asset.EntityUuid.parse(entity.uuid);
         try writer.writeAll("    pub const ");
-        try writeIdentifier(writer, entity.name);
+        try writeIdentifier(writer, entity.tag);
         try writer.print(": asset.EntityUuid = .fromInt(0x{x:0>32});\n", .{uuid.value});
     }
     try writer.writeAll("};\n");
-    return null;
+    return &.{};
 }
 
 /// A namespace of sprite indices per atlas, so an app names a sprite the way it names an asset and
@@ -168,16 +173,18 @@ fn writeIdentifier(writer: *std.Io.Writer, name: []const u8) !void {
     try writer.writeAll("\"");
 }
 
-test "a scene's named entities become uuid constants, quoted where they are not identifiers" {
+test "a scene's tagged entities become uuid constants, quoted where they are not identifiers" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    const problem = try renderSceneEntities(std.testing.allocator, &out.writer, "level", &.{
-        .{ .name = "player", .uuid = "11111111-1111-4111-8111-111111111111" },
-        .{ .name = "coin 1", .uuid = "22222222-2222-4222-8222-222222222222" },
+    const conflicts = try renderSceneEntities(arena.allocator(), &out.writer, "level", &.{
+        .{ .tag = "player", .uuid = "11111111-1111-4111-8111-111111111111" },
+        .{ .tag = "coin 1", .uuid = "22222222-2222-4222-8222-222222222222" },
     });
-    try std.testing.expectEqual(@as(?asset.scene.NameProblem, null), problem);
+    try std.testing.expectEqual(@as(usize, 0), conflicts.len);
     try std.testing.expectEqualStrings(
-        \\/// The named entities of the scene `level`, each its uuid.
+        \\/// The tagged entities of the scene `level`, each its uuid.
         \\pub const level_entities = struct {
         \\    pub const player: asset.EntityUuid = .fromInt(0x11111111111141118111111111111111);
         \\    pub const @"coin 1": asset.EntityUuid = .fromInt(0x22222222222242228222222222222222);
@@ -186,15 +193,18 @@ test "a scene's named entities become uuid constants, quoted where they are not 
     , out.written());
 }
 
-test "a scene naming two entities alike writes nothing and says which two" {
+test "a scene tagging two entities alike writes nothing and says which" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    const problem = try renderSceneEntities(std.testing.allocator, &out.writer, "level", &.{
-        .{ .name = "coin", .uuid = "11111111-1111-4111-8111-111111111111" },
-        .{ .name = "saw", .uuid = "22222222-2222-4222-8222-222222222222" },
-        .{ .name = "coin", .uuid = "33333333-3333-4333-8333-333333333333" },
-    }) orelse return error.TestExpectedProblem;
-    try std.testing.expectEqual(@as(usize, 0), problem.duplicate.first);
-    try std.testing.expectEqual(@as(usize, 2), problem.duplicate.second);
+    const conflicts = try renderSceneEntities(arena.allocator(), &out.writer, "level", &.{
+        .{ .tag = "coin", .uuid = "11111111-1111-4111-8111-111111111111" },
+        .{ .tag = "saw", .uuid = "22222222-2222-4222-8222-222222222222" },
+        .{ .tag = "coin", .uuid = "33333333-3333-4333-8333-333333333333" },
+    });
+    try std.testing.expectEqual(@as(usize, 1), conflicts.len);
+    try std.testing.expectEqualStrings("coin", conflicts[0].tag);
+    try std.testing.expectEqualSlices(usize, &.{ 0, 2 }, conflicts[0].entities);
     try std.testing.expectEqualStrings("", out.written());
 }

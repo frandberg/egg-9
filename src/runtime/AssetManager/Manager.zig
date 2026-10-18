@@ -218,7 +218,7 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Which mip levels an image is loaded with: none, every level, or as many as an atlas page's
-        /// padding keeps its sprites apart (`mipmaps.atlasLevels`).
+        /// padding keeps its sprites apart (`asset.atlas.countMipLevels`).
         const Mips = union(enum) {
             none,
             full,
@@ -243,7 +243,7 @@ pub fn Manager(comptime config: Config) type {
             const levels = switch (mips) {
                 .none => 1,
                 .full => full,
-                .atlas => |layout| mipmaps.atlasLevels(layout, full),
+                .atlas => |layout| layout.countMipLevels(full),
             };
             const below = try mipmaps.build(self.allocator, image.rgbaBytes(), image.size(), color_space, levels);
             defer mipmaps.freeLevels(self.allocator, below);

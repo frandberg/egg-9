@@ -95,16 +95,21 @@ integration's rules.
 - **Prefab instances are edited as authored and drawn whole.** The document keeps two scenes:
   `scene`, as authored — an instance is its prefab, its place and its overrides — which is what is
   edited, saved, diffed for undo and copied; and `resolved`, every instance made whole by the engine's
-  own rule (`engine.scene.resolve`, `document/instances.zig`), rebuilt each frame before the viewport
-  draws, picks and outlines, never edited, never saved. One rule, so the editor shows what the game
-  will load. Prefabs are loaded once through the editor's assets — the build's artifacts — and kept
-  parsed (`document/Prefabs.zig`); one that fails to load is logged once, and its instances drawn as
-  their own components.
+  own resolution (`engine.scene.resolveInstances`, the same call a game's load makes), rebuilt each
+  frame before the viewport draws, picks and outlines, never edited, never saved. One rule and one
+  resolution, so the editor shows what the game will load. Prefabs are loaded once through the
+  editor's assets — the build's artifacts — and kept parsed in the engine's cache
+  (`engine.scene.Prefabs`); one that fails to load is logged once, and its instances drawn as their own
+  components (`.keep_own`, where a game's load uses `.fail`).
+  - **One resolution, where there were two — a merge.** The editor had its own (`instances.view` over
+    a `Prefabs` cache of its own), and the two already differed when a prefab failed: the game's
+    logged twice and the editor's swallowed the error. `document/instances.zig` keeps what is the
+    editor's — overriding and reverting a component.
   - **Rebuilt every frame rather than patched**: a scene of a few hundred entities is a few hundred
     plain copies, and a cache would have to know every way the scene and the prefabs change. The
     inspector reads the last frame's.
-  - **Placed from the Assets panel's Prefabs**, dropped as `{ transform, prefab }`, named after the
-    prefab (`naming.free`). A duplicate or a paste keeps its prefab.
+  - **Placed from the Assets panel's Prefabs**, dropped as `{ transform, prefab }`, tagged after the
+    prefab (`tags.free`). A duplicate or a paste keeps its prefab.
   - **The inspector shows what the prefab gives under "From <prefab>"**, read-only, each with
     "Override", which copies it into the instance (whole: `scene.resolve`'s rule); an own component
     the prefab also has carries "Revert to prefab". Only while every selected entity is an instance of
@@ -115,16 +120,18 @@ integration's rules.
   - Checked by a probe — coin_1 drawn with the prefab's sprite and body while holding neither, the blue
     crate's own sprite kept, a dropped coin, an override then a revert, a duplicate keeping its prefab,
     play with the unsaved instances, a byte-stable save — and `instances.zig`'s tests, each inverted.
-- **Names stay one entity's each (`document/naming.zig`).** A name is the entity's tag, which the build
-  makes a constant of, so every way the editor adds an entity takes a free one: a drop the asset's
-  name, a paste or a duplicate its original's, numbered past what is taken from the name's stem
-  (`crate_2`'s copy is `crate_5` when `crate_3` and `crate_4` exist), cut to fit without splitting a
-  character. The inspector edits a name on the primary only — never carried across a selection — and
-  flags one another entity has or an empty one, rather than refusing it as it is typed, which would
-  stop a name being cleared and retyped. Saving refuses a scene with a name problem
-  (`engine.scene.nameProblem`), naming both entities. Checked by a probe: duplicates named
-  `crate_5` and `crate_6`, drops `crate` then `crate_7`, a save refused over two `coin_1`s, and a clean
-  save byte-stable; the naming tests inverted.
+- **Tags stay one entity's each (`document/tags.zig`).** A tag is what the build makes a constant of,
+  so every way the editor adds an entity takes a free one: a drop the asset's name, a paste or a
+  duplicate its original's, numbered past what is taken from the tag's stem (`crate_2`'s copy is
+  `crate_5` when `crate_3` and `crate_4` exist), cut to fit without splitting a character. Whose a tag
+  is, is the engine's question (`engine.scene.findTagOwner`), asked by `tags.free` and the inspector
+  alike — the editor restated the rule once. The inspector edits a tag on the primary only — never
+  carried across a selection — and flags one another entity has or an empty one, rather than refusing
+  it as it is typed, which would stop a tag being cleared and retyped. Saving refuses a scene whose
+  tags conflict (`engine.scene.findTagConflicts`), naming each shared tag in the log with every entity
+  using it; an empty tag fails the save itself (`error.EmptyTag`, `engine.entities`). Checked by a
+  probe: a duplicate tagged `crate_5`, a save refused over two `crate_2`s and another over an empty tag,
+  and a clean save byte-stable; the tag tests inverted.
   - **The scene is drawn, outlined and picked through `scene_view/SceneDrawing.zig`** — the editor's, moved out
     of the engine (a second interpreter of the scene is a tool's, not a game's) — each kind in uuid
     order, as the game walks it. Which of two things at one depth is on top is the renderer's key
@@ -189,7 +196,7 @@ integration's rules.
   - Checked by a temporary patch that selected every entity of the level in turn, then all four crates,
     then one: every panel drew under ImGui's own checks, and the catalog listed one atlas and three
     tilemaps.
-- **Entities are listed by their `name` component**, or by uuid when they have none. "New" makes an
+- **Entities are listed by their tag**, or by uuid when they have none. "New" makes an
   empty entity; "Duplicate" copies every selected entity; "Delete" takes every selected entity.
 - **Copy, cut and paste carry a scene file (`document/clipboard.zig`)** — the selected entities saved in the
   scene format, put on the system clipboard as text. So a copy survives a trip through a text editor,

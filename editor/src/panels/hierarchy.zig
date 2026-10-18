@@ -29,10 +29,10 @@ pub fn show(document: *Document) !void {
 
     for (document.scene.uuids()) |uuid| {
         var label: [96]u8 = undefined;
-        // The name reads; the uuid after `##` keeps each row's ImGui id unique and stable. Unnamed
+        // The tag reads; the uuid after `##` keeps each row's ImGui id unique and stable. Untagged
         // entities show their uuid.
-        const name: ?[]const u8 = if (document.scene.get(uuid, .name)) |n| n.text() else null;
-        const text = (if (name) |n|
+        const tag: ?[]const u8 = if (document.scene.get(uuid, .tag)) |t| t.text() else null;
+        const text = (if (tag) |n|
             std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ n, uuid }, 0)
         else
             std.fmt.bufPrintSentinel(&label, "{f}", .{uuid}, 0)) catch continue;

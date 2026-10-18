@@ -120,4 +120,5 @@ test {
     _ = @import("physics/physics.zig");
     _ = @import("scene/scene.zig");
     _ = @import("scene/Components.zig");
+    _ = @import("scene/Prefabs.zig");
 }

@@ -175,6 +175,42 @@ pub fn find(self: Layout, name: []const u8) ?u32 {
     return null;
 }
 
+/// How many mip levels the page may have before its sprites bleed into each other: the deepest
+/// level whose texel — 2^l pixels of the page — still fits in half the smallest gap between two
+/// frames, each frame's half being its own extruded edge. Sampling a frame's edge at that level, with
+/// the filter's neighbour texel, then reads only that frame's pixels. A page whose frames touch gets
+/// level 0 alone; one frame, a full chain. Never more than `full`.
+///
+/// It assumes each frame's padding is its own extrusion, split evenly, as packers write it: the page's
+/// layout says where frames are, not what the gutter holds.
+pub fn countMipLevels(self: Layout, full: u32) u32 {
+    var gap: ?u32 = null;
+    for (self.frames, 0..) |a, i| for (self.frames[i + 1 ..]) |b| {
+        const between = separation(a, b);
+        gap = if (gap) |smallest| @min(smallest, between) else between;
+    };
+    const smallest = gap orelse return full;
+    const half = smallest / 2;
+    if (half == 0) return 1;
+    return @min(full, std.math.log2_int(u32, half) + 1);
+}
+
+/// The gap between two frames' footprints in the page: along whichever axis separates them, 0 when
+/// they touch or overlap.
+fn separation(a: Frame, b: Frame) u32 {
+    const fa = a.pageFootprint();
+    const fb = b.pageFootprint();
+    const dx = gapBetween(a.frame.x, fa.w, b.frame.x, fb.w);
+    const dy = gapBetween(a.frame.y, fa.h, b.frame.y, fb.h);
+    return @max(dx, dy);
+}
+
+fn gapBetween(a_start: u32, a_len: u32, b_start: u32, b_len: u32) u32 {
+    if (b_start >= a_start + a_len) return b_start - (a_start + a_len);
+    if (a_start >= b_start + b_len) return a_start - (b_start + b_len);
+    return 0;
+}
+
 /// An abridged but otherwise genuine Aseprite export: array frames, a trimmed frame, and the `meta`
 /// fields the engine ignores.
 const test_layout_json =
@@ -333,4 +369,36 @@ test "find locates a frame by name for data-driven callers" {
     try std.testing.expectEqual(@as(?u32, 0), layout.find("red"));
     try std.testing.expectEqual(@as(?u32, 1), layout.find("green"));
     try std.testing.expectEqual(@as(?u32, null), layout.find("absent"));
+}
+
+test "an atlas page is mipped only as deep as half the smallest gap between frames" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const pageWith = struct {
+        fn layout(allocator: std.mem.Allocator, comptime frames: []const u8) !Layout {
+            return Layout.parse(allocator, "{\"frames\":[" ++ frames ++ "],\"meta\":{\"image\":\"p.png\",\"size\":{\"w\":64,\"h\":64}}}");
+        }
+    }.layout;
+    const a = arena.allocator();
+    // 16 px cells on a 20 px grid, a 4 px gap: two levels.
+    const gridded = try pageWith(a,
+        \\{"filename":"a","frame":{"x":2,"y":2,"w":16,"h":16}},{"filename":"b","frame":{"x":22,"y":2,"w":16,"h":16}}
+    );
+    try std.testing.expectEqual(@as(u32, 2), gridded.countMipLevels(7));
+    // Touching frames: level 0 alone.
+    const touching = try pageWith(a,
+        \\{"filename":"a","frame":{"x":0,"y":0,"w":16,"h":16}},{"filename":"b","frame":{"x":16,"y":0,"w":16,"h":16}}
+    );
+    try std.testing.expectEqual(@as(u32, 1), touching.countMipLevels(7));
+    // A 16 px gap: four levels, the smaller of that and a full chain.
+    const generous = try pageWith(a,
+        \\{"filename":"a","frame":{"x":0,"y":0,"w":16,"h":16}},{"filename":"b","frame":{"x":32,"y":0,"w":16,"h":16}}
+    );
+    try std.testing.expectEqual(@as(u32, 4), generous.countMipLevels(7));
+    try std.testing.expectEqual(@as(u32, 3), generous.countMipLevels(3));
+    // One frame has no neighbour to bleed into.
+    const alone = try pageWith(a,
+        \\{"filename":"a","frame":{"x":0,"y":0,"w":16,"h":16}}
+    );
+    try std.testing.expectEqual(@as(u32, 7), alone.countMipLevels(7));
 }

@@ -11,13 +11,13 @@ writes.
   flags, `ops.zig` is the one write path, and `names.zig` generates `asset_names.zig`. The generator
   sat at the bottom of `main.zig` while this file and `ops.zig` said `main.zig` was argument parsing
   and nothing else (root `CLAUDE.md`, Structure); moved, its output byte-identical.
-- **`names` also writes each scene's named entities** (`<scene>_entities`, an `asset.EntityUuid` per
-  name), from `--scene`/`--scene-source` pairs the build passes as `--atlas`/`--layout` are. It reads
-  a scene through `asset.scene.entityNames` — the envelope, the uuids and the names, never the
-  components, which are `engine.scene`'s — and refuses a name problem (`asset.scene.nameProblem`)
-  with both entities' uuids, writing nothing for that scene. `renderSceneEntities` returns the problem
-  rather than failing the process, so its tests can see it; the output is pinned, and the duplicate
-  test fails with the check removed.
+- **`names` also writes each scene's tagged entities** (`<scene>_entities`, an `asset.EntityUuid` per
+  tag), from `--scene`/`--scene-source` pairs the build passes as `--atlas`/`--layout` are. It reads
+  a scene through `asset.scene.readEntityTags` — the envelope, the uuids and the tags, never the
+  components, which are `engine.scene`'s — and refuses every tag two entities share
+  (`asset.scene.findTagConflicts`) with every entity's uuid, writing nothing for that scene.
+  `renderSceneEntities` returns the conflicts rather than failing the process, so its tests can see
+  them; the output is pinned, and the duplicate test fails with the check removed.
 - **`set` exists so correcting a field does not re-mint the uuid.** The alternative is `remove`
   then `add`, which gives the same asset a new identity and churns every constant in the generated
   `asset_names.zig` for a one-field fix. `Registry.find` already returns `?*Entry`, so the whole

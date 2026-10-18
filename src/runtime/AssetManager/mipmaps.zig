@@ -98,42 +98,6 @@ fn toByte(value: f32) u8 {
     return @intFromFloat(@round(@min(@max(value, 0), 1) * 255));
 }
 
-/// How many levels an atlas page may have before its sprites bleed into each other: the deepest
-/// level whose texel — 2^l pixels of the page — still fits in half the smallest gap between two
-/// frames, each frame's half being its own extruded edge. Sampling a frame's edge at that level, with
-/// the filter's neighbour texel, then reads only that frame's pixels. A page whose frames touch gets
-/// level 0 alone; one frame, a full chain. Never more than `full`.
-///
-/// It assumes each frame's padding is its own extrusion, split evenly, as packers write it: the page's
-/// layout says where frames are, not what the gutter holds.
-pub fn atlasLevels(layout: *const asset.atlas, full: u32) u32 {
-    var gap: ?u32 = null;
-    for (layout.frames, 0..) |a, i| for (layout.frames[i + 1 ..]) |b| {
-        const between = separation(a, b);
-        gap = if (gap) |smallest| @min(smallest, between) else between;
-    };
-    const smallest = gap orelse return full;
-    const half = smallest / 2;
-    if (half == 0) return 1;
-    return @min(full, std.math.log2_int(u32, half) + 1);
-}
-
-/// The gap between two frames' footprints in the page: along whichever axis separates them, 0 when
-/// they touch or overlap.
-fn separation(a: asset.atlas.Frame, b: asset.atlas.Frame) u32 {
-    const fa = a.pageFootprint();
-    const fb = b.pageFootprint();
-    const dx = gapBetween(a.frame.x, fa.w, b.frame.x, fb.w);
-    const dy = gapBetween(a.frame.y, fa.h, b.frame.y, fb.h);
-    return @max(dx, dy);
-}
-
-fn gapBetween(a_start: u32, a_len: u32, b_start: u32, b_len: u32) u32 {
-    if (b_start >= a_start + a_len) return b_start - (a_start + a_len);
-    if (a_start >= b_start + b_len) return a_start - (b_start + b_len);
-    return 0;
-}
-
 test "a sRGB checker averages to half its light, encoded 188; the same bytes as linear average to 128" {
     const checker = [_]u8{
         0,   0,   0,   255, 255, 255, 255, 255,
@@ -190,36 +154,4 @@ test "levels follow levelSize down to 1×1, an odd side dropping its last column
     defer freeLevels(std.testing.allocator, chain);
     try std.testing.expectEqual(@as(usize, 3), chain.len);
     try std.testing.expectEqual(math.Size2Du{ .width = 1, .height = 1 }, chain[2].size);
-}
-
-test "an atlas page is mipped only as deep as half the smallest gap between frames" {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    const parse = struct {
-        fn layout(allocator: std.mem.Allocator, comptime frames: []const u8) !asset.atlas {
-            return asset.atlas.parse(allocator, "{\"frames\":[" ++ frames ++ "],\"meta\":{\"image\":\"p.png\",\"size\":{\"w\":64,\"h\":64}}}");
-        }
-    }.layout;
-    const a = arena.allocator();
-    // The sandbox's shape: 16 px cells on a 20 px grid, a 4 px gap — two levels.
-    const sandbox = try parse(a,
-        \\{"filename":"a","frame":{"x":2,"y":2,"w":16,"h":16}},{"filename":"b","frame":{"x":22,"y":2,"w":16,"h":16}}
-    );
-    try std.testing.expectEqual(@as(u32, 2), atlasLevels(&sandbox, 7));
-    // Touching frames: level 0 alone.
-    const touching = try parse(a,
-        \\{"filename":"a","frame":{"x":0,"y":0,"w":16,"h":16}},{"filename":"b","frame":{"x":16,"y":0,"w":16,"h":16}}
-    );
-    try std.testing.expectEqual(@as(u32, 1), atlasLevels(&touching, 7));
-    // A 16 px gap: four levels, the smaller of that and a full chain.
-    const generous = try parse(a,
-        \\{"filename":"a","frame":{"x":0,"y":0,"w":16,"h":16}},{"filename":"b","frame":{"x":32,"y":0,"w":16,"h":16}}
-    );
-    try std.testing.expectEqual(@as(u32, 4), atlasLevels(&generous, 7));
-    try std.testing.expectEqual(@as(u32, 3), atlasLevels(&generous, 3));
-    // One frame has no neighbour to bleed into.
-    const alone = try parse(a,
-        \\{"filename":"a","frame":{"x":0,"y":0,"w":16,"h":16}}
-    );
-    try std.testing.expectEqual(@as(u32, 7), atlasLevels(&alone, 7));
 }

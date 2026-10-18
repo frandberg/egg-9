@@ -43,13 +43,16 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - **A scene is an asset copied as authored, and its metadata is empty on purpose.** Its components
   belong to `engine.scene`, which reads them; the asset pipeline registers, copies and names the
   file, and the game reads it as bytes through `Assets.loadScene`/`sceneBytes`.
-  - **The envelope and the entities' names are here (`format/scene.zig`); the components are not.**
-    `format_name` and `format_version` moved here from `engine.scene`, which now uses them, so the one
-    definition is one the build can see too. `entityNames` reads the envelope and each entity's uuid
-    and `name` — nothing else — for the build to generate a constant per named entity, and
-    `nameProblem` is the one statement of the rule that a name is one entity's and never empty, which
-    `engine.scene` applies to a scene in memory. The key `name_component` is checked against the
-    engine's component at compile time.
+  - **The envelope and the entities' tags are here (`format/scene.zig`); the components are not.**
+    `format_name` and `format_version` live here, so the one definition is one the build can see too,
+    and `checkEnvelope` is the one check of them — the build's reader and `engine.entities`' load both
+    call it, and agree on a version kept as text. They disagreed once, over a non-integer version.
+    `readEntityTags` reads the envelope and each entity's uuid and `tag` — nothing else — for the
+    build to generate a constant per tagged entity, refusing an empty tag (`error.EmptyTag`: "no tag"
+    is the component being absent). `findTagConflicts` is the one statement of the rule that a tag is
+    one entity's, returning every shared tag with every entity using it — values, not an error, which
+    carries no payload — and `engine.scene` applies it to a scene in memory. The key `tag_component` is
+    checked against the engine's component at compile time.
   - **The build does not check a scene's components.** `format/` is pure `std` and cannot import
     `engine.scene`, and restating the check here would be a second definition of the format. A
     malformed component fails at `Scene.parse`, whose `Diagnostics` names the field and entity — a

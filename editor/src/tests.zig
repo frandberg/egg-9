@@ -13,7 +13,7 @@ test {
     _ = @import("scene_view/framing.zig");
     _ = @import("document/TileEdits.zig");
     _ = @import("scene_view/SceneDrawing.zig");
-    _ = @import("document/naming.zig");
+    _ = @import("document/tags.zig");
     _ = @import("document/instances.zig");
     _ = @import("play/PlaySession.zig");
     _ = @import("play/ServedScene.zig");

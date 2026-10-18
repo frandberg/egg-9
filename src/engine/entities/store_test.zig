@@ -456,20 +456,20 @@ test "something that is not a scene file of this version is rejected by name" {
     ));
 }
 
-const Named = struct {
-    name: entities.Name,
+const Tagged = struct {
+    tag: entities.Tag,
     tags: utils.BoundedArray(u8, 4),
 };
 
 test "bounded strings and arrays are written as a string and as only their live items" {
-    var authored = entities.Store(Named).init(testing.allocator);
+    var authored = entities.Store(Tagged).init(testing.allocator);
     defer authored.deinit();
 
     try authored.put(uuid(1), .{
-        .name = try .fromText("crate"),
+        .tag = try .fromText("crate"),
         .tags = try .fromSlice(&.{ 7, 9 }),
     });
-    const written = try saveToString(Named, &authored);
+    const written = try saveToString(Tagged, &authored);
     defer testing.allocator.free(written);
     try testing.expectEqualStrings(
         \\{
@@ -479,7 +479,7 @@ test "bounded strings and arrays are written as a string and as only their live 
         \\    {
         \\      "uuid": "00000000-0000-4000-8000-000000000001",
         \\      "components": {
-        \\        "name": "crate",
+        \\        "tag": "crate",
         \\        "tags": [
         \\          7,
         \\          9
@@ -524,11 +524,11 @@ test "text or a list longer than the field's capacity fails the load, and says w
     var diagnostics: entities.Diagnostics = .{};
     var reader: std.Io.Reader = .fixed(
         \\{"format":"egg9.scene","version":2,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"name":"thirty-three bytes is one too many"}}
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tag":"thirty-three bytes is one too many"}}
         \\]}
     );
-    try testing.expectError(error.CapacityExceeded, entities.Store(Named).load(testing.allocator, &reader, &diagnostics));
-    try testing.expectEqualStrings("components.name", diagnostics.path);
+    try testing.expectError(error.CapacityExceeded, entities.Store(Tagged).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectEqualStrings("components.tag", diagnostics.path);
 
     diagnostics = .{};
     reader = .fixed(
@@ -536,20 +536,53 @@ test "text or a list longer than the field's capacity fails the load, and says w
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tags":[1,2,3,4,5]}}
         \\]}
     );
-    try testing.expectError(error.CapacityExceeded, entities.Store(Named).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.CapacityExceeded, entities.Store(Tagged).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.tags", diagnostics.path);
 }
 
 test "saving text that is not UTF-8 fails, and says which component" {
-    var authored = entities.Store(Named).init(testing.allocator);
+    var authored = entities.Store(Tagged).init(testing.allocator);
     defer authored.deinit();
-    try authored.put(uuid(1), .{ .name = try .fromText("bad \xff byte") });
+    try authored.put(uuid(1), .{ .tag = try .fromText("bad \xff byte") });
 
     var diagnostics: entities.Diagnostics = .{};
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
     try testing.expectError(error.InvalidUtf8, authored.save(&out.writer, &diagnostics));
-    try testing.expectEqualStrings("components.name", diagnostics.path);
+    try testing.expectEqualStrings("components.tag", diagnostics.path);
+}
+
+test "an empty tag is refused as a file is read and as one is written, and says which entity" {
+    var diagnostics: entities.Diagnostics = .{};
+    var reader: std.Io.Reader = .fixed(
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tag":""}}
+        \\]}
+    );
+    try testing.expectError(error.EmptyTag, entities.Store(Tagged).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectEqualStrings("components.tag", diagnostics.path);
+    try testing.expect(diagnostics.entity.?.eql(uuid(1)));
+
+    var authored = entities.Store(Tagged).init(testing.allocator);
+    defer authored.deinit();
+    try authored.put(uuid(2), .{ .tag = try .fromText("") });
+    diagnostics = .{};
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try testing.expectError(error.EmptyTag, authored.save(&out.writer, &diagnostics));
+    try testing.expectEqualStrings("components.tag", diagnostics.path);
+    try testing.expect(diagnostics.entity.?.eql(uuid(2)));
+}
+
+test "a cleared store holds nothing, and fills again" {
+    var authored = entities.Store(Tagged).init(testing.allocator);
+    defer authored.deinit();
+    try authored.put(uuid(1), .{ .tag = try .fromText("crate") });
+    authored.clearRetainingCapacity();
+    try testing.expectEqual(@as(usize, 0), authored.count());
+    try testing.expect(!authored.has(uuid(1), .tag));
+    try authored.put(uuid(1), .{ .tags = try .fromSlice(&.{1}) });
+    try testing.expect(!authored.has(uuid(1), .tag));
 }
 
 // ---------------------------------------------------------------------------------------------------

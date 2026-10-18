@@ -9,9 +9,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const options = @import("editor_options");
-const naming = @import("naming.zig");
-const instances = @import("instances.zig");
-const Prefabs = @import("Prefabs.zig");
+const tags = @import("tags.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig").History(Scene);
 const clipboard = @import("clipboard.zig");
@@ -39,12 +37,12 @@ status: *Status,
 /// its place, its overrides. What is saved, diffed for undo and copied. Every frame redraws from it, so
 /// an edit in the inspector is on screen the same frame with nothing to keep in step.
 scene: Scene,
-/// `scene` as drawn: every instance made whole from its prefab (`instances.view`), rebuilt by
-/// `refreshView` before the viewport reads it. Never edited — an edit to it would be lost at the next
+/// `scene` as drawn: every instance made whole from its prefab (`engine.scene.resolveInstances`),
+/// rebuilt by `refreshView` before the viewport reads it. Never edited — an edit to it would be lost at the next
 /// rebuild — and never saved.
 resolved: Scene,
-/// The prefabs the scene's instances name, parsed once each.
-prefabs: Prefabs,
+/// The prefabs the scene's instances name, parsed once each; one that cannot be had is logged once.
+prefabs: engine.scene.Prefabs,
 selection: Selection = .{},
 /// Every change to the scene, for undo and redo, and whether it differs from what was saved.
 history: History,
@@ -94,7 +92,7 @@ pub fn init(
 /// `resolved`, rebuilt from `scene` as it is now. Once a frame, before the viewport draws, picks and
 /// outlines; what reads it earlier in a frame — the inspector — sees the last frame's.
 pub fn refreshView(self: *Document) !void {
-    try instances.view(&self.scene, &self.prefabs, &self.resolved);
+    try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own);
 }
 
 pub fn deinit(self: *Document) void {
@@ -107,14 +105,14 @@ pub fn deinit(self: *Document) void {
     self.scene.deinit();
 }
 
-/// A new entity, selected, named after what it came from — `label`, numbered past any entity already
-/// called that (`naming.free`), since a name is one entity's.
+/// A new entity, selected, tagged after what it came from — `label`, numbered past any entity already
+/// tagged that (`tags.free`), since a tag is one entity's.
 pub fn add(self: *Document, entity: Entity, label: []const u8) !void {
-    var named = entity;
-    named.name = naming.free(&self.scene, label, null);
-    const uuid = try self.scene.create(self.prng.random(), named);
+    var tagged = entity;
+    tagged.tag = tags.free(&self.scene, label, null);
+    const uuid = try self.scene.create(self.prng.random(), tagged);
     try self.selection.set(self.allocator, uuid);
-    self.status.set("placed {s}", .{named.name.?.text()});
+    self.status.set("placed {s}", .{tagged.tag.?.text()});
 }
 
 pub fn copySelection(self: *Document) !void {
@@ -152,8 +150,8 @@ fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) 
         return;
     };
     defer self.allocator.free(copies);
-    // A copy is named as its original, so numbered past it: a name is one entity's.
-    naming.freeCopies(&self.scene, copies);
+    // A copy is tagged as its original, so numbered past it: a tag is one entity's.
+    tags.freeCopies(&self.scene, copies);
     for (copies) |uuid| if (self.scene.get(uuid, .transform)) |transform| {
         transform.position.x += copy_offset.x;
         transform.position.y += copy_offset.y;
@@ -186,14 +184,9 @@ pub fn redo(self: *Document) !void {
 pub fn save(self: *Document) !void {
     // An edit still in progress is part of what is saved, and of the save point.
     try self.history.commit(&self.scene);
-    // Two entities named alike are a scene the build refuses, so it is not written.
-    if (try engine.scene.nameProblem(self.allocator, &self.scene)) |problem| {
-        switch (problem) {
-            .empty => |uuid| self.status.set("save refused: entity {f} has an empty name", .{uuid}),
-            .duplicate => |pair| self.status.set("save refused: {f} and {f} are both named '{s}'", .{ pair[0], pair[1], self.scene.get(pair[0], .name).?.text() }),
-        }
-        return;
-    }
+    // Two entities tagged alike are a scene the build refuses, so it is not written. An empty tag is
+    // refused by the save itself, below.
+    if (try self.refuseTagConflicts()) return;
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
     var diagnostics: engine.entities.Diagnostics = .{};
@@ -222,6 +215,26 @@ pub fn save(self: *Document) !void {
     }
     self.history.markSaved();
     self.status.set("saved {d} entities and {d} tilemaps", .{ self.scene.count(), maps_saved });
+}
+
+/// Whether the scene has tags two entities share, saying which in the status line and the log.
+fn refuseTagConflicts(self: *Document) !bool {
+    var arena: std.heap.ArenaAllocator = .init(self.allocator);
+    defer arena.deinit();
+    const conflicts = try engine.scene.findTagConflicts(arena.allocator(), &self.scene);
+    if (conflicts.len == 0) return false;
+    for (conflicts) |conflict| {
+        var entities: std.Io.Writer.Allocating = .init(arena.allocator());
+        for (conflict.entities) |uuid| try entities.writer.print(" {f}", .{uuid});
+        log.warn("'{s}' is the tag of {d} entities:{s}", .{ conflict.tag, conflict.entities.len, entities.written() });
+    }
+    const first = conflicts[0];
+    self.status.set("save refused: '{s}' is the tag of {d} entities{s}", .{
+        first.tag,
+        first.entities.len,
+        if (conflicts.len > 1) ", and other tags are shared (see the log)" else "",
+    });
+    return true;
 }
 
 /// Replace the file at `path` with `data`, all or nothing: written to a temporary file beside it, synced,
