@@ -14,10 +14,23 @@ pub const scene_bytes =
     \\]}
 ;
 
-/// A scene file of one entity, as a prefab is.
+/// A scene file of one entity, as a prefab is: a map drawn and collided, in the engine's components.
 pub const prefab_bytes =
     \\{"format":"egg9.scene","version":2,"entities":[
-    \\  {"uuid":"00000000-0000-4000-8000-000000000002","components":{"health":{"hp":3}}}
+    \\  {"uuid":"00000000-0000-4000-8000-000000000002","components":{
+    \\    "tilemap":{"map":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d"},
+    \\    "tilemap_collider":{"map":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d"}}}
+    \\]}
+;
+
+/// A scene of two instances of that prefab: one taking everything from it, one overriding its map.
+pub const placed_bytes =
+    \\{"format":"egg9.scene","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000011","components":{
+    \\    "prefab":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","transform":{"position":{"x":1,"y":0,"z":0}}}},
+    \\  {"uuid":"00000000-0000-4000-8000-000000000012","components":{
+    \\    "prefab":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","transform":{"position":{"x":2,"y":0,"z":0}},
+    \\    "tilemap":{"map":"00000000-0000-4000-8000-0000000000b2"}}}
     \\]}
 ;
 
@@ -29,7 +42,8 @@ pub const tilemap_bytes =
 const registry_json =
     \\[{"name":"demo","uuid":"8a6f2c1e-3b4d-4e5f-9a0b-1c2d3e4f5a6b","source_path":"scenes/demo.json","metadata":{"scene":{}}},
     \\ {"name":"ground","uuid":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d","source_path":"tilemaps/ground.json","metadata":{"tilemap":{}}},
-    \\ {"name":"coin","uuid":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","source_path":"prefabs/coin.json","metadata":{"prefab":{}}}]
+    \\ {"name":"coin","uuid":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","source_path":"prefabs/coin.json","metadata":{"prefab":{}}},
+    \\ {"name":"placed","uuid":"6d7e8f90-1a2b-4c3d-8e4f-5a6b7c8d9e0f","source_path":"scenes/placed.json","metadata":{"scene":{}}}]
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
@@ -45,6 +59,7 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
     try tmp.dir.createDirPath(std.testing.io, "scenes");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/demo.json", .data = scene_bytes });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/placed.json", .data = placed_bytes });
     try tmp.dir.createDirPath(std.testing.io, "tilemaps");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tilemaps/ground.json", .data = tilemap_bytes });
     try tmp.dir.createDirPath(std.testing.io, "prefabs");
@@ -58,3 +73,5 @@ pub const demo: asset.SceneHandle = .fromInt(0x8a6f2c1e_3b4d_4e5f_9a0b_1c2d3e4f5
 pub const ground: asset.TilemapHandle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2a3b4c5d);
 
 pub const coin: asset.PrefabHandle = .fromInt(0x3c4d5e6f_7a8b_4c9d_8e0f_1a2b3c4d5e6f);
+
+pub const placed: asset.SceneHandle = .fromInt(0x6d7e8f90_1a2b_4c3d_8e4f_5a6b7c8d9e0f);

@@ -41,14 +41,12 @@ const Role = enum {
     hazard,
 };
 
-/// The coins, by name.
-const coins = [_]EntityUuid{ entities.coin_1, entities.coin_2, entities.coin_3, entities.coin_4, entities.coin_5 };
-
-/// What the level's entity `uuid` is to this game, or `null` for scenery.
-fn roleOf(uuid: EntityUuid) ?Role {
+/// What a level entity is to this game, or `null` for scenery: the one-offs by name, and every coin by
+/// being an instance of the coin prefab — so a coin placed in the editor is one.
+fn roleOf(uuid: EntityUuid, entity: Level.Entity) ?Role {
     if (uuid.eql(entities.player)) return .player;
     if (uuid.eql(entities.saw)) return .hazard;
-    for (coins) |coin| if (uuid.eql(coin)) return .coin;
+    if (entity.prefab) |prefab| if (prefab.eql(asset_names.coin)) return .coin;
     return null;
 }
 
@@ -182,7 +180,8 @@ pub const Game = struct {
     pub fn onInit(self: *Self, ctx: application.Context(declaration)) !void {
         const allocator = ctx.allocator;
 
-        var level = try Level.loadAsset(allocator, ctx.assets, asset_names.level);
+        // Loaded with each prefab instance made whole: a coin has the coin prefab's sprite and body.
+        var level = try engine.scene.loadAsset(allocator, ctx.assets, asset_names.level);
         defer level.deinit();
 
         var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu(), .{ .clear_color = sky_colour });
@@ -214,7 +213,7 @@ pub const Game = struct {
             const transform = authored.transform.*;
             const extras = level.entity(authored.uuid).?;
             const quad = try engine.renderer2d.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform));
-            const role = roleOf(authored.uuid);
+            const role = roleOf(authored.uuid, extras);
             const spin_speed: f32 = if (authored.uuid.eql(entities.saw)) saw_spin_speed else 0;
             const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = role });
             const position = transform.xy();

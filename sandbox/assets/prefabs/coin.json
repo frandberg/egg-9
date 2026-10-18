@@ -1,0 +1,46 @@
+{
+  "format": "egg9.scene",
+  "version": 2,
+  "entities": [
+    {
+      "uuid": "af6f18cb-6b0f-4405-8b32-96147c27228d",
+      "components": {
+        "sprite": {
+          "ref": {
+            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+            "name": "coin"
+          },
+          "tint": {
+            "r": 1,
+            "g": 1,
+            "b": 1,
+            "a": 1
+          }
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "circle": {
+                "radius": 0.34375
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 0
+            },
+            "density": 1,
+            "friction": 0.6,
+            "restitution": 0
+          },
+          "kind": "static",
+          "sensor": true,
+          "one_way": false,
+          "layer": 1,
+          "mask": 4294967295,
+          "gravity_scale": 1,
+          "linear_damping": 0
+        }
+      }
+    }
+  ]
+}

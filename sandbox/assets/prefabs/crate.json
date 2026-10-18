@@ -1,0 +1,49 @@
+{
+  "format": "egg9.scene",
+  "version": 2,
+  "entities": [
+    {
+      "uuid": "1f1096c5-414c-4628-b188-986cee32b05c",
+      "components": {
+        "sprite": {
+          "ref": {
+            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+            "name": "crate"
+          },
+          "tint": {
+            "r": 1,
+            "g": 1,
+            "b": 1,
+            "a": 1
+          }
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "half_extents": {
+                  "x": 0.5,
+                  "y": 0.5
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 0
+            },
+            "density": 1,
+            "friction": 0.6,
+            "restitution": 0
+          },
+          "kind": "dynamic",
+          "sensor": false,
+          "one_way": false,
+          "layer": 1,
+          "mask": 4294967295,
+          "gravity_scale": 1,
+          "linear_damping": 0
+        }
+      }
+    }
+  ]
+}

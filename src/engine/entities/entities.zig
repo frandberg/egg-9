@@ -31,16 +31,13 @@
 //! the frame works on, references remapped on the way.
 //!
 //! A scene reaches a game as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes —
-//! `Store.loadAsset` is the one-call path, `parse` the primitive under it. Bytes because `core.Assets`
-//! cannot see this module.
+//! `engine.scene.loadAsset` is the one-call path, which also resolves prefab instances, and `parse`
+//! here the primitive under it. Bytes because `core.Assets` cannot see this module.
 
 const std = @import("std");
 const math = @import("math");
 const utils = @import("utils");
-const core = @import("core");
 const asset = @import("asset");
-
-const log = std.log.scoped(.scene);
 
 pub const serialize = @import("serialize.zig");
 /// Where a `save` or `load` failed: the field path and the entity. Pass one to either to find out.
@@ -440,29 +437,6 @@ pub fn Store(comptime Components: type) type {
 
         fn byUuid(keys: []const EntityUuid, lhs: u32, rhs: u32) bool {
             return keys[lhs].value < keys[rhs].value;
-        }
-
-        /// Load a scene asset, parse it, and release the asset's bytes — the whole path from an asset
-        /// handle to authored entities, in one call.
-        ///
-        /// `parse` stays the primitive, and takes bytes so this module does not depend on the asset
-        /// service. This exists because every game wrote the same seven lines around it: load,
-        /// parse, unload, and — the part that earns a helper — turn a failure into a log line that
-        /// names the field and the entity, since a bare `error.MissingField` is useless in a real
-        /// file.
-        ///
-        /// The bytes are unloaded on every path: `parse` copies what it keeps, and an app that wants
-        /// them resident (for a re-parse, a later hot-reload) calls `parse` itself.
-        pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !Self {
-            try assets.loadScene(handle);
-            defer assets.unload(.{ .scene = handle });
-            const bytes = assets.sceneBytes(handle) orelse return error.AssetNotLoaded;
-
-            var diagnostics: Diagnostics = .{};
-            return parse(allocator, bytes, &diagnostics) catch |err| {
-                log.err("scene {f}: {t} {f}", .{ handle, err, diagnostics });
-                return err;
-            };
         }
 
         /// `load` over bytes already in memory — a scene asset's `Assets.sceneBytes`. The result

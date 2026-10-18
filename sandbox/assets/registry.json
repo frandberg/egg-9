@@ -78,5 +78,21 @@
     "metadata": {
       "tilemap": {}
     }
+  },
+  {
+    "name": "coin",
+    "uuid": "f3c913cd-3ef3-4275-99df-3c955530789c",
+    "source_path": "prefabs/coin.json",
+    "metadata": {
+      "prefab": {}
+    }
+  },
+  {
+    "name": "crate",
+    "uuid": "9f19a0d0-bda0-4b5a-8a16-89779161c22a",
+    "source_path": "prefabs/crate.json",
+    "metadata": {
+      "prefab": {}
+    }
   }
 ]

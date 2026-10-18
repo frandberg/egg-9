@@ -14,6 +14,7 @@
 //!
 //! Field order is the order components are written in a file, so it is the file's diff order too.
 
+const asset = @import("asset");
 const entities = @import("../entities/entities.zig");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const tilemaps = @import("../renderer2d/tilemap/tilemaps.zig");
@@ -23,6 +24,9 @@ const physics = @import("../physics/physics.zig");
 /// (`asset_names.level_entities.player`), and what the editor lists it as. Unique within its scene and
 /// never empty (`scene.nameProblem`); an entity without one has no constant.
 name: entities.Name,
+/// The prefab this entity is an instance of: every component it does not have itself is the prefab's
+/// (`scene.resolve`), made whole when the scene is loaded. Its own components are its overrides.
+prefab: asset.PrefabHandle,
 /// Where it is: `z` is depth, farther is larger, and `Renderer2D` draws farthest first.
 transform: entities.Transform,
 /// What it looks like: a sprite of an atlas, placed by the transform.

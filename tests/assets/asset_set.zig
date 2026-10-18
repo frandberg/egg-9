@@ -41,6 +41,33 @@ test "what the manager hands back is what Scene.parse reads, and the scene outli
     try testing.expectEqual(@as(u8, 7), level.all(.health).values[0].hp);
 }
 
+test "a scene loads with each prefab instance made whole, its own components kept, and every file unloaded" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    var level = try engine.scene.loadAsset(testing.allocator, manager.assets(), fixtures.placed);
+    defer level.deinit();
+
+    const plain = level.entity(try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000011")).?;
+    const overriding = level.entity(try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000012")).?;
+    // Everything the prefab has, on the one that overrides nothing.
+    try testing.expect(plain.tilemap.?.map.eql(ground));
+    try testing.expect(plain.tilemap_collider.?.map.eql(ground));
+    // Its own map kept on the other, the collider still the prefab's.
+    try testing.expect(overriding.tilemap.?.map.eql(try asset.TilemapHandle.parse("00000000-0000-4000-8000-0000000000b2")));
+    try testing.expect(overriding.tilemap_collider.?.map.eql(ground));
+    // Both still say what they are instances of, and nothing stays loaded.
+    try testing.expect(plain.prefab.?.eql(fixtures.coin));
+    try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
+    try testing.expectEqual(null, manager.prefabBytes(fixtures.coin));
+}
+
 test "two sets share a map: it outlives the set that goes first, and goes with the other" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
