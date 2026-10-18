@@ -222,6 +222,16 @@ Key pieces:
     Standard cursors are created on first use and destroyed with the backend.
   - Losing focus releases everything held: no window system reports a key coming up while
     unfocused, so without `window_focus_changed` a key held at that moment stays down forever.
+  - **`Output` is a place an app draws, as its host provides it — an interface, not the backend's
+    window.** Its target (asked for each frame, never kept, since a host may replace it), its sizes
+    and scale, its cursor, and an `id` the events for it carry. The runtime implements it over a
+    window and its surface (`src/runtime/presentation/outputs.zig`); a host showing an app inside its
+    own UI implements it over a panel. That is a second real implementation, as the editor's `Assets`
+    overlay is, not the test fake `Gpu.Context` must never have — and six entries, not forty.
+    `imgui.Gui` draws on one, so the UI works on whatever it is handed.
+  - **`Clipboard` is a view, not an interface**: one clipboard, which no host has reason to answer
+    differently, so a host hands what it runs its own. It names a window only because X11 and Wayland
+    tie clipboard ownership to one.
 - `input/` — `Input`, the polled state an app reads through `ctx.input()` and a hosted game is
   handed by its host; `InputState`, the fold that fills it; and the vocabulary both speak
   (`keys.zig`), exported as `Input.Key`, `Input.KeyAction`, `Input.MouseButton`, `Input.Modifiers`.

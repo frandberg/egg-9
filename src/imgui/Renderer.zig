@@ -33,7 +33,9 @@ const Renderer = @This();
 /// which is what moves it out of its attachment layout before the pass samples it.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
-output: rendering.RenderTarget,
+/// The colour format the pipeline is built for, and so the one every output `render` is handed must
+/// have — the output itself is handed per frame, since whoever provides it may replace it.
+format: Gpu.Format.Color,
 decode_srgb: bool,
 /// Clamped and linear: ImGui's glyphs are sampled inside their rects, and its own anti-aliasing
 /// assumes bilinear filtering of the font atlas. For ImGui's own textures only.
@@ -87,8 +89,9 @@ pub const Options = struct {
     clear_color: ?rendering.RenderPass.ColorClearValue = null,
 };
 
-/// Must be called with an ImGui context current — `Gui.init` does that.
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.RenderTarget, options: Options) !Renderer {
+/// Must be called with an ImGui context current — `Gui.init` does that. `format` is the colour format
+/// of the outputs `render` will be handed.
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, format: Gpu.Format.Color, options: Options) !Renderer {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
     const image_sampler = try gpu.createSampler(.{
@@ -99,11 +102,6 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
     });
     errdefer gpu.destroySampler(image_sampler);
 
-    const color_format = switch (try output.getFormat(gpu)) {
-        .color => |color| color,
-        else => return error.UnsupportedRenderTargetFormat,
-    };
-
     const pipeline_layout = try gpu.createPipelineLayout(.{
         .shader_constants = &.{.{ .size = @sizeOf(PushConstants), .visibility = .{ .vertex = true, .fragment = true } }},
     });
@@ -113,7 +111,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
     const fragment_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("imgui_frag_shader")));
     const pipeline = try gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
-        .color_formats = &.{color_format},
+        .color_formats = &.{format},
         .depth_format = null,
         .depth_state = null,
         .blend = .alpha,
@@ -131,8 +129,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, output: rendering.Re
     return .{
         .allocator = allocator,
         .gpu = gpu,
-        .output = output,
-        .decode_srgb = color_format.isSrgb(),
+        .format = format,
+        .decode_srgb = format.isSrgb(),
         .sampler = sampler,
         .image_sampler = image_sampler,
         .clear_color = options.clear_color,
@@ -188,11 +186,17 @@ fn sourceOf(id: ig.TextureID) !Source {
     return .{ .texture = try indexForId(id) };
 }
 
-/// Record `draw_data` into `frame`, drawn over whatever the output already holds.
+/// Record `draw_data` into `frame`, drawn over whatever `output` already holds. `output` must be in the
+/// format the renderer was made for (`error.OutputFormatChanged` otherwise).
 ///
 /// Call after `ig.render`, and after anything else that draws to the same output this frame — the
 /// runtime submits command buffers in the order they were vended, so this lands on top.
-pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
+pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: rendering.RenderTarget) !void {
+    switch (try output.getFormat(self.gpu)) {
+        .color => |color| if (color != self.format) return error.OutputFormatChanged,
+        else => return error.OutputFormatChanged,
+    }
+
     if (draw_data.textures) |textures| {
         for (textures.*.data[0..@intCast(textures.*.size)]) |tex| {
             if (tex.*.status != .ok) try self.updateTexture(tex);
@@ -204,7 +208,7 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
     if (fb_width <= 0 or fb_height <= 0) return;
     // Nothing to draw still clears, when asked to: the output would otherwise show stale images.
     if (draw_data.total_vtx_count == 0) {
-        if (self.clear_color != null) try self.clearOnly(frame);
+        if (self.clear_color != null) try self.clearOnly(frame, output);
         return;
     }
 
@@ -249,10 +253,10 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
         }
     };
 
-    const size = try self.output.getSize(self.gpu);
+    const size = try output.getSize(self.gpu);
     cmd.beginRenderPass(.{
         // No clear: this draws over the scene already presented to the output.
-        .color_attachments = &.{.{ .target = self.output, .clear_value = self.clear_color }},
+        .color_attachments = &.{.{ .target = output, .clear_value = self.clear_color }},
         .depth_stencil_attachment = null,
         .sampled_targets = self.sampled.items,
         .size = size,
@@ -307,12 +311,12 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData) !void {
     }
 }
 
-fn clearOnly(self: *Renderer, frame: Frame) !void {
+fn clearOnly(self: *Renderer, frame: Frame, output: rendering.RenderTarget) !void {
     const cmd = try frame.commandBuffer();
     cmd.beginRenderPass(.{
-        .color_attachments = &.{.{ .target = self.output, .clear_value = self.clear_color }},
+        .color_attachments = &.{.{ .target = output, .clear_value = self.clear_color }},
         .depth_stencil_attachment = null,
-        .size = try self.output.getSize(self.gpu),
+        .size = try output.getSize(self.gpu),
     }) catch |err| switch (err) {
         error.FailedToAcquireAttachment => return,
         else => return err,

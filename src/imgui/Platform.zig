@@ -6,26 +6,27 @@ const WindowSystem = core.WindowSystem;
 
 const Platform = @This();
 
-/// Feeds ImGui from the engine's window system: events in, display size and scale per frame, cursor
+/// Feeds ImGui from the output it is drawn on: events in, display size and scale per frame, cursor
 /// shape and clipboard out. No `imgui_impl_glfw`.
 ///
 /// **From the event stream, not a second set of window callbacks.** The stock GLFW backend installs
 /// its own callbacks on the native window, which would fight the engine's for the same window and
-/// tie the editor to GLFW. Everything ImGui needs is already an engine event or a window-system
-/// query, so this is a translation, and any window system the engine gains works here unchanged.
-window_system: WindowSystem.Context,
-window: WindowSystem.WindowHandle,
+/// tie the editor to GLFW. Everything ImGui needs is already an engine event or a query on the
+/// output, so this is a translation, and any host's output works here unchanged — a window, or a
+/// panel of another app's UI.
+output: WindowSystem.Output,
+clipboard: WindowSystem.Clipboard,
 /// The shape last set, so the window system is only asked when ImGui's choice changes.
 cursor: ?WindowSystem.CursorShape = null,
 cursor_hidden: bool = false,
 
 /// Must be called with an ImGui context current. Stores `self` as the clipboard user data, so it
 /// must not move afterwards — `Gui` holds it by value inside a heap allocation for that reason.
-pub fn init(window_system: WindowSystem.Context, window: WindowSystem.WindowHandle) Platform {
+pub fn init(output: WindowSystem.Output, clipboard: WindowSystem.Clipboard) Platform {
     const io = ig.getIO().?;
     io.backend_platform_name = "egg-9";
     io.backend_flags.has_mouse_cursors = true;
-    return .{ .window_system = window_system, .window = window };
+    return .{ .output = output, .clipboard = clipboard };
 }
 
 /// Point ImGui's clipboard hooks at this platform. Separate from `init` because it stores `self`'s
@@ -37,12 +38,12 @@ pub fn installClipboard(self: *Platform) void {
     platform_io.platform_set_clipboard_text_fn = &setClipboardText;
 }
 
-/// Hand ImGui one event. Events for other windows are ignored, so an app can forward everything.
+/// Hand ImGui one event. Events for other outputs are ignored, so an app can forward everything.
 pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
     const io = ig.getIO().?;
     switch (event) {
         .key => |key| {
-            if (!key.window.eql(self.window)) return;
+            if (!key.window.eql(self.output.id)) return;
             if (key.action == .repeat) return; // ImGui does its own repeat from held state.
             const down = key.action == .press;
             // Modifiers first, as ImGui asks: shortcuts read them when the key itself arrives.
@@ -54,11 +55,11 @@ pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
             if (imgui_key != .none) io.addKeyEvent(imgui_key, down);
         },
         .char_input => |char| {
-            if (!char.window.eql(self.window)) return;
+            if (!char.window.eql(self.output.id)) return;
             io.addInputCharacter(char.codepoint);
         },
         .mouse_button => |button| {
-            if (!button.window.eql(self.window)) return;
+            if (!button.window.eql(self.output.id)) return;
             const index: c_int = switch (button.button) {
                 .left => 0,
                 .right => 1,
@@ -72,15 +73,15 @@ pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
         },
         // Screen coordinates, which is the space `display_size` is in — see `newFrame`.
         .cursor_moved => |moved| {
-            if (!moved.window.eql(self.window)) return;
+            if (!moved.window.eql(self.output.id)) return;
             io.addMousePosEvent(moved.position.x, moved.position.y);
         },
         .scrolled => |scrolled| {
-            if (!scrolled.window.eql(self.window)) return;
+            if (!scrolled.window.eql(self.output.id)) return;
             io.addMouseWheelEvent(scrolled.delta.x, scrolled.delta.y);
         },
         .window_focus_changed => |focus| {
-            if (!focus.window.eql(self.window)) return;
+            if (!focus.window.eql(self.output.id)) return;
             io.addFocusEvent(focus.focused);
         },
         .window_quit, .window_resized, .window_content_scale_changed => {},
@@ -95,8 +96,8 @@ pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
 /// resizes, not screen-coordinate ones, and two queries cost nothing.
 pub fn newFrame(self: *Platform, dt: f32) !void {
     const io = ig.getIO().?;
-    const window_size = try self.window_system.windowSize(self.window);
-    const framebuffer_size = try self.window_system.framebufferSize(self.window);
+    const window_size = try self.output.windowSize();
+    const framebuffer_size = try self.output.framebufferSize();
     io.display_size = .{ .x = @floatFromInt(window_size.width), .y = @floatFromInt(window_size.height) };
     if (window_size.width > 0 and window_size.height > 0) {
         io.display_framebuffer_scale = .{
@@ -114,15 +115,15 @@ fn updateCursor(self: *Platform) !void {
     if (io.config_flags.no_mouse_cursor_change) return;
     const imgui_cursor = ig.getMouseCursor();
     if (imgui_cursor == .none or io.mouse_draw_cursor) {
-        if (!self.cursor_hidden) try self.window_system.setCursorMode(self.window, .hidden);
+        if (!self.cursor_hidden) try self.output.setCursorMode(.hidden);
         self.cursor_hidden = true;
         return;
     }
-    if (self.cursor_hidden) try self.window_system.setCursorMode(self.window, .normal);
+    if (self.cursor_hidden) try self.output.setCursorMode(.normal);
     self.cursor_hidden = false;
     const shape = cursorShape(imgui_cursor);
     if (self.cursor == shape) return;
-    try self.window_system.setCursorShape(self.window, shape);
+    try self.output.setCursorShape(shape);
     self.cursor = shape;
 }
 
@@ -144,14 +145,14 @@ fn cursorShape(cursor: ig.MouseCursor) WindowSystem.CursorShape {
 fn getClipboardText(ctx: ?*ig.Context) callconv(.c) [*c]const u8 {
     _ = ctx;
     const self: *Platform = @ptrCast(@alignCast(ig.getPlatformIO().?.platform_clipboard_user_data));
-    const text = self.window_system.clipboardText(self.window) orelse return null;
+    const text = self.clipboard.text() orelse return null;
     return text.ptr;
 }
 
 fn setClipboardText(ctx: ?*ig.Context, text: [*c]const u8) callconv(.c) void {
     _ = ctx;
     const self: *Platform = @ptrCast(@alignCast(ig.getPlatformIO().?.platform_clipboard_user_data));
-    self.window_system.setClipboardText(self.window, std.mem.span(text));
+    self.clipboard.setText(std.mem.span(text));
 }
 
 /// The engine's positional key as ImGui's. ImGui's keys are positional too (`a` is the key in the A

@@ -90,12 +90,12 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
     const ini_path = layoutFile(ctx);
     errdefer if (ini_path) |path| ctx.allocator.free(path);
 
+    const clipboard: engine.WindowSystem.Clipboard = .{ .window_system = ctx.windowSystem(), .window = window };
     // The only thing drawing to the surface, so it clears it; the scene is an image in a window.
     const gui = try imgui.Gui.create(ctx.allocator, .{
-        .window_system = ctx.windowSystem(),
-        .window = window,
+        .output = ctx.present().output(window),
+        .clipboard = clipboard,
         .gpu = ctx.gpu(),
-        .output = .{ .surface = surface },
         .ini_path = ini_path,
         .clear_color = .{ .float = theme.background },
         .style = &theme.apply,
@@ -107,7 +107,7 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
     errdefer gui.destroy();
     // Dragging inside the viewport is the scene's — a pan, a box select — not a move of its window.
     ig.getIO().?.config_windows_move_from_title_bar_only = true;
-    const format = try gui.outputFormat();
+    const format = gui.outputFormat();
 
     var catalog = Catalog.read(ctx.allocator, ctx.io);
     errdefer catalog.deinit();
@@ -125,7 +125,7 @@ pub fn onInit(self: *Application, ctx: *RuntimeContext) !void {
     };
     // The parts point into `self` — the catalog, the status line, the tile edits — which is where it
     // lives (`application`'s in-place init).
-    try self.document.init(ctx.allocator, ctx.io, ctx.windowSystem(), window, ctx.assets(), &self.catalog, &self.status);
+    try self.document.init(ctx.allocator, ctx.io, clipboard, ctx.assets(), &self.catalog, &self.status);
     errdefer self.document.deinit();
     try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.status);
     errdefer self.view.deinit();

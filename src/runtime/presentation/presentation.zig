@@ -5,6 +5,7 @@
 const core = @import("core");
 const application = @import("application");
 const integration = @import("../Platform/integration.zig");
+const outputs = @import("outputs.zig");
 
 pub fn create(comptime Runtime: type, comptime config: application.Config, runtime: *Runtime) application.Presentation {
     if (config.gpu == null or !comptime config.gpu.?.enablePresentation() or config.window_system == null) {
@@ -21,7 +22,12 @@ fn Adapter(comptime Runtime: type, comptime config: application.Config) type {
         const vtab = application.Presentation.VTab{
             .createSurfaceForWindow = &createSurfaceForWindow,
             .destroySurface = &destroySurface,
+            .output = &output,
         };
+
+        fn output(ctx: *anyopaque, window_handle: core.WindowSystem.WindowHandle) core.WindowSystem.Output {
+            return outputs.output(Runtime, @ptrCast(@alignCast(ctx)), window_handle);
+        }
 
         fn createSurfaceForWindow(
             ctx: *anyopaque,

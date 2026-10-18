@@ -73,7 +73,7 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
-    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output }, .{});
+    var renderer = try imgui.Renderer.init(allocator, gpu, output_desc.format.color, .{});
     defer renderer.deinit();
 
     for (0..frames) |frame_number| {
@@ -93,7 +93,7 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
             .size = size,
         });
         cmd.endRenderPass();
-        try renderer.render(frame, ig.getDrawData().?);
+        try renderer.render(frame, ig.getDrawData().?, .{ .offscreen = output });
         if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
         try backend.endRendering();
         try backend.submit();
@@ -138,7 +138,7 @@ fn expectImage(comptime frames: u32) !void {
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
-    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output }, .{});
+    var renderer = try imgui.Renderer.init(allocator, gpu, output_desc.format.color, .{});
     defer renderer.deinit();
 
     for (0..frames) |frame_number| {
@@ -165,7 +165,7 @@ fn expectImage(comptime frames: u32) !void {
             .size = size,
         });
         cmd.endRenderPass();
-        try renderer.render(frame, ig.getDrawData().?);
+        try renderer.render(frame, ig.getDrawData().?, .{ .offscreen = output });
         if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
         try backend.endRendering();
         try backend.submit();
@@ -202,7 +202,7 @@ test "an app image is sampled with the app's filter, and nearest keeps a texel b
     defer gpu.destroyTexture(texture);
     try gpu.uploadTextureSlice(texture, .{ .size = .{ .width = 2, .height = 1 } }, &.{ 255, 0, 0, 255, 0, 0, 255, 255 });
 
-    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output }, .{ .image_filter = .nearest });
+    var renderer = try imgui.Renderer.init(allocator, gpu, output_desc.format.color, .{ .image_filter = .nearest });
     defer renderer.deinit();
 
     ig.newFrame();
@@ -220,7 +220,7 @@ test "an app image is sampled with the app's filter, and nearest keeps a texel b
         .size = size,
     });
     cmd.endRenderPass();
-    try renderer.render(frame, ig.getDrawData().?);
+    try renderer.render(frame, ig.getDrawData().?, .{ .offscreen = output });
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
     try backend.submit();
@@ -254,7 +254,7 @@ test "an output the UI is told to clear is cleared before it is drawn" {
     defer gpu.destroyBuffer(readback);
 
     // Linear (0, 0.2158, 1), which encodes to (0, 128, 255).
-    var renderer = try imgui.Renderer.init(allocator, gpu, .{ .offscreen = output }, .{ .clear_color = .{ .float = .{ 0, 0.2158, 1, 1 } } });
+    var renderer = try imgui.Renderer.init(allocator, gpu, output_desc.format.color, .{ .clear_color = .{ .float = .{ 0, 0.2158, 1, 1 } } });
     defer renderer.deinit();
 
     ig.newFrame();
@@ -271,7 +271,7 @@ test "an output the UI is told to clear is cleared before it is drawn" {
         .size = size,
     });
     cmd.endRenderPass();
-    try renderer.render(frame, ig.getDrawData().?);
+    try renderer.render(frame, ig.getDrawData().?, .{ .offscreen = output });
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
     try backend.submit();

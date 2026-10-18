@@ -12,7 +12,7 @@ const rendering = core.rendering;
 
 const Gui = @This();
 
-/// Dear ImGui on one window: the ImGui context, the `Platform` feeding it, and the `Renderer` drawing
+/// Dear ImGui on one output: the ImGui context, the `Platform` feeding it, and the `Renderer` drawing
 /// it. One `create`, one event forward, `newFrame` before the UI code, `render` after.
 ///
 /// **Heap-allocated**, because `Platform` hands ImGui its own address as clipboard user data, and a
@@ -31,11 +31,11 @@ renderer: Renderer,
 base_style: ig.Style,
 
 pub const Desc = struct {
-    window_system: WindowSystem.Context,
-    window: WindowSystem.WindowHandle,
+    /// Where the UI is drawn and its events come from — normally the app's output, drawn after the
+    /// scene (`Renderer2D.render`). Its target is asked for each frame.
+    output: WindowSystem.Output,
+    clipboard: WindowSystem.Clipboard,
     gpu: Gpu.Context,
-    /// Where the UI is drawn — normally the window's surface, after the scene (`Renderer2D.render`).
-    output: rendering.RenderTarget,
     /// Where ImGui keeps window positions and docking layout between runs, or `null` for none.
     /// `null` by default: a file written into the working directory by a library is a surprise.
     ini_path: ?[:0]const u8 = null,
@@ -81,14 +81,18 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
 
     if (desc.font) |font| try loadFont(font);
 
+    const format = switch (try (try desc.output.target()).getFormat(desc.gpu)) {
+        .color => |color| color,
+        else => return error.UnsupportedRenderTargetFormat,
+    };
     self.* = .{
         .allocator = allocator,
         .context = context,
-        .platform = .init(desc.window_system, desc.window),
-        .renderer = try .init(allocator, desc.gpu, desc.output, .{ .image_filter = desc.image_filter, .clear_color = desc.clear_color }),
+        .platform = .init(desc.output, desc.clipboard),
+        .renderer = try .init(allocator, desc.gpu, format, .{ .image_filter = desc.image_filter, .clear_color = desc.clear_color }),
         .base_style = baseStyle(desc.style),
     };
-    self.applyScale(try desc.window_system.contentScale(desc.window));
+    self.applyScale(try desc.output.contentScale());
     self.platform.installClipboard();
     return self;
 }
@@ -103,7 +107,7 @@ pub fn destroy(self: *Gui) void {
 pub fn handleEvent(self: *Gui, event: WindowSystem.Event) void {
     switch (event) {
         .window_content_scale_changed => |changed| {
-            if (changed.window.eql(self.platform.window)) self.applyScale(changed.scale);
+            if (changed.window.eql(self.platform.output.id)) self.applyScale(changed.scale);
         },
         else => self.platform.handleEvent(event),
     }
@@ -143,7 +147,7 @@ pub fn newFrame(self: *Gui, dt: f32) !void {
 /// Finish the UI frame and record it into `frame`, over whatever the output already holds.
 pub fn render(self: *Gui, frame: rendering.Frame) !void {
     ig.render();
-    try self.renderer.render(frame, ig.getDrawData().?);
+    try self.renderer.render(frame, ig.getDrawData().?, try self.platform.output.target());
 }
 
 /// An id for an engine texture in ImGui's draw data. See `Renderer.textureId`.
@@ -207,11 +211,8 @@ pub fn imageRef(self: *Gui, target: Gpu.OffscreenTarget.Handle) ig.TextureRef {
 }
 
 /// The colour format the UI is drawn in — what an offscreen target shown with `imageRef` should match.
-pub fn outputFormat(self: *const Gui) !Gpu.Format.Color {
-    return switch (try self.renderer.output.getFormat(self.renderer.gpu)) {
-        .color => |color| color,
-        else => error.UnsupportedRenderTargetFormat,
-    };
+pub fn outputFormat(self: *const Gui) Gpu.Format.Color {
+    return self.renderer.format;
 }
 
 /// Sizes and fonts scaled for a display. `FontScaleDpi` makes 1.92 rasterize glyphs at the display's

@@ -29,7 +29,14 @@ pub fn destroySurface(self: Presentation, surface_handle: SurfaceHandle) void {
     self.vtab.destroySurface(self.ctx, surface_handle);
 }
 
+/// `window` and the surface made for it, as an output — what `imgui.Gui` draws on and reads its
+/// window through.
+pub fn output(self: Presentation, window_handle: WindowHandle) WindowSystem.Output {
+    return self.vtab.output(self.ctx, window_handle);
+}
+
 pub const VTab = struct {
     createSurfaceForWindow: *const fn (*anyopaque, WindowHandle, SurfaceHandle) anyerror!void,
     destroySurface: *const fn (*anyopaque, SurfaceHandle) void,
+    output: *const fn (*anyopaque, WindowHandle) WindowSystem.Output,
 };

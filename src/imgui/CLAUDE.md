@@ -11,6 +11,13 @@ first user; any app may import it.
   window-system queries instead, and `Renderer` draws on `Gpu.Context`. Every window-system
   capability ImGui needed and the engine lacked — framebuffer vs window size, content scale, cursor
   shapes, the clipboard — was added to `WindowSystem.Context` as a general feature, not here.
+- **`Gui` draws on a `core.WindowSystem.Output` and reads its window through it** — sizes, scale,
+  cursor — with a `Clipboard` beside it, rather than on a window handle and the window system. So the
+  UI runs on whatever its host provides: a window, or a panel of another app's UI. **The renderer is
+  handed its output each frame** (`Renderer.render(frame, draw_data, output)`), as `Renderer2D` is,
+  and built for a colour format rather than a target: a host may replace the target behind an output,
+  and a target kept from `init` would name a destroyed image. An output in another format is
+  `error.OutputFormatChanged`, since the pipeline is built for one.
 - **`Gui` is the app-facing type**: context + platform + renderer, heap-allocated because `Platform`
   gives ImGui its own address as clipboard user data. One per process — ImGui's current context is a
   global, and `create` refuses a second rather than letting two share it silently.

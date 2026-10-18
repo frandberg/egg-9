@@ -28,8 +28,8 @@ const Document = @This();
 
 allocator: std.mem.Allocator,
 io: std.Io,
-/// The window whose system clipboard copied entities go through.
-system_clipboard: struct { window_system: engine.WindowSystem.Context, window: engine.WindowSystem.WindowHandle },
+/// The system clipboard, which copied entities go through.
+system_clipboard: engine.WindowSystem.Clipboard,
 /// Where each tilemap's source is: the game's registry.
 catalog: *const Catalog,
 status: *Status,
@@ -57,8 +57,7 @@ pub fn init(
     self: *Document,
     allocator: std.mem.Allocator,
     io: std.Io,
-    window_system: engine.WindowSystem.Context,
-    window: engine.WindowSystem.WindowHandle,
+    system_clipboard: engine.WindowSystem.Clipboard,
     assets: engine.Assets,
     catalog: *const Catalog,
     status: *Status,
@@ -69,7 +68,7 @@ pub fn init(
     self.* = .{
         .allocator = allocator,
         .io = io,
-        .system_clipboard = .{ .window_system = window_system, .window = window },
+        .system_clipboard = system_clipboard,
         .catalog = catalog,
         .status = status,
         .scene = scene,
@@ -98,7 +97,7 @@ pub fn copySelection(self: *Document) !void {
     if (self.selection.count() == 0) return;
     const text = try clipboard.fragment(Scene, self.allocator, &self.scene, self.selection.uuids());
     defer self.allocator.free(text);
-    self.system_clipboard.window_system.setClipboardText(self.system_clipboard.window, text);
+    self.system_clipboard.setText(text);
     self.status.set("copied {d} entities", .{self.selection.count()});
 }
 
@@ -109,7 +108,7 @@ pub fn cutSelection(self: *Document) !void {
 
 pub fn pasteClipboard(self: *Document) !void {
     // Valid until the next clipboard call, so used before anything else touches it.
-    const text = self.system_clipboard.window_system.clipboardText(self.system_clipboard.window) orelse return;
+    const text = self.system_clipboard.text() orelse return;
     try self.insertFragment(text, "pasted");
 }
 

@@ -4,6 +4,10 @@ const cursor = @import("cursor.zig");
 
 pub const Context = @import("Context.zig");
 pub const Event = event.Event;
+/// A place an app draws, as its host provides it. See the file.
+pub const Output = @import("Output.zig");
+/// The system clipboard's text.
+pub const Clipboard = @import("Clipboard.zig");
 
 pub const WindowHandle = window.Handle;
 pub const WindowSpec = window.Spec;
