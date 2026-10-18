@@ -5,7 +5,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const TileEdits = @import("TileEdits.zig");
 
-const EntityUuid = engine.scene.EntityUuid;
+const EntityUuid = engine.asset.EntityUuid;
 
 /// The undo history of a `Scene(Components)`.
 ///

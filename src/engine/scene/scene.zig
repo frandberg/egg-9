@@ -59,15 +59,11 @@ pub const eql = values.eql;
 /// added at run time, or a variant switched to, starts as; see `values.zig`.
 pub const defaultValue = values.defaultValue;
 
-/// An authored entity's identity, and how authored data refers to an entity — in memory and on disk.
-pub const EntityUuid = utils.Uuid(.entity);
+const EntityUuid = asset.EntityUuid;
 
-/// The `"format"` every scene file carries, so a file that is merely JSON is rejected by name.
-pub const format_name = "egg9.scene";
-/// The engine's format version: 2 since entities became components. A game's own schema is not
-/// versioned here — it evolves through component and field names and defaults, which is what
-/// `load`'s missing/unknown rules are for.
-pub const format_version = 2;
+/// The envelope's name and version, defined where the build can read them too (`asset.scene`).
+const format_name = asset.scene.format_name;
+const format_version = asset.scene.format_version;
 
 /// Where an entity is, which way it turns and how large it is: the engine's standard placement
 /// component. `z` is depth — farther is larger, and `Renderer2D` draws farthest first.

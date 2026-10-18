@@ -9,7 +9,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 
-const EntityUuid = engine.scene.EntityUuid;
+const EntityUuid = engine.asset.EntityUuid;
 
 /// The entities `uuids` of `scene` as a scene file, zero-terminated for the system clipboard. Caller
 /// owns it.

@@ -8,7 +8,7 @@
 const std = @import("std");
 const utils = @import("utils");
 const serialize = @import("serialize.zig");
-const EntityUuid = @import("scene.zig").EntityUuid;
+const EntityUuid = @import("asset").EntityUuid;
 
 /// Whether two authored values hold the same data.
 ///

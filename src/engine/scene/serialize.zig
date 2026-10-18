@@ -53,7 +53,7 @@ const std = @import("std");
 const utils = @import("utils");
 const scene = @import("scene.zig");
 
-const EntityUuid = scene.EntityUuid;
+const EntityUuid = @import("asset").EntityUuid;
 
 pub const WriteError = std.json.Stringify.Error || error{ NonFiniteFloat, InvalidUtf8 };
 

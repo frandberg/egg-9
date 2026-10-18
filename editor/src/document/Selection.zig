@@ -7,7 +7,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 
-const EntityUuid = engine.scene.EntityUuid;
+const EntityUuid = engine.asset.EntityUuid;
 
 const Selection = @This();
 

@@ -19,7 +19,8 @@ pub const shader = format.shader;
 pub const texture = format.texture;
 /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
 pub const atlas = format.atlas;
-/// Authored entities. Only the empty metadata is here; the format itself is `engine.scene`'s.
+/// Authored entities: the empty metadata, the envelope and the entities' names. Their components are
+/// `engine.scene`'s.
 pub const scene = format.scene;
 /// A grid of atlas sprites — format, parser and writer.
 pub const tilemap = format.tilemap;
@@ -42,6 +43,8 @@ pub const ShaderHandle = handle.ShaderHandle;
 pub const AtlasHandle = handle.AtlasHandle;
 pub const SceneHandle = handle.SceneHandle;
 pub const TilemapHandle = handle.TilemapHandle;
+/// An authored entity's identity in a scene file. See `handle.zig`.
+pub const EntityUuid = handle.EntityUuid;
 
 /// Hand-authored, committed: the source assets a project has.
 pub const Registry = @import("registry.zig");

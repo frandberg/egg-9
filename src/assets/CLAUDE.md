@@ -32,14 +32,23 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   built from it (`Handle.fromUuid`), which exist for type safety at *use* sites rather than in the file format;
   per-kind `MetaData` (`shader.zig`: stage/entry_point; `texture.zig` and `atlas.zig`: color_space;
   `scene.zig` and `tilemap.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
-- **A scene is an asset copied as authored, and its metadata is empty on purpose.** The format —
-  `{"format":"egg9.scene",…}` — belongs to `engine.scene`, which reads it; the asset pipeline only
-  registers, copies and names the file, and the game reads it as bytes through
-  `Assets.loadScene`/`sceneBytes`.
-  - **The build does not check a scene's contents.** `format/` is pure `std` and cannot import
+- **A scene is an asset copied as authored, and its metadata is empty on purpose.** Its components
+  belong to `engine.scene`, which reads them; the asset pipeline registers, copies and names the
+  file, and the game reads it as bytes through `Assets.loadScene`/`sceneBytes`.
+  - **The envelope and the entities' names are here (`format/scene.zig`); the components are not.**
+    `format_name` and `format_version` moved here from `engine.scene`, which now uses them, so the one
+    definition is one the build can see too. `entityNames` reads the envelope and each entity's uuid
+    and `name` — nothing else — for the build to generate a constant per named entity, and
+    `nameProblem` is the one statement of the rule that a name is one entity's and never empty, which
+    `engine.authoring` applies to a scene in memory. The key `name_component` is checked against the
+    engine's component at compile time.
+  - **The build does not check a scene's components.** `format/` is pure `std` and cannot import
     `engine.scene`, and restating the check here would be a second definition of the format. A
-    malformed scene fails at `Scene.parse`, whose `Diagnostics` names the field and entity — a better
-    error than the build could give, since only the game's authored type knows what the fields are.
+    malformed component fails at `Scene.parse`, whose `Diagnostics` names the field and entity — a
+    better error than the build could give.
+  - **`EntityUuid` is here too** (`handle.zig`, beside the asset handles): an authored entity's
+    identity is the scene format's vocabulary, as an asset's `Uuid` is the registry's, and the
+    generated entity names import only this module. It was `engine.scene.EntityUuid`.
   - **Empty rather than speculative**, because the two directions are not symmetric: adding a field
     later costs nothing, removing one breaks every registry that carries it (see `Registry.parse`
     below). `{"scene": {}}` is what an entry looks like, pinned by the registry round-trip test.

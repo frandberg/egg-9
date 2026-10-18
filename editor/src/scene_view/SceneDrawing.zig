@@ -32,7 +32,7 @@ const Sprite = engine.renderer2d.sprite.Sprite;
 const tilemaps = engine.renderer2d.tilemap;
 const physics = engine.physics;
 
-const EntityUuid = scene.EntityUuid;
+const EntityUuid = engine.asset.EntityUuid;
 const Tilemap = tilemaps.Tilemap;
 const TilemapCollider = physics.tilemap.TilemapCollider;
 

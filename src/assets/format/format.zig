@@ -29,7 +29,8 @@ pub const shader = @import("shader.zig");
 pub const texture = @import("texture.zig");
 /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
 pub const atlas = @import("atlas.zig");
-/// Authored entities. Only the (empty) metadata lives here; the format itself is `engine.scene`'s.
+/// Authored entities: the (empty) metadata, the envelope and the entities' names. Their components
+/// are `engine.scene`'s.
 pub const scene = @import("scene.zig");
 /// A grid of atlas sprites, with a palette and per-tile solidity.
 pub const tilemap = @import("tilemap.zig");
@@ -63,4 +64,5 @@ test {
     _ = @import("spec.zig");
     _ = @import("atlas.zig");
     _ = @import("tilemap.zig");
+    _ = @import("scene.zig");
 }

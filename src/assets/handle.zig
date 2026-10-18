@@ -28,6 +28,12 @@ pub const AtlasHandle = utils.Uuid(.atlas_asset);
 pub const SceneHandle = utils.Uuid(.scene_asset);
 pub const TilemapHandle = utils.Uuid(.tilemap_asset);
 
+/// An authored entity's identity in a scene file, and how authored data refers to an entity — in
+/// memory and on disk. Not an asset, but the scene format's own vocabulary, as `Uuid` is the
+/// registry's: here rather than in `engine.scene` so what reads a scene file without the engine — the
+/// generated entity names, which import only this module — can name it.
+pub const EntityUuid = utils.Uuid(.entity);
+
 pub const Handle = union(Kind) {
     texture: TextureHandle,
     shader: ShaderHandle,

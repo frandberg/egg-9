@@ -11,7 +11,7 @@ const utils = @import("utils");
 const scene = @import("scene.zig");
 
 const testing = std.testing;
-const EntityUuid = scene.EntityUuid;
+const EntityUuid = asset.EntityUuid;
 
 /// A readable, valid v4 uuid ending in `n`, so expected files can be written by hand.
 fn uuid(n: u8) EntityUuid {

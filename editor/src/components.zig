@@ -23,7 +23,7 @@ comptime {
 pub const Components = Game.Components;
 pub const Scene = engine.scene.Scene(Components);
 pub const Entity = Scene.Entity;
-pub const EntityUuid = engine.scene.EntityUuid;
+pub const EntityUuid = engine.asset.EntityUuid;
 
 /// The engine components the editor knows how to draw and edit. Transform and sprite are required:
 /// without them the editor has nothing to show. The rest are shown when the game has them.
