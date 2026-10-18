@@ -1,6 +1,6 @@
 #version 450
 // Vertex pulling: no vertex or index buffer is bound. Each quad is one `Quad` record in a storage
-// buffer that `BatchRenderer` rewrites every frame, reached through its GPU address pushed as a
+// buffer that the sprite pass rewrites every frame, reached through its GPU address pushed as a
 // constant — so the per-frame-slot buffer needs no descriptor, which would have to be rewritten per
 // frame. `Features.buffer_device_address` in `vulkan/core.zig` is what guarantees the device honours
 // this.
@@ -58,7 +58,7 @@ void main() {
   Quad quad = push_constants.quads.quads[quad_index];
 
   vec2 local = corner_positions[corner];
-  // Every vertex of a quad lands on exactly `origin.z`, which is what `BatchRenderer` sorts by — the
+  // Every vertex of a quad lands on exactly `origin.z`, which is what the sprite pass sorts by — the
   // sort and the depth test cannot disagree.
   vec3 world = vec3(quad.axes.xy * local.x + quad.axes.zw * local.y, 0.0) + quad.origin;
 

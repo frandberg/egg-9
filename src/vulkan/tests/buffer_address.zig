@@ -1,6 +1,6 @@
 //! Buffer device addresses: which buffers have one, and which address a frame is handed.
 //!
-//! That the GPU actually *reads* through one is the golden test's job — `BatchRenderer` pulls every
+//! That the GPU actually *reads* through one is the golden test's job — the sprite pass pulls every
 //! quad through an address, so a wrong one is a wrong picture there. Its depth-3 case draws a decoy
 //! in earlier slots, which is what catches a frame handed another slot's address. These pin the
 //! bookkeeping under it, which has no picture to be wrong in.

@@ -166,9 +166,9 @@ pub fn echoEntry(ctx: Context, entry: asset.Registry.Entry, verb: []const u8) !v
                 const value = @field(metadata, field_name);
                 // This switch must cover every type `args.parseValue` accepts, or a metadata field
                 // of a newly supported type parses fine and then fails to compile *here*. It did:
-                // `bool` and `int` were accepted there and formatted `{s}` here, so the
-                // `generate_mipmaps: bool` field that `format/texture.zig` anticipates was a build
-                // break waiting to happen. Keep the two in step.
+                // `bool` and `int` were accepted there and formatted `{s}` here, so a `bool` field —
+                // `mipmaps`, as `format/texture.zig` has now — was a build break waiting to happen.
+                // Keep the two in step.
                 switch (@typeInfo(FieldType)) {
                     .@"enum" => try w.print("  {s: <16} {t}\n", .{ field_name, value }),
                     .bool => try w.print("  {s: <16} {}\n", .{ field_name, value }),

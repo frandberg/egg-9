@@ -19,9 +19,8 @@ const texture = @import("texture.zig");
 
 /// What `registry.json` stores for an atlas entry. The regions live in the layout file the entry's
 /// `source_path` names, not here — a central registry is the wrong home for bulk per-asset data,
-/// and no engine puts it there.
-///
-/// No `usage` field, unlike `texture.MetaData`: an atlas page is colour by definition.
+/// and no engine puts it there. The fields are an image's (`texture.MetaData`): a page is an image,
+/// mipped only as deep as its padding allows (`countMipLevels`).
 pub const MetaData = struct {
     color_space: texture.ColorSpace = .linear,
     /// Atlas pixels per world unit — the scale every sprite of it is drawn at. See `texture.MetaData`.
@@ -268,8 +267,8 @@ test "a rotated frame's footprint is its frame transposed" {
     const layout = try parse(arena.allocator(), test_layout_json);
 
     // The convention this engine picks: `frame.w/h` are the *unrotated* dimensions, so the pixels
-    // occupy h x w in the page. Swapping these is the failure the sandbox's asymmetric rotated
-    // sprite is shaped to make visible.
+    // occupy h x w in the page. Swapping these is the failure the asymmetric rotated frame in
+    // `src/core/assets/frame_shapes_test_atlas.json` is shaped to make visible.
     try std.testing.expectEqual(Size{ .w = 30, .h = 30 }, layout.frames[0].pageFootprint());
     try std.testing.expectEqual(Size{ .w = 20, .h = 10 }, layout.frames[1].pageFootprint());
 }

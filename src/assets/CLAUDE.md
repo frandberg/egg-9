@@ -30,8 +30,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - `Kind` (texture/shader/atlas/scene/tilemap/prefab); `Uuid` (a kind-less asset id, what the file format stores)
   and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/`SceneHandle`/`TilemapHandle`/`PrefabHandle`
   built from it (`Handle.fromUuid`), which exist for type safety at *use* sites rather than in the file format;
-  per-kind `MetaData` (`shader.zig`: stage/entry_point; `texture.zig` and `AtlasLayout.zig`: color_space;
-  `scene.zig`, `Tilemap.zig` and `prefab.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
+  per-kind `MetaData` (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: colour
+  space, pixels per unit, filter and mipmaps; `scene.zig`, `Tilemap.zig` and `prefab.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
 - **A prefab is a scene file holding exactly one entity**, registered as a kind of its own
   (`asset-reg -- add --prefab=prefabs/coin.json`), copied as authored to `prefabs/`, and read as bytes
   (`Assets.loadPrefab`/`prefabBytes`). The format is the scene's, so there is nothing here to parse or
@@ -186,7 +186,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   restriction is the point — **the path you type is the path stored, verbatim**, so there is no
   relativization, no `std.fs.path.relative`, and nothing that can disagree with itself.
   - That is why the asset tree sits *beside* `registry.json` (`sandbox/assets/{registry.json,
-    textures/, shaders/, atlases/, scenes/}`) rather than under a `src/` level. The alternative was
+    textures/, atlases/, scenes/, tilemaps/, prefabs/}`) rather than under a `src/` level. The alternative was
     prefixing every `source_path` with `src/`; moving the tree instead left the committed registry
     byte-identical.
   - It also removed `AssetInfo`'s `root`/`source_root_path` pair, which the root `CLAUDE.md` used
@@ -217,15 +217,15 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     then extend `validate` to check it resolves, is the right kind, and forms no cycle.
 - `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
   and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` /
-  `scenes/<name>` scheme lives in `format/artifact_path.zig` (`artifactPath`) — **the single
-  definition**, called both
+  `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` scheme lives in `format/artifact_path.zig`
+  (`artifactPath`), beside `manifest_file_name` — **the single definition**, called both
   when writing `manifest.json` and when deciding where the build writes artifacts, so the two
   cannot drift. It sits in `format/` rather than here because the build needs it and cannot import
   this file.
   - `atlasPagePath` is in the same file for the same reason, and because the rule it encodes —
     the page image sits beside its layout, named by `meta.image` — has three callers that must
     agree: the build copying the page beside the layout artifact, the build resolving the page's
-    *source*, and `AssetManager` deriving the page from `Entry.artifact_path` at load time. It was
+    *source*, and the asset manager deriving the page from `Entry.artifact_path` at load time. It was
     written out twice before, in the build and in the loader.
   - **`fromRegistry` takes an `artifact_root: ?[]const u8`**, and that is what lets a default
     build install `manifest.json` without the artifacts beside it: `null` leaves paths relative

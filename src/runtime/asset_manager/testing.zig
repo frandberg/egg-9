@@ -47,7 +47,7 @@ const registry_json =
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
-/// scene and tilemap it names. Returns the root's path relative to the working directory, which is where
+/// two scenes, the tilemap and the prefab it names. Returns the root's path relative to the working directory, which is where
 /// `std.testing.tmpDir` puts it.
 pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]const u8 {
     const registry = try asset.Registry.parse(arena, registry_json);

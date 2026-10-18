@@ -64,7 +64,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   restated `application.*`, under neither spelling read by anything. `asset` is snake_case because
   it has no top-level fields, which is the root `CLAUDE.md`'s own test for a namespace.
 - **The root namespace mirrors the tree** (root `CLAUDE.md`, Structure): the lower modules a game
-  uses, forwarded whole (`math`, `utils`, `asset`); `core`'s vocabulary by its own namespaces (`Gpu`,
+  uses — `math` and `utils` forwarded whole, `asset` curated to what a game reads (its handles, kinds
+  and the formats an app parses: `AtlasLayout`, `Tilemap`, shader and texture metadata); `core`'s vocabulary by its own namespaces (`Gpu`,
   `rendering`, `WindowSystem`, `Input`, `InputState`, `Assets`); and one entry per system. **A
   reduction:** it also held `Color`, `Frame`, `CommandBuffer` and `Atlas` flat beside the namespaces
   that hold them, `utils`' `SlotMap`, `SlotHandle`, `BoundedArray` and `BoundedString` loose, and
@@ -1071,8 +1072,8 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
 - **A game's live entities go in a `SlotMap(.entity, Live)` if it likes** — `utils`' generational
   container, re-exported. Optional, opted into by using it, like `Renderer2D`, and never in
   `src/runtime/`: the runtime runs the loop and knows no entity type.
-- **One container, where there were three — a merge.** This directory was `entities/`, holding
-  `EntityStore`; the physics world kept its bodies in one behind a `BodyHandle` with conversions
+- **One container, where there were three — a merge.** The engine had an `EntityStore` for live
+  entities (in an `entities/` directory that is the authored store's now); the physics world kept its bodies in one behind a `BodyHandle` with conversions
   both ways, and the Vulkan backend's staged writes had a third, written out by hand. A tag on the
   handle type (`SlotHandle(.entity)`, `.body`, `.gpu_write`) gives each its own handle type with one
   implementation. Its free slots are threaded through themselves, so removing never allocates —

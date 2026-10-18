@@ -117,11 +117,12 @@ second artifact-path scheme.
   artifacts exist or what they're named.
 - `assetNames` renders a Zig file of kind-typed handle constants
   (`pub const test_texture: asset.TextureHandle = .fromInt(0x…);`) and returns it as a
-  `LazyPath`; the sandbox makes it **one** `asset_names` module, imported by both its game and its
-  program (`sandbox/build.zig`), so renaming or deleting an asset breaks the build instead of failing
-  at run time. One module, never an `addAnonymousImport` on each importer: two anonymous imports of
-  one generated file are two modules with one root file, a compile error in any compilation that
-  reaches both — which the editor's does, through the game. Kind-typed rather
+  `LazyPath`; the sandbox makes it **one** `asset_names` module, imported by its game
+  (`sandbox/build.zig`), so renaming or deleting an asset breaks the build instead of failing at run
+  time. One module, never an `addAnonymousImport` on each importer: two anonymous imports of one
+  generated file are two modules with one root file, a compile error in any compilation that reaches
+  both — as the game's and its program's did while both imported it, in the editor's compilation,
+  which reaches the game. Kind-typed rather
   than the `Handle` union, so names pass straight into `Assets.texture`/`shaderCode` and using a
   shader name where a texture is wanted is a compile error. Lives here, **not** in `src/assets/`:
   nothing at runtime consumes it, unlike the registry and manifest formats. The generated file
@@ -212,7 +213,7 @@ compile error: each is an invariant a copied line silently violates.
   `single_threaded`, `strip`, `sanitize_thread`, … — so adding one to the template without adding it
   to the clone means the app silently builds with the default. This is the remaining hazard, smaller
   than the one it replaced: a wrong-codegen risk on a future edit rather than a silent clobber today.
-  - Cloning rather than rebuilding by name is forced: seven of the eight imports are `addModule`'d in
+  - Cloning rather than rebuilding by name is forced: eight of the nine imports are `addModule`'d in
     the engine and live in `engine_builder.modules`, but `zigimg` belongs to the zigimg
     *dependency's* builder and is not registered there. Copying `import_table` is the only route
     that gets all of them, and it needs nothing a consumer lacks.
@@ -221,7 +222,7 @@ compile error: each is an invariant a copied line silently violates.
   was actually built for — so shaders could be compiled `--debug` against a `ReleaseFast` binary,
   and a macOS bundle could have been wrapped around a Linux executable. Both are now read through
   the exe, which also makes `install.zig`'s configure-time platform check and
-  `vulkan/Loader.zig`'s compile-time `builtin.os.tag` the same value by construction.
+  `vulkan/device/Loader.zig`'s compile-time `builtin.os.tag` the same value by construction.
 - **Build tools must be host-targeted.** `mr_glsl`, `asset_tool` (with its `clap`) and vulkan-zig's
   generator are
   built with `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's

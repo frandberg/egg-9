@@ -37,7 +37,8 @@ implements.
   - `platformer` (atlas) and `bg_sky`/`bg_hills_far`/`bg_hills_near` (textures) are the art —
     placeholder pixel art, see below.
   - `level` is the scene; `ground`, `platforms` and `grass` are tilemaps, each pointed at by the
-    scene entity of the same name.
+    scene entity tagged the same; `coin` and `crate` are prefabs, the level's coins and crates their
+    instances.
   - The atlas and the textures declare `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
     why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
 - **The art is placeholder pixel art, committed as files**: the atlas PNG and its Aseprite-array JSON,
@@ -102,7 +103,8 @@ implements.
   visible top edge. Running through the level, with the camera following, is the parallax check.
 - **The scene is data: `assets/scenes/level.json`, which the game loads in `onInit`** — an asset like
   any other; the editor serves its unsaved edits under the same handle while it plays. The file holds
-  the engine's *components* — every entity a `name`, every drawn one a `transform` and a `sprite`,
+  the engine's *components* — every entity a `tag`, the coins and crates a `prefab` (the rest of
+  what they have coming from it), every drawn one a `transform` and a `sprite`,
   some a `body`, the ground, the platforms and the foreground grass a `tilemap` each, and the ground
   and the platforms a `tilemap_collider` — and `Sprite` is the
   *live* type the frame works on, a fat struct: a resolved `Renderer2D.Quad` (or, for a tilemap's

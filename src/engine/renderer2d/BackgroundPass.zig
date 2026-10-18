@@ -184,7 +184,7 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
             },
         };
         try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
-        // Three vertices, no buffers: `fullscreen.vert`'s triangle, shared with `FullscreenPass`.
+        // Three vertices, no buffers: `fullscreen.vert`'s triangle, shared with the blit (`BlitPass`).
         try cmd_buffer.draw(3, 1, 0, 0);
     }
 }

@@ -150,9 +150,9 @@ Key pieces:
     slots and was never reachable, and bindless removed the padding. A real placeholder would be a
     deliberate addition with an accessor.
   - **Scenes follow the shader pattern: `loadScene` reads, `sceneBytes` hands back bytes.** Both work
-    without a GPU. Bytes, not a parsed scene, because `core` cannot see `engine.scene` and only the
-    game's components say what a scene's fields are — the game calls
-    `engine.scene.Scene.parse` on them. Bytes, not a `*std.Io.Reader`, because an accessor
+    without a GPU. Bytes, not a parsed scene, because `core` cannot see `engine.scene`, whose
+    components are what a scene's fields are — an app calls `engine.scene.loadAsset`, or
+    `Scene.parse` on the bytes. Bytes, not a `*std.Io.Reader`, because an accessor
     that may be called any number of times must not hand out a shared, stateful cursor. `parse`
     copies everything it needs, so a game can `unload` the bytes straight after; they stay resident
     otherwise, like shader code, for a re-parse or a later hot-reload.
@@ -203,7 +203,7 @@ Key pieces:
 - `rendering/` — the frame-scoped recording API (a move: it was `renderer/`, which said nothing of
   recording and read as a renderer). `rendering.zig` is the namespace; `Renderer` is
   **gone**, replaced by two types:
-  - `Frame` is what `on_render` receives. Its only job is `commandBuffer()`, which vends a
+  - `Frame` is what `onRender` receives. Its only job is `commandBuffer()`, which vends a
     buffer that is already recording. **The app never submits** — the runtime submits every buffer
     vended in a frame, in the order they were vended. It takes **no pool** — see `gpu/` above;
     a compute or transfer family would arrive as an explicit overload beside it rather than by
@@ -298,9 +298,11 @@ Key pieces:
     leaves a key down beneath for good. It was written twice — `Gui.captures` and the editor's routing
     to the game it plays — and the copies disagreed only on window events, which a fold ignores. Tested
     here, each case inverted (releases gated, text ungated, the wheel by the keyboard, moves gated).
-  - **`processEvents` clears the per-frame state before draining events, never after.** Inverted,
-    every edge query and delta describes the previous frame, which presents as input lag and is
-    near-impossible to trace back here.
+  - **The per-frame state is cleared after a step's update and before the next events are drained**
+    (`beginFrame`, which `application.Hosted` calls after each tick, paused or not), never between the
+    drain and the update. Inverted, every edge query and delta describes the previous frame, which
+    presents as input lag and is near-impossible to trace back here. It was the runtime's
+    `processEvents`, clearing before the drain: the same moment.
   - **Only a held key comes up.** A release with no press before it is not an edge: the key went down
     while the state was not being fed — typed into an editor's text field while it hosts a game, or
     held as the window gained focus — and a reader acting on it would act on a key never pressed for

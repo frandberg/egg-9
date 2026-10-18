@@ -3,9 +3,14 @@
 **Status:** implemented 2026-10-18 (commits `ee4eed0`, `4c83f52`). It supersedes
 `docs/design/applet-rename.md`, whose rename it made unnecessary, and replaces the split recorded in
 `docs/design/game-shell.md`. The rationale now lives beside the code — `src/application/CLAUDE.md`
-(the contract), `src/runtime/CLAUDE.md` (outputs made by the runtime), `src/core/CLAUDE.md`
-(`Output`, `Clipboard`), `src/imgui/CLAUDE.md` (`Viewport` as an output) and `editor/CLAUDE.md`
+(the contract), `src/runtime/CLAUDE.md` (canvases made by the runtime), `src/core/CLAUDE.md`
+(`Canvas`, `Clipboard`), `src/imgui/CLAUDE.md` (`Viewport` as a canvas) and `editor/CLAUDE.md`
 (play). This file is the record of how it was decided and what was weighed.
+
+**Since:** an app's `Output` enum and `needs` became one written-out `Declaration`, `Output` became
+`Canvas`, and the context `Context(declaration)`, built by every host through `Context.init`; a
+window's title and size moved to the program (`Desc.windows`). The names below are the ones of the
+time.
 
 ## Why
 

@@ -48,8 +48,8 @@ instance extensions and a presentation-support query) and surfaces arrive made (
 `vulkan_glfw_integration` module builds both from GLFW (`src/vulkan_glfw/CLAUDE.md`). Modules named
 `*_integration` bridge two concrete backends across what would otherwise be a subsystem boundary.
 
-- **Frame pacing is `VulkanConfig.max_frames_in_flight`, comptime, default 3.** The app declares it
-  in `config.gpu.backend.vulkan` — the Vulkan tuning, apart from the backend-neutral `rendering` and
+- **Frame pacing is `VulkanConfig.max_frames_in_flight`, comptime, default 3.** The program declares
+  it in its platform (`application.Desc.platform`, under `gpu.backend.vulkan`) — the Vulkan tuning, apart from the backend-neutral `rendering` and
   `presentation` flags on `GpuConfig` — `Backend(gpu_config)` binds `const frames =
   cfg.max_frames_in_flight`, and
   every per-frame type takes it as `comptime frames: u32` and sizes its arrays `[frames]` exactly.
@@ -57,7 +57,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   `EGG9_MAX_FRAMES_IN_FLIGHT` reader and `core.Handles.max_frames_in_flight`. `Handles` carries no
   pacing policy at all now; a resource that needs the depth is parameterized on it.
   - **It is a plain field, not a `comptime` field.** The value is comptime-*known* because
-    `Backend` takes `comptime cfg: VulkanConfig` — that is what lets it be an array length.
+    `Backend` takes its `GpuConfig` at comptime — that is what lets it be an array length.
     Writing `comptime max_frames_in_flight: u32 = 3` would pin it to the default and no app could
     choose 1, 2 or 4, which is the whole point of the field. Do not "tidy" the keyword in.
   - Parameterized on `comptime frames: u32`, not on `VulkanConfig`: one number is all any of them
@@ -210,8 +210,8 @@ instance extensions and a presentation-support query) and surfaces arrive made (
 - The app never learns how many frames are in flight *at runtime*: a per-frame resource is **one
   object whose N-fold multiplication is backend-internal** (`RenderContext`'s one
   `PerFrameCommandPool` → N `VkCommandPool`s; one `createDynamicBuffer` handle → N `VkBuffer`s; one
-  sampled offscreen target → a run of N global table elements). The app declares the depth in its
-  config and never indexes a slot; the backend picks.
+  sampled offscreen target → a run of N global table elements). The program declares the depth in its
+  platform, and the app never indexes a slot; the backend picks.
   - A live `setMaxFramesInFlight` is now **impossible by construction**, and that is the trade the
     comptime field makes: the depth is part of every per-frame type, so changing it means different
     types. Changing it back would mean reintroducing a ceiling and runtime slot counts — see the

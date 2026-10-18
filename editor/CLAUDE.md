@@ -136,27 +136,27 @@ integration's rules.
   using it; an empty tag fails the save itself (`error.EmptyTag`, `engine.entities`). Checked by a
   probe: a duplicate tagged `crate_5`, a save refused over two `crate_2`s and another over an empty tag,
   and a clean save byte-stable; the tag tests inverted.
-  - **The scene is drawn, outlined and picked through `scene_view/SceneDrawing.zig`** — the editor's, moved out
-    of the engine (a second interpreter of the scene is a tool's, not a game's) — each kind in uuid
-    order, as the game walks it. Which of two things at one depth is on top is the renderer's key
-    (`Quad.sort_order`, a tilemap's tiles the backdrop) and then that order, so the edit view stacks
-    equal-depth things as Play does — checked pair by pair against the game's draw order. It used to
-    rest on drawing tilemaps first here because the sandbox did. Each drawn map's quads, and each
-    colliding map's bodies, are cached per entity and rebuilt only when that component or the
-    transform changes, or the map's revision, so a bad tileset name is reported once (in the
-    inspector) rather than logged every frame; a `TilemapCollider`'s merged rectangles are outlined
-    like any body — every collider through
-    its shape's own outline (`physics.Placed.outline`), as a game's debug view draws it, but on the
-    UI's draw list so it stays a hairline at any zoom; and it is picked anywhere
-    in the rectangle it covers, empty cells included — it is one entity, and selecting it by its gaps
-    would be a hunt for a tile.
-  - **The editor holds a reference to each tilemap it draws** (through an `engine.AssetSet`, with its atlases), and decides
-    whether to load by what it holds, not by whether the asset is loaded. Loads are counted
-    (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads it, so
-    "already loaded" was never the editor's to rely on. The game's registry is the editor's too, so the
-  editor draws with the game's own atlases at the game's own scale. An editor that opens any
-  project's scenes without rebuilding is possible now that the format is the engine's; it would need
-  its registry at run time instead of the build's, and is a listed next step.
+- **The scene is drawn, outlined and picked through `scene_view/SceneDrawing.zig`** — the editor's, moved out
+  of the engine (a second interpreter of the scene is a tool's, not a game's) — each kind in uuid
+  order, as the game walks it. Which of two things at one depth is on top is the renderer's key
+  (`Quad.sort_order`, a tilemap's tiles the backdrop) and then that order, so the edit view stacks
+  equal-depth things as Play does — checked pair by pair against the game's draw order. It used to
+  rest on drawing tilemaps first here because the sandbox did. Each drawn map's quads, and each
+  colliding map's bodies, are cached per entity and rebuilt only when that component or the
+  transform changes, or the map's revision, so a bad tileset name is reported once (in the
+  inspector) rather than logged every frame; a `TilemapCollider`'s merged rectangles are outlined
+  like any body — every collider through
+  its shape's own outline (`physics.Placed.outline`), as a game's debug view draws it, but on the
+  UI's draw list so it stays a hairline at any zoom; and it is picked anywhere
+  in the rectangle it covers, empty cells included — it is one entity, and selecting it by its gaps
+  would be a hunt for a tile.
+- **The editor holds a reference to each tilemap it draws** (through an `engine.AssetSet`, with its atlases), and decides
+  whether to load by what it holds, not by whether the asset is loaded. Loads are counted
+  (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads it, so
+  "already loaded" was never the editor's to rely on. The game's registry is the editor's too, so the
+editor draws with the game's own atlases at the game's own scale. An editor that opens any
+project's scenes without rebuilding is possible now that the format is the engine's; it would need
+its registry at run time instead of the build's, and is a listed next step.
 - **The scene is the single source of truth, redrawn every frame.** The inspector writes straight
   into `Scene`'s entities and the viewport resolves each one afresh, so an edit is on screen the frame
   it is made and there is no second copy to keep in step. Resolution failures (a sprite name typed
@@ -169,9 +169,9 @@ integration's rules.
   `engine.entities.defaultValue`.
   - **The editor's own widgets are what needs the game's assets (`panels/widgets.zig`)**, handed to the
     inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a
-    list with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map is picked by
-    name, its cell size and friction drawn with their ranges, and the rest handed back to reflection
-    (`inspector.editOtherFields`) — it drew all of its fields by hand once, to reach a hex widget the
+    list with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map, and a
+    `TilemapCollider`'s, is picked by name, the collider's friction drawn with its range, and the rest
+    handed back to reflection (`inspector.editOtherFields`) — it drew all of its fields by hand once, to reach a hex widget the
     layers now get by their type. A sprite name used to be typed, and drew nothing until it was right; an atlas was a uuid. The
     engine's `Sprite` is drawn flat — atlas, sprite, preview, tint — rather than as a row called "Ref"
     that opens. A handle the registry lacks shows as its uuid and is never loaded, which would only fail

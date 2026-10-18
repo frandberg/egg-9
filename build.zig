@@ -65,12 +65,11 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
     // `utils` for `uuid.zig`, which moved here from `asset` — without this its tests build and
     // never run.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.utils })).step);
-    // `core` for `assets/Atlas.zig`: the pixels-to-texcoords conversion, where the atlas rotation
-    // and trim conventions actually live. Everything else in `core` is interface declarations.
+    // `core` for what in it is logic rather than interface: the atlas's pixels-to-texcoords conversion
+    // (where its rotation and trim conventions live), texel and mip chain sizes, and the input fold.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.core })).step);
-    // `engine` for `BatchRenderer`'s draw order and view culling, and `Orthographic`'s world
-    // bounds — all pure enough to test without a GPU, which is otherwise the only way to construct
-    // a renderer.
+    // `engine` for everything in it that needs no device: the sprite pass's draw order and culling,
+    // the cameras, physics, tilemaps, entities and scenes — a renderer itself needs a GPU to construct.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.engine })).step);
     // `asset_tool` for the `add` flag parsing, which is generated from `MetaData`'s own fields and
     // is the one part of the tool with logic rather than plumbing. Its root module is already
@@ -83,7 +82,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
     // a root here and `engine` merely imports it. Exactly the trap the paragraph above describes, and it
     // needed the `test {}` block in `math/root.zig` too: a test step alone collected zero.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.math })).step);
-    // `application` for `reflect`'s app creation: that an app is initialised where it lives.
+    // `application` for `Hosted` and `check`: an app initialised where it lives, its declaration checked.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.application })).step);
     // The asset manager, headless: everything that does not upload works without a GPU, so this needs
     // no device and belongs in `test` rather than beside the device steps below.

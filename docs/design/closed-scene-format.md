@@ -3,11 +3,17 @@
 **Status:** implemented 2026-10-18 (commits `ad22e2f`, `9d8ffed`). It was a sketch first (`607bd2e`),
 whose central proposal, a `Kind` component, was rejected; the decided design is below, and the
 rejected one is recorded at the end. The rationale lives beside the code:
-- `src/engine/CLAUDE.md`, under `scene/` and `authoring/`;
+- `src/engine/CLAUDE.md`, under `scene/` and `entities/` (which `authoring/` became);
 - `src/assets/CLAUDE.md`, for the envelope and `EntityUuid`;
 - `src/tools/asset_tool/CLAUDE.md` and `build/CLAUDE.md`, for the generated names;
-- `editor/CLAUDE.md`, for naming;
-- `sandbox/CLAUDE.md`, for roles by name.
+- `editor/CLAUDE.md`, for tags;
+- `sandbox/CLAUDE.md`, for roles by tag and by prefab.
+
+**Since:** the `name` component is spelled `tag` (`entities.Tag`), its rule is
+`findTagConflicts` — every shared tag, as values — with an empty tag refused where a file is read
+(`error.EmptyTag`), and the envelope is checked once (`asset.scene.checkEnvelope`). Prefabs came after
+this design, and the sandbox's coins are found as instances rather than by name. The names below are
+the ones of the time.
 
 ## Why
 

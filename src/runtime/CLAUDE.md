@@ -73,7 +73,7 @@ the runtime hands to an app.
     `platform/window_system_backend.zig` wrap each backend, and `platform/integration.zig` pairs the
     two (the loader hint, the WSI description, surfaces from windows) through the `*_integration`
     module for the configured pair.
-  - **`gfx_bootstrap` is a field, not a local.** It owns the dynamic library every Vulkan entry point
+  - **`gpu_bootstrap` is a field, not a local.** It owns the dynamic library every Vulkan entry point
     was resolved from, so it must outlive `gpu` and be closed after it — as a local it simply
     went out of scope at the end of `init` and the library stayed open for the process lifetime.
     `deinit` closes it after `gpu.deinit()`; closing it earlier would unload the code behind
@@ -95,7 +95,7 @@ the runtime hands to an app.
   `texture.MetaData.color_space`. Note the manager must be constructed **after** `runtime.* = …`,
   since `gpuContext()` is a fat pointer into `runtime.gpu`.
   - **Colour textures must declare `color_space: srgb`, not `linear`.** The scene target is linear
-    fp16 and `FullscreenPass` encodes to the display's format exactly once, at the end of the frame
+    fp16 and the blit (`BlitPass`) encodes to the display's format exactly once, at the end of the frame
     — so everything *entering* the scene has to be linear already. A texture declared `linear`
     loads as `r8g8b8a8_unorm`, which means its sRGB-authored bytes are sampled *without* decode,
     land in the scene still gamma-encoded, and are then encoded a second time on the way to the
@@ -130,7 +130,7 @@ the runtime hands to an app.
     here once, and made the runtime's tests import the engine the runtime never names. Its own tests
     run `Manager(.{})` with no GPU, against a real artifact root in `std.testing.tmpDir` whose manifest is
     written with `asset.Manifest`'s own `write`, so the test cannot drift from the format. They cover
-    what works without a GPU — scenes and tilemaps today, reference counting through them (the count
+    what works without a GPU — scenes, tilemaps and prefabs today, reference counting through them (the count
     is kind-independent, so a tilemap stands for an atlas), and the place shader and manifest tests
     belong.
   - **Each entry is `Counted`: a reference count and the resource.** Every `load*` starts with

@@ -1,6 +1,6 @@
 #version 450
 // ImGui's vertices and indices, pulled through one storage buffer's GPU address rather than bound as
-// vertex and index buffers — the same mechanism `BatchRenderer` uses, for the same reason: the buffer
+// vertex and index buffers — the same mechanism the 2D renderer's sprite pass uses, for the same reason: the buffer
 // is rewritten every frame, one allocation per frame slot, and an address pushed with the draw needs
 // no frame-scoped descriptor.
 #extension GL_EXT_buffer_reference : require
@@ -34,7 +34,7 @@ layout(location = 1) out vec4 out_color;
 layout(location = 2) out flat uint out_texture_index;
 
 vec3 srgbToLinear(vec3 c) {
-  // The exact transfer function, matching `FullscreenPass`'s encode, so the two cancel.
+  // The exact transfer function, matching the blit's (`BlitPass`) encode, so the two cancel.
   return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
 }
 

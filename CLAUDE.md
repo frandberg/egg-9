@@ -28,21 +28,31 @@ else. If something the sandbox needs isn't reachable through
 - `zig build sandbox` — build and run the sandbox app.
 - `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
   `assets/scenes/level.json` in place; `-DEditorScene=<path>` picks another scene source.
-- `zig build test` — run the `asset`, `utils`, `core`, `engine`, `math`, `application`, `asset_tool`/`asset_ops`,
-  asset-manager and `imgui_integration` tests (registry/manifest/atlas/tilemap JSON round-trips, uuid parsing, the artifact-path scheme, the default
-  asset-name rule, `asset_tool add`'s reflective flag parsing, the atlas pixels-to-texcoords
-  conversion, the input fold's edges and focus rules, the sprite pass's draw order, quad packing, view culling and camera bounds, collision
-  detection, dynamics and `moveAndSlide`, randomized physics invariants, the follow camera, vector/matrix/transform
-  maths, the one rotation and the grid, component scene save/load round-trips and queries through `engine.scene` and every rule
-  of what a scene may hold, debug lines, shape outlines and the physics debug view through a recording drawer, an app initialised where it lives, tilemap collider
-  merging and placement, the bounded inline containers, the generational slot map, a time step in seconds, each platform's settings directory, the asset manager loading a scene and a
-  tilemap headless from a real artifact root, the asset pipeline end to end on its own fixtures
-  (`tests/assets/`: the real `createArtifacts` and `createManifest`, every manifest entry opened and its
-  bytes checked — SPIR-V, PNG), the engine's `AssetSet` and scene format against the real asset manager
-  (`tests/assets/asset_set.zig`), the runtime's window-to-surface pairing, the inspector's walk through a headless ImGui frame,
-  ImGui viewports' mapping and drag payloads, the log ring, and the editor's own logic in
-  `editor/src/tests.zig` — selection, history, the clipboard, the grid, framing, picking's ranking,
-  tile edits and the overlay that serves them, the play session, carrying an edit across a selection). Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
+- `zig build test` — every test that needs no device, by module:
+  - **`asset`, `asset_tool`/`asset_ops`**: the registry, manifest, atlas-layout and tilemap formats
+    round-tripped, the scene envelope and tag rule, uuid parsing, the artifact-path scheme, the
+    default asset name, `add`'s reflective flags, the generated entity constants;
+  - **`math`, `utils`**: vectors, matrices, transforms, the one rotation, the grid, boxes,
+    colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
+  - **`core`, `application`**: the atlas's pixels-to-texcoords, texel sizes and mip chain sizes, the
+    input fold's edges and focus rules; an app initialised where it lives, its declaration checked,
+    each platform's settings directory;
+  - **`engine`**: the sprite pass's draw order, quad packing and view culling, the camera and its
+    controllers, collision, dynamics, `moveAndSlide` and randomized invariants, tilemap quads and
+    merged colliders, debug lines and the physics view through a recording drawer, entities saved and
+    loaded and every rule of what a scene may hold, tags, prefab resolution and its cache;
+  - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps and prefabs headless
+    from a real artifact root, counted, and mip levels made on the CPU;
+  - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
+    `createArtifacts` and `createManifest`, every entry opened and its bytes checked), and the
+    engine's `AssetSet`, scene loading and drawn bounds against the real manager;
+  - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
+    mapping, viewports' mapping, drag payloads, the gizmo's matrices;
+  - **the editor** (`editor/src/tests.zig`): selection, history, the clipboard, tags, prefab
+    overrides, the grid, framing, picking's ranking and the tile caches, tile edits and the overlays
+    that serve them, the play session, carrying an edit across a selection, the registry index.
+
+  Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
   they gain tests. **A module needs a
   `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
@@ -66,8 +76,8 @@ else. If something the sandbox needs isn't reachable through
 - `zig build test-gpu` — the Vulkan backend against a **real headless device**: the global bindless
   tables (index assignment and reuse, a full table, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
-  limit query,
-  the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
+  limit query, texture uploads (a mip chain in one write, staging offsets aligned, a chain the texture
+  cannot hold refused), the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
   static and a moving world, and `World.step` with every body dynamic at 1, 4 and 8 sub-steps
@@ -75,7 +85,8 @@ else. If something the sandbox needs isn't reachable through
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
   `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
-  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; and one fixed ImGui frame through `imgui_integration.Renderer`, against
+  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a quad and a background layer at half size sampling
+  their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_tool`:
@@ -282,7 +293,7 @@ piece of work is done and where new work goes. Every rule below protects that.
 
 - **A component belongs to the system that consumes it.** The sprite and the tilemap are the
   renderer's (`renderer2d/sprite/`, `renderer2d/tilemap/`); the body description is physics'.
-  `scene/` holds only what every system consumes — `Transform`, `Name`.
+  `entities/` holds only what every system consumes — `Transform`, `Tag`.
 - **A component two systems consume is two components**, one per system, each holding what its system
   needs — as an entity has a `Sprite` for the renderer and a `BodyDesc` for physics, both placed by its
   `Transform`. What both need comes from a lower layer (the transform, the asset), never from each
@@ -365,8 +376,9 @@ and nothing else — **read the ones your change touches before you edit anythin
   the hazards that are not compile errors.
 - `sandbox/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
   rather than arbitrary.
-- `editor/CLAUDE.md` — the scene editor app: the per-game contract (the `game` module), the engine
-  components it knows by type, saving to the scene source, picking.
+- `editor/CLAUDE.md` — the scene editor app: its parts and what each owns, the game it is built for
+  (the `game` module) and playing it on unsaved edits, undo by diffing, tags and prefab instances,
+  saving to the scene source, picking.
 - `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and
   texture protocol, the reflected inspector.
 
@@ -553,9 +565,9 @@ made, and add a line here with it.
   - **A function returning a type is named for the type it makes**, PascalCase like it:
     `Store(Components)`, `Context(declaration)`, `CanvasName(declaration)`.
 - Avoid scene-graph complexity in the core for now.
-- `Runtime.fixed_time_step` must be built with `fromNanoseconds`, not `fromSeconds(1 / 60)`: both
-  operands there are comptime integers, so that expression is `0`. It was, for a while — `onUpdate`
-  saw a zero delta and the loop never limited its rate.
+- **An app's step is `application.hertz(60)`, built from nanoseconds**, never `fromSeconds(1 / 60)`:
+  both operands there are comptime integers, so that expression is `0`. It was, for a while, as the
+  runtime's `fixed_time_step` — `onUpdate` saw a zero delta and the loop never limited its rate.
 
 Architecture decisions worth preserving across refactors are recorded in the `CLAUDE.md` **beside
 the thing they constrain** — the rationale bullets in each module's own file are that record, and
@@ -571,351 +583,94 @@ then what the obvious alternative was and why it loses. A rule without its ratio
 "simplified" away by the next person who cannot see what it was protecting against — which is how
 `BatchRenderer`'s caller-owned depth target survived as long as it did.
 
-## Next priorities
+## What exists
 
-Done, kept for the rationale: asset tooling split into registry/manifest, with the pure-std
-`src/assets/format/` shared by the build graph and everything uuid-shaped behind the `asset_tool`
-executable; the registry authored *through* that tool (`zig build asset-reg -- add …`) rather than
-declared in `build.zig`, with one path anchor and reflective flags; `Uuid(tag)` moved to `utils` for
-serialized entities; a `.default` build that installs `manifest.json` alone and leaves its artifacts
-in the cache; the runtime asset loader
-(`src/runtime/AssetManager/`, reached via `ctx.assets()`); and the explicit GPU API —
-`Frame`/`CommandBuffer` replacing `Renderer`, offscreen and depth targets, VMA,
-a transfer queue with per-resource residency, `SceneTarget`/`FullscreenPass` ownership, and
-per-frame dynamic buffers. Also done: depth sorting in `BatchRenderer` (always, stable, farthest
-first, no knob) and the immediate-mode submission API that replaced its retained quad store, with
-narrow-phase view culling — see `src/engine/CLAUDE.md` for all three rationales. Also
-done: `BatchRenderer` capacity, now `Desc.max_quads` with amortised doubling instead of a hard
-`error.TooManyQuads`.
+One or two lines per subsystem; the decisions and how each was checked are in the `CLAUDE.md` beside
+it (`### Where the rules live`). This section used to be twenty "Also done" paragraphs in the order
+the work happened, which read as history and, in places, contradicted the code.
 
-Also done: `engine.scene` — a game's **authored** entity type in a uuid-keyed `scene.Scene`, saved and
-loaded as JSON by reflection — and `engine.EntityStore` (now `SlotMap(.entity, …)`), an optional
-generational container for **live** entities that knows nothing about scenes. Building the live world
-from a scene is game logic; see `src/engine/CLAUDE.md`'s `scene/` and live-entities sections. Strings
-and short lists in authored data are `BoundedString`/`BoundedArray`; raw slices, pointers and live
-entity handles stay compile errors
-by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loadScene`/`sceneBytes`),
-and the sandbox builds its live world from one (`sandbox/assets/scenes/level.json`). Prefabs are done
-(below); next for scenes: prefabs of several entities, nested prefabs and per-field overrides, each
-when a game needs it.
+- **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_tool/CLAUDE.md`, `build/CLAUDE.md`): a
+  committed `registry.json` edited through `zig build asset-reg -- …`, a generated manifest, artifacts
+  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps and prefabs. The formats are
+  pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
+  tagged entity, so a rename breaks the build.
+- **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset
+  manager behind it — counted loads, residency per resource, mip chains made on the CPU at load. A
+  host may hand what it runs an `Assets` over the runtime's (the editor's overlays).
+- **The GPU** (`src/core/CLAUDE.md`, `src/vulkan/CLAUDE.md`): `Gpu.Context` and the frame-scoped
+  `Frame`/`CommandBuffer`, implemented on Vulkan with VMA: offscreen and depth targets, a transfer
+  queue apart from frames, per-frame dynamic buffers reached by GPU address, one global bindless table
+  of textures and samplers, mip chains, readback.
+- **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — tiled parallax background
+  layers, then immediate-mode depth-sorted sprites (per-quad filter and `sort_order`, view culling,
+  growing capacity, solid quads, lines), into scene images it owns, blitted to whatever output it is
+  handed. Cameras in `camera/`: `Orthographic`, `PanZoom`, `Follow`.
+- **Entities and scenes** (`src/engine/CLAUDE.md`, `entities/`, `scene/`): authored entities as
+  components in a uuid-keyed `entities.Store`, saved as JSON by reflection; a scene holds the engine's
+  components only. Tags name entities for code, prefabs share components with whole-component
+  overrides, resolved at load. Live entities are the app's (`utils.SlotMap`).
+- **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
+  `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
+- **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `World` of circles and boxes, sort-and-sweep
+  and SAT, a sequential-impulse solver with sub-steps and speculative contacts, sensors, one-way
+  bodies, `moveAndSlide`, and its own debug view through a drawer it declares.
+- **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
+  step and what closing means; any host provides them through `Context` and runs it as a `Hosted`. The
+  runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
+- **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
+  inspector, ImGuizmo's handles, viewports that are canvases.
+- **The editor** (`editor/CLAUDE.md`): the sandbox's scene in a dockable viewport, played unsaved;
+  undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
+  panel, a tile brush, prefab placement and overrides.
+- **The sandbox** (`sandbox/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
+  that a feature needs no scaffolding.
+- **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
 
-Also done: **authored entities are components** — a uuid plus at most one component of each type
-(`entities.Store(Components)` now, format version 2), the engine's `Transform`, `Name`, `Sprite`,
-`physics.BodyDesc` and `Tilemap` — at first beside a game's own, since closed to the engine's (below). It
-is not a runtime ECS: the sandbox still builds a fat live struct from it. The editor knows the
-engine's components by type and edits each under its own header, and tints became `math.Color` so a
-colour is known by type too. A ground of many tiles is one entity with a `Tilemap` component, its
-cells in a new `tilemap` asset kind (validated by the build), drawn as quads and collided as merged
-rectangles — the sandbox's ground went from 69 entities and 23 bodies to one entity and 2 bodies.
-See `src/engine/CLAUDE.md`'s `scene/` and `tilemap/` sections and `src/assets/CLAUDE.md`. The editor
-round on top of components is done too; see the editor paragraph below.
+## Next
 
-Also done: **the game split from the program that hosts it** (`engine.game`; design and rejected
-options in `docs/design/game-shell.md`). A game is a type: logic over a live world it
-builds from a scene it is lent, handed `Services` (allocator, io, device, assets — no window system),
-an `Input` and an output, and asking its host for what it cannot do (`Request.quit`). Its default
-host is the `shell` module's `Shell`, the whole sandbox program now; the editor is a second host and plays
-the scene being edited, unsaved edits included, with pause, step and stop. What it took: asset loads
-are counted, so a game and the editor can hold one atlas (`src/core/CLAUDE.md`); the input fold moved
-into `core` so a host can feed its own (`InputState`), and `Input.setCursorMode` went;
-`Scene.constQuery`; a rule for routing events to what sits beneath a UI (`InputState.forwards`). The sandbox's split was checked
-byte-identical by a 120-frame body probe. See `src/engine/CLAUDE.md` (`game/`) and `editor/CLAUDE.md`.
+Roughly in the order they unblock each other:
 
-Also done: the sandbox reduced to engine calls plus game logic — `WindowView`, `AtlasSet`,
-`SpriteRef`, `Scene.loadAsset`, `camera.PanZoom` and `time.seconds` replaced its plumbing (see
-`src/engine/CLAUDE.md`'s helpers section). The sandbox is the engine's feature test bed: a feature
-that needs scaffolding there is a missing engine API.
+1. **Text**: an atlas plus glyph metrics plus a layout pass. The atlas half exists.
+2. **Rendering on its own thread.** The upload path is already independent of frames: a loading
+   thread can submit to the transfer queue without touching the render thread. What remains:
+   per-thread transfer command pools (pools are externally synchronised, and `TransferContext` has one),
+   `upload_lock` a real mutex rather than a `tryLock` spin, and how an app's update and render hand
+   off. The render side is localized: `RenderContext.command_pool` is the one place a per-thread pool
+   has to appear.
+3. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
+   `null` is a startup transient rather than a steady-state signal. Eviction is also what retires the
+   stalling `destroy*` calls (`src/engine/CLAUDE.md`, the sprite pass): a deferred-destruction queue
+   keyed on frame completion.
+   - **This is where an `onSceneLoad` callback belongs, and not before.** `loadScene` is synchronous,
+     so whoever asks has the scene on the next line, and a callback fired from inside that call adds
+     nothing. An `on*` callback exists for a moment only the host can know; an *asynchronous* scene
+     request is such a moment.
 
-Also done: vertex pulling. The sprite pass binds no vertex or index buffer; it writes one 64-byte
-record per quad into a per-frame storage buffer and the vertex shader reads it through the buffer's
-GPU address (`CommandBuffer.gpuAddress`), pushed as a constant. That is the engine's answer to
-per-frame data in shaders generally — an address, never a frame-scoped descriptor. See
-`src/engine/CLAUDE.md` (`renderer2d/SpritePass.zig`) and `src/vulkan/CLAUDE.md` (dynamic buffers).
+Per subsystem, each when something needs it:
 
-Also done: the scene editor (`editor/`) on Dear ImGui (`src/imgui/`, `imgui_integration`) — ImGui
-driven by the engine's own event stream and drawn on `Gpu.Context` with vertex pulling, no stock
-backends; a reflected inspector; picking; save to the scene source, verified byte-stable. Along the
-way the window system gained framebuffer/window size, content scale, cursor shapes and the
-clipboard (and the Retina half-resolution scene target was fixed), `CommandBuffer` gained
-`setScissor`, the camera `screenToWorld`/`worldToScreen`, and each app's default-build manifest its
-own directory.
+- **Scenes:** prefabs of several entities, nested prefabs, per-field overrides.
+- **Physics:** rotation (contact points, inertia, warm starting), raycasts and
+  shape casts, interpolating rendered positions between fixed steps, crush reporting once a moving
+  platform exists.
+- **The editor:** one editor binary for any project's scenes (play stays per game); saving a
+  selection as a prefab and editing one in place; mixed values shown in a multi-selection; a brush that
+  grows a map; detaching the view to the editor's camera during play.
+- **The app contract** (`src/application/CLAUDE.md`): windows made on demand, network endpoints bound
+  from a deployment config, fullscreen and title changes on a canvas.
 
-Also done: **the editor round.**
-- **The window:** the scene lives in a dockable viewport window, and play runs inside it. The default
-  layout has three columns, the panels tabbed under the viewport, and is remembered in the user's
-  settings directory. The theme is dark gray with red for whatever is active, and the font is Inter.
-  There is a Log panel, and nothing unsaved is lost without asking.
-- **Editing:**
-  - Undo and redo work by diffing the scene, with tile strokes reported to the history instead.
-  - Selection takes several entities; there are a clipboard of scene fragments and shortcuts.
-  - The inspector has typed panels for the engine's components and pickers for assets, and edits the
-    whole selection leaf by leaf.
-  - ImGuizmo's handles move, turn and scale, with a grid and snapping onto it.
-  - An Assets panel drags sprites and tilemaps into the scene.
-  - A tile brush paints maps read from their sources, and the painted cells play without a rebuild.
-- **The engine features it took:**
-  - `Transform.scale`, applied everywhere.
-  - One-way and inset tiles.
-  - `Gui.imageRef` for offscreen targets, and `Gui.Desc`'s clear colour, style hook, font and image
-    filter.
-  - `RuntimeContext.userConfigDir` (over `utils.paths.userConfigDir`), and an app's `std_options`
-    forwarded.
-  - ImGuizmo behind a C shim.
-  - `inspector.Inspector(Overrides)`.
-  - `Scene.insertCopies` and `scene.eql`. (`copyChanged`, `canonicalCopy`, `componentOfType`,
-    `SceneDrawing`, `game.Art` and `AssetEdits` came in this round too, and later left the engine by
-    the shared-library rule below.)
+Known gaps with no plan yet: audio (no subsystem at all); asset hot-reload — the manager reloading its
+own files when they change, which needs no app interface; drawing an offscreen target as a sprite — a
+quad carrying a target handle resolved on the recorder, waiting for a user.
 
-The sandbox's platforms and foreground grass became two tilemap entities. See `editor/CLAUDE.md` for
-each piece and how it was checked. **Next for the editor:**
-- one editor binary for any project's scenes, which the closed scene format allows (playing them still
-  needs the game, so play stays per-game);
-- authoring prefabs: saving a selection as one, which needs the editor to register it, and editing one
-  in place with its instances following;
-- mixed values shown in a multi-selection;
-- a brush that grows a map;
-- detaching the view to the editor's camera during play.
+**Residue**, for a later pass:
 
-Also done: `Renderer2D` — the 2D chain owned in one place (since made private; see the rendering
-cleanup below) — and tiled parallax background layers behind the sprites. The sprite pass gained `filter`
-(`.nearest` for pixel art) and an optional clear. The sandbox is now a small platformer level on
-generated pixel art (by `zig build sandbox-art`, since removed: the sandbox is a use case, and has no
-tools of its own). Along the way `destroyPipeline`, `destroySampler` and
-`destroyShaderDataSetPool` were found destroying resources an in-flight frame still used, and now
-wait. See `src/engine/CLAUDE.md`'s `Renderer2D` and `BackgroundPass` sections.
-
-Also done: `engine.physics` — circle and box colliders authored on scene entities, a
-sort-and-sweep broad phase, SAT narrow phase, deterministic handle-ordered contacts, and now
-dynamics: static/kinematic/dynamic bodies, `step` as public phases with a per-contact `enabled`
-veto, a sequential-impulse solver with friction and restitution, sensors, one-way bodies, and
-`moveAndSlide` for characters. `camera.Follow` joined `PanZoom`. The sandbox plays as a platformer
-on it. See `src/engine/CLAUDE.md`'s `physics/` section. **Next for physics:** rotation (contact
-points, inertia, warm starting), raycasts and shape casts, interpolating rendered positions
-between fixed steps for displays faster than the step rate, and crush reporting once a moving
-platform exists. Speculative contacts, sub-stepping (`substeps`, the accuracy knob), internal-face
-culling for tiled floors and a randomized invariant suite are done.
-
-Also done: **the runtime↔program contract left `core`** — `Application`, `RuntimeContext`,
-`Desc` and `Presentation` are the `application` module, and the default shell is a module of its own
-(`shell`) above both it and the engine, so neither names the other. Not into `runtime`, as this list
-once proposed: every program would then import the backends to name its context. That also means
-`RuntimeContext` cannot hold the runtime's concrete types, so `Assets` stays an interface — see
-`src/application/CLAUDE.md`.
-
-Undone, roughly in the order they unblock each other:
-
-1. **Text**, which is an atlas plus glyph metrics plus a layout pass. The atlas half now exists.
-2. **Move `on_render` to its own thread.** The upload path is already independent of frames, which
-   was the groundwork: a loading thread submits to the transfer queue without touching the render
-   thread. What remains is per-thread transfer command pools (pools are externally synchronised, and
-   `TransferContext` still has one), turning `upload_lock` from a `tryLock` spin into a real mutex,
-   and deciding how the app's update and render work hand off. The *render* side of that is now
-   localized: `RenderContext.command_pool` is the one place a per-thread pool has to appear, rather
-   than every render system's `init`.
-4. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
-   `null` is only a startup transient rather than a steady-state signal.
-   - **This is where an `onSceneLoad` callback belongs, and not before.** It was proposed while scenes
-     became assets and declined: `loadScene` is synchronous, so whoever asks — the game itself, now
-     — has the scene on the line after, and a callback fired from inside that call adds a callback without adding
-     information. An `on*` callback exists for a moment only the runtime can know — init, a tick, an
-     event, a frame — and an *asynchronous* scene request is such a moment: the game requests, keeps
-     running frames, and is told when the scene is ready. When that arrives, the runtime can also
-     parse it, since it knows the app's type at comptime: the app declares its components and
-     `onSceneLoad` receives a parsed `Scene(App.Components)` plus the asset handle. Until then the
-     runtime stays the run loop, and building the live world stays game code.
-
-Also done: the rendering cleanup. The device owns **one global bindless table** — every texture and
-sampler has a stable index (`Gpu.Context.textureIndex`), sampled offscreen targets a run per frame
-slot — at set 0 of every pipeline layout; per-system texture tables, slot maps and
-`writeOffscreenTarget` are gone. The 2D renderer lives in `src/engine/renderer2d/`: `Renderer2D` is
-public, its passes private, it owns its scene images and sizes them from the output it is handed
-each frame (`render(frame, camera, output)`). `WindowView` and `SceneTarget` are gone; apps own their
-window and surface. See `src/core/CLAUDE.md` (the global tables and why the old decision against
-them reversed) and `src/engine/CLAUDE.md` (`renderer2d/`).
-
-Also done: **an architectural cleanup**, checking that each concern sits in the module whose
-knowledge it is.
-- **Config left game code.** `core.Assets` is one type; GPU-only kinds fail with `error.NeedsGpu`. A
-  game is a plain type, with its art scale declared on it (`game.Art` — since gone, the scale and the
-  filter to the asset's metadata). GPU capabilities are not
-  Vulkan tuning (`GpuConfig.rendering`/`presentation`).
-- **Ownership:**
-  - `Presentation` owns surfaces, and the runtime keeps them their window's size.
-  - Changing a loaded asset is an app's capability (`AssetEdits`), not a game's — since removed: a
-    loaded asset is immutable, and the editor serves its edits to its game itself.
-  - Apps ask for a settings directory (`userConfigDir`), not the environment.
-  - Handle minting is atomic, and the remaining globals are named.
-- **One drawing of a scene:**
-  - one `AssetSet` for every kind;
-  - scenes kept in uuid order;
-  - `SceneDrawing` for showing an authored scene in the order a game draws it (since moved to the
-    editor, and the order is the renderer's key now);
-  - `game.Hosted` for a hosted game's input and pause (the pause since moved to the editor).
-- **Moves:**
-  - value walks to `engine.scene`;
-  - the gizmo's matrices to `imgui.gizmo`;
-  - sprite thumbnails to `Gui.drawSprite`;
-  - one input-routing rule (`InputState.forwards`);
-  - the editor split by concern, owning its build `Project`;
-  - the app's fixed time step.
-
-Every move kept its tests, and the sandbox's 120-frame body probe stayed byte-identical throughout.
-Per-game editor settings and a bundle id were left for later, and came with the placement pass.
-
-Also done: **the structure pass** — boundaries, ownership and rules where conventions were kept by
-hand, with no renames. Each piece's rationale is in the `CLAUDE.md` beside it.
-- **The program around a game.** The runtime↔app contract is the `application` module and the
-  default shell the `shell` module (above). Apps and games initialise in place (`onInit(self: *App,
-  …)`, `init(self: *Game, …)`), so either may point into itself. `App.create` takes the install kind.
-  `vulkan_glfw_integration` is the one place the two backends meet, and GLFW starts after the Vulkan
-  loader, so it uses ours.
-- **The editor owns its state, and editor code left the engine.** Parts that own what they hold
-  (`Document`, `SceneView`, `PlaySession`, panels); `SceneDrawing`, `componentOfType`,
-  `canonicalCopy`, `copyChanged` and `Hosted`'s pause moved to the editor by the shared-library rule
-  (design principles). Loaded assets are immutable again: `TileEdits` serves the painted maps through
-  an `Assets` overlay, and `AssetEdits` went. `Viewport`, drag payloads and the log ring moved to
-  shared modules; inspector overrides hand fields back to reflection.
-- **How a scene draws.** `AssetSet` is ownership only and sprites resolve in `engine.renderer2d.sprite`. The
-  art's scale and filter are its metadata (`pixels_per_unit`, `filter`), per quad. Equal-depth
-  stacking is a renderer key (`Quad.sort_order`, tiles the backdrop), so the editor stacks as Play
-  does with nothing to imitate — checked over all 221 equal-depth pairs in the level. `game.Art` went,
-  and the editor opens framed on the scene.
-- **Shared vocabulary.** One generational container (`utils.SlotMap`) for live entities, physics
-  bodies and staged writes; live handles refuse to be saved by their own `live_only` declaration,
-  and the serializer's rules are one tested walk. One rotation (`math.rotate`, `Transform2D.apply`).
-  Key names live with input; `Input` is a view of `InputState`, with key sets.
-- **Robustness and the sandbox.** Debug drawing through the renderer as solid quads — placed wrong
-  at first, as `engine.debug_draw` loose at the engine root; the placement pass made it the renderer's
-  `Lines` and physics' `World.debugDraw`. Atomic saves. The sandbox has no tools of its own; the pipeline's fixtures and their test
-  live in `tests/assets/`.
-- **Reversals, each recorded where it applies:** the editor as namespaces over one struct; "an app's
-  state is moved after `onInit`"; assets edited in place (`AssetEdits`); "no second user yet" for the
-  editor's generic parts; one filter per renderer; "tiles first" as a submission convention;
-  `Input`'s vtable "kept for replays"; "these cannot be unit tests" for the serializer's rules.
-- **Checked** by the sandbox's 120-frame body probe, byte-identical after every commit; its
-  first-frame quads, identical but for the new fields (every quad `nearest`, tiles at order −1);
-  editor probes for play, the gizmo, the brush, undo and save; and each new test inverted once.
-
-Also done: **the placement pass** — the code brought in line with the Structure section above,
-after an audit of every module against it. Each move's rationale is in the `CLAUDE.md` beside it.
-- **Engine:** components under the system that consumes them — `renderer2d/sprite/`,
-  `renderer2d/tilemap/`, `physics/tilemap/`, `physics/BodyDesc.zig` — and the tilemap split into the
-  renderer's `Tilemap` and physics' `TilemapCollider`, its cell size the map file's and its grid
-  `math.Grid`. Lines the renderer's (`Renderer2D.Lines`) and the physics view physics' own
-  (`World.debugDraw` through a drawer it declares). The camera's NDC map on the camera. The root
-  namespace one entry per system plus the forwarded `math`, `utils` and `asset`; `time` a utility.
-- **Vulkan backend:** its root the backend only — `device/`, `renderer/`, `transfer/`, `Resources/` —
-  `common.zig` dissolved, each format question answered once in `format.zig`, and the transfer-queue
-  preference handed in by the runtime that reads the environment.
-- **Runtime and tests:** its services in `AssetManager/` and `presentation/`; its tests no longer
-  importing the engine, the cross-module ones under `tests/assets/`; every test root built in
-  `build/internal/modules.zig`. The settings directory the application contract's.
-- **Editor:** its parts in `document/`, `scene_view/`, `play/` and `panels/`, three functions in their
-  concern's file, and named for its game — no game named in its code.
-- **Elsewhere:** `asset_tool`'s generator in `names.zig`; the gizmo in its directory; facades that
-  define nothing; tests that borrow no game's identities.
-- **Checked** by the 120-frame body probe (bodies identical throughout; the camera's resting point
-  moved only when the display did, from a scale-1 monitor to a scale-2 one, and was identical on each),
-  the first-frame quads, the editor's brush, undo, play and save probes, `level.json` migrated and
-  re-saved byte-identical, and each new test inverted once.
-
-Also done: **the app is the game** — apps declare what they need, and whatever runs them provides it
-(`docs/design/app-is-the-game.md`). An app declares its outputs on its own type (`application.Needs`,
-one window spec per tag of its `Output` enum) and refers to them by those tags; it never makes a
-window. It is handed an `application.Context` any host can fill, returns a `Request` from `onUpdate`,
-and is run as an `application.Hosted` — by the runtime, which makes each output a window and surface,
-and by the editor, which makes each a viewport of its UI and serves the game the scene being edited
-as its own asset. `engine.game`, the `shell` module, `RuntimeContext`, `Presentation` and `reflect`
-went; the planned `applet` rename with them, since the hosted piece is just an app. Checked by the
-120-frame body probe (byte-identical, camera included), editor probes for play, an unsaved edit
-reaching the game and the close guard, a temporary second output (two windows, two panels), and each
-new test inverted. **Not built, by the same principle:** windows made on demand (ImGui's
-multi-viewport, for the editor) as a declared-dynamic capability only the runtime provides; network
-endpoints as declared names a host binds from a deployment config; fullscreen and title changes on
-the canvas.
-
-Also done: **canvases and an explicit declaration.** An app's `Output` enum and `needs` became one
-`pub const declaration: application.Declaration` with every field written out — its canvases as enum
-literals (`.canvases = &.{.main}`, from which the engine makes the enum, so a typo is still a compile
-error), whether it takes the GPU, its step (`application.hertz(60)`) and what closing means — and
-`Output` became `Canvas`, the name for a place an app draws that has a size and takes input. A
-window's title and size moved from the app to its program: `application.Desc(App)` is the platform
-plus one window per canvas, and the editor sizes a game's panels itself. Checked by the 120-frame body
-probe (byte-identical), the editor probes for play, an unsaved edit reaching the game and the close
-guard, a temporary second canvas (two windows, two panels at 640×360), and each new test inverted.
-Then the context: `Context(declaration)`, one shape for every app, reading what was declared through
-`ctx.gpu()`, `ctx.clipboard()` and `ctx.canvas(.main)`, each a compile error where it was not
-declared — not fields that turned `void` (`src/application/CLAUDE.md`).
-
-Also done: **scenes hold only the engine's components** (`engine.scene`, over the storage now named
-`engine.entities`;
-`docs/design/closed-scene-format.md`). A game declares no `Components`, and a scene says what is there
-while the game says what it means — a coin is a transform, a sprite and a body, and what touching it
-does is game code. An entity's name is its tag, unique within its scene, and the build generates a
-constant per named entity beside the asset names (`asset_names.level_entities.player`), so a game
-finds its entities as it finds its assets and renaming one breaks its build. `EntityUuid` and the
-scene envelope moved to `asset` for the generator. The sandbox decides its player, coins and saw by
-name; the editor lost its per-game component contract, names what it adds (`crate_5`), and refuses to
-save two entities named alike. The `Kind` component the first sketch proposed was rejected. Checked
-by the 120-frame body probe (byte-identical), the build failing on a duplicate name and on a renamed
-entity the game names, editor probes for naming, the save refusal and a byte-stable save, and each
-new test inverted.
-
-Also done: **mipmaps** (`src/runtime/CLAUDE.md`, the loader; `src/core/CLAUDE.md` and
-`src/vulkan/CLAUDE.md`, the device). A texture is created with `mip_levels` and one write fills every
-level; samplers blend between levels (`mipmap_filter`) and no longer clamp to level 0. The loader
-makes the levels on the CPU from the pixels it decoded — averaged in linear light, colour weighted by
-alpha — unless the art's metadata says `mipmaps: false`, and an atlas page only as deep as its
-padding keeps sprites from bleeding (the sandbox's: two levels). **The old plan, "a blit chain on the
-transfer queue", could not have worked**: `vkCmdBlitImage` needs a graphics-capable queue, uploads
-run on a transfer-only family where a device has one, and the Mac this was planned on has none — so
-it would have seemed to work here and failed on a discrete GPU. On the way: staging offsets aligned
-as a copy region requires (a latent hazard after an odd-sized buffer write), and the background
-shader sampling before its band discards. Checked by golden tests sampling a hand-written marker
-level at half size, device tests of a chain and of the alignment (validation-clean, on both queue
-choices), unit tests of the filter and the atlas cap, each inverted. Not built: anisotropic
-filtering, levels made at build time (their home once textures are compressed), and uploading a
-level on its own.
-
-Also done: **prefabs** (`engine.scene`; `src/engine/CLAUDE.md`, `scene/`). A prefab is an asset
-holding one entity's components without a place — a scene file of one entity — and an instance is an
-entity naming it, with its place and whole-component overrides. `engine.scene.loadAsset` resolves
-each instance at load (`scene.resolve`, which completes authored data and spawns nothing), so the
-sandbox finds its coins as instances of `asset_names.coin` rather than by name; its coins and crates
-are instances, the blue crate an override. The editor draws a resolved view of the authored scene,
-places prefabs from the Assets panel, and overrides or reverts a component in the inspector. Before
-it, the scene modules were renamed: `engine.scene` is what a game loads, and its generic storage
-`engine.entities` (`Store`), after `engine.authoring` read as nothing. Checked by the body probe (byte-identical
-throughout), a resolution test against the real manager, editor probes for placing, overriding,
-reverting, duplicating and playing instances, and each new test inverted.
-
-**Next: naming and residue.**
-- **The engine's wording made neutral** — this is a real-time application engine, games among its
-  uses: the headline's "game/graphics engine", and the about 230 uses of "game" meaning whoever builds
-  on the engine (`docs/design/applet-rename.md` counted and sorted them; its rename half is moot).
-- **Casing:** `sprites.zig`, `tilemaps.zig`, `Platform/`, `AssetManager/`, `Resources/`, and
-  PascalCase files that are namespaces (`math/Vector.zig`).
-- **Directories that no longer say what they hold:** `core/renderer/` and `vulkan/renderer/`, which
-  hold recording.
-- **Names that read as something else:**
-  - `vulkan/device/core.zig`;
-  - the editor's `handles.zig`.
-- **Second spellings outside the engine:**
-  - `core`'s `Atlas` and `Texture`;
-  - `Gpu.SurfaceHandle`;
-  - `rendering.IndexType`;
-  - `Assets`' handle re-exports;
-  - `Config`'s four spellings.
-- **Residue and docs drift:**
-  - `BatchRenderer` and `FullscreenPass` in comments;
-  - history paragraphs in this file that read as current;
-  - comments describing a general helper by its one caller, and engine comments that name the sandbox
-    as a helper's history (`AssetSet`, `Orthographic`, `format/AtlasLayout.zig`, `dynamics_test.zig`).
-
-Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — the manager reloading its
-own files when they change, which needs no app interface — and
-drawing an offscreen
-target as a sprite — every sampled target has global indices now, so it is a quad carrying a target
-handle resolved on the recorder, waiting for a user. Global table elements are reclaimed when a
-texture is destroyed, but nothing decides *when* to destroy — that is eviction, and it belongs with
-streaming above.
+- **The engine's wording made neutral** — a real-time application engine, games among its uses: about
+  150 comments say "game" where any app is meant (`docs/design/applet-rename.md` sorted them).
+- **`Config` has two spellings**: `application.Config` beside `config.Config`.
+- **`zig fmt` would rewrite `@intFromEnum` to `@backingInt`** across files that predate Zig 0.17's
+  rename, and a few files carry a stray blank line; formatting them is a pass of its own.
+- **The Vulkan backend names its device file `core`** (`const core = @import("device/device.zig")`),
+  beside the engine's `core` it also imports as `engine_core`.
+- **Noun-named functions the verb rule may want renamed**, left as judgement calls: the maths'
+  conversions (`Transform2D.bounds`, `corners`, `mat4`), the camera's matrices (`viewProjectionMatrix`,
+  `worldBounds`), `Atlas.Sprite.pageCorners`, `sprite.quadFor`, `BodyDesc.placed`.

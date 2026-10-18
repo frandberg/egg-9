@@ -92,10 +92,11 @@ first user; any app may import it.
   `init`, as the 2D renderer's blit does), or every colour washes out. Blending then happens in the output's
   space, which means an sRGB and a unorm output produce *different* overlaps by design — so the golden
   test keeps a reference per output encoding, and its probes derive both.
-- **`inspector.zig` edits any plain-data value: the app's widgets, then the engine's panels, then
-  reflection.** The reflection is the scene serializer's type walk aimed at widgets, with the same
+- **`widgets/inspector.zig` edits any plain-data value: the app's widgets, then the engine's panels,
+  then reflection.** The reflection is the scene serializer's type walk aimed at widgets, with the same
   vocabulary — `BoundedString` and `Uuid` by type identity, tagged unions only, pointers rejected at
-  compile time — so a component or field a game adds is editable with no UI written for it.
+  compile time — so a field a component gains, or any settings struct an app edits, is editable with
+  no UI written for it.
   - **A widget comes from a type, never from a field's name.** A `math.Color` gets an RGBA picker with
     an alpha bar because it is a `Color`; a `Vec4f` is four floats whatever it is called. It used to be
     a name guess — a `Vec4f` called `tint` or `color` — which is exactly the knowledge a component
@@ -180,7 +181,8 @@ first user; any app may import it.
   fitted bounds (`spriteFit`). It was the editor's; drawing an atlas sprite in ImGui is this module's
   job, and the rotation rule it needs is the atlas's own. The fit is tested, inverted for the trim and
   the centring.
-- `Gui.textureRef` wraps a registered engine texture as the `TextureRef` that `ig.image` takes.
+- `Gui.textureRef` wraps any engine texture — by its global index, nothing registered — as the
+  `TextureRef` that `ig.image` takes.
 - **An offscreen target is an image too: `Gui.imageRef(target)`** — how an editor shows its scene in
   a dockable window. Its id is the target's *handle* with the top bit set (`Renderer.offscreenTextureId`),
   not a table index, because a sampled target has one table element per frame slot and which one this
