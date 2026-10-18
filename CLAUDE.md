@@ -537,7 +537,7 @@ made, and add a line here with it.
   - **An enum is named for the choice it makes, and its tags read as values** where they are written:
     `on_close: OnClose = .ask`, `filter: Filter = .nearest`, `return .quit`.
   - **An error names what is wrong, as a state**: `error.EmptyTag`, `error.NestedPrefab`,
-    `error.MipChainNotWhole` — not the step that noticed it (`error.CheckFailed`).
+    `error.UploadOutOfBounds` — not the step that noticed it (`error.CheckFailed`).
   - **A function returning a type is named for the type it makes**, PascalCase like it:
     `Store(Components)`, `Context(declaration)`, `CanvasName(declaration)`.
 - Avoid scene-graph complexity in the core for now.

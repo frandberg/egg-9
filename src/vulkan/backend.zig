@@ -125,14 +125,14 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         }
 
         /// Not on `Gpu.Context`: a surface is the presentation service's, which the runtime owns
-        /// (`runtime/presentation.zig`), so a game holding the device cannot destroy or resize its
+        /// (`runtime/presentation/CanvasWindow.zig`), so a game holding the device cannot destroy or resize its
         /// host's. Waits for the device, like every destroy that frees what a frame may read.
         pub fn destroySurface(self: *VulkanBackend, surface_handle: Gpu.SurfaceHandle) void {
             self.resource_manager.destroySurface(surface_handle);
         }
 
         /// The window behind `surface_handle` changed size. The runtime calls this on every
-        /// `window_resized`; see `SurfacePairs` for why that is the runtime's to do.
+        /// `window_resized` (`Runtime.resizeSurfaces`, which says why that is the runtime's to do).
         pub fn resizeSurface(self: *VulkanBackend, surface_handle: Gpu.SurfaceHandle, size: math.Size2Du) !void {
             try self.resource_manager.resizeSurface(surface_handle, size);
         }
@@ -252,7 +252,6 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return self.core.limits();
         }
 
-
         fn surfaceSize(ctx: *anyopaque, surface_handle: Gpu.SurfaceHandle) anyerror!math.Size2Du {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             return try self.resource_manager.surfaceSize(surface_handle);
@@ -262,7 +261,6 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             return try self.resource_manager.surfaceFormat(surface_handle);
         }
-
 
         fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, binding: Gpu.Buffer.Binding, size: usize) anyerror!void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));

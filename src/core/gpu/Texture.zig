@@ -20,15 +20,24 @@ pub const Desc = struct {
     mip_levels: u32 = 1,
 };
 
-/// A write into a texture's levels `0..levels`.
-pub const UploadDesc = struct {
-    /// Level 0's region, from the texture's origin.
-    size: math.Size2Du,
-    /// Level 0's row pitch; `null` is tight. Only for a write of one level: several are each tight.
-    bytes_per_row: ?usize = null,
-    /// How many levels this write fills, from level 0. More than one must cover each level whole, as
-    /// a mip chain is written: `size` is then the texture's.
-    levels: u32 = 1,
+/// What a write fills: a region of level 0, or a mip chain whole. A union, so a chain with a pitch, or
+/// one covering less than its texture, cannot be asked for — each was an error the backend checked.
+pub const UploadDesc = union(enum) {
+    region: Region,
+    chain: Chain,
+
+    /// Level 0's texels in `size`, from the texture's origin.
+    pub const Region = struct {
+        size: math.Size2Du,
+        /// The row pitch; `null` is tight.
+        bytes_per_row: ?usize = null,
+    };
+
+    /// Levels `0..levels`, each whole and tight: level 0 is the texture's size, each after it halved
+    /// (`levelSize`).
+    pub const Chain = struct {
+        levels: u32,
+    };
 };
 
 /// Where one level's texels go in a write, row by row.
@@ -40,13 +49,8 @@ pub const Level = struct {
 
 pub const WriteDesc = struct {
     handle: WriteHandle,
-    level_storage: [max_levels]Level,
-    level_count: u32,
-
     /// Each level the write fills, level 0 first.
-    pub fn levels(self: *const WriteDesc) []const Level {
-        return self.level_storage[0..self.level_count];
-    }
+    levels: utils.BoundedArray(Level, max_levels),
 };
 
 /// Level `level`'s size for a level-0 `size`: each side halved per level, never below 1.

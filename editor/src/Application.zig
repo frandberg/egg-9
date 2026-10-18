@@ -89,7 +89,7 @@ view: SceneView,
 /// as to a consumer with the keyboard while the viewport window is focused and the pointer while its
 /// image is hovered (`engine.InputState.forwards`), with the cursor mapped into its view, so keys
 /// typed into the inspector never reach it.
-play: PlaySession(Game) = .{},
+play: PlaySession(Game, declaration) = .{},
 inspector: Inspector = .{},
 log_panel: Log = .{},
 
@@ -218,6 +218,11 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
     // (`InputState.forwards`), and choosing Play from the menu leaves the focus on whatever had it.
     if (self.play.pending) |transition| if (transition == .play) ig.setWindowFocusStr(layout.viewport);
+    // The scene as drawn, rebuilt before any panel reads it, and whatever the viewport does: while
+    // playing, or with its tab hidden, it was left a frame stale or more. After the menus, whose
+    // shortcuts edit; an edit a panel makes below shows the next frame.
+    try self.document.refreshView();
+    self.document.seedTilemaps();
     try hierarchy.show(&self.document);
     self.inspector.show(self.gui, &self.document, &self.view, &self.catalog, &self.owned);
     self.log_panel.show(self.ctx.io);
@@ -250,18 +255,8 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
 /// Start the game with the scene as it is now served as its asset, unsaved edits included
 /// (`PlaySession.start`), and the maps being painted served as painted.
 fn startPlay(self: *Application) void {
-    const lent: PlaySession(Game).Lent = .{
-        .allocator = self.ctx.allocator,
-        .io = self.ctx.io,
-        .gpu = self.ctx.gpu(),
-        .assets = self.document.tile_edits.assets(),
-        .clipboard = self.ctx.clipboard(),
-        .environ = self.ctx.environ,
-        .primary = &self.view.viewport,
-        .format = self.gui.canvasFormat(),
-    };
     var diagnostics: engine.entities.Diagnostics = .{};
-    self.play.start(lent, &self.document.scene, self.editedScene(), &diagnostics) catch |err| {
+    self.play.start(self.ctx, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), &self.document.scene, self.editedScene(), &diagnostics) catch |err| {
         self.status.set("cannot play: {t} {f}", .{ err, diagnostics });
         return;
     };
@@ -272,8 +267,7 @@ fn startPlay(self: *Application) void {
 /// `null`, with a warning, when the registry has no entry for its file: the game then plays what was
 /// built.
 fn editedScene(self: *Application) ?engine.asset.SceneHandle {
-    const registry_dir = std.fs.path.dirname(options.registry_path) orelse ".";
-    const entry = Catalog.findBySource(Catalog.Scene, self.ctx.allocator, self.catalog.scenes, registry_dir, options.scene_path) catch |err| {
+    const entry = self.catalog.findBySource(Catalog.Scene, self.ctx.allocator, self.catalog.scenes, options.scene_path) catch |err| {
         log.warn("finding {s} in the registry: {t}", .{ options.scene_path, err });
         return null;
     } orelse {

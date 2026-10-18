@@ -200,7 +200,7 @@ test "an app image is sampled with the app's filter, and nearest keeps a texel b
     // Two texels, red then blue.
     const texture = try gpu.createTexture(.{ .size = .{ .width = 2, .height = 1 }, .format = .r8g8b8a8_srgb });
     defer gpu.destroyTexture(texture);
-    try gpu.uploadTextureSlice(texture, .{ .size = .{ .width = 2, .height = 1 } }, &.{ 255, 0, 0, 255, 0, 0, 255, 255 });
+    try gpu.uploadTextureSlice(texture, .{ .width = 2, .height = 1 }, &.{ 255, 0, 0, 255, 0, 0, 255, 255 });
 
     var renderer = try imgui.Renderer.init(allocator, gpu, output_desc.format.color, .{ .image_filter = .nearest });
     defer renderer.deinit();

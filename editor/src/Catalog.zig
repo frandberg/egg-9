@@ -31,6 +31,8 @@ pub const Scene = Named(engine.asset.SceneHandle);
 pub const Prefab = Named(engine.asset.PrefabHandle);
 
 arena: std.heap.ArenaAllocator,
+/// The registry's directory, which every entry's `source_path` is relative to (`sourcePath`).
+directory: []const u8 = ".",
 /// By name, so a picker lists them in an order a person can scan.
 atlases: []const Atlas = &.{},
 tilemaps: []const Tilemap = &.{},
@@ -48,7 +50,7 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io) Catalog {
         return .empty(allocator);
     };
     defer allocator.free(bytes);
-    return Catalog.parse(allocator, bytes) catch |err| {
+    return Catalog.parse(allocator, std.fs.path.dirname(options.registry_path) orelse ".", bytes) catch |err| {
         log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
         return .empty(allocator);
     };
@@ -59,10 +61,12 @@ pub fn empty(allocator: std.mem.Allocator) Catalog {
     return .{ .arena = .init(allocator) };
 }
 
-pub fn parse(allocator: std.mem.Allocator, registry_bytes: []const u8) !Catalog {
+/// The registry `registry_bytes`, whose entries' sources are relative to `directory`.
+pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes: []const u8) !Catalog {
     var catalog: Catalog = .empty(allocator);
     errdefer catalog.deinit();
     const arena = catalog.arena.allocator();
+    catalog.directory = try arena.dupe(u8, directory);
     const registry = try asset.Registry.parse(arena, registry_bytes);
     var atlases: std.ArrayList(Atlas) = .empty;
     var tilemaps: std.ArrayList(Tilemap) = .empty;
@@ -101,13 +105,19 @@ pub fn find(comptime Entry: type, entries: []const Entry, handle: @FieldType(Ent
     return null;
 }
 
-/// The entry whose source file is `path`, an absolute path, reading each entry's `source_path` from
-/// `registry_dir` as the registry means it — or `null` when no entry is that file.
-pub fn findBySource(comptime Entry: type, allocator: std.mem.Allocator, entries: []const Entry, registry_dir: []const u8, path: []const u8) !?Entry {
+/// Where an entry's source is, as a path from the working directory: its `source_path` read from the
+/// registry's directory, as the registry means it. Caller owns the path.
+pub fn sourcePath(self: *const Catalog, allocator: std.mem.Allocator, source_path: []const u8) ![]u8 {
+    return std.fs.path.join(allocator, &.{ self.directory, source_path });
+}
+
+/// The entry of `entries` whose source file is `path`, however either is spelled — or `null` when no
+/// entry is that file.
+pub fn findBySource(self: *const Catalog, comptime Entry: type, allocator: std.mem.Allocator, entries: []const Entry, path: []const u8) !?Entry {
     const wanted = try std.fs.path.resolve(allocator, &.{path});
     defer allocator.free(wanted);
     for (entries) |entry| {
-        const source = try std.fs.path.resolve(allocator, &.{ registry_dir, entry.source_path });
+        const source = try std.fs.path.resolve(allocator, &.{ self.directory, entry.source_path });
         defer allocator.free(source);
         if (std.mem.eql(u8, source, wanted)) return entry;
     }
@@ -129,11 +139,14 @@ test "a scene is found by its source file, however the path is spelled" {
         \\  { "name": "other", "uuid": "00000000-0000-4000-8000-0000000000b2", "source_path": "scenes/other.json", "metadata": { "scene": {} } }
         \\]
     ;
-    var catalog = try Catalog.parse(std.testing.allocator, registry);
+    var catalog = try Catalog.parse(std.testing.allocator, "/game/assets", registry);
     defer catalog.deinit();
-    const found = (try findBySource(Scene, std.testing.allocator, catalog.scenes, "/game/assets", "/game/assets/x/../scenes/level.json")).?;
+    const found = (try catalog.findBySource(Scene, std.testing.allocator, catalog.scenes, "/game/assets/x/../scenes/level.json")).?;
     try std.testing.expectEqualStrings("level", found.name);
-    try std.testing.expect(try findBySource(Scene, std.testing.allocator, catalog.scenes, "/game/assets", "/elsewhere/scenes/level.json") == null);
+    try std.testing.expect(try catalog.findBySource(Scene, std.testing.allocator, catalog.scenes, "/elsewhere/scenes/level.json") == null);
+    const source = try catalog.sourcePath(std.testing.allocator, found.source_path);
+    defer std.testing.allocator.free(source);
+    try std.testing.expectEqualStrings("/game/assets/scenes/level.json", source);
 }
 
 test "atlases, tilemaps and prefabs are listed by name, and nothing else" {
@@ -150,7 +163,7 @@ test "atlases, tilemaps and prefabs are listed by name, and nothing else" {
     // From a buffer freed straight after, as the editor reads the file: the catalog must hold nothing
     // that points into it. (The testing allocator overwrites what is freed.)
     const bytes = try std.testing.allocator.dupe(u8, registry);
-    var catalog = try Catalog.parse(std.testing.allocator, bytes);
+    var catalog = try Catalog.parse(std.testing.allocator, ".", bytes);
     defer catalog.deinit();
     std.testing.allocator.free(bytes);
     try std.testing.expectEqual(@as(usize, 2), catalog.atlases.len);

@@ -118,7 +118,11 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                 ig.selectable(comptime imgui.inspector.title(name)))
             {
                 for (document.selection.uuids()) |uuid| {
-                    if (!document.scene.has(uuid, component)) document.scene.add(uuid, component, engine.entities.defaultValue(T)) catch unreachable;
+                    if (document.scene.has(uuid, component)) continue;
+                    document.scene.add(uuid, component, engine.entities.defaultValue(T)) catch |err| {
+                        document.status.set("cannot add {s}: {t}", .{ name, err });
+                        break;
+                    };
                 }
             }
         }

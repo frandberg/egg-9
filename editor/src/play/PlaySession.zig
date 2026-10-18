@@ -29,41 +29,37 @@ const log = std.log.scoped(.editor);
 /// which the editor never sees. ImGui remembers the size after that.
 const panel_size: ig.Vec2 = .{ .x = 640, .y = 360 };
 
-pub fn PlaySession(comptime Game: type) type {
+/// `Game` played by a host that declares `host` — the editor's own declaration — which must declare
+/// at least what the game does: the device, and a canvas for the clipboard to come with.
+pub fn PlaySession(comptime Game: type, comptime host: application.Declaration) type {
     const declaration = application.declarationOf(Game);
     const CanvasName = application.CanvasName(declaration);
     const names = comptime std.enums.values(CanvasName);
     const has_canvases = declaration.canvases.len > 0;
+    if (declaration.gpu and !host.gpu) @compileError("the game declares the device, which its host does not have");
+    if (has_canvases and host.canvases.len == 0) @compileError("the game declares canvases, and its host has no clipboard to lend them");
 
     return struct {
         const Self = @This();
 
         pub const Hosted = application.Hosted(Game);
         pub const Scene = engine.scene.Scene;
+        /// What its host is handed, and lends the game from.
+        pub const HostContext = application.Context(host);
 
-        /// What the editor lends the game it plays — its own services, and where its first canvas is.
-        /// What the game declared is passed on; the rest is left out of its context.
-        pub const Lent = struct {
-            allocator: std.mem.Allocator,
-            io: std.Io,
-            gpu: ?engine.Gpu.Context,
-            /// The editor's assets: `TileEdits.assets()`, the maps being painted as painted.
-            assets: engine.Assets,
-            clipboard: ?engine.WindowSystem.Clipboard,
-            environ: *const std.process.Environ.Map,
-            /// The scene view's viewport, where the game's first canvas is shown.
+        /// A game being played and everything it was lent, which come and go together.
+        pub const Playing = struct {
+            hosted: Hosted,
+            /// The scene being edited, as the game's assets serve it.
+            served: ServedScene,
+            /// The scene view's viewport, where the first canvas is shown.
             primary: ?*imgui.Viewport,
-            /// The UI's colour format, which every viewport is made in (`Gui.canvasFormat`).
-            format: engine.Gpu.Format.Color,
+            /// Every canvas after the first, each in a panel of its own.
+            extra: std.enums.EnumArray(CanvasName, ?imgui.Viewport) = .initFill(null),
         };
 
-        /// The game, while the scene is playing; `null` while editing.
-        hosted: ?Hosted = null,
-        /// The scene being edited, as the game's assets serve it. Valid while playing.
-        served: ServedScene = undefined,
-        /// Every canvas after the first, each in a panel of its own while playing.
-        extra: std.enums.EnumArray(CanvasName, ?imgui.Viewport) = .initFill(null),
-        primary: ?*imgui.Viewport = null,
+        /// The game and what it was lent, while the scene is playing; `null` while editing.
+        current: ?Playing = null,
         /// Not updating: each tick idles the game instead, clearing its input's edges all the same.
         paused: bool = false,
         /// While paused, update once at the next tick.
@@ -78,43 +74,62 @@ pub fn PlaySession(comptime Game: type) type {
         pending: ?enum { play, stop } = null,
 
         pub fn playing(self: *const Self) bool {
-            return self.hosted != null;
+            return self.current != null;
         }
 
-        /// Start the game with the edited scene served as `scene` — its save, unsaved edits included —
-        /// and a scene that cannot be saved refused with the error and `diagnostics` saying where. `scene`
-        /// is the edited scene's handle in the registry, or `null` when it has none, and then the game
-        /// loads only what was built.
-        pub fn start(self: *Self, lent: Lent, authored: *const Scene, scene: ?engine.asset.SceneHandle, diagnostics: *engine.entities.Diagnostics) !void {
-            std.debug.assert(self.hosted == null);
-            var out: std.Io.Writer.Allocating = .init(lent.allocator);
+        /// The game being played, or `null`.
+        pub fn hosted(self: *Self) ?*Hosted {
+            const current = if (self.current) |*current| current else return null;
+            return &current.hosted;
+        }
+
+        /// Start the game, lent the host's own memory, I/O, device and clipboard (`ctx`) and `assets` —
+        /// the maps being painted as painted — with the edited scene served as `scene`: its save, unsaved
+        /// edits included. A scene that cannot be saved is refused with the error and `diagnostics`
+        /// saying where. `scene` is the edited scene's handle in the registry, or `null` when it has
+        /// none, and then the game loads only what was built. Its first canvas is shown in `primary`, the
+        /// rest in viewports of `format`, the UI's (`Gui.canvasFormat`).
+        pub fn start(
+            self: *Self,
+            ctx: HostContext,
+            assets: engine.Assets,
+            primary: ?*imgui.Viewport,
+            format: engine.Gpu.Format.Color,
+            authored: *const Scene,
+            scene: ?engine.asset.SceneHandle,
+            diagnostics: *engine.entities.Diagnostics,
+        ) !void {
+            std.debug.assert(self.current == null);
+            var out: std.Io.Writer.Allocating = .init(ctx.allocator);
             defer out.deinit();
             try authored.save(&out.writer, diagnostics);
-            self.served = .init(lent.allocator, lent.assets, scene, try out.toOwnedSlice());
-            errdefer self.served.deinit();
+
+            self.current = .{ .hosted = .{ .app = undefined }, .served = .init(ctx.allocator, assets, scene, try out.toOwnedSlice()), .primary = primary };
+            const current = &self.current.?;
+            errdefer {
+                current.served.deinit();
+                self.current = null;
+            }
 
             var canvases: std.enums.EnumArray(CanvasName, engine.WindowSystem.Canvas) = .initUndefined();
             if (comptime has_canvases) {
-                self.primary = lent.primary.?;
-                canvases.set(names[0], lent.primary.?.asCanvas());
+                canvases.set(names[0], primary.?.asCanvas());
                 for (names[1..]) |name| {
-                    self.extra.set(name, imgui.Viewport.init(lent.gpu.?, lent.format));
-                    canvases.set(name, self.extra.getPtr(name).*.?.asCanvas());
+                    current.extra.set(name, imgui.Viewport.init(ctx.gpu(), format));
+                    canvases.set(name, current.extra.getPtr(name).*.?.asCanvas());
                 }
             }
-            errdefer self.releaseCanvases();
+            errdefer releaseCanvases(current);
 
-            self.hosted = .{ .app = undefined };
-            errdefer self.hosted = null;
-            try self.hosted.?.start(.{
-                .allocator = lent.allocator,
-                .io = lent.io,
-                .assets = self.served.assets(),
-                .environ = lent.environ,
-                .device = if (declaration.gpu) lent.gpu.? else null,
-                .system_clipboard = if (has_canvases) lent.clipboard.? else null,
+            try current.hosted.start(.init(.{
+                .allocator = ctx.allocator,
+                .io = ctx.io,
+                .assets = current.served.assets(),
+                .environ = ctx.environ,
+                .device = if (comptime declaration.gpu) ctx.gpu() else null,
+                .system_clipboard = if (comptime has_canvases) ctx.clipboard() else null,
                 .canvases = canvases,
-            });
+            }));
             self.paused = false;
             self.stepping = false;
         }
@@ -123,29 +138,28 @@ pub fn PlaySession(comptime Game: type) type {
         /// hand: the authored scene was never the game's, and the assets it loaded are counted, so the
         /// editor's own outlive it. Its canvases go after it, since it drew into them.
         pub fn stop(self: *Self) void {
-            const hosted = if (self.hosted) |*hosted| hosted else return;
-            hosted.stop();
-            self.hosted = null;
-            self.releaseCanvases();
-            self.served.deinit();
+            const current = if (self.current) |*current| current else return;
+            current.hosted.stop();
+            releaseCanvases(current);
+            current.served.deinit();
+            self.current = null;
             self.paused = false;
             self.stepping = false;
         }
 
-        fn releaseCanvases(self: *Self) void {
+        fn releaseCanvases(current: *Playing) void {
             if (comptime !has_canvases) return;
-            for (names) |name| if (self.extra.getPtr(name).*) |*shown| {
+            for (names) |name| if (current.extra.getPtr(name).*) |*shown| {
                 shown.deinit();
-                self.extra.set(name, null);
+                current.extra.set(name, null);
             };
-            if (self.primary) |primary| primary.releaseCursor();
-            self.primary = null;
+            if (current.primary) |primary| primary.releaseCursor();
         }
 
         /// The viewport showing `name`.
-        fn viewport(self: *Self, name: CanvasName) *imgui.Viewport {
-            if (name == names[0]) return self.primary.?;
-            return &self.extra.getPtr(name).*.?;
+        fn viewport(current: *Playing, name: CanvasName) *imgui.Viewport {
+            if (name == names[0]) return current.primary.?;
+            return &current.extra.getPtr(name).*.?;
         }
 
         /// An event from the editor's window, passed to the game if it is the game's: about the canvas
@@ -156,7 +170,7 @@ pub fn PlaySession(comptime Game: type) type {
         /// window events — its closing, its resizes, its display — are not the game's.
         pub fn route(self: *Self, event: engine.WindowSystem.Event) void {
             if (comptime !has_canvases) return;
-            const hosted = if (self.hosted) |*hosted| hosted else return;
+            const current = if (self.current) |*current| current else return;
             switch (event) {
                 .window_quit, .window_resized, .window_content_scale_changed => return,
                 else => {},
@@ -164,19 +178,20 @@ pub fn PlaySession(comptime Game: type) type {
             var under: ?*imgui.Viewport = null;
             var focused: ?*imgui.Viewport = null;
             for (names) |name| {
-                const shown = self.viewport(name);
+                const shown = viewport(current, name);
                 if (shown.hovered and under == null) under = shown;
                 if (shown.focused and focused == null) focused = shown;
             }
-            const target = under orelse focused orelse self.viewport(names[0]);
+            const target = under orelse focused orelse viewport(current, names[0]);
             if (!engine.InputState.forwards(event, focused != null, target.hovered)) return;
-            hosted.feed(target.mapEvent(event)) catch |err| log.err("game event failed: {t}", .{err});
+            current.hosted.feed(target.mapEvent(event)) catch |err| log.err("game event failed: {t}", .{err});
         }
 
         /// The panels' viewports follow their windows' sizes. **Between frames only** (`Viewport.applyResize`);
         /// the first canvas's viewport is the scene view's, which resizes its own.
         pub fn applyResizes(self: *Self) void {
-            for (names) |name| if (self.extra.getPtr(name).*) |*shown| {
+            const current = if (self.current) |*current| current else return;
+            for (names) |name| if (current.extra.getPtr(name).*) |*shown| {
                 shown.applyResize() catch |err| log.err("canvas {t}: {t}", .{ name, err });
             };
         }
@@ -184,8 +199,9 @@ pub fn PlaySession(comptime Game: type) type {
         /// The panels showing every canvas after the first, while playing, each first opened at
         /// `panel_size`.
         pub fn showPanels(self: *Self, gui: *imgui.Gui) void {
+            const current = if (self.current) |*current| current else return;
             // Inline: each panel's title is its canvas's name, known at compile time.
-            inline for (names) |name| if (self.extra.getPtr(name).*) |*shown| {
+            inline for (names) |name| if (current.extra.getPtr(name).*) |*shown| {
                 ig.setNextWindowSize(panel_size, .first_use_ever);
                 ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
                 const open = ig.begin(comptime "Game: " ++ @tagName(name), null, imgui.Viewport.window_flags);
@@ -197,24 +213,24 @@ pub fn PlaySession(comptime Game: type) type {
 
         /// One fixed step: the game updates, unless paused and not stepping — then it idles.
         pub fn tick(self: *Self, time_step: std.Io.Duration) !application.Request {
-            const hosted = if (self.hosted) |*hosted| hosted else return .none;
+            const hosted_game = self.hosted() orelse return .none;
             if (self.paused and !self.stepping) {
-                hosted.idle();
+                hosted_game.idle();
                 return .none;
             }
             self.stepping = false;
-            return hosted.tick(time_step);
+            return hosted_game.tick(time_step);
         }
 
         /// The game's frame, once every canvas it declared has a target to draw into.
         pub fn render(self: *Self, frame: engine.rendering.Frame) !void {
-            const hosted = if (self.hosted) |*hosted| hosted else return;
-            for (names) |name| if (self.viewport(name).target == null) return;
-            try hosted.render(frame);
+            const current = if (self.current) |*current| current else return;
+            for (names) |name| if (viewport(current, name).target == null) return;
+            try current.hosted.render(frame);
         }
 
         pub fn togglePause(self: *Self) void {
-            if (self.hosted == null) return;
+            if (self.current == null) return;
             self.paused = !self.paused;
             self.stepping = false;
         }
@@ -241,46 +257,53 @@ const Counter = struct {
     }
 };
 
-const test_lent: PlaySession(Counter).Lent = .{
-    .allocator = std.testing.allocator,
-    .io = undefined,
-    .gpu = null,
-    .assets = undefined,
-    .clipboard = null,
-    .environ = undefined,
-    .primary = null,
-    .format = .r8g8b8a8_srgb,
-};
+/// The host a test plays `Counter` from: headless, as `Counter` is, so it lends no device and no
+/// clipboard.
+const test_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit };
+const TestSession = PlaySession(Counter, test_host);
+
+fn testHostContext() TestSession.HostContext {
+    return .init(.{
+        .allocator = std.testing.allocator,
+        .io = undefined,
+        .assets = undefined,
+        .environ = undefined,
+        .device = null,
+        .system_clipboard = null,
+        .canvases = .initUndefined(),
+    });
+}
+
 const step_time: std.Io.Duration = .fromNanoseconds(16_666_667);
 
 test "paused, the game does not update; a step updates it exactly once" {
-    var authored = PlaySession(Counter).Scene.init(std.testing.allocator);
+    var authored = TestSession.Scene.init(std.testing.allocator);
     defer authored.deinit();
-    var session: PlaySession(Counter) = .{};
+    var session: TestSession = .{};
     var diagnostics: engine.entities.Diagnostics = .{};
-    try session.start(test_lent, &authored, null, &diagnostics);
+    try session.start(testHostContext(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
     defer session.stop();
 
     _ = try session.tick(step_time);
     session.togglePause();
     _ = try session.tick(step_time);
     _ = try session.tick(step_time);
-    try std.testing.expectEqual(@as(u32, 1), session.hosted.?.app.updates);
+    try std.testing.expectEqual(@as(u32, 1), session.hosted().?.app.updates);
     session.step();
     _ = try session.tick(step_time);
     _ = try session.tick(step_time);
-    try std.testing.expectEqual(@as(u32, 2), session.hosted.?.app.updates);
+    try std.testing.expectEqual(@as(u32, 2), session.hosted().?.app.updates);
 }
 
 test "a scene that cannot be saved does not play, and says where" {
-    var authored = PlaySession(Counter).Scene.init(std.testing.allocator);
+    var authored = TestSession.Scene.init(std.testing.allocator);
     defer authored.deinit();
     var prng = std.Random.DefaultPrng.init(1);
     _ = try authored.create(prng.random(), .{ .tag = try .fromText("\xff") });
 
-    var session: PlaySession(Counter) = .{};
+    var session: TestSession = .{};
     var diagnostics: engine.entities.Diagnostics = .{};
-    try std.testing.expectError(error.InvalidUtf8, session.start(test_lent, &authored, null, &diagnostics));
+    try std.testing.expectError(error.InvalidUtf8, session.start(testHostContext(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
     try std.testing.expect(!session.playing());
     try std.testing.expectEqualStrings("components.tag", diagnostics.path);
 }

@@ -9,8 +9,6 @@ const Gpu = core.Gpu;
 const Assets = core.Assets;
 const paths = @import("paths.zig");
 
-pub const Config = config.Config;
-
 /// What a program declares to the runtime — `app_desc` in its root: the app it runs, the platform it
 /// runs it on (a window system, a GPU backend and its tuning), and what each canvas the app declared
 /// becomes there — a window of that title and size.
@@ -24,7 +22,7 @@ pub fn Desc(comptime Application: type) type {
         /// The app this program runs.
         pub const App = Application;
 
-        platform: Config,
+        platform: config.Config,
         /// One per canvas the app declared. A canvas without one, or one for no canvas, is a compile
         /// error.
         windows: std.enums.EnumFieldStruct(CanvasName(declarationOf(Application)), WindowSystem.WindowSpec, null),
@@ -132,6 +130,16 @@ pub fn Context(comptime declaration: Declaration) type {
         system_clipboard: ?WindowSystem.Clipboard,
         /// Each declared canvas, as its host provides it.
         canvases: std.enums.EnumArray(Name, WindowSystem.Canvas),
+
+        /// A context of what a host provides, checked against the declaration: a device where the app
+        /// declared one, and a clipboard where it declared a canvas. How every host builds one, so a
+        /// host that forgot either fails here, at the host, rather than in the app at its first
+        /// `ctx.gpu()` — a panic inside a game for its host's mistake.
+        pub fn init(provided: Self) Self {
+            if (comptime declaration.gpu) std.debug.assert(provided.device != null);
+            if (comptime has_canvases) std.debug.assert(provided.system_clipboard != null);
+            return provided;
+        }
 
         /// The device. A compile error in an app declaring `.gpu = false`.
         pub fn gpu(self: Self) Gpu.Context {

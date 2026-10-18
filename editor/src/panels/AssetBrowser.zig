@@ -38,13 +38,17 @@ pub const AssetBrowser = struct {
 
         // What there is, on the left; the chosen atlas's sprites fill the rest.
         if (ig.beginChild("##kinds", .{ .x = 10 * ig.getFontSize(), .y = 0 }, .{ .resize_x = true }, .{})) {
+            // Each section under an ID of its own, so the rows' indices cannot collide across them.
             ig.separatorText("Atlases");
+            ig.pushID("atlases");
             for (catalog.atlases, 0..) |entry, index| {
                 ig.pushIDInt(@intCast(index));
                 defer ig.popID();
                 if (ig.selectableEx(entry.name, self.atlas == index, .{}, .{ .x = 0, .y = 0 })) self.atlas = index;
             }
+            ig.popID();
             ig.separatorText("Tilemaps");
+            ig.pushID("tilemaps");
             for (catalog.tilemaps, 0..) |entry, index| {
                 ig.pushIDInt(@intCast(index));
                 defer ig.popID();
@@ -56,9 +60,11 @@ pub const AssetBrowser = struct {
                 }
                 ig.setItemTooltip("Drag into the viewport to place it, or onto a tilemap's Map");
             }
+            ig.popID();
             ig.separatorText("Prefabs");
+            ig.pushID("prefabs");
             for (catalog.prefabs, 0..) |entry, index| {
-                ig.pushIDInt(@intCast(catalog.tilemaps.len + index));
+                ig.pushIDInt(@intCast(index));
                 defer ig.popID();
                 _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
                 if (ig.beginDragDropSource(.{})) {
@@ -68,6 +74,7 @@ pub const AssetBrowser = struct {
                 }
                 ig.setItemTooltip("Drag into the viewport to place an instance of it");
             }
+            ig.popID();
         }
         ig.endChild();
         ig.sameLine();

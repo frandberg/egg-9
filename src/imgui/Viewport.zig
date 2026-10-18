@@ -145,15 +145,15 @@ fn viewportOf(ctx: *anyopaque) *Viewport {
     return @ptrCast(@alignCast(ctx));
 }
 
-fn canvasTarget(ctx: *anyopaque, _: WindowSystem.WindowHandle) anyerror!engine.rendering.RenderTarget {
+fn canvasTarget(ctx: *anyopaque) anyerror!engine.rendering.RenderTarget {
     return viewportOf(ctx).renderTarget() orelse error.NoTarget;
 }
 
-fn canvasFramebufferSize(ctx: *anyopaque, _: WindowSystem.WindowHandle) anyerror!math.Size2Du {
+fn canvasFramebufferSize(ctx: *anyopaque) anyerror!math.Size2Du {
     return viewportOf(ctx).size;
 }
 
-fn canvasWindowSize(ctx: *anyopaque, _: WindowSystem.WindowHandle) anyerror!math.Size2Du {
+fn canvasWindowSize(ctx: *anyopaque) anyerror!math.Size2Du {
     const self = viewportOf(ctx);
     return .{
         .width = @intFromFloat(@as(f32, @floatFromInt(self.size.width)) / self.framebuffer_scale.x),
@@ -161,15 +161,15 @@ fn canvasWindowSize(ctx: *anyopaque, _: WindowSystem.WindowHandle) anyerror!math
     };
 }
 
-fn canvasContentScale(ctx: *anyopaque, _: WindowSystem.WindowHandle) anyerror!math.Vec2f {
+fn canvasContentScale(ctx: *anyopaque) anyerror!math.Vec2f {
     return viewportOf(ctx).content_scale;
 }
 
-fn canvasSetCursorMode(ctx: *anyopaque, _: WindowSystem.WindowHandle, mode: WindowSystem.CursorMode) anyerror!void {
+fn canvasSetCursorMode(ctx: *anyopaque, mode: WindowSystem.CursorMode) anyerror!void {
     viewportOf(ctx).cursor_hidden = mode != .normal;
 }
 
-fn canvasSetCursorShape(ctx: *anyopaque, _: WindowSystem.WindowHandle, shape: WindowSystem.CursorShape) anyerror!void {
+fn canvasSetCursorShape(ctx: *anyopaque, shape: WindowSystem.CursorShape) anyerror!void {
     viewportOf(ctx).cursor_shape = shape;
 }
 
@@ -274,4 +274,3 @@ test "a size the window holds is taken once it settles, and one still changing i
     resize.want(.{ .width = 300, .height = 200 });
     try std.testing.expectEqual(math.Size2Du{ .width = 300, .height = 200 }, resize.settled().?);
 }
-

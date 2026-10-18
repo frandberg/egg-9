@@ -48,7 +48,8 @@ pub const SceneDrawing = struct {
     edits: *const TileEdits,
     /// Each drawn tilemap's quads and bounds, and each colliding one's bodies, rebuilt when its
     /// component or transform changes, or its map's revision (`TileEdits.revision`). A failure is
-    /// kept too, with nothing built, so it is reported once rather than every frame.
+    /// kept too, with nothing built, so it is reported once rather than every frame. Pruned each
+    /// `draw` of entities that no longer have the component, so a deleted map's quads go with it.
     tiles: std.AutoHashMapUnmanaged(EntityUuid, Tiles) = .empty,
     tile_bodies: std.AutoHashMapUnmanaged(EntityUuid, TileBodies) = .empty,
 
@@ -111,6 +112,7 @@ pub const SceneDrawing = struct {
     /// Submit everything `of` draws to `renderer`, in `walk`'s order. An entity that cannot be
     /// resolved — a sprite name its atlas lacks — is skipped; `sprite` and `failure` say why.
     pub fn draw(self: *Self, of: *const Scene, assets: *AssetSet, renderer: *Renderer2D) !void {
+        try self.prune(of);
         var walking = walk(of);
         while (walking.next()) |item| switch (item.kind) {
             .tilemap => {
@@ -119,6 +121,20 @@ pub const SceneDrawing = struct {
             },
             .sprite => try renderer.draw(sprite(of, assets, item.uuid) catch continue),
         };
+    }
+
+    /// Drop every cached tilemap and collider whose entity no longer has it — deleted, undone, its
+    /// component removed — freeing what was built for it.
+    fn prune(self: *Self, of: *const Scene) !void {
+        var gone: std.ArrayList(EntityUuid) = .empty;
+        defer gone.deinit(self.allocator);
+        var drawn = self.tiles.iterator();
+        while (drawn.next()) |cached| if (!of.has(cached.key_ptr.*, .tilemap)) try gone.append(self.allocator, cached.key_ptr.*);
+        for (gone.items) |uuid| self.allocator.free(self.tiles.fetchRemove(uuid).?.value.quads);
+        gone.clearRetainingCapacity();
+        var colliding = self.tile_bodies.iterator();
+        while (colliding.next()) |cached| if (!of.has(cached.key_ptr.*, .tilemap_collider)) try gone.append(self.allocator, cached.key_ptr.*);
+        for (gone.items) |uuid| self.allocator.free(self.tile_bodies.fetchRemove(uuid).?.value.bodies);
     }
 
     /// The quad an entity's sprite draws. It must have a transform and a sprite.
@@ -312,4 +328,30 @@ test "each kind is walked in uuid order" {
     }
     try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3 }, sprites.items);
     try std.testing.expectEqualSlices(u8, &.{ 4, 5 }, maps.items);
+}
+
+test "a tilemap's cache goes when its entity or component does, and only then" {
+    var authored = Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    const map: Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a2) };
+    const collider: TilemapCollider = .{ .map = map.map };
+    try authored.put(testUuid(1), .{ .tilemap = map, .tilemap_collider = collider });
+    try authored.put(testUuid(2), .{ .tilemap = map, .tilemap_collider = collider });
+    var edits: TileEdits = .init(std.testing.allocator, undefined);
+    defer edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    defer drawing.deinit();
+    for ([_]u8{ 1, 2 }) |n| {
+        try drawing.tiles.put(std.testing.allocator, testUuid(n), .{ .component = map, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .quads = try std.testing.allocator.alloc(Renderer2D.Quad, 1), .revision = 0 });
+        try drawing.tile_bodies.put(std.testing.allocator, testUuid(n), .{ .component = collider, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .bodies = try std.testing.allocator.alloc(physics.Placed, 1), .revision = 0 });
+    }
+
+    try drawing.prune(&authored);
+    try std.testing.expectEqual(@as(u32, 2), drawing.tiles.count());
+    _ = authored.destroy(testUuid(1));
+    _ = authored.remove(testUuid(2), .tilemap_collider);
+    try drawing.prune(&authored);
+    // The testing allocator reports the freed slices' owners if they leak.
+    try std.testing.expect(!drawing.tiles.contains(testUuid(1)) and drawing.tiles.contains(testUuid(2)));
+    try std.testing.expect(!drawing.tile_bodies.contains(testUuid(1)) and !drawing.tile_bodies.contains(testUuid(2)));
 }

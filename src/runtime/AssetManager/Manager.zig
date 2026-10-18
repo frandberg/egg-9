@@ -365,10 +365,10 @@ pub fn Manager(comptime config: Config) type {
         /// using the pitch the backend handed back. A flat `@memcpy` only works while the staging pitch
         /// happens to be tight.
         fn upload(self: *Self, gpu_texture: Gpu.Texture.Handle, image: ImageLoader.DecodedImage, below: []const mipmaps.Level) !void {
-            const write = try self.gpu.beginTextureWrite(gpu_texture, .{ .size = image.size(), .levels = @intCast(below.len + 1) });
+            const write = try self.gpu.beginTextureWrite(gpu_texture, .{ .chain = .{ .levels = @intCast(below.len + 1) } });
             errdefer self.gpu.cancelTextureWrite(write);
 
-            for (write.levels(), 0..) |level, index| {
+            for (write.levels.constSlice(), 0..) |level, index| {
                 const source = if (index == 0) image.rgbaBytes() else below[index - 1].pixels;
                 const source_pitch: usize = @as(usize, level.size.width) * 4;
                 for (0..level.size.height) |row| {

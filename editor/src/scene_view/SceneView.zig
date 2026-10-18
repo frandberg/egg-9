@@ -132,10 +132,8 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
     // handles on top, then the selection box.
     const draw_list = ig.getWindowDrawList().?;
     if (self.show_grid) self.drawGrid(draw_list);
-    // Every instance made whole from its prefab, as the game will load it: what is drawn, picked and
-    // outlined. Edits go to `document.scene`, as authored.
-    try document.refreshView();
-    document.seedTilemaps();
+    // Every instance made whole from its prefab, as the game will load it (`Document.resolved`): what is
+    // drawn, picked and outlined. Edits go to `document.scene`, as authored.
     try self.drawing.draw(&document.resolved, owned, &self.renderer);
     // Once, as soon as there is a size to fit to, and after the draw has loaded what the bounds need.
     if (!self.framed and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
@@ -462,4 +460,3 @@ fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: e
     if (document.tile_edits.get(tilemap.map) == null) return null;
     return .{ .tilemap = tilemap.*, .transform = transform.* };
 }
-

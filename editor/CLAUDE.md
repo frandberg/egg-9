@@ -18,8 +18,8 @@ integration's rules.
     redo, save, revert, reading tile sources;
   - `scene_view/SceneView` — the viewport and the scene seen through it: the edit view's renderer and
     drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings;
-  - `play/PlaySession(Game)` — the game playing the scene, paused or stepped, with what it is lent:
-    its canvases and the scene served to it (`ServedScene`);
+  - `play/PlaySession(Game, host)` — the game playing the scene, paused or stepped, with what it is
+    lent: its canvases and the scene served to it (`ServedScene`), held together as one `Playing`;
   - `panels/` — `hierarchy.show(*Document)`, `Inspector` with its widgets, `Log`, and the Assets panel
     (`AssetBrowser`), each owning its own state (the sprite filter; the log's lines and its debug
     toggle);
@@ -421,11 +421,16 @@ integration's rules.
   - **`play/PlaySession.zig` is the session**: the game as an `application.Hosted`, paused or
     stepping, a start or stop waiting for the next `onUpdate`, and what the game is lent. Generic over
     the game type, so its tests host a fake one; a real one makes a renderer, which needs a device.
-  - **The game is handed the editor's versions of what it declared** (`PlaySession.Lent`): the
-    editor's memory, I/O and device; its clipboard; its assets, with the maps being painted and the
-    scene being edited served as they are; and its canvases as viewports of the editor's UI. `Lent`
-    holds the device, the clipboard and the first viewport as optionals, and passes on only what the
-    game declared; its fields changed type with the game's declaration once, as the context's did.
+    **One `?Playing` holds the game and everything lent to it** — the served scene, the primary
+    viewport, the extra panels — since they come and go together. They were four fields tied by an
+    unwritten rule (`served = undefined` while not playing).
+  - **The game is handed the editor's versions of what it declared**: `start` takes the editor's own
+    `application.Context` — its memory, I/O, device and clipboard — plus its assets, with the maps
+    being painted and the scene being edited served as they are, and its canvases as viewports of the
+    editor's UI; the game's context is built through `Context.init`, which checks the game was given
+    what it declared. Generic over the host's declaration too, so a host lacking what the game
+    declares is a compile error. It took a `Lent` once, a struct restating the context's fields as
+    optionals.
   - **The game loads its own scene; the editor serves it the edits (`play/ServedScene.zig`).** A scene
     is an asset, so the game loads its level as it does under the runtime, and the editor's assets
     answer the scene being edited — found in the registry by its source file

@@ -5,5 +5,5 @@
 test {
     _ = @import("AssetManager/Manager.zig");
     _ = @import("AssetManager/mipmaps.zig");
-    _ = @import("presentation/SurfacePairs.zig");
+    _ = @import("presentation/CanvasWindow.zig");
 }

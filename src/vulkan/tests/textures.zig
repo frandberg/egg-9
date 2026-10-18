@@ -20,11 +20,11 @@ test "a mip chain is written in one write, each level its own size" {
 
     const texture = try gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_srgb, .mip_levels = levels });
     defer gpu.destroyTexture(texture);
-    const write = try gpu.beginTextureWrite(texture, .{ .size = size, .levels = levels });
+    const write = try gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = levels } });
     errdefer gpu.cancelTextureWrite(write);
 
-    try std.testing.expectEqual(@as(usize, levels), write.levels().len);
-    for (write.levels(), 0..) |level, index| {
+    try std.testing.expectEqual(@as(usize, levels), write.levels.len);
+    for (write.levels.constSlice(), 0..) |level, index| {
         try std.testing.expectEqual(Gpu.Texture.levelSize(size, @intCast(index)), level.size);
         try std.testing.expectEqual(@as(usize, level.size.width) * 4, level.bytes_per_row);
         try std.testing.expectEqual(level.bytes_per_row * level.size.height, level.bytes.len);
@@ -46,18 +46,18 @@ test "a texture's rows start aligned in staging, whatever a buffer write before 
     const size: @import("math").Size2Du = .{ .width = 2, .height = 2 };
     const texture = try gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm, .mip_levels = 2 });
     defer gpu.destroyTexture(texture);
-    const write = try gpu.beginTextureWrite(texture, .{ .size = size, .levels = 2 });
+    const write = try gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 2 } });
     errdefer gpu.cancelTextureWrite(write);
 
     // A copy region's offset must be a multiple of the texel size, and of 4 on a transfer-only queue.
     // A page's mapping starts aligned far beyond that, so the address shows the offset's alignment.
-    for (write.levels()) |level| try std.testing.expectEqual(@as(usize, 0), @intFromPtr(level.bytes.ptr) % 4);
-    for (write.levels()) |level| @memset(level.bytes, 0xff);
+    for (write.levels.constSlice()) |level| try std.testing.expectEqual(@as(usize, 0), @intFromPtr(level.bytes.ptr) % 4);
+    for (write.levels.constSlice()) |level| @memset(level.bytes, 0xff);
     try gpu.endTextureWrite(write);
     try upload(gpu);
 }
 
-test "a chain longer than the texture's, cut short, or not whole is refused by name" {
+test "a chain longer than the texture's, or of no levels, is refused by name" {
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();
     const size: @import("math").Size2Du = .{ .width = 8, .height = 8 };
@@ -66,7 +66,6 @@ test "a chain longer than the texture's, cut short, or not whole is refused by n
 
     const texture = try gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm, .mip_levels = 2 });
     defer gpu.destroyTexture(texture);
-    try std.testing.expectError(error.InvalidMipLevels, gpu.beginTextureWrite(texture, .{ .size = size, .levels = 3 }));
-    try std.testing.expectError(error.MipChainNotWhole, gpu.beginTextureWrite(texture, .{ .size = .{ .width = 4, .height = 8 }, .levels = 2 }));
-    try std.testing.expectError(error.UploadSliceIsOneLevel, gpu.uploadTextureSlice(texture, .{ .size = size, .levels = 2 }, &.{}));
+    try std.testing.expectError(error.InvalidMipLevels, gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 3 } }));
+    try std.testing.expectError(error.InvalidMipLevels, gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 0 } }));
 }

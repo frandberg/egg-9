@@ -33,42 +33,45 @@ vtab: *const VTab,
 /// panel before it has had a size — so a host calls an app's `onRender` only when every canvas it
 /// declared has one.
 pub fn target(self: Canvas) !RenderTarget {
-    return self.vtab.target(self.ctx, self.id);
+    return self.vtab.target(self.ctx);
 }
 
 /// The drawable area in **pixels** — what `target` is sized in, and what a camera fitting its view
 /// to the canvas needs.
 pub fn framebufferSize(self: Canvas) !math.Size2Du {
-    return self.vtab.framebuffer_size(self.ctx, self.id);
+    return self.vtab.framebuffer_size(self.ctx);
 }
 
 /// The size in **screen coordinates** — the space cursor positions arrive in. Equal to
 /// `framebufferSize` except on a high-DPI display.
 pub fn windowSize(self: Canvas) !math.Size2Du {
-    return self.vtab.window_size(self.ctx, self.id);
+    return self.vtab.window_size(self.ctx);
 }
 
 /// The display's scale: what text and UI measured in points multiply by. Not always
 /// `framebufferSize / windowSize` — see `WindowSystem.Context.contentScale`.
 pub fn contentScale(self: Canvas) !math.Vec2f {
-    return self.vtab.content_scale(self.ctx, self.id);
+    return self.vtab.content_scale(self.ctx);
 }
 
 /// Show, hide or capture the pointer over this canvas.
 pub fn setCursorMode(self: Canvas, mode: cursor.CursorMode) !void {
-    return self.vtab.set_cursor_mode(self.ctx, self.id, mode);
+    return self.vtab.set_cursor_mode(self.ctx, mode);
 }
 
 /// The pointer's shape while it is over this canvas.
 pub fn setCursorShape(self: Canvas, shape: cursor.CursorShape) !void {
-    return self.vtab.set_cursor_shape(self.ctx, self.id, shape);
+    return self.vtab.set_cursor_shape(self.ctx, shape);
 }
 
+/// Each entry takes only the context: the context is the canvas, so it already knows which window or
+/// panel it is. The id is the events', not the implementation's — it took the window handle once, which
+/// a host with a context per canvas ignored and one with a single context had to look up.
 pub const VTab = struct {
-    target: *const fn (*anyopaque, window.Handle) anyerror!RenderTarget,
-    framebuffer_size: *const fn (*anyopaque, window.Handle) anyerror!math.Size2Du,
-    window_size: *const fn (*anyopaque, window.Handle) anyerror!math.Size2Du,
-    content_scale: *const fn (*anyopaque, window.Handle) anyerror!math.Vec2f,
-    set_cursor_mode: *const fn (*anyopaque, window.Handle, cursor.CursorMode) anyerror!void,
-    set_cursor_shape: *const fn (*anyopaque, window.Handle, cursor.CursorShape) anyerror!void,
+    target: *const fn (*anyopaque) anyerror!RenderTarget,
+    framebuffer_size: *const fn (*anyopaque) anyerror!math.Size2Du,
+    window_size: *const fn (*anyopaque) anyerror!math.Size2Du,
+    content_scale: *const fn (*anyopaque) anyerror!math.Vec2f,
+    set_cursor_mode: *const fn (*anyopaque, cursor.CursorMode) anyerror!void,
+    set_cursor_shape: *const fn (*anyopaque, cursor.CursorShape) anyerror!void,
 };

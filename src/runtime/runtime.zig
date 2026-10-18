@@ -4,12 +4,10 @@ const config_module = @import("config");
 const application = @import("application");
 const window_system_backend = @import("Platform/window_system_backend.zig");
 const gpu_backend = @import("Platform/gpu_backend.zig");
-const presentation = @import("presentation/presentation.zig");
 const install_root = @import("AssetManager/install_root.zig");
 const AssetManager = @import("AssetManager/Manager.zig").Manager;
 const shutdown = @import("shutdown.zig");
-const SurfacePairs = @import("presentation/SurfacePairs.zig");
-const canvases = @import("presentation/canvases.zig");
+const CanvasWindow = @import("presentation/CanvasWindow.zig");
 const integration = @import("Platform/integration.zig");
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
@@ -64,15 +62,13 @@ pub fn Runtime(comptime desc: anytype) type {
         /// be closed after it.
         gpu_bootstrap: if (config.hasGpu()) gpu_backend.Bootstrap else void,
         asset_manager: AssetManager(config),
-        /// The window each surface shows, so a window's resize reaches its surfaces (`SurfacePairs`).
-        surfaces: if (config.enablePresentation()) SurfacePairs else void = if (config.enablePresentation()) .{} else {},
-        /// Each canvas the app declared: a window, and the surface made for it.
-        windows: std.enums.EnumArray(CanvasName, Window) = .initUndefined(),
+        /// Each canvas the app declared: a window, and the surface made for it — the canvas the app is
+        /// handed, and the pairing that keeps the surface its window's size. Where the app's canvases
+        /// point, so it never moves while the app runs.
+        windows: std.enums.EnumArray(CanvasName, CanvasWindow) = .initUndefined(),
         /// How many of `windows` exist — made in declaration order, so these are the first ones. What
         /// an unwind and `deinit` destroy.
         windows_made: usize = 0,
-
-        const Window = struct { window: core.WindowSystem.WindowHandle, surface: core.Gpu.SurfaceHandle };
 
         const Self = @This();
 
@@ -183,7 +179,6 @@ pub fn Runtime(comptime desc: anytype) type {
             self.deinitApplication();
             // After the app, whose renderers drew to them; the surface before its window.
             if (comptime has_canvases) self.destroyWindows();
-            if (comptime config.enablePresentation()) self.surfaces.deinit(self.allocator);
             self.asset_manager.deinit();
             shutdown.uninstall(&self.shutdown, &self.is_running);
             self.frame_arena.deinit();
@@ -242,7 +237,7 @@ pub fn Runtime(comptime desc: anytype) type {
             }
         }
 
-        /// A window's surfaces follow its size before the app hears of the resize — so a renderer
+        /// A window's surface follows its size before the app hears of the resize — so a renderer
         /// sizing itself from its canvas sees the new size, and no app has to remember to forward it.
         /// The swapchain would mostly notice on its own (`OutOfDateKHR`); on Wayland it cannot, since
         /// the surface has nothing to go on but the size it was last told.
@@ -251,10 +246,12 @@ pub fn Runtime(comptime desc: anytype) type {
                 .window_resized => |resized| resized,
                 else => return,
             };
-            var surfaces = self.surfaces.of(resized.window);
-            while (surfaces.next()) |surface| self.gpuBackend().resizeSurface(surface, resized.size) catch |err| {
-                std.log.err("resizing {f}: {t}", .{ surface, err });
-            };
+            for (self.windows.values[0..self.windows_made]) |made| {
+                if (!made.window.eql(resized.window)) continue;
+                self.gpuBackend().resizeSurface(made.surface, resized.size) catch |err| {
+                    std.log.err("resizing {f}: {t}", .{ made.surface, err });
+                };
+            }
         }
 
         /// A window and its surface for each canvas the app declared, in declaration order, sized and
@@ -266,19 +263,21 @@ pub fn Runtime(comptime desc: anytype) type {
             inline for (comptime std.enums.values(CanvasName)) |name| {
                 const window = try window_system.createWindow(@field(desc.windows, @tagName(name)));
                 errdefer window_system.destroyWindow(window);
-                const surface = try presentation.createSurface(Self, self, window);
-                self.windows.set(name, .{ .window = window, .surface = surface });
+                const surface = core.Gpu.SurfaceHandle.next();
+                try integration.createSurface(&self.gpu, &self.window_system, window, surface);
+                self.windows.set(name, .{ .window_system = window_system, .window = window, .surface = surface });
                 self.windows_made += 1;
             }
         }
 
-        /// The windows made, last first: each surface before its window.
+        /// The windows made, last first: each surface before its window. Destroying a surface waits for
+        /// the device, since an in-flight frame may still be presenting to it.
         fn destroyWindows(self: *Self) void {
             const names = comptime std.enums.values(CanvasName);
             while (self.windows_made > 0) {
                 self.windows_made -= 1;
                 const made = self.windows.get(names[self.windows_made]);
-                presentation.destroySurface(Self, self, made.surface);
+                self.gpu.destroySurface(made.surface);
                 self.window_system.context().destroyWindow(made.window);
             }
         }
@@ -316,13 +315,13 @@ pub fn Runtime(comptime desc: anytype) type {
         }
 
         /// What the app is handed: the runtime's services, and each declared canvas as its window and
-        /// surface (`presentation/canvases.zig`).
+        /// surface (`presentation/CanvasWindow.zig`), read by name. Every window is made by now.
         fn context(self: *Self) application.Context(declaration) {
+            const names = comptime std.enums.values(CanvasName);
+            std.debug.assert(self.windows_made == names.len);
             var views: std.enums.EnumArray(CanvasName, core.WindowSystem.Canvas) = .initUndefined();
-            for (comptime std.enums.values(CanvasName)) |name| {
-                views.set(name, canvases.canvas(Self, self, self.windows.get(name).window));
-            }
-            return .{
+            for (names) |name| views.set(name, self.windows.getPtr(name).canvas());
+            return .init(.{
                 .allocator = self.allocator,
                 .io = self.io,
                 .assets = self.asset_manager.assets(),
@@ -331,10 +330,10 @@ pub fn Runtime(comptime desc: anytype) type {
                 // The first canvas's window: some platforms tie the clipboard to one, and any will do.
                 .system_clipboard = if (comptime has_canvases) .{
                     .window_system = self.window_system.context(),
-                    .window = self.windows.values[0].window,
+                    .window = self.windows.getPtr(names[0]).window,
                 } else null,
                 .canvases = views,
-            };
+            });
         }
 
         fn windowSystemBackend(self: *Self) *WindowSystemBackend {

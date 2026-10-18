@@ -1,6 +1,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 const math = @import("math");
+const utils = @import("utils");
 
 const core = @import("../device/core.zig");
 const Queue = @import("../device/Queue.zig");
@@ -142,13 +143,8 @@ pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: St
 pub const TextureWrite = struct {
     allocation: StagingAllocation,
     /// Each level's place in `allocation`, level 0 first.
-    levels: [Gpu.Texture.max_levels]TextureLevel,
-    level_count: u32,
+    levels: utils.BoundedArray(TextureLevel, Gpu.Texture.max_levels),
     texel_size: usize,
-
-    pub fn levelsWritten(self: *const TextureWrite) []const TextureLevel {
-        return self.levels[0..self.level_count];
-    }
 };
 
 /// One level of a texture write: where its rows start in the staging allocation, and their pitch.
@@ -161,28 +157,28 @@ pub const TextureLevel = struct {
 /// One staging allocation for every level a write fills, each level's rows tight and its offset
 /// aligned as a copy region requires (`textureCopyAlignment`).
 pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDesc) !TextureWrite {
-    if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureUploadSize;
-    if (desc.size.width > dst.image.size.width or desc.size.height > dst.image.size.height) return error.UploadOutOfBounds;
-    if (desc.levels == 0 or desc.levels > dst.image.mip_levels) return error.InvalidMipLevels;
-    // A chain is written whole: its smaller levels have no region of their own to aim at.
-    if (desc.levels > 1 and (desc.size.width != dst.image.size.width or desc.size.height != dst.image.size.height)) {
-        return error.MipChainNotWhole;
-    }
-    if (desc.levels > 1 and desc.bytes_per_row != null) return error.InvalidTextureRowPitch;
+    // A chain is the texture's whole size, tight: what a region may say differently is checked here.
+    const size: math.Size2Du, const level_count: u32, const pitch: ?usize = switch (desc) {
+        .region => |region| .{ region.size, 1, region.bytes_per_row },
+        .chain => |chain| .{ dst.image.size, chain.levels, null },
+    };
+    if (size.width == 0 or size.height == 0) return error.InvalidTextureUploadSize;
+    if (size.width > dst.image.size.width or size.height > dst.image.size.height) return error.UploadOutOfBounds;
+    if (level_count == 0 or level_count > dst.image.mip_levels) return error.InvalidMipLevels;
 
     const texel_size = try vk_format.texelSize(dst.format);
     const alignment = textureCopyAlignment(texel_size);
-    var write: TextureWrite = .{ .allocation = undefined, .levels = undefined, .level_count = desc.levels, .texel_size = texel_size };
+    var write: TextureWrite = .{ .allocation = undefined, .levels = .{}, .texel_size = texel_size };
     var upload_size: usize = 0;
-    for (0..desc.levels) |level| {
-        const size = Gpu.Texture.levelSize(desc.size, @intCast(level));
-        const row_size = @as(usize, size.width) * texel_size;
-        const row_pitch = if (level == 0) desc.bytes_per_row orelse row_size else row_size;
+    for (0..level_count) |level| {
+        const level_size = Gpu.Texture.levelSize(size, @intCast(level));
+        const row_size = @as(usize, level_size.width) * texel_size;
+        const row_pitch = pitch orelse row_size;
         if (row_pitch < row_size) return error.InvalidTextureRowPitch;
         if (row_pitch % texel_size != 0) return error.InvalidTextureRowPitch;
         upload_size = std.mem.alignForward(usize, upload_size, alignment);
-        write.levels[level] = .{ .offset = upload_size, .row_pitch = row_pitch, .size = size };
-        upload_size += row_pitch * @as(usize, size.height);
+        try write.levels.append(.{ .offset = upload_size, .row_pitch = row_pitch, .size = level_size });
+        upload_size += row_pitch * @as(usize, level_size.height);
     }
     if (upload_size == 0) return error.EmptyUpload;
 
@@ -203,7 +199,7 @@ pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) !void {
     const slot = &self.batch_slots[slot_index];
     const allocation = write.allocation;
     var regions: [Gpu.Texture.max_levels]vk.BufferImageCopy = undefined;
-    for (write.levelsWritten(), 0..) |level, index| {
+    for (write.levels.constSlice(), 0..) |level, index| {
         regions[index] = .{
             .buffer_offset = @intCast(allocation.offset + level.offset),
             .buffer_row_length = @intCast(level.row_pitch / write.texel_size),
@@ -227,7 +223,7 @@ pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) !void {
     // Every level at once: the image is transitioned whole (`Image.mip_levels`), so levels this write
     // does not fill keep whatever they held — nothing, for a texture never written below level 0.
     dst.image.transition(slot.cmd_buffer, .transfer_dst);
-    slot.cmd_buffer.copyBufferToImage(page.buffer.handle, dst.image.handle, .transfer_dst_optimal, regions[0..write.level_count]);
+    slot.cmd_buffer.copyBufferToImage(page.buffer.handle, dst.image.handle, .transfer_dst_optimal, regions[0..write.levels.len]);
     // Release-shaped: the layout must change, but `shader_read`'s stage belongs to the graphics
     // queue and cannot be named on this one.
     dst.image.release(slot.cmd_buffer, .shader_read);
@@ -556,7 +552,6 @@ const StagingPage = struct {
     fn deinit(self: *StagingPage, core_handles: *const core.Handles) void {
         self.buffer.destroy(core_handles);
     }
-
 
     fn isUnused(self: *const StagingPage) bool {
         return self.active_ref_count.load(.acquire) == 0 and self.submitted_ref_count.load(.acquire) == 0;

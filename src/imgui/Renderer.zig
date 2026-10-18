@@ -411,12 +411,12 @@ fn createTexture(self: *Renderer, tex: *ig.TextureData) !ig.TextureID {
     const texture = try self.gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm });
     errdefer self.gpu.destroyTexture(texture);
 
-    const write = try self.gpu.beginTextureWrite(texture, .{ .size = size });
+    const write = try self.gpu.beginTextureWrite(texture, .{ .region = .{ .size = size } });
     errdefer self.gpu.cancelTextureWrite(write);
     const pixels: [*]const u8 = @ptrCast(tex.getPixels());
     const pitch: usize = @intCast(tex.getPitch());
     const row_bytes = @as(usize, size.width) * 4;
-    const level = write.levels()[0];
+    const level = write.levels.constSlice()[0];
     for (0..size.height) |row| {
         @memcpy(level.bytes[row * level.bytes_per_row ..][0..row_bytes], pixels[row * pitch ..][0..row_bytes]);
     }

@@ -92,11 +92,16 @@ Key pieces:
     usage), and `OffscreenTarget.readbackSize` is the one list of formats it supports — a short list on
     purpose, checked at target creation, so an unsupported format fails when the target is made rather
     than at the first screenshot. Exists for screenshots and for `zig build test-golden`.
-  - **A texture has `mip_levels`, and one write fills a chain** (`UploadDesc.levels`): `WriteDesc.levels()`
-    is a slice per level, each tight, written as rows like level 0. `Texture.levelSize` and
+  - **A texture has `mip_levels`, and one write fills a chain** (`UploadDesc.chain`): `WriteDesc.levels`
+    holds a slice per level, each tight, written as rows like level 0. `Texture.levelSize` and
     `levelCount` are the one statement of a chain's sizes. One write rather than one per level, so an
     image is transitioned whole and the backend keeps one usage per image, not per level. A chain is
     written whole: its smaller levels have no region of their own to aim at.
+    - **`UploadDesc` is a union, `region` or `chain`**, so a chain with a row pitch or one covering
+      less than its texture cannot be asked for. It was a struct of a size, a pitch and a level count,
+      and the backend refused two of their combinations by name (`MipChainNotWhole`, a pitch on a
+      chain) — and `uploadTextureSlice` a third. The levels are a `utils.BoundedArray`, not an array
+      and a count beside it.
   - **A sampler blends between levels by `mipmap_filter`, and reaches every level a texture has.**
     No LOD fields: a texture of one level clamps itself, so unclamping changed nothing that existed —
     the sampler used to pin `max_lod` to 0, which would have hidden every level made since.
@@ -235,10 +240,12 @@ Key pieces:
     window.** Its target (asked for each frame, never kept, since a host may replace it), its sizes
     and scale, its cursor, and an `id` the events for it carry. It was `Output`, a name that said
     nothing of a size or a pointer (`src/application/CLAUDE.md`). The runtime implements it over a
-    window and its surface (`src/runtime/presentation/canvases.zig`); a host showing an app inside its
-    own UI implements it over a panel. That is a second real implementation, as the editor's `Assets`
-    overlay is, not the test fake `Gpu.Context` must never have — and six entries, not forty.
-    `imgui.Gui` draws on one, so the UI works on whatever it is handed.
+    window and its surface (`src/runtime/presentation/CanvasWindow.zig`); a host showing an app inside
+    its own UI implements it over a panel. That is a second real implementation, as the editor's
+    `Assets` overlay is, not the test fake `Gpu.Context` must never have — and six entries, not forty.
+    **Each entry takes only its context**, which is the canvas: it took the window handle too, which a
+    viewport ignored and the runtime, with one context for every window, had to look its surface up
+    by. `imgui.Gui` draws on one, so the UI works on whatever it is handed.
   - **`Clipboard` is a view, not an interface**: one clipboard, which no host has reason to answer
     differently, so a host hands what it runs its own. It names a window only because X11 and Wayland
     tie clipboard ownership to one.

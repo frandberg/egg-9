@@ -93,6 +93,10 @@ what it replaced: `docs/design/app-is-the-game.md`.
 - **A plain struct any host fills**: allocator, io, the assets, the environment for `userConfigDir`,
   and what it provides of what was declared — `device`, `system_clipboard`, `canvases`. Nothing in it
   is the runtime's own type.
+  - **Every host builds it through `Context(declaration).init`**, which asserts that what was declared
+    is there — the device, and the clipboard where there is a canvas — so a host's mistake fails at the
+    host, not as a panic in the app at its first `ctx.gpu()`. The runtime and the editor's play both
+    build through it.
 - **One shape for every app; the declaration decides which calls compile.** The app reads what it
   declared through checked methods: `ctx.gpu()` in an app declaring `.gpu = false`, `ctx.clipboard()`
   in one with no canvas, and `ctx.canvas(.map)` with no `.map` are each a compile error at that call,

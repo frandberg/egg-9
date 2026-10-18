@@ -465,9 +465,9 @@ const Fixtures = struct {
         const side: math.Size2Du = .{ .width = 16, .height = 16 };
         const handle = try gpu.createTexture(.{ .size = side, .format = .r8g8b8a8_srgb, .mip_levels = levels });
         errdefer gpu.destroyTexture(handle);
-        const write = try gpu.beginTextureWrite(handle, .{ .size = side, .levels = levels });
+        const write = try gpu.beginTextureWrite(handle, .{ .chain = .{ .levels = levels } });
         errdefer gpu.cancelTextureWrite(write);
-        for (write.levels(), 0..) |level, index| {
+        for (write.levels.constSlice(), 0..) |level, index| {
             for (0..level.size.height) |y| for (0..level.size.width) |x| {
                 level.bytes[y * level.bytes_per_row + x * 4 ..][0..4].* = if (index > 0) marker else if ((x + y) % 2 == 0) black else white;
             };
@@ -483,7 +483,7 @@ const Fixtures = struct {
         };
         const handle = try gpu.createTexture(.{ .size = .{ .width = width, .height = height }, .format = .r8g8b8a8_srgb });
         errdefer gpu.destroyTexture(handle);
-        try gpu.uploadTextureSlice(handle, .{ .size = .{ .width = width, .height = height } }, &bytes);
+        try gpu.uploadTextureSlice(handle, .{ .width = width, .height = height }, &bytes);
         return handle;
     }
 };

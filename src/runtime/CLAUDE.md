@@ -27,11 +27,15 @@ the runtime hands to an app.
   - **It makes the window and surface for every canvas the app declares** before `onInit` — titled and
     sized by the program's `desc.windows`, never by the app — and destroys them after `onDeinit`,
     surface before window, since the app's renderers draw to them. **A reversal: apps made their
-    own**, and the runtime only kept each surface its window's size (`SurfacePairs`); the app now
-    declares and the runtime provides, so a host that is not the runtime can provide the same canvases
-    its own way. Each canvas is a `core.WindowSystem.Canvas` (`presentation/canvases.zig`): the
+    own**, and the runtime only kept each surface its window's size; the app now declares and the
+    runtime provides, so a host that is not the runtime can provide the same canvases its own way.
+    Each canvas is a `core.WindowSystem.Canvas` whose context is its `presentation/CanvasWindow` — the
+    window, its surface and the window system — in `windows`, where it stays while the app runs: the
     window's handle as its id, so the window system's events name it already, and the surface as its
-    target.
+    target. **`windows` is also the pairing that keeps a surface its window's size**, which a
+    `SurfacePairs` list held once beside it, with an unreachable failure on adding to it.
+  - **`context()` builds through `application.Context.init`**, which asserts the app was given what it
+    declared, and reads each canvas from `windows` by name, asserting every one was made.
   - **`windows_made` counts the windows as each is finished**, and `destroyWindows` takes exactly that
     many, last first — the unwind for a failed `init` and `deinit` alike. A window whose surface fails
     is destroyed where it was made, being not yet counted. The `errdefer` names `runtime`, as below.
@@ -77,8 +81,8 @@ the runtime hands to an app.
 - **Layout** (root `CLAUDE.md`, Structure): the root holds the program — `main.zig`, `runtime.zig`
   (the loop), `shutdown.zig` (its signals) and `tests.zig` — and each service it provides has a
   directory: `AssetManager/` (the loader, and `install_root.zig`, where an install keeps its
-  artifacts), `presentation/` (the surfaces it makes for an app's canvases, the canvases themselves and
-  the window pairing it keeps, `SurfacePairs`), and `Platform/` (the backends and where they meet). **A move:** `assets.zig`,
+  artifacts), `presentation/` (`CanvasWindow`: the window and surface it makes for each of an app's
+  canvases, as the canvas), and `Platform/` (the backends and where they meet). **A move:** `assets.zig`,
   `presentation.zig` and `SurfacePairs.zig` sat loose at the root beside the loop.
 - `AssetManager/` — the runtime asset loader, which is its own `core.Assets`
   (`Manager.assets()`), and where its artifacts live. The adapter used to be in `assets.zig`, erasing

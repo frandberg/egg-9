@@ -77,7 +77,7 @@ pub fn selectRange(self: *Selection, allocator: std.mem.Allocator, order: []cons
 }
 
 /// Drop what `scene` no longer has — after a delete, an undo, a revert.
-pub fn prune(self: *Selection, scene: anytype) void {
+pub fn prune(self: *Selection, scene: *const engine.scene.Scene) void {
     var index: usize = 0;
     while (index < self.items.count()) {
         if (scene.contains(self.items.keys()[index])) {
@@ -156,12 +156,10 @@ test "pruning drops what the scene lost and repicks the primary" {
     var selection: Selection = .{};
     defer selection.deinit(gpa);
     try selection.setMany(gpa, &.{ testUuid(1), testUuid(2), testUuid(3) }, false);
-    const Remaining = struct {
-        fn contains(_: @This(), id: EntityUuid) bool {
-            return !id.eql(testUuid(3)) and !id.eql(testUuid(1));
-        }
-    };
-    selection.prune(Remaining{});
+    var scene: engine.scene.Scene = .init(gpa);
+    defer scene.deinit();
+    try scene.put(testUuid(2), .{});
+    selection.prune(&scene);
     try std.testing.expectEqual(@as(usize, 1), selection.count());
     try std.testing.expect(selection.primary.?.eql(testUuid(2)));
 }

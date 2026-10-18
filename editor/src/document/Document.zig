@@ -11,7 +11,7 @@ const engine = @import("egg-9");
 const options = @import("editor_options");
 const tags = @import("tags.zig");
 const Selection = @import("Selection.zig");
-const History = @import("History.zig").History(Scene);
+const History = @import("History.zig");
 const clipboard = @import("clipboard.zig");
 const Catalog = @import("../Catalog.zig");
 const TileEdits = @import("TileEdits.zig");
@@ -38,8 +38,8 @@ status: *Status,
 /// an edit in the inspector is on screen the same frame with nothing to keep in step.
 scene: Scene,
 /// `scene` as drawn: every instance made whole from its prefab (`engine.scene.resolveInstances`),
-/// rebuilt by `refreshView` before the viewport reads it. Never edited — an edit to it would be lost at the next
-/// rebuild — and never saved.
+/// rebuilt by `refreshView` once a frame, before any panel reads it. Never edited — an edit to it would
+/// be lost at the next rebuild — and never saved.
 resolved: Scene,
 /// The prefabs the scene's instances name, parsed once each; one that cannot be had is logged once.
 prefabs: engine.scene.Prefabs,
@@ -89,8 +89,9 @@ pub fn init(
     try self.refreshView();
 }
 
-/// `resolved`, rebuilt from `scene` as it is now. Once a frame, before the viewport draws, picks and
-/// outlines; what reads it earlier in a frame — the inspector — sees the last frame's.
+/// `resolved`, rebuilt from `scene` as it is now: by the application once a frame, before any panel,
+/// so what is drawn, picked and outlined is never older than the frame. An edit later in the frame
+/// shows in the next.
 pub fn refreshView(self: *Document) !void {
     try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own);
 }
@@ -117,7 +118,7 @@ pub fn add(self: *Document, entity: Entity, label: []const u8) !void {
 
 pub fn copySelection(self: *Document) !void {
     if (self.selection.count() == 0) return;
-    const text = try clipboard.fragment(Scene, self.allocator, &self.scene, self.selection.uuids());
+    const text = try clipboard.fragment(self.allocator, &self.scene, self.selection.uuids());
     defer self.allocator.free(text);
     self.system_clipboard.setText(text);
     self.status.set("copied {d} entities", .{self.selection.count()});
@@ -137,7 +138,7 @@ pub fn pasteClipboard(self: *Document) !void {
 /// Copies of the selection beside it, without going through — or disturbing — the system clipboard.
 pub fn duplicateSelection(self: *Document) !void {
     if (self.selection.count() == 0) return;
-    const text = try clipboard.fragment(Scene, self.allocator, &self.scene, self.selection.uuids());
+    const text = try clipboard.fragment(self.allocator, &self.scene, self.selection.uuids());
     defer self.allocator.free(text);
     try self.insertFragment(text, "duplicated");
 }
@@ -145,7 +146,7 @@ pub fn duplicateSelection(self: *Document) !void {
 /// Add a fragment's entities as copies, offset beside their originals, and select them.
 fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) !void {
     var diagnostics: engine.entities.Diagnostics = .{};
-    const copies = clipboard.paste(Scene, &self.scene, self.prng.random(), text, &diagnostics) catch |err| {
+    const copies = clipboard.paste(&self.scene, self.prng.random(), text, &diagnostics) catch |err| {
         self.status.set("cannot paste: {t} {f}", .{ err, diagnostics });
         return;
     };
@@ -296,7 +297,7 @@ fn seedTiles(self: *Document, handle: TilemapHandle) void {
 
 fn readTiles(self: *Document, handle: TilemapHandle) !void {
     const entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, handle) orelse return error.NotInRegistry;
-    const path = try std.fs.path.join(self.allocator, &.{ std.fs.path.dirname(options.registry_path) orelse ".", entry.source_path });
+    const path = try self.catalog.sourcePath(self.allocator, entry.source_path);
     defer self.allocator.free(path);
     const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 << 20));
     defer self.allocator.free(bytes);

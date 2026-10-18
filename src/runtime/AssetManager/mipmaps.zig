@@ -1,6 +1,6 @@
 //! A texture's mip levels, made on the CPU from its decoded pixels: each level the one above averaged
 //! 2×2, in linear light. Made here, at load, beside the decode (`ImageLoader.zig`), and uploaded with
-//! level 0 in one write (`Gpu.Texture.UploadDesc.levels`).
+//! level 0 in one write (`Gpu.Texture.UploadDesc.chain`).
 //!
 //! **Not a blit chain on the GPU, which was the plan once.** `vkCmdBlitImage` needs a graphics-capable
 //! queue, and uploads run on a transfer-only family where a device has one; blitting on the graphics

@@ -470,13 +470,14 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return err;
             };
 
-            var written: Gpu.Texture.WriteDesc = .{ .handle = handle, .level_storage = undefined, .level_count = transfer_write.level_count };
-            for (transfer_write.levelsWritten(), 0..) |level, index| {
-                written.level_storage[index] = .{
+            var written: Gpu.Texture.WriteDesc = .{ .handle = handle, .levels = .{} };
+            for (transfer_write.levels.constSlice()) |level| {
+                // As many as the transfer write holds, of the same capacity.
+                written.levels.append(.{
                     .bytes = transfer_write.allocation.bytes[level.offset..][0 .. level.row_pitch * level.size.height],
                     .bytes_per_row = level.row_pitch,
                     .size = level.size,
-                };
+                }) catch unreachable;
             }
             return written;
         }
