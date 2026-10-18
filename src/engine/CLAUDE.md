@@ -485,11 +485,13 @@ keeps one out: it decides something only the game can — which is why there is 
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus `BoundedString(32)`
   name, which serializes by reflection as a nested object with no code of its own. Named, not
   indexed, for the reason in `sandbox/CLAUDE.md`.
-- **`Scene.loadAsset` was declined once and admitted later; the reason changed.** It was declined
+- **`scene.loadAsset` was declined once and admitted later; the reason changed.** It was declined
   because "coupling `engine.scene` to the asset service buys two lines". It buys seven, and the
   part that earns it is turning a parse failure into a log line naming the field and the entity
   (`Diagnostics.format`). `parse` stays the bytes-taking primitive. It unloads the bytes on every path; an app that wants them kept
-  calls `parse` itself.
+  calls `parse` itself. It is `engine.scene`'s now, not the generic storage's, because it also
+  resolves prefab instances (`scene/`, below) — a loader that did not would be a second, wrong way to
+  load a scene.
 - **There is no engine type for drawing an authored scene without its game.** `SceneDrawing` was one
   here, and it moved to the editor (`editor/src/scene_view/SceneDrawing.zig`): it interprets the scene a second
   time, imitating the game, and its picking, outlining and caching are editor choices. The pieces any
@@ -821,7 +823,7 @@ knows only the first:
       removes the difference rather than converting at one of its edges. The test adds out of order
       through `put`, `add` and `replace`, and fails without each re-sort — the `add` case needed its
       own check, since a later `replace` re-sorting the map hid it.
-- **`insertCopies` adds copies of a set of entities under fresh uuids** — instancing a prefab, a
+- **`insertCopies` adds copies of a set of entities under fresh uuids** — a group copied by a game, a
   paste, a duplicate — and
   remaps references *within* the set to the copies, leaving references to anything outside it alone:
   a copied door still opens the switch it was wired to unless the switch was copied with it. All or
@@ -857,8 +859,8 @@ knows only the first:
 - **A scene reaches the game as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
   turned into components with `scene.Scene.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
-  `parse` is `load` over a fixed reader. `Scene.loadAsset` is the one-call path on top (see the
-  helpers section above). The result borrows nothing from the bytes.
+  `parse` is `load` over a fixed reader. `engine.scene.loadAsset` is the one-call path on top, which
+  also resolves prefab instances (see the helpers section above and `scene/` below). The result borrows nothing from the bytes.
 - **Format version 2**: `{"uuid": …, "components": {"transform": {…}, "sprite": {…}}}`. Version 1 —
   a fat struct under `"data"` — is rejected with `UnsupportedSceneVersion`; there is no reading it as
   components, and the one real file was migrated by a script and checked byte-stable.
@@ -958,9 +960,29 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     the build applies to the file. Tested, inverted. A compile-time check pins `asset.scene
     .name_component` to the `entities.Name` component, so the build reads names under the right key.
 - **Game data that differs per entity is game code keyed by name** — the saw's spin speed in the
-  sandbox. The cost, accepted: an entity placed in an editor means something only once game code
-  names it. A kind of entity the game knows without listing each instance is the prefab question,
-  still open.
+  sandbox. A kind of entity the game knows without naming each one is a prefab's instances, below.
+- **A prefab is one entity's components without a place, as an asset** (`src/assets/CLAUDE.md`: a
+  scene file of exactly one entity, `parsePrefab`). **An instance is an entity naming it**
+  (`prefab: asset.PrefabHandle`), with its place and its overrides.
+  - **Overrides are whole components.** Each component is the instance's own if it has one, else the
+    prefab's — except `name`, a tag being one entity's, and `prefab` itself. `resolve(prefab,
+    instance)` is the one statement of the rule, which loading applies and the editor draws with;
+    tested, inverted. Per-field overrides (one tint on one coin, the rest following the prefab) were
+    weighed: what Unity does, at the cost of diffing against the prefab on save and field paths in
+    the file. Whole components are simple to save and to explain; a changed sprite field freezes the
+    sprite, which the editor's "Revert to prefab" undoes.
+  - **The engine resolves at load** (`loadAsset`): each prefab is loaded once, and each instance
+    handed over whole, still naming its prefab, so the game finds every coin by
+    `entity.prefab`/`instancesOf` without naming one. Nothing is spawned: `resolve` completes authored
+    data, and what an entity becomes is the game's world-building, as before. Named `resolve`, not
+    `instantiate`, which read as the engine making live entities. The alternative — the game merging
+    instances itself — had every game write the same merge.
+  - **Nested prefabs are refused** (`error.NestedPrefab`), as is a prefab file of more or fewer than
+    one entity: not built, and an explicit failure rather than half a resolution. Not
+    built either: prefabs of several entities, per-field overrides, and editing a prefab in the editor.
+  - Checked end to end against the real manager (`tests/assets/asset_set.zig`: two instances, one
+    overriding, every file unloaded after), and by the sandbox's body probe, byte-identical once its
+    coins and crates became instances.
 - **The format version did not change.** The envelope is the same, and a component a scene file
   holds that the set does not is ignored by `load`'s existing rule.
 

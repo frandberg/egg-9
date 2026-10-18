@@ -92,6 +92,29 @@ integration's rules.
   the engine's, that and `SceneDrawing`'s generic parameter went. This replaced `editorView` before
   that, a per-game function mapping a fat struct to what the editor draws: the component types *are*
   that mapping.
+- **Prefab instances are edited as authored and drawn whole.** The document keeps two scenes:
+  `scene`, as authored — an instance is its prefab, its place and its overrides — which is what is
+  edited, saved, diffed for undo and copied; and `resolved`, every instance made whole by the engine's
+  own rule (`engine.scene.resolve`, `document/instances.zig`), rebuilt each frame before the viewport
+  draws, picks and outlines, never edited, never saved. One rule, so the editor shows what the game
+  will load. Prefabs are loaded once through the editor's assets — the build's artifacts — and kept
+  parsed (`document/Prefabs.zig`); one that fails to load is logged once, and its instances drawn as
+  their own components.
+  - **Rebuilt every frame rather than patched**: a scene of a few hundred entities is a few hundred
+    plain copies, and a cache would have to know every way the scene and the prefabs change. The
+    inspector reads the last frame's.
+  - **Placed from the Assets panel's Prefabs**, dropped as `{ transform, prefab }`, named after the
+    prefab (`naming.free`). A duplicate or a paste keeps its prefab.
+  - **The inspector shows what the prefab gives under "From <prefab>"**, read-only, each with
+    "Override", which copies it into the instance (whole: `scene.resolve`'s rule); an own component
+    the prefab also has carries "Revert to prefab". Only while every selected entity is an instance of
+    one prefab. "Add component" offers neither `prefab` — an instance is made by placing — nor what the
+    prefab gives, which is "Override". The `prefab` field is a registry picker.
+  - **Not built:** saving a selection as a prefab (the editor would have to register it) and editing a
+    prefab with its instances following.
+  - Checked by a probe — coin_1 drawn with the prefab's sprite and body while holding neither, the blue
+    crate's own sprite kept, a dropped coin, an override then a revert, a duplicate keeping its prefab,
+    play with the unsaved instances, a byte-stable save — and `instances.zig`'s tests, each inverted.
 - **Names stay one entity's each (`document/naming.zig`).** A name is the entity's tag, which the build
   makes a constant of, so every way the editor adds an entity takes a free one: a drop the asset's
   name, a paste or a duplicate its original's, numbered past what is taken from the name's stem

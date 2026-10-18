@@ -74,9 +74,10 @@ with them.
 there; the game says what it means. Data that differs per entity, like a spin speed, is game code
 keyed by name.
 
-**Open, for prefabs:** an entity kind the game knows without listing each instance. Most likely that
-is a prefab named by the game, with instances found through it, which needs no game data in the
-scene format either.
+**Answered by prefabs (2026-10-18):** a kind of entity the game knows without listing each instance
+is a prefab's instances. A prefab is an asset holding one entity's components; an instance names it,
+and the engine resolves it at load, so the game finds every coin by its prefab and no game data enters
+the scene format. See `src/engine/CLAUDE.md`, `scene/`.
 
 ## Rejected: a `Kind` component with typed fields
 

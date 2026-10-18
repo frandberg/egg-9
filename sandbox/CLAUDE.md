@@ -70,15 +70,19 @@ implements.
     `TEMPORARY` constant that was 0. A benchmark is not a feature test, and the numbers it produced
     are recorded in `src/engine/CLAUDE.md`; re-measuring means writing a benchmark, not reviving a
     switch in the sample app.
-- **The level holds the engine's components only; what an entity means is the game's, by name.** A
-  scene holds `engine.scene.Components` and nothing a game defines (`src/engine/CLAUDE.md`,
-  `scene/`). The game finds the player, the five coins and the saw by the constants the build
-  generates from their names (`asset_names.level_entities.player`, `coin_1`…`coin_5`, `saw`), gives
-  each its `Role` — a live-only type in `Game.zig` — and turns the saw at `saw_spin_speed`, a constant
-  beside it. **A reversal:** `src/game/scene_types.zig` held the game's own `role` and `spin`
-  components beside the engine's, declared as `Game.Components`, and the editor read them there. The
-  names were made unique for it — numbered left to right, `player_idle` became `player` — and a coin
-  added in the editor is a coin once `coins` lists it.
+- **The level holds the engine's components only; what an entity means is the game's.** A scene
+  holds `engine.scene.Components` and nothing a game defines (`src/engine/CLAUDE.md`, `scene/`).
+  - **One-offs by name:** the player and the saw are the constants the build generates from their
+    names (`asset_names.level_entities.player`, `saw`), and the saw turns at `saw_spin_speed`, a
+    constant in game code.
+  - **Kinds by prefab:** the five coins and four crates are instances of `prefabs/coin.json` and
+    `prefabs/crate.json`, their sprite and body there once; a coin is a coin by being an instance of
+    `asset_names.coin`, so one placed in the editor is one. `crate_4`, tinted blue, keeps its own
+    sprite: an override.
+  - **Reversals, in order:** `src/game/scene_types.zig` held the game's own `role` and `spin`
+    components beside the engine's (`Game.Components`); then the coins were listed by name in game
+    code; now they are a prefab's instances. The names were made unique for the second step —
+    numbered left to right, `player_idle` became `player` — and stay.
 - **Scale: 16 art pixels to a world unit, 48 screen pixels to a world unit, nearest filtering.** The
   first and the last are the art's own — `pixels_per_unit: 16` and `filter: nearest` on the atlas and
   the three backgrounds in `registry.json` — and size and sample sprites, tiles and background tiles
@@ -101,8 +105,9 @@ implements.
   and the platforms a `tilemap_collider` — and `Sprite` is the
   *live* type the frame works on, a fat struct: a resolved `Renderer2D.Quad` (or, for a tilemap's
   entity, the range of its quads in `tiles`), the spin, the body, the role.
-  The game loads the scene with `Scene.loadAsset` and walks it with `constQuery`
-  (`transform` + `sprite`, with `entity(uuid)` for the optional `body`, and its uuid for its role), resolves
+  The game loads the scene with `engine.scene.loadAsset`, every prefab instance made whole, and walks
+  it with `constQuery` (`transform` + `sprite`, with `entity(uuid)` for the optional `body` and the
+  `prefab` that makes a coin a coin), resolves
   each sprite through an `AssetSet` (which holds one reference per asset and gives them back in
   `deinit`), makes
   bodies with `World.addFromDesc`, and builds each tilemap's quads with `renderer2d.tilemap` and each

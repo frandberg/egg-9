@@ -401,7 +401,7 @@ made, and add a line here with it.
 - **The engine is a library shared by games and the editor; nothing in it is editor-specific.** A
   helper the editor motivated belongs in the engine only if another app would plausibly call it too —
   `math.Grid.cellAt` (the tile under the player), `PanZoom`'s anchor (a map view's zoom),
-  `Scene.insertCopies` (prefab instancing). Editor behaviour stays in `editor/` even when it looks
+  `Store.insertCopies` (copies of a group under fresh uuids). Editor behaviour stays in `editor/` even when it looks
   generic: drawing an authored scene without its game, picking rules, carrying an edit across a
   selection, pausing and stepping a hosted game, serving a hosted game edited assets. Engine docs
   describe the general use, never "what an editor does with this". The test is one question: would an
@@ -550,8 +550,9 @@ from a scene is game logic; see `src/engine/CLAUDE.md`'s `scene/` and live-entit
 and short lists in authored data are `BoundedString`/`BoundedArray`; raw slices, pointers and live
 entity handles stay compile errors
 by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loadScene`/`sceneBytes`),
-and the sandbox builds its live world from one (`sandbox/assets/scenes/level.json`). Next for scenes:
-prefabs — which is also where a kind of entity a game knows without naming each instance belongs.
+and the sandbox builds its live world from one (`sandbox/assets/scenes/level.json`). Prefabs are done
+(below); next for scenes: prefabs of several entities, nested prefabs and per-field overrides, each
+when a game needs it.
 
 Also done: **authored entities are components** — a uuid plus at most one component of each type
 (`entities.Store(Components)` now, format version 2), the engine's `Transform`, `Name`, `Sprite`,
@@ -624,7 +625,8 @@ The sandbox's platforms and foreground grass became two tilemap entities. See `e
 each piece and how it was checked. **Next for the editor:**
 - one editor binary for any project's scenes, which the closed scene format allows (playing them still
   needs the game, so play stays per-game);
-- prefabs;
+- authoring prefabs: saving a selection as one, which needs the editor to register it, and editing one
+  in place with its instances following;
 - mixed values shown in a multi-selection;
 - a brush that grows a map;
 - detaching the view to the editor's camera during play.
@@ -817,6 +819,18 @@ save two entities named alike. The `Kind` component the first sketch proposed wa
 by the 120-frame body probe (byte-identical), the build failing on a duplicate name and on a renamed
 entity the game names, editor probes for naming, the save refusal and a byte-stable save, and each
 new test inverted.
+
+Also done: **prefabs** (`engine.scene`; `src/engine/CLAUDE.md`, `scene/`). A prefab is an asset
+holding one entity's components without a place — a scene file of one entity — and an instance is an
+entity naming it, with its place and whole-component overrides. `engine.scene.loadAsset` resolves
+each instance at load (`scene.resolve`, which completes authored data and spawns nothing), so the
+sandbox finds its coins as instances of `asset_names.coin` rather than by name; its coins and crates
+are instances, the blue crate an override. The editor draws a resolved view of the authored scene,
+places prefabs from the Assets panel, and overrides or reverts a component in the inspector. Before
+it, the scene modules were renamed: `engine.scene` is what a game loads, and its generic storage
+`engine.entities` (`Store`), after `engine.authoring` read as nothing. Checked by the body probe (byte-identical
+throughout), a resolution test against the real manager, editor probes for placing, overriding,
+reverting, duplicating and playing instances, and each new test inverted.
 
 **Next: naming and residue.**
 - **The engine's wording made neutral** — this is a real-time application engine, games among its
