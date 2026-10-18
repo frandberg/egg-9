@@ -7,7 +7,8 @@
       "texture": {
         "color_space": "srgb",
         "pixels_per_unit": 100,
-        "filter": "linear"
+        "filter": "linear",
+        "mipmaps": true
       }
     }
   },
@@ -41,7 +42,8 @@
       "texture": {
         "color_space": "srgb",
         "pixels_per_unit": 100,
-        "filter": "linear"
+        "filter": "linear",
+        "mipmaps": true
       }
     }
   }

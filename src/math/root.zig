@@ -41,6 +41,9 @@ pub const Quad3D = Geometry.Quad3D;
 
 const color = @import("color.zig");
 pub const Color = color.Color;
+/// The sRGB transfer curve, per channel. See `color.zig`.
+pub const srgbToLinear = color.srgbToLinear;
+pub const linearToSrgb = color.linearToSrgb;
 
 
 test {
@@ -53,4 +56,5 @@ test {
     _ = @import("Matrix.zig");
     _ = @import("Transform.zig");
     _ = @import("Grid.zig");
+    _ = @import("color.zig");
 }

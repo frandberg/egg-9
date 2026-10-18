@@ -18,6 +18,7 @@ const asset = @import("asset");
 
 const Gpu = core.Gpu;
 const ImageLoader = @import("ImageLoader.zig");
+const mipmaps = @import("mipmaps.zig");
 
 pub const Config = @import("config").Config;
 
@@ -210,15 +211,24 @@ pub fn Manager(comptime config: Config) type {
                 else => unreachable,
             };
 
-            const loaded_texture = try self.loadImageAsTexture(entry.artifact_path, metadata.color_space);
+            const loaded_texture = try self.loadImageAsTexture(entry.artifact_path, metadata.color_space, if (metadata.mipmaps) .full else .none);
             errdefer self.gpu.destroyTexture(loaded_texture.handle);
 
             try self.insert(asset_handle, .{ .texture = loaded_texture });
         }
 
-        /// Decode an image artifact and stage its upload. Shared by `loadTexture` and `loadAtlas` — an
-        /// atlas page is an ordinary image, it just belongs to the atlas rather than to an asset of its own.
-        fn loadImageAsTexture(self: *Self, artifact_path: []const u8, color_space: asset.texture.ColorSpace) !LoadedTexture {
+        /// Which mip levels an image is loaded with: none, every level, or as many as an atlas page's
+        /// padding keeps its sprites apart (`mipmaps.atlasLevels`).
+        const Mips = union(enum) {
+            none,
+            full,
+            atlas: *const asset.atlas,
+        };
+
+        /// Decode an image artifact, make its mip levels, and stage the upload of all of them in one
+        /// write. Shared by `loadTexture` and `loadAtlas` — an atlas page is an ordinary image, it just
+        /// belongs to the atlas rather than to an asset of its own.
+        fn loadImageAsTexture(self: *Self, artifact_path: []const u8, color_space: asset.texture.ColorSpace, mips: Mips) !LoadedTexture {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
@@ -229,16 +239,26 @@ pub fn Manager(comptime config: Config) type {
             var image = try ImageLoader.loadRgba8(self.allocator, self.io, path);
             defer image.deinit(self.allocator);
 
+            const full = Gpu.Texture.levelCount(image.size());
+            const levels = switch (mips) {
+                .none => 1,
+                .full => full,
+                .atlas => |layout| mipmaps.atlasLevels(layout, full),
+            };
+            const below = try mipmaps.build(self.allocator, image.rgbaBytes(), image.size(), color_space, levels);
+            defer mipmaps.freeLevels(self.allocator, below);
+
             const gpu_texture = try self.gpu.createTexture(.{
                 .size = image.size(),
                 .format = switch (color_space) {
                     .srgb => .r8g8b8a8_srgb,
                     .linear => .r8g8b8a8_unorm,
                 },
+                .mip_levels = levels,
             });
             errdefer self.gpu.destroyTexture(gpu_texture);
 
-            try self.upload(gpu_texture, image);
+            try self.upload(gpu_texture, image, below);
 
             // Staged, not yet copied. The ticket names the batch this upload rides in, so access can tell
             // whether the GPU has actually finished with it.
@@ -284,7 +304,7 @@ pub fn Manager(comptime config: Config) type {
             const page_artifact_path = try asset.atlasPagePath(self.allocator, entry.artifact_path, layout.meta.image);
             defer self.allocator.free(page_artifact_path);
 
-            const page = try self.loadImageAsTexture(page_artifact_path, metadata.color_space);
+            const page = try self.loadImageAsTexture(page_artifact_path, metadata.color_space, if (metadata.mipmaps) .{ .atlas = layout } else .none);
             errdefer self.gpu.destroyTexture(page.handle);
 
             try self.insert(asset_handle, .{ .atlas = .{
@@ -341,19 +361,19 @@ pub fn Manager(comptime config: Config) type {
             try self.gpu.waitForUploads(ticket);
         }
 
-        /// Copies row by row using the pitch the backend actually handed back. A flat `@memcpy` only works
-        /// while the staging pitch happens to be tight.
-        fn upload(self: *Self, gpu_texture: Gpu.Texture.Handle, image: ImageLoader.DecodedImage) !void {
-            const size = image.size();
-            const write = try self.gpu.beginTextureWrite(gpu_texture, .{ .size = size });
+        /// Every level in one write — the image as level 0, `below` after it — each copied row by row
+        /// using the pitch the backend handed back. A flat `@memcpy` only works while the staging pitch
+        /// happens to be tight.
+        fn upload(self: *Self, gpu_texture: Gpu.Texture.Handle, image: ImageLoader.DecodedImage, below: []const mipmaps.Level) !void {
+            const write = try self.gpu.beginTextureWrite(gpu_texture, .{ .size = image.size(), .levels = @intCast(below.len + 1) });
             errdefer self.gpu.cancelTextureWrite(write);
 
-            const level = write.levels()[0];
-            const source = image.rgbaBytes();
-            const source_pitch: usize = @as(usize, size.width) * 4;
-            for (0..size.height) |row| {
-                const destination = level.bytes[row * level.bytes_per_row ..][0..source_pitch];
-                @memcpy(destination, source[row * source_pitch ..][0..source_pitch]);
+            for (write.levels(), 0..) |level, index| {
+                const source = if (index == 0) image.rgbaBytes() else below[index - 1].pixels;
+                const source_pitch: usize = @as(usize, level.size.width) * 4;
+                for (0..level.size.height) |row| {
+                    @memcpy(level.bytes[row * level.bytes_per_row ..][0..source_pitch], source[row * source_pitch ..][0..source_pitch]);
+                }
             }
 
             try self.gpu.endTextureWrite(write);

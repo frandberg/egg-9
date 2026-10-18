@@ -32,11 +32,15 @@ void main() {
   // Parallax 1 leaves the layer fixed in the world; 0 moves it with the camera, fixing it on screen.
   // In between it lags the camera by the remaining fraction.
   vec2 tiles = (world - layer.camera * (1.0 - layer.parallax) - layer.offset) / layer.tile_size;
-  if ((layer.flags & 1u) == 0u && (tiles.y < 0.0 || tiles.y >= 1.0)) {
-    discard;
-  }
   // World +y is up and texel row 0 is the top, so V runs against y. Not wrapped here: the sampler
   // repeats, and a continuous coordinate keeps the derivatives smooth across each seam.
   vec2 uv = vec2(tiles.x, 1.0 - tiles.y);
-  frag_color = texture(sampler2D(u_textures[layer.texture_index], u_samplers[layer.sampler_index]), uv) * layer.tint;
+  // Sampled before the band's edge discards anything: the level is chosen from derivatives across a
+  // 2x2 quad of pixels, which are undefined once a neighbour has been discarded — at the band's top and
+  // bottom edge, where mipmaps would pick a wrong level.
+  vec4 texel = texture(sampler2D(u_textures[layer.texture_index], u_samplers[layer.sampler_index]), uv);
+  if ((layer.flags & 1u) == 0u && (tiles.y < 0.0 || tiles.y >= 1.0)) {
+    discard;
+  }
+  frag_color = texel * layer.tint;
 }

@@ -28,6 +28,10 @@ pub const MetaData = struct {
     pixels_per_unit: f32 = 100,
     /// How its sprites are sampled. See `texture.MetaData`.
     filter: texture.Filter = .linear,
+    /// Whether its page is loaded with mipmaps. See `texture.MetaData`. Only as deep as the page's
+    /// padding keeps neighbouring sprites from bleeding into each other: the loader stops before a
+    /// level where they would.
+    mipmaps: bool = true,
 
     pub fn validate(self: MetaData) !void {
         try texture.validatePixelsPerUnit(self.pixels_per_unit);

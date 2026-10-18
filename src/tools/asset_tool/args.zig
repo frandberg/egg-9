@@ -317,6 +317,7 @@ test "a defaulted field left out keeps its default" {
         .@"entry-point" = @as(?[]const u8, null),
         .@"pixels-per-unit" = @as(?[]const u8, null),
         .filter = @as(?[]const u8, null),
+        .mipmaps = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.texture, std.testing.allocator, parsed);
@@ -331,6 +332,7 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
         .@"entry-point" = @as(?[]const u8, "vs_main"),
         .@"pixels-per-unit" = @as(?[]const u8, null),
         .filter = @as(?[]const u8, null),
+        .mipmaps = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.shader, allocator, parsed);
@@ -349,6 +351,7 @@ test "a number flag is parsed as a float" {
         .@"entry-point" = @as(?[]const u8, null),
         .@"pixels-per-unit" = @as(?[]const u8, "12.5"),
         .filter = @as(?[]const u8, null),
+        .mipmaps = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.atlas, std.testing.allocator, parsed);

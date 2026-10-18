@@ -1,3 +1,5 @@
+const std = @import("std");
+
 /// A linear RGBA colour. Distinct from `Vec4f` by type, which is how a reflected editor tells a
 /// tint from four unrelated numbers.
 pub const Color = extern struct {
@@ -15,3 +17,27 @@ pub const Color = extern struct {
     pub const magenta: Color = .{ .r = 1.0, .g = 0.0, .b = 1.0, .a = 1.0 };
     pub const turquoise: Color = .{ .r = 0.0, .g = 1.0, .b = 1.0, .a = 1.0 };
 };
+
+/// An sRGB-encoded channel in `[0, 1]` as linear light: the curve a GPU applies sampling an `_srgb`
+/// texture, written once for the CPU — what averaging colours, as a mip level does, has to happen in.
+/// Values outside `[0, 1]` are clamped.
+pub fn srgbToLinear(encoded: f32) f32 {
+    const c = @min(@max(encoded, 0.0), 1.0);
+    return if (c <= 0.04045) c / 12.92 else std.math.pow(f32, (c + 0.055) / 1.055, 2.4);
+}
+
+/// A linear channel in `[0, 1]` encoded as sRGB: the inverse of `srgbToLinear`. Clamped likewise.
+pub fn linearToSrgb(linear: f32) f32 {
+    const c = @min(@max(linear, 0.0), 1.0);
+    return if (c <= 0.0031308) c * 12.92 else 1.055 * std.math.pow(f32, c, 1.0 / 2.4) - 0.055;
+}
+
+test "the sRGB curve: mid-grey is 0.214 of the light, half the light encodes as 188 of 255" {
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2140), srgbToLinear(0.5), 0.0001);
+    try std.testing.expectEqual(@as(f32, 188), @round(linearToSrgb(0.5) * 255));
+    // The linear toe near black, and each end fixed.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.01 / 12.92), srgbToLinear(0.01), 1e-7);
+    try std.testing.expectEqual(@as(f32, 0), srgbToLinear(0));
+    try std.testing.expectApproxEqAbs(@as(f32, 1), linearToSrgb(1), 1e-6);
+    for ([_]f32{ 0.0, 0.02, 0.2, 0.5, 0.9, 1.0 }) |x| try std.testing.expectApproxEqAbs(x, linearToSrgb(srgbToLinear(x)), 1e-5);
+}

@@ -123,7 +123,8 @@ const test_registry_json =
     \\      "texture": {
     \\        "color_space": "linear",
     \\        "pixels_per_unit": 100,
-    \\        "filter": "linear"
+    \\        "filter": "linear",
+    \\        "mipmaps": true
     \\      }
     \\    }
     \\  },

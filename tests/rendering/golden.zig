@@ -125,6 +125,71 @@ test "each background layer is filtered as it asks" {
     });
 }
 
+test "a quad drawn at half size samples its first mip level, and one without levels aliases" {
+    // A 16x16 checker of single black and white texels on an 8x8 quad: two texels to a pixel, so the
+    // sampler's level is exactly 1. The checker's level 1 is not its true average but a marker grey,
+    // sRGB 100 — written by hand here, so a pixel of 100 can only have come from level 1, and a
+    // computed average would be no proof of anything. The blit encodes what was decoded, so 100 comes
+    // back as 100. The same checker with no level 1 can only show its own texels: black or white,
+    // whichever of two a pixel centre's coordinate falls on — the aliasing mipmaps exist to remove.
+    // Both quads nearest: a nearest sampler still blends between levels, and stays crisp within one.
+    // The quads span columns 4..11 and 20..27, rows 4..11.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const mipped = try Fixtures.checker(gpu, 2);
+    defer gpu.destroyTexture(mipped);
+    const flat = try Fixtures.checker(gpu, 1);
+    defer gpu.destroyTexture(flat);
+    try Fixtures.waitForUploads(gpu);
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 8), .texture = mipped, .filter = .nearest });
+    try renderer.draw(.{ .transform = quad(8, 0, 0.5, 8), .texture = flat, .filter = .nearest });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 6, .row = 6, .rgba = Fixtures.marker, .what = "mipped quad, level 1" },
+        .{ .column = 9, .row = 9, .rgba = Fixtures.marker, .what = "mipped quad, level 1, elsewhere" },
+    });
+    for ([_][2]usize{ .{ 22, 6 }, .{ 25, 9 } }) |at| try expectBlackOrWhite(&pixels, at[0], at[1]);
+}
+
+test "a background layer drawn at half size samples its first mip level" {
+    // The same checker as a repeating layer whose 16-texel tile is 8 world units, at one unit to a
+    // pixel: level 1 again, everywhere — the marker grey over the whole output, the band's edges
+    // included now that the layer samples before it discards.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const mipped = try Fixtures.checker(gpu, 2);
+    defer gpu.destroyTexture(mipped);
+    try Fixtures.waitForUploads(gpu);
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    try renderer.drawBackground(.{ .texture = mipped, .tile_size = .{ .x = 8, .y = 8 }, .filter = .nearest });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 3, .row = 3, .rgba = Fixtures.marker, .what = "mipped layer, level 1" },
+        .{ .column = 28, .row = 12, .rgba = Fixtures.marker, .what = "mipped layer, level 1, elsewhere" },
+    });
+}
+
+/// A pixel that is one of the checker's own texels, as unmipped minification leaves it.
+fn expectBlackOrWhite(pixels: []const u8, column: usize, row: usize) !void {
+    const got = pixels[(row * filter_size.width + column) * 4 ..][0..4];
+    if (reference.withinTolerance(got, &Fixtures.black) or reference.withinTolerance(got, &Fixtures.white)) return;
+    std.debug.print("unmipped quad at ({}, {}): got {any}, expected black or white\n", .{ column, row, got.* });
+    return error.ProbeMismatch;
+}
+
 test "a quad with no texture is its tint, exactly" {
     // A solid quad (`texture = null`) samples nothing, so its colour is its tint, encoded once: the
     // scene's tint probe's (0.314, 0.153, 0.107), so (152, 109, 92). Beside it a magenta texture, made
@@ -388,6 +453,27 @@ const Fixtures = struct {
 
     fn quadrant(x: usize, y: usize, half: usize, colours: [4][4]u8) [4]u8 {
         return colours[@as(usize, @intFromBool(y >= half)) * 2 + @intFromBool(x >= half)];
+    }
+
+    /// The marker a checker's level 1 holds instead of its average: sRGB 100, unlike anything level 0
+    /// can filter to (188 would be the true average).
+    const marker: [4]u8 = .{ 100, 100, 100, 255 };
+
+    /// A 16x16 checker of single black and white texels, with `levels` levels: level 1, if any, the
+    /// uniform `marker` — written by hand, not averaged, so what samples it is unmistakable.
+    fn checker(gpu: Gpu.Context, levels: u32) !Gpu.Texture.Handle {
+        const side: math.Size2Du = .{ .width = 16, .height = 16 };
+        const handle = try gpu.createTexture(.{ .size = side, .format = .r8g8b8a8_srgb, .mip_levels = levels });
+        errdefer gpu.destroyTexture(handle);
+        const write = try gpu.beginTextureWrite(handle, .{ .size = side, .levels = levels });
+        errdefer gpu.cancelTextureWrite(write);
+        for (write.levels(), 0..) |level, index| {
+            for (0..level.size.height) |y| for (0..level.size.width) |x| {
+                level.bytes[y * level.bytes_per_row + x * 4 ..][0..4].* = if (index > 0) marker else if ((x + y) % 2 == 0) black else white;
+            };
+        }
+        try gpu.endTextureWrite(write);
+        return handle;
     }
 
     fn texture(gpu: Gpu.Context, comptime width: u32, comptime height: u32, comptime at: fn (usize, usize) [4]u8) !Gpu.Texture.Handle {

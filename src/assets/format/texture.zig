@@ -28,14 +28,17 @@ pub const MetaData = struct {
     /// How it is sampled — a property of the art, like its scale, so it is sampled the same in every
     /// program that draws it.
     filter: Filter = .linear,
+    /// Whether it is loaded with mipmaps — every level down to 1×1, each the one above averaged in
+    /// linear light — so it stays clean drawn smaller than its pixels. A property of the art, like its
+    /// filter: off for an image only ever shown at its own size. On by default, since anything a camera
+    /// can zoom out from wants them.
+    mipmaps: bool = true,
 
     pub fn validate(self: MetaData) !void {
         try validatePixelsPerUnit(self.pixels_per_unit);
     }
 
-    // Anticipated, not supported: adding either is a format change *and* a pipeline change, so
-    // they stay commented until something consumes them. `ops.echoEntry` and `args.parseValue`
-    // already handle `bool`, so `generate_mipmaps` needs no tool work.
+    // Anticipated, not supported: a format change *and* a pipeline change, so it stays commented until
+    // something consumes it.
     // compression: Compression  — no such type yet
-    // generate_mipmaps: bool
 };
