@@ -19,8 +19,8 @@ pub fn destroyWindow(self: Context, handle: window.Handle) void {
 
 /// Show, hide, or capture the cursor for a window.
 ///
-/// Not on `Input`: it acts on a window, not on accumulated state. An app asks its output
-/// (`Output.setCursorMode`), which its host answers with this or, for an output in its own UI, not.
+/// Not on `Input`: it acts on a window, not on accumulated state. An app asks its canvas
+/// (`Canvas.setCursorMode`), which its host answers with this or, for a canvas in its own UI, not.
 pub fn setCursorMode(self: Context, handle: window.Handle, mode: cursor.CursorMode) !void {
     try self.vtab.set_cursor_mode(self.ctx, handle, mode);
 }

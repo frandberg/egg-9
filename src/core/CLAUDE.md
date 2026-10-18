@@ -3,7 +3,7 @@
 The engine's public, backend-agnostic contract. Higher layers depend on these interfaces, never on
 concrete backend types. The root `CLAUDE.md` holds the build commands, the layering diagram and the
 project-wide design principles; this file holds the rationale for `core`'s own boundaries. The
-contract between an app and whatever runs it — `Needs`, `Context`, the `on*` methods, `Hosted` — is
+contract between an app and whatever runs it — `Declaration`, `Context`, the `on*` methods, `Hosted` — is
 not here: it is the `application` module (`src/application/CLAUDE.md`).
 
 Key pieces:
@@ -223,10 +223,11 @@ Key pieces:
     Standard cursors are created on first use and destroyed with the backend.
   - Losing focus releases everything held: no window system reports a key coming up while
     unfocused, so without `window_focus_changed` a key held at that moment stays down forever.
-  - **`Output` is a place an app draws, as its host provides it — an interface, not the backend's
+  - **`Canvas` is a place an app draws, as its host provides it — an interface, not the backend's
     window.** Its target (asked for each frame, never kept, since a host may replace it), its sizes
-    and scale, its cursor, and an `id` the events for it carry. The runtime implements it over a
-    window and its surface (`src/runtime/presentation/outputs.zig`); a host showing an app inside its
+    and scale, its cursor, and an `id` the events for it carry. It was `Output`, a name that said
+    nothing of a size or a pointer (`src/application/CLAUDE.md`). The runtime implements it over a
+    window and its surface (`src/runtime/presentation/canvases.zig`); a host showing an app inside its
     own UI implements it over a panel. That is a second real implementation, as the editor's `Assets`
     overlay is, not the test fake `Gpu.Context` must never have — and six entries, not forty.
     `imgui.Gui` draws on one, so the UI works on whatever it is handed.
@@ -262,7 +263,7 @@ Key pieces:
     reach the window system for it. It was a second spelling of that call with no caller (ImGui's
     platform calls the window system directly), and it took a window handle — which a hosted game
     does not have. Changing the cursor acts on a window, so it stays with the window's owner; an app
-    asks its output (`WindowSystem.Output.setCursorMode`), which its host answers.
+    asks its canvas (`WindowSystem.Canvas.setCursorMode`), which its host answers.
   - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
     since a jump should fire once rather than every frame the key is held — and each over a set of
     keys (`anyDown`, `anyPressed`, `anyReleased`), for one action on several keys. The sandbox wrote

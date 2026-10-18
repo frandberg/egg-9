@@ -9,30 +9,34 @@ const install_root = @import("AssetManager/install_root.zig");
 const AssetManager = @import("AssetManager/Manager.zig").Manager;
 const shutdown = @import("shutdown.zig");
 const SurfacePairs = @import("presentation/SurfacePairs.zig");
-const outputs = @import("presentation/outputs.zig");
+const canvases = @import("presentation/canvases.zig");
 const integration = @import("Platform/integration.zig");
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const GpuBackend = gpu_backend.GpuBackend;
 
-/// The program: `desc.application` run on `desc.config`'s platform. Generic over the app as well as
-/// the platform, so it calls the app's methods directly (`application.Hosted`) and makes the outputs
-/// the app declares.
-pub fn Runtime(comptime desc: application.Desc) type {
-    const config = desc.config;
-    const App = desc.application;
+/// The program: `desc`'s app run on `desc.platform`, each canvas it declared a window of `desc.windows`.
+/// Generic over the app as well as the platform, so it calls the app's methods directly
+/// (`application.Hosted`) and makes the windows the app's canvases are.
+pub fn Runtime(comptime desc: anytype) type {
+    const Desc = @TypeOf(desc);
+    if (!@hasDecl(Desc, "App") or Desc != application.Desc(Desc.App)) {
+        @compileError("the runtime runs an `application.Desc(App)`, not " ++ @typeName(Desc));
+    }
+    const App = Desc.App;
+    const config = desc.platform;
     config.validate();
     comptime application.validate(App);
 
-    const needs = application.needsOf(App);
-    const OutputName = application.OutputName(App);
-    const has_outputs = application.hasOutputs(App);
+    const declaration = App.declaration;
+    const CanvasName = application.CanvasName(App);
+    const has_canvases = application.hasCanvases(App);
     const draws = @hasDecl(App, "onRender");
-    if (has_outputs and !(config.hasWindowSystem() and config.enablePresentation())) {
-        @compileError(@typeName(App) ++ " declares outputs, so the program's config needs a window system and a GPU with presentation");
+    if (has_canvases and !(config.hasWindowSystem() and config.enablePresentation())) {
+        @compileError(@typeName(App) ++ " declares canvases, so the program's platform needs a window system and a GPU with presentation");
     }
-    if ((needs.gpu or draws) and !config.enableRendering()) {
-        @compileError(@typeName(App) ++ " is handed the device or draws, so the program's config needs a GPU with rendering");
+    if ((declaration.gpu or draws) and !config.enableRendering()) {
+        @compileError(@typeName(App) ++ " is handed the device or draws, so the program's platform needs a GPU with rendering");
     }
 
     const ConfiguredGpuBackend = GpuBackend(config.gpu orelse core.Gpu.Config{});
@@ -62,8 +66,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
         asset_manager: AssetManager(config),
         /// The window each surface shows, so a window's resize reaches its surfaces (`SurfacePairs`).
         surfaces: if (config.enablePresentation()) SurfacePairs else void = if (config.enablePresentation()) .{} else {},
-        /// Each output the app declared: a window, and the surface made for it.
-        windows: std.enums.EnumArray(OutputName, Window) = .initUndefined(),
+        /// Each canvas the app declared: a window, and the surface made for it.
+        windows: std.enums.EnumArray(CanvasName, Window) = .initUndefined(),
         /// How many of `windows` exist — made in declaration order, so these are the first ones. What
         /// an unwind and `deinit` destroy.
         windows_made: usize = 0,
@@ -152,9 +156,9 @@ pub fn Runtime(comptime desc: application.Desc) type {
             }
             errdefer runtime.asset_manager.deinit();
 
-            // The app's outputs before the app, which is handed them; destroyed after it.
-            if (comptime has_outputs) try runtime.makeOutputs();
-            errdefer if (comptime has_outputs) runtime.destroyOutputs();
+            // The app's canvases before the app, which is handed them; destroyed after it.
+            if (comptime has_canvases) try runtime.makeWindows();
+            errdefer if (comptime has_canvases) runtime.destroyWindows();
 
             // The app submits nothing during `onInit`, but it does create GPU resources, and the
             // unwinding below destroys the device. Matching `deinit`'s wait costs one stall on a path
@@ -178,7 +182,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             }
             self.deinitApplication();
             // After the app, whose renderers drew to them; the surface before its window.
-            if (comptime has_outputs) self.destroyOutputs();
+            if (comptime has_canvases) self.destroyWindows();
             if (comptime config.enablePresentation()) self.surfaces.deinit(self.allocator);
             self.asset_manager.deinit();
             shutdown.uninstall(&self.shutdown, &self.is_running);
@@ -196,14 +200,14 @@ pub fn Runtime(comptime desc: application.Desc) type {
         pub fn run(self: *Self) !void {
             while (self.is_running.load(.monotonic)) {
                 const frame_start_time = std.Io.Clock.Timestamp.now(self.io, .awake);
-                const frame_end_time = frame_start_time.addDuration(.{ .clock = .awake, .raw = needs.time_step });
+                const frame_end_time = frame_start_time.addDuration(.{ .clock = .awake, .raw = declaration.time_step });
 
                 _ = self.frame_arena.reset(.retain_capacity);
 
                 if (config.window_system != null) {
                     self.processEvents();
                 }
-                self.updateApplication(needs.time_step);
+                self.updateApplication(declaration.time_step);
                 if (comptime draws) try self.renderApplication();
                 if (config.gpu != null) {
                     // Backstop, not a dependency: uploads submit on their own schedule, but without
@@ -234,12 +238,12 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 if (comptime config.enablePresentation()) self.resizeSurfaces(event);
                 const hosted = self.hosted orelse continue;
                 hosted.feed(event) catch |err| std.log.err("application event failed: {}", .{err});
-                if (event == .window_quit and needs.on_close == .quit) self.quit_requested = true;
+                if (event == .window_quit and declaration.on_close == .quit) self.quit_requested = true;
             }
         }
 
         /// A window's surfaces follow its size before the app hears of the resize — so a renderer
-        /// sizing itself from its output sees the new size, and no app has to remember to forward it.
+        /// sizing itself from its canvas sees the new size, and no app has to remember to forward it.
         /// The swapchain would mostly notice on its own (`OutOfDateKHR`); on Wayland it cannot, since
         /// the surface has nothing to go on but the size it was last told.
         fn resizeSurfaces(self: *Self, event: core.WindowSystem.Event) void {
@@ -253,14 +257,14 @@ pub fn Runtime(comptime desc: application.Desc) type {
             };
         }
 
-        /// A window and its surface for each output the app declared, in declaration order, sized and
-        /// titled as it asked. Each is counted in `windows_made` as it is finished, so an unwind
-        /// (`destroyOutputs`) takes exactly the ones made — a window whose surface failed is destroyed
-        /// here, being not yet counted.
-        fn makeOutputs(self: *Self) !void {
+        /// A window and its surface for each canvas the app declared, in declaration order, sized and
+        /// titled as the program's `desc.windows` says. Each is counted in `windows_made` as it is
+        /// finished, so an unwind (`destroyWindows`) takes exactly the ones made — a window whose
+        /// surface failed is destroyed here, being not yet counted.
+        fn makeWindows(self: *Self) !void {
             const window_system = self.window_system.context();
-            inline for (comptime std.enums.values(OutputName)) |name| {
-                const window = try window_system.createWindow(@field(needs.outputs, @tagName(name)));
+            inline for (comptime std.enums.values(CanvasName)) |name| {
+                const window = try window_system.createWindow(@field(desc.windows, @tagName(name)));
                 errdefer window_system.destroyWindow(window);
                 const surface = try presentation.createSurface(Self, self, window);
                 self.windows.set(name, .{ .window = window, .surface = surface });
@@ -268,9 +272,9 @@ pub fn Runtime(comptime desc: application.Desc) type {
             }
         }
 
-        /// The outputs made, last first: each surface before its window.
-        fn destroyOutputs(self: *Self) void {
-            const names = comptime std.enums.values(OutputName);
+        /// The windows made, last first: each surface before its window.
+        fn destroyWindows(self: *Self) void {
+            const names = comptime std.enums.values(CanvasName);
             while (self.windows_made > 0) {
                 self.windows_made -= 1;
                 const made = self.windows.get(names[self.windows_made]);
@@ -311,24 +315,24 @@ pub fn Runtime(comptime desc: application.Desc) type {
             try self.gpuBackend().endRendering();
         }
 
-        /// What the app is handed: the runtime's services, and each declared output as its window and
-        /// surface (`presentation/outputs.zig`).
+        /// What the app is handed: the runtime's services, and each declared canvas as its window and
+        /// surface (`presentation/canvases.zig`).
         fn context(self: *Self) application.Context(App) {
-            var views: std.enums.EnumArray(OutputName, core.WindowSystem.Output) = .initUndefined();
-            for (comptime std.enums.values(OutputName)) |name| {
-                views.set(name, outputs.output(Self, self, self.windows.get(name).window));
+            var views: std.enums.EnumArray(CanvasName, core.WindowSystem.Canvas) = .initUndefined();
+            for (comptime std.enums.values(CanvasName)) |name| {
+                views.set(name, canvases.canvas(Self, self, self.windows.get(name).window));
             }
             return .{
                 .allocator = self.allocator,
                 .io = self.io,
-                .gpu = if (comptime needs.gpu) self.gpu.gpuContext() else {},
+                .gpu = if (comptime declaration.gpu) self.gpu.gpuContext() else {},
                 .assets = self.asset_manager.assets(),
-                // The first output's window: some platforms tie the clipboard to one, and any will do.
-                .clipboard = if (comptime has_outputs) .{
+                // The first canvas's window: some platforms tie the clipboard to one, and any will do.
+                .clipboard = if (comptime has_canvases) .{
                     .window_system = self.window_system.context(),
                     .window = self.windows.values[0].window,
                 } else {},
-                .outputs = views,
+                .canvases = views,
                 .environ = self.environ,
             };
         }
@@ -349,9 +353,9 @@ pub fn Runtime(comptime desc: application.Desc) type {
     };
 }
 
-/// An app with no outputs and no device: what a headless program runs.
+/// An app with no canvases and no device: what a headless program runs.
 const Headless = struct {
-    pub const needs: application.Needs(@This()) = .{ .outputs = .{}, .gpu = false };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit };
     pub fn onInit(_: *Headless, _: application.Context(Headless)) !void {}
     pub fn onDeinit(_: *Headless) void {}
     pub fn onUpdate(_: *Headless, _: core.Input, _: std.Io.Duration) !application.Request {
@@ -368,5 +372,5 @@ comptime {
     //
     // Same purpose as the guard in `AssetManager/Manager.zig`, which force-analyses its own
     // headless paths.
-    _ = Runtime(.{ .application = Headless, .config = .{} });
+    _ = Runtime(application.Desc(Headless){ .platform = .{}, .windows = .{} });
 }

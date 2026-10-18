@@ -1,9 +1,15 @@
-//! A place an app draws and reads its pointer from, as whoever runs the app provides it: a window and
-//! its surface when the runtime runs it, a panel of the editor's UI when the editor plays it.
+//! A canvas: a place an app draws, with a size, a pointer over it and the events about it, as whoever
+//! runs the app provides it — a window and its surface when the runtime runs it, a panel of the
+//! editor's UI when the editor plays it.
 //!
-//! **An interface, not the backend's window.** An app declares its outputs and never creates one, so
+//! **Named for what the app sees, not what a host makes of it.** It was `Output`, which said nothing
+//! of a size or a pointer, and read as "whatever the app produces". An HTML canvas is the same shape:
+//! drawn into, sized, given input — while the page around it, not the canvas, owns the title and the
+//! layout, as a program's `Desc` owns its windows' here (`src/application/CLAUDE.md`).
+//!
+//! **An interface, not the backend's window.** An app declares its canvases and never creates one, so
 //! the same app runs under any host; each host implements this for what it really gives. That is a
-//! second real implementation, as the editor's `Assets` overlay is, not a test fake — and nine
+//! second real implementation, as the editor's `Assets` overlay is, not a test fake — and six
 //! entries, not `Gpu.Context`'s forty.
 //!
 //! **`target` is asked for each frame, never kept.** A host may replace what is behind it — the
@@ -15,46 +21,46 @@ const window = @import("window.zig");
 const cursor = @import("cursor.zig");
 const RenderTarget = @import("../renderer/render_target.zig").RenderTarget;
 
-const Output = @This();
+const Canvas = @This();
 
-/// What this output's events name: an event whose `window` is this belongs to it. Unique per output
+/// What this canvas's events name: an event whose `window` is this belongs to it. Unique per canvas
 /// for as long as it lives — the runtime's window handle, or one its host minted.
 id: window.Handle,
 ctx: *anyopaque,
 vtab: *const VTab,
 
 /// What to render into this frame. `error.NoTarget` while the host has none to give — the editor's
-/// panel before it has had a size — so a host calls an app's `onRender` only when every output it
+/// panel before it has had a size — so a host calls an app's `onRender` only when every canvas it
 /// declared has one.
-pub fn target(self: Output) !RenderTarget {
+pub fn target(self: Canvas) !RenderTarget {
     return self.vtab.target(self.ctx, self.id);
 }
 
 /// The drawable area in **pixels** — what `target` is sized in, and what a camera fitting its view
-/// to the output needs.
-pub fn framebufferSize(self: Output) !math.Size2Du {
+/// to the canvas needs.
+pub fn framebufferSize(self: Canvas) !math.Size2Du {
     return self.vtab.framebuffer_size(self.ctx, self.id);
 }
 
 /// The size in **screen coordinates** — the space cursor positions arrive in. Equal to
 /// `framebufferSize` except on a high-DPI display.
-pub fn windowSize(self: Output) !math.Size2Du {
+pub fn windowSize(self: Canvas) !math.Size2Du {
     return self.vtab.window_size(self.ctx, self.id);
 }
 
 /// The display's scale: what text and UI measured in points multiply by. Not always
 /// `framebufferSize / windowSize` — see `WindowSystem.Context.contentScale`.
-pub fn contentScale(self: Output) !math.Vec2f {
+pub fn contentScale(self: Canvas) !math.Vec2f {
     return self.vtab.content_scale(self.ctx, self.id);
 }
 
-/// Show, hide or capture the pointer over this output.
-pub fn setCursorMode(self: Output, mode: cursor.CursorMode) !void {
+/// Show, hide or capture the pointer over this canvas.
+pub fn setCursorMode(self: Canvas, mode: cursor.CursorMode) !void {
     return self.vtab.set_cursor_mode(self.ctx, self.id, mode);
 }
 
-/// The pointer's shape while it is over this output.
-pub fn setCursorShape(self: Output, shape: cursor.CursorShape) !void {
+/// The pointer's shape while it is over this canvas.
+pub fn setCursorShape(self: Canvas, shape: cursor.CursorShape) !void {
     return self.vtab.set_cursor_shape(self.ctx, self.id, shape);
 }
 

@@ -107,14 +107,17 @@ pub const Game = struct {
     /// What this game's scenes hold — the editor reads them from here.
     pub const Components = scene_types.Components;
 
-    /// The one place it draws: a window under the runtime, the editor's viewport while it plays.
-    pub const Output = enum { main };
-    pub const needs: application.Needs(Self) = .{
-        .outputs = .{ .main = .{ .size = .{ .width = 960, .height = 540 }, .title = "sandbox" } },
+    /// One canvas, `.main` — a window under the runtime, the editor's viewport while it plays — drawn
+    /// on the GPU, stepped at 60 Hz, and closing ends the game.
+    pub const declaration: application.Declaration = .{
+        .canvases = &.{.main},
+        .gpu = true,
+        .time_step = application.hertz(60),
+        .on_close = .quit,
     };
 
     ctx: application.Context(Self),
-    /// The renderer, owned here and handed its output's target each frame. It knows nothing of
+    /// The renderer, owned here and handed its canvas's target each frame. It knows nothing of
     /// windows.
     renderer: engine.renderer2d.Renderer2D,
     camera: engine.camera.Orthographic,
@@ -282,7 +285,7 @@ pub const Game = struct {
 
         if (self.player) |player| if (self.physics.get(player.body)) |body| {
             // The size the next frame is drawn at, so the camera keeps the level filling it.
-            self.follow.update(&self.camera, body.position, try self.ctx.output(.main).framebufferSize(), dt);
+            self.follow.update(&self.camera, body.position, try self.ctx.canvas(.main).framebufferSize(), dt);
         };
         return .none;
     }
@@ -422,7 +425,7 @@ pub const Game = struct {
         var it = self.world.constIterator();
         while (it.next()) |entry| if (entry.value.quad) |quad| try self.renderer.draw(quad);
         if (self.debug) try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
-        try self.renderer.render(frame, self.camera, try self.ctx.output(.main).target());
+        try self.renderer.render(frame, self.camera, try self.ctx.canvas(.main).target());
     }
 };
 

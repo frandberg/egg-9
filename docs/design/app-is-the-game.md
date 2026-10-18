@@ -112,3 +112,21 @@ The question turned out to be about the architecture, not the word. Settled with
   the panels' loop had to be `inline`, and that a panel needs the declared size as its first size.
 - Each new test inverted once: `Hosted`'s two edge rules, `outputOf`, `check`'s `on_close` rule,
   `ServedScene`'s routing both ways, `Catalog.findBySource`, `Viewport.mapEvent`.
+
+## Addendum, 2026-10-18: canvases, an explicit declaration, windows on the program
+
+Three parts of the shape above were reversed the same day, on the user's reading of the sandbox:
+
+- **`Output` is `Canvas`.** "The output of the application" did not say it was a place to draw that
+  has a size and takes input; a canvas does, and, like an HTML canvas, leaves the title and layout to
+  what holds it.
+- **The app's own `Output` enum is gone; canvases are enum literals in the declaration**
+  (`.canvases = &.{.main}`), and the engine makes the enum. Keying the runtime's and the editor's
+  tables by a type the app invented made using the engine non-obvious; strings would have lost the
+  compile errors, and literals keep them.
+- **`needs` is `declaration`, with no defaults** — GPU, step and close behaviour written out by every
+  app rather than assumed.
+- **Window specs are the program's** (`application.Desc(App).windows`), not the app's: a title and a
+  size describe one way of running the app. The editor opens a game's extra canvases at its own size.
+
+The rationale lives in `src/application/CLAUDE.md`.

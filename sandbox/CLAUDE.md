@@ -12,14 +12,15 @@ implements.
   `docs/design/app-is-the-game.md`).
   - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, the components
     in `scene_types.zig`, and `root.zig` exporting `Game`. **`Game` is the app**: it declares the one
-    output it draws to (`Output.main`, 960×540, "sandbox") and is handed it, its input and the device
+    canvas it draws to (`.main`), the device, its 60 Hz step and that closing quits, and is handed the canvas, its input and the device
     by whatever runs it — the runtime alone, or the editor playing the scene. It never creates a
     window and never quits: Escape returns `.quit` from `onUpdate`, and its host decides what that
     means. Game data (camera, live world, physics, renderer) lives here, owned by the game. The asset
     *manager* does not: the game names assets by uuid and reaches them through `ctx.assets`.
-  - **The program is `src/root.zig`: the game and its platform** — GLFW and Vulkan with rendering and
-    presentation, as `app_desc` for the runtime, which makes the declared output a window. Nothing
-    else is the program's, which is the point: the editor runs the same game on its own platform.
+  - **The program is `src/root.zig`: the game, its platform and its window** — GLFW and Vulkan with
+    rendering and presentation, and the `.main` canvas as a 960×540 window titled "sandbox", as
+    `app_desc` for the runtime. Nothing else is the program's, which is the point: the editor runs the
+    same game on its own platform, in a panel it sizes itself.
   - **It used to be one `Application.zig`**, which made the game impossible to host: its `onInit`
     created the window and loaded the *built* scene, so the editor could not play its unsaved edits
     with the game's own logic. It was then a game behind `engine.game` inside the `shell` module's
@@ -83,9 +84,9 @@ implements.
   game's own and no one else's — the editor frames the scene itself. A tile is one unit, so the level sits on a whole-number grid, and three screen pixels per art pixel
   is a whole multiple, so pixels stay square at the starting zoom. Zooming is allowed and goes
   uneven — mipmaps (a listed priority) are what would make zoomed-out art clean.
-- **The game owns its `Renderer2D` and renders to its output's target, asked for each frame** — the
+- **The game owns its `Renderer2D` and renders to its canvas's target, asked for each frame** — the
   window's surface under the runtime, the editor's viewport while it plays; the renderer sizes itself
-  from its output, and the camera follows within the output's `framebufferSize`. The window and
+  from that target, and the camera follows within the canvas's `framebufferSize`. The window and
   surface are the runtime's.
 - **The background is three `Renderer2D` background layers**, loaded in `init` and resolved every frame:
   a sky that barely moves and stops at the horizon, and two hill bands at a quarter and half the

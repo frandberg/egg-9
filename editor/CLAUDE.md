@@ -7,8 +7,8 @@ integration's rules.
 - `zig build editor` runs it; `zig build install` installs `zig-out/bin/Editor`. Smoke-test the
   installed binary with the same interrupt-within-seconds rule as the sandbox.
 - **The editor is an app like any other** (`application`, `src/application/CLAUDE.md`): it declares
-  one output, the window its UI draws to (1280×800, named for its game), and `on_close = .ask`, and
-  the runtime makes the window. It used to make its own window and surface. It plays its game the way
+  one canvas, `.main`, which its UI draws to, and `on_close = .ask`; its program (`root.zig`) makes
+  that canvas a 1280×800 window named for its game, and the runtime makes it. It used to make its own window and surface. It plays its game the way
   the runtime runs one — as an app it hosts (`play/`, below).
 - **The editor is parts that own their state — a reversal.** `Application.zig` is the composition and
   the four callbacks, holding only what every part shares: its context and the UI, the registry's
@@ -19,7 +19,7 @@ integration's rules.
   - `scene_view/SceneView` — the viewport and the scene seen through it: the edit view's renderer and
     drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings;
   - `play/PlaySession(Game)` — the game playing the scene, paused or stepped, with what it is lent:
-    its outputs and the scene served to it (`ServedScene`);
+    its canvases and the scene served to it (`ServedScene`);
   - `panels/` — `hierarchy.show(*Document)`, `Inspector` with its widgets, `Log`, and the Assets panel
     (`AssetBrowser`), each owning its own state (the sprite filter; the log's lines and its debug
     toggle);
@@ -76,7 +76,7 @@ integration's rules.
   as `game`. That module is the whole contract, and it exports one thing: `Game`, the game — an app
   (`application`) that also names its scene components. The editor checks it with
   `application.validate` and its own check for `Components`, so a game that cannot be hosted fails
-  with a sentence naming what it lacks; its step must be the editor's, a compile error otherwise,
+  with a sentence naming what it lacks; its step (`Game.declaration.time_step`) must be the editor's, a compile error otherwise,
   since the editor steps it once per update of its own. What the editor reads from it is
   `Game.Components` — what the editor edits, the components a scene entity may have, as
   `engine.scene.Scene` takes them — and the game itself, to play. **Nothing about how to show the
@@ -358,7 +358,7 @@ integration's rules.
   fails without the key. A click in the viewport goes through the image to a target pixel, then
   `Orthographic.screenToWorld`; outlines go the other way through `worldToScreen` and the image.
 - **It owns its `Renderer2D`, which draws into the viewport's target**; the window and surface are
-  its declared output's, made by the runtime.
+  its declared canvas's, made by the runtime.
 - **The editor opens framed on the scene** (`scene_view/framing.zig`): once the viewport has a size and the
   first draw has loaded what the bounds need, the view is centred on everything the scene draws and
   zoomed until it fills the view with a quarter's margin. An empty scene opens at
@@ -385,7 +385,7 @@ integration's rules.
     the game type, so its tests host a fake one; a real one makes a renderer, which needs a device.
   - **The game is handed the editor's versions of what it declared** (`PlaySession.Lent`): the
     editor's memory, I/O and device; its clipboard; its assets, with the maps being painted and the
-    scene being edited served as they are; and its outputs as viewports of the editor's UI.
+    scene being edited served as they are; and its canvases as viewports of the editor's UI.
   - **The game loads its own scene; the editor serves it the edits (`play/ServedScene.zig`).** A scene
     is an asset, so the game loads its level as it does under the runtime, and the editor's assets
     answer the scene being edited — found in the registry by its source file
@@ -397,12 +397,16 @@ integration's rules.
     save→parse copy lent to `init`, and before that `Scene.canonicalCopy`); a declared start scene the
     editor would bind was weighed and declined, since a scene is the game's asset to load.
     `ServedScene`'s routing is tested both ways against a fake `Assets`, each inverted.
-  - **The game's outputs are viewports (`imgui.Viewport.asOutput`, `src/imgui/CLAUDE.md`)**: its first
+  - **The game's canvases are viewports (`imgui.Viewport.asCanvas`, `src/imgui/CLAUDE.md`)**: its first
     in the scene view's viewport, where the edit view draws, and each further one in a panel of its own
-    while it plays (`Game: <tag>`), opened at the size the game declared for it and resized between
-    frames like the scene view's. The game is rendered only once every output has a target. A probe
-    giving the sandbox a second output found both a panel loop that had to be `inline` and that a
-    panel without the hint opened 32×9.
+    while it plays (`Game: <name>`), first opened at the editor's own 640×360 (`panel_size`) and
+    resized between frames like the scene view's. The game is rendered only once every canvas has a
+    target. **The size is the editor's, a reversal**: it was the window size the game declared, and a
+    window's size is the game's *program*'s now (`Desc.windows`), which the editor never sees. A probe
+    giving the sandbox a second canvas found a panel loop that had to be `inline` and a panel opening
+    at ImGui's 32×32 minimum without a first size — and, rerun, that the user's layout file still held
+    the first probe's 32×32 `Game: map`, which `first_use_ever` obeys; a probe that opens a panel
+    must remove its entry from the layout file afterwards.
   - **Pause and step are the session's, not `Hosted`'s** — holding a game still is this host's
     decision, and the runtime never makes it. Paused, a tick calls `Hosted.idle` (edges cleared, no
     update); a step is one `tick`. `"paused, the game does not update; a step updates it exactly once"`
@@ -424,8 +428,8 @@ integration's rules.
     and every release, cursor move and focus change — so keys typed into the inspector never reach it,
     and a key released over a panel still comes up. Not `Gui.captures`: with the scene in a window,
     ImGui wants the keyboard whenever that window has focus, and would keep every key from the game.
-    Each event goes to the output under the pointer (or the focused one, or the first), about that
-    output's id and with the cursor in its view (`Viewport.mapEvent`), so `ctx.outputOf` answers in
+    Each event goes to the canvas under the pointer (or the focused one, or the first), about that
+    canvas's id and with the cursor in its view (`Viewport.mapEvent`), so `ctx.canvasOf` answers in
     the game as under the runtime. The editor's own window events — its closing, resizing and display
     scale — are not the game's. The routing uses the previous frame's hover and focus, since events
     arrive before the frame's UI is built. Its edges are cleared after every tick, paused or not
@@ -433,7 +437,7 @@ integration's rules.
   - **Play focuses the viewport window**, so the game has the keyboard at once — choosing Play from the
     menu would otherwise leave the focus wherever it was. The play shortcuts are routed globally so they
     work while the game has the keyboard — the game sees them too, and ignores them.
-  - **The game draws itself, through its own camera, into its outputs**; overlays and picking are off
+  - **The game draws itself, through its own camera, into its canvases**; overlays and picking are off
     while it plays, and clicks are the game's. The panels stay editable on the authored scene, and
     edits apply at the next Play.
   - **Limits.** What plays unsaved is the scene's components and the painted tiles; any other asset

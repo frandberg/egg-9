@@ -11,11 +11,11 @@ first user; any app may import it.
   window-system queries instead, and `Renderer` draws on `Gpu.Context`. Every window-system
   capability ImGui needed and the engine lacked — framebuffer vs window size, content scale, cursor
   shapes, the clipboard — was added to `WindowSystem.Context` as a general feature, not here.
-- **`Gui` draws on a `core.WindowSystem.Output` and reads its window through it** — sizes, scale,
+- **`Gui` draws on a `core.WindowSystem.Canvas` and reads its window through it** — sizes, scale,
   cursor — with a `Clipboard` beside it, rather than on a window handle and the window system. So the
   UI runs on whatever its host provides: a window, or a panel of another app's UI. **The renderer is
   handed its output each frame** (`Renderer.render(frame, draw_data, output)`), as `Renderer2D` is,
-  and built for a colour format rather than a target: a host may replace the target behind an output,
+  and built for a colour format rather than a target: a host may replace the target behind a canvas,
   and a target kept from `init` would name a destroyed image. An output in another format is
   `error.OutputFormatChanged`, since the pipeline is built for one.
 - **`Gui` is the app-facing type**: context + platform + renderer, heap-allocated because `Platform`
@@ -30,7 +30,7 @@ first user; any app may import it.
   the next app copying it; where it fits decides where it goes, not how many use it.
   `dockspace_node_flags` names the one private DockBuilder flag the bindings lack, which the editor's
   layout spelled `1 << 10`.
-  - **A viewport is also an output another app can be handed (`Viewport.asOutput`)** — how the editor
+  - **A viewport is also a canvas another app can be handed (`Viewport.asCanvas`)** — how the editor
     plays its game in its UI. The hosted app draws into the target (asked each frame, since the
     viewport recreates it on resize), reads the target's size as its framebuffer's and that size in
     ImGui's coordinates as its window's, and asks for its cursor, which applies while the pointer is
@@ -189,7 +189,7 @@ first user; any app may import it.
   `sampled_targets`, which moves it out of its attachment layout before the pass begins — the only
   point dynamic rendering allows. A texture id never reaches the tag bit (`max_textures` is far below
   it), so the two cannot collide.
-  - **The target must be in the output's colour encoding** (`Gui.outputFormat`): `imgui.frag` passes
+  - **The target must be in the output's colour encoding** (`Gui.canvasFormat`): `imgui.frag` passes
     samples through, so a unorm target holding display values shown on an sRGB output is encoded
     twice and washes out.
   - **Golden-tested at depth 3 with a decoy**: each frame clears the target, earlier frames to

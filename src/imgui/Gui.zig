@@ -12,7 +12,7 @@ const rendering = core.rendering;
 
 const Gui = @This();
 
-/// Dear ImGui on one output: the ImGui context, the `Platform` feeding it, and the `Renderer` drawing
+/// Dear ImGui on one canvas: the ImGui context, the `Platform` feeding it, and the `Renderer` drawing
 /// it. One `create`, one event forward, `newFrame` before the UI code, `render` after.
 ///
 /// **Heap-allocated**, because `Platform` hands ImGui its own address as clipboard user data, and a
@@ -29,13 +29,13 @@ renderer: Renderer,
 /// The style before any display scaling, so a scale change starts again from it rather than scaling
 /// an already-scaled style.
 base_style: ig.Style,
-/// The display's scale the UI is drawn at — what a `Viewport` reports as its output's.
+/// The display's scale the UI is drawn at — what a `Viewport` reports as its canvas's.
 content_scale: math.Vec2f = .{ .x = 1, .y = 1 },
 
 pub const Desc = struct {
-    /// Where the UI is drawn and its events come from — normally the app's output, drawn after the
+    /// Where the UI is drawn and its events come from — normally the app's canvas, drawn after the
     /// scene (`Renderer2D.render`). Its target is asked for each frame.
-    output: WindowSystem.Output,
+    canvas: WindowSystem.Canvas,
     clipboard: WindowSystem.Clipboard,
     gpu: Gpu.Context,
     /// Where ImGui keeps window positions and docking layout between runs, or `null` for none.
@@ -46,7 +46,7 @@ pub const Desc = struct {
     /// How the app's images are filtered — engine textures and offscreen targets shown with
     /// `ig.image`. `.nearest` for pixel art, so a sprite thumbnail and a viewport stay crisp.
     image_filter: Gpu.Sampler.Filter = .linear,
-    /// Clear the output before drawing the UI. `null` draws over the scene already there; an app whose
+    /// Clear the canvas before drawing the UI. `null` draws over the scene already there; an app whose
     /// scene is in a window of the UI sets this, since nothing else draws to the surface.
     clear_color: ?rendering.RenderPass.ColorClearValue = null,
     /// The app's theme: called once on ImGui's dark style, before the style is kept as the base every
@@ -83,18 +83,18 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
 
     if (desc.font) |font| try loadFont(font);
 
-    const format = switch (try (try desc.output.target()).getFormat(desc.gpu)) {
+    const format = switch (try (try desc.canvas.target()).getFormat(desc.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,
     };
     self.* = .{
         .allocator = allocator,
         .context = context,
-        .platform = .init(desc.output, desc.clipboard),
+        .platform = .init(desc.canvas, desc.clipboard),
         .renderer = try .init(allocator, desc.gpu, format, .{ .image_filter = desc.image_filter, .clear_color = desc.clear_color }),
         .base_style = baseStyle(desc.style),
     };
-    self.applyScale(try desc.output.contentScale());
+    self.applyScale(try desc.canvas.contentScale());
     self.platform.installClipboard();
     return self;
 }
@@ -109,7 +109,7 @@ pub fn destroy(self: *Gui) void {
 pub fn handleEvent(self: *Gui, event: WindowSystem.Event) void {
     switch (event) {
         .window_content_scale_changed => |changed| {
-            if (changed.window.eql(self.platform.output.id)) self.applyScale(changed.scale);
+            if (changed.window.eql(self.platform.canvas.id)) self.applyScale(changed.scale);
         },
         else => self.platform.handleEvent(event),
     }
@@ -146,10 +146,10 @@ pub fn newFrame(self: *Gui, dt: f32) !void {
     ig.newFrame();
 }
 
-/// Finish the UI frame and record it into `frame`, over whatever the output already holds.
+/// Finish the UI frame and record it into `frame`, over whatever the canvas already holds.
 pub fn render(self: *Gui, frame: rendering.Frame) !void {
     ig.render();
-    try self.renderer.render(frame, ig.getDrawData().?, try self.platform.output.target());
+    try self.renderer.render(frame, ig.getDrawData().?, try self.platform.canvas.target());
 }
 
 /// An id for an engine texture in ImGui's draw data. See `Renderer.textureId`.
@@ -213,7 +213,7 @@ pub fn imageRef(self: *Gui, target: Gpu.OffscreenTarget.Handle) ig.TextureRef {
 }
 
 /// The colour format the UI is drawn in — what an offscreen target shown with `imageRef` should match.
-pub fn outputFormat(self: *const Gui) Gpu.Format.Color {
+pub fn canvasFormat(self: *const Gui) Gpu.Format.Color {
     return self.renderer.format;
 }
 

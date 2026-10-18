@@ -435,8 +435,8 @@ keeps one out: it decides something only the game can — which is why there is 
   the scene images and the passes, and shrank as `Renderer2D` took the renderer's parts; once the
   renderer was handed its output per frame, what was left was creating a window and a surface — two
   calls an app made directly, once the runtime kept a surface its window's
-  size. Then the window left apps altogether: an app declares its outputs, and the runtime makes
-  them (`src/application/CLAUDE.md`).
+  size. Then the window left apps altogether: an app declares its canvases, and the runtime makes
+  each a window (`src/application/CLAUDE.md`).
 - **`assets/AssetSet.zig` is asset *ownership*, for every kind, and nothing else.** `Assets` counts loads, so every load needs
   exactly one unload, and an extra one frees an asset another owner is using (`src/core/CLAUDE.md`).
   The set holds one reference per asset however often it is loaded through it, and `deinit` gives back
@@ -513,13 +513,13 @@ keeps one out: it decides something only the game can — which is why there is 
 - **The engine has no `game/` any more.** `engine.game` was the interface a game implemented so a
   host — the `shell` module's `Shell`, or the editor — could run it: `Services`, `Request`,
   `Hosted(Game)`, `check`. The game is an app now (`application`, `src/application/CLAUDE.md`): it
-  declares the outputs it draws to and is handed a `Context`, and the runtime and the editor both run
+  declares the canvases it draws to and is handed a `Context`, and the runtime and the editor both run
   it as an `application.Hosted`. `Hosted`, the edge-clearing rule and `check` moved there with their
-  tests; `Services` became `Context`; `view_size` became the output's own `framebufferSize`. Design
+  tests; `Services` became `Context`; `view_size` became the canvas's own `framebufferSize`. Design
   and what was weighed: `docs/design/app-is-the-game.md`.
 - **Still true, and why it lived here**: a game is logic over a live world it builds from a scene,
   and never creates a window or quits the process. What changed is that it no longer needs a second
-  contract to say so — a declared output the host provides is not a window the app owns.
+  contract to say so — a declared canvas the host provides is not a window the app owns.
 - **The engine still never names the app contract**, and does not need to: nothing in the engine
   runs an app. A game imports `egg-9` for what it builds with and `application` for what it is.
 

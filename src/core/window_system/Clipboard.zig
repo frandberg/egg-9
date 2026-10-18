@@ -1,4 +1,4 @@
-//! The system clipboard's text. A service of its own rather than part of an output: it is the
+//! The system clipboard's text. A service of its own rather than part of a canvas: it is the
 //! system's, so a host hands what it runs its own clipboard unchanged.
 //!
 //! A view of the window system, not an interface: there is one clipboard, and no host has reason to

@@ -16,18 +16,15 @@ const Request = interface.Request;
 pub fn check(comptime App: type) ?[]const u8 {
     const name = @typeName(App);
     if (@typeInfo(App) != .@"struct") return "application: an app is a struct type, not " ++ name;
-    if (@hasDecl(App, "Output")) {
-        if (@TypeOf(App.Output) != type or @typeInfo(App.Output) != .@"enum") {
-            return "application: " ++ name ++ ".Output must be an enum, one tag per output the app draws to";
-        }
-        if (!@hasDecl(App, "needs")) {
-            return "application: " ++ name ++ " declares outputs, so it must declare `pub const needs: application.Needs(@This())` with a window spec for each";
+    const expected_declaration = "`pub const declaration: application.Declaration` — its canvases, whether it takes the GPU, its step, and what closing means";
+    if (!@hasDecl(App, "declaration")) return "application: " ++ name ++ " must declare " ++ expected_declaration;
+    if (@TypeOf(App.declaration) != interface.Declaration) return "application: " ++ name ++ ".declaration must be an " ++ expected_declaration;
+    const declaration = App.declaration;
+    for (declaration.canvases, 0..) |canvas, i| {
+        for (declaration.canvases[0..i]) |earlier| {
+            if (canvas == earlier) return "application: " ++ name ++ " declares the canvas ." ++ @tagName(canvas) ++ " twice — each name is one canvas";
         }
     }
-    if (@hasDecl(App, "needs") and @TypeOf(App.needs) != interface.Needs(App)) {
-        return "application: " ++ name ++ ".needs must be an `application.Needs(@This())`";
-    }
-    const needs = interface.needsOf(App);
 
     if (checkMethod(App, "onInit", &.{ *App, Context(App) }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(Self)) !void")) |message| return message;
     if (checkMethod(App, "onDeinit", &.{*App}, void, .infallible, "pub fn onDeinit(self: *Self) void")) |message| return message;
@@ -37,7 +34,7 @@ pub fn check(comptime App: type) ?[]const u8 {
     }
     if (@hasDecl(App, "onEvent")) {
         if (checkMethod(App, "onEvent", &.{ *App, core.WindowSystem.Event }, void, .fallible, "pub fn onEvent(self: *Self, event: WindowSystem.Event) !void")) |message| return message;
-    } else if (needs.on_close == .ask) {
+    } else if (declaration.on_close == .ask) {
         return "application: " ++ name ++ " asks before closing (`on_close = .ask`), so it must declare `pub fn onEvent(self: *Self, event: WindowSystem.Event) !void` to hear `window_quit`";
     }
     return null;
@@ -90,10 +87,12 @@ fn expectNamed(comptime message: ?[]const u8, comptime needle: []const u8) !void
     }
 }
 
-/// The whole interface, with an output and the optional methods.
+/// A declaration with nothing in it beyond what a fake app needs to be one.
+const headless: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit };
+
+/// The whole interface, with a canvas and the optional methods.
 const Complete = struct {
-    pub const Output = enum { main };
-    pub const needs: interface.Needs(@This()) = .{ .outputs = .{ .main = .{ .size = .{ .width = 1, .height = 1 }, .title = "t" } } };
+    pub const declaration: interface.Declaration = .{ .canvases = &.{.main}, .gpu = true, .time_step = interface.hertz(60), .on_close = .quit };
     pub fn onInit(_: *Complete, _: Context(Complete)) !void {}
     pub fn onDeinit(_: *Complete) void {}
     pub fn onUpdate(_: *Complete, _: core.Input, _: std.Io.Duration) !Request {
@@ -107,20 +106,23 @@ test "an app with the whole interface passes the check" {
     try std.testing.expectEqual(@as(?[]const u8, null), comptime check(Complete));
 }
 
-test "an app with outputs but no needs is told to declare them" {
-    const NoNeeds = struct {
-        pub const Output = enum { main };
-        pub fn onInit(_: *@This(), _: Context(@This())) !void {}
+test "an app without a declaration is told to write one" {
+    const Undeclared = struct {
         pub fn onDeinit(_: *@This()) void {}
-        pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
-            return .none;
-        }
     };
-    try expectNamed(comptime check(NoNeeds), "pub const needs: application.Needs(@This())");
+    try expectNamed(comptime check(Undeclared), "must declare `pub const declaration: application.Declaration`");
+}
+
+test "a canvas declared twice is refused, by name" {
+    const Twice = struct {
+        pub const declaration: interface.Declaration = .{ .canvases = &.{ .main, .map, .main }, .gpu = true, .time_step = interface.hertz(60), .on_close = .quit };
+    };
+    try expectNamed(comptime check(Twice), "declares the canvas .main twice");
 }
 
 test "an onInit that returns the app to be moved is rejected, by name" {
     const ByValue = struct {
+        pub const declaration = headless;
         pub fn onInit(_: Context(@This())) !@This() {
             return .{};
         }
@@ -134,6 +136,7 @@ test "an onInit that returns the app to be moved is rejected, by name" {
 
 test "an onDeinit that can fail is rejected, by name" {
     const FallibleDeinit = struct {
+        pub const declaration = headless;
         pub fn onInit(_: *@This(), _: Context(@This())) !void {}
         pub fn onDeinit(_: *@This()) !void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
@@ -145,6 +148,7 @@ test "an onDeinit that can fail is rejected, by name" {
 
 test "an onUpdate that cannot ask its host anything is rejected, by name" {
     const NoRequest = struct {
+        pub const declaration = headless;
         pub fn onInit(_: *@This(), _: Context(@This())) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !void {}
@@ -154,6 +158,7 @@ test "an onUpdate that cannot ask its host anything is rejected, by name" {
 
 test "an onRender of the wrong shape is rejected, by name, though onRender is optional" {
     const OldRender = struct {
+        pub const declaration = headless;
         pub fn onInit(_: *@This(), _: Context(@This())) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
@@ -166,7 +171,7 @@ test "an onRender of the wrong shape is rejected, by name, though onRender is op
 
 test "an app asking before it closes is told it needs onEvent" {
     const Asks = struct {
-        pub const needs: interface.Needs(@This()) = .{ .outputs = .{}, .on_close = .ask };
+        pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .ask };
         pub fn onInit(_: *@This(), _: Context(@This())) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {

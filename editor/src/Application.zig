@@ -10,11 +10,11 @@
 //! - `menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog: the one
 //!   part that reaches every other, so the one that takes the application.
 //!
-//! What stays here is what they share — its output and the UI, the registry's catalog, the editor's
+//! What stays here is what they share — its canvas and the UI, the registry's catalog, the editor's
 //! asset references, the status line — and the composition.
 //!
-//! **An app like any other** (`application`): it declares the one output it draws its UI to and asks
-//! before it closes, and the runtime makes the window. It plays its game the same way the runtime runs
+//! **An app like any other** (`application`): it declares the one canvas it draws its UI to and asks
+//! before it closes, and the runtime makes the window (`root.zig` says what it is). It plays its game the same way the runtime runs
 //! one — as an app it hosts (`PlaySession`).
 
 const std = @import("std");
@@ -41,17 +41,18 @@ const log = std.log.scoped(.editor);
 
 const Application = @This();
 
-/// The one place it draws: its UI, the scene in a viewport inside it.
-pub const Output = enum { main };
-pub const needs: application.Needs(Application) = .{
-    .outputs = .{ .main = .{ .size = .{ .width = 1280, .height = 800 }, .title = options.editor_name } },
-    // Closing with unsaved edits asks first (`confirm`).
+/// One canvas, `.main`: its UI, the scene in a viewport inside it. Closing with unsaved edits asks
+/// first (`confirm`).
+pub const declaration: application.Declaration = .{
+    .canvases = &.{.main},
+    .gpu = true,
+    .time_step = application.hertz(60),
     .on_close = .ask,
 };
 
 comptime {
     // The game steps when the editor does: one step of each per update.
-    if (application.needsOf(components.Game).time_step.toNanoseconds() != needs.time_step.toNanoseconds()) {
+    if (components.Game.declaration.time_step.toNanoseconds() != declaration.time_step.toNanoseconds()) {
         @compileError("the editor plays its game one step per update of its own, so the game's time step must be the editor's");
     }
 }
@@ -96,9 +97,9 @@ pub fn onInit(self: *Application, ctx: application.Context(Application)) !void {
     const ini_path = layoutFile(ctx);
     errdefer if (ini_path) |path| ctx.allocator.free(path);
 
-    // The only thing drawing to the output, so it clears it; the scene is an image in a window.
+    // The only thing drawing to the canvas, so it clears it; the scene is an image in a window.
     const gui = try imgui.Gui.create(ctx.allocator, .{
-        .output = ctx.output(.main),
+        .canvas = ctx.canvas(.main),
         .clipboard = ctx.clipboard,
         .gpu = ctx.gpu,
         .ini_path = ini_path,
@@ -112,7 +113,7 @@ pub fn onInit(self: *Application, ctx: application.Context(Application)) !void {
     errdefer gui.destroy();
     // Dragging inside the viewport is the scene's — a pan, a box select — not a move of its window.
     ig.getIO().?.config_windows_move_from_title_bar_only = true;
-    const format = gui.outputFormat();
+    const format = gui.canvasFormat();
 
     var catalog = Catalog.read(ctx.allocator, ctx.io);
     errdefer catalog.deinit();
@@ -235,7 +236,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try self.document.history.commit(&self.document.scene);
 
     if (self.play.playing()) {
-        // The game draws itself, through its own camera, into its outputs — the viewport and any panels.
+        // The game draws itself, through its own camera, into its canvases — the viewport and any panels.
         // The authored scene and its overlays wait until play stops.
         self.play.render(frame) catch |err| {
             log.err("game render failed: {t}", .{err});
@@ -257,7 +258,7 @@ fn startPlay(self: *Application) void {
         .clipboard = self.ctx.clipboard,
         .environ = self.ctx.environ,
         .primary = &self.view.viewport,
-        .format = self.gui.outputFormat(),
+        .format = self.gui.canvasFormat(),
     };
     var diagnostics: engine.scene.Diagnostics = .{};
     self.play.start(lent, &self.document.scene, self.editedScene(), &diagnostics) catch |err| {

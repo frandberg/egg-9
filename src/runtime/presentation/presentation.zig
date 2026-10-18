@@ -1,7 +1,7 @@
-//! The surfaces the runtime makes for the windows of an app's outputs, from creation to destruction —
+//! The surfaces the runtime makes for the windows of an app's canvases, from creation to destruction —
 //! including keeping each one its window's size (`SurfacePairs`, `runtime.zig`). No app creates or
-//! destroys a surface: it declares outputs, and is handed each as a `core.WindowSystem.Output`
-//! (`outputs.zig`).
+//! destroys a surface: it declares canvases, and is handed each as a `core.WindowSystem.Canvas`
+//! (`canvases.zig`).
 
 const core = @import("core");
 const integration = @import("../Platform/integration.zig");

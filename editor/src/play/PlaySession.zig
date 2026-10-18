@@ -4,8 +4,8 @@
 //!
 //! **What the game is handed is the editor's.** Its `Context` is the editor's memory, I/O and device;
 //! its assets are the editor's, with the maps being painted and the scene being edited served as they
-//! are (`ServedScene`, over `TileEdits`); its outputs are viewports of the editor's UI, the first in the
-//! scene view's, the rest in panels of their own while it plays (`imgui.Viewport.asOutput`).
+//! are (`ServedScene`, over `TileEdits`); its canvases are viewports of the editor's UI, the first in the
+//! scene view's, the rest in panels of their own while it plays (`imgui.Viewport.asCanvas`).
 //!
 //! **Pause and step are the editor's.** Holding an app still is a host's decision that only this host
 //! makes — the runtime never pauses. What every host shares stays in `Hosted`: the input fold and the
@@ -24,11 +24,16 @@ const ServedScene = @import("ServedScene.zig");
 const ig = imgui.ig;
 const log = std.log.scoped(.editor);
 
+/// The first size of a panel showing one of the game's canvases. The editor's own: what the game's
+/// canvases become under the runtime — a window's title and size — is its program's (`Desc.windows`),
+/// which the editor never sees. ImGui remembers the size after that.
+const panel_size: ig.Vec2 = .{ .x = 640, .y = 360 };
+
 pub fn PlaySession(comptime Game: type) type {
-    const OutputName = application.OutputName(Game);
-    const names = comptime std.enums.values(OutputName);
-    const has_outputs = application.hasOutputs(Game);
-    const needs = application.needsOf(Game);
+    const CanvasName = application.CanvasName(Game);
+    const names = comptime std.enums.values(CanvasName);
+    const has_canvases = application.hasCanvases(Game);
+    const declaration = application.declarationOf(Game);
 
     return struct {
         const Self = @This();
@@ -36,18 +41,18 @@ pub fn PlaySession(comptime Game: type) type {
         pub const Hosted = application.Hosted(Game);
         pub const Scene = engine.scene.Scene(Game.Components);
 
-        /// What the editor lends the game it plays — its own services, and where its first output is.
+        /// What the editor lends the game it plays — its own services, and where its first canvas is.
         pub const Lent = struct {
             allocator: std.mem.Allocator,
             io: std.Io,
-            gpu: if (needs.gpu) engine.Gpu.Context else void,
+            gpu: if (declaration.gpu) engine.Gpu.Context else void,
             /// The editor's assets: `TileEdits.assets()`, the maps being painted as painted.
             assets: engine.Assets,
-            clipboard: if (has_outputs) engine.WindowSystem.Clipboard else void,
+            clipboard: if (has_canvases) engine.WindowSystem.Clipboard else void,
             environ: *const std.process.Environ.Map,
-            /// The scene view's viewport, where the game's first output is shown.
-            primary: if (has_outputs) *imgui.Viewport else void,
-            /// The UI's colour format, which every viewport is made in (`Gui.outputFormat`).
+            /// The scene view's viewport, where the game's first canvas is shown.
+            primary: if (has_canvases) *imgui.Viewport else void,
+            /// The UI's colour format, which every viewport is made in (`Gui.canvasFormat`).
             format: engine.Gpu.Format.Color,
         };
 
@@ -55,9 +60,9 @@ pub fn PlaySession(comptime Game: type) type {
         hosted: ?Hosted = null,
         /// The scene being edited, as the game's assets serve it. Valid while playing.
         served: ServedScene = undefined,
-        /// Every output after the first, each in a panel of its own while playing.
-        extra: std.enums.EnumArray(OutputName, ?imgui.Viewport) = .initFill(null),
-        primary: if (has_outputs) ?*imgui.Viewport else void = if (has_outputs) null else {},
+        /// Every canvas after the first, each in a panel of its own while playing.
+        extra: std.enums.EnumArray(CanvasName, ?imgui.Viewport) = .initFill(null),
+        primary: if (has_canvases) ?*imgui.Viewport else void = if (has_canvases) null else {},
         /// Not updating: each tick idles the game instead, clearing its input's edges all the same.
         paused: bool = false,
         /// While paused, update once at the next tick.
@@ -87,16 +92,16 @@ pub fn PlaySession(comptime Game: type) type {
             self.served = .init(lent.allocator, lent.assets, scene, try out.toOwnedSlice());
             errdefer self.served.deinit();
 
-            var outputs: std.enums.EnumArray(OutputName, engine.WindowSystem.Output) = .initUndefined();
-            if (comptime has_outputs) {
+            var canvases: std.enums.EnumArray(CanvasName, engine.WindowSystem.Canvas) = .initUndefined();
+            if (comptime has_canvases) {
                 self.primary = lent.primary;
-                outputs.set(names[0], lent.primary.asOutput());
+                canvases.set(names[0], lent.primary.asCanvas());
                 for (names[1..]) |name| {
                     self.extra.set(name, imgui.Viewport.init(lent.gpu, lent.format));
-                    outputs.set(name, self.extra.getPtr(name).*.?.asOutput());
+                    canvases.set(name, self.extra.getPtr(name).*.?.asCanvas());
                 }
             }
-            errdefer self.releaseOutputs();
+            errdefer self.releaseCanvases();
 
             self.hosted = .{ .app = undefined };
             errdefer self.hosted = null;
@@ -106,7 +111,7 @@ pub fn PlaySession(comptime Game: type) type {
                 .gpu = lent.gpu,
                 .assets = self.served.assets(),
                 .clipboard = lent.clipboard,
-                .outputs = outputs,
+                .canvases = canvases,
                 .environ = lent.environ,
             });
             self.paused = false;
@@ -115,19 +120,19 @@ pub fn PlaySession(comptime Game: type) type {
 
         /// Drop the game and everything it built. Ownership is explicit, so there is nothing to reset by
         /// hand: the authored scene was never the game's, and the assets it loaded are counted, so the
-        /// editor's own outlive it. Its outputs go after it, since it drew into them.
+        /// editor's own outlive it. Its canvases go after it, since it drew into them.
         pub fn stop(self: *Self) void {
             const hosted = if (self.hosted) |*hosted| hosted else return;
             hosted.stop();
             self.hosted = null;
-            self.releaseOutputs();
+            self.releaseCanvases();
             self.served.deinit();
             self.paused = false;
             self.stepping = false;
         }
 
-        fn releaseOutputs(self: *Self) void {
-            if (comptime !has_outputs) return;
+        fn releaseCanvases(self: *Self) void {
+            if (comptime !has_canvases) return;
             for (names) |name| if (self.extra.getPtr(name).*) |*shown| {
                 shown.deinit();
                 self.extra.set(name, null);
@@ -137,19 +142,19 @@ pub fn PlaySession(comptime Game: type) type {
         }
 
         /// The viewport showing `name`.
-        fn viewport(self: *Self, name: OutputName) *imgui.Viewport {
+        fn viewport(self: *Self, name: CanvasName) *imgui.Viewport {
             if (name == names[0]) return self.primary.?;
             return &self.extra.getPtr(name).*.?;
         }
 
-        /// An event from the editor's window, passed to the game if it is the game's: about the output
-        /// under the pointer — or the focused one, or the first — with its cursor in that output's view.
+        /// An event from the editor's window, passed to the game if it is the game's: about the canvas
+        /// under the pointer — or the focused one, or the first — with its cursor in that canvas's view.
         /// Routed by `engine.InputState.forwards` as to a consumer with the keyboard while one of its
         /// viewports is focused and the pointer while that one is hovered, so keys typed into the
         /// inspector never reach it and a key released over a panel still comes up. The editor's own
         /// window events — its closing, its resizes, its display — are not the game's.
         pub fn route(self: *Self, event: engine.WindowSystem.Event) void {
-            if (comptime !has_outputs) return;
+            if (comptime !has_canvases) return;
             const hosted = if (self.hosted) |*hosted| hosted else return;
             switch (event) {
                 .window_quit, .window_resized, .window_content_scale_changed => return,
@@ -168,21 +173,19 @@ pub fn PlaySession(comptime Game: type) type {
         }
 
         /// The panels' viewports follow their windows' sizes. **Between frames only** (`Viewport.applyResize`);
-        /// the first output's viewport is the scene view's, which resizes its own.
+        /// the first canvas's viewport is the scene view's, which resizes its own.
         pub fn applyResizes(self: *Self) void {
             for (names) |name| if (self.extra.getPtr(name).*) |*shown| {
-                shown.applyResize() catch |err| log.err("output {t}: {t}", .{ name, err });
+                shown.applyResize() catch |err| log.err("canvas {t}: {t}", .{ name, err });
             };
         }
 
-        /// The panels showing every output after the first, while playing, each first opened at the size
-        /// the game declared for it.
+        /// The panels showing every canvas after the first, while playing, each first opened at
+        /// `panel_size`.
         pub fn showPanels(self: *Self, gui: *imgui.Gui) void {
-            // Inline: each panel's title is its output's name, known at compile time.
+            // Inline: each panel's title is its canvas's name, known at compile time.
             inline for (names) |name| if (self.extra.getPtr(name).*) |*shown| {
-                // Its first size is the one the game asked for (`Needs.outputs`): a hint, as a window's is.
-                const hint = @field(needs.outputs, @tagName(name)).size;
-                ig.setNextWindowSize(.{ .x = @floatFromInt(hint.width), .y = @floatFromInt(hint.height) }, .first_use_ever);
+                ig.setNextWindowSize(panel_size, .first_use_ever);
                 ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
                 const open = ig.begin(comptime "Game: " ++ @tagName(name), null, imgui.Viewport.window_flags);
                 ig.popStyleVar();
@@ -202,7 +205,7 @@ pub fn PlaySession(comptime Game: type) type {
             return hosted.tick(time_step);
         }
 
-        /// The game's frame, once every output it declared has a target to draw into.
+        /// The game's frame, once every canvas it declared has a target to draw into.
         pub fn render(self: *Self, frame: engine.rendering.Frame) !void {
             const hosted = if (self.hosted) |*hosted| hosted else return;
             for (names) |name| if (self.viewport(name).target == null) return;
@@ -223,10 +226,10 @@ pub fn PlaySession(comptime Game: type) type {
 }
 
 /// A fake game counting its updates — the subject is the session's control flow, so faking the game
-/// is harmless here, as for `application.check`. It declares no outputs and takes no device.
+/// is harmless here, as for `application.check`. It declares no canvases and takes no device.
 const Counter = struct {
     pub const Components = struct { name: engine.scene.Name };
-    pub const needs: application.Needs(@This()) = .{ .outputs = .{}, .gpu = false };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit };
     updates: u32 = 0,
     pub fn onInit(self: *Counter, _: application.Context(Counter)) !void {
         self.* = .{};

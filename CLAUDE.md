@@ -198,7 +198,7 @@ math, utils                     leaf modules — no engine dependencies
   └─ core                       backend-agnostic interfaces (src/core/)
        └─ engine ("egg-9")      camera/rendering/scenes/physics, built on core interfaces
             └─ imgui_integration Dear ImGui on core + engine (src/imgui/)
-       └─ application           the app contract: Needs, Context, Request, Hosted (src/application/)
+       └─ application           the app contract: Declaration, Context, Request, Hosted (src/application/)
             └─ sandbox game     sample game, an app (engine + application)
                  └─ sandbox     the sandbox program: its game on GLFW and Vulkan
             └─ editor           scene editor app, on imgui_integration; hosts the sandbox's game
@@ -316,9 +316,9 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `src/core/CLAUDE.md` — the backend-agnostic contract: `Gpu.Context`, the `Assets` service, the
   `Frame`/`CommandBuffer` recording API, the window-system and input vocabulary. Read it before
   changing any interface a game, an app or a backend sees.
-- `src/application/CLAUDE.md` — the app contract: what an app declares (`Needs`), what it is handed
-  (`Context`), what it may ask (`Request`), how something runs one (`Hosted`), and why apps declare
-  their outputs rather than make windows. Read it before changing what an app sees.
+- `src/application/CLAUDE.md` — the app contract: what an app declares (`Declaration`), what it is
+  handed (`Context`), what it may ask (`Request`), how something runs one (`Hosted`), what a program
+  says of its windows (`Desc`), and why apps declare their canvases rather than make windows. Read it before changing what an app sees.
 - `src/engine/CLAUDE.md` — `Renderer2D` and its private passes in `renderer2d/` (immediate sprite
   submission, the depth sort, capacity growth, view culling, background layers, the blit, the scene
   images it owns and sizes from its output), the cameras and controllers, scenes, entities, physics,
@@ -417,7 +417,7 @@ made, and add a line here with it.
     whatever thread calls an interface. A `logFn` has no context, so a log sink is global (the
     editor's `log.zig`); a signal handler has none either (`runtime/shutdown.zig`); and ImGui's
     context is ImGui's (one `Gui` per process).
-- `Runtime` owns the main loop and the outputs the app declares: it makes their windows and surfaces,
+- `Runtime` owns the main loop and the canvases the app declares: it makes their windows and surfaces,
   calls the app's `on*` callbacks and knows no game types. Scene and game data belong to whoever uses
   them — the game, or the host running it — never the runtime or engine core. It used to own the loop
   only, with every app making its own window; an app declaring what it needs is what lets another
@@ -490,7 +490,7 @@ made, and add a line here with it.
     rename: once compute exists they are what tells a `GraphicsDesc` from a `ComputeDesc`, so a
     blanket rename would have erased the one distinction the word still carries.
 - **`on*` is the callback convention, not a synonym for "render-ish".** It is reserved for the
-  methods `application.reflect` invokes on an app — `onInit`/`onUpdate`/`onEvent`/`onRender`
+  methods a host invokes on an app (`application.Hosted`) — `onInit`/`onUpdate`/`onEvent`/`onRender`
   — where the prefix is the signal that something *else* drives the call. A method the app calls
   itself is named for what it does: `Renderer2D.render`, and its passes' `render`s. Two of those were
   `onRender` and neither was ever a callback, which made `onRender` mean two different things
@@ -787,7 +787,17 @@ reaching the game and the close guard, a temporary second output (two windows, t
 new test inverted. **Not built, by the same principle:** windows made on demand (ImGui's
 multi-viewport, for the editor) as a declared-dynamic capability only the runtime provides; network
 endpoints as declared names a host binds from a deployment config; fullscreen and title changes on
-the output.
+the canvas.
+
+Also done: **canvases and an explicit declaration.** An app's `Output` enum and `needs` became one
+`pub const declaration: application.Declaration` with every field written out — its canvases as enum
+literals (`.canvases = &.{.main}`, from which the engine makes the enum, so a typo is still a compile
+error), whether it takes the GPU, its step (`application.hertz(60)`) and what closing means — and
+`Output` became `Canvas`, the name for a place an app draws that has a size and takes input. A
+window's title and size moved from the app to its program: `application.Desc(App)` is the platform
+plus one window per canvas, and the editor sizes a game's panels itself. Checked by the 120-frame body
+probe (byte-identical), the editor probes for play, an unsaved edit reaching the game and the close
+guard, a temporary second canvas (two windows, two panels at 640×360), and each new test inverted.
 
 **Next: naming and residue.**
 - **The engine's wording made neutral** — this is a real-time application engine, games among its

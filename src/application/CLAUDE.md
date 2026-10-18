@@ -1,13 +1,14 @@
 # src/application/
 
 Module `application`: the contract between an app and whatever runs it. **What an app declares**:
-`Needs`, on its own type — its outputs, whether it takes the device, its step, what closing means.
-**What it is handed**: `Context(App)`. **What it may ask**: `Request`. **How something runs one**:
-`Hosted(App)`. The runtime is one host; the editor, playing its game, is another. **What a program
-declares to the runtime**: a `Desc`, the app and the platform it runs on.
+a `Declaration`, on its own type — its canvases, whether it takes the device, its step, what closing
+means. **What it is handed**: `Context(App)`. **What it may ask**: `Request`. **How something runs
+one**: `Hosted(App)`. The runtime is one host; the editor, playing its game, is another. **What a
+program declares to the runtime**: a `Desc(App)` — the platform it runs on, and the window each
+canvas becomes.
 
 The root `CLAUDE.md` holds the layering diagram and the project-wide principles. `src/core/CLAUDE.md`
-holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `WindowSystem.Output`,
+holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `WindowSystem.Canvas`,
 `Clipboard`); `src/runtime/CLAUDE.md` holds the run loop that drives the contract. The design and
 what it replaced: `docs/design/app-is-the-game.md`.
 
@@ -37,25 +38,49 @@ what it replaced: `docs/design/app-is-the-game.md`.
   context of the runtime's own services and a window the app would create. So the contract became
   what any host can fill, and the window stopped being the app's to make.
 
-## What an app declares (`Needs`)
+## What an app declares (`Declaration`)
 
 - **Declared on the app's type, not the program's `Desc`**, so every host reads it — the editor needs
-  a game's outputs and step as much as the runtime does. `Desc` holds only what is the program's: the
-  app, and the platform (window system, GPU backend and tuning).
-- **Outputs: one window spec per tag of the app's `Output` enum** (`std.enums.EnumFieldStruct`), so a
-  tag without a spec, or a spec for no tag, is a compile error. The spec is a hint: the runtime makes a
-  window that size and title, the editor opens a panel that size.
+  a game's canvases and step as much as the runtime does:
+  ```zig
+  pub const declaration: application.Declaration = .{
+      .canvases = &.{.main},
+      .gpu = true,
+      .time_step = application.hertz(60),
+      .on_close = .quit,
+  };
+  ```
+- **Every field is written out; none has a default — a reversal.** It was `pub const needs:
+  application.Needs(@This())`, which ran every app on the GPU at 60 Hz, quitting on close, unless it
+  said otherwise: decisions nobody reading the app could see. A declaration is short enough to write
+  whole, and reads as what the app is.
+- **Canvases are named by enum literals: `.canvases = &.{ .main, .map }`.** The engine makes the enum
+  (`CanvasName(App)`, with `@Enum`), so a typo is still a compile error and a `switch` over canvases is
+  still exhaustive — and every type stays the engine's. **A reversal of the app's own `Output` enum**:
+  the runtime's and the editor's tables were keyed by a type the app invented, which nothing reading
+  the engine could find. Strings were the other way out, and lose the compile errors. A canvas listed
+  twice is refused by `check`.
+- **"Canvas", not "output".** "Output" said nothing of a size or a pointer, and read as whatever an app
+  produces. A canvas is drawn into, has a size, takes input — and, like an HTML canvas, leaves the
+  title and layout to what holds it.
 - **`gpu`, `time_step`, `on_close`.** `gpu = false` is a headless app, which needs no GPU of the
   platform. The step is the app's because a game's physics is tuned to it — `Desc.fixed_time_step`
-  before, the runtime's 60 Hz before that; build it from nanoseconds, since `fromSeconds(1 / 60)` is
-  `0`. `on_close = .ask` hands `window_quit` to `onEvent` and quits only when `onUpdate` returns
-  `.quit` — the editor's unsaved-changes guard.
+  before, the runtime's 60 Hz before that; `application.hertz(60)` builds it from nanoseconds, since
+  `fromSeconds(1 / 60)` is `0` (tested, inverted against exactly that). `on_close = .ask` hands
+  `window_quit` to `onEvent` and quits only when `onUpdate` returns `.quit` — the editor's
+  unsaved-changes guard.
+- **What a canvas becomes is the host's — under the runtime, the program's `Desc.windows`.** A
+  window's title and size are facts about one way of running the app: the editor shows the same
+  canvas as a panel it sizes itself. **A reversal**: they were declared on the app (`Needs.outputs`),
+  and the editor opened a game's panel at the game's window size. `Desc(App)` is
+  `{ platform, windows }`, `windows` one spec per declared canvas — a missing or extra one a compile
+  error.
 - **An app never creates a window or a surface — a reversal of "apps own their window".** That rule
   held because a game had to be hostable and its window was the part that could not be. A declared
-  output a host provides solves that without the app owning anything. What an app keeps is the use of
-  what it declared (`WindowSystem.Output`: sizes, scale, cursor) and the clipboard.
-  - **What it gives up, and how each comes back.** A second window is a second declared output. A
-    window that settings decide is resized through its output once that method exists — none of
+  canvas a host provides solves that without the app owning anything. What an app keeps is the use of
+  what it declared (`WindowSystem.Canvas`: sizes, scale, cursor) and the clipboard.
+  - **What it gives up, and how each comes back.** A second window is a second declared canvas. A
+    window that settings decide is resized through its canvas once that method exists — none of
     fullscreen, title or size changes does yet. A window made on demand — ImGui panels dragged out
     into OS windows, the editor's own case — would be a declared-dynamic capability only the runtime
     provides. None is built; each is a compile error until it is.
@@ -66,16 +91,18 @@ what it replaced: `docs/design/app-is-the-game.md`.
 ## What an app is handed (`Context`)
 
 - **A plain struct any host fills**: allocator, io, the device (when `gpu`), the assets, the clipboard
-  (when it has outputs), each output, and the environment for `userConfigDir`. Nothing in it is the
-  runtime's own type.
+  (when it has canvases), each canvas, and the environment for `userConfigDir`. Nothing in it is the
+  runtime's own type. The device and the clipboard are `void` when not declared — read straight off
+  the declaration, not a default.
 - **Generic over the app's own declarations, never the platform `Config`.** The same app is one type
   under every host. A context that changed with the config made the game a different type under two
   configs differing in anything — the reason `Game(config)` was undone, and `RuntimeContext(config)`
   with it.
-- **The tag is the handle: `ctx.output(.main)`, `ctx.outputOf(event)`.** No runtime id to store, no
-  lookup that can fail, a typo is a compile error, a switch over outputs is exhaustive. `outputOf` maps
-  an event to the output it is about by the output's `id`, which the runtime's events already carry
-  and the editor rewrites into (`imgui.Viewport.mapEvent`). Tested, inverted to answer the first tag.
+- **The name is the handle: `ctx.canvas(.main)`, `ctx.canvasOf(event)`.** No runtime id to store, no
+  lookup that can fail, a name not declared is a compile error, a switch over canvases is exhaustive.
+  A `Canvas` is a plain value an app may also keep in a field. `canvasOf` maps an event to the canvas
+  it is about by the canvas's `id`, which the runtime's events already carry and the editor rewrites
+  into (`imgui.Viewport.mapEvent`). Tested, inverted to answer the first name.
 - **`userConfigDir(allocator, app)` is where an app keeps a user's settings** — Application Support,
   `%APPDATA%`, `$XDG_CONFIG_HOME` — computed by `paths.zig` from the environment. It replaced the raw
   environment on the context. What the runtime decides from the environment (`EGG9_TRANSFER_QUEUE`,
@@ -88,7 +115,8 @@ what it replaced: `docs/design/app-is-the-game.md`.
   `onUpdate(self: *App, input: Input, time_step) !Request`, and optionally `onRender(self, frame)` and
   `onEvent(self, event)`. `on*` because something else drives every call — the runtime or a host.
 - **`check(App)` names what an app gets wrong, with the signature it expected**; `validate` is the
-  same as a compile error, and every host calls it. It was `engine.game.check`, and before that a few
+  same as a compile error, and every host calls it. It requires the declaration, by a sentence, and
+  refuses a canvas listed twice (tested, inverted). It was `engine.game.check`, and before that a few
   `@compileError`s inside `reflect`'s thunks that fired only when a thunk was analysed. Its tests run
   fake apps through it — harmless, since a check reads types and calls nothing.
 - **`onUpdate` returns a `Request`** — `.quit` today — instead of calling `ctx.quit()`. A host

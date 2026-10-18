@@ -1,5 +1,5 @@
-//! A window and its surface as an app's `core.WindowSystem.Output`: what the runtime hands an app for
-//! each output it declared. The output's id is the window's handle, so the events the window system
+//! A window and its surface as an app's `core.WindowSystem.Canvas`: what the runtime hands an app for
+//! each canvas it declared. The canvas's id is the window's handle, so the events the window system
 //! reports for it name it already; its target is the surface the runtime made for that window.
 
 const core = @import("core");
@@ -9,15 +9,15 @@ const WindowSystem = core.WindowSystem;
 const WindowHandle = WindowSystem.WindowHandle;
 const RenderTarget = core.rendering.RenderTarget;
 
-/// `window` as an output. `runtime` must outlive it, and must have made a surface for the window
-/// before the output's target is asked for.
-pub fn output(comptime Runtime: type, runtime: *Runtime, window: WindowHandle) WindowSystem.Output {
+/// `window` as a canvas. `runtime` must outlive it, and must have made a surface for the window
+/// before the canvas's target is asked for.
+pub fn canvas(comptime Runtime: type, runtime: *Runtime, window: WindowHandle) WindowSystem.Canvas {
     return .{ .id = window, .ctx = runtime, .vtab = &Adapter(Runtime).vtab };
 }
 
 fn Adapter(comptime Runtime: type) type {
     return struct {
-        const vtab = WindowSystem.Output.VTab{
+        const vtab = WindowSystem.Canvas.VTab{
             .target = &target,
             .framebuffer_size = &framebufferSize,
             .window_size = &windowSize,

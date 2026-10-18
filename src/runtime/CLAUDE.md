@@ -5,9 +5,9 @@ layering diagram and the project-wide design principles; `src/core/CLAUDE.md` ho
 the runtime hands to an app.
 
 - `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc)` from the `app` module's
-  `app_desc` (an `application.Desc { application, config }` — the `application` module is the
-  contract, `src/application/CLAUDE.md`) and runs it.
-  - **The fixed time step is the app's** (`Needs.time_step`, 60 Hz by default): a game's physics is
+  `app_desc` (an `application.Desc(App)`: the platform, and the window each canvas becomes — the
+  `application` module is the contract, `src/application/CLAUDE.md`) and runs it.
+  - **The fixed time step is the app's** (`Declaration.time_step`, which every app writes out): a game's physics is
     tuned to its step. `Runtime.Desc` had the field and `main` always passed the default, so no app
     could choose; then it was `Desc.fixed_time_step`, the program's; it is declared on the app now, so
     the editor playing a game reads it too.
@@ -15,32 +15,33 @@ the runtime hands to an app.
     executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
     root, so without the forward no app could see its own log. The editor's log panel is the reason.
     A `logFn` has no context argument, so whatever it feeds is global by necessity.
-- `runtime.zig` defines `Runtime(comptime desc: Desc)`, specialised on the app and its platform, which
+- `runtime.zig` defines `Runtime(comptime desc: application.Desc(App))`, specialised on the app and its platform, which
   owns the fixed-timestep main loop: poll events → update → render → submit → present, gated at
-  compile time by which services are enabled. It owns program lifecycle and the outputs the app
+  compile time by which services are enabled. It owns program lifecycle and the canvases the app
   declared — no game types, no scene data. `context()` is where services are handed to the app; add
   one there and on `application.Context`.
   - **It runs the app as an `application.Hosted`**, which holds the app and its input and clears the
     input's edges after each update — the rule the editor's play shares. It used to keep its own
     `InputState` and clear before the drain; the two points are the same moment. Generic over the app,
     it calls the app directly: the function-pointer table it was handed (`reflect`) went.
-  - **It makes the window and surface for every output the app declares** (`Needs.outputs`) before
-    `onInit`, and destroys them after `onDeinit` — surface before window — since the app's renderers
-    draw to them. **A reversal: apps made their own**, and the runtime only kept each surface its
-    window's size (`SurfacePairs`); the app now declares and the runtime provides, so a host that is
-    not the runtime can provide the same outputs its own way. Each output is a
-    `core.WindowSystem.Output` (`presentation/outputs.zig`): the window's handle as
-    its id, so the window system's events name it already, and the surface as its target.
-  - **`windows_made` counts the outputs as each is finished**, and `destroyOutputs` takes exactly that
+  - **It makes the window and surface for every canvas the app declares** before `onInit` — titled and
+    sized by the program's `desc.windows`, never by the app — and destroys them after `onDeinit`,
+    surface before window, since the app's renderers draw to them. **A reversal: apps made their
+    own**, and the runtime only kept each surface its window's size (`SurfacePairs`); the app now
+    declares and the runtime provides, so a host that is not the runtime can provide the same canvases
+    its own way. Each canvas is a `core.WindowSystem.Canvas` (`presentation/canvases.zig`): the
+    window's handle as its id, so the window system's events name it already, and the surface as its
+    target.
+  - **`windows_made` counts the windows as each is finished**, and `destroyWindows` takes exactly that
     many, last first — the unwind for a failed `init` and `deinit` alike. A window whose surface fails
     is destroyed where it was made, being not yet counted. The `errdefer` names `runtime`, as below.
-  - **Closing a window ends the program unless the app asks** (`Needs.on_close = .ask`): then
+  - **Closing a window ends the program unless the app asks** (`on_close = .ask`): then
     `window_quit` reaches its `onEvent` and the program ends when `onUpdate` returns `.quit`. The
     editor's guard against losing unsaved edits is the case.
-  - **The config must provide what the app declares, checked at compile time**: outputs need a window
-    system and presentation; the device or an `onRender` needs rendering. A headless app
-    (`Runtime(.{ .application = Headless, .config = .{} })`) is instantiated in a `comptime` block so
-    the no-GPU paths cannot rot unseen.
+  - **The platform must provide what the app declares, checked at compile time**: canvases need a
+    window system and presentation; the device or an `onRender` needs rendering. A headless app
+    (`Runtime(application.Desc(Headless){ .platform = .{}, .windows = .{} })`) is instantiated in a
+    `comptime` block so the no-GPU paths cannot rot unseen.
   - **`init` builds every subsystem straight into `runtime`, and every `errdefer` names
     `runtime.<field>` — never a local.** The backends hold their hash maps and array lists *by
     value*, so the moment a local is copied into `runtime` the two stop sharing state: anything
@@ -76,7 +77,7 @@ the runtime hands to an app.
 - **Layout** (root `CLAUDE.md`, Structure): the root holds the program — `main.zig`, `runtime.zig`
   (the loop), `shutdown.zig` (its signals) and `tests.zig` — and each service it provides has a
   directory: `AssetManager/` (the loader, and `install_root.zig`, where an install keeps its
-  artifacts), `presentation/` (the surfaces it makes for an app's outputs, the outputs themselves and
+  artifacts), `presentation/` (the surfaces it makes for an app's canvases, the canvases themselves and
   the window pairing it keeps, `SurfacePairs`), and `Platform/` (the backends and where they meet). **A move:** `assets.zig`,
   `presentation.zig` and `SurfacePairs.zig` sat loose at the root beside the loop.
 - `AssetManager/` — the runtime asset loader, which is its own `core.Assets`
