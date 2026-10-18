@@ -29,7 +29,15 @@ first user; any app may import it.
   chooses. Waiting for a second user would leave the first user's tree holding the general code and
   the next app copying it; where it fits decides where it goes, not how many use it.
   `dockspace_node_flags` names the one private DockBuilder flag the bindings lack, which the editor's
-  layout spelled `1 << 10`. (The editor's `LogBuffer` went to `utils` for the same reason: it is no
+  layout spelled `1 << 10`.
+  - **A viewport is also an output another app can be handed (`Viewport.asOutput`)** — how the editor
+    plays its game in its UI. The hosted app draws into the target (asked each frame, since the
+    viewport recreates it on resize), reads the target's size as its framebuffer's and that size in
+    ImGui's coordinates as its window's, and asks for its cursor, which applies while the pointer is
+    over the image — hidden rather than locked when captured, since the UI around it still needs the
+    pointer. `mapEvent` turns the host window's events into the app's: about the viewport's own
+    minted id, the cursor from the image's top-left. It was the editor's `gameEvent`; showing an app
+    in a panel is this module's job, as showing a scene is. Its test fails without the id rewrite. (The editor's `LogBuffer` went to `utils` for the same reason: it is no
   ImGui code at all.)
 - **`Gui.captures(event)` says which events ImGui keeps from what is drawn beneath it** — a game
   under an in-game UI, a scene view. It is `core.InputState.forwards` (`src/core/CLAUDE.md`) asked for a

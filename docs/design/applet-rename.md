@@ -1,6 +1,11 @@
 # Design: `engine.game` becomes `engine.applet`, and the engine's wording made neutral
 
-**Status:** planned 2026-10-15, not started. Written at commit `f38c2e0`, before any of it. The
+**Status: superseded 2026-10-18, never started** — by `docs/design/app-is-the-game.md`: the hosted
+piece became the app itself, so it needs no name of its own. Kept as the record of the names weighed.
+The wording half (neutral words for whoever builds on the engine) survives as a listed next step in
+the root `CLAUDE.md`.
+
+**Was:** planned 2026-10-15, not started. Written at commit `f38c2e0`, before any of it. The
 counts and line numbers below are from that commit, so re-check them before relying on them.
 
 ## Why

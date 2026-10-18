@@ -3,8 +3,8 @@
 The engine's public, backend-agnostic contract. Higher layers depend on these interfaces, never on
 concrete backend types. The root `CLAUDE.md` holds the build commands, the layering diagram and the
 project-wide design principles; this file holds the rationale for `core`'s own boundaries. The
-contract between the runtime and the program it runs — `RuntimeContext`, the `on*` methods,
-`Presentation` — is not here: it is the `application` module (`src/application/CLAUDE.md`).
+contract between an app and whatever runs it — `Needs`, `Context`, the `on*` methods, `Hosted` — is
+not here: it is the `application` module (`src/application/CLAUDE.md`).
 
 Key pieces:
 
@@ -108,10 +108,11 @@ Key pieces:
     used to travel up as `null`, then a vtab `bool`, then an optional on `Context` — and both engine
     callers wrote `orelse return error.ShaderDataSetPoolFull`. An optional whose every consumer
     converts it to an error is an error.
-- `assets/` — `Assets`, the asset service an app sees and a hosted game is handed. A fat-pointer
-  interface, implemented by the runtime's manager (`src/runtime/`) — `core` cannot import `runtime`,
-  so the interface has to live here — and by whatever a host serves its game over that: the editor's
-  `TileEdits.assets()`, answering the maps being painted. Same shape as `application.Presentation`.
+- `assets/` — `Assets`, the asset service an app is handed (`application.Context.assets`). A
+  fat-pointer interface, implemented by the runtime's manager (`src/runtime/`) — `core` cannot import
+  `runtime`, so the interface has to live here — and by whatever a host serves what it runs over that:
+  the editor's `TileEdits.assets()`, answering the maps being painted, and `play/ServedScene`, the
+  scene being edited.
   - **One type for every config — a reversal.** It was `Assets(config)`, so that a texture or atlas
     operation in an app without a GPU was a compile error. The gate read one bit of the config, and
     the type it made forced the config onto everything holding one: `AtlasSet`, `TilemapSet`,
@@ -232,8 +233,8 @@ Key pieces:
   - **`Clipboard` is a view, not an interface**: one clipboard, which no host has reason to answer
     differently, so a host hands what it runs its own. It names a window only because X11 and Wayland
     tie clipboard ownership to one.
-- `input/` — `Input`, the polled state an app reads through `ctx.input()` and a hosted game is
-  handed by its host; `InputState`, the fold that fills it; and the vocabulary both speak
+- `input/` — `Input`, the polled state an app's `onUpdate` is handed by whatever runs it;
+  `InputState`, the fold that fills it (`application.Hosted` keeps one per app); and the vocabulary both speak
   (`keys.zig`), exported as `Input.Key`, `Input.KeyAction`, `Input.MouseButton`, `Input.Modifiers`.
   - **The vocabulary is input's, not the window system's — a move.** It was `window_system/input.zig`,
     so a game bound its jump to a `WindowSystem.Key` — naming the one interface a hosted game is never
@@ -260,9 +261,8 @@ Key pieces:
     so callers had "one place to look", and the runtime kept an adapter (`runtime/input.zig`) only to
     reach the window system for it. It was a second spelling of that call with no caller (ImGui's
     platform calls the window system directly), and it took a window handle — which a hosted game
-    does not have. Changing the cursor acts on a window, so it stays with the window's owner. A game
-    that wants the cursor captured will ask its host, the way it asks to quit (`engine.game.Request`),
-    when one does.
+    does not have. Changing the cursor acts on a window, so it stays with the window's owner; an app
+    asks its output (`WindowSystem.Output.setCursorMode`), which its host answers.
   - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
     since a jump should fire once rather than every frame the key is held — and each over a set of
     keys (`anyDown`, `anyPressed`, `anyReleased`), for one action on several keys. The sandbox wrote

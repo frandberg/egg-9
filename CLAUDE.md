@@ -198,10 +198,9 @@ math, utils                     leaf modules — no engine dependencies
   └─ core                       backend-agnostic interfaces (src/core/)
        └─ engine ("egg-9")      camera/rendering/scenes/physics, built on core interfaces
             └─ imgui_integration Dear ImGui on core + engine (src/imgui/)
-            └─ sandbox game     sample game (engine.game)
-       └─ application           the runtime↔program contract: Desc, RuntimeContext, Presentation
-            └─ shell            the default program around a game (above engine and application)
-                 └─ sandbox     the sandbox program: its game in a shell
+       └─ application           the app contract: Needs, Context, Request, Hosted (src/application/)
+            └─ sandbox game     sample game, an app (engine + application)
+                 └─ sandbox     the sandbox program: its game on GLFW and Vulkan
             └─ editor           scene editor app, on imgui_integration; hosts the sandbox's game
 
 glfw_api, vulkan_api            concrete backend implementations of core interfaces
@@ -209,8 +208,9 @@ glfw_api, vulkan_api            concrete backend implementations of core interfa
        └─ runtime                glues backends + core + an application into one executable
 ```
 
-The engine never names `application`, and the runtime never names the engine: `shell` is the one
-piece that needs both, so it sits above them (`src/shell/CLAUDE.md`).
+The engine never names `application`, and the runtime never names the engine. An app — a game, the
+editor — imports both: the engine for what it builds with, the contract for what it is
+(`src/application/CLAUDE.md`).
 
 ### Structure
 
@@ -270,7 +270,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   renderer. When work needs both, one side declares an interface the other fills — physics drawing its
   own debug view through a drawer it declares, which the renderer's line drawing fills.
 - **Layering is enforced by the module graph, not by convention.** What needs two modules neither may
-  see sits above both (`shell`, `vulkan_glfw_integration`). A test that crosses modules lives under
+  see sits above both (`vulkan_glfw_integration`; an app, above the engine and the contract). A test that crosses modules lives under
   `tests/`; no module's test root imports a module its own code may not.
 
 **Namespaces**
@@ -302,7 +302,8 @@ piece of work is done and where new work goes. Every rule below protects that.
    components.
 3. Does it need a module this one cannot see? It sits above both, or behind an interface.
 4. Does the answer already exist? Use it; if it is in the wrong place, move it first.
-5. Would a game call it? If only the editor would, it lives in `editor/` (design principles, below).
+5. Would an app other than the editor call it? If only the editor would, it lives in `editor/` (design
+   principles, below).
 6. Is its name the only spelling of it?
 
 ### Where the rules live
@@ -315,14 +316,13 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `src/core/CLAUDE.md` — the backend-agnostic contract: `Gpu.Context`, the `Assets` service, the
   `Frame`/`CommandBuffer` recording API, the window-system and input vocabulary. Read it before
   changing any interface a game, an app or a backend sees.
-- `src/application/CLAUDE.md` — the runtime↔program contract: the `Application` interface,
-  `RuntimeContext`, `Presentation`, and why it is a module of its own.
-- `src/shell/CLAUDE.md` — the default program around a game, and why it sits above both the engine
-  and the contract.
+- `src/application/CLAUDE.md` — the app contract: what an app declares (`Needs`), what it is handed
+  (`Context`), what it may ask (`Request`), how something runs one (`Hosted`), and why apps declare
+  their outputs rather than make windows. Read it before changing what an app sees.
 - `src/engine/CLAUDE.md` — `Renderer2D` and its private passes in `renderer2d/` (immediate sprite
   submission, the depth sort, capacity growth, view culling, background layers, the blit, the scene
   images it owns and sizes from its output), the cameras and controllers, scenes, entities, physics,
-  the hostable-game interface (`game/`), and what the engine facade exports. The largest of these; read it before touching any
+  why there is no game interface any more, and what the engine facade exports. The largest of these; read it before touching any
   render path.
 - `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
   residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
@@ -397,13 +397,14 @@ made, and add a line here with it.
 ### Design principles
 
 - **The engine is a library shared by games and the editor; nothing in it is editor-specific.** A
-  helper the editor motivated belongs in the engine only if a game would plausibly call it too —
+  helper the editor motivated belongs in the engine only if another app would plausibly call it too —
   `math.Grid.cellAt` (the tile under the player), `PanZoom`'s anchor (a map view's zoom),
   `Scene.insertCopies` (prefab instancing). Editor behaviour stays in `editor/` even when it looks
   generic: drawing an authored scene without its game, picking rules, carrying an edit across a
   selection, pausing and stepping a hosted game, serving a hosted game edited assets. Engine docs
-  describe the general use, never "what an editor does with this". The test is one question: would a
-  game call it?
+  describe the general use, never "what an editor does with this". The test is one question: would an
+  app other than the editor call it? (It was "would a game call it?", which drew the same line while
+  a game and the editor were different kinds of program; both are apps now.)
   - **It was learned by getting it wrong.** One cleanup put `SceneDrawing`, `game.Art`,
     `AssetEdits`, `Scene.canonicalCopy`, `scene.copyChanged`, `scene.componentOfType` and `Hosted`'s
     pause into the engine and core, each with a reason that sounded general; the next moved them out.
@@ -416,10 +417,12 @@ made, and add a line here with it.
     whatever thread calls an interface. A `logFn` has no context, so a log sink is global (the
     editor's `log.zig`); a signal handler has none either (`runtime/shutdown.zig`); and ImGui's
     context is ImGui's (one `Gui` per process).
-- `Runtime` owns the main loop only: it calls the app's `on*` callbacks and knows no game types.
-  Scene and game data belong to whoever uses them — the game, or the host running it — never the
-  runtime or engine core.
-- **Composition is explicit; there is no layer stack.** A host calls what it hosts (`engine.game`)
+- `Runtime` owns the main loop and the outputs the app declares: it makes their windows and surfaces,
+  calls the app's `on*` callbacks and knows no game types. Scene and game data belong to whoever uses
+  them — the game, or the host running it — never the runtime or engine core. It used to own the loop
+  only, with every app making its own window; an app declaring what it needs is what lets another
+  host provide the same things its own way (`src/application/CLAUDE.md`).
+- **Composition is explicit; there is no layer stack.** A host calls what it hosts (`application.Hosted`)
   and decides when it updates, which events reach it and where it draws — the editor's pause, step
   and input routing are exactly those decisions. A stack of peer layers hands every layer every frame
   and every event in order, so each of them becomes a special case on the stack, and its usual
@@ -667,7 +670,7 @@ Undone, roughly in the order they unblock each other:
 4. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is only a startup transient rather than a steady-state signal.
    - **This is where an `onSceneLoad` callback belongs, and not before.** It was proposed while scenes
-     became assets and declined: `loadScene` is synchronous, so whoever asks — the game's shell, now
+     became assets and declined: `loadScene` is synchronous, so whoever asks — the game itself, now
      — has the scene on the line after, and a callback fired from inside that call adds a callback without adding
      information. An `on*` callback exists for a moment only the runtime can know — init, a tick, an
      event, a frame — and an *asynchronous* scene request is such a moment: the game requests, keeps
@@ -771,18 +774,32 @@ after an audit of every module against it. Each move's rationale is in the `CLAU
   the first-frame quads, the editor's brush, undo, play and save probes, `level.json` migrated and
   re-saved byte-identical, and each new test inverted once.
 
+Also done: **the app is the game** — apps declare what they need, and whatever runs them provides it
+(`docs/design/app-is-the-game.md`). An app declares its outputs on its own type (`application.Needs`,
+one window spec per tag of its `Output` enum) and refers to them by those tags; it never makes a
+window. It is handed an `application.Context` any host can fill, returns a `Request` from `onUpdate`,
+and is run as an `application.Hosted` — by the runtime, which makes each output a window and surface,
+and by the editor, which makes each a viewport of its UI and serves the game the scene being edited
+as its own asset. `engine.game`, the `shell` module, `RuntimeContext`, `Presentation` and `reflect`
+went; the planned `applet` rename with them, since the hosted piece is just an app. Checked by the
+120-frame body probe (byte-identical, camera included), editor probes for play, an unsaved edit
+reaching the game and the close guard, a temporary second output (two windows, two panels), and each
+new test inverted. **Not built, by the same principle:** windows made on demand (ImGui's
+multi-viewport, for the editor) as a declared-dynamic capability only the runtime provides; network
+endpoints as declared names a host binds from a deployment config; fullscreen and title changes on
+the output.
+
 **Next: naming and residue.**
-- **`engine.game` → `engine.applet`, and the engine's wording made neutral** — this is a
-  real-time application engine, games among its uses. Planned, not started:
-  `docs/design/applet-rename.md`.
+- **The engine's wording made neutral** — this is a real-time application engine, games among its
+  uses: the headline's "game/graphics engine", and the about 230 uses of "game" meaning whoever builds
+  on the engine (`docs/design/applet-rename.md` counted and sorted them; its rename half is moot).
 - **Casing:** `sprites.zig`, `tilemaps.zig`, `Platform/`, `AssetManager/`, `Resources/`, and
   PascalCase files that are namespaces (`math/Vector.zig`).
 - **Directories that no longer say what they hold:** `core/renderer/` and `vulkan/renderer/`, which
   hold recording.
 - **Names that read as something else:**
   - `vulkan/device/core.zig`;
-  - the editor's `handles.zig`;
-  - `RuntimeContext.present()`, which returns the presentation service.
+  - the editor's `handles.zig`.
 - **Second spellings outside the engine:**
   - `core`'s `Atlas` and `Texture`;
   - `Gpu.SurfaceHandle`;

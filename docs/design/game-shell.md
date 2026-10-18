@@ -1,6 +1,11 @@
 # Design: the game as a hostable piece, separate from the app that hosts it
 
-**Status:** implemented (2026-10-12): `engine.game` with its default `Shell` (since moved to a
+**Status: superseded 2026-10-18** by `docs/design/app-is-the-game.md`: the game became the app,
+`engine.game` and the `shell` module went, and the editor hosts its game as an app
+(`application.Hosted`). The problem below — the editor playing its game with the game's own logic —
+is still the one being solved; the shape is not.
+
+**Was:** **Status:** implemented (2026-10-12): `engine.game` with its default `Shell` (since moved to a
 `shell` module of its own, above the engine and the `application` contract), the sandbox as
 `Game` in a game module (once `Game(config)`; the config went with `Assets`'s genericity), and the editor's play mode. The rationale now lives beside the code
 — `src/engine/CLAUDE.md` (`game/`), `editor/CLAUDE.md` (play), `src/core/CLAUDE.md` (counted asset

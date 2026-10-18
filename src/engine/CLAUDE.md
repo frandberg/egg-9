@@ -10,8 +10,8 @@ controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes
 the `Sprite` component, `SpriteRef` and turning one into a quad, and `tilemap/`, the `Tilemap`
 component and the quads a map makes; `scene/`, authored scene data — components — and its file format;
 `physics/`, 2D physics, with its components — `BodyDesc`, and under `tilemap/` the `TilemapCollider`
-and the merged bodies a map's solid cells make; and `game/`, the interface a game implements so that a host — its
-shell, or the editor — can run it. The engine forwards `math`, `utils` and the `asset` vocabulary,
+and the merged bodies a map's solid cells make. What runs a game is not the engine's: a game is an
+app (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary,
 and `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
@@ -51,7 +51,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `src/runtime/AssetManager/` for the loader. `engine/root.zig`'s `asset` facade re-exports the
   vocabulary a game uses — handles, kinds, the formats it reads (atlas, tilemap, shader and texture
   metadata) — and deliberately has no `Manager`/`Config`: the loader is a runtime service reached via
-  `ctx.assets()`, not something an app constructs. **Nor `Registry`/`Manifest`**: the authoring and
+  `Context.assets`, not something an app constructs. **Nor `Registry`/`Manifest`**: the authoring and
   install formats were re-exported for the editor's asset catalog alone; a tool imports the `asset`
   module for them (the editor's build does).
 - **`root.zig` is the engine's surface, and `Core` is private so that it is.** It used to be
@@ -434,10 +434,9 @@ keeps one out: it decides something only the game can — which is why there is 
 - **There is no window helper inside an app any more.** `WindowView` bundled a window, its surface,
   the scene images and the passes, and shrank as `Renderer2D` took the renderer's parts; once the
   renderer was handed its output per frame, what was left was creating a window and a surface — two
-  calls an app makes directly (the editor does), now that the runtime keeps a surface its window's
-  size. The
-  window came back as a whole program, not a helper: the `shell` module's `Shell` is the app around a
-  game that has no window of its own — see `src/shell/CLAUDE.md` for why that is a different thing.
+  calls an app made directly, once the runtime kept a surface its window's
+  size. Then the window left apps altogether: an app declares its outputs, and the runtime makes
+  them (`src/application/CLAUDE.md`).
 - **`assets/AssetSet.zig` is asset *ownership*, for every kind, and nothing else.** `Assets` counts loads, so every load needs
   exactly one unload, and an extra one frees an asset another owner is using (`src/core/CLAUDE.md`).
   The set holds one reference per asset however often it is loaded through it, and `deinit` gives back
@@ -509,75 +508,20 @@ keeps one out: it decides something only the game can — which is why there is 
     swapped. **`drag`** moves the camera so the world point under one pixel ends under another — the
     view follows the mouse — through `screenToWorld`, so a turned or scaled camera drags right too.
 
-## game/
+## No game interface — a removal
 
-- **A game is a piece a host runs, apart from the program that hosts it.** The sandbox's
-  `Application` used to be both: it created its window, loaded the *built* scene and read the
-  runtime's input, so the editor could not play the scene it was editing — calling those hooks would
-  have opened a second window on the last saved file. Now the game is logic over a live world it
-  builds from a scene it is lent; it is handed `Services`, an `Input` and an output to draw into, and
-  never creates a window or quits the process. Whoever hosts it owns the rest. Design and rejected
-  alternatives (a separate process; the engine owning the world, Unity-style): `docs/design/game-shell.md`.
-- **The runtime still owns only the loop**, and "apps own their window" stands: the host owns it; the
-  game stopped pretending to be the app.
-- **The interface** (`game/game.zig`): `pub const Components`, `init(self, services, scene: *const
-  Scene(Components)) !void`, `deinit`, `update(input, time_step, view_size) !Request`,
-  `render(frame, output)`.
-  - **There is no `art` declaration — a removal.** `game.Art` told a host drawing the scene without
-    the game how to draw it as the game did: the art's scale, its filter and a starting zoom, which
-    the editor copied. The scale and the filter were the art's, and went to its metadata
-    (`pixels_per_unit`, `filter`), where every program reads them; the starting zoom was the game's
-    camera, and a host showing the scene for editing frames it on what it holds instead. What was
-    left described nothing a second program needs.
-  - **Plain verbs, not `on*`.** That prefix is for what the runtime invokes through `reflect.zig`; a
-    host calls these directly, and when — whether to call `update` at all, which is how the editor
-    pauses — is its decision.
-  - **`init` fills the game where it lives** (`self: *Game`), as an app's `onInit` does, so a game
-    may keep pointers into itself; `Hosted.start` gives it its slot. `check` names a by-value `init`.
-    Why, and how to write one without losing defaults: `src/application/CLAUDE.md`.
-  - **`init` takes the scene by `*const`**, so a host's authored data is untouched by construction
-    — the editor's, for one. The game queries it with `constQuery` and keeps nothing pointing into
-    it.
-  - **`view_size` is the size of the output the next `render` receives.** A camera that follows
-    and clamps to a level needs it during update (`camera.Follow`), and the game has no window to
-    ask.
-  - **`Request` is how a game asks its host for something it cannot do itself** — today only `quit`.
-    The game asks; the host decides: the shell quits the process, the editor stops playing. Cursor
-    capture is the obvious next variant, the day a game wants one.
-  - **No `event` method.** Discrete input is the edge queries (`wasKeyPressed`); a game with text
-    entry would need `char_input`, and that is when an `event` method earns its place.
-- **`Services` is a plain struct the host fills in: allocator, io, the device and the assets** — not
-  the window system, not presentation, so the interface itself keeps a game from opening a window or
-  quitting. Deliberately not built from a `RuntimeContext`, so no engine code names the runtime's
-  contract at all — the shell, the one host that needs both, is a module above the two
-  (`src/shell/`). It also keeps a game hostable by something that is not an app (a test, a replay).
-- **`check`/`validate`: the interface is checked formally**, with a sentence naming what is missing
-  or mistyped and the exact signature expected. Two hosts call the same methods, so a mismatch should
-  fail at the host's door rather than three generics deep. `check` returns the message instead of
-  failing so it is testable: `game.zig`'s tests run fake games through it — faking is harmless here,
-  since a check reads types and calls nothing — and each was inverted by dropping the check it pins.
-- **A game is one type, not a function of the app's `Config`.** It was `Game(config)`, only because
-  `core.Assets` was generic, which made the same game a different type under every config. `Assets`
-  is one type now (`src/core/CLAUDE.md`), and what a host's platform must offer is the host's to
-  check: the shell refuses a config without rendering and presentation, which `Services` used to.
-- **`Hosted(Game)` is a game as a host runs it**: the game and the input it reads. `feed` folds an
-  event the host routed to it into the game's own `InputState`; `tick` updates and **clears the
-  edges**; `idle` clears them without updating, for a host holding its game still; `render`; the
-  game's `Request` comes back to the host.
-  - **Both hosts wrote this, and the clearing is the part that fails silently.** Skipping the clear
-    while the game is held still keeps a press made in the meantime and fires it on the resume;
-    clearing before the update hides every press. After the update, before the next events, is
-    `InputState`'s own "clear before the drain" by another route. The editor had it right and the
-    shell read the runtime's input instead — the same rule twice by two routes. Tested on a fake game
-    (harmless here, as for `check`: the subject is the host's control flow), each rule inverted.
-  - **Pause and step are not here — a reversal.** They were, as `paused`, `stepping`, `togglePause`
-    and `step`; but holding a game still is a host's decision only the editor makes, and the shell
-    never does. The editor's `PlaySession` pauses by calling `idle` instead of `tick`, so the rule
-    that fails silently stays in one place and the policy goes where it is used.
-  - **The input is the game's own, not the runtime's**, so a host decides what reaches the game: the
-    editor routes only viewport input to it; the shell feeds it every event its window gets.
-- **The default host, `Shell`, is not here**: it is the `shell` module (`src/shell/CLAUDE.md`),
-  above both the engine and the runtime's contract, so no engine code names `RuntimeContext`.
+- **The engine has no `game/` any more.** `engine.game` was the interface a game implemented so a
+  host — the `shell` module's `Shell`, or the editor — could run it: `Services`, `Request`,
+  `Hosted(Game)`, `check`. The game is an app now (`application`, `src/application/CLAUDE.md`): it
+  declares the outputs it draws to and is handed a `Context`, and the runtime and the editor both run
+  it as an `application.Hosted`. `Hosted`, the edge-clearing rule and `check` moved there with their
+  tests; `Services` became `Context`; `view_size` became the output's own `framebufferSize`. Design
+  and what was weighed: `docs/design/app-is-the-game.md`.
+- **Still true, and why it lived here**: a game is logic over a live world it builds from a scene,
+  and never creates a window or quits the process. What changed is that it no longer needs a second
+  contract to say so — a declared output the host provides is not a window the app owns.
+- **The engine still never names the app contract**, and does not need to: nothing in the engine
+  runs an app. A game imports `egg-9` for what it builds with and `application` for what it is.
 
 ## physics/
 
@@ -850,7 +794,7 @@ defines **two** entity types, and `engine.scene` knows only the first:
   enough for authored data, which is walked at load and by an editor per frame. `"a query yields
   exactly the entities with every wanted component"` fails if only the first is checked.
   - **`constQuery` is the same walk through a `*const Scene`**, yielding `*const` components — what a
-    hosted game builds its live world with, since its host lends it the scene (`engine.game`). One
+    game builds its live world with, from a scene it loaded and keeps nothing pointing into. One
     implementation serves both, differing only in the pointer types, so the query tests cover it;
     single lookups need nothing extra, since `entity(uuid)` is already const and returns every
     component at once.

@@ -1,36 +1,35 @@
 # sandbox/
 
 The sample app used to exercise engine features, and its own build. The root `CLAUDE.md` holds the
-build and smoke-test commands; `src/core/CLAUDE.md` holds the `Application` interface this
+build and smoke-test commands; `src/application/CLAUDE.md` holds the app contract its game
 implements.
 
 - **`sandbox/build.zig`** — the example's own build, beside the code it builds. Every
   sandbox-specific value lives here and nowhere else: the registry/source paths, the bundle config,
   the `"Sandbox"` name, `SBInstallKind`. If one of those appears under
   `build/`, it is in the wrong file.
-- **`sandbox/` is a game and a shell, apart** (`engine.game`; design in
-  `docs/design/game-shell.md`).
-  - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, the
-    components in `scene_types.zig`, and `root.zig` exporting `Game` plus how the art is shown. It
-    is handed `Services`, an `Input` and an output by whoever hosts it, never creates a window and
-    never quits — Escape returns `.quit` from `update`, and the host decides what that means. Game data
-    (camera, live world, physics, renderer) lives here, owned by the game. The asset *manager* does
-    not: the game names assets by uuid and reaches them through `services.assets`.
-  - **The program is `src/root.zig`: the default shell around the game** —
-    the `shell` module's `Shell` with the platform config, the window and the scene to start in, wrapped as
-    `app_desc` for the runtime. The shell owns the window and surface, loads the scene asset, feeds
-    the game every event its window gets (`engine.game.Hosted`) and the window's framebuffer size, renders it to the surface,
-    and quits. Nothing in it is sandbox-specific beyond those four values, which is
-    the point: a game wanting more of a program writes its own shell against the same interface, as
-    the editor does to play the scene.
+- **`sandbox/` is a game and the platform it runs on, apart** (`application`; design in
+  `docs/design/app-is-the-game.md`).
+  - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, the components
+    in `scene_types.zig`, and `root.zig` exporting `Game`. **`Game` is the app**: it declares the one
+    output it draws to (`Output.main`, 960×540, "sandbox") and is handed it, its input and the device
+    by whatever runs it — the runtime alone, or the editor playing the scene. It never creates a
+    window and never quits: Escape returns `.quit` from `onUpdate`, and its host decides what that
+    means. Game data (camera, live world, physics, renderer) lives here, owned by the game. The asset
+    *manager* does not: the game names assets by uuid and reaches them through `ctx.assets`.
+  - **The program is `src/root.zig`: the game and its platform** — GLFW and Vulkan with rendering and
+    presentation, as `app_desc` for the runtime, which makes the declared output a window. Nothing
+    else is the program's, which is the point: the editor runs the same game on its own platform.
   - **It used to be one `Application.zig`**, which made the game impossible to host: its `onInit`
     created the window and loaded the *built* scene, so the editor could not play its unsaved edits
-    with the game's own logic. The split was checked by a temporary probe logging every body after
-    120 frames with no input, before and after: byte-identical.
-  - **`asset_names` is one module imported by both the game and the program**, not an anonymous
-    import on each: two anonymous imports of one generated file are two modules with one root file,
-    a compile error in any compilation reaching both — the sandbox's, and the editor's through the
-    game.
+    with the game's own logic. It was then a game behind `engine.game` inside the `shell` module's
+    `Shell`; the game is an app now and the shell is gone. Both changes were checked by a temporary
+    probe logging every body, and the camera, after 120 frames with no input, before and after:
+    byte-identical.
+  - **`asset_names` is a module of its own**, imported by the game, not an anonymous import on each
+    module that wants it: two anonymous imports of one generated file are two modules with one root
+    file, a compile error in any compilation reaching both. The program imported it too while it named
+    the scene to start in; only the game does now, and the module is ready for the next importer.
 - **`sandbox/assets/` is the asset tree with `registry.json` at its root**, which is what makes
   the registry's own directory the single anchor for every `source_path` — see
   `src/assets/CLAUDE.md`. The entries:
@@ -84,21 +83,22 @@ implements.
   game's own and no one else's — the editor frames the scene itself. A tile is one unit, so the level sits on a whole-number grid, and three screen pixels per art pixel
   is a whole multiple, so pixels stay square at the starting zoom. Zooming is allowed and goes
   uneven — mipmaps (a listed priority) are what would make zoomed-out art clean.
-- **The game owns its `Renderer2D` and renders to whatever output it is handed** — the window's
-  surface under the shell, the editor's scene area while it plays; the renderer sizes itself from
-  its output. The window and surface are the shell's; the runtime keeps the surface its window's size.
+- **The game owns its `Renderer2D` and renders to its output's target, asked for each frame** — the
+  window's surface under the runtime, the editor's viewport while it plays; the renderer sizes itself
+  from its output, and the camera follows within the output's `framebufferSize`. The window and
+  surface are the runtime's.
 - **The background is three `Renderer2D` background layers**, loaded in `init` and resolved every frame:
   a sky that barely moves and stops at the horizon, and two hill bands at a quarter and half the
   camera's speed. The scene clear is the sky's own top colour in linear space, so the sky has no
   visible top edge. Running through the level, with the camera following, is the parallax check.
-- **The scene is data: `assets/scenes/level.json`, loaded by the shell and lent to the game's
-  `init`.** The file holds
+- **The scene is data: `assets/scenes/level.json`, which the game loads in `onInit`** — an asset like
+  any other; the editor serves its unsaved edits under the same handle while it plays. The file holds
   *components* — every drawn entity a `transform` and a `sprite`, some a `body`, a `role` or a
   `spin`, the ground, the platforms and the foreground grass a `tilemap` each, and the ground and the
   platforms a `tilemap_collider` — and `Sprite` is the
   *live* type the frame works on, a fat struct: a resolved `Renderer2D.Quad` (or, for a tilemap's
   entity, the range of its quads in `tiles`), the spin, the body, the role.
-  The shell loads the scene with `Scene.loadAsset`; the game's `init` walks it with `constQuery`
+  The game loads the scene with `Scene.loadAsset` and walks it with `constQuery`
   (`transform` + `sprite`, with `entity(uuid)` for the optional `role`, `spin` and `body`), resolves
   each sprite through an `AssetSet` (which holds one reference per asset and gives them back in
   `deinit`), makes
@@ -108,7 +108,7 @@ implements.
   `src/engine/CLAUDE.md` — components in the file, whatever shape the game likes at run time.
   - **A role and a spin are absent rather than defaulted**: scenery has no `role` component, and only
     the saw has a `spin`. Absence is the default a component scene gives for free.
-  - **No `onSceneLoad` callback, deliberately.** The shell asks for the scene and has it on the next
+  - **No `onSceneLoad` callback, deliberately.** The game asks for the scene and has it on the next
     line, because `loadScene` is synchronous; a callback fired from inside that call would hand back
     what it just asked for. A load callback belongs with *asynchronous* scene requests, where only the
     runtime knows when a load finishes — see the root `CLAUDE.md`.
