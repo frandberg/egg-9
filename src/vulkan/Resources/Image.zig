@@ -6,6 +6,9 @@ handle: vk.Image,
 view: vk.ImageView,
 format: vk.Format,
 size: math.Size2Du,
+/// Levels the image has. Transitioned whole — every level at once — so one `last_usage` describes
+/// all of them: a texture's levels are uploaded in one write, and a target has one.
+mip_levels: u32 = 1,
 last_usage: Usage,
 
 const CommandBuffer = vk.CommandBufferProxy;
@@ -103,7 +106,7 @@ fn barrier(
         .subresource_range = .{
             .aspect_mask = vk_format.aspectMask(self.format),
             .base_mip_level = 0,
-            .level_count = 1,
+            .level_count = self.mip_levels,
             .base_array_layer = 0,
             .layer_count = 1,
         },

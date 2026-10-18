@@ -18,6 +18,7 @@ table_index: u32 = undefined,
 
 pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Texture {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;
+    if (desc.mip_levels == 0 or desc.mip_levels > Gpu.Texture.levelCount(desc.size)) return error.InvalidMipLevels;
 
     const format = vk_format.toVulkanColor(desc.format);
     const sharing = core_handles.sharingWithTransfer();
@@ -29,7 +30,7 @@ pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Textur
             .height = desc.size.height,
             .depth = 1,
         },
-        .mip_levels = 1,
+        .mip_levels = desc.mip_levels,
         .array_layers = 1,
         .samples = .{ .@"1" = true },
         .tiling = .optimal,
@@ -61,7 +62,7 @@ pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Textur
         .subresource_range = .{
             .aspect_mask = .{ .color = true },
             .base_mip_level = 0,
-            .level_count = 1,
+            .level_count = desc.mip_levels,
             .base_array_layer = 0,
             .layer_count = 1,
         },
@@ -76,6 +77,7 @@ pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Textur
             .view = view,
             .format = format,
             .size = desc.size,
+            .mip_levels = desc.mip_levels,
             .last_usage = .undefined,
         },
         .allocation = result.allocation,

@@ -15,7 +15,10 @@ pub fn create(core_handles: *const core.Handles, desc: Gpu.Sampler.Desc) !Sample
     const create_info = vk.SamplerCreateInfo{
         .mag_filter = filterToVk(desc.mag_filter),
         .min_filter = filterToVk(desc.min_filter),
-        .mipmap_mode = .linear,
+        .mipmap_mode = switch (desc.mipmap_filter) {
+            .nearest => .nearest,
+            .linear => .linear,
+        },
         .address_mode_u = addressModeToVk(desc.address_u),
         .address_mode_v = addressModeToVk(desc.address_v),
         .address_mode_w = addressModeToVk(desc.address_w),
@@ -25,7 +28,9 @@ pub fn create(core_handles: *const core.Handles, desc: Gpu.Sampler.Desc) !Sample
         .compare_enable = .false,
         .compare_op = .always,
         .min_lod = 0,
-        .max_lod = 0,
+        // Every level the texture has: one of a single level clamps itself to it, so this changes
+        // nothing for a texture without mipmaps. It was 0, which would have hidden every level.
+        .max_lod = vk.LOD_CLAMP_NONE,
         .border_color = .int_opaque_black,
         .unnormalized_coordinates = .false,
     };

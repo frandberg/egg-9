@@ -1,5 +1,6 @@
 const std = @import("std");
 const vk = @import("vulkan");
+const math = @import("math");
 
 const core = @import("../device/core.zig");
 const Queue = @import("../device/Queue.zig");
@@ -101,7 +102,7 @@ pub fn beginBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, size: usize)
     if (dst_offset > dst.size or size_u64 > dst.size - dst_offset) return error.UploadOutOfBounds;
     if (!dst.supportsUsage(.transfer_dst)) return error.UsageNotSupported;
 
-    return try self.allocateStaging(size);
+    return try self.allocateStaging(size, 1);
 }
 
 pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: StagingAllocation) !void {
@@ -140,57 +141,93 @@ pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: St
 
 pub const TextureWrite = struct {
     allocation: StagingAllocation,
-    size: Gpu.Texture.UploadDesc,
-    row_pitch: usize,
+    /// Each level's place in `allocation`, level 0 first.
+    levels: [Gpu.Texture.max_levels]TextureLevel,
+    level_count: u32,
     texel_size: usize,
+
+    pub fn levelsWritten(self: *const TextureWrite) []const TextureLevel {
+        return self.levels[0..self.level_count];
+    }
 };
 
+/// One level of a texture write: where its rows start in the staging allocation, and their pitch.
+pub const TextureLevel = struct {
+    offset: usize,
+    row_pitch: usize,
+    size: math.Size2Du,
+};
+
+/// One staging allocation for every level a write fills, each level's rows tight and its offset
+/// aligned as a copy region requires (`textureCopyAlignment`).
 pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDesc) !TextureWrite {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureUploadSize;
     if (desc.size.width > dst.image.size.width or desc.size.height > dst.image.size.height) return error.UploadOutOfBounds;
+    if (desc.levels == 0 or desc.levels > dst.image.mip_levels) return error.InvalidMipLevels;
+    // A chain is written whole: its smaller levels have no region of their own to aim at.
+    if (desc.levels > 1 and (desc.size.width != dst.image.size.width or desc.size.height != dst.image.size.height)) {
+        return error.MipChainNotWhole;
+    }
+    if (desc.levels > 1 and desc.bytes_per_row != null) return error.InvalidTextureRowPitch;
 
     const texel_size = try vk_format.texelSize(dst.format);
-    const row_size = @as(usize, @intCast(desc.size.width)) * texel_size;
-    const row_pitch = desc.bytes_per_row orelse row_size;
-    if (row_pitch < row_size) return error.InvalidTextureRowPitch;
-    if (row_pitch % texel_size != 0) return error.InvalidTextureRowPitch;
-
-    const upload_size = row_pitch * @as(usize, @intCast(desc.size.height));
+    const alignment = textureCopyAlignment(texel_size);
+    var write: TextureWrite = .{ .allocation = undefined, .levels = undefined, .level_count = desc.levels, .texel_size = texel_size };
+    var upload_size: usize = 0;
+    for (0..desc.levels) |level| {
+        const size = Gpu.Texture.levelSize(desc.size, @intCast(level));
+        const row_size = @as(usize, size.width) * texel_size;
+        const row_pitch = if (level == 0) desc.bytes_per_row orelse row_size else row_size;
+        if (row_pitch < row_size) return error.InvalidTextureRowPitch;
+        if (row_pitch % texel_size != 0) return error.InvalidTextureRowPitch;
+        upload_size = std.mem.alignForward(usize, upload_size, alignment);
+        write.levels[level] = .{ .offset = upload_size, .row_pitch = row_pitch, .size = size };
+        upload_size += row_pitch * @as(usize, size.height);
+    }
     if (upload_size == 0) return error.EmptyUpload;
 
-    return .{
-        .allocation = try self.allocateStaging(upload_size),
-        .size = .{ .size = desc.size, .bytes_per_row = desc.bytes_per_row },
-        .row_pitch = row_pitch,
-        .texel_size = texel_size,
-    };
+    write.allocation = try self.allocateStaging(upload_size, alignment);
+    return write;
+}
+
+/// What a buffer-to-image copy's `bufferOffset` must be a multiple of: the texel's size, and 4 on a
+/// queue without graphics or compute — a dedicated transfer family is one. Their least common multiple
+/// satisfies both on any queue. Staging is shared with buffer writes of any size, so an allocation
+/// that did not align would land a texture's rows wherever the last buffer write ended.
+fn textureCopyAlignment(texel_size: usize) usize {
+    return texel_size / std.math.gcd(texel_size, 4) * 4;
 }
 
 pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) !void {
     const slot_index = try self.getBatchSlotIndex();
     const slot = &self.batch_slots[slot_index];
     const allocation = write.allocation;
-    const region = vk.BufferImageCopy{
-        .buffer_offset = @intCast(allocation.offset),
-        .buffer_row_length = @intCast(write.row_pitch / write.texel_size),
-        .buffer_image_height = 0,
-        .image_subresource = .{
-            .aspect_mask = .{ .color = true },
-            .mip_level = 0,
-            .base_array_layer = 0,
-            .layer_count = 1,
-        },
-        .image_offset = .{ .x = 0, .y = 0, .z = 0 },
-        .image_extent = .{
-            .width = write.size.size.width,
-            .height = write.size.size.height,
-            .depth = 1,
-        },
-    };
+    var regions: [Gpu.Texture.max_levels]vk.BufferImageCopy = undefined;
+    for (write.levelsWritten(), 0..) |level, index| {
+        regions[index] = .{
+            .buffer_offset = @intCast(allocation.offset + level.offset),
+            .buffer_row_length = @intCast(level.row_pitch / write.texel_size),
+            .buffer_image_height = 0,
+            .image_subresource = .{
+                .aspect_mask = .{ .color = true },
+                .mip_level = @intCast(index),
+                .base_array_layer = 0,
+                .layer_count = 1,
+            },
+            .image_offset = .{ .x = 0, .y = 0, .z = 0 },
+            .image_extent = .{
+                .width = level.size.width,
+                .height = level.size.height,
+                .depth = 1,
+            },
+        };
+    }
 
     const page = self.staging_pool.pagePtr(allocation.page_index);
+    // Every level at once: the image is transitioned whole (`Image.mip_levels`), so levels this write
+    // does not fill keep whatever they held — nothing, for a texture never written below level 0.
     dst.image.transition(slot.cmd_buffer, .transfer_dst);
-    slot.cmd_buffer.copyBufferToImage(page.buffer.handle, dst.image.handle, .transfer_dst_optimal, &.{region});
+    slot.cmd_buffer.copyBufferToImage(page.buffer.handle, dst.image.handle, .transfer_dst_optimal, regions[0..write.level_count]);
     // Release-shaped: the layout must change, but `shader_read`'s stage belongs to the graphics
     // queue and cannot be named on this one.
     dst.image.release(slot.cmd_buffer, .shader_read);
@@ -284,11 +321,11 @@ fn findAvailableBatchSlot(self: *const Self) ?usize {
     return null;
 }
 
-fn allocateStaging(self: *Self, size: usize) !StagingAllocation {
-    return self.staging_pool.allocate(self.allocator, &self.core_handles, size) catch |err| switch (err) {
+fn allocateStaging(self: *Self, size: usize, alignment: usize) !StagingAllocation {
+    return self.staging_pool.allocate(self.allocator, &self.core_handles, size, alignment) catch |err| switch (err) {
         error.StagingMemoryBudgetExceeded => retry: {
             try self.retireCompleted();
-            break :retry try self.staging_pool.allocate(self.allocator, &self.core_handles, size);
+            break :retry try self.staging_pool.allocate(self.allocator, &self.core_handles, size, alignment);
         },
         else => return err,
     };
@@ -358,16 +395,18 @@ const StagingPool = struct {
         self.* = undefined;
     }
 
-    fn allocate(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const core.Handles, size: usize) !StagingAllocation {
+    /// `size` bytes at an offset that is a multiple of `alignment` within its page — a page's own
+    /// start is aligned far beyond any texel.
+    fn allocate(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const core.Handles, size: usize, alignment: usize) !StagingAllocation {
         if (size == 0) return error.EmptyUpload;
         if (size > self.config.max_resident_bytes) return error.UploadTooLarge;
 
-        if (self.findWritablePage(size)) |page_index| {
-            return self.allocateFromPage(page_index, size);
+        if (self.findWritablePage(size, alignment)) |page_index| {
+            return self.allocateFromPage(page_index, size, alignment);
         }
 
         const page_index = try self.createPage(allocator, core_handles, pageSizeFor(self.config, size));
-        return self.allocateFromPage(page_index, size);
+        return self.allocateFromPage(page_index, size, alignment);
     }
 
     fn commit(self: *StagingPool, allocation: StagingAllocation) void {
@@ -420,12 +459,11 @@ const StagingPool = struct {
         }
     }
 
-    fn allocateFromPage(self: *StagingPool, page_index: u32, size: usize) StagingAllocation {
+    fn allocateFromPage(self: *StagingPool, page_index: u32, size: usize, alignment: usize) StagingAllocation {
         const page = self.pagePtr(page_index);
-        std.debug.assert(page.used + size <= page.capacity);
-
-        const offset = page.used;
-        page.used += size;
+        const offset = std.mem.alignForward(usize, page.used, alignment);
+        std.debug.assert(offset + size <= page.capacity);
+        page.used = offset + size;
         _ = page.active_ref_count.fetchAdd(1, .monotonic);
 
         return .{
@@ -436,10 +474,11 @@ const StagingPool = struct {
         };
     }
 
-    fn findWritablePage(self: *StagingPool, size: usize) ?u32 {
+    fn findWritablePage(self: *StagingPool, size: usize, alignment: usize) ?u32 {
         for (self.pages.items, 0..) |*maybe_page, i| {
             const page = if (maybe_page.*) |*page| page else continue;
-            if (page.remainingCapacity() >= size) return @intCast(i);
+            const offset = std.mem.alignForward(usize, page.used, alignment);
+            if (offset <= page.capacity and page.capacity - offset >= size) return @intCast(i);
         }
         return null;
     }
@@ -518,9 +557,6 @@ const StagingPage = struct {
         self.buffer.destroy(core_handles);
     }
 
-    fn remainingCapacity(self: *const StagingPage) usize {
-        return self.capacity - self.used;
-    }
 
     fn isUnused(self: *const StagingPage) bool {
         return self.active_ref_count.load(.acquire) == 0 and self.submitted_ref_count.load(.acquire) == 0;

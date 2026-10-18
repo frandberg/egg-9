@@ -416,8 +416,9 @@ fn createTexture(self: *Renderer, tex: *ig.TextureData) !ig.TextureID {
     const pixels: [*]const u8 = @ptrCast(tex.getPixels());
     const pitch: usize = @intCast(tex.getPitch());
     const row_bytes = @as(usize, size.width) * 4;
+    const level = write.levels()[0];
     for (0..size.height) |row| {
-        @memcpy(write.bytes[row * write.bytes_per_row ..][0..row_bytes], pixels[row * pitch ..][0..row_bytes]);
+        @memcpy(level.bytes[row * level.bytes_per_row ..][0..row_bytes], pixels[row * pitch ..][0..row_bytes]);
     }
     try self.gpu.endTextureWrite(write);
     const ticket = self.gpu.pendingUploadTicket();

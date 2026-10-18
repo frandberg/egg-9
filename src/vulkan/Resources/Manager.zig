@@ -464,20 +464,21 @@ pub fn ResourceManager(comptime frames: u32) type {
             const transfer_write = try transfer_ctx.beginTextureWrite(texture, desc);
             const handle = self.active_writes.create(.{ .staged_texture = .{
                 .texture_handle = texture_handle,
-                .allocation = transfer_write.allocation,
-                .size = transfer_write.size,
-                .row_pitch = transfer_write.row_pitch,
-                .texel_size = transfer_write.texel_size,
+                .write = transfer_write,
             } }) catch |err| {
                 transfer_ctx.cancelWrite(transfer_write.allocation);
                 return err;
             };
 
-            return .{
-                .handle = handle,
-                .bytes = transfer_write.allocation.bytes,
-                .bytes_per_row = transfer_write.row_pitch,
-            };
+            var written: Gpu.Texture.WriteDesc = .{ .handle = handle, .level_storage = undefined, .level_count = transfer_write.level_count };
+            for (transfer_write.levelsWritten(), 0..) |level, index| {
+                written.level_storage[index] = .{
+                    .bytes = transfer_write.allocation.bytes[level.offset..][0 .. level.row_pitch * level.size.height],
+                    .bytes_per_row = level.row_pitch,
+                    .size = level.size,
+                };
+            }
+            return written;
         }
 
         pub fn endTextureWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Texture.WriteDesc) !void {
@@ -487,12 +488,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 .mapped_buffer, .staged_buffer => return error.InvalidWriteKind,
                 .staged_texture => |staged| {
                     const texture = self.getTexture(staged.texture_handle) orelse return error.TextureNotFound;
-                    try transfer_ctx.endTextureWrite(texture, .{
-                        .allocation = staged.allocation,
-                        .size = staged.size,
-                        .row_pitch = staged.row_pitch,
-                        .texel_size = staged.texel_size,
-                    });
+                    try transfer_ctx.endTextureWrite(texture, staged.write);
                 },
             }
 
@@ -507,7 +503,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             switch (active_write) {
                 // As above: the staging allocation goes unreleased, so this must not be invisible.
                 .mapped_buffer, .staged_buffer => log.err("buffer write {f} passed to cancelTextureWrite; staging not released", .{write.handle}),
-                .staged_texture => |staged| transfer_ctx.cancelWrite(staged.allocation),
+                .staged_texture => |staged| transfer_ctx.cancelWrite(staged.write.allocation),
             }
         }
 
@@ -990,10 +986,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             },
             staged_texture: struct {
                 texture_handle: Gpu.Texture.Handle,
-                allocation: TransferContext.StagingAllocation,
-                size: Gpu.Texture.UploadDesc,
-                row_pitch: usize,
-                texel_size: usize,
+                write: TransferContext.TextureWrite,
             },
         };
 

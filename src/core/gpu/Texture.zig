@@ -1,3 +1,4 @@
+const std = @import("std");
 const math = @import("math");
 const utils = @import("utils");
 const fmt = @import("format.zig");
@@ -8,18 +9,68 @@ pub const Handle = utils.DistinctInt(.texture, u32);
 
 pub const WriteHandle = Write.Handle;
 
+/// The most mip levels a texture may have: a full chain for a side of 2^15, past any device's limit.
+pub const max_levels = 16;
+
 pub const Desc = struct {
     size: math.Size2Du,
     format: Format.Color,
+    /// Mip levels, level 0 the full size and each the one before halved (`levelSize`). One is no
+    /// mipmaps; a full chain is `levelCount(size)`. Never more than `levelCount(size)`.
+    mip_levels: u32 = 1,
 };
 
+/// A write into a texture's levels `0..levels`.
 pub const UploadDesc = struct {
+    /// Level 0's region, from the texture's origin.
     size: math.Size2Du,
+    /// Level 0's row pitch; `null` is tight. Only for a write of one level: several are each tight.
     bytes_per_row: ?usize = null,
+    /// How many levels this write fills, from level 0. More than one must cover each level whole, as
+    /// a mip chain is written: `size` is then the texture's.
+    levels: u32 = 1,
+};
+
+/// Where one level's texels go in a write, row by row.
+pub const Level = struct {
+    bytes: []u8,
+    bytes_per_row: usize,
+    size: math.Size2Du,
 };
 
 pub const WriteDesc = struct {
     handle: WriteHandle,
-    bytes: []u8,
-    bytes_per_row: usize,
+    level_storage: [max_levels]Level,
+    level_count: u32,
+
+    /// Each level the write fills, level 0 first.
+    pub fn levels(self: *const WriteDesc) []const Level {
+        return self.level_storage[0..self.level_count];
+    }
 };
+
+/// Level `level`'s size for a level-0 `size`: each side halved per level, never below 1.
+pub fn levelSize(size: math.Size2Du, level: u32) math.Size2Du {
+    return .{
+        .width = @max(1, size.width >> @intCast(level)),
+        .height = @max(1, size.height >> @intCast(level)),
+    };
+}
+
+/// The levels of a full chain for `size`, down to 1×1: `floor(log2(max(w, h))) + 1`.
+pub fn levelCount(size: math.Size2Du) u32 {
+    const largest = @max(size.width, size.height);
+    if (largest == 0) return 0;
+    return std.math.log2_int(u32, largest) + 1;
+}
+
+test "a chain halves each side to 1, the longer side setting its length" {
+    const page: math.Size2Du = .{ .width = 160, .height = 40 };
+    try std.testing.expectEqual(@as(u32, 8), levelCount(page));
+    try std.testing.expectEqual(math.Size2Du{ .width = 80, .height = 20 }, levelSize(page, 1));
+    try std.testing.expectEqual(math.Size2Du{ .width = 10, .height = 2 }, levelSize(page, 4));
+    try std.testing.expectEqual(math.Size2Du{ .width = 5, .height = 1 }, levelSize(page, 5));
+    try std.testing.expectEqual(math.Size2Du{ .width = 1, .height = 1 }, levelSize(page, 7));
+    try std.testing.expectEqual(@as(u32, 1), levelCount(.{ .width = 1, .height = 1 }));
+    try std.testing.expectEqual(@as(u32, 5), levelCount(.{ .width = 16, .height = 3 }));
+}

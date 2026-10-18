@@ -348,10 +348,11 @@ pub fn Manager(comptime config: Config) type {
             const write = try self.gpu.beginTextureWrite(gpu_texture, .{ .size = size });
             errdefer self.gpu.cancelTextureWrite(write);
 
+            const level = write.levels()[0];
             const source = image.rgbaBytes();
             const source_pitch: usize = @as(usize, size.width) * 4;
             for (0..size.height) |row| {
-                const destination = write.bytes[row * write.bytes_per_row ..][0..source_pitch];
+                const destination = level.bytes[row * level.bytes_per_row ..][0..source_pitch];
                 @memcpy(destination, source[row * source_pitch ..][0..source_pitch]);
             }
 

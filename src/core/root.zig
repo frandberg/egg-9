@@ -18,5 +18,6 @@ test {
     _ = @import("assets/Atlas.zig");
     _ = @import("assets/Texture.zig");
     _ = @import("gpu/format.zig");
+    _ = @import("gpu/Texture.zig");
     _ = @import("input/InputState.zig");
 }

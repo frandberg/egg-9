@@ -144,11 +144,14 @@ pub fn cancelTextureWrite(self: Context, write: Texture.WriteDesc) void {
     self.vtab.cancelTextureWrite(self.ctx, write);
 }
 
+/// One level's texels, as tight rows, in one call. A mip chain is written through `beginTextureWrite`,
+/// one slice per level.
 pub fn uploadTextureSlice(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc, write_bytes: []const u8) !void {
+    if (desc.levels != 1) return error.UploadSliceIsOneLevel;
     const write = try self.beginTextureWrite(texture_handle, desc);
     errdefer self.cancelTextureWrite(write);
 
-    @memcpy(write.bytes, write_bytes);
+    @memcpy(write.levels()[0].bytes, write_bytes);
     try self.endTextureWrite(write);
 }
 
