@@ -27,11 +27,15 @@ pub fn Named(comptime Handle: type) type {
 
 pub const Atlas = Named(engine.asset.AtlasHandle);
 pub const Tilemap = Named(engine.asset.TilemapHandle);
+pub const Scene = Named(engine.asset.SceneHandle);
 
 arena: std.heap.ArenaAllocator,
 /// By name, so a picker lists them in an order a person can scan.
 atlases: []const Atlas = &.{},
 tilemaps: []const Tilemap = &.{},
+/// What the editor reads to know which registered scene it is editing (`findBySource`), so it can
+/// serve its edits under that scene's handle to the game it plays.
+scenes: []const Scene = &.{},
 
 /// The game's registry as a catalog, or an empty one — with a warning, since the editor still edits
 /// without names, showing uuids where they would be.
@@ -59,6 +63,7 @@ pub fn parse(allocator: std.mem.Allocator, registry_bytes: []const u8) !Catalog 
     const registry = try asset.Registry.parse(arena, registry_bytes);
     var atlases: std.ArrayList(Atlas) = .empty;
     var tilemaps: std.ArrayList(Tilemap) = .empty;
+    var scenes: std.ArrayList(Scene) = .empty;
     for (registry.entries.items) |entry| {
         // Copied, both: a parsed string may point into `registry_bytes`, which the caller frees.
         const name = try arena.dupeSentinel(u8, entry.name, 0);
@@ -66,6 +71,7 @@ pub fn parse(allocator: std.mem.Allocator, registry_bytes: []const u8) !Catalog 
         switch (entry.handle()) {
             .atlas => |handle| try atlases.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .tilemap => |handle| try tilemaps.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
+            .scene => |handle| try scenes.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             else => {},
         }
     }
@@ -73,6 +79,7 @@ pub fn parse(allocator: std.mem.Allocator, registry_bytes: []const u8) !Catalog 
     std.mem.sort(Tilemap, tilemaps.items, {}, byName(Tilemap));
     catalog.atlases = atlases.items;
     catalog.tilemaps = tilemaps.items;
+    catalog.scenes = scenes.items;
     return catalog;
 }
 
@@ -87,12 +94,39 @@ pub fn find(comptime Entry: type, entries: []const Entry, handle: @FieldType(Ent
     return null;
 }
 
+/// The entry whose source file is `path`, an absolute path, reading each entry's `source_path` from
+/// `registry_dir` as the registry means it — or `null` when no entry is that file.
+pub fn findBySource(comptime Entry: type, allocator: std.mem.Allocator, entries: []const Entry, registry_dir: []const u8, path: []const u8) !?Entry {
+    const wanted = try std.fs.path.resolve(allocator, &.{path});
+    defer allocator.free(wanted);
+    for (entries) |entry| {
+        const source = try std.fs.path.resolve(allocator, &.{ registry_dir, entry.source_path });
+        defer allocator.free(source);
+        if (std.mem.eql(u8, source, wanted)) return entry;
+    }
+    return null;
+}
+
 fn byName(comptime Entry: type) fn (void, Entry, Entry) bool {
     return struct {
         fn lessThan(_: void, a: Entry, b: Entry) bool {
             return std.mem.lessThan(u8, a.name, b.name);
         }
     }.lessThan;
+}
+
+test "a scene is found by its source file, however the path is spelled" {
+    const registry =
+        \\[
+        \\  { "name": "level", "uuid": "00000000-0000-4000-8000-0000000000b1", "source_path": "scenes/level.json", "metadata": { "scene": {} } },
+        \\  { "name": "other", "uuid": "00000000-0000-4000-8000-0000000000b2", "source_path": "scenes/other.json", "metadata": { "scene": {} } }
+        \\]
+    ;
+    var catalog = try Catalog.parse(std.testing.allocator, registry);
+    defer catalog.deinit();
+    const found = (try findBySource(Scene, std.testing.allocator, catalog.scenes, "/game/assets", "/game/assets/x/../scenes/level.json")).?;
+    try std.testing.expectEqualStrings("level", found.name);
+    try std.testing.expect(try findBySource(Scene, std.testing.allocator, catalog.scenes, "/game/assets", "/elsewhere/scenes/level.json") == null);
 }
 
 test "atlases and tilemaps are listed by name, and nothing else" {

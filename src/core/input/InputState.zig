@@ -11,7 +11,7 @@ const Event = WindowSystem.Event;
 /// The polled input state, folded from the window system's event stream, and the `Input` that reads it.
 ///
 /// **A fold, not a query**: the window system exposes no "is this key down", so held state cannot be
-/// asked for, only accumulated from events. The runtime keeps one for the app (`ctx.input()`).
+/// asked for, only accumulated from events. Whatever runs an app keeps one for it (`application.Hosted`).
 ///
 /// **In `core`, not the runtime, so a host can keep its own.** An editor hosting a game folds only the
 /// events meant for the game — not the keys typed into a text field — into a second one and hands the

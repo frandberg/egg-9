@@ -1,23 +1,24 @@
-//! The backend-agnostic asset service an application sees, and that a hosted game is handed.
+//! The backend-agnostic asset service an app is handed (`application.Context.assets`), by the runtime
+//! or by whatever else runs it.
 //!
 //! Always present: loading files off disk has no platform constraint, so there is no config flag for
 //! it. **Textures and atlases need a GPU, and without one their loads fail with `error.NeedsGpu`** —
 //! a named error at the load, not a compile error and not a silent no-op:
 //! - Not a compile error any more. It was one, which made this type a function of the app's `Config`
 //!   — and with it everything that holds one: `AtlasSet`, `TilemapSet`, `Scene.loadAsset`,
-//!   `tilemap.buildQuads`, the game interface's `Services`, and so every game (`Game(config)`), whose
+//!   `tilemap.buildQuads`, what a game was handed, and so every game (`Game(config)`), whose
 //!   type then differed between two configs that differed in nothing it used. One bit of the config
 //!   was being threaded through every layer above to turn a mistake no app had made into a compile
 //!   error.
-//! - Not a no-op either. The case that would want one — the same game under a shell without a GPU —
+//! - Not a no-op either. The case that would want one — the same game on a platform without a GPU —
 //!   needs the game to know it is headless anyway (it creates renderers, and is handed a device), and
 //!   a game that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
 //!   The error fails at the load that should not have happened.
 //!
-//! Modelled on `application.Presentation`: a fat pointer. The runtime implements it
-//! (`runtime/AssetManager/Manager.zig`, `Manager.assets()`) — `core` cannot import `runtime`, so the
-//! interface has to live here — and a host may hand its game one over the runtime's: the editor
-//! serves the tilemaps it is painting that way (`editor/src/TileEdits.zig`).
+//! A fat pointer. The runtime implements it (`runtime/AssetManager/Manager.zig`, `Manager.assets()`) —
+//! `core` cannot import `runtime`, so the interface has to live here — and a host may hand what it runs
+//! one over the runtime's: the editor serves the tilemaps it is painting and the scene it is editing
+//! that way (`editor/src/document/TileEdits.zig`, `editor/src/play/ServedScene.zig`).
 //!
 //! **Loading and access are separate, deliberately.** `loadTexture`/`loadShader` are where the cost
 //! and the failure live — a decode, a GPU upload, a missing file. `texture`/`shaderCode` never load

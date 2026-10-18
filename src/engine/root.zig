@@ -6,7 +6,7 @@
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`;
 //! - **one entry per engine system**, each its directory's namespace or the one type it exists for —
-//!   `AssetSet`, `camera`, `renderer2d`, `scene`, `physics`, `game`.
+//!   `AssetSet`, `camera`, `renderer2d`, `scene`, `physics`.
 //!
 //! One spelling per thing: a colour is `math.Color`, a frame `rendering.Frame`, a live-entity map
 //! `utils.SlotMap`. The root used to restate those flat beside their namespaces, and carried
@@ -24,7 +24,7 @@ pub const utils = @import("utils");
 /// the shader and texture metadata.
 ///
 /// No `Manager` and no `Config`, deliberately: the loader is a *runtime* service, reached through
-/// `ctx.assets()`, not something an app constructs. See `src/runtime/AssetManager/`. No `Registry` or
+/// `Context.assets`, not something an app constructs. See `src/runtime/AssetManager/`. No `Registry` or
 /// `Manifest` either: those are the authoring and install formats, which a tool — the editor's asset
 /// catalog, `asset_tool` — reads from the `asset` module itself.
 pub const asset = struct {
@@ -44,19 +44,18 @@ pub const asset = struct {
 };
 
 pub const WindowSystem = Core.WindowSystem;
-/// The polled input state `ctx.input()` returns, and what a hosted game's `update` is handed. Exported
+/// The polled input state an app's `onUpdate` is handed. Exported
 /// because engine APIs take it (`camera.PanZoom.update`) and a game passing it to its own functions has
 /// to name it.
 pub const Input = Core.Input;
-/// The fold from window events to an `Input`. A host keeps one to give a game only the events meant for
-/// it — the editor, while it plays the scene.
+/// The fold from window events to an `Input` — what `application.Hosted` keeps for the app it runs.
 pub const InputState = Core.InputState;
 pub const Gpu = Core.Gpu;
 /// Frame-scoped recording: `Frame`, `CommandBuffer`, `RenderPass`, `RenderTarget`.
 pub const rendering = Core.rendering;
-/// The asset service: what a game is handed as `game.Services.assets` and an app reaches through
-/// `ctx.assets()`. An interface, so a host can hand its game one over its own — the editor serves the
-/// tilemaps it is painting this way. A loaded atlas is `Assets.Atlas`, a texture `Assets.Texture`.
+/// The asset service an app is handed (`Context.assets`). An interface, so a host can hand what it runs
+/// one over its own — the editor serves the tilemaps it is painting and the scene it is editing this
+/// way. A loaded atlas is `Assets.Atlas`, a texture `Assets.Texture`.
 pub const Assets = Core.Assets;
 
 /// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
@@ -85,9 +84,6 @@ pub const scene = @import("scene/scene.zig");
 /// 2D collision: colliders, a `World` of bodies, the contacts between them, and the components it
 /// consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
-/// A game as a piece a host runs: the interface a game implements, the `Services` it is handed, and
-/// what it may ask of its host. See `game/game.zig`.
-pub const game = @import("game/game.zig");
 
 test {
     // Zig collects tests only from files the root pulls in — without this the binary builds,
@@ -115,5 +111,4 @@ test {
     _ = @import("camera/Follow.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics/physics.zig");
-    _ = @import("game/game.zig");
 }

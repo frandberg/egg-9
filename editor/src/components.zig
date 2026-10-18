@@ -9,12 +9,16 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const application = @import("application");
 
-/// The game this editor is built for. Checked against the interface here, so a game that cannot be
-/// hosted fails with a sentence naming what it lacks.
+/// The game this editor is built for: an app, which names the components its scenes hold. Checked
+/// here, so a game the editor cannot host fails with a sentence naming what it lacks.
 pub const Game = @import("game").Game;
 comptime {
-    engine.game.validate(Game);
+    application.validate(Game);
+    if (!@hasDecl(Game, "Components") or @TypeOf(Game.Components) != type or @typeInfo(Game.Components) != .@"struct") {
+        @compileError("the editor edits its game's scenes, so " ++ @typeName(Game) ++ " must declare `pub const Components`, a struct of the components its scenes hold");
+    }
 }
 pub const Components = Game.Components;
 pub const Scene = engine.scene.Scene(Components);

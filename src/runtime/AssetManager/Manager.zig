@@ -1,6 +1,6 @@
 //! The runtime asset loader: manifest in, GPU resources out.
 //!
-//! Owned by the `Runtime`, reached by applications through `RuntimeContext.assets()` — see
+//! Owned by the `Runtime`, reached by an app through `application.Context.assets` — see
 //! `src/core/assets/Assets.zig` for the interface; the manager is its own adapter (`assets`), and
 //! `install_root.zig` beside it says where an installation keeps its artifacts.
 //! The runtime owns it because *where assets live on disk* is a packaging concern, decided by the

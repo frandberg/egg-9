@@ -68,4 +68,24 @@ pub const Event = union(enum) {
         window: WindowHandle,
         delta: math.Vec2f,
     },
+
+    /// The window the event is about, or `null` for `window_quit`, which the window system reports for
+    /// the program rather than for one window.
+    pub fn window(self: Event) ?WindowHandle {
+        return switch (self) {
+            .window_quit => null,
+            inline else => |payload| payload.window,
+        };
+    }
+
+    /// The same event about `id` instead — for a host passing its own window's events to what it shows
+    /// in that window, under the id it gave it. `window_quit` names no window and is returned as it is.
+    pub fn about(self: Event, id: WindowHandle) Event {
+        var moved = self;
+        switch (moved) {
+            .window_quit => {},
+            inline else => |*payload| payload.window = id,
+        }
+        return moved;
+    }
 };

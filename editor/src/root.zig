@@ -9,5 +9,8 @@ pub const std_options: std.Options = .{ .logFn = log.logFn };
 
 pub const app_desc = application.Desc{
     .application = Application,
-    .config = Application.config,
+    .config = .{
+        .window_system = .{ .glfw = .{} },
+        .gpu = .{ .rendering = true, .presentation = true },
+    },
 };

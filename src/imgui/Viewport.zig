@@ -6,18 +6,27 @@
 //! behind a passthrough dockspace first, which is why its view could not be docked, tabbed or sized.
 //! Written there, moved here: any app with a UI showing a scene — a level viewer, a debug overlay, a
 //! game's own tools — wants the same rectangle and the same mappings.
+//!
+//! **It is also an output another app can be handed** (`asOutput`): an app hosting another — the
+//! editor playing a game — shows it here, and the hosted app draws into the target, reads the
+//! viewport's sizes and asks for its cursor as it would of a window. `mapEvent` turns the host
+//! window's events into the hosted app's.
 
 const std = @import("std");
 const engine = @import("egg-9");
 const Gui = @import("Gui.zig");
+const Platform = @import("Platform.zig");
 
 const ig = @import("dear_imgui");
 const math = engine.math;
 const Gpu = engine.Gpu;
+const WindowSystem = engine.WindowSystem;
 
 const Viewport = @This();
 
 gpu: Gpu.Context,
+/// What this viewport's events name, as an output: minted here, since it is not a window of its own.
+id: WindowSystem.WindowHandle,
 /// The target's colour format: the UI's own (`Gui.outputFormat`), so an sRGB surface shows an sRGB
 /// target and nothing is encoded twice.
 format: Gpu.Format.Color,
@@ -31,9 +40,17 @@ rect: Rect = .{ .min = .{ .x = 0, .y = 0 }, .size = .{ .x = 0, .y = 0 } },
 /// events arrive before the next frame's UI is built.
 hovered: bool = false,
 focused: bool = false,
+/// The ratio of the target's pixels to ImGui's coordinates, and the display's scale — as of the last
+/// `show`, for an app reading this as its output.
+framebuffer_scale: math.Vec2f = .{ .x = 1, .y = 1 },
+content_scale: math.Vec2f = .{ .x = 1, .y = 1 },
+/// What an app shown here asked the pointer to be, applied while it is over the image; `null` and
+/// `false` while nothing has asked (`releaseCursor`).
+cursor_shape: ?WindowSystem.CursorShape = null,
+cursor_hidden: bool = false,
 
 pub fn init(gpu: Gpu.Context, format: Gpu.Format.Color) Viewport {
-    return .{ .gpu = gpu, .format = format };
+    return .{ .gpu = gpu, .format = format, .id = .next() };
 }
 
 pub fn deinit(self: *Viewport) void {
@@ -41,7 +58,7 @@ pub fn deinit(self: *Viewport) void {
 }
 
 /// Where the scene renders this frame, or `null` before the window has had a size.
-pub fn output(self: *const Viewport) ?engine.rendering.RenderTarget {
+pub fn renderTarget(self: *const Viewport) ?engine.rendering.RenderTarget {
     return .{ .offscreen = self.target orelse return null };
 }
 
@@ -78,6 +95,82 @@ pub fn show(self: *Viewport, gui: *Gui) void {
     if (self.target) |target| ig.image(gui.imageRef(target), avail) else ig.dummy(avail);
     self.hovered = ig.isWindowHovered(.{});
     self.focused = ig.isWindowFocused(.{});
+    self.framebuffer_scale = .{ .x = scale.x, .y = scale.y };
+    self.content_scale = gui.content_scale;
+    if (self.hovered) {
+        if (self.cursor_hidden) {
+            ig.setMouseCursor(.none);
+        } else if (self.cursor_shape) |shape| ig.setMouseCursor(Platform.imguiCursor(shape));
+    }
+}
+
+/// This viewport as an output an app is handed. The app draws into the target and reads the target's
+/// size as its framebuffer's; `windowSize` is that size in ImGui's coordinates, the space `mapEvent`
+/// puts the cursor in. Its cursor requests hold while the pointer is over the image — a captured
+/// pointer is hidden, not locked, since the UI around it still needs the pointer.
+pub fn asOutput(self: *Viewport) WindowSystem.Output {
+    return .{ .id = self.id, .ctx = self, .vtab = &output_vtab };
+}
+
+/// Forget what an app shown here asked of the pointer — it has gone.
+pub fn releaseCursor(self: *Viewport) void {
+    self.cursor_shape = null;
+    self.cursor_hidden = false;
+}
+
+/// An event from the host's window as the app shown here sees it: about this output, with a cursor
+/// position from the image's top-left in screen coordinates (`Input`'s units), wherever the window is.
+pub fn mapEvent(self: *const Viewport, event: WindowSystem.Event) WindowSystem.Event {
+    var mapped = event.about(self.id);
+    switch (mapped) {
+        .cursor_moved => |*moved| {
+            const pixel = self.pixelAt(moved.position);
+            moved.position = .{ .x = pixel.x / self.framebuffer_scale.x, .y = pixel.y / self.framebuffer_scale.y };
+        },
+        else => {},
+    }
+    return mapped;
+}
+
+const output_vtab = WindowSystem.Output.VTab{
+    .target = &outputTarget,
+    .framebuffer_size = &outputFramebufferSize,
+    .window_size = &outputWindowSize,
+    .content_scale = &outputContentScale,
+    .set_cursor_mode = &outputSetCursorMode,
+    .set_cursor_shape = &outputSetCursorShape,
+};
+
+fn viewportOf(ctx: *anyopaque) *Viewport {
+    return @ptrCast(@alignCast(ctx));
+}
+
+fn outputTarget(ctx: *anyopaque, _: WindowSystem.WindowHandle) anyerror!engine.rendering.RenderTarget {
+    return viewportOf(ctx).renderTarget() orelse error.NoTarget;
+}
+
+fn outputFramebufferSize(ctx: *anyopaque, _: WindowSystem.WindowHandle) anyerror!math.Size2Du {
+    return viewportOf(ctx).size;
+}
+
+fn outputWindowSize(ctx: *anyopaque, _: WindowSystem.WindowHandle) anyerror!math.Size2Du {
+    const self = viewportOf(ctx);
+    return .{
+        .width = @intFromFloat(@as(f32, @floatFromInt(self.size.width)) / self.framebuffer_scale.x),
+        .height = @intFromFloat(@as(f32, @floatFromInt(self.size.height)) / self.framebuffer_scale.y),
+    };
+}
+
+fn outputContentScale(ctx: *anyopaque, _: WindowSystem.WindowHandle) anyerror!math.Vec2f {
+    return viewportOf(ctx).content_scale;
+}
+
+fn outputSetCursorMode(ctx: *anyopaque, _: WindowSystem.WindowHandle, mode: WindowSystem.CursorMode) anyerror!void {
+    viewportOf(ctx).cursor_hidden = mode != .normal;
+}
+
+fn outputSetCursorShape(ctx: *anyopaque, _: WindowSystem.WindowHandle, shape: WindowSystem.CursorShape) anyerror!void {
+    viewportOf(ctx).cursor_shape = shape;
 }
 
 /// The window's flags: no scrolling or keyboard navigation of its own, so the wheel and the keys are
@@ -154,6 +247,20 @@ test "a point maps to the target's pixel through the image, stretched or not, an
     const stale = math.Size2Du{ .width = 600, .height = 300 };
     try std.testing.expectEqual(math.Vec2f{ .x = 300, .y = 150 }, toPixel(rect, stale, .{ .x = 300, .y = 200 }));
     try std.testing.expectEqual(math.Vec2f{ .x = 300, .y = 200 }, toScreen(rect, stale, .{ .x = 300, .y = 150 }));
+}
+
+test "an event from the host's window reaches the app shown here about its output, the cursor in its view" {
+    var viewport: Viewport = .{ .gpu = undefined, .format = .r8g8b8a8_srgb, .id = .{ .value = 77 } };
+    viewport.rect = .{ .min = .{ .x = 100, .y = 50 }, .size = .{ .x = 400, .y = 300 } };
+    viewport.size = .{ .width = 800, .height = 600 };
+    viewport.framebuffer_scale = .{ .x = 2, .y = 2 };
+    const host: WindowSystem.WindowHandle = .{ .value = 1 };
+    // The image's centre, at 2x: pixel (400, 300), which is (200, 150) in the view's screen units.
+    const moved = viewport.mapEvent(.{ .cursor_moved = .{ .window = host, .position = .{ .x = 300, .y = 200 } } });
+    try std.testing.expectEqual(viewport.id, moved.cursor_moved.window);
+    try std.testing.expectEqual(math.Vec2f{ .x = 200, .y = 150 }, moved.cursor_moved.position);
+    const key = viewport.mapEvent(.{ .key = .{ .window = host, .key = .a, .action = .press, .mods = .{} } });
+    try std.testing.expectEqual(viewport.id, key.window().?);
 }
 
 test "a size the window holds is taken once it settles, and one still changing is not" {

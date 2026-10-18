@@ -23,8 +23,8 @@ pub const Project = struct {
     name: []const u8,
     /// The game's bundle identifier; the editor's is it with `.editor` after.
     bundle_identifier: []const u8,
-    /// Exports `Game` — the game type, which names its `Components` —
-    /// and how the art is shown. See `editor/CLAUDE.md` for the contract.
+    /// Exports `Game` — the game, an app, which names its `Components`. See `editor/CLAUDE.md` for the
+    /// contract.
     game_module: *std.Build.Module,
     registry_path: []const u8,
     /// The scene source file opened at startup, relative to the build root. The editor saves back to

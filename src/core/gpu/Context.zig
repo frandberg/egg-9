@@ -19,7 +19,7 @@ vtab: *const VTab,
 
 /// # Destroying resources
 ///
-/// **Six `destroy*` calls here stall the device — seven with `Presentation.destroySurface`; two do
+/// **Six `destroy*` calls here stall the device — seven with the runtime's destruction of a surface; two do
 /// not, and the split is Vulkan's rule.** Anything a submitted command can still refer to must outlive
 /// that command, and with no deferred-destruction queue the only way to be sure is to wait for device
 /// idle: `destroyBuffer`, `destroyTexture`, `destroyOffscreenTarget` and a surface own memory an

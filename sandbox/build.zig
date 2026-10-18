@@ -34,7 +34,7 @@ pub const Built = struct {
     /// The game's name and bundle identifier, which an editor built for it is named after.
     name: []const u8,
     bundle_identifier: []const u8,
-    /// The game as a module — `Game`, its components and how its art is shown.
+    /// The game as a module — `Game`, the app, which names its components.
     game_module: *std.Build.Module,
     registry_path: []const u8,
     /// The starting scene's *source*, relative to the build root.
@@ -69,28 +69,27 @@ pub fn add(
         .imports = &.{.{ .name = "asset", .module = engine_modules.asset }},
     });
 
-    // The game, apart from the program: what the shell below runs, and what the editor hosts to play
-    // the scene it is editing. See `engine.game`.
+    // The game, apart from the program: the app the runtime runs, and what the editor hosts to play
+    // the scene it is editing.
     const game_module = b.createModule(.{
         .root_source_file = b.path("sandbox/src/game/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
             .{ .name = "egg-9", .module = engine_modules.engine },
+            .{ .name = "application", .module = engine_modules.application },
             .{ .name = "asset_names", .module = asset_names },
         },
     });
 
-    // The program: the engine's default shell around the game.
+    // The program: the game on the platform it runs on.
     const sandbox_module = b.createModule(.{
         .root_source_file = b.path("sandbox/src/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{
             .{ .name = "application", .module = engine_modules.application },
-            .{ .name = "shell", .module = engine_modules.shell },
             .{ .name = "game", .module = game_module },
-            .{ .name = "asset_names", .module = asset_names },
         },
     });
 

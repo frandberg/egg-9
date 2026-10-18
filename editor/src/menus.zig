@@ -117,12 +117,12 @@ pub fn confirmDialog(self: *Application) !void {
             if (ig.button("Save")) {
                 try self.document.save();
                 // A failed save keeps the editor open, with the reason in the status bar and the log.
-                if (!self.document.history.dirty()) self.runtime_ctx.quit();
+                if (!self.document.history.dirty()) self.quit = true;
                 closeConfirm(self);
             }
             ig.sameLine();
             if (ig.button("Don't save")) {
-                self.runtime_ctx.quit();
+                self.quit = true;
                 closeConfirm(self);
             }
         },

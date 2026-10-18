@@ -29,6 +29,8 @@ renderer: Renderer,
 /// The style before any display scaling, so a scale change starts again from it rather than scaling
 /// an already-scaled style.
 base_style: ig.Style,
+/// The display's scale the UI is drawn at — what a `Viewport` reports as its output's.
+content_scale: math.Vec2f = .{ .x = 1, .y = 1 },
 
 pub const Desc = struct {
     /// Where the UI is drawn and its events come from — normally the app's output, drawn after the
@@ -221,6 +223,7 @@ pub fn outputFormat(self: *const Gui) Gpu.Format.Color {
 ///
 /// The larger of the two axes: displays scale uniformly in practice, and a style has one scale.
 fn applyScale(self: *Gui, scale: math.Vec2f) void {
+    self.content_scale = scale;
     ig.getStyle().?.* = scaledStyle(self.base_style, @max(scale.x, scale.y));
 }
 

@@ -1,11 +1,12 @@
 //! The sandbox's game: a small platformer over a scene of components.
 //!
-//! A game, not a program (`engine.game`): it is handed services, input and an output, and never makes
-//! a window or quits the process. The default shell (the `shell` module) runs it alone (`sandbox/src/root.zig`); the
-//! editor runs the same type to play the scene it is editing.
+//! An app (`application`): it declares the one output it draws to and is handed it, its input and the
+//! device, and never makes a window. The runtime runs it alone (`sandbox/src/root.zig`); the editor
+//! runs the same type to play the scene it is editing.
 
 const std = @import("std");
 const engine = @import("egg-9");
+const application = @import("application");
 const math = engine.math;
 const asset_names = @import("asset_names");
 const scene_types = @import("scene_types.zig");
@@ -99,16 +100,22 @@ const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engi
     } },
 };
 
-/// The game: logic over a live world it builds from a scene it is lent (`engine.game`).
+/// The game: logic over a live world it builds from its level.
 pub const Game = struct {
     const Self = @This();
 
     /// What this game's scenes hold — the editor reads them from here.
     pub const Components = scene_types.Components;
 
-    services: engine.game.Services,
-    /// The renderer, owned here and handed its output each frame: a window's surface under the
-    /// shell, the editor's viewport while it plays. It knows nothing of windows.
+    /// The one place it draws: a window under the runtime, the editor's viewport while it plays.
+    pub const Output = enum { main };
+    pub const needs: application.Needs(Self) = .{
+        .outputs = .{ .main = .{ .size = .{ .width = 960, .height = 540 }, .title = "sandbox" } },
+    };
+
+    ctx: application.Context(Self),
+    /// The renderer, owned here and handed its output's target each frame. It knows nothing of
+    /// windows.
     renderer: engine.renderer2d.Renderer2D,
     camera: engine.camera.Orthographic,
     /// The scroll wheel zooms; the camera otherwise follows the player.
@@ -141,14 +148,18 @@ pub const Game = struct {
     /// Coins touched this update, removed after the contact loop.
     collected: std.ArrayList(EntityHandle),
 
-    /// Build the live world from `level`, which is only lent: nothing here points into it.
-    pub fn init(self: *Self, services: engine.game.Services, level: *const Level) !void {
-        const allocator = services.allocator;
+    /// Load the level and build the live world from it. The level is dropped once built: nothing here
+    /// points into it.
+    pub fn onInit(self: *Self, ctx: application.Context(Self)) !void {
+        const allocator = ctx.allocator;
 
-        var renderer = try engine.renderer2d.Renderer2D.init(allocator, services.gpu, .{ .clear_color = sky_colour });
+        var level = try Level.loadAsset(allocator, ctx.assets, asset_names.level);
+        defer level.deinit();
+
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu, .{ .clear_color = sky_colour });
         errdefer renderer.deinit();
 
-        var owned: engine.AssetSet = .init(allocator, services.assets);
+        var owned: engine.AssetSet = .init(allocator, ctx.assets);
         errdefer owned.deinit();
         for (backgrounds) |background| _ = try owned.loadTexture(background.texture);
 
@@ -215,7 +226,7 @@ pub const Game = struct {
         if (player) |p| camera.setTransform(.{ .translation = .{ .x = p.spawn.x, .y = p.spawn.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 
         self.* = .{
-            .services = services,
+            .ctx = ctx,
             .renderer = renderer,
             // `fixed_scale`, so a larger output reveals more of the level rather than rescaling it.
             .camera = camera,
@@ -236,8 +247,8 @@ pub const Game = struct {
         };
     }
 
-    pub fn deinit(self: *Self) void {
-        const allocator = self.services.allocator;
+    pub fn onDeinit(self: *Self) void {
+        const allocator = self.ctx.allocator;
         self.collected.deinit(allocator);
         self.physics.deinit();
         self.tiles.deinit(allocator);
@@ -246,8 +257,8 @@ pub const Game = struct {
         self.renderer.deinit();
     }
 
-    pub fn update(self: *Self, input: engine.Input, time_step: std.Io.Duration, view_size: math.Size2Du) !engine.game.Request {
-        // Asked of the host rather than done: the shell quits the program, the editor stops playing.
+    pub fn onUpdate(self: *Self, input: engine.Input, time_step: std.Io.Duration) !application.Request {
+        // Asked of the host rather than done: the runtime ends the program, the editor stops playing.
         if (input.wasKeyPressed(.escape)) return .quit;
 
         const dt = engine.utils.time.seconds(time_step);
@@ -270,7 +281,8 @@ pub const Game = struct {
         self.syncSprites();
 
         if (self.player) |player| if (self.physics.get(player.body)) |body| {
-            self.follow.update(&self.camera, body.position, view_size, dt);
+            // The size the next frame is drawn at, so the camera keeps the level filling it.
+            self.follow.update(&self.camera, body.position, try self.ctx.output(.main).framebufferSize(), dt);
         };
         return .none;
     }
@@ -342,7 +354,7 @@ pub const Game = struct {
     /// What touching things means: coins are collected, hazards send the player back to the start. The
     /// physics reports sensors' contacts and resolves nothing for them; this is where they mean something.
     fn handleContacts(self: *Self, contacts: []const Physics.Contact) !void {
-        const allocator = self.services.allocator;
+        const allocator = self.ctx.allocator;
         self.collected.clearRetainingCapacity();
         var hit_hazard = false;
 
@@ -392,7 +404,7 @@ pub const Game = struct {
         quad.transform.scale.x = @abs(quad.transform.scale.x) * player.facing;
     }
 
-    pub fn render(self: *Self, frame: engine.rendering.Frame, output: engine.rendering.RenderTarget) !void {
+    pub fn onRender(self: *Self, frame: engine.rendering.Frame) !void {
         // Back to front. Resolved every frame, as assets are meant to be (see `Assets`); a layer that is
         // not resident is skipped rather than holding up the frame.
         for (backgrounds) |background| {
@@ -410,7 +422,7 @@ pub const Game = struct {
         var it = self.world.constIterator();
         while (it.next()) |entry| if (entry.value.quad) |quad| try self.renderer.draw(quad);
         if (self.debug) try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
-        try self.renderer.render(frame, self.camera, output);
+        try self.renderer.render(frame, self.camera, try self.ctx.output(.main).target());
     }
 };
 

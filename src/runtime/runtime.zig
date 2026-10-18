@@ -9,32 +9,48 @@ const install_root = @import("AssetManager/install_root.zig");
 const AssetManager = @import("AssetManager/Manager.zig").Manager;
 const shutdown = @import("shutdown.zig");
 const SurfacePairs = @import("presentation/SurfacePairs.zig");
+const outputs = @import("presentation/outputs.zig");
 const integration = @import("Platform/integration.zig");
-const InputState = core.InputState;
-
-pub const Config = application.Config;
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const GpuBackend = gpu_backend.GpuBackend;
 
-pub fn Runtime(comptime config: Config) type {
+/// The program: `desc.application` run on `desc.config`'s platform. Generic over the app as well as
+/// the platform, so it calls the app's methods directly (`application.Hosted`) and makes the outputs
+/// the app declares.
+pub fn Runtime(comptime desc: application.Desc) type {
+    const config = desc.config;
+    const App = desc.application;
     config.validate();
+    comptime application.validate(App);
+
+    const needs = application.needsOf(App);
+    const OutputName = application.OutputName(App);
+    const has_outputs = application.hasOutputs(App);
+    const draws = @hasDecl(App, "onRender");
+    if (has_outputs and !(config.hasWindowSystem() and config.enablePresentation())) {
+        @compileError(@typeName(App) ++ " declares outputs, so the program's config needs a window system and a GPU with presentation");
+    }
+    if ((needs.gpu or draws) and !config.enableRendering()) {
+        @compileError(@typeName(App) ++ " is handed the device or draws, so the program's config needs a GPU with rendering");
+    }
 
     const ConfiguredGpuBackend = GpuBackend(config.gpu orelse core.Gpu.Config{});
+    const Hosted = application.Hosted(App);
 
     return struct {
         allocator: std.mem.Allocator,
         io: std.Io,
         environ: *const std.process.Environ.Map,
 
-        application: Application,
-        application_state: ?*anyopaque = null,
+        /// The app, as the runtime runs it: with the input it reads. `null` outside `initApplication` …
+        /// `deinitApplication`. On the heap, since the app is initialised where it lives.
+        hosted: ?*Hosted = null,
         frame_arena: std.heap.ArenaAllocator,
 
-        fixed_time_step: std.Io.Duration = .fromNanoseconds(@divTrunc(std.time.ns_per_s, 60)),
         is_running: std.atomic.Value(bool) = .init(true),
-        controls: application.RuntimeControls,
-        input_state: InputState = .{},
+        /// The app asked to end, or closed a window with `on_close = .quit`: the loop ends after this step.
+        quit_requested: bool = false,
         shutdown: shutdown.State = .{},
 
         window_system: if (config.hasWindowSystem()) WindowSystemBackend else void,
@@ -44,16 +60,15 @@ pub fn Runtime(comptime config: Config) type {
         /// be closed after it.
         gpu_bootstrap: if (config.hasGpu()) gpu_backend.Bootstrap else void,
         asset_manager: AssetManager(config),
-        /// The window each surface the app created shows, so a window's resize reaches its surfaces
-        /// without the app forwarding it (`SurfacePairs`).
+        /// The window each surface shows, so a window's resize reaches its surfaces (`SurfacePairs`).
         surfaces: if (config.enablePresentation()) SurfacePairs else void = if (config.enablePresentation()) .{} else {},
+        /// Each output the app declared: a window, and the surface made for it.
+        windows: std.enums.EnumArray(OutputName, Window) = .initUndefined(),
+        /// How many of `windows` exist — made in declaration order, so these are the first ones. What
+        /// an unwind and `deinit` destroy.
+        windows_made: usize = 0,
 
-        pub const Application = application.Application(config);
-        pub const RuntimeContext = application.RuntimeContext(config);
-
-        pub const Desc = struct {
-            fixed_time_step: std.Io.Duration = .fromNanoseconds(@divTrunc(std.time.ns_per_s, 60)),
-        };
+        const Window = struct { window: core.WindowSystem.WindowHandle, surface: core.Gpu.SurfaceHandle };
 
         const Self = @This();
 
@@ -69,7 +84,7 @@ pub fn Runtime(comptime config: Config) type {
         /// Which is also why the pieces cannot simply be built as locals and assigned at the end: an
         /// `errdefer` cannot be cancelled, so a second set naming `runtime` would double-free whatever
         /// the first set had already released.
-        pub fn init(comptime App: type, allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map, desc: Desc) !*Self {
+        pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map) !*Self {
             const runtime = try allocator.create(Self);
             errdefer allocator.destroy(runtime);
 
@@ -84,11 +99,7 @@ pub fn Runtime(comptime config: Config) type {
                 .allocator = allocator,
                 .io = io,
                 .environ = environ,
-                .application = application.reflect.applicationFor(config, App),
-                .application_state = null,
                 .frame_arena = undefined,
-                .fixed_time_step = desc.fixed_time_step,
-                .controls = .{},
                 .window_system = undefined,
                 .gpu = undefined,
                 .gpu_bootstrap = undefined,
@@ -141,6 +152,10 @@ pub fn Runtime(comptime config: Config) type {
             }
             errdefer runtime.asset_manager.deinit();
 
+            // The app's outputs before the app, which is handed them; destroyed after it.
+            if (comptime has_outputs) try runtime.makeOutputs();
+            errdefer if (comptime has_outputs) runtime.destroyOutputs();
+
             // The app submits nothing during `onInit`, but it does create GPU resources, and the
             // unwinding below destroys the device. Matching `deinit`'s wait costs one stall on a path
             // that is about to abort anyway.
@@ -162,6 +177,8 @@ pub fn Runtime(comptime config: Config) type {
                 };
             }
             self.deinitApplication();
+            // After the app, whose renderers drew to them; the surface before its window.
+            if (comptime has_outputs) self.destroyOutputs();
             if (comptime config.enablePresentation()) self.surfaces.deinit(self.allocator);
             self.asset_manager.deinit();
             shutdown.uninstall(&self.shutdown, &self.is_running);
@@ -179,17 +196,15 @@ pub fn Runtime(comptime config: Config) type {
         pub fn run(self: *Self) !void {
             while (self.is_running.load(.monotonic)) {
                 const frame_start_time = std.Io.Clock.Timestamp.now(self.io, .awake);
-                const frame_end_time = frame_start_time.addDuration(.{ .clock = .awake, .raw = self.fixed_time_step });
+                const frame_end_time = frame_start_time.addDuration(.{ .clock = .awake, .raw = needs.time_step });
 
                 _ = self.frame_arena.reset(.retain_capacity);
 
                 if (config.window_system != null) {
                     self.processEvents();
                 }
-                self.updateApplication(self.fixed_time_step);
-                if (config.gpu != null and comptime config.gpu.?.enableRendering()) {
-                    try self.renderApplication();
-                }
+                self.updateApplication(needs.time_step);
+                if (comptime draws) try self.renderApplication();
                 if (config.gpu != null) {
                     // Backstop, not a dependency: uploads submit on their own schedule, but without
                     // this a staged upload with no explicit flush would sit unsubmitted forever.
@@ -201,7 +216,7 @@ pub fn Runtime(comptime config: Config) type {
                     try self.gpuBackend().present();
                 }
 
-                if (self.controls.quit_requested) {
+                if (self.quit_requested) {
                     self.is_running.store(false, .monotonic);
                 }
 
@@ -209,19 +224,17 @@ pub fn Runtime(comptime config: Config) type {
             }
         }
 
+        /// Every event reaches the app (`Hosted.feed`), its input cleared after the last step's update
+        /// (`Hosted.tick`) — the same point as clearing before this drain.
         fn processEvents(self: *Self) void {
-            // Before draining, not after: the per-frame parts of the input state have to describe
-            // the frame the app is about to run. Clearing afterwards makes every edge query and
-            // delta read a frame late, which presents as input lag.
-            self.input_state.beginFrame();
-
             // From the frame arena, which was just reset — input makes this path busy enough that
             // a per-frame alloc/free through the general allocator is not worth it.
             const events = self.windowSystemBackend().pollEvents(self.frame_arena.allocator());
             for (events) |event| {
-                self.input_state.apply(event);
                 if (comptime config.enablePresentation()) self.resizeSurfaces(event);
-                self.dispatchEvent(event);
+                const hosted = self.hosted orelse continue;
+                hosted.feed(event) catch |err| std.log.err("application event failed: {}", .{err});
+                if (event == .window_quit and needs.on_close == .quit) self.quit_requested = true;
             }
         }
 
@@ -240,66 +253,84 @@ pub fn Runtime(comptime config: Config) type {
             };
         }
 
+        /// A window and its surface for each output the app declared, in declaration order, sized and
+        /// titled as it asked. Each is counted in `windows_made` as it is finished, so an unwind
+        /// (`destroyOutputs`) takes exactly the ones made — a window whose surface failed is destroyed
+        /// here, being not yet counted.
+        fn makeOutputs(self: *Self) !void {
+            const window_system = self.window_system.context();
+            inline for (comptime std.enums.values(OutputName)) |name| {
+                const window = try window_system.createWindow(@field(needs.outputs, @tagName(name)));
+                errdefer window_system.destroyWindow(window);
+                const surface = try presentation.createSurface(Self, self, window);
+                self.windows.set(name, .{ .window = window, .surface = surface });
+                self.windows_made += 1;
+            }
+        }
+
+        /// The outputs made, last first: each surface before its window.
+        fn destroyOutputs(self: *Self) void {
+            const names = comptime std.enums.values(OutputName);
+            while (self.windows_made > 0) {
+                self.windows_made -= 1;
+                const made = self.windows.get(names[self.windows_made]);
+                presentation.destroySurface(Self, self, made.surface);
+                self.window_system.context().destroyWindow(made.window);
+            }
+        }
+
         fn initApplication(self: *Self) !void {
-            var ctx = self.context();
-            self.application_state = try self.application.create(&ctx);
+            const hosted = try self.allocator.create(Hosted);
+            errdefer self.allocator.destroy(hosted);
+            try hosted.start(self.context());
+            self.hosted = hosted;
         }
 
         fn deinitApplication(self: *Self) void {
-            const state = self.application_state orelse return;
-            self.application.destroy(state, self.allocator);
-            self.application_state = null;
+            const hosted = self.hosted orelse return;
+            hosted.stop();
+            self.allocator.destroy(hosted);
+            self.hosted = null;
         }
 
         fn updateApplication(self: *Self, time_step: std.Io.Duration) void {
-            const state = self.application_state orelse return;
-            self.application.update(state, time_step) catch |err| {
+            const hosted = self.hosted orelse return;
+            const request = hosted.tick(time_step) catch |err| {
                 std.log.err("application update failed: {}", .{err});
+                return;
             };
+            if (request == .quit) self.quit_requested = true;
         }
 
         fn renderApplication(self: *Self) !void {
-            if (config.gpu == null or !comptime config.gpu.?.enableRendering()) {
-                @compileError("Application rendering is not enabled in the configuration.");
-            }
-            const state = self.application_state orelse return;
+            const hosted = self.hosted orelse return;
             const frame = try self.gpuBackend().beginRendering();
-            if (self.application.on_render) |on_render| {
-                on_render(state, frame) catch |err| {
-                    std.log.err("application render failed: {}", .{err});
-                };
-            }
+            hosted.render(frame) catch |err| {
+                std.log.err("application render failed: {}", .{err});
+            };
             try self.gpuBackend().endRendering();
         }
 
-        fn dispatchEvent(self: *Self, event: core.WindowSystem.Event) void {
-            if (config.window_system == null) {
-                @compileError("Window system events are not enabled in the configuration.");
+        /// What the app is handed: the runtime's services, and each declared output as its window and
+        /// surface (`presentation/outputs.zig`).
+        fn context(self: *Self) application.Context(App) {
+            var views: std.enums.EnumArray(OutputName, core.WindowSystem.Output) = .initUndefined();
+            for (comptime std.enums.values(OutputName)) |name| {
+                views.set(name, outputs.output(Self, self, self.windows.get(name).window));
             }
-            const state = self.application_state orelse return;
-            if (self.application.on_event) |on_event| {
-                on_event(state, event) catch |err| std.log.err("application event failed: {}", .{err});
-            }
-        }
-
-        fn context(self: *Self) RuntimeContext {
-            var ctx: RuntimeContext = undefined;
-            ctx.allocator = self.allocator;
-            ctx.io = self.io;
-            ctx.services.environ = self.environ;
-            ctx.controls = &self.controls;
-            if (config.window_system != null) {
-                ctx.services.window_system = self.window_system.context();
-                ctx.services.input = self.input_state.input();
-            }
-            if (config.gpu != null) {
-                ctx.services.gpu = self.gpu.gpuContext();
-            }
-            if (config.gpu != null and comptime config.gpu.?.enablePresentation()) {
-                ctx.services.present = presentation.create(Self, config, self);
-            }
-            ctx.services.assets = self.asset_manager.assets();
-            return ctx;
+            return .{
+                .allocator = self.allocator,
+                .io = self.io,
+                .gpu = if (comptime needs.gpu) self.gpu.gpuContext() else {},
+                .assets = self.asset_manager.assets(),
+                // The first output's window: some platforms tie the clipboard to one, and any will do.
+                .clipboard = if (comptime has_outputs) .{
+                    .window_system = self.window_system.context(),
+                    .window = self.windows.values[0].window,
+                } else {},
+                .outputs = views,
+                .environ = self.environ,
+            };
         }
 
         fn windowSystemBackend(self: *Self) *WindowSystemBackend {
@@ -318,6 +349,16 @@ pub fn Runtime(comptime config: Config) type {
     };
 }
 
+/// An app with no outputs and no device: what a headless program runs.
+const Headless = struct {
+    pub const needs: application.Needs(@This()) = .{ .outputs = .{}, .gpu = false };
+    pub fn onInit(_: *Headless, _: application.Context(Headless)) !void {}
+    pub fn onDeinit(_: *Headless) void {}
+    pub fn onUpdate(_: *Headless, _: core.Input, _: std.Io.Duration) !application.Request {
+        return .none;
+    }
+};
+
 comptime {
     // A headless build must still instantiate the runtime. `ConfiguredGpuBackend` is resolved from
     // `config.gpu orelse <fallback>`, and that fallback literal is only ever type-checked when
@@ -327,5 +368,5 @@ comptime {
     //
     // Same purpose as the guard in `AssetManager/Manager.zig`, which force-analyses its own
     // headless paths.
-    _ = Runtime(.{});
+    _ = Runtime(.{ .application = Headless, .config = .{} });
 }

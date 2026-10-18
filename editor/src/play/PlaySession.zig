@@ -1,30 +1,63 @@
-//! Playing the scene being edited with the game's own logic: the hosted game (`engine.game.Hosted`),
-//! held still or stepped while paused, and started or stopped between frames.
+//! Playing the scene being edited with the game's own logic: the game, an app, hosted as the runtime
+//! hosts one (`application.Hosted`) — held still or stepped while paused, started or stopped between
+//! frames, and handed the editor's versions of what it declared.
 //!
-//! **Pause and step are the editor's.** They were `Hosted`'s, in the engine, but holding a game still
-//! is a host's decision that only this host makes — a shell never pauses. What every host shares stays
-//! there: the input fold and the rule for clearing its edges, which `Hosted.idle` applies while the game
-//! is held. A step is one `tick` while paused.
+//! **What the game is handed is the editor's.** Its `Context` is the editor's memory, I/O and device;
+//! its assets are the editor's, with the maps being painted and the scene being edited served as they
+//! are (`ServedScene`, over `TileEdits`); its outputs are viewports of the editor's UI, the first in the
+//! scene view's, the rest in panels of their own while it plays (`imgui.Viewport.asOutput`).
 //!
-//! **What the game is handed is the scene as a fresh load of its own save** — so a scene that cannot
-//! be saved does not play either, and says why, rather than playing something the file could never
-//! hold. It used to be `Scene.canonicalCopy`, an engine method for this one rule.
+//! **Pause and step are the editor's.** Holding an app still is a host's decision that only this host
+//! makes — the runtime never pauses. What every host shares stays in `Hosted`: the input fold and the
+//! rule for clearing its edges, which `Hosted.idle` applies while the game is held. A step is one
+//! `tick` while paused.
 //!
 //! Generic over the game, so its tests can host a fake one: a real game makes a renderer, which needs
 //! a device.
 
 const std = @import("std");
 const engine = @import("egg-9");
+const application = @import("application");
+const imgui = @import("imgui_integration");
+const ServedScene = @import("ServedScene.zig");
+
+const ig = imgui.ig;
+const log = std.log.scoped(.editor);
 
 pub fn PlaySession(comptime Game: type) type {
+    const OutputName = application.OutputName(Game);
+    const names = comptime std.enums.values(OutputName);
+    const has_outputs = application.hasOutputs(Game);
+    const needs = application.needsOf(Game);
+
     return struct {
         const Self = @This();
 
-        pub const Hosted = engine.game.Hosted(Game);
+        pub const Hosted = application.Hosted(Game);
         pub const Scene = engine.scene.Scene(Game.Components);
+
+        /// What the editor lends the game it plays — its own services, and where its first output is.
+        pub const Lent = struct {
+            allocator: std.mem.Allocator,
+            io: std.Io,
+            gpu: if (needs.gpu) engine.Gpu.Context else void,
+            /// The editor's assets: `TileEdits.assets()`, the maps being painted as painted.
+            assets: engine.Assets,
+            clipboard: if (has_outputs) engine.WindowSystem.Clipboard else void,
+            environ: *const std.process.Environ.Map,
+            /// The scene view's viewport, where the game's first output is shown.
+            primary: if (has_outputs) *imgui.Viewport else void,
+            /// The UI's colour format, which every viewport is made in (`Gui.outputFormat`).
+            format: engine.Gpu.Format.Color,
+        };
 
         /// The game, while the scene is playing; `null` while editing.
         hosted: ?Hosted = null,
+        /// The scene being edited, as the game's assets serve it. Valid while playing.
+        served: ServedScene = undefined,
+        /// Every output after the first, each in a panel of its own while playing.
+        extra: std.enums.EnumArray(OutputName, ?imgui.Viewport) = .initFill(null),
+        primary: if (has_outputs) ?*imgui.Viewport else void = if (has_outputs) null else {},
         /// Not updating: each tick idles the game instead, clearing its input's edges all the same.
         paused: bool = false,
         /// While paused, update once at the next tick.
@@ -42,52 +75,138 @@ pub fn PlaySession(comptime Game: type) type {
             return self.hosted != null;
         }
 
-        /// Start the game on `authored` as a fresh load of its save: unsaved edits included, and a scene
-        /// that cannot be saved refused with the error and `diagnostics` saying where.
-        pub fn start(self: *Self, services: engine.game.Services, authored: *const Scene, diagnostics: *engine.scene.Diagnostics) !void {
+        /// Start the game with the edited scene served as `scene` — its save, unsaved edits included —
+        /// and a scene that cannot be saved refused with the error and `diagnostics` saying where. `scene`
+        /// is the edited scene's handle in the registry, or `null` when it has none, and then the game
+        /// loads only what was built.
+        pub fn start(self: *Self, lent: Lent, authored: *const Scene, scene: ?engine.asset.SceneHandle, diagnostics: *engine.scene.Diagnostics) !void {
             std.debug.assert(self.hosted == null);
-            var out: std.Io.Writer.Allocating = .init(services.allocator);
+            var out: std.Io.Writer.Allocating = .init(lent.allocator);
             defer out.deinit();
             try authored.save(&out.writer, diagnostics);
-            // Lent to the game for `init` only, as every host lends it.
-            var copy = try Scene.parse(services.allocator, out.written(), diagnostics);
-            defer copy.deinit();
+            self.served = .init(lent.allocator, lent.assets, scene, try out.toOwnedSlice());
+            errdefer self.served.deinit();
 
-            self.hosted = .{ .game = undefined };
+            var outputs: std.enums.EnumArray(OutputName, engine.WindowSystem.Output) = .initUndefined();
+            if (comptime has_outputs) {
+                self.primary = lent.primary;
+                outputs.set(names[0], lent.primary.asOutput());
+                for (names[1..]) |name| {
+                    self.extra.set(name, imgui.Viewport.init(lent.gpu, lent.format));
+                    outputs.set(name, self.extra.getPtr(name).*.?.asOutput());
+                }
+            }
+            errdefer self.releaseOutputs();
+
+            self.hosted = .{ .app = undefined };
             errdefer self.hosted = null;
-            try self.hosted.?.start(services, &copy);
+            try self.hosted.?.start(.{
+                .allocator = lent.allocator,
+                .io = lent.io,
+                .gpu = lent.gpu,
+                .assets = self.served.assets(),
+                .clipboard = lent.clipboard,
+                .outputs = outputs,
+                .environ = lent.environ,
+            });
             self.paused = false;
             self.stepping = false;
         }
 
         /// Drop the game and everything it built. Ownership is explicit, so there is nothing to reset by
         /// hand: the authored scene was never the game's, and the assets it loaded are counted, so the
-        /// editor's own outlive it.
+        /// editor's own outlive it. Its outputs go after it, since it drew into them.
         pub fn stop(self: *Self) void {
-            if (self.hosted) |*hosted| hosted.stop();
+            const hosted = if (self.hosted) |*hosted| hosted else return;
+            hosted.stop();
             self.hosted = null;
+            self.releaseOutputs();
+            self.served.deinit();
             self.paused = false;
             self.stepping = false;
         }
 
-        /// An event routed to the game.
-        pub fn feed(self: *Self, event: engine.WindowSystem.Event) void {
-            if (self.hosted) |*hosted| hosted.feed(event);
+        fn releaseOutputs(self: *Self) void {
+            if (comptime !has_outputs) return;
+            for (names) |name| if (self.extra.getPtr(name).*) |*shown| {
+                shown.deinit();
+                self.extra.set(name, null);
+            };
+            if (self.primary) |primary| primary.releaseCursor();
+            self.primary = null;
+        }
+
+        /// The viewport showing `name`.
+        fn viewport(self: *Self, name: OutputName) *imgui.Viewport {
+            if (name == names[0]) return self.primary.?;
+            return &self.extra.getPtr(name).*.?;
+        }
+
+        /// An event from the editor's window, passed to the game if it is the game's: about the output
+        /// under the pointer — or the focused one, or the first — with its cursor in that output's view.
+        /// Routed by `engine.InputState.forwards` as to a consumer with the keyboard while one of its
+        /// viewports is focused and the pointer while that one is hovered, so keys typed into the
+        /// inspector never reach it and a key released over a panel still comes up. The editor's own
+        /// window events — its closing, its resizes, its display — are not the game's.
+        pub fn route(self: *Self, event: engine.WindowSystem.Event) void {
+            if (comptime !has_outputs) return;
+            const hosted = if (self.hosted) |*hosted| hosted else return;
+            switch (event) {
+                .window_quit, .window_resized, .window_content_scale_changed => return,
+                else => {},
+            }
+            var under: ?*imgui.Viewport = null;
+            var focused: ?*imgui.Viewport = null;
+            for (names) |name| {
+                const shown = self.viewport(name);
+                if (shown.hovered and under == null) under = shown;
+                if (shown.focused and focused == null) focused = shown;
+            }
+            const target = under orelse focused orelse self.viewport(names[0]);
+            if (!engine.InputState.forwards(event, focused != null, target.hovered)) return;
+            hosted.feed(target.mapEvent(event)) catch |err| log.err("game event failed: {t}", .{err});
+        }
+
+        /// The panels' viewports follow their windows' sizes. **Between frames only** (`Viewport.applyResize`);
+        /// the first output's viewport is the scene view's, which resizes its own.
+        pub fn applyResizes(self: *Self) void {
+            for (names) |name| if (self.extra.getPtr(name).*) |*shown| {
+                shown.applyResize() catch |err| log.err("output {t}: {t}", .{ name, err });
+            };
+        }
+
+        /// The panels showing every output after the first, while playing, each first opened at the size
+        /// the game declared for it.
+        pub fn showPanels(self: *Self, gui: *imgui.Gui) void {
+            // Inline: each panel's title is its output's name, known at compile time.
+            inline for (names) |name| if (self.extra.getPtr(name).*) |*shown| {
+                // Its first size is the one the game asked for (`Needs.outputs`): a hint, as a window's is.
+                const hint = @field(needs.outputs, @tagName(name)).size;
+                ig.setNextWindowSize(.{ .x = @floatFromInt(hint.width), .y = @floatFromInt(hint.height) }, .first_use_ever);
+                ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
+                const open = ig.begin(comptime "Game: " ++ @tagName(name), null, imgui.Viewport.window_flags);
+                ig.popStyleVar();
+                if (open) shown.show(gui);
+                ig.end();
+            };
         }
 
         /// One fixed step: the game updates, unless paused and not stepping — then it idles.
-        pub fn tick(self: *Self, time_step: std.Io.Duration, view_size: engine.math.Size2Du) !engine.game.Request {
+        pub fn tick(self: *Self, time_step: std.Io.Duration) !application.Request {
             const hosted = if (self.hosted) |*hosted| hosted else return .none;
             if (self.paused and !self.stepping) {
                 hosted.idle();
                 return .none;
             }
             self.stepping = false;
-            return hosted.tick(time_step, view_size);
+            return hosted.tick(time_step);
         }
 
-        pub fn render(self: *Self, frame: engine.rendering.Frame, output: engine.rendering.RenderTarget) !void {
-            if (self.hosted) |*hosted| try hosted.render(frame, output);
+        /// The game's frame, once every output it declared has a target to draw into.
+        pub fn render(self: *Self, frame: engine.rendering.Frame) !void {
+            const hosted = if (self.hosted) |*hosted| hosted else return;
+            for (names) |name| if (self.viewport(name).target == null) return;
+            try hosted.render(frame);
         }
 
         pub fn togglePause(self: *Self) void {
@@ -104,42 +223,50 @@ pub fn PlaySession(comptime Game: type) type {
 }
 
 /// A fake game counting its updates — the subject is the session's control flow, so faking the game
-/// is harmless here, as for `engine.game.check`.
+/// is harmless here, as for `application.check`. It declares no outputs and takes no device.
 const Counter = struct {
     pub const Components = struct { name: engine.scene.Name };
+    pub const needs: application.Needs(@This()) = .{ .outputs = .{}, .gpu = false };
     updates: u32 = 0,
-    pub fn init(self: *Counter, _: engine.game.Services, _: *const engine.scene.Scene(Components)) !void {
+    pub fn onInit(self: *Counter, _: application.Context(Counter)) !void {
         self.* = .{};
     }
-    pub fn deinit(_: *Counter) void {}
-    pub fn update(self: *Counter, _: engine.Input, _: std.Io.Duration, _: engine.math.Size2Du) !engine.game.Request {
+    pub fn onDeinit(_: *Counter) void {}
+    pub fn onUpdate(self: *Counter, _: engine.Input, _: std.Io.Duration) !application.Request {
         self.updates += 1;
         return .none;
     }
-    pub fn render(_: *Counter, _: engine.rendering.Frame, _: engine.rendering.RenderTarget) !void {}
 };
 
-const test_services: engine.game.Services = .{ .allocator = std.testing.allocator, .io = undefined, .gpu = undefined, .assets = undefined };
+const test_lent: PlaySession(Counter).Lent = .{
+    .allocator = std.testing.allocator,
+    .io = undefined,
+    .gpu = {},
+    .assets = undefined,
+    .clipboard = {},
+    .environ = undefined,
+    .primary = {},
+    .format = .r8g8b8a8_srgb,
+};
 const step_time: std.Io.Duration = .fromNanoseconds(16_666_667);
-const view = engine.math.Size2Du{ .width = 1, .height = 1 };
 
 test "paused, the game does not update; a step updates it exactly once" {
     var authored = PlaySession(Counter).Scene.init(std.testing.allocator);
     defer authored.deinit();
     var session: PlaySession(Counter) = .{};
     var diagnostics: engine.scene.Diagnostics = .{};
-    try session.start(test_services, &authored, &diagnostics);
+    try session.start(test_lent, &authored, null, &diagnostics);
     defer session.stop();
 
-    _ = try session.tick(step_time, view);
+    _ = try session.tick(step_time);
     session.togglePause();
-    _ = try session.tick(step_time, view);
-    _ = try session.tick(step_time, view);
-    try std.testing.expectEqual(@as(u32, 1), session.hosted.?.game.updates);
+    _ = try session.tick(step_time);
+    _ = try session.tick(step_time);
+    try std.testing.expectEqual(@as(u32, 1), session.hosted.?.app.updates);
     session.step();
-    _ = try session.tick(step_time, view);
-    _ = try session.tick(step_time, view);
-    try std.testing.expectEqual(@as(u32, 2), session.hosted.?.game.updates);
+    _ = try session.tick(step_time);
+    _ = try session.tick(step_time);
+    try std.testing.expectEqual(@as(u32, 2), session.hosted.?.app.updates);
 }
 
 test "a scene that cannot be saved does not play, and says where" {
@@ -150,7 +277,7 @@ test "a scene that cannot be saved does not play, and says where" {
 
     var session: PlaySession(Counter) = .{};
     var diagnostics: engine.scene.Diagnostics = .{};
-    try std.testing.expectError(error.InvalidUtf8, session.start(test_services, &authored, &diagnostics));
+    try std.testing.expectError(error.InvalidUtf8, session.start(test_lent, &authored, null, &diagnostics));
     try std.testing.expect(!session.playing());
     try std.testing.expectEqualStrings("components.name", diagnostics.path);
 }

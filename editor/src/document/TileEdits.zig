@@ -21,6 +21,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const assets_overlay = @import("../assets_overlay.zig");
 
 const Assets = engine.Assets;
 const Tilemap = engine.asset.tilemap;
@@ -162,32 +163,17 @@ pub fn assets(self: *TileEdits) Assets {
     return .{ .ctx = self, .vtab = &served };
 }
 
-const served: Assets.VTab = blk: {
-    var table: Assets.VTab = undefined;
-    for (@typeInfo(Assets.VTab).@"struct".field_names) |name| {
-        @field(table, name) = if (std.mem.eql(u8, name, "tilemap")) &servedTilemap else forward(name);
+const served = assets_overlay.vtable(TileEdits, "inner", Answers);
+
+/// The entries the overlay answers itself (`assets_overlay`): only `tilemap`.
+const Answers = struct {
+    pub fn tilemap(ctx: *anyopaque, handle: Handle) ?*const Tilemap {
+        const self: *TileEdits = @ptrCast(@alignCast(ctx));
+        const loaded = self.inner.tilemap(handle) orelse return null;
+        if (self.get(handle)) |map| return map.current();
+        return loaded;
     }
-    break :blk table;
 };
-
-fn servedTilemap(ctx: *anyopaque, handle: Handle) ?*const Tilemap {
-    const self: *TileEdits = @ptrCast(@alignCast(ctx));
-    const loaded = self.inner.tilemap(handle) orelse return null;
-    if (self.get(handle)) |map| return map.current();
-    return loaded;
-}
-
-/// `VTab.<name>`, passed through to `inner` — every entry takes the context and one handle.
-fn forward(comptime name: []const u8) @FieldType(Assets.VTab, name) {
-    const info = @typeInfo(@typeInfo(@FieldType(Assets.VTab, name)).pointer.child).@"fn";
-    if (info.param_types.len != 2) @compileError("TileEdits.assets: VTab." ++ name ++ " no longer takes (ctx, handle)");
-    return &struct {
-        fn call(ctx: *anyopaque, handle: info.param_types[1].?) info.return_type.? {
-            const self: *TileEdits = @ptrCast(@alignCast(ctx));
-            return @field(self.inner.vtab, name)(self.inner.ctx, handle);
-        }
-    }.call;
-}
 
 fn destroy(self: *TileEdits, map: *Map) void {
     map.arena.deinit();
@@ -293,14 +279,11 @@ const FakeAssets = struct {
         return .{ .ctx = self, .vtab = &vtab };
     }
 
-    const vtab: Assets.VTab = blk: {
-        var table: Assets.VTab = undefined;
-        for (@typeInfo(Assets.VTab).@"struct".field_names) |name| @field(table, name) = unexpected(name);
-        table.tilemap = &tilemap;
-        table.loadTilemap = &loadTilemap;
-        table.unload = &unload;
-        break :blk table;
-    };
+    const vtab = assets_overlay.fake(struct {
+        pub const tilemap = FakeAssets.tilemap;
+        pub const loadTilemap = FakeAssets.loadTilemap;
+        pub const unload = FakeAssets.unload;
+    });
 
     fn tilemap(ctx: *anyopaque, _: Handle) ?*const Tilemap {
         const self: *FakeAssets = @ptrCast(@alignCast(ctx));
@@ -313,14 +296,6 @@ const FakeAssets = struct {
     fn unload(ctx: *anyopaque, _: engine.asset.Handle) void {
         const self: *FakeAssets = @ptrCast(@alignCast(ctx));
         self.unloads += 1;
-    }
-    fn unexpected(comptime name: []const u8) @FieldType(Assets.VTab, name) {
-        const info = @typeInfo(@typeInfo(@FieldType(Assets.VTab, name)).pointer.child).@"fn";
-        return &struct {
-            fn call(_: *anyopaque, _: info.param_types[1].?) info.return_type.? {
-                unreachable;
-            }
-        }.call;
     }
 };
 

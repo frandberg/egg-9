@@ -142,6 +142,22 @@ fn cursorShape(cursor: ig.MouseCursor) WindowSystem.CursorShape {
     };
 }
 
+/// `cursorShape` the other way: what ImGui should show for a shape an app asked for over something
+/// drawn in a window of the UI (`Viewport`). ImGui has no crosshair; the arrow stands in.
+pub fn imguiCursor(shape: WindowSystem.CursorShape) ig.MouseCursor {
+    return switch (shape) {
+        .arrow, .crosshair => .arrow,
+        .text => .text_input,
+        .hand => .hand,
+        .resize_ew => .resize_ew,
+        .resize_ns => .resize_ns,
+        .resize_nesw => .resize_nesw,
+        .resize_nwse => .resize_nwse,
+        .resize_all => .resize_all,
+        .not_allowed => .not_allowed,
+    };
+}
+
 fn getClipboardText(ctx: ?*ig.Context) callconv(.c) [*c]const u8 {
     _ = ctx;
     const self: *Platform = @ptrCast(@alignCast(ig.getPlatformIO().?.platform_clipboard_user_data));
@@ -233,6 +249,13 @@ test "only keys ImGui genuinely lacks map to none" {
         }
     }
     try std.testing.expectEqual(unmapped.len, count);
+}
+
+test "a shape an app asks for maps back to the ImGui cursor it came from" {
+    inline for (comptime std.meta.tags(WindowSystem.CursorShape)) |shape| {
+        if (shape == .crosshair) continue;
+        try std.testing.expectEqual(shape, cursorShape(imguiCursor(shape)));
+    }
 }
 
 test "every ImGui cursor ImGui can ask for maps to a window-system shape" {

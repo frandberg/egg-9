@@ -12,9 +12,6 @@ pub const Modules = struct {
     /// The runtime↔program contract (`src/application/`): what an app declares and what the runtime
     /// hands it. The runtime imports it, and so does every program the runtime runs.
     application: *std.Build.Module,
-    /// The default program around a game (`src/shell/`), above both `egg-9` and `application` — the
-    /// one piece that needs both, so neither has to name the other.
-    shell: *std.Build.Module,
     asset: *std.Build.Module,
     utils: *std.Build.Module,
     core: *std.Build.Module,
@@ -155,15 +152,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     attachInternalShaders(b, engine, shader_compiler, optimize);
     const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
 
-    // Above both the engine and the contract, so the module graph keeps the engine from naming the
-    // runtime's contract and the runtime from depending on the engine.
-    const shell = b.addModule("shell", .{
-        .root_source_file = b.path("src/shell/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ engine_import, application_import },
-    });
-
     //vulkan
     const vk_registry = b.dependency("vulkan_headers", .{}).path("registry/vk.xml");
     // Host-targeted for the same reason: what this dependency contributes is a *generator* that is
@@ -297,7 +285,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     return .{
         .engine = engine,
         .application = application,
-        .shell = shell,
         .runtime_tests = runtime_tests,
         .asset_pipeline_tests = asset_pipeline_tests,
         .asset_set_tests = asset_set_tests,

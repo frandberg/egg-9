@@ -146,7 +146,7 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
 
 /// The edit view into the viewport's image, if it has one.
 pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
-    const output = self.viewport.output() orelse return;
+    const output = self.viewport.renderTarget() orelse return;
     try self.renderer.render(frame, self.camera, output);
 }
 
@@ -461,17 +461,3 @@ fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: e
     return .{ .tilemap = tilemap.*, .transform = transform.* };
 }
 
-/// An event as the game in the viewport sees it: a cursor position from its view's top-left, in screen
-/// coordinates (`Input`'s units), through the image wherever the window is.
-pub fn gameEvent(self: *const SceneView, event: engine.WindowSystem.Event) engine.WindowSystem.Event {
-    var mapped = event;
-    switch (mapped) {
-        .cursor_moved => |*moved| {
-            const pixel = self.viewport.pixelAt(moved.position);
-            const scale = ig.getIO().?.display_framebuffer_scale;
-            moved.position = .{ .x = pixel.x / scale.x, .y = pixel.y / scale.y };
-        },
-        else => {},
-    }
-    return mapped;
-}

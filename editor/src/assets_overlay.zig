@@ -1,0 +1,52 @@
+//! An `Assets` over another that answers some entries itself and passes the rest on: how the editor
+//! decides what it and the game it plays see — painted maps (`TileEdits`), the scene being edited
+//! (`play/ServedScene`) — without changing a loaded asset. Written once, for both.
+
+const std = @import("std");
+const engine = @import("egg-9");
+
+const Assets = engine.Assets;
+
+/// A vtable for an overlay whose context is a `*Self`: each entry `Answers` declares under the
+/// vtable's own name — taking `*anyopaque` and the handle — is used as it is, and every other entry is
+/// passed through to `@field(self, inner)`, loads and unloads included, so the counting stays the
+/// inner one's.
+pub fn vtable(comptime Self: type, comptime inner: []const u8, comptime Answers: type) Assets.VTab {
+    var table: Assets.VTab = undefined;
+    for (@typeInfo(Assets.VTab).@"struct".field_names) |name| {
+        @field(table, name) = if (@hasDecl(Answers, name)) &@field(Answers, name) else forward(Self, inner, name);
+    }
+    return table;
+}
+
+/// A vtable for a test's fake: the entries `Answers` declares, and every other one unreachable — the
+/// subject being which calls an overlay answers and which it passes on.
+pub fn fake(comptime Answers: type) Assets.VTab {
+    var table: Assets.VTab = undefined;
+    for (@typeInfo(Assets.VTab).@"struct".field_names) |name| {
+        @field(table, name) = if (@hasDecl(Answers, name)) &@field(Answers, name) else unexpected(name);
+    }
+    return table;
+}
+
+fn unexpected(comptime name: []const u8) @FieldType(Assets.VTab, name) {
+    const info = @typeInfo(@typeInfo(@FieldType(Assets.VTab, name)).pointer.child).@"fn";
+    return &struct {
+        fn call(_: *anyopaque, _: info.param_types[1].?) info.return_type.? {
+            unreachable;
+        }
+    }.call;
+}
+
+/// `VTab.<name>`, passed through to `@field(self, inner)` — every entry takes the context and one handle.
+fn forward(comptime Self: type, comptime inner: []const u8, comptime name: []const u8) @FieldType(Assets.VTab, name) {
+    const info = @typeInfo(@typeInfo(@FieldType(Assets.VTab, name)).pointer.child).@"fn";
+    if (info.param_types.len != 2) @compileError("assets_overlay: VTab." ++ name ++ " no longer takes (ctx, handle)");
+    return &struct {
+        fn call(ctx: *anyopaque, handle: info.param_types[1].?) info.return_type.? {
+            const self: *Self = @ptrCast(@alignCast(ctx));
+            const target: Assets = @field(self, inner);
+            return @field(target.vtab, name)(target.ctx, handle);
+        }
+    }.call;
+}
