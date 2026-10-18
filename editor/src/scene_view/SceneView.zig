@@ -9,7 +9,6 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
-const components = @import("../components.zig");
 const Document = @import("../document/Document.zig");
 const payload_kinds = @import("../payload_kinds.zig");
 const layout = @import("../layout.zig");
@@ -25,8 +24,8 @@ const ig = imgui.ig;
 const Viewport = imgui.Viewport;
 const math = engine.math;
 
-const EntityUuid = components.EntityUuid;
-pub const Drawing = @import("SceneDrawing.zig").SceneDrawing(components.Components);
+const EntityUuid = engine.asset.EntityUuid;
+pub const Drawing = @import("SceneDrawing.zig").SceneDrawing;
 
 const SceneView = @This();
 
@@ -151,28 +150,22 @@ pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
 }
 
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
-/// named after it, and selected. Depth 0, the nearest a camera sees, so whatever is dropped is in front
+/// named after it (`Document.add` numbers the name if it is taken), and selected. Depth 0, the nearest a camera sees, so whatever is dropped is in front
 /// of what is there and seen.
 fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.renderer2d.sprite.SpriteRef, tilemap: engine.asset.TilemapHandle }) !void {
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
     if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };
-    var entity: components.Entity = .{};
-    @field(entity, @tagName(components.transform)) = .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } };
+    var entity: engine.authoring.Entity = .{ .transform = .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } } };
     switch (what) {
-        .sprite => |ref| @field(entity, @tagName(components.sprite)) = .{ .ref = ref },
+        .sprite => |ref| entity.sprite = .{ .ref = ref },
+        // And what it collides as, naming the same map: a map is usually both, and taking the collider
+        // off scenery is one click.
         .tilemap => |map| {
-            const component = components.tilemap orelse {
-                self.status.set("cannot place a tilemap: the game's components have no engine.renderer2d.tilemap.Tilemap", .{});
-                return;
-            };
-            @field(entity, @tagName(component)) = .{ .map = map };
-            // And what it collides as, naming the same map, when the game has the component: a map is
-            // usually both, and taking the collider off scenery is one click.
-            if (components.tilemap_collider) |collider| @field(entity, @tagName(collider)) = .{ .map = map };
+            entity.tilemap = .{ .map = map };
+            entity.tilemap_collider = .{ .map = map };
         },
     }
-    if (components.name) |component| @field(entity, @tagName(component)) = engine.scene.Name.fromText(label[0..@min(label.len, engine.scene.Name.capacity)]) catch null;
     try document.add(entity, label);
 }
 
@@ -190,7 +183,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     imgui.gizmo.setRect(.{ .x = rect.min.x, .y = rect.min.y }, .{ .x = rect.size.x, .y = rect.size.y });
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const primary = document.selection.primary orelse return;
-    const transform = document.scene.get(primary, components.transform) orelse return;
+    const transform = document.scene.get(primary, .transform) orelse return;
 
     const snap_on = self.snapping();
     const operation = self.gizmo_operation;
@@ -218,7 +211,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     transform.* = if (snap_on and operation == .translate) handles.snap(before, after, self.grid_step) else after;
     for (document.selection.uuids()) |uuid| {
         if (uuid.eql(primary)) continue;
-        const other = document.scene.get(uuid, components.transform) orelse continue;
+        const other = document.scene.get(uuid, .transform) orelse continue;
         other.* = handles.carry(operation, before, transform.*, other.*);
     }
 }
@@ -453,10 +446,9 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
 /// The tilemap the brush paints: the primary selection's, while painting is on and it can be painted.
 fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, transform: engine.scene.Transform } {
     if (!self.brush.painting) return null;
-    const component = components.tilemap orelse return null;
     const primary = document.selection.primary orelse return null;
-    const tilemap = document.scene.get(primary, component) orelse return null;
-    const transform = document.scene.get(primary, components.transform) orelse return null;
+    const tilemap = document.scene.get(primary, .tilemap) orelse return null;
+    const transform = document.scene.get(primary, .transform) orelse return null;
     if (document.tile_edits.get(tilemap.map) == null) return null;
     return .{ .tilemap = tilemap.*, .transform = transform.* };
 }

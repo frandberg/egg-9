@@ -39,7 +39,7 @@ pub fn PlaySession(comptime Game: type) type {
         const Self = @This();
 
         pub const Hosted = application.Hosted(Game);
-        pub const Scene = engine.scene.Scene(Game.Components);
+        pub const Scene = engine.authoring.Scene;
 
         /// What the editor lends the game it plays — its own services, and where its first canvas is.
         pub const Lent = struct {
@@ -228,7 +228,6 @@ pub fn PlaySession(comptime Game: type) type {
 /// A fake game counting its updates — the subject is the session's control flow, so faking the game
 /// is harmless here, as for `application.check`. It declares no canvases and takes no device.
 const Counter = struct {
-    pub const Components = struct { name: engine.scene.Name };
     pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit };
     updates: u32 = 0,
     pub fn onInit(self: *Counter, _: application.Context(Counter)) !void {

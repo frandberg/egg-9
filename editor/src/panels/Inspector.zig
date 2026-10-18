@@ -5,7 +5,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const utils = @import("utils");
 const imgui = @import("imgui_integration");
-const components = @import("../components.zig");
+const naming = @import("../document/naming.zig");
 const Document = @import("../document/Document.zig");
 const SceneView = @import("../scene_view/SceneView.zig");
 const Catalog = @import("../Catalog.zig");
@@ -14,8 +14,8 @@ const layout = @import("../layout.zig");
 
 const ig = imgui.ig;
 
-const Components = components.Components;
-const Scene = components.Scene;
+const Components = engine.authoring.Components;
+const Scene = engine.authoring.Scene;
 
 const Inspector = @This();
 
@@ -55,12 +55,15 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             var keep = true;
             if (ig.collapsingHeaderBoolPtr(comptime imgui.inspector.title(name), &keep, .{ .default_open = true })) {
                 const before = value.*;
-                if (inspector.editFields(T, value)) {
+                // A name is one entity's — its tag in the game's code — so it is the primary's alone,
+                // never carried to the rest of the selection.
+                if (inspector.editFields(T, value) and component != .name) {
                     for (document.selection.uuids()) |uuid| {
                         if (uuid.eql(primary)) continue;
                         copyChanged(T, &before, value, document.scene.get(uuid, component).?);
                     }
                 }
+                if (component == .name) nameWarning(document, primary, value.text());
             }
             if (!keep) for (document.selection.uuids()) |uuid| {
                 _ = document.scene.remove(uuid, component);
@@ -93,16 +96,30 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
 
     // A name the atlas lacks — from an older export, or typed into the file — would otherwise show only
     // as the sprite vanishing from the viewport.
-    if (document.scene.has(primary, components.transform) and document.scene.has(primary, components.sprite)) {
+    if (document.scene.has(primary, .transform) and document.scene.has(primary, .sprite)) {
         if (SceneView.Drawing.sprite(&document.scene, owned, primary)) |_| {} else |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
         }
     }
-    if (components.tilemap) |component| if (document.scene.has(primary, component) and document.scene.has(primary, components.transform)) {
+    if (document.scene.has(primary, .tilemap) and document.scene.has(primary, .transform)) {
         if (view.drawing.failure(primary)) |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw tilemap: %s", @errorName(err).ptr);
         }
-    };
+    }
+}
+
+/// Under a name another entity has, or an empty one, say so: the scene will not save until it is
+/// changed (`Document.save`), since the build makes a constant of each name. Flagged rather than
+/// refused as it is typed — refusing would stop a name being cleared and retyped, or typed through a
+/// prefix another entity has.
+fn nameWarning(document: *Document, primary: engine.asset.EntityUuid, name: []const u8) void {
+    const why: [:0]const u8 = if (name.len == 0)
+        "An entity's name cannot be empty; remove the component instead. The scene will not save."
+    else if (naming.taken(&document.scene, name, primary))
+        "Another entity has this name, and a name is one entity's. The scene will not save."
+    else
+        return;
+    ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "%s", why.ptr);
 }
 
 /// Whether every selected entity has `component`, some do, or none.

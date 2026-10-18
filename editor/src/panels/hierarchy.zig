@@ -2,7 +2,6 @@
 
 const std = @import("std");
 const imgui = @import("imgui_integration");
-const components = @import("../components.zig");
 const Document = @import("../document/Document.zig");
 const layout = @import("../layout.zig");
 
@@ -32,7 +31,7 @@ pub fn show(document: *Document) !void {
         var label: [96]u8 = undefined;
         // The name reads; the uuid after `##` keeps each row's ImGui id unique and stable. Unnamed
         // entities show their uuid.
-        const name: ?[]const u8 = if (components.name) |c| (if (document.scene.get(uuid, c)) |n| n.text() else null) else null;
+        const name: ?[]const u8 = if (document.scene.get(uuid, .name)) |n| n.text() else null;
         const text = (if (name) |n|
             std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ n, uuid }, 0)
         else

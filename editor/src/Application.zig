@@ -22,7 +22,7 @@ const engine = @import("egg-9");
 const application = @import("application");
 const imgui = @import("imgui_integration");
 const options = @import("editor_options");
-const components = @import("components.zig");
+const Game = @import("game").Game;
 const Document = @import("document/Document.zig");
 const SceneView = @import("scene_view/SceneView.zig");
 const PlaySession = @import("play/PlaySession.zig").PlaySession;
@@ -52,7 +52,7 @@ pub const declaration: application.Declaration = .{
 
 comptime {
     // The game steps when the editor does: one step of each per update.
-    if (components.Game.declaration.time_step.toNanoseconds() != declaration.time_step.toNanoseconds()) {
+    if (Game.declaration.time_step.toNanoseconds() != declaration.time_step.toNanoseconds()) {
         @compileError("the editor plays its game one step per update of its own, so the game's time step must be the editor's");
     }
 }
@@ -89,7 +89,7 @@ view: SceneView,
 /// as to a consumer with the keyboard while the viewport window is focused and the pointer while its
 /// image is hovered (`engine.InputState.forwards`), with the cursor mapped into its view, so keys
 /// typed into the inspector never reach it.
-play: PlaySession(components.Game) = .{},
+play: PlaySession(Game) = .{},
 inspector: Inspector = .{},
 log_panel: Log = .{},
 
@@ -250,7 +250,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
 /// Start the game with the scene as it is now served as its asset, unsaved edits included
 /// (`PlaySession.start`), and the maps being painted served as painted.
 fn startPlay(self: *Application) void {
-    const lent: PlaySession(components.Game).Lent = .{
+    const lent: PlaySession(Game).Lent = .{
         .allocator = self.ctx.allocator,
         .io = self.ctx.io,
         .gpu = self.ctx.gpu,

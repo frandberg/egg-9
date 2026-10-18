@@ -103,6 +103,8 @@ fn usageFor(comptime command: Command) []const u8 {
             "    -o, --output <str>     Where to write manifest.json.\n",
         .names => "    --atlas <str>...       Name of an atlas, paired with the --layout after it.\n" ++
             "    --layout <str>...      Layout file for the preceding --atlas.\n" ++
+            "    --scene <str>...       Name of a scene, paired with the --scene-source after it.\n" ++
+            "    --scene-source <str>...  Source file for the preceding --scene.\n" ++
             "    -o, --output <str>     Where to write asset_names.zig.\n",
     };
     return common_usage ++ extra;
@@ -224,10 +226,17 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
         });
     }
 
+    if (parsed.scene.len != parsed.@"scene-source".len) {
+        return fail("each --scene needs exactly one --scene-source ({d} vs {d})", .{
+            parsed.scene.len,
+            parsed.@"scene-source".len,
+        });
+    }
+
     const registry = try ops.load(ctx);
 
     var rendered: std.Io.Writer.Allocating = .init(ctx.allocator);
-    try names.renderNames(ctx, &rendered.writer, registry, parsed.atlas, parsed.layout);
+    try names.renderNames(ctx, &rendered.writer, registry, parsed.atlas, parsed.layout, parsed.scene, parsed.@"scene-source");
     try ops.writeFile(ctx, out, rendered.written());
 }
 

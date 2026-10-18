@@ -1,6 +1,6 @@
-//! The sandbox's game: a small platformer over a scene of components.
+//! The sandbox's game: a small platformer over a scene of the engine's components.
 //!
-//! An app (`application`): it declares the one output it draws to and is handed it, its input and the
+//! An app (`application`): it declares the one canvas it draws to and is handed it, its input and the
 //! device, and never makes a window. The runtime runs it alone (`sandbox/src/root.zig`); the editor
 //! runs the same type to play the scene it is editing.
 
@@ -9,10 +9,13 @@ const engine = @import("egg-9");
 const application = @import("application");
 const math = engine.math;
 const asset_names = @import("asset_names");
-const scene_types = @import("scene_types.zig");
 
-/// The **authored** scene: components, in their own file so the editor can read them too.
-const Level = engine.scene.Scene(scene_types.Components);
+/// The **authored** scene: the engine's components, and nothing of this game's.
+const Level = engine.authoring.Scene;
+const EntityUuid = engine.asset.EntityUuid;
+/// The level's named entities, generated from the scene as asset names are from the registry:
+/// renaming one in the scene breaks this build rather than losing it at run time.
+const entities = asset_names.level_entities;
 /// A live entity's handle, which a contact hands back as its body's user.
 const EntityHandle = engine.utils.SlotHandle(.entity);
 const Physics = engine.physics.World(EntityHandle);
@@ -24,8 +27,34 @@ const Sprite = struct {
     quad: ?engine.renderer2d.Renderer2D.Quad,
     spin_speed: f32,
     body: ?engine.physics.BodyHandle,
-    role: ?scene_types.Role,
+    role: ?Role,
 };
+
+/// What an entity means to the game. The scene says what is there — a sprite, a body; this says what
+/// touching it does. Live only: nothing of this game's is in a scene.
+const Role = enum {
+    /// Moved by the player's input.
+    player,
+    /// Collected on touch.
+    coin,
+    /// Sends the player back to the start on touch.
+    hazard,
+};
+
+/// The coins, by name.
+const coins = [_]EntityUuid{ entities.coin_1, entities.coin_2, entities.coin_3, entities.coin_4, entities.coin_5 };
+
+/// What the level's entity `uuid` is to this game, or `null` for scenery.
+fn roleOf(uuid: EntityUuid) ?Role {
+    if (uuid.eql(entities.player)) return .player;
+    if (uuid.eql(entities.saw)) return .hazard;
+    for (coins) |coin| if (uuid.eql(coin)) return .coin;
+    return null;
+}
+
+/// Radians per second the saw turns, anticlockwise — sprite and body. A tuning of this game's, so in
+/// its code beside what it turns.
+const saw_spin_speed: f32 = 3;
 
 /// The player's movement state. Game code, not engine: how a character feels is the game's call, and
 /// this is the part the physics deliberately leaves to it — the world answers where it can go
@@ -104,9 +133,6 @@ const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engi
 pub const Game = struct {
     const Self = @This();
 
-    /// What this game's scenes hold — the editor reads them from here.
-    pub const Components = scene_types.Components;
-
     /// One canvas, `.main` — a window under the runtime, the editor's viewport while it plays — drawn
     /// on the GPU, stepped at 60 Hz, and closing ends the game.
     pub const declaration: application.Declaration = .{
@@ -181,20 +207,22 @@ pub const Game = struct {
         // decision. One pass, because no sprite refers to another — the two-pass recipe in
         // `src/engine/scene/scene_test.zig` is what to copy the day one does.
         //
-        // Every drawn entity is a transform and a sprite; a body, a role and a spin are optional extras.
+        // Every drawn entity is a transform and a sprite, and may have a body. What it is to the game —
+        // a role, a spin — is decided here, by its name.
         var drawn = level.constQuery(&.{ .transform, .sprite });
         while (drawn.next()) |authored| {
             const transform = authored.transform.*;
             const extras = level.entity(authored.uuid).?;
             const quad = try engine.renderer2d.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform));
-            const spin_speed = if (extras.spin) |spin| spin.speed else 0;
-            const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = extras.role });
+            const role = roleOf(authored.uuid);
+            const spin_speed: f32 = if (authored.uuid.eql(entities.saw)) saw_spin_speed else 0;
+            const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = role });
             const position = transform.xy();
             level_bounds = level_bounds.extend(.{ .x = position.x - 0.5, .y = position.y - 0.5 }).extend(.{ .x = position.x + 0.5, .y = position.y + 0.5 });
             if (extras.body) |desc| {
                 const body = try physics.addFromDesc(desc, position, transform.rotation, transform.scale, handle);
                 world.get(handle).?.body = body;
-                if (extras.role == .player and player == null) player = .{ .entity = handle, .body = body, .spawn = position };
+                if (role == .player and player == null) player = .{ .entity = handle, .body = body, .spawn = position };
             }
         }
 

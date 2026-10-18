@@ -318,10 +318,22 @@ pub fn assetNames(
     // Each atlas layout is passed as a *file* argument, not resolved by the tool from the anchor:
     // that is what makes it a content-hashed input of this `Run`, so editing a layout regenerates
     // the sprite constants.
+    //
+    // Each scene's source the same way, for the same reason: renaming an entity in a scene
+    // regenerates its constants, and breaks the build of whatever named the old one.
     for (readRegistry(b, registry_path)) |spec| {
-        if (spec.metadata != .atlas) continue;
-        run.addArg(b.fmt("--atlas={s}", .{spec.name}));
-        run.addPrefixedFileArg("--layout=", b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path })));
+        const source = b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path }));
+        switch (spec.metadata) {
+            .atlas => {
+                run.addArg(b.fmt("--atlas={s}", .{spec.name}));
+                run.addPrefixedFileArg("--layout=", source);
+            },
+            .scene => {
+                run.addArg(b.fmt("--scene={s}", .{spec.name}));
+                run.addPrefixedFileArg("--scene-source=", source);
+            },
+            else => {},
+        }
     }
 
     return run.addPrefixedOutputFileArg("--output=", "asset_names.zig");

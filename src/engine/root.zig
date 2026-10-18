@@ -80,9 +80,13 @@ pub const renderer2d = struct {
     /// physics' (`physics.tilemap`).
     pub const tilemap = @import("renderer2d/tilemap/tilemaps.zig");
 };
-/// Authored scene data — a game-defined entity type keyed by uuid — and the JSON format it is saved
-/// and loaded in. See `scene/scene.zig` for the authored/live split.
+/// How authored scenes are stored and saved: entities of components keyed by uuid, in a JSON format,
+/// generic over the component set; and the components every system consumes, `Transform` and
+/// `Name`. See `scene/scene.zig` for the authored/live split.
 pub const scene = @import("scene/scene.zig");
+/// What an authored scene holds: the engine's components and nothing else (`authoring.Scene`), each
+/// named entity's name its tag. Above every system, since the set names each one's components.
+pub const authoring = @import("authoring/authoring.zig");
 /// 2D collision: colliders, a `World` of bodies, the contacts between them, and the components it
 /// consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
@@ -113,4 +117,6 @@ test {
     _ = @import("camera/Follow.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics/physics.zig");
+    _ = @import("authoring/authoring.zig");
+    _ = @import("authoring/Components.zig");
 }

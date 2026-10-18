@@ -9,7 +9,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const options = @import("editor_options");
-const components = @import("../components.zig");
+const naming = @import("naming.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig").History(Scene);
 const clipboard = @import("clipboard.zig");
@@ -20,8 +20,8 @@ const Status = @import("../Status.zig");
 const math = engine.math;
 const log = std.log.scoped(.editor);
 
-const Scene = components.Scene;
-const Entity = components.Entity;
+const Scene = engine.authoring.Scene;
+const Entity = engine.authoring.Entity;
 const TilemapHandle = engine.asset.TilemapHandle;
 
 const Document = @This();
@@ -86,11 +86,14 @@ pub fn deinit(self: *Document) void {
     self.scene.deinit();
 }
 
-/// A new entity, selected, named after what it came from.
+/// A new entity, selected, named after what it came from — `label`, numbered past any entity already
+/// called that (`naming.free`), since a name is one entity's.
 pub fn add(self: *Document, entity: Entity, label: []const u8) !void {
-    const uuid = try self.scene.create(self.prng.random(), entity);
+    var named = entity;
+    named.name = naming.free(&self.scene, label, null);
+    const uuid = try self.scene.create(self.prng.random(), named);
     try self.selection.set(self.allocator, uuid);
-    self.status.set("placed {s}", .{label});
+    self.status.set("placed {s}", .{named.name.?.text()});
 }
 
 pub fn copySelection(self: *Document) !void {
@@ -128,7 +131,9 @@ fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) 
         return;
     };
     defer self.allocator.free(copies);
-    for (copies) |uuid| if (self.scene.get(uuid, components.transform)) |transform| {
+    // A copy is named as its original, so numbered past it: a name is one entity's.
+    naming.freeCopies(&self.scene, copies);
+    for (copies) |uuid| if (self.scene.get(uuid, .transform)) |transform| {
         transform.position.x += copy_offset.x;
         transform.position.y += copy_offset.y;
     };
@@ -160,6 +165,14 @@ pub fn redo(self: *Document) !void {
 pub fn save(self: *Document) !void {
     // An edit still in progress is part of what is saved, and of the save point.
     try self.history.commit(&self.scene);
+    // Two entities named alike are a scene the build refuses, so it is not written.
+    if (try engine.authoring.nameProblem(self.allocator, &self.scene)) |problem| {
+        switch (problem) {
+            .empty => |uuid| self.status.set("save refused: entity {f} has an empty name", .{uuid}),
+            .duplicate => |pair| self.status.set("save refused: {f} and {f} are both named '{s}'", .{ pair[0], pair[1], self.scene.get(pair[0], .name).?.text() }),
+        }
+        return;
+    }
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
     var diagnostics: engine.scene.Diagnostics = .{};
@@ -224,8 +237,8 @@ pub fn revert(self: *Document) !void {
 /// Read each tilemap's source the first time the scene names it: what is shown, painted, played and
 /// saved is then the committed file, whatever the last build made of it (`TileEdits.assets`).
 pub fn seedTilemaps(self: *Document) void {
-    if (components.tilemap) |component| self.seedMapsOf(component);
-    if (components.tilemap_collider) |component| self.seedMapsOf(component);
+    self.seedMapsOf(.tilemap);
+    self.seedMapsOf(.tilemap_collider);
 }
 
 /// The maps named by every `component` in the scene — a drawn tilemap's, or a colliding one's.

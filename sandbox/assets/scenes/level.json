@@ -5,7 +5,7 @@
     {
       "uuid": "1ed0d802-4684-46e3-be53-a676b54a2137",
       "components": {
-        "name": "crate",
+        "name": "crate_2",
         "transform": {
           "position": {
             "x": -10,
@@ -139,7 +139,7 @@
     {
       "uuid": "5b6103e1-372d-4961-9ddd-f55b915188ad",
       "components": {
-        "name": "crate",
+        "name": "crate_3",
         "transform": {
           "position": {
             "x": -9,
@@ -195,7 +195,7 @@
     {
       "uuid": "72175db7-9810-44f6-a2b5-5fd7dd2c9802",
       "components": {
-        "name": "glow",
+        "name": "glow_2",
         "transform": {
           "position": {
             "x": -4.5,
@@ -225,7 +225,7 @@
     {
       "uuid": "742bf5c0-3308-4e48-af37-e3bebce153da",
       "components": {
-        "name": "glow",
+        "name": "glow_1",
         "transform": {
           "position": {
             "x": -5.5,
@@ -255,7 +255,7 @@
     {
       "uuid": "82c575c1-0a62-4f3d-9ca9-fcb9f8edba09",
       "components": {
-        "name": "glow",
+        "name": "glow_3",
         "transform": {
           "position": {
             "x": -3.5,
@@ -285,7 +285,7 @@
     {
       "uuid": "84c4b1d1-e364-4b46-b4a9-887b6ef49280",
       "components": {
-        "name": "coin",
+        "name": "coin_3",
         "transform": {
           "position": {
             "x": -3.5,
@@ -332,14 +332,13 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
-        },
-        "role": "coin"
+        }
       }
     },
     {
       "uuid": "85313e06-a14d-43ec-8a3a-b87df5deef18",
       "components": {
-        "name": "coin",
+        "name": "coin_5",
         "transform": {
           "position": {
             "x": 2.5,
@@ -386,14 +385,13 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
-        },
-        "role": "coin"
+        }
       }
     },
     {
       "uuid": "8e77f352-9e8a-4ad9-9faa-db7717c8890f",
       "components": {
-        "name": "player_idle",
+        "name": "player",
         "transform": {
           "position": {
             "x": -2,
@@ -440,8 +438,7 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
-        },
-        "role": "player"
+        }
       }
     },
     {
@@ -497,17 +494,13 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
-        },
-        "role": "hazard",
-        "spin": {
-          "speed": 3
         }
       }
     },
     {
       "uuid": "a4ba878f-d973-49f1-9a25-ec5ce946b31e",
       "components": {
-        "name": "bush",
+        "name": "bush_1",
         "transform": {
           "position": {
             "x": -1,
@@ -564,7 +557,7 @@
     {
       "uuid": "bfa357e9-cdd5-468d-86fa-70ae7e7f4599",
       "components": {
-        "name": "bush",
+        "name": "bush_2",
         "transform": {
           "position": {
             "x": -0.25,
@@ -594,7 +587,7 @@
     {
       "uuid": "c3d556a7-b4b5-4382-834e-9b77f11aaf84",
       "components": {
-        "name": "crate",
+        "name": "crate_4",
         "transform": {
           "position": {
             "x": 9,
@@ -650,7 +643,7 @@
     {
       "uuid": "c4d29143-a638-4b41-b4f0-162865907f43",
       "components": {
-        "name": "crate",
+        "name": "crate_1",
         "transform": {
           "position": {
             "x": -10,
@@ -706,7 +699,7 @@
     {
       "uuid": "cd6b89c5-a66a-46f1-8120-4271a996f1ab",
       "components": {
-        "name": "coin",
+        "name": "coin_2",
         "transform": {
           "position": {
             "x": -4.5,
@@ -753,14 +746,13 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
-        },
-        "role": "coin"
+        }
       }
     },
     {
       "uuid": "fb9fea76-ae48-404e-bc58-24db350ecfe7",
       "components": {
-        "name": "coin",
+        "name": "coin_1",
         "transform": {
           "position": {
             "x": -5.5,
@@ -807,14 +799,13 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
-        },
-        "role": "coin"
+        }
       }
     },
     {
       "uuid": "fd4110f1-1cda-4f8a-a62b-a87f9f09fc17",
       "components": {
-        "name": "coin",
+        "name": "coin_4",
         "transform": {
           "position": {
             "x": 1.5,
@@ -861,8 +852,7 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
-        },
-        "role": "coin"
+        }
       }
     }
   ]
