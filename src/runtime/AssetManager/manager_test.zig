@@ -13,6 +13,7 @@ const makeArtifactRoot = fixtures.makeArtifactRoot;
 const scene_bytes = fixtures.scene_bytes;
 const demo = fixtures.demo;
 const ground = fixtures.ground;
+const coin = fixtures.coin;
 
 const testing = std.testing;
 
@@ -44,6 +45,28 @@ test "a scene asset is read on load, and resident until its last unload" {
     try testing.expectEqual(first, manager.sceneBytes(demo).?.ptr);
     manager.unload(.{ .scene = demo });
     try testing.expectEqual(null, manager.sceneBytes(demo));
+}
+
+test "a prefab asset is read on load as its file's bytes, and resident until its last unload" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    try testing.expectEqual(null, manager.prefabBytes(coin));
+    try manager.loadPrefab(coin);
+    try manager.loadPrefab(coin);
+    try testing.expectEqualStrings(fixtures.prefab_bytes, manager.prefabBytes(coin).?);
+    // Its own kind: the scene's bytes are not what a prefab handle reads, nor the other way.
+    try testing.expectEqual(null, manager.sceneBytes(demo));
+    manager.unload(.{ .prefab = coin });
+    try testing.expectEqualStrings(fixtures.prefab_bytes, manager.prefabBytes(coin).?);
+    manager.unload(.{ .prefab = coin });
+    try testing.expectEqual(null, manager.prefabBytes(coin));
 }
 
 test "a scene the manifest does not name is not found" {

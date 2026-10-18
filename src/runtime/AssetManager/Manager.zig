@@ -65,6 +65,8 @@ const Loaded = union(asset.Kind) {
     /// them, and one that wants to re-parse (or, later, hot-reload) keeps them.
     scene: []const u8,
     tilemap: LoadedTilemap,
+    /// A prefab file as authored — a scene file of one entity — kept as a scene's bytes are.
+    prefab: []const u8,
 };
 
 /// A parsed tilemap and the arena its strings and cells live in — per tilemap, like an atlas layout,
@@ -89,7 +91,8 @@ const max_shader_bytes: usize = 16 * 1024 * 1024;
 /// Atlas layouts are JSON listing a few hundred frames at most; this is a sanity bound.
 const max_atlas_layout_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
 /// A sanity bound, not a budget: a scene is a list of authored entities, a few hundred bytes each,
-/// so 64 MB is hundreds of thousands of them. A file past it is far more likely the wrong file.
+/// so 64 MB is hundreds of thousands of them. A file past it is far more likely the wrong file. A
+/// prefab is a scene file too.
 const max_scene_bytes: std.Io.Limit = .limited(64 * 1024 * 1024);
 
 pub fn Manager(comptime config: Config) type {
@@ -160,7 +163,7 @@ pub fn Manager(comptime config: Config) type {
                     var arena = loaded_atlas.arena;
                     arena.deinit();
                 },
-                .scene => |bytes| self.allocator.free(bytes),
+                .scene, .prefab => |bytes| self.allocator.free(bytes),
                 .tilemap => |loaded_tilemap| {
                     var arena = loaded_tilemap.arena;
                     arena.deinit();
@@ -332,7 +335,7 @@ pub fn Manager(comptime config: Config) type {
                 .texture => |loaded_texture| loaded_texture.upload_ticket,
                 .atlas => |loaded_atlas| loaded_atlas.page.upload_ticket,
                 // Shaders and scenes are read straight into memory; there is no transfer to wait on.
-                .shader, .scene, .tilemap => return,
+                .shader, .scene, .tilemap, .prefab => return,
             };
 
             try self.gpu.waitForUploads(ticket);
@@ -410,17 +413,8 @@ pub fn Manager(comptime config: Config) type {
         pub fn loadScene(self: *Self, handle: asset.SceneHandle) !void {
             const asset_handle: asset.Handle = .{ .scene = handle };
             if (self.addReference(asset_handle)) return;
-
-            const entry = try self.entryFor(asset_handle);
-            const path = try self.resolve(entry.artifact_path);
-            defer self.allocator.free(path);
-
-            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, max_scene_bytes) catch |err| {
-                std.log.err("scene '{s}': {t}", .{ path, err });
-                return err;
-            };
+            const bytes = try self.readSceneFile(asset_handle);
             errdefer self.allocator.free(bytes);
-
             try self.insert(asset_handle, .{ .scene = bytes });
         }
 
@@ -429,6 +423,34 @@ pub fn Manager(comptime config: Config) type {
         pub fn sceneBytes(self: *const Self, handle: asset.SceneHandle) ?[]const u8 {
             const loaded = self.resourceFor(.{ .scene = handle }) orelse return null;
             return loaded.scene;
+        }
+
+        /// Reads a prefab file's bytes — a scene file of one entity. Counted, like `loadScene`, and works
+        /// without a GPU; `engine.scene` parses it.
+        pub fn loadPrefab(self: *Self, handle: asset.PrefabHandle) !void {
+            const asset_handle: asset.Handle = .{ .prefab = handle };
+            if (self.addReference(asset_handle)) return;
+            const bytes = try self.readSceneFile(asset_handle);
+            errdefer self.allocator.free(bytes);
+            try self.insert(asset_handle, .{ .prefab = bytes });
+        }
+
+        /// The loaded prefab file's bytes, or null if it has not been loaded. Never loads and never
+        /// fails. Valid until the prefab is unloaded.
+        pub fn prefabBytes(self: *const Self, handle: asset.PrefabHandle) ?[]const u8 {
+            const loaded = self.resourceFor(.{ .prefab = handle }) orelse return null;
+            return loaded.prefab;
+        }
+
+        /// A scene-format artifact's bytes — a scene's or a prefab's — in the manager's allocator.
+        fn readSceneFile(self: *Self, asset_handle: asset.Handle) ![]const u8 {
+            const entry = try self.entryFor(asset_handle);
+            const path = try self.resolve(entry.artifact_path);
+            defer self.allocator.free(path);
+            return std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, max_scene_bytes) catch |err| {
+                std.log.err("{t} '{s}': {t}", .{ std.meta.activeTag(asset_handle), path, err });
+                return err;
+            };
         }
 
         /// Reads and parses a tilemap. Counted, like `loadTexture`, and works without a GPU. The tileset atlas it names
@@ -507,6 +529,8 @@ pub fn Manager(comptime config: Config) type {
                 .sceneBytes = &Adapter.sceneBytes,
                 .loadTilemap = &Adapter.loadTilemap,
                 .tilemap = &Adapter.tilemap,
+                .loadPrefab = &Adapter.loadPrefab,
+                .prefabBytes = &Adapter.prefabBytes,
                 .unload = &Adapter.unload,
             };
 
@@ -540,6 +564,12 @@ pub fn Manager(comptime config: Config) type {
             fn sceneBytes(ctx: *anyopaque, handle: asset.SceneHandle) ?[]const u8 {
                 return from(ctx).sceneBytes(handle);
             }
+            fn loadPrefab(ctx: *anyopaque, handle: asset.PrefabHandle) anyerror!void {
+                return from(ctx).loadPrefab(handle);
+            }
+            fn prefabBytes(ctx: *anyopaque, handle: asset.PrefabHandle) ?[]const u8 {
+                return from(ctx).prefabBytes(handle);
+            }
             fn loadTilemap(ctx: *anyopaque, handle: asset.TilemapHandle) anyerror!void {
                 return from(ctx).loadTilemap(handle);
             }
@@ -563,7 +593,7 @@ pub fn Manager(comptime config: Config) type {
             fn waitUntilResident(_: *anyopaque, handle: asset.Handle) anyerror!void {
                 return switch (handle) {
                     .texture, .atlas => error.NeedsGpu,
-                    .shader, .scene, .tilemap => {},
+                    .shader, .scene, .tilemap, .prefab => {},
                 };
             }
             fn loadAtlas(_: *anyopaque, _: asset.AtlasHandle) anyerror!void {
@@ -599,6 +629,8 @@ comptime {
     _ = &Headless.shaderCode;
     _ = &Headless.loadScene;
     _ = &Headless.sceneBytes;
+    _ = &Headless.loadPrefab;
+    _ = &Headless.prefabBytes;
     _ = &Headless.loadTilemap;
     _ = &Headless.tilemap;
     _ = &Headless.unload;

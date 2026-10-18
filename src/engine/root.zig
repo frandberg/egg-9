@@ -35,6 +35,7 @@ pub const asset = struct {
     pub const AtlasHandle = asset_module.AtlasHandle;
     pub const SceneHandle = asset_module.SceneHandle;
     pub const TilemapHandle = asset_module.TilemapHandle;
+    pub const PrefabHandle = asset_module.PrefabHandle;
     /// An authored entity's identity, in a scene and in what refers to one.
     pub const EntityUuid = asset_module.EntityUuid;
     /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.

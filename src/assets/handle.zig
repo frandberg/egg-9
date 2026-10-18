@@ -27,6 +27,7 @@ pub const ShaderHandle = utils.Uuid(.shader_asset);
 pub const AtlasHandle = utils.Uuid(.atlas_asset);
 pub const SceneHandle = utils.Uuid(.scene_asset);
 pub const TilemapHandle = utils.Uuid(.tilemap_asset);
+pub const PrefabHandle = utils.Uuid(.prefab_asset);
 
 /// An authored entity's identity in a scene file, and how authored data refers to an entity — in
 /// memory and on disk. Not an asset, but the scene format's own vocabulary, as `Uuid` is the
@@ -40,6 +41,7 @@ pub const Handle = union(Kind) {
     atlas: AtlasHandle,
     scene: SceneHandle,
     tilemap: TilemapHandle,
+    prefab: PrefabHandle,
 
     pub fn fromUuid(asset_kind: Kind, asset_uuid: Uuid) Handle {
         return switch (asset_kind) {
@@ -48,6 +50,7 @@ pub const Handle = union(Kind) {
             .atlas => .{ .atlas = .{ .value = asset_uuid.value } },
             .scene => .{ .scene = .{ .value = asset_uuid.value } },
             .tilemap => .{ .tilemap = .{ .value = asset_uuid.value } },
+            .prefab => .{ .prefab = .{ .value = asset_uuid.value } },
         };
     }
 

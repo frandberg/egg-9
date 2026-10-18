@@ -24,6 +24,9 @@ pub const atlas = format.atlas;
 pub const scene = format.scene;
 /// A grid of atlas sprites — format, parser and writer.
 pub const tilemap = format.tilemap;
+/// One entity's components without a place. Only the empty metadata; a prefab is a scene file of one
+/// entity, read by `engine.scene`.
+pub const prefab = format.prefab;
 
 pub const manifest_file_name = format.manifest_file_name;
 pub const max_source_bytes = format.max_source_bytes;
@@ -43,6 +46,7 @@ pub const ShaderHandle = handle.ShaderHandle;
 pub const AtlasHandle = handle.AtlasHandle;
 pub const SceneHandle = handle.SceneHandle;
 pub const TilemapHandle = handle.TilemapHandle;
+pub const PrefabHandle = handle.PrefabHandle;
 /// An authored entity's identity in a scene file. See `handle.zig`.
 pub const EntityUuid = handle.EntityUuid;
 

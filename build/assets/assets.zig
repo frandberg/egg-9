@@ -223,6 +223,8 @@ fn addArtifacts(
             // Copied as authored: its format belongs to `engine.scene`, which the build cannot import,
             // so the contents are checked where they are read — see `format/scene.zig`.
             .scene => _ = merged.addCopyFile(source, artifact_path),
+            // A scene file of one entity, copied as authored for the same reason.
+            .prefab => _ = merged.addCopyFile(source, artifact_path),
             // Checked, then copied as authored.
             .tilemap => {
                 checkTilemap(b, registry_path, spec.source_path);

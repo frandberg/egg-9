@@ -27,11 +27,19 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   alternative considered was relative-importing `src/utils/uuid.zig` from build scripts, which
   works — but only by moving the "must never gain a named import" constraint onto that file
   forever, where nobody would expect it.
-- `Kind` (texture/shader/atlas/scene/tilemap); `Uuid` (a kind-less asset id, what the file format stores)
-  and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/`SceneHandle`/`TilemapHandle`
+- `Kind` (texture/shader/atlas/scene/tilemap/prefab); `Uuid` (a kind-less asset id, what the file format stores)
+  and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/`SceneHandle`/`TilemapHandle`/`PrefabHandle`
   built from it (`Handle.fromUuid`), which exist for type safety at *use* sites rather than in the file format;
   per-kind `MetaData` (`shader.zig`: stage/entry_point; `texture.zig` and `atlas.zig`: color_space;
-  `scene.zig` and `tilemap.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
+  `scene.zig`, `tilemap.zig` and `prefab.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
+- **A prefab is a scene file holding exactly one entity**, registered as a kind of its own
+  (`asset-reg -- add --prefab=prefabs/coin.json`), copied as authored to `prefabs/`, and read as bytes
+  (`Assets.loadPrefab`/`prefabBytes`). The format is the scene's, so there is nothing here to parse or
+  check, and nothing new for the serializer, the clipboard or an inspector to learn; `engine.scene`
+  reads it, and refuses a file of more or fewer than one entity. Its uuid identifies the definition
+  only. The loader reads both kinds through one function (`readSceneFile`). A kind of its own rather
+  than a scene with a flag, so an entity can name it by a typed handle (`PrefabHandle`) and the
+  registry lists prefabs apart from levels.
 - **A scene is an asset copied as authored, and its metadata is empty on purpose.** Its components
   belong to `engine.scene`, which reads them; the asset pipeline registers, copies and names the
   file, and the game reads it as bytes through `Assets.loadScene`/`sceneBytes`.

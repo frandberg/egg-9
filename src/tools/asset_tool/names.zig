@@ -45,6 +45,7 @@ pub fn renderNames(
             .atlas => "AtlasHandle",
             .scene => "SceneHandle",
             .tilemap => "TilemapHandle",
+            .prefab => "PrefabHandle",
         };
         try writer.writeAll("pub const ");
         try writeIdentifier(writer, entry.name);

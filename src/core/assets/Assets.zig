@@ -152,6 +152,18 @@ pub fn tilemap(self: Assets, handle: TilemapHandle) ?*const asset.tilemap {
     return self.vtab.tilemap(self.ctx, handle);
 }
 
+/// Reads a prefab file — a scene file of one entity. Counted, like `loadScene`, and works without a
+/// GPU. Bytes only, as a scene's: `engine.scene` parses them.
+pub fn loadPrefab(self: Assets, handle: asset.PrefabHandle) !void {
+    return self.vtab.loadPrefab(self.ctx, handle);
+}
+
+/// A loaded prefab file's bytes, or `null` if it isn't loaded. Never loads and never fails. Valid
+/// until the asset is unloaded.
+pub fn prefabBytes(self: Assets, handle: asset.PrefabHandle) ?[]const u8 {
+    return self.vtab.prefabBytes(self.ctx, handle);
+}
+
 /// Drops one reference to `handle`, and releases what it loaded when that was the last. A no-op
 /// if it is not loaded.
 ///
@@ -175,5 +187,7 @@ pub const VTab = struct {
     sceneBytes: *const fn (*anyopaque, SceneHandle) ?[]const u8,
     loadTilemap: *const fn (*anyopaque, TilemapHandle) anyerror!void,
     tilemap: *const fn (*anyopaque, TilemapHandle) ?*const asset.tilemap,
+    loadPrefab: *const fn (*anyopaque, asset.PrefabHandle) anyerror!void,
+    prefabBytes: *const fn (*anyopaque, asset.PrefabHandle) ?[]const u8,
     unload: *const fn (*anyopaque, Handle) void,
 };

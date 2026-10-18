@@ -28,6 +28,7 @@ pub fn Named(comptime Handle: type) type {
 pub const Atlas = Named(engine.asset.AtlasHandle);
 pub const Tilemap = Named(engine.asset.TilemapHandle);
 pub const Scene = Named(engine.asset.SceneHandle);
+pub const Prefab = Named(engine.asset.PrefabHandle);
 
 arena: std.heap.ArenaAllocator,
 /// By name, so a picker lists them in an order a person can scan.
@@ -36,6 +37,8 @@ tilemaps: []const Tilemap = &.{},
 /// What the editor reads to know which registered scene it is editing (`findBySource`), so it can
 /// serve its edits under that scene's handle to the game it plays.
 scenes: []const Scene = &.{},
+/// By name: what the Assets panel offers to place, and the `prefab` field's picker.
+prefabs: []const Prefab = &.{},
 
 /// The game's registry as a catalog, or an empty one — with a warning, since the editor still edits
 /// without names, showing uuids where they would be.
@@ -64,6 +67,7 @@ pub fn parse(allocator: std.mem.Allocator, registry_bytes: []const u8) !Catalog 
     var atlases: std.ArrayList(Atlas) = .empty;
     var tilemaps: std.ArrayList(Tilemap) = .empty;
     var scenes: std.ArrayList(Scene) = .empty;
+    var prefabs: std.ArrayList(Prefab) = .empty;
     for (registry.entries.items) |entry| {
         // Copied, both: a parsed string may point into `registry_bytes`, which the caller frees.
         const name = try arena.dupeSentinel(u8, entry.name, 0);
@@ -72,14 +76,17 @@ pub fn parse(allocator: std.mem.Allocator, registry_bytes: []const u8) !Catalog 
             .atlas => |handle| try atlases.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .tilemap => |handle| try tilemaps.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .scene => |handle| try scenes.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
+            .prefab => |handle| try prefabs.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             else => {},
         }
     }
     std.mem.sort(Atlas, atlases.items, {}, byName(Atlas));
     std.mem.sort(Tilemap, tilemaps.items, {}, byName(Tilemap));
+    std.mem.sort(Prefab, prefabs.items, {}, byName(Prefab));
     catalog.atlases = atlases.items;
     catalog.tilemaps = tilemaps.items;
     catalog.scenes = scenes.items;
+    catalog.prefabs = prefabs.items;
     return catalog;
 }
 
@@ -129,13 +136,15 @@ test "a scene is found by its source file, however the path is spelled" {
     try std.testing.expect(try findBySource(Scene, std.testing.allocator, catalog.scenes, "/game/assets", "/elsewhere/scenes/level.json") == null);
 }
 
-test "atlases and tilemaps are listed by name, and nothing else" {
+test "atlases, tilemaps and prefabs are listed by name, and nothing else" {
     const registry =
         \\[
         \\  { "name": "tiles", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/tiles.json", "metadata": { "atlas": { "color_space": "srgb" } } },
         \\  { "name": "hero", "uuid": "59872d1c-8aad-4abd-8757-748038857e51", "source_path": "textures/hero.png", "metadata": { "texture": { "color_space": "srgb" } } },
         \\  { "name": "props", "uuid": "00000000-0000-4000-8000-0000000000a2", "source_path": "atlases/props.json", "metadata": { "atlas": { "color_space": "srgb" } } },
-        \\  { "name": "ground", "uuid": "00000000-0000-4000-8000-0000000000a3", "source_path": "tilemaps/ground.json", "metadata": { "tilemap": {} } }
+        \\  { "name": "ground", "uuid": "00000000-0000-4000-8000-0000000000a3", "source_path": "tilemaps/ground.json", "metadata": { "tilemap": {} } },
+        \\  { "name": "crate", "uuid": "00000000-0000-4000-8000-0000000000a4", "source_path": "prefabs/crate.json", "metadata": { "prefab": {} } },
+        \\  { "name": "coin", "uuid": "00000000-0000-4000-8000-0000000000a5", "source_path": "prefabs/coin.json", "metadata": { "prefab": {} } }
         \\]
     ;
     // From a buffer freed straight after, as the editor reads the file: the catalog must hold nothing
@@ -149,6 +158,9 @@ test "atlases and tilemaps are listed by name, and nothing else" {
     try std.testing.expectEqualStrings("tiles", catalog.atlases[1].name);
     try std.testing.expectEqual(@as(usize, 1), catalog.tilemaps.len);
     try std.testing.expectEqualStrings("tilemaps/ground.json", catalog.tilemaps[0].source_path);
+    try std.testing.expectEqual(@as(usize, 2), catalog.prefabs.len);
+    try std.testing.expectEqualStrings("coin", catalog.prefabs[0].name);
+    try std.testing.expectEqualStrings("crate", catalog.prefabs[1].name);
 
     const tiles = try engine.asset.AtlasHandle.parse("00000000-0000-4000-8000-0000000000a1");
     try std.testing.expectEqualStrings("tiles", find(Atlas, catalog.atlases, tiles).?.name);

@@ -156,6 +156,14 @@ const test_registry_json =
     \\    "metadata": {
     \\      "scene": {}
     \\    }
+    \\  },
+    \\  {
+    \\    "name": "coin",
+    \\    "uuid": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+    \\    "source_path": "prefabs/coin.json",
+    \\    "metadata": {
+    \\      "prefab": {}
+    \\    }
     \\  }
     \\]
 ;
@@ -167,7 +175,7 @@ test "registry round-trips through json byte-for-byte" {
     defer arena.deinit();
 
     var registry = try Registry.parse(arena.allocator(), test_registry_json);
-    try std.testing.expectEqual(@as(usize, 4), registry.entries.items.len);
+    try std.testing.expectEqual(@as(usize, 5), registry.entries.items.len);
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -252,6 +260,7 @@ test "add and remove preserve file order" {
     try std.testing.expectEqualStrings("test_texture", registry.entries.items[0].name);
     try std.testing.expectEqualStrings("triangle_frag", registry.entries.items[1].name);
     try std.testing.expectEqualStrings("demo", registry.entries.items[2].name);
+    try std.testing.expectEqualStrings("coin", registry.entries.items[3].name);
     try std.testing.expect(!registry.remove("triangle_vert"));
 
     const added: Entry = .{
@@ -261,7 +270,7 @@ test "add and remove preserve file order" {
         .metadata = .{ .shader = .{ .stage = .vertex } },
     };
     try registry.add(arena.allocator(), added);
-    try std.testing.expectEqualStrings("triangle_vert", registry.entries.items[3].name);
+    try std.testing.expectEqualStrings("triangle_vert", registry.entries.items[4].name);
 
     try std.testing.expectError(error.DuplicateAssetName, registry.add(arena.allocator(), added));
 }

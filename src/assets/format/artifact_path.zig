@@ -16,6 +16,7 @@ pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_
         .atlas => atlasArtifactPath(allocator, basename),
         .scene => sceneArtifactPath(allocator, basename),
         .tilemap => tilemapArtifactPath(allocator, basename),
+        .prefab => prefabArtifactPath(allocator, basename),
     };
 }
 
@@ -43,6 +44,11 @@ fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
 /// Copied verbatim, like a texture: a scene is read by the game as it was authored.
 fn sceneArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ "scenes", basename });
+}
+
+/// Copied verbatim, as a scene is.
+fn prefabArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+    return std.fs.path.join(allocator, &.{ "prefabs", basename });
 }
 
 /// Copied as authored, after the build has parsed and validated it.
@@ -85,6 +91,10 @@ test "artifact paths follow the per-kind scheme" {
     const tilemap = try artifactPath(allocator, .tilemap, "tilemaps/ground.json");
     defer allocator.free(tilemap);
     try std.testing.expectEqualStrings("tilemaps/ground.json", tilemap);
+
+    const prefab = try artifactPath(allocator, .prefab, "prefabs/coin.json");
+    defer allocator.free(prefab);
+    try std.testing.expectEqualStrings("prefabs/coin.json", prefab);
 
     // Only the basename matters — nested source dirs collapse.
     const nested = try artifactPath(allocator, .texture, "a/b/c/deep.png");

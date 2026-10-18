@@ -37,7 +37,7 @@ pub fn nameFromSourcePath(
             }
             return name;
         },
-        .texture, .atlas, .scene, .tilemap => {
+        .texture, .atlas, .scene, .tilemap, .prefab => {
             const dot = std.mem.lastIndexOfScalar(u8, basename, '.') orelse basename.len;
             return allocator.dupe(u8, basename[0..dot]);
         },

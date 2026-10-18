@@ -94,6 +94,7 @@ fn take(self: *AssetSet, handle: asset.Handle) !void {
         .tilemap => |tilemap_handle| try self.assets.loadTilemap(tilemap_handle),
         .shader => |shader_handle| try self.assets.loadShader(shader_handle),
         .scene => |scene_handle| try self.assets.loadScene(scene_handle),
+        .prefab => |prefab_handle| try self.assets.loadPrefab(prefab_handle),
     }
     // Only from here is there a reference of this set's to give back.
     errdefer self.assets.unload(handle);

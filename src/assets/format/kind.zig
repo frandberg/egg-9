@@ -5,6 +5,7 @@ const shader = @import("shader.zig");
 const atlas = @import("atlas.zig");
 const scene = @import("scene.zig");
 const tilemap = @import("tilemap.zig");
+const prefab = @import("prefab.zig");
 
 pub const Kind = enum {
     texture,
@@ -16,6 +17,9 @@ pub const Kind = enum {
     scene,
     /// A grid of atlas sprites, in `tilemap.zig`'s format. Parsed by the build and the loader alike.
     tilemap,
+    /// One entity's components without a place, which a scene's entities take theirs from: a scene
+    /// file of one entity. Read by the game as bytes; see `prefab.zig`.
+    prefab,
 
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
@@ -32,4 +36,5 @@ pub const MetaData = union(Kind) {
     atlas: atlas.MetaData,
     scene: scene.MetaData,
     tilemap: tilemap.MetaData,
+    prefab: prefab.MetaData,
 };
