@@ -40,7 +40,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     definition is one the build can see too. `entityNames` reads the envelope and each entity's uuid
     and `name` — nothing else — for the build to generate a constant per named entity, and
     `nameProblem` is the one statement of the rule that a name is one entity's and never empty, which
-    `engine.authoring` applies to a scene in memory. The key `name_component` is checked against the
+    `engine.scene` applies to a scene in memory. The key `name_component` is checked against the
     engine's component at compile time.
   - **The build does not check a scene's components.** `format/` is pure `std` and cannot import
     `engine.scene`, and restating the check here would be a second definition of the format. A

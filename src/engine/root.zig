@@ -80,13 +80,13 @@ pub const renderer2d = struct {
     /// physics' (`physics.tilemap`).
     pub const tilemap = @import("renderer2d/tilemap/tilemaps.zig");
 };
-/// How authored scenes are stored and saved: entities of components keyed by uuid, in a JSON format,
-/// generic over the component set; and the components every system consumes, `Transform` and
-/// `Name`. See `scene/scene.zig` for the authored/live split.
+/// Authored entities and how they are stored and saved: uuid-keyed components in a JSON format,
+/// generic over the component set, with the components every system consumes, `Transform` and `Name`.
+/// The machinery under `scene`; see `entities/entities.zig` for the authored/live split.
+pub const entities = @import("entities/entities.zig");
+/// Scenes as a game uses them: the engine's components and nothing else (`scene.Scene`), each named
+/// entity's name its tag. Above every system, since its component set names each one's components.
 pub const scene = @import("scene/scene.zig");
-/// What an authored scene holds: the engine's components and nothing else (`authoring.Scene`), each
-/// named entity's name its tag. Above every system, since the set names each one's components.
-pub const authoring = @import("authoring/authoring.zig");
 /// 2D collision: colliders, a `World` of bodies, the contacts between them, and the components it
 /// consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
@@ -97,7 +97,7 @@ test {
     //
     // Every file under `src/engine/`, whether it has tests today or not: naming only the ones that do
     // is how a later test silently runs nowhere. Directories with a root of their own (`physics/`,
-    // `scene/` via `scene_test.zig`) are reached through that root's own test block.
+    // `entities/` via `store_test.zig`) are reached through that root's own test block.
     _ = @import("renderer2d/Renderer2D.zig");
     _ = @import("renderer2d/SpritePass.zig");
     _ = @import("renderer2d/BackgroundPass.zig");
@@ -111,12 +111,12 @@ test {
     _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
-    _ = @import("scene/scene.zig");
-    _ = @import("scene/serialize.zig");
+    _ = @import("entities/entities.zig");
+    _ = @import("entities/serialize.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics/physics.zig");
-    _ = @import("authoring/authoring.zig");
-    _ = @import("authoring/Components.zig");
+    _ = @import("scene/scene.zig");
+    _ = @import("scene/Components.zig");
 }

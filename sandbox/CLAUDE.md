@@ -71,8 +71,8 @@ implements.
     are recorded in `src/engine/CLAUDE.md`; re-measuring means writing a benchmark, not reviving a
     switch in the sample app.
 - **The level holds the engine's components only; what an entity means is the game's, by name.** A
-  scene holds `engine.authoring.Components` and nothing a game defines (`src/engine/CLAUDE.md`,
-  `authoring/`). The game finds the player, the five coins and the saw by the constants the build
+  scene holds `engine.scene.Components` and nothing a game defines (`src/engine/CLAUDE.md`,
+  `scene/`). The game finds the player, the five coins and the saw by the constants the build
   generates from their names (`asset_names.level_entities.player`, `coin_1`…`coin_5`, `saw`), gives
   each its `Role` — a live-only type in `Game.zig` — and turns the saw at `saw_spin_speed`, a constant
   beside it. **A reversal:** `src/game/scene_types.zig` held the game's own `role` and `spin`
@@ -118,7 +118,7 @@ implements.
   - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
     re-exported in another order.
   - **One spawn pass**, because no sprite refers to another. The two-pass recipe in
-    `src/engine/scene/scene_test.zig` is what to copy the day one does.
+    `src/engine/entities/store_test.zig` is what to copy the day one does.
   - **`level.json` is in exactly the shape `Scene.save` produces** — every field present, components
     in declaration order, sorted by uuid, no trailing newline — so an editor's first save is a no-op
     diff. It was written by a throwaway script each time the format changed (first written; then

@@ -51,7 +51,7 @@
 
 const std = @import("std");
 const utils = @import("utils");
-const scene = @import("scene.zig");
+const entities = @import("entities.zig");
 
 const EntityUuid = @import("asset").EntityUuid;
 

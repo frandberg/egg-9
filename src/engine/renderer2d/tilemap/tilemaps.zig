@@ -9,7 +9,7 @@
 //! (`backdrop_sort_order`).
 //!
 //! Cell `(x, y)` is column `x` of row `y`, row 0 at the top — the file's order — placed by the map's
-//! grid (`math.Grid`): an entity's is `scene.Transform.grid(map.cell_size)`, whose scale stretches the
+//! grid (`math.Grid`): an entity's is `entities.Transform.grid(map.cell_size)`, whose scale stretches the
 //! grid and its tiles alike, and a negative one mirrors the map.
 
 const std = @import("std");
@@ -34,7 +34,7 @@ pub const backdrop_sort_order: i16 = -1;
 /// through `assets` — loading its atlas if needed, and logging an unknown name once rather than once
 /// per cell. Caller owns the slice; it is live data to keep and `draw` each frame.
 ///
-/// `cells` is where the map lies: `scene.Transform.grid(map.cell_size)` for an entity's.
+/// `cells` is where the map lies: `entities.Transform.grid(map.cell_size)` for an entity's.
 pub fn buildQuads(
     allocator: std.mem.Allocator,
     assets: *AssetSet,

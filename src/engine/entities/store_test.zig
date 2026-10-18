@@ -8,7 +8,7 @@ const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
 const utils = @import("utils");
-const scene = @import("scene.zig");
+const entities = @import("entities.zig");
 
 const testing = std.testing;
 const EntityUuid = asset.EntityUuid;
@@ -18,16 +18,16 @@ fn uuid(n: u8) EntityUuid {
     return EntityUuid.fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
 }
 
-fn saveToString(comptime Components: type, authored: *const scene.Scene(Components)) ![]u8 {
+fn saveToString(comptime Components: type, authored: *const entities.Store(Components)) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     errdefer out.deinit();
     try authored.save(&out.writer, null);
     return out.toOwnedSlice();
 }
 
-fn loadFromString(comptime Components: type, bytes: []const u8) !scene.Scene(Components) {
+fn loadFromString(comptime Components: type, bytes: []const u8) !entities.Store(Components) {
     var reader: std.Io.Reader = .fixed(bytes);
-    return scene.Scene(Components).load(testing.allocator, &reader, null);
+    return entities.Store(Components).load(testing.allocator, &reader, null);
 }
 
 /// Small enough to write out by hand, and covering what the format has to decide: a default, a union
@@ -41,7 +41,7 @@ const Small = struct {
     tag: utils.BoundedString(8),
 };
 
-const SmallScene = scene.Scene(Small);
+const SmallScene = entities.Store(Small);
 
 // Entities are added out of uuid order and come out sorted; components come out in declaration order
 // whatever order they were added in; the reference is the target's uuid; the `void` variant is `{}`;
@@ -201,12 +201,12 @@ test "entities compare by what they hold, not by the undefined tail of a string"
     left.tag.?.bytes.buffer[6] = 'x';
     right.tag.?.bytes.buffer[6] = 'y';
     try testing.expect(!std.meta.eql(left, right));
-    try testing.expect(scene.eql(SmallScene.Entity, left, right));
+    try testing.expect(entities.eql(SmallScene.Entity, left, right));
 
     right.mode = .{ .chase = uuid(3) };
-    try testing.expect(!scene.eql(SmallScene.Entity, left, right));
+    try testing.expect(!entities.eql(SmallScene.Entity, left, right));
     right.mode = .idle;
-    try testing.expect(!scene.eql(SmallScene.Entity, left, right));
+    try testing.expect(!entities.eql(SmallScene.Entity, left, right));
 }
 
 test "copies get fresh uuids, and a reference follows its target only if the target was copied too" {
@@ -316,10 +316,10 @@ const Fat = struct {
     nested: struct { a: u8, b: struct { c: bool } },
 };
 
-const FatComponents = struct { fat: Fat, place: scene.Transform };
+const FatComponents = struct { fat: Fat, place: entities.Transform };
 
 test "every supported field kind survives a round trip" {
-    var authored = scene.Scene(FatComponents).init(testing.allocator);
+    var authored = entities.Store(FatComponents).init(testing.allocator);
     defer authored.deinit();
 
     const original = Fat{
@@ -337,7 +337,7 @@ test "every supported field kind survives a round trip" {
         .waypoints = .{ .{ .x = 1, .y = 2 }, .{ .x = 3, .y = 4 }, .{ .x = 5, .y = 6 } },
         .nested = .{ .a = 9, .b = .{ .c = true } },
     };
-    const place = scene.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25 };
+    const place = entities.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25 };
     try authored.put(uuid(8), .{ .fat = original, .place = place });
 
     const written = try saveToString(FatComponents, &authored);
@@ -358,7 +358,7 @@ const Kinds = struct {
 };
 
 test "a union component round-trips every variant" {
-    var authored = scene.Scene(Kinds).init(testing.allocator);
+    var authored = entities.Store(Kinds).init(testing.allocator);
     defer authored.deinit();
 
     try authored.put(uuid(1), .{ .kind = .marker });
@@ -398,7 +398,7 @@ test "a file from an older or newer version of the game's components still loads
 }
 
 test "a transform saved before scale existed loads at scale one" {
-    const Placed = struct { place: scene.Transform };
+    const Placed = struct { place: entities.Transform };
     var authored = try loadFromString(Placed,
         \\{"format":"egg9.scene","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"place":{"position":{"x":1,"y":2,"z":0.5},"rotation":0}}}
@@ -409,7 +409,7 @@ test "a transform saved before scale existed loads at scale one" {
 }
 
 test "a missing field with no default fails, and says which component and field" {
-    var diagnostics: scene.Diagnostics = .{};
+    var diagnostics: entities.Diagnostics = .{};
     var reader: std.Io.Reader = .fixed(
         \\{"format":"egg9.scene","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"stats":{"kept":1}}},
@@ -418,11 +418,11 @@ test "a missing field with no default fails, and says which component and field"
     );
     // The first entity is already in the scene being built when the second fails; the testing
     // allocator's leak check is what proves a failed load frees it.
-    try testing.expectError(error.MissingField, scene.Scene(Evolving).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.MissingField, entities.Store(Evolving).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.stats.kept", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(3)));
 
-    // What `Scene.loadAsset` logs, so a failure in a real file reads as a location rather than a bare
+    // What `Store.loadAsset` logs, so a failure in a real file reads as a location rather than a bare
     // error name.
     var line: [128]u8 = undefined;
     try testing.expectEqualStrings(
@@ -433,8 +433,8 @@ test "a missing field with no default fails, and says which component and field"
 
 test "diagnostics print only what they know" {
     var line: [128]u8 = undefined;
-    try testing.expectEqualStrings("", try std.fmt.bufPrint(&line, "{f}", .{scene.Diagnostics{}}));
-    try testing.expectEqualStrings("at 'components.x'", try std.fmt.bufPrint(&line, "{f}", .{scene.Diagnostics{ .path = "components.x" }}));
+    try testing.expectEqualStrings("", try std.fmt.bufPrint(&line, "{f}", .{entities.Diagnostics{}}));
+    try testing.expectEqualStrings("at 'components.x'", try std.fmt.bufPrint(&line, "{f}", .{entities.Diagnostics{ .path = "components.x" }}));
 }
 
 test "a uuid that appears twice in a file fails" {
@@ -457,12 +457,12 @@ test "something that is not a scene file of this version is rejected by name" {
 }
 
 const Named = struct {
-    name: scene.Name,
+    name: entities.Name,
     tags: utils.BoundedArray(u8, 4),
 };
 
 test "bounded strings and arrays are written as a string and as only their live items" {
-    var authored = scene.Scene(Named).init(testing.allocator);
+    var authored = entities.Store(Named).init(testing.allocator);
     defer authored.deinit();
 
     try authored.put(uuid(1), .{
@@ -500,7 +500,7 @@ const Rich = struct {
 };
 
 test "bounded containers round-trip, including text that needs escaping and references in a list" {
-    var authored = scene.Scene(Rich).init(testing.allocator);
+    var authored = entities.Store(Rich).init(testing.allocator);
     defer authored.deinit();
 
     const label = "Ångström \"quoted\" \\ ok";
@@ -521,13 +521,13 @@ test "bounded containers round-trip, including text that needs escaping and refe
 }
 
 test "text or a list longer than the field's capacity fails the load, and says which component" {
-    var diagnostics: scene.Diagnostics = .{};
+    var diagnostics: entities.Diagnostics = .{};
     var reader: std.Io.Reader = .fixed(
         \\{"format":"egg9.scene","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"name":"thirty-three bytes is one too many"}}
         \\]}
     );
-    try testing.expectError(error.CapacityExceeded, scene.Scene(Named).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.CapacityExceeded, entities.Store(Named).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.name", diagnostics.path);
 
     diagnostics = .{};
@@ -536,16 +536,16 @@ test "text or a list longer than the field's capacity fails the load, and says w
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tags":[1,2,3,4,5]}}
         \\]}
     );
-    try testing.expectError(error.CapacityExceeded, scene.Scene(Named).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.CapacityExceeded, entities.Store(Named).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.tags", diagnostics.path);
 }
 
 test "saving text that is not UTF-8 fails, and says which component" {
-    var authored = scene.Scene(Named).init(testing.allocator);
+    var authored = entities.Store(Named).init(testing.allocator);
     defer authored.deinit();
     try authored.put(uuid(1), .{ .name = try .fromText("bad \xff byte") });
 
-    var diagnostics: scene.Diagnostics = .{};
+    var diagnostics: entities.Diagnostics = .{};
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
     try testing.expectError(error.InvalidUtf8, authored.save(&out.writer, &diagnostics));

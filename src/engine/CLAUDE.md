@@ -8,10 +8,11 @@ The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZo
 controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`,
 `BackgroundPass`, `BlitPass`), its `SceneImages` and its shaders private — and under it `sprite/`,
 the `Sprite` component, `SpriteRef` and turning one into a quad, and `tilemap/`, the `Tilemap`
-component and the quads a map makes; `scene/`, authored scene data — components — and its file format;
+component and the quads a map makes; `entities/`, authored entities — components — stored and saved in
+the scene file format, generic over the set;
 `physics/`, 2D physics, with its components — `BodyDesc`, and under `tilemap/` the `TilemapCollider`
-and the merged bodies a map's solid cells make; `authoring/`, what a scene asset holds — the engine's
-components and no others — above the systems whose components it names. What runs a game is not the engine's: a game is an
+and the merged bodies a map's solid cells make; `scene/`, what a scene holds — the engine's components
+and no others — above the systems whose components it names, and what a game loads. What runs a game is not the engine's: a game is an
 app (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary,
 and `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
@@ -665,7 +666,7 @@ keeps one out: it decides something only the game can — which is why there is 
 - **A collider has its own dimensions, never the art's; the entity's authored scale applies — a
   reversal.** A sprite's drawn size is padded, trimmed, animated, and deriving a collider from it would
   let art changes move gameplay, which is why Box2D, Chipmunk and Godot give shapes their own
-  dimensions. That rule stands. What changed is that `scene.Transform` gained `scale`: this bullet used
+  dimensions. That rule stands. What changed is that `entities.Transform` gained `scale`: this bullet used
   to read "colliders ignore the body's scale", when the only scale there was the art's. An authored
   scale is a deliberate choice about the entity, so `Collider.scaled` applies it when the body is made
   (`addFromDesc`): a box per axis, a circle by its larger axis — a non-uniformly scaled circle would be
@@ -756,18 +757,24 @@ keeps one out: it decides something only the game can — which is why there is 
 - `queryPoint` returns every body containing a point, in handle order. Draw order is the caller's — the
   world has no notion of it — so an editor picking the topmost sprite sorts the hits itself.
 
-## scene/
+## entities/
 
-**An authored entity is a uuid plus components, at most one of each type.** `scene.Scene(Components)`
+**An authored entity is a uuid plus components, at most one of each type.** `entities.Store(Components)`
 holds them for a component set given as a struct type — field name for the key on disk and in every
 call (`get(id, .transform)`), field type for the component. **The set a scene asset holds is the
-engine's, `engine.authoring.Components`** (`authoring/`, below); `scene/` is the storage and the
-format, generic so its rules can be tested on sets of their own. There are **two** entity kinds, and
-`engine.scene` knows only the first:
+engine's, `scene.Components`** (`scene/`, below); `entities/` is the storage and the format, generic so
+its rules can be tested on sets of their own. There are **two** entity kinds, and `engine.entities`
+knows only the first:
 
 - **Authored** — the components: plain data, what a level file holds and what an editor edits.
 - **Live** — whatever the game plays with: a fat struct, pointers, handles into systems, caches, its
   own layout, and what each entity *means* to it. The engine never sees it.
+
+- **Named for what it holds — a rename.** This was `engine.scene`, with `Scene(Components)` its
+  generic; once the set was closed, the closed set needed a name a game would recognise, and the user
+  found `engine.authoring` meant nothing. `engine.scene` went to what a game loads, and the storage
+  under it took `entities` and `Store`. "Entities" here are always **authored** ones; live entities
+  are the game's (`SlotMap`, below).
 
 - **Components, because an editor has to know what things *are*.** The authored side used to be one
   game-defined fat struct, and an editor saw it only by reflection plus a hand-written `editorView`:
@@ -820,7 +827,7 @@ format, generic so its rules can be tested on sets of their own. There are **two
   a copied door still opens the switch it was wired to unless the switch was copied with it. All or
   nothing. The remap is `values.remapEntityUuids`, a walk over the same type vocabulary as the
   serializer.
-- **`scene.defaultValue` is a walk over authored values, beside `eql`**: a starting value for a
+- **`entities.defaultValue` is a walk over authored values, beside `eql`**: a starting value for a
   component added at run time or a union variant switched to (each field's own default, the first
   variant — `std.mem.zeroes` refuses a tagged union).
 - **What left for the editor, by the shared-library rule** (root `CLAUDE.md`): `canonicalCopy` (the
@@ -829,15 +836,15 @@ format, generic so its rules can be tested on sets of their own. There are **two
   behaviour) and `componentOfType` (a game named its own components then, and only a tool hosting any
   game found them by type; with the set closed, it is gone). Each had come here as "a walk over authored values" or "every tool needs it";
   neither made it something a game would call.
-- **`scene.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
+- **`entities.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
   `BoundedString`'s unused tail is `undefined`, so two names reading the same text could compare
   unequal — a change check, an editor's undo among them, would see an edit where there was none. `eql` compares live contents
   only and walks into containers, since `BoundedArray.eql` compares its items byte-wise too. The test
   fails against `std.meta.eql`.
 - **The engine's standard components each belong to the system that consumes them** (root
-  `CLAUDE.md`, Structure) — `scene/` holds only what every system consumes. They are: `scene.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
+  `CLAUDE.md`, Structure) — `entities/` holds only what every system consumes. They are: `entities.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to what
   the entity draws and collides with, negative to flip; it defaulted in at `{1, 1}`, so files from
-  before it load unchanged), `scene.Name` (the entity's tag — see `authoring/`), `engine.renderer2d.sprite.Sprite` (a
+  before it load unchanged), `entities.Name` (the entity's tag — see `scene/`), `engine.renderer2d.sprite.Sprite` (a
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
   `pixels_per_unit`, the entity's on top of it its `scale`), `physics.BodyDesc` (below),
   and a tilemap's two — `renderer2d.tilemap.Tilemap` and `physics.tilemap.TilemapCollider` (below).
@@ -849,7 +856,7 @@ format, generic so its rules can be tested on sets of their own. There are **two
     tilemap mirrors its grid.
 - **A scene reaches the game as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
-  turned into components with `authoring.Scene.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
+  turned into components with `scene.Scene.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
   `parse` is `load` over a fixed reader. `Scene.loadAsset` is the one-call path on top (see the
   helpers section above). The result borrows nothing from the bytes.
 - **Format version 2**: `{"uuid": …, "components": {"transform": {…}, "sprite": {…}}}`. Version 1 —
@@ -878,7 +885,7 @@ format, generic so its rules can be tested on sets of their own. There are **two
 - **Building the live world is game logic, and the engine offers no `instantiate`.** The game loads a
   `Scene`, queries it, and builds its live world. The one subtle part — reserve a live slot for every
   entity before building any, so a reference may point at an entity later in the file — is pinned by
-  `"a live world is built from a loaded scene"` in `scene_test.zig`, which fails if the reservation
+  `"a live world is built from a loaded scene"` in `store_test.zig`, which fails if the reservation
   pass is folded into the build pass. The sandbox's game (`init`) is the full working example. The
   `src/runtime/` module plays no part either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the game while building its
@@ -896,7 +903,7 @@ format, generic so its rules can be tested on sets of their own. There are **two
 - `Diagnostics` exists because a Zig error carries no payload. It records the innermost failing path
   (`components.door.opens`) and the entity's uuid. Logging the path instead was not an option: an
   `.err` log fails the very tests that check those errors.
-- **Unsupported types are compile errors naming the field path, raised where `Scene(Components)` is
+- **Unsupported types are compile errors naming the field path, raised where `Store(Components)` is
   made**, not silent skips and not at the first `save`: live handles, pointers and slices, untagged
   unions, non-exhaustive enums, tuples, and a type with only one of `jsonStringify` and
   `jsonParseFromValue` (the writer keys on one, the reader on the other). **One comptime walk,
@@ -925,11 +932,12 @@ format, generic so its rules can be tested on sets of their own. There are **two
   - **Long text — dialogue, anything translated — belongs in assets**, referenced by handle, not in
     components; so does bulk data, which is why a tilemap's cells are an asset.
 
-## authoring/
+## scene/
 
-**A scene holds the engine's components and nothing else** (`authoring/Components.zig`: `name`,
-`transform`, `sprite`, `body`, `tilemap`, `tilemap_collider`), and `authoring.Scene` is
-`scene.Scene` of exactly those. Design and what was weighed: `docs/design/closed-scene-format.md`.
+**A scene holds the engine's components and nothing else** (`scene/Components.zig`: `name`,
+`transform`, `sprite`, `body`, `tilemap`, `tilemap_collider`), and `scene.Scene` is
+`entities.Store` of exactly those. It is what a game uses — `engine.scene.Scene`, its queries — and
+was `engine.authoring` until the rename above. Design and what was weighed: `docs/design/closed-scene-format.md`.
 
 - **A reversal: the game declared its own set.** It held the engine's components beside its own
   (`Role`, `Spin`), so no tool could read a scene without the game's code, the editor carried a
@@ -938,7 +946,7 @@ format, generic so its rules can be tested on sets of their own. There are **two
   sprite and a body, and what touching it does is game code — like an ECS, where the engine's data is
   general and the logic is the game's.
 - **The set names every system's components, so it sits above them**, a directory of its own — not
-  in `scene/`, which the renderer imports for `Transform`, nor at the root, which re-exports and does
+  in `entities/`, which the renderer imports for `Transform`, nor at the root, which re-exports and does
   not define. Each component still lives with the system that consumes it.
 - **An entity's name is its tag, and the game finds entities by it**, as it finds assets: unique
   within its scene, never empty, optional. The build generates `asset_names.<scene>_entities.<name>`,
@@ -948,7 +956,7 @@ format, generic so its rules can be tested on sets of their own. There are **two
   - **`nameProblem` applies the rule to a scene in memory** — what a tool checks before writing a
     scene the build would refuse — through `asset.scene.nameProblem`, the one statement of it, which
     the build applies to the file. Tested, inverted. A compile-time check pins `asset.scene
-    .name_component` to the `scene.Name` component, so the build reads names under the right key.
+    .name_component` to the `entities.Name` component, so the build reads names under the right key.
 - **Game data that differs per entity is game code keyed by name** — the saw's spin speed in the
   sandbox. The cost, accepted: an entity placed in an editor means something only once game code
   names it. A kind of entity the game knows without listing each instance is the prefab question,
@@ -972,7 +980,7 @@ format, generic so its rules can be tested on sets of their own. There are **two
   which a tile brush writes. Inline in the scene, hundreds of cells would bury every other change in a
   diff, and two scenes sharing a ground would hold two copies.
   - The entity's `Transform` places the **centre of the top-left cell**: its grid is
-    `transform.grid(map.cell_size)` (`scene.Transform.grid`), cell `(x, y)` at `(x, -y) · cell_size`,
+    `transform.grid(map.cell_size)` (`entities.Transform.grid`), cell `(x, y)` at `(x, -y) · cell_size`,
     scaled and turned with it — row 0 at the top, the file's order. The transform's scale stretches the
     grid, its tiles (each palette entry is resolved at the map's scale) and its bodies alike. Both
     halves take that grid rather than a transform, so physics still names no scene type.

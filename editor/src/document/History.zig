@@ -123,7 +123,7 @@ pub fn History(comptime Scene: type) type {
             var it = snapshot.iterator();
             while (it.next()) |entry| {
                 const after = scene.entity(entry.key_ptr.*);
-                if (after != null and engine.scene.eql(Entity, entry.value_ptr.*, after.?)) continue;
+                if (after != null and engine.entities.eql(Entity, entry.value_ptr.*, after.?)) continue;
                 try changes.append(self.allocator, .{ .uuid = entry.key_ptr.*, .before = entry.value_ptr.*, .after = after });
             }
             for (scene.uuids()) |uuid| {
@@ -212,7 +212,7 @@ pub fn History(comptime Scene: type) type {
     };
 }
 
-const TestScene = engine.scene.Scene(struct { health: struct { hp: u8 }, tag: engine.utils.BoundedString(8) });
+const TestScene = engine.entities.Store(struct { health: struct { hp: u8 }, tag: engine.utils.BoundedString(8) });
 
 fn testUuid(n: u8) EntityUuid {
     return EntityUuid.fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
@@ -234,7 +234,7 @@ test "a deletion undone brings back the same entity, under the same uuid" {
     try history.commit(&scene);
 
     try history.undo(&scene, &tiles);
-    try std.testing.expect(engine.scene.eql(TestScene.Entity, before, scene.entity(testUuid(1)).?));
+    try std.testing.expect(engine.entities.eql(TestScene.Entity, before, scene.entity(testUuid(1)).?));
     try history.redo(&scene, &tiles);
     try std.testing.expect(!scene.contains(testUuid(1)));
 }

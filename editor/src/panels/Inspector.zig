@@ -14,8 +14,8 @@ const layout = @import("../layout.zig");
 
 const ig = imgui.ig;
 
-const Components = engine.authoring.Components;
-const Scene = engine.authoring.Scene;
+const Components = engine.scene.Components;
+const Scene = engine.scene.Scene;
 
 const Inspector = @This();
 
@@ -79,7 +79,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             const component = @field(Scene.Component, name);
             if (selectionHas(document, component) != .all and ig.selectable(comptime imgui.inspector.title(name))) {
                 for (document.selection.uuids()) |uuid| {
-                    if (!document.scene.has(uuid, component)) document.scene.add(uuid, component, engine.scene.defaultValue(T)) catch unreachable;
+                    if (!document.scene.has(uuid, component)) document.scene.add(uuid, component, engine.entities.defaultValue(T)) catch unreachable;
                 }
             }
         }
@@ -146,7 +146,7 @@ fn selectionHas(document: *Document, comptime component: Scene.Component) enum {
 /// selection is how this inspector behaves, not an operation on a scene a game would make.
 pub fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) void {
     if (comptime isLeaf(T)) {
-        if (!engine.scene.eql(T, before.*, after.*)) target.* = after.*;
+        if (!engine.entities.eql(T, before.*, after.*)) target.* = after.*;
         return;
     }
     switch (@typeInfo(T)) {
@@ -155,7 +155,7 @@ pub fn copyChanged(comptime T: type, before: *const T, after: *const T, target: 
             copyChanged(@FieldType(T, field_name), &@field(before, field_name), &@field(after, field_name), &@field(target, field_name));
         },
         .@"union" => {
-            if (engine.scene.eql(T, before.*, after.*)) return;
+            if (engine.entities.eql(T, before.*, after.*)) return;
             const tag = std.meta.activeTag(after.*);
             if (std.meta.activeTag(before.*) != tag or std.meta.activeTag(target.*) != tag) {
                 target.* = after.*;
@@ -171,7 +171,7 @@ pub fn copyChanged(comptime T: type, before: *const T, after: *const T, target: 
         .optional => |info| {
             if (before.* != null and after.* != null and target.* != null) {
                 copyChanged(info.child, &before.*.?, &after.*.?, &target.*.?);
-            } else if (!engine.scene.eql(T, before.*, after.*)) target.* = after.*;
+            } else if (!engine.entities.eql(T, before.*, after.*)) target.* = after.*;
         },
         .array => |info| for (before, after, target) |*b, *a, *t| copyChanged(info.child, b, a, t),
         else => comptime unreachable,

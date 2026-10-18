@@ -1,10 +1,10 @@
 //! The engine's standard sprite component: which sprite an authored entity draws, and its tint.
-//! Where it is drawn, turned and scaled comes from the entity's `scene.Transform`; how large the art is
+//! Where it is drawn, turned and scaled comes from the entity's `entities.Transform`; how large the art is
 //! from its atlas's `pixels_per_unit`, which belongs to the art and so is not per-entity data.
 
 const math = @import("math");
 const SpriteRef = @import("SpriteRef.zig");
-const Transform = @import("../../scene/scene.zig").Transform;
+const Transform = @import("../../entities/entities.zig").Transform;
 const Placement = @import("sprites.zig").Placement;
 
 ref: SpriteRef,

@@ -137,7 +137,7 @@ Key pieces:
   - **Scenes follow the shader pattern: `loadScene` reads, `sceneBytes` hands back bytes.** Both work
     without a GPU. Bytes, not a parsed scene, because `core` cannot see `engine.scene` and only the
     game's components say what a scene's fields are — the game calls
-    `engine.scene.Scene(Components).parse` on them. Bytes, not a `*std.Io.Reader`, because an accessor
+    `engine.scene.Scene.parse` on them. Bytes, not a `*std.Io.Reader`, because an accessor
     that may be called any number of times must not hand out a shared, stateful cursor. `parse`
     copies everything it needs, so a game can `unload` the bytes straight after; they stay resident
     otherwise, like shader code, for a re-parse or a later hot-reload.

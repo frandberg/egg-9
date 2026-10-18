@@ -128,7 +128,7 @@ automated coverage; those are verified by building and smoke-testing the sandbox
 - **A test of a file's own logic sits in that file**, usually because it needs the file's private
   declarations — `computeDrawOrder`, `packQuad`, `tileQuads`. Most unit tests are this kind; the
   exceptions are whole-format round trips that reach nothing private, which get a `*_test.zig` beside
-  the code (`scene/scene_test.zig`, `AssetManager/manager_test.zig`).
+  the code (`entities/store_test.zig`, `AssetManager/manager_test.zig`).
 - **A test that sets up real resources and checks behaviour through the public API gets its own
   file, inside the module it tests** — `src/vulkan/tests/`. These reach nothing private, so sitting
   beside the code buys nothing, and each one exercises several files at once; in place they had
@@ -233,8 +233,9 @@ piece of work is done and where new work goes. Every rule below protects that.
   and `time.zig` were added loose at the engine root; `common.zig` and seven more sat at the Vulkan
   backend's.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
-  `renderer2d/`, `physics/`, `scene/`, `camera/`, `assets/`, `authoring/` (what a scene holds: the
-  engine's components, named together above the systems that own them). A system's directory holds its
+  `renderer2d/`, `physics/`, `camera/`, `assets/`, `entities/` (authored entities: their storage and
+  file format, below the systems), `scene/` (what a scene holds: the engine's components, named
+  together above the systems that own them). A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.
@@ -553,7 +554,7 @@ and the sandbox builds its live world from one (`sandbox/assets/scenes/level.jso
 prefabs — which is also where a kind of entity a game knows without naming each instance belongs.
 
 Also done: **authored entities are components** — a uuid plus at most one component of each type
-(`scene.Scene(Components)`, format version 2), the engine's `Transform`, `Name`, `Sprite`,
+(`entities.Store(Components)` now, format version 2), the engine's `Transform`, `Name`, `Sprite`,
 `physics.BodyDesc` and `Tilemap` — at first beside a game's own, since closed to the engine's (below). It
 is not a runtime ECS: the sandbox still builds a fat live struct from it. The editor knows the
 engine's components by type and edits each under its own header, and tints became `math.Color` so a
@@ -803,7 +804,8 @@ Then the context: `Context(declaration)`, one shape for every app, reading what 
 `ctx.gpu()`, `ctx.clipboard()` and `ctx.canvas(.main)`, each a compile error where it was not
 declared — not fields that turned `void` (`src/application/CLAUDE.md`).
 
-Also done: **scenes hold only the engine's components** (`engine.authoring`;
+Also done: **scenes hold only the engine's components** (`engine.scene`, over the storage now named
+`engine.entities`;
 `docs/design/closed-scene-format.md`). A game declares no `Components`, and a scene says what is there
 while the game says what it means — a coin is a transform, a sprite and a body, and what touching it
 does is game code. An entity's name is its tag, unique within its scene, and the build generates a

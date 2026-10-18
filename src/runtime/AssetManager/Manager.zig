@@ -405,7 +405,7 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Reads a scene file's bytes. Counted, like `loadTexture`, and works without a GPU. Parsing them is the
-        /// engine's job (`engine.scene.Scene(Authored).parse`), since only the game's authored type
+        /// engine's job (`engine.entities.Store(Authored).parse`), since only the game's authored type
         /// says what the fields are — `core`, and so this loader, cannot see it.
         pub fn loadScene(self: *Self, handle: asset.SceneHandle) !void {
             const asset_handle: asset.Handle = .{ .scene = handle };

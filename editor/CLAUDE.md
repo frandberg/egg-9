@@ -28,7 +28,7 @@ integration's rules.
   Each part takes what it reads of the others on each call — a panel that edits the scene takes a
   `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits`, the
   `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game is `Game`, imported
-  where play needs it; the scene is `engine.authoring.Scene`.
+  where play needs it; the scene is `engine.scene.Scene`.
   - **Each part in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
     `document/` (`Document`, `Selection`, `History`, `clipboard`, `TileEdits`), `scene_view/`
     (`SceneView`, `SceneDrawing`, `framing`, `grid`, `handles`), `play/` (`PlaySession`,
@@ -77,7 +77,7 @@ integration's rules.
   (`application`). `application.validate` checks it, so a game that cannot be hosted fails with a
   sentence naming what it lacks; its step (`Game.declaration.time_step`) must be the editor's, a
   compile error otherwise, since the editor steps it once per update of its own. **What the editor
-  edits is not the game's**: a scene holds the engine's components only (`engine.authoring`,
+  edits is not the game's**: a scene holds the engine's components only (`engine.scene`,
   `src/engine/CLAUDE.md`), so editing needs nothing of the game — a reversal of `Game.Components`, the
   set the game declared and the editor read. Only Play needs the game. **Nothing about how to show the
   art**: that was `Game.art` once (a scale, a filter, a starting zoom) after the sandbox moved to 16 px
@@ -86,7 +86,7 @@ integration's rules.
   as the game does with nothing to be told, and it frames the scene itself (below). The sandbox's is `sandbox/src/game/root.zig`. It used to be only the components module
   (`game_scene`); the editor takes the whole game now, so it can play the scene with the game's own
   logic.
-- **The editor edits `engine.authoring.Scene` and names its components directly** (`.transform`,
+- **The editor edits `engine.scene.Scene` and names its components directly** (`.transform`,
   `.sprite`, …). It found the engine's components among a game's by type once (`components.zig`,
   `componentOfType`), with compile errors for a game missing a transform or a sprite; the set being
   the engine's, that and `SceneDrawing`'s generic parameter went. This replaced `editorView` before
@@ -99,7 +99,7 @@ integration's rules.
   character. The inspector edits a name on the primary only — never carried across a selection — and
   flags one another entity has or an empty one, rather than refusing it as it is typed, which would
   stop a name being cleared and retyped. Saving refuses a scene with a name problem
-  (`engine.authoring.nameProblem`), naming both entities. Checked by a probe: duplicates named
+  (`engine.scene.nameProblem`), naming both entities. Checked by a probe: duplicates named
   `crate_5` and `crate_6`, drops `crate` then `crate_7`, a save refused over two `coin_1`s, and a clean
   save byte-stable; the naming tests inverted.
   - **The scene is drawn, outlined and picked through `scene_view/SceneDrawing.zig`** — the editor's, moved out
@@ -132,7 +132,7 @@ integration's rules.
   engine's panels for `Transform` (X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection for what
   the game adds, so a new component or field is editable with no editor change. Closing a header
   removes the component; "Add component" lists the absent ones and fills a new one with
-  `engine.scene.defaultValue`.
+  `engine.entities.defaultValue`.
   - **The editor's own widgets are what needs the game's assets (`panels/widgets.zig`)**, handed to the
     inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a
     list with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map is picked by

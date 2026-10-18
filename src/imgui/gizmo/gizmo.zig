@@ -104,7 +104,7 @@ pub const Matrix = [16]f32;
 ///   0.72; the drag's *change* is added instead.
 /// Depth is the entity's draw order, not something a 2D handle moves. These were the editor's; they
 /// are ImGuizmo's conventions, as `matrices` is, so they live beside it.
-pub fn compose(transform: engine.scene.Transform) Matrix {
+pub fn compose(transform: engine.entities.Transform) Matrix {
     const cos = @cos(transform.rotation);
     const sin = @sin(transform.rotation);
     const sx = @abs(transform.scale.x);
@@ -119,7 +119,7 @@ pub fn compose(transform: engine.scene.Transform) Matrix {
 
 /// `before` with what `operation` changed between the matrix it was handed (`compose`) and the one it
 /// returned: x and y for a move, the rotation by the turn, the scale's magnitudes with their signs.
-pub fn apply(operation: Operation, before: engine.scene.Transform, handed: Matrix, returned: Matrix) engine.scene.Transform {
+pub fn apply(operation: Operation, before: engine.entities.Transform, handed: Matrix, returned: Matrix) engine.entities.Transform {
     var after = before;
     if (operation.translate_x or operation.translate_y) {
         if (returned[12] != handed[12]) after.position.x = returned[12];
@@ -246,7 +246,7 @@ fn turnedBy(matrix: Matrix, angle: f32) Matrix {
 const tolerance = 1e-5;
 
 test "a flip survives a turn" {
-    const before = engine.scene.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = 2 } };
+    const before = engine.entities.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = 2 } };
     const handed = compose(before);
     const after = apply(.rotate, before, handed, turnedBy(handed, 0.5));
     try std.testing.expectApproxEqAbs(@as(f32, 0.75), after.rotation, tolerance);
@@ -255,7 +255,7 @@ test "a flip survives a turn" {
 }
 
 test "a stretch keeps the sign of a flip" {
-    const before = engine.scene.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = -2, .y = 1 } };
+    const before = engine.entities.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = -2, .y = 1 } };
     const handed = compose(before);
     var returned = handed;
     // The x axis made half as long again.
@@ -268,14 +268,14 @@ test "a stretch keeps the sign of a flip" {
 }
 
 test "a turn continues past a full circle rather than wrapping" {
-    const before = engine.scene.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 7 };
+    const before = engine.entities.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 7 };
     const handed = compose(before);
     const after = apply(.rotate, before, handed, turnedBy(handed, 0.1));
     try std.testing.expectApproxEqAbs(@as(f32, 7.1), after.rotation, tolerance);
 }
 
 test "a move writes x and y, never depth" {
-    const before = engine.scene.Transform{ .position = .{ .x = 1, .y = 1, .z = 0.4 } };
+    const before = engine.entities.Transform{ .position = .{ .x = 1, .y = 1, .z = 0.4 } };
     var returned = compose(before);
     returned[12] = 3;
     returned[13] = -2;

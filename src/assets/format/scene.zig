@@ -25,7 +25,7 @@ pub const format_name = "egg9.scene";
 pub const format_version = 2;
 
 /// The component an entity's name is stored under: its tag, which the build makes a constant of.
-/// `engine.authoring` checks at compile time that its `Name` component has this key.
+/// `engine.scene` checks at compile time that its `Name` component has this key.
 pub const name_component = "name";
 
 /// A named entity, as its scene file writes it: its name, and its uuid as text.
@@ -76,7 +76,7 @@ pub const NameProblem = union(enum) {
 };
 
 /// The first thing wrong with `names`, or `null` when every name is one entity's and none is empty.
-/// The one statement of the rule: the build applies it to a scene file, `engine.authoring` to a scene
+/// The one statement of the rule: the build applies it to a scene file, `engine.scene` to a scene
 /// in memory. Quadratic, which a scene's few hundred names do not notice, and allocation-free.
 pub fn nameProblem(names: []const []const u8) ?NameProblem {
     for (names, 0..) |name, i| {

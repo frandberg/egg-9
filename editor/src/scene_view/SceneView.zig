@@ -156,7 +156,7 @@ fn place(self: *SceneView, document: *Document, label: []const u8, what: union(e
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
     if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };
-    var entity: engine.authoring.Entity = .{ .transform = .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } } };
+    var entity: engine.scene.Entity = .{ .transform = .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } } };
     switch (what) {
         .sprite => |ref| entity.sprite = .{ .ref = ref },
         // And what it collides as, naming the same map: a map is usually both, and taking the collider
@@ -444,7 +444,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
 }
 
 /// The tilemap the brush paints: the primary selection's, while painting is on and it can be painted.
-fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, transform: engine.scene.Transform } {
+fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, transform: engine.entities.Transform } {
     if (!self.brush.painting) return null;
     const primary = document.selection.primary orelse return null;
     const tilemap = document.scene.get(primary, .tilemap) orelse return null;

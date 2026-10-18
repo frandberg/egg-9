@@ -102,7 +102,7 @@ first user; any app may import it.
     type now carries. `special` is the one classifier for these, and its test fails without the `Color`
     arm.
   - **The engine's components have panels of their own**, recognised by type like the colour:
-    `scene.Transform` as position X/Y/Z, rotation in degrees and scale X/Y; `physics.BodyDesc` as kind,
+    `entities.Transform` as position X/Y/Z, rotation in degrees and scale X/Y; `physics.BodyDesc` as kind,
     shape and size, offset, sensor and one-way, with material and filtering under a collapsed
     "Advanced". Reflection showed the rotation in radians, the shape as a union with a zero-sized
     payload on every switch, and the mask as 4294967295. Switching shape now keeps the size (a circle

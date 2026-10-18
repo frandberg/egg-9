@@ -39,7 +39,7 @@ pub fn PlaySession(comptime Game: type) type {
         const Self = @This();
 
         pub const Hosted = application.Hosted(Game);
-        pub const Scene = engine.authoring.Scene;
+        pub const Scene = engine.scene.Scene;
 
         /// What the editor lends the game it plays — its own services, and where its first canvas is.
         /// What the game declared is passed on; the rest is left out of its context.
@@ -85,7 +85,7 @@ pub fn PlaySession(comptime Game: type) type {
         /// and a scene that cannot be saved refused with the error and `diagnostics` saying where. `scene`
         /// is the edited scene's handle in the registry, or `null` when it has none, and then the game
         /// loads only what was built.
-        pub fn start(self: *Self, lent: Lent, authored: *const Scene, scene: ?engine.asset.SceneHandle, diagnostics: *engine.scene.Diagnostics) !void {
+        pub fn start(self: *Self, lent: Lent, authored: *const Scene, scene: ?engine.asset.SceneHandle, diagnostics: *engine.entities.Diagnostics) !void {
             std.debug.assert(self.hosted == null);
             var out: std.Io.Writer.Allocating = .init(lent.allocator);
             defer out.deinit();
@@ -257,7 +257,7 @@ test "paused, the game does not update; a step updates it exactly once" {
     var authored = PlaySession(Counter).Scene.init(std.testing.allocator);
     defer authored.deinit();
     var session: PlaySession(Counter) = .{};
-    var diagnostics: engine.scene.Diagnostics = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
     try session.start(test_lent, &authored, null, &diagnostics);
     defer session.stop();
 
@@ -279,7 +279,7 @@ test "a scene that cannot be saved does not play, and says where" {
     _ = try authored.create(prng.random(), .{ .name = try .fromText("\xff") });
 
     var session: PlaySession(Counter) = .{};
-    var diagnostics: engine.scene.Diagnostics = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
     try std.testing.expectError(error.InvalidUtf8, session.start(test_lent, &authored, null, &diagnostics));
     try std.testing.expect(!session.playing());
     try std.testing.expectEqualStrings("components.name", diagnostics.path);

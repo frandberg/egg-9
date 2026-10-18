@@ -117,7 +117,7 @@ pub fn shaderCode(self: Assets, handle: ShaderHandle) ?Gpu.Pipeline.ShaderCode {
 
 /// Reads a scene file. Counted, like `loadTexture`, and works without a GPU — it touches none.
 ///
-/// Bytes only: parsing them into authored entities is `engine.scene.Scene(Authored).parse`,
+/// Bytes only: parsing them into authored entities is `engine.entities.Store(Authored).parse`,
 /// because only the game's authored type says what a scene's fields are, and `core` cannot
 /// see `engine`.
 pub fn loadScene(self: Assets, handle: SceneHandle) !void {

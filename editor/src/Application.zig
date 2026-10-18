@@ -260,7 +260,7 @@ fn startPlay(self: *Application) void {
         .primary = &self.view.viewport,
         .format = self.gui.canvasFormat(),
     };
-    var diagnostics: engine.scene.Diagnostics = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
     self.play.start(lent, &self.document.scene, self.editedScene(), &diagnostics) catch |err| {
         self.status.set("cannot play: {t} {f}", .{ err, diagnostics });
         return;

@@ -20,8 +20,8 @@ const Status = @import("../Status.zig");
 const math = engine.math;
 const log = std.log.scoped(.editor);
 
-const Scene = engine.authoring.Scene;
-const Entity = engine.authoring.Entity;
+const Scene = engine.scene.Scene;
+const Entity = engine.scene.Entity;
 const TilemapHandle = engine.asset.TilemapHandle;
 
 const Document = @This();
@@ -125,7 +125,7 @@ pub fn duplicateSelection(self: *Document) !void {
 
 /// Add a fragment's entities as copies, offset beside their originals, and select them.
 fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) !void {
-    var diagnostics: engine.scene.Diagnostics = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
     const copies = clipboard.paste(Scene, &self.scene, self.prng.random(), text, &diagnostics) catch |err| {
         self.status.set("cannot paste: {t} {f}", .{ err, diagnostics });
         return;
@@ -166,7 +166,7 @@ pub fn save(self: *Document) !void {
     // An edit still in progress is part of what is saved, and of the save point.
     try self.history.commit(&self.scene);
     // Two entities named alike are a scene the build refuses, so it is not written.
-    if (try engine.authoring.nameProblem(self.allocator, &self.scene)) |problem| {
+    if (try engine.scene.nameProblem(self.allocator, &self.scene)) |problem| {
         switch (problem) {
             .empty => |uuid| self.status.set("save refused: entity {f} has an empty name", .{uuid}),
             .duplicate => |pair| self.status.set("save refused: {f} and {f} are both named '{s}'", .{ pair[0], pair[1], self.scene.get(pair[0], .name).?.text() }),
@@ -175,7 +175,7 @@ pub fn save(self: *Document) !void {
     }
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
-    var diagnostics: engine.scene.Diagnostics = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
     self.scene.save(&out.writer, &diagnostics) catch |err| {
         self.status.set("save failed: {t} {f}", .{ err, diagnostics });
         return;
@@ -296,7 +296,7 @@ pub fn endStroke(self: *Document) !void {
 pub fn readScene(allocator: std.mem.Allocator, io: std.Io) !Scene {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, options.scene_path, allocator, .limited(16 << 20));
     defer allocator.free(bytes);
-    var diagnostics: engine.scene.Diagnostics = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
     return Scene.parse(allocator, bytes, &diagnostics) catch |err| {
         log.err("{s}: {t} {f}", .{ options.scene_path, err, diagnostics });
         return err;

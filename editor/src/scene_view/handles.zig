@@ -13,7 +13,7 @@ const imgui = @import("imgui_integration");
 const grid = @import("grid.zig");
 
 const math = engine.math;
-const Transform = engine.scene.Transform;
+const Transform = engine.entities.Transform;
 
 /// The handles the editor shows: W, E, R.
 pub const Operation = enum {

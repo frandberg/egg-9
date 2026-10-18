@@ -39,11 +39,12 @@ with them.
 
 ## The shape, as built
 
-- **`engine.authoring`** is the closed set: `Components` (`name`, `transform`, `sprite`, `body`,
-  `tilemap`, `tilemap_collider`) and `Scene = scene.Scene(Components)`.
+- **`engine.scene`** is the closed set: `Components` (`name`, `transform`, `sprite`, `body`,
+  `tilemap`, `tilemap_collider`) and `Scene = entities.Store(Components)`.
   - It is its own directory above the systems, because it names each system's components and
     `scene/` sits below the renderer that imports it.
-  - `scene.Scene(Components)` stays generic as the storage mechanism. Its serializer rules are tested
+  - The storage stays generic, renamed `entities.Store(Components)` when the closed set took the name
+    `engine.scene` (it was `engine.authoring` first). Its serializer rules are tested
     on component sets of their own.
 - **`Name` is the entity's tag.** It is unique within its scene, never empty, and optional.
   - The build generates `asset_names.<scene>_entities.<name>: asset.EntityUuid`, mirroring an atlas's
@@ -55,7 +56,7 @@ with them.
   - The scene envelope (`format_name`, `format_version`), with `entityNames`, which reads the envelope,
     the uuids and the names, and nothing else.
   - `nameProblem`, the one statement of the naming rule, applied by the generator to a file and by
-    `engine.authoring.nameProblem` to a scene in memory.
+    `engine.scene.nameProblem` to a scene in memory.
   - The components stay `engine.scene`'s to read.
 - **The sandbox decides meaning by name.** `Role` is a live-only type in its game. The player, the five
   coins and the saw are named constants, and the saw's spin speed is a constant in game code.

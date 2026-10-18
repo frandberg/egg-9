@@ -15,7 +15,7 @@
 //! `Scene` is kept in, as a game walking its scene does. It used to be a convention instead: tilemaps
 //! handed over before sprites, here and in a game alike, kept in step by hand.
 //!
-//! Over the engine's scene (`engine.authoring.Scene`): `Sprite` and `Tilemap` are drawn, `BodyDesc` and
+//! Over the engine's scene (`engine.scene.Scene`): `Sprite` and `Tilemap` are drawn, `BodyDesc` and
 //! `TilemapCollider` outlined and collided, each placed by its `Transform`. It found them by type among
 //! a game's own components while a game had any. Assets come from an `AssetSet` the caller passes in on
 //! each call.
@@ -25,7 +25,7 @@ const engine = @import("egg-9");
 const TileEdits = @import("../document/TileEdits.zig");
 
 const math = engine.math;
-const scene = engine.scene;
+const entities = engine.entities;
 const AssetSet = engine.AssetSet;
 const Renderer2D = engine.renderer2d.Renderer2D;
 const Sprite = engine.renderer2d.sprite.Sprite;
@@ -36,7 +36,7 @@ const EntityUuid = engine.asset.EntityUuid;
 const Tilemap = tilemaps.Tilemap;
 const TilemapCollider = physics.tilemap.TilemapCollider;
 
-const Scene = engine.authoring.Scene;
+const Scene = engine.scene.Scene;
 const TileQuery = Scene.ConstQuery(&.{ .transform, .tilemap });
 const SpriteQuery = Scene.ConstQuery(&.{ .transform, .sprite });
 
@@ -54,7 +54,7 @@ pub const SceneDrawing = struct {
 
     pub const Tiles = struct {
         component: Tilemap,
-        transform: scene.Transform,
+        transform: entities.Transform,
         quads: []Renderer2D.Quad = &.{},
         bounds: math.Transform2D = undefined,
         failure: ?anyerror = null,
@@ -64,7 +64,7 @@ pub const SceneDrawing = struct {
 
     pub const TileBodies = struct {
         component: TilemapCollider,
-        transform: scene.Transform,
+        transform: entities.Transform,
         /// Where the bodies the game would make for it collide (`physics.tilemap.bodies`).
         bodies: []physics.Placed = &.{},
         failure: ?anyerror = null,
@@ -111,8 +111,8 @@ pub const SceneDrawing = struct {
     /// Submit everything `of` draws to `renderer`, in `walk`'s order. An entity that cannot be
     /// resolved — a sprite name its atlas lacks — is skipped; `sprite` and `failure` say why.
     pub fn draw(self: *Self, of: *const Scene, assets: *AssetSet, renderer: *Renderer2D) !void {
-        var entities = walk(of);
-        while (entities.next()) |item| switch (item.kind) {
+        var walking = walk(of);
+        while (walking.next()) |item| switch (item.kind) {
             .tilemap => {
                 const tiles = try self.tilesOf(of, assets, item.uuid);
                 for (tiles.quads) |quad| try renderer.draw(quad);
@@ -138,7 +138,7 @@ pub const SceneDrawing = struct {
         const slot = try self.tiles.getOrPut(self.allocator, uuid);
         if (slot.found_existing) {
             const cached = slot.value_ptr;
-            if (cached.revision == revision and scene.eql(Tilemap, cached.component, component) and scene.eql(scene.Transform, cached.transform, transform)) return cached;
+            if (cached.revision == revision and entities.eql(Tilemap, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
             self.allocator.free(cached.quads);
         }
         slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
@@ -164,7 +164,7 @@ pub const SceneDrawing = struct {
         const slot = try self.tile_bodies.getOrPut(self.allocator, uuid);
         if (slot.found_existing) {
             const cached = slot.value_ptr;
-            if (cached.revision == revision and scene.eql(TilemapCollider, cached.component, component) and scene.eql(scene.Transform, cached.transform, transform)) return cached;
+            if (cached.revision == revision and entities.eql(TilemapCollider, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
             self.allocator.free(cached.bodies);
         }
         slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
@@ -205,8 +205,8 @@ pub const SceneDrawing = struct {
     /// every entity is drawn and not every one collides.
     pub fn pick(self: *Self, of: *const Scene, assets: *AssetSet, point: math.Vec2f) ?EntityUuid {
         var topmost: Topmost = .{};
-        var entities = walk(of);
-        while (entities.next()) |item| {
+        var walking = walk(of);
+        while (walking.next()) |item| {
             switch (item.kind) {
                 .sprite => {
                     const quad = sprite(of, assets, item.uuid) catch continue;
@@ -287,7 +287,7 @@ test "a sprite is picked over a tilemap at its depth, whichever is walked later"
 test "each kind is walked in uuid order" {
     var authored = Scene.init(std.testing.allocator);
     defer authored.deinit();
-    const transform: scene.Transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } };
+    const transform: entities.Transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } };
     const sprite: Sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = .{} } };
     const tilemap: Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a2) };
     try authored.put(testUuid(5), .{ .transform = transform, .tilemap = tilemap });
@@ -302,8 +302,8 @@ test "each kind is walked in uuid order" {
     defer sprites.deinit(std.testing.allocator);
     var maps: std.ArrayList(u8) = .empty;
     defer maps.deinit(std.testing.allocator);
-    var entities = SceneDrawing.walk(&authored);
-    while (entities.next()) |item| {
+    var walking = SceneDrawing.walk(&authored);
+    while (walking.next()) |item| {
         const list = switch (item.kind) {
             .sprite => &sprites,
             .tilemap => &maps,

@@ -11,7 +11,7 @@ const math = engine.math;
 const asset_names = @import("asset_names");
 
 /// The **authored** scene: the engine's components, and nothing of this game's.
-const Level = engine.authoring.Scene;
+const Level = engine.scene.Scene;
 const EntityUuid = engine.asset.EntityUuid;
 /// The level's named entities, generated from the scene as asset names are from the registry:
 /// renaming one in the scene breaks this build rather than losing it at run time.

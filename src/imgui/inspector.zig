@@ -8,7 +8,7 @@
 //! representation.
 //!
 //! **A type's widget comes from its type alone** — a `math.Color` gets a colour picker because it is a
-//! `Color`, a `scene.Transform` its position, angle and scale because it is a `Transform`, never
+//! `Color`, a `entities.Transform` its position, angle and scale because it is a `Transform`, never
 //! because of what a field is called. Ranges, tooltips and hiding a field would be declared on the
 //! component types themselves — the engine's, since a scene holds no others.
 //!
@@ -23,7 +23,7 @@ const utils = @import("utils");
 const engine = @import("egg-9");
 const ig = @import("dear_imgui");
 
-const Transform = engine.scene.Transform;
+const Transform = engine.entities.Transform;
 const BodyDesc = engine.physics.BodyDesc;
 
 /// An inspector whose widgets for some types are the app's own — an editor's sprite picker, which
@@ -124,7 +124,7 @@ pub fn Inspector(comptime Overrides: type) type {
                     var present = value.* != null;
                     var changed = false;
                     if (ig.checkbox("##present", &present)) {
-                        value.* = if (present) engine.scene.defaultValue(info.child) else null;
+                        value.* = if (present) engine.entities.defaultValue(info.child) else null;
                         changed = true;
                     }
                     if (value.*) |*inner| {
@@ -143,7 +143,7 @@ pub fn Inspector(comptime Overrides: type) type {
                         inline for (info.field_names, info.field_types) |field_name, FieldType| {
                             const selected = std.meta.activeTag(value.*) == @field(info.tag_type.?, field_name);
                             if (ig.selectableEx(comptime title(field_name), selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                                value.* = @unionInit(T, field_name, engine.scene.defaultValue(FieldType));
+                                value.* = @unionInit(T, field_name, engine.entities.defaultValue(FieldType));
                                 changed = true;
                             }
                         }
@@ -216,7 +216,7 @@ pub fn Inspector(comptime Overrides: type) type {
                     var present = value.* != null;
                     var changed = false;
                     if (ig.checkbox("##present", &present)) {
-                        value.* = if (present) engine.scene.defaultValue(info.child) else null;
+                        value.* = if (present) engine.entities.defaultValue(info.child) else null;
                         changed = true;
                     }
                     if (value.*) |*inner| {
@@ -591,9 +591,9 @@ test "an app's widget is used wherever its type is, not only at the top" {
     // A game's component holding a sprite two levels down, and the engine's `Sprite` holding one.
     const Pickup = struct { icon: struct { sprite: engine.renderer2d.sprite.SpriteRef, scale: f32 = 1 }, sound: ?u32 = null };
     var overrides: Overrides = .{};
-    var pickup = engine.scene.defaultValue(Pickup);
-    var sprite = engine.scene.defaultValue(engine.renderer2d.sprite.Sprite);
-    var ref = engine.scene.defaultValue(engine.renderer2d.sprite.SpriteRef);
+    var pickup = engine.entities.defaultValue(Pickup);
+    var sprite = engine.entities.defaultValue(engine.renderer2d.sprite.Sprite);
+    var ref = engine.entities.defaultValue(engine.renderer2d.sprite.SpriteRef);
     const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
     try testFrame(struct {
         fn draw(i: Inspector(Overrides), p: *Pickup, s: *engine.renderer2d.sprite.Sprite, r: *engine.renderer2d.sprite.SpriteRef) void {
@@ -621,7 +621,7 @@ test "an override may hand the fields it does not draw back to reflection" {
     // Two of the overridden type: the first drawn by the caller, so only the second is reflection's.
     const Pair = struct { first: engine.renderer2d.sprite.SpriteRef, second: engine.renderer2d.sprite.SpriteRef };
     var overrides: Overrides = .{};
-    var pair = engine.scene.defaultValue(Pair);
+    var pair = engine.entities.defaultValue(Pair);
     const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
     try testFrame(struct {
         fn draw(i: Inspector(Overrides), p: *Pair) void {
@@ -642,16 +642,16 @@ test "the built-in panels and reflection draw every engine component without an 
         sprite: engine.renderer2d.sprite.Sprite,
         tilemap: engine.renderer2d.tilemap.Tilemap,
         tilemap_collider: engine.physics.tilemap.TilemapCollider,
-        name: engine.scene.Name,
+        name: engine.entities.Name,
         list: [2]?math.Vec2f,
         choice: union(enum) { none, value: f32, nested: struct { flag: bool } },
     };
-    var value = engine.scene.defaultValue(Everything);
+    var value = engine.entities.defaultValue(Everything);
     value.body.collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
     try testFrame(struct {
         fn draw(v: *Everything) void {
             _ = editFields(Everything, v);
-            _ = editFields(engine.scene.Name, &v.name);
+            _ = editFields(engine.entities.Name, &v.name);
         }
     }.draw, .{&value});
 }

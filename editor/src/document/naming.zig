@@ -4,13 +4,13 @@
 //! asset's name, a paste or a duplicate its original's, each numbered past what is taken.
 //!
 //! The editor's, not the engine's: naming what a person adds is editing behaviour. The rule itself is
-//! the format's, checked before saving (`engine.authoring.nameProblem`).
+//! the format's, checked before saving (`engine.scene.nameProblem`).
 
 const std = @import("std");
 const engine = @import("egg-9");
 
-const Scene = engine.authoring.Scene;
-const Name = engine.scene.Name;
+const Scene = engine.scene.Scene;
+const Name = engine.entities.Name;
 const EntityUuid = engine.asset.EntityUuid;
 
 /// `wanted` as an entity may take it: `wanted` itself while no other entity has it, else its stem —
@@ -101,7 +101,7 @@ test "copies sharing a name are each numbered, and a name no other entity has is
     try std.testing.expectEqualStrings("coin_2", scene.get(testUuid(2), .name).?.text());
     try std.testing.expectEqualStrings("coin_3", scene.get(testUuid(3), .name).?.text());
     try std.testing.expectEqualStrings("saw", scene.get(testUuid(4), .name).?.text());
-    try std.testing.expectEqual(@as(?engine.authoring.NameProblem, null), try engine.authoring.nameProblem(std.testing.allocator, &scene));
+    try std.testing.expectEqual(@as(?engine.scene.NameProblem, null), try engine.scene.nameProblem(std.testing.allocator, &scene));
 }
 
 test "a long name is cut to make room for its number, and never mid-character" {
