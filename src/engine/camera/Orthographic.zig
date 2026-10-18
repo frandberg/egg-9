@@ -383,8 +383,8 @@ test "the camera reports back the transform it was given" {
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100.0 } });
     try std.testing.expectEqual(@as(f32, 0.0), camera.transform().translation.x);
 
-    // A pan is a change *to* the current transform, which is the whole reason this is readable: the
-    // sandbox used to keep its own shadow copy and push the entire thing back in.
+    // A pan is a change *to* the current transform, which is the whole reason this is readable: a
+    // caller panning used to keep its own shadow copy and push the entire thing back in.
     var panned = camera.transform();
     panned.translation.x += 3.0;
     panned.translation.y -= 1.5;

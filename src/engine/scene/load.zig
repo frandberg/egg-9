@@ -14,9 +14,9 @@ const prefab = @import("prefab.zig");
 const log = std.log.scoped(.scene);
 
 /// Load the scene `handle` and make each prefab instance in it whole (`resolveInstances`), loading
-/// each prefab it names once. What a game builds its live world from: entities as complete as if every
+/// each prefab it names once. What an app builds its live world from: entities as complete as if every
 /// component were written on each, still naming their prefab (`findInstances`). Nothing is spawned — the
-/// scene is authored data, and what each entity becomes is the game's.
+/// scene is authored data, and what each entity becomes is the app's.
 ///
 /// A failure is logged with what it is about — the field and entity for a scene, the prefab and where
 /// in it for a prefab (`Prefabs`) — since a bare `error.MissingField` is useless in a real file. Every

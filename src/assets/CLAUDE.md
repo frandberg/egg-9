@@ -42,7 +42,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   registry lists prefabs apart from levels.
 - **A scene is an asset copied as authored, and its metadata is empty on purpose.** Its components
   belong to `engine.scene`, which reads them; the asset pipeline registers, copies and names the
-  file, and the game reads it as bytes through `Assets.loadScene`/`sceneBytes`.
+  file, and an app reads it as bytes through `Assets.loadScene`/`sceneBytes`.
   - **The envelope and the entities' tags are here (`format/scene.zig`); the components are not.**
     `format_name` and `format_version` live here, so the one definition is one the build can see too,
     and `checkEnvelope` is the one check of them — the build's reader and `engine.entities`' load both
@@ -69,8 +69,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   scale that is not positive and finite (`validatePixelsPerUnit`), so the tool cannot write a registry
   the next build would choke on. Its test fails with the check removed.
 - **They say how they are sampled too: `filter`** (`linear` or `nearest`, default `linear`). Pixel
-  art is drawn `nearest` and a painting `linear`, and that is the art's, not the game's: it was a
-  setting on the renderer, so one game could not mix the two, and a second program drawing the game's
+  art is drawn `nearest` and a painting `linear`, and that is the art's, not the app's: it was a
+  setting on the renderer, so one app could not mix the two, and a second program drawing the app's
   art had to be told it. Loaded, it is `Gpu.Sampler.Filter` on `core.Assets.Atlas` and `core.Assets.Texture`.
 - **And whether they are mipped: `mipmaps`** (default `true`), for the same reason — anything a camera
   can zoom out from wants mipmaps, an image only ever shown at its own size does not, and which it is

@@ -135,7 +135,7 @@ Key pieces:
     (`Game(config)`), which became a different type under two configs that differed in anything —
     window size limits, frames in flight. Without a GPU the texture and atlas loads now fail with
     **`error.NeedsGpu`** and their accessors return `null`; the manager fills those entries
-    (`Manager.NoGpu`). A named error rather than a no-op: a game run by a GPU-less host has to know it
+    (`Manager.NoGpu`). A named error rather than a no-op: an app run by a GPU-less host has to know it
     is headless anyway — it creates renderers and is handed a device — and one that forgot would pass
     a no-op load and fail later in `resolve`, far from the cause. Headless-tested, both entries
     inverted.
@@ -154,7 +154,7 @@ Key pieces:
     components are what a scene's fields are — an app calls `engine.scene.loadAsset`, or
     `Scene.parse` on the bytes. Bytes, not a `*std.Io.Reader`, because an accessor
     that may be called any number of times must not hand out a shared, stateful cursor. `parse`
-    copies everything it needs, so a game can `unload` the bytes straight after; they stay resident
+    copies everything it needs, so an app can `unload` the bytes straight after; they stay resident
     otherwise, like shader code, for a re-parse or a later hot-reload.
   - **Tilemaps are parsed here, unlike scenes: `loadTilemap` reads and parses, `tilemap` hands back
     the parsed `*const asset.Tilemap`.** The difference is where the format lives: a tilemap's is
@@ -168,7 +168,7 @@ Key pieces:
     shared, counted asset could change under every holder, and `tilemap()`'s pointer was valid "until
     unloaded or replaced". It was judged by whether a game could reach it (it had moved off `Assets`
     so a hosted game could not), when the question was whether the mutation should exist at all. It
-    should not: **a host decides what its game sees** — as it already does for input — so the editor
+    should not: **a host decides what its app sees** — as it already does for input — so the editor
     hands its game, and its own drawing, an `Assets` over the runtime's that answers the maps it is
     painting from its own edits and forwards everything else, loads and unloads included
     (`editor/src/document/TileEdits.zig`). That second implementation is also what keeps `Assets` an
@@ -264,7 +264,7 @@ Key pieces:
     thing to build text from, since on AZERTY that `a` is the key labelled Q. Text comes from
     `char_input`. Both exist for that reason; do not collapse them.
   - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honour it
-    while a one-shot game action ignores it.
+    while a one-shot action ignores it.
   - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are **hand-written**, mirroring the
     binding's enum. The mapping switch has no `else`, so a GLFW key missing from the mapping is a
     compile error — but a key added to `core`'s enum alone compiles fine and is simply never
@@ -285,7 +285,7 @@ Key pieces:
   - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
     since a jump should fire once rather than every frame the key is held — and each over a set of
     keys (`anyDown`, `anyPressed`, `anyReleased`), for one action on several keys. The sandbox wrote
-    those three loops itself; every game with arrows *and* WASD would.
+    those three loops itself; every app with arrows *and* WASD would.
   - **`Input` is a view of an `InputState`, not an interface — a reversal.** It was a vtable of nine
     entries with one implementation, kept because a replay might want a second. A replay records the
     events and feeds them to an `InputState`, so the fold is what replays; `Input` is how its result

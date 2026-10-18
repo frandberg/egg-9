@@ -125,7 +125,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         }
 
         /// Not on `Gpu.Context`: a surface is the presentation service's, which the runtime owns
-        /// (`runtime/presentation/CanvasWindow.zig`), so a game holding the device cannot destroy or resize its
+        /// (`runtime/presentation/CanvasWindow.zig`), so an app holding the device cannot destroy or resize its
         /// host's. Waits for the device, like every destroy that frees what a frame may read.
         pub fn destroySurface(self: *VulkanBackend, surface_handle: Gpu.Surface.Handle) void {
             self.resource_manager.destroySurface(surface_handle);

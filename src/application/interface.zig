@@ -61,7 +61,7 @@ pub const Declaration = struct {
     /// Whether the app is handed the device (`Context.gpu`). An app drawing anything is; a headless one
     /// says `false`, and needs no GPU of the program's platform.
     gpu: bool,
-    /// How long one `onUpdate` step is. The app's: a game's physics is tuned to its step. Write it as
+    /// How long one `onUpdate` step is. The app's: its physics is tuned to its step. Write it as
     /// `application.hertz(60)`.
     time_step: std.Io.Duration,
     on_close: OnClose,
@@ -134,7 +134,7 @@ pub fn Context(comptime declaration: Declaration) type {
         /// A context of what a host provides, checked against the declaration: a device where the app
         /// declared one, and a clipboard where it declared a canvas. How every host builds one, so a
         /// host that forgot either fails here, at the host, rather than in the app at its first
-        /// `ctx.gpu()` — a panic inside a game for its host's mistake.
+        /// `ctx.gpu()` — a panic inside an app for its host's mistake.
         pub fn init(provided: Self) Self {
             if (comptime declaration.gpu) std.debug.assert(provided.device != null);
             if (comptime has_canvases) std.debug.assert(provided.system_clipboard != null);

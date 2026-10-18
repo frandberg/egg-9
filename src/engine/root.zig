@@ -1,8 +1,8 @@
 //! The engine's surface (root `CLAUDE.md`, Structure: a namespace mirrors the tree). Three kinds of
 //! entry and nothing else:
 //!
-//! - **the lower modules a game uses** — `math` and `utils` forwarded whole, and the part of `asset` a
-//!   game reads, curated (below) — so a game imports `egg-9` alone;
+//! - **the lower modules an app uses** — `math` and `utils` forwarded whole, and the part of `asset`
+//!   an app reads, curated (below) — so an app imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`;
 //! - **one entry per engine system**, each its directory's namespace or the one type it exists for —
@@ -16,12 +16,12 @@ const Core = @import("core");
 const asset_module = @import("asset");
 
 pub const math = @import("math");
-/// Containers and identity a game's data is built from — `SlotMap` for live entities,
+/// Containers and identity an app's data is built from — `SlotMap` for live entities,
 /// `BoundedString`/`BoundedArray` for authored fields that would otherwise be slices, `Uuid` — and
 /// `time.seconds` for per-second rates. See `src/utils/`.
 pub const utils = @import("utils");
-/// The asset vocabulary a game uses: handles, kinds and the formats it reads — atlas layouts, tilemaps,
-/// the shader and texture metadata.
+/// The asset vocabulary an app uses: handles, kinds and the formats it reads — atlas layouts,
+/// tilemaps, the shader and texture metadata.
 ///
 /// No `Manager` and no `Config`, deliberately: the loader is a *runtime* service, reached through
 /// `Context.assets`, not something an app constructs. See `src/runtime/asset_manager/`. No `Registry` or
@@ -48,8 +48,8 @@ pub const asset = struct {
 
 pub const WindowSystem = Core.WindowSystem;
 /// The polled input state an app's `onUpdate` is handed. Exported
-/// because engine APIs take it (`camera.PanZoom.update`) and a game passing it to its own functions has
-/// to name it.
+/// because engine APIs take it (`camera.PanZoom.update`) and an app passing it to its own functions
+/// has to name it.
 pub const Input = Core.Input;
 /// The fold from window events to an `Input` — what `application.Hosted` keeps for the app it runs.
 pub const InputState = Core.InputState;

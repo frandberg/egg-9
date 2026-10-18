@@ -12,12 +12,13 @@ component and the quads a map makes; `entities/`, authored entities — componen
 the scene file format, generic over the set;
 `physics/`, 2D physics, with its components — `BodyDesc`, and under `tilemap/` the `TilemapCollider`
 and the merged bodies a map's solid cells make; `scene/`, what a scene holds — the engine's components
-and no others — above the systems whose components it names, and what a game loads. What runs a game is not the engine's: a game is an
-app (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary,
-and `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
+and no others — above the systems whose components it names, and what an app loads. What runs an
+app — a game among them — is not the engine's (`src/application/`). The engine forwards `math`,
+`utils` and the `asset` vocabulary, and `core`'s interfaces, alongside its own (`root.zig`; the
+module surface, below).
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
-Game-side data in play is **live** (a live entity, the live world); data a level file holds is
+App-side data in play is **live** (a live entity, the live world); data a level file holds is
 **authored**. Keep the words apart in comments and test names: "runtime entity" reads as if entities
 belonged in `src/runtime/`, and they never do.
 
@@ -38,7 +39,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `root.zig` itself, not in a namespace file in the directory: that file would be `renderer2d.zig`
   beside `Renderer2D.zig`, which a case-insensitive disk takes for one file — writing it overwrote
   the renderer once.
-  A game wanting a different frame is a different renderer, written against the same
+  An app wanting a different frame is a different renderer, written against the same
   interface — the device's global tables, `Frame`, `CommandBuffer`. `root.zig` already exports
   `rendering = Core.rendering`, the frame-scoped recording namespace, which is one reason the
   directory is not named `rendering/`.
@@ -51,7 +52,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 - **Asset loading does not live here.** See `src/assets/CLAUDE.md` for the formats and
   `src/runtime/asset_manager/` for the loader. `engine/root.zig`'s `asset` facade re-exports the
-  vocabulary a game uses — handles, kinds, the formats it reads (atlas, tilemap, shader and texture
+  vocabulary an app uses — handles, kinds, the formats it reads (atlas, tilemap, shader and texture
   metadata) — and deliberately has no `Manager`/`Config`: the loader is a runtime service reached via
   `Context.assets`, not something an app constructs. **Nor `Registry`/`Manifest`**: the authoring and
   install formats were re-exported for the editor's registry index alone; a tool imports the `asset`
@@ -63,14 +64,14 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   duplicates became visible and went: flat `Config`/`GpuApi`/`WindowSystemApi`/`RuntimeContext`
   restated `application.*`, under neither spelling read by anything. `asset` is snake_case because
   it has no top-level fields, which is the root `CLAUDE.md`'s own test for a namespace.
-- **The root namespace mirrors the tree** (root `CLAUDE.md`, Structure): the lower modules a game
-  uses — `math` and `utils` forwarded whole, `asset` curated to what a game reads (its handles, kinds
+- **The root namespace mirrors the tree** (root `CLAUDE.md`, Structure): the lower modules an app
+  uses — `math` and `utils` forwarded whole, `asset` curated to what an app reads (its handles, kinds
   and the formats an app parses: `AtlasLayout`, `Tilemap`, shader and texture metadata); `core`'s vocabulary by its own namespaces (`Gpu`,
   `rendering`, `WindowSystem`, `Input`, `InputState`, `Assets`); and one entry per system. **A
   reduction:** it also held `Color`, `Frame`, `CommandBuffer` and `Atlas` flat beside the namespaces
   that hold them, `utils`' `SlotMap`, `SlotHandle`, `BoundedArray` and `BoundedString` loose, and
   `debug_draw` and `time` as files of its own at the root. Each is one spelling now —
-  `math.Color`, `rendering.Frame`, `Assets.Atlas`, `utils.SlotMap`, `utils.time.seconds` — so a game
+  `math.Color`, `rendering.Frame`, `Assets.Atlas`, `utils.SlotMap`, `utils.time.seconds` — so an app
   still imports `egg-9` alone and finds each thing where its module keeps it.
 
 ## camera/Orthographic.zig
@@ -363,7 +364,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 - **`renderer.lines(style)` draws lines, polylines and arrows as solid quads** stretched and turned
   (`lineQuad`, tested against its ends and `atan2`), so they are sorted, culled and blended with the
-  frame's sprites; no second pipeline. Widths are world units, right for what a game shows at its own
+  frame's sprites; no second pipeline. Widths are world units, right for what an app shows at its own
   zoom; an editor's hairline outlines are its UI's, from the same shapes. A value holding the renderer
   and a width and depth, the colour per call, because a colour per call is what the physics view's
   drawer asks for (`physics/debug_draw.zig`), and `Lines` is that drawer as it stands.
@@ -372,7 +373,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   Structure: drawing is the renderer's, and subsystems do not import sideways). Admitted by the helpers
   rule all along: the sandbox drew its contact view by hand — a white atlas texel stretched into a
   bar, its sprites re-tinted and tinted back every update, a tint field kept twice to do it — and every
-  game with physics would.
+  app with physics would.
 
 ## renderer2d/Renderer2D.zig
 
@@ -380,7 +381,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   it owns, copied to whatever output it is handed.** The chain is correct only with every clear and
   load agreeing — the background clears, the sprites load colour and clear depth, the blit samples —
   and that agreement lives here, once.
-  - **The passes are private — a reversal.** They were public, on the argument that a game wanting
+  - **The passes are private — a reversal.** They were public, on the argument that an app wanting
     two sprite passes on one depth buffer or a post-process would assemble its own chain from them.
     In practice they exist to make this frame, a public pass is a contract on its internals (the
     scene images, the clear order), and the global tables mean a different renderer needs none of
@@ -435,8 +436,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 The sandbox is the check on these: its `game/Game.zig` is meant to be engine calls plus game logic,
 and every one of these replaced code that was plumbing there (see `sandbox/CLAUDE.md`). The rule that
 admits one: **it is the same code in every app, and getting it wrong fails silently.** The rule that
-keeps one out: it decides something only the game can — which is why there is still no
-`instantiate`, and why the authored → live loop stays in game code.
+keeps one out: it decides something only the app can — which is why there is still no
+`instantiate`, and why the authored → live loop stays in app code.
 
 - **There is no window helper inside an app any more.** `WindowView` bundled a window, its surface,
   the scene images and the passes, and shrank as `Renderer2D` took the renderer's parts; once the
@@ -538,7 +539,7 @@ keeps one out: it decides something only the game can — which is why there is 
   and never creates a window or quits the process. What changed is that it no longer needs a second
   contract to say so — a declared canvas the host provides is not a window the app owns.
 - **The engine still never names the app contract**, and does not need to: nothing in the engine
-  runs an app. A game imports `egg-9` for what it builds with and `application` for what it is.
+  runs an app. An app imports `egg-9` for what it builds with and `application` for what it is.
 
 ## physics/
 
@@ -553,12 +554,12 @@ keeps one out: it decides something only the game can — which is why there is 
 - **Detection first, then dynamics on exactly those contacts.** `World(User).findContacts` reports
   every overlapping pair with a unit normal (from `a` toward `b`) and a penetration depth; it was the
   whole subsystem first, and the normal and depth are what the solver now consumes. What a contact
-  *means* beyond a push — a trigger, damage, a pickup — stays the game's call.
-- **`step(dt)` is one call by default and two public phases when the game needs a say:**
-  `predictContacts`, then `solve`. A game with a rule of its own clears `Contact.enabled` between
-  them. That is the flexibility point instead of a per-pair callback: the rule is ordinary game code
-  over an array with all of the game's state in reach, and the solver stays a plain loop. The rules
-  every game wants are **data** instead — `Kind`, `sensor`, `one_way`, layer masks — so they cost a
+  *means* beyond a push — a trigger, damage, a pickup — stays the app's call.
+- **`step(dt)` is one call by default and two public phases when the caller needs a say:**
+  `predictContacts`, then `solve`. A caller with a rule of its own clears `Contact.enabled` between
+  them. That is the flexibility point instead of a per-pair callback: the rule is ordinary app code
+  over an array with all of the app's state in reach, and the solver stays a plain loop. The rules
+  every app wants are **data** instead — `Kind`, `sensor`, `one_way`, layer masks — so they cost a
   field, not a hook.
 - **Three kinds: static, kinematic, dynamic.** A kinematic body has infinite mass *by kind* (not by
   a large density), so it pushes dynamic bodies and is never pushed. Its `velocity` means one thing:
@@ -626,7 +627,7 @@ keeps one out: it decides something only the game can — which is why there is 
   speculative contact now, so the one step of overlap that used to be possible there is gone — and is
   eventually squeezed out *backwards*. Removing either fails the test.
   - **Crush reporting is not done.** A dynamic body with opposing infinite-mass contacts is crushed;
-    what that means — the player dies, the platform stops, the crate breaks — is the game's decision,
+    what that means — the player dies, the platform stops, the crate breaks — is the app's decision,
     so the engine would report it rather than act. It waits for a moving platform to test it with.
 - **One-way bodies block only what arrives from above:** the other body on the top side, not
   rising, and penetrating no deeper than this step's fall plus four slops (a speculative contact's
@@ -664,15 +665,15 @@ keeps one out: it decides something only the game can — which is why there is 
   It found the falling-player and one-pass bugs above on its first runs. `runScenario` takes only a
   seed, the shape Zig's `--fuzz` can drive.
 - **A subsystem-local store**, per the root `CLAUDE.md`. The world keeps its own position and shape
-  per body, and the game writes positions in with `setTransform` each frame. Reading a game's entity
+  per body, and the app writes positions in with `setTransform` each frame. Reading an app's entity
   store directly would tie physics to one entity layout. `User` is what comes back with a contact —
-  the sandbox uses its entities' handles — so the game needs no reverse map. Bodies live in a
+  the sandbox uses its entities' handles — so the app needs no reverse map. Bodies live in a
   `SlotMap(.body, Body)` for the generational handles; `BodyHandle` is `SlotHandle(.body)`, so a body
   handle and an entity handle cannot be swapped. It was an `EntityStore(Body)` behind a hand-written
   `BodyHandle` and two conversions, which is what a tag on the handle type replaced.
 - **`BodyDesc` is the authored part of a body** — collider, kind, sensor, one-way, layer, mask,
   gravity scale, damping — and an entity's `body` component. Its own type rather than `Body` with
-  fields left out, because `Body` is generic over the game's `User` and an authored component cannot
+  fields left out, because `Body` is generic over the app's `User` and an authored component cannot
   be: the file is written before any live handle exists. `World.addFromDesc(desc, position, rotation,
   scale, user)` copies every field by name; its test sets each one away from its default and fails if a
   field is dropped. **`BodyDesc.placed(position, rotation, scale)`** is the same collider placed —
@@ -737,7 +738,7 @@ keeps one out: it decides something only the game can — which is why there is 
 - **Deterministic, and the order is part of the contract.** Contacts come out sorted by `(a, b)` handle
   index, independent of where bodies are in space (the sweep's own order is not). That makes the
   results reproducible, and makes "started touching" events a linear merge of two calls' results — the
-  world tracks no begin/stay/end state of its own, which would go stale the moment a game moved a body
+  world tracks no begin/stay/end state of its own, which would go stale the moment an app moved a body
   by hand. Skipping the per-bucket pair ordering fails the brute-force and the carried-order tests.
 - **Layer masks are symmetric**: a pair collides only when each body's mask has a bit of the other's
   layer, so neither side's settings can force a contact on the other.
@@ -782,23 +783,23 @@ its rules can be tested on sets of their own. There are **two** entity kinds, an
 knows only the first:
 
 - **Authored** — the components: plain data, what a level file holds and what an editor edits.
-- **Live** — whatever the game plays with: a fat struct, pointers, handles into systems, caches, its
+- **Live** — whatever the app works with: a fat struct, pointers, handles into systems, caches, its
   own layout, and what each entity *means* to it. The engine never sees it.
 
 - **Named for what it holds — a rename.** This was `engine.scene`, with `Scene(Components)` its
-  generic; once the set was closed, the closed set needed a name a game would recognise, and the user
-  found `engine.authoring` meant nothing. `engine.scene` went to what a game loads, and the storage
+  generic; once the set was closed, the closed set needed a name an app would recognise, and the user
+  found `engine.authoring` meant nothing. `engine.scene` went to what an app loads, and the storage
   under it took `entities` and `Store`. "Entities" here are always **authored** ones; live entities
-  are the game's (`SlotMap`, below).
+  are the app's (`SlotMap`, below).
 
 - **Components, because an editor has to know what things *are*.** The authored side used to be one
-  game-defined fat struct, and an editor saw it only by reflection plus a hand-written `editorView`:
+  app-defined fat struct, and an editor saw it only by reflection plus a hand-written `editorView`:
   a transform was a field named `position`, a colour a `Vec4f` the inspector guessed from the name
   `tint`, a collider an optional buried in the struct. Gizmos, colour pickers and tile brushes each
   need to recognise a *kind* of data, and a component type is that kind. The editor knows each by
   type, and since the set is the engine's, by name too.
   - **It is not a runtime ECS**, and that is deliberate: no systems, no archetypes, no iteration
-    order anyone depends on. The sandbox still builds a fat live struct from it. A game wanting an ECS
+    order anyone depends on. The sandbox still builds a fat live struct from it. An app wanting an ECS
     at run time builds that from the components the same way.
   - **One of each type per entity.** Two sprites on one entity raise "which one does the gizmo move",
     and the answer is two entities. The case that looked like it needed many — a ground of hundreds
@@ -818,14 +819,14 @@ knows only the first:
   every entity that has all of them. It walks the first named component's map and looks the rest up —
   enough for authored data, which is walked at load and by an editor per frame. `"a query yields
   exactly the entities with every wanted component"` fails if only the first is checked.
-  - **`constQuery` is the same walk through a `*const Scene`**, yielding `*const` components — what a
-    game builds its live world with, from a scene it loaded and keeps nothing pointing into. One
+  - **`constQuery` is the same walk through a `*const Scene`**, yielding `*const` components — what an
+    app builds its live world with, from a scene it loaded and keeps nothing pointing into. One
     implementation serves both, differing only in the pointer types, so the query tests cover it;
     single lookups need nothing extra, since `entity(uuid)` is already const and returns every
     component at once.
   - **A scene is kept in uuid order — the order `save` writes — however its entities and components
     were added.** Every insertion that lands out of order re-sorts that map (`keepSorted`); a file
-    loads in order already, so loading never does. The order matters because a game creating live
+    loads in order already, so loading never does. The order matters because an app creating live
     entities as it walks inherits it, and the sprite pass's stable sort makes it the tie-break
     between quads equal in depth and `sort_order`.
     - **A reversal.** Walk order was insertion order, which a loaded file happened to make uuid
@@ -836,7 +837,7 @@ knows only the first:
       removes the difference rather than converting at one of its edges. The test adds out of order
       through `put`, `add` and `replace`, and fails without each re-sort — the `add` case needed its
       own check, since a later `replace` re-sorting the map hid it.
-- **`insertCopies` adds copies of a set of entities under fresh uuids** — a group copied by a game, a
+- **`insertCopies` adds copies of a set of entities under fresh uuids** — a group copied by an app, a
   paste, a duplicate — and
   remaps references *within* the set to the copies, leaving references to anything outside it alone:
   a copied door still opens the switch it was wired to unless the switch was copied with it. All or
@@ -850,7 +851,7 @@ knows only the first:
   editor's rule), `copyChanged` (one edit carried across a multi-selection leaf by leaf — inspector
   behaviour) and `componentOfType` (a game named its own components then, and only a tool hosting any
   game found them by type; with the set closed, it is gone). Each had come here as "a walk over authored values" or "every tool needs it";
-  neither made it something a game would call.
+  neither made it something an app other than the editor would call.
 - **`entities.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
   `BoundedString`'s unused tail is `undefined`, so two names reading the same text could compare
   unequal — a change check, an editor's undo among them, would see an edit where there was none. `eql` compares live contents
@@ -869,7 +870,7 @@ knows only the first:
     one entity, which a scale handle has to land in. It flips with sign: a sprite mirrors, its trim
     offset with it (`Atlas.Sprite.transform` scales the offset by the base's signed scale), and a
     tilemap mirrors its grid.
-- **A scene reaches the game as an asset, as bytes.** Registered with
+- **A scene reaches the app as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
   turned into components with `scene.Scene.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
   `parse` is `load` over a fixed reader. `engine.scene.loadAsset` is the one-call path on top, which
@@ -882,9 +883,9 @@ knows only the first:
   diff shows only what an edit touched. Writing components in map order fails the byte-format test.
 - **Two types, not one with transient fields.** It was one type, and keeping in-play state in it
   needed `scene_transient`, a handle↔uuid translation context threaded through the serializer, a uuid
-  side table in the store and a two-pass load — all to let one struct be both the file and the game.
-  Splitting them is Handmade Hero's stored/sim entity design: compact stored entities, unpacked into
-  the form the frame works on, references remapped on the way.
+  side table in the store and a two-pass load — all to let one struct be both the file and the live
+  entity. Splitting them is Handmade Hero's stored/sim entity design: compact stored entities,
+  unpacked into the form the frame works on, references remapped on the way.
 - **Authored references are `EntityUuid`, in memory as well as on disk.** A uuid serializes as
   itself, so the serializer translates nothing, and it is what an editor needs anyway: stable across
   save, load, copy-paste, undo and prefab overrides. Live references are handles
@@ -892,25 +893,25 @@ knows only the first:
 - **A live handle in authored data is a compile error, by the handle's own declaration.** A type with
   `pub const live_only` — the sentence saying why — is refused wherever it sits, JSON hooks or not:
   `SlotHandle` declares it (live entities, physics bodies), `DistinctInt` too (every GPU and window
-  handle), and a game may mark its own types. `components.aim.owner: slot_map.SlotHandle(.entity)
+  handle), and an app may mark its own types. `components.aim.owner: slot_map.SlotHandle(.entity)
   cannot be saved in a scene — a handle into one process's SlotMap(.entity, …); authored data refers
   to entities by EntityUuid…`. Without it a handle would serialize silently as `{ index, generation }`.
   It was one type compared by identity, `T == EntityHandle`, which let every other live handle through
   and had the serializer importing the entity store.
-- **Building the live world is game logic, and the engine offers no `instantiate`.** The game loads a
+- **Building the live world is app logic, and the engine offers no `instantiate`.** The app loads a
   `Scene`, queries it, and builds its live world. The one subtle part — reserve a live slot for every
   entity before building any, so a reference may point at an entity later in the file — is pinned by
   `"a live world is built from a loaded scene"` in `store_test.zig`, which fails if the reservation
   pass is folded into the build pass. The sandbox's game (`init`) is the full working example. The
   `src/runtime/` module plays no part either way.
-- **A uuid reference that names nothing is found by whoever resolves it**: the game while building its
+- **A uuid reference that names nothing is found by whoever resolves it**: the app while building its
   live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
   reference may legitimately point outside the file once scenes link to each other.
 - **`load` returns a new `Scene`**, so a failed load returns an error and nothing else; the testing
   allocator's leak check is what proves the partly built scene is freed.
-- **Fields and components are matched by name, so the game's types can evolve under existing
+- **Fields and components are matched by name, so the app's types can evolve under existing
   files.** A field the file lacks takes its default, or fails with `error.MissingField`; a field or a
-  whole component the game no longer has is ignored, because refusing it would turn every removal into
+  whole component the app no longer has is ignored, because refusing it would turn every removal into
   a migration. A union variant the type no longer has is an error — there is nothing to fall back to.
 - **Numbers are parsed in the field's own type.** `load` asks `std.json` to keep numbers as text
   (`parse_numbers = false`), so an `f32` is parsed as an `f32` and a `u64` as a `u64`, never through
@@ -951,19 +952,19 @@ knows only the first:
 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `prefab`,
 `transform`, `sprite`, `body`, `tilemap`, `tilemap_collider`), and `scene.Scene` is
-`entities.Store` of exactly those. It is what a game uses — `engine.scene.Scene`, its queries — and
+`entities.Store` of exactly those. It is what an app uses — `engine.scene.Scene`, its queries — and
 was `engine.authoring` until the rename above. Design and what was weighed: `docs/design/closed-scene-format.md`.
 
 - **A reversal: the game declared its own set.** It held the engine's components beside its own
   (`Role`, `Spin`), so no tool could read a scene without the game's code, the editor carried a
   per-game contract to find the engine's among them, and a file's `"role": "coin"` meant nothing on
-  its own. Now a scene says what is there and the game says what it means: a coin is a transform, a
+  its own. Now a scene says what is there and the app says what it means: a coin is a transform, a
   sprite and a body, and what touching it does is game code — like an ECS, where the engine's data is
-  general and the logic is the game's.
+  general and the logic is the app's.
 - **The set names every system's components, so it sits above them**, a directory of its own — not
   in `entities/`, which the renderer imports for `Transform`, nor at the root, which re-exports and does
   not define. Each component still lives with the system that consumes it.
-- **An entity's tag is what the game finds it by**, as it finds assets: unique within its scene,
+- **An entity's tag is what the app finds it by**, as it finds assets: unique within its scene,
   never empty, optional (`entities.Tag`). The build generates `asset_names.<scene>_entities.<tag>`,
   each an `asset.EntityUuid` (`src/tools/asset_tool/CLAUDE.md`), so retagging an entity breaks the
   build of the code that named it rather than losing it at run time. It was a free label for people
@@ -976,8 +977,8 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     `entities.Store` reads and writes the tag key (`asset.scene.tag_component`) and fails with
     `error.EmptyTag` there. A compile-time check pins that key to the `entities.Tag` component, so the
     build reads tags under the right key.
-- **Game data that differs per entity is game code keyed by tag** — the saw's spin speed in the
-  sandbox. A kind of entity the game knows without naming each one is a prefab's instances, below.
+- **App data that differs per entity is app code keyed by tag** — the saw's spin speed in the
+  sandbox. A kind of entity the app knows without naming each one is a prefab's instances, below.
 - **A prefab is one entity's components without a place, as an asset** (`src/assets/CLAUDE.md`: a
   scene file of exactly one entity, `parsePrefab`). **An instance is an entity naming it**
   (`prefab: asset.PrefabHandle`), with its place and its overrides.
@@ -990,9 +991,9 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     sprite, which the editor's "Revert to prefab" undoes.
   - **The engine resolves at load** (`loadAsset`): each instance handed over whole, still naming its
     prefab, so the game finds every coin by `entity.prefab`/`findInstances` without naming one. Nothing
-    is spawned: `resolve` completes authored data, and what an entity becomes is the game's
+    is spawned: `resolve` completes authored data, and what an entity becomes is the app's
     world-building, as before. Named `resolve`, not `instantiate`, which read as the engine making live
-    entities. The alternative — the game merging instances itself — had every game write the same merge.
+    entities. The alternative — the app merging instances itself — had every app write the same merge.
   - **One resolution, `resolveInstances(into, from, *Prefabs, missing)`, for a scene loaded once and a
     scene redrawn every frame.** `Prefabs` is the cache: each prefab loaded, parsed and unloaded once,
     and a failure kept as its error and logged once. `missing` says what a prefab that cannot be had
@@ -1031,7 +1032,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   under the player, under a brush's cursor) and `bounds` (the rectangle the whole map covers, empty
   cells included, as a unit-quad transform), through a moved, turned, scaled or flipped map. **A move,
   by the root Structure section:** the grid was the tilemap file's, while drawing, collision, a brush
-  and a game all place cells — so it is the maths below them, answered once. `cellAt` and `bounds`
+  and an app all place cells — so it is the maths below them, answered once. `cellAt` and `bounds`
   were editor code first.
 - **`physics.tilemap.solidRects` merges solid cells into rectangles covering each exactly once**: the
   widest run along a row, extended down while the rows below match. Not minimal (that is hard in
@@ -1050,26 +1051,26 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   that fails without it — the whole-cell one-way case needed its own, since a plank's inset already
   stops it merging down and hid the missing check.
 - **`physics.tilemap.bodies` describes the boxes; `addBodies` adds them.** One static box per
-  rectangle, inset and one-way as its tiles are, every body carrying the game's `user` so a contact
+  rectangle, inset and one-way as its tiles are, every body carrying the app's `user` so a contact
   names the tilemap's entity, its layer, mask and friction the collider component's. `bodies` is
-  separate so an editor outlines exactly what the game collides with — it used to outline whole cells.
+  separate so an editor outlines exactly what physics collides with — it used to outline whole cells.
   Its collider is in the map's own frame and unscaled; `addFromDesc` applies the grid's scale and turn
   as for any entity.
 - **`renderer2d.tilemap.buildQuads`** resolves each palette entry once through an `AssetSet` and
   places a copy per cell — one lookup per tile kind rather than per cell, and an unknown sprite name
   logged once. Tiles are drawn at their atlas's scale (`pixels_per_unit`), like every other sprite, and
   behind whatever stands at their depth (`backdrop_sort_order`, the sprite pass's sort key). The quads
-  are live data: the game keeps them and draws them each frame. `tileQuads` is its device-free half,
+  are live data: the app keeps them and draws them each frame. `tileQuads` is its device-free half,
   and its test fails with the order left at the default.
 - **Helpers by the rule above**: every tiled game writes these, and getting them wrong fails quietly.
-  What the tilemap *means* — that the ground kills nothing and stops everything — is still the game's.
+  What the tilemap *means* — that the ground kills nothing and stops everything — is still the app's.
 - **The split was checked** by the sandbox's 120-frame body probe and its first-frame quads, both
   identical, and by the editor's brush → undo → play probe; `level.json` was migrated by a script and
   re-saved byte-identical through `Scene.save`.
 
 ## Live entities: `SlotMap`
 
-- **A game's live entities go in a `SlotMap(.entity, Live)` if it likes** — `utils`' generational
+- **An app's live entities go in a `SlotMap(.entity, Live)` if it likes** — `utils`' generational
   container, re-exported. Optional, opted into by using it, like `Renderer2D`, and never in
   `src/runtime/`: the runtime runs the loop and knows no entity type.
 - **One container, where there were three — a merge.** The engine had an `EntityStore` for live
@@ -1086,7 +1087,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   handle is stale (its value was removed) or was never issued; `take` removes a value and hands it
   back.
 - **It knows nothing about uuids or scene files.** It used to carry a uuid per slot and a uuid index,
-  for the one-type design's save; with authored data in its own `Scene`, a game that builds its world
+  for the one-type design's save; with authored data in its own `Scene`, an app that builds its world
   from one keeps its own uuid → handle map for exactly as long as it needs it — usually the length of
   the load.
 - `create(undefined)` is legitimate, and is how the live-world recipe reserves a slot before filling

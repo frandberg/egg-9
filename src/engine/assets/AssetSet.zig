@@ -9,7 +9,7 @@
 //! list by hand, with a load-once check in front of every load; this is the list.
 //!
 //! **One set for every kind.** It was `AtlasSet` for atlases and `TilemapSet` for tilemaps — the same
-//! list twice — while the sandbox counted its background textures by hand, a third copy with its own
+//! list twice — while an owner of background textures counted them by hand, a third copy with its own
 //! errdefer. The rules are the kind-independent ones the count imposes, so they are written once:
 //! - **A reference is recorded only once its load succeeded**, and given back on a later failure only
 //!   then. Unloading after a failed load would give back *another owner's* reference — the editor's,

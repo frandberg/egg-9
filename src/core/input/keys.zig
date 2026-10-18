@@ -140,7 +140,7 @@ pub const KeyAction = enum {
     press,
     release,
     /// The window system's auto-repeat while a key is held. Distinct from `press` so text entry can
-    /// honour it while a game action ignores it.
+    /// honour it while a one-shot action ignores it.
     repeat,
 };
 

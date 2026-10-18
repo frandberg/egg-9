@@ -62,7 +62,7 @@ const Loaded = union(asset.Kind) {
     shader: Gpu.Pipeline.ShaderCode,
     atlas: LoadedAtlas,
     /// The scene file as authored, owned by the manager's allocator. Kept resident until `unload`
-    /// like shader code: `Scene.parse` copies everything out, so a game done with the bytes unloads
+    /// like shader code: `Scene.parse` copies everything out, so an app done with the bytes unloads
     /// them, and one that wants to re-parse (or, later, hot-reload) keeps them.
     scene: []const u8,
     tilemap: LoadedTilemap,

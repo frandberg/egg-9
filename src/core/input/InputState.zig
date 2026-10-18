@@ -41,7 +41,7 @@ modifiers: Modifiers = .{},
 /// violent camera snap.
 cursor_seen: bool = false,
 
-/// The `Input` an app or a hosted game reads: a view of this state, valid while it is.
+/// The `Input` an app reads: a view of this state, valid while it is.
 pub fn input(self: *const InputState) Input {
     return .{ .state = self };
 }

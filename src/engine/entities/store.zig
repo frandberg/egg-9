@@ -19,7 +19,7 @@ const tag_component = asset.scene.tag_component;
 
 pub const SaveError = serialize.WriteError || std.mem.Allocator.Error || error{EmptyTag};
 
-/// A game's authored entities: an entity set keyed by uuid, and one sparse map per component type.
+/// An app's authored entities: an entity set keyed by uuid, and one sparse map per component type.
 ///
 /// `Components` is a struct type whose fields are the components: the field name is the key on disk
 /// and in every call here (`get(id, .transform)`), the field type the component. A struct rather than
@@ -164,7 +164,7 @@ pub fn Store(comptime Components: type) type {
         /// Take an entity and every component it has out of the scene.
         ///
         /// References to it elsewhere in the scene are left as they are: whether they still name
-        /// something is the game's question when it builds its live world, and an editor's when it
+        /// something is the app's question when it builds its live world, and an editor's when it
         /// deletes.
         pub fn destroy(self: *Self, uuid: EntityUuid) bool {
             inline for (names) |name| _ = @field(self.maps, name).orderedRemove(uuid);
@@ -241,7 +241,7 @@ pub fn Store(comptime Components: type) type {
         }
 
         /// `query` through a `*const Store`, yielding `*const` components: the same walk for a reader
-        /// that may not edit — a game building its live world from a scene its host lent it.
+        /// that may not edit — an app building its live world from a scene its host lent it.
         pub fn constQuery(self: *const Self, comptime wanted: []const Component) ConstQuery(wanted) {
             return .{ .scene = self };
         }
@@ -396,7 +396,7 @@ pub fn Store(comptime Components: type) type {
         ///
         /// One pass: references are uuids and are read as themselves, so there is nothing to resolve
         /// against the rest of the file. A component key `Components` does not have is ignored, by the
-        /// same rule as an unknown field: removing a component type from a game must not turn every
+        /// same rule as an unknown field: removing a component type from an app must not turn every
         /// level into a migration.
         pub fn load(allocator: std.mem.Allocator, reader: *std.Io.Reader, diagnostics: ?*Diagnostics) !Self {
             var arena_state = std.heap.ArenaAllocator.init(allocator);

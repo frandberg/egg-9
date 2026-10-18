@@ -10,9 +10,9 @@
 //!   type then differed between two configs that differed in nothing it used. One bit of the config
 //!   was being threaded through every layer above to turn a mistake no app had made into a compile
 //!   error.
-//! - Not a no-op either. The case that would want one — the same game on a platform without a GPU —
-//!   needs the game to know it is headless anyway (it creates renderers, and is handed a device), and
-//!   a game that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
+//! - Not a no-op either. The case that would want one — the same app on a platform without a GPU —
+//!   needs the app to know it is headless anyway (it creates renderers, and is handed a device), and
+//!   an app that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
 //!   The error fails at the load that should not have happened.
 //!
 //! A fat pointer. The runtime implements it (`runtime/asset_manager/manager.zig`, `Manager.assets()`) —
@@ -125,7 +125,7 @@ pub fn loadScene(self: Assets, handle: SceneHandle) !void {
 }
 
 /// A loaded scene file's bytes, or `null` if it isn't loaded. Never loads and never fails.
-/// Valid until the asset is unloaded; `Scene.parse` copies everything it needs, so a game can
+/// Valid until the asset is unloaded; `Scene.parse` copies everything it needs, so an app can
 /// unload straight after parsing.
 ///
 /// Bytes rather than a reader: an accessor that may be called any number of times must not

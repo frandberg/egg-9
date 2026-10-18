@@ -9,8 +9,8 @@ const dot = math.Vector.dot;
 
 /// A body's shape, in world units, relative to the body's position and rotation.
 ///
-/// Plain data, so it serializes in an authored scene by reflection: a game puts a `?Collider` on its
-/// authored entity type and the scene file carries it.
+/// Plain data, so it serializes in an authored scene by reflection: it is the `collider` of a `body`
+/// component (`BodyDesc`), and the scene file carries it.
 ///
 /// **Its own dimensions, never the art's.** A sprite's drawn size is padded, trimmed or animated, and
 /// deriving the collider from it would let art changes move gameplay — which is why physics engines

@@ -128,7 +128,7 @@ first user; any app may import it.
   - **`Inspector(Overrides)` lets an app supply widgets for types it knows better** — the editor's
     sprite picker knows the game's atlases, which this module cannot. `Overrides.handles(T)` is asked
     **at every level of the walk**, before the engine's panels, so the picker appears wherever a
-    `SpriteRef` is — inside the engine's `Sprite`, inside a game's own component — not only where a
+    `SpriteRef` is — inside the engine's `Sprite`, inside an app's own component — not only where a
     component is one. Asking only at the top was the obvious first version; the test fails against it.
     An override draws its own rows (`row`, `beginGroup`/`endGroup`); a `null` label means it is the
     whole of what is edited — a component under its header — and draws its rows with no group.

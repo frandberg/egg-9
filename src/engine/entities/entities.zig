@@ -8,7 +8,7 @@
 //! and `engine.scene` names the renderer's components.
 //!
 //! **Named for what it holds, not for scenes — a rename.** It was `engine.scene`, which then meant
-//! both "the storage" and, once the set was closed, "what a game loads"; the second kept the name.
+//! both "the storage" and, once the set was closed, "what an app loads"; the second kept the name.
 //!
 //! This is the authored side only, and it is **not a runtime ECS**. There are two kinds of entity,
 //! and this namespace knows only the first:
@@ -18,19 +18,19 @@
 //!   colour to pick, a tilemap to paint — where a fat struct only had field names. Entities refer to
 //!   each other by `EntityUuid`, in memory as well as on disk, so there is nothing to translate when
 //!   saving.
-//! - **Live** — whatever the game plays with: a fat struct, pointers, handles into systems, caches, a
+//! - **Live** — whatever the app works with: a fat struct, pointers, handles into systems, caches, a
 //!   layout of its own choosing, in a `SlotMap(.entity, …)` or anything else. The engine never sees it.
 //!
-//! Turning one into the other is game logic. The game loads a scene, queries it, and builds its live
+//! Turning one into the other is app logic. The app loads a scene, queries it, and builds its live
 //! world — the `src/runtime/` module plays no part, and the engine spawns nothing, because what an
-//! authored entity becomes is the decision the game exists to make. The "a live world is built from a
+//! authored entity becomes is the decision the app exists to make. The "a live world is built from a
 //! loaded scene" test in `store_test.zig` is the pattern, including the one subtle part: reserve a live
 //! slot for every entity before building any, so a reference may point at an entity later in the file.
 //!
 //! This is Handmade Hero's stored/sim entity split: compact stored entities, unpacked into the form
 //! the frame works on, references remapped on the way.
 //!
-//! A scene reaches a game as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes —
+//! A scene reaches an app as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes —
 //! `engine.scene.loadAsset` is the one-call path, which also resolves prefab instances, and `parse`
 //! here the primitive under it. Bytes because `core.Assets` cannot see this module.
 

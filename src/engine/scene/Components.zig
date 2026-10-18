@@ -1,10 +1,10 @@
 //! What an authored entity may hold: the engine's components, and no others. An entity is a uuid
-//! plus at most one of each; a scene file is these, by these names, and nothing a game defines.
+//! plus at most one of each; a scene file is these, by these names, and nothing an app defines.
 //!
 //! **The set is the engine's — a reversal.** A game declared its own (`pub const Components`, the
 //! engine's components beside its `Role` and `Spin`), so no tool could read a scene without the game's
 //! code, and the editor carried a per-game contract to find the engine's components among the game's.
-//! Now a scene says what is there and the game says what it means: a coin is a transform, a sprite and
+//! Now a scene says what is there and the app says what it means: a coin is a transform, a sprite and
 //! a body, and what touching it does is game code, which finds its coins by tag or by prefab
 //! (`asset_names.<scene>_entities`). See `docs/design/closed-scene-format.md`.
 //!

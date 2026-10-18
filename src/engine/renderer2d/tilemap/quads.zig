@@ -13,7 +13,7 @@ const Map = asset.Tilemap;
 
 /// The `Renderer2D.Quad.sort_order` of every tile: below the default 0, so a map is the backdrop to
 /// what stands at its depth — a crate on the ground, both at 0.5, is drawn over the ground whatever
-/// order the two were handed to the renderer in. A game wanting something under a map at the map's
+/// order the two were handed to the renderer in. An app wanting something under a map at the map's
 /// depth orders it lower still.
 pub const backdrop_sort_order: i16 = -1;
 

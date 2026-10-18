@@ -247,7 +247,7 @@ test "a contact the game disables between the phases is not resolved" {
     // Default path pushes it out of the 0.1 overlap...
     var copy = try world.predictContacts(dt);
     try std.testing.expectEqual(@as(usize, 1), copy.len);
-    // ...but the game says no.
+    // ...but the caller says no.
     copy[0].enabled = false;
     try world.solve(copy, dt);
     try std.testing.expectEqual(@as(f32, 0.4), world.get(handle).?.position.y);
@@ -490,8 +490,8 @@ test "a contact never pulls: a body leaving a surface keeps its speed" {
 }
 
 test "crates dropped side by side and stacked stay on the floor" {
-    // The solver on its own, no player: the baseline that says crates sinking in the sandbox came from
-    // somewhere else. Four touching crates dropped together, and a stack of three beside them.
+    // The solver on its own, no player: the baseline that says crates sinking in a full level come
+    // from somewhere else. Four touching crates dropped together, and a stack of three beside them.
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
     _ = try addFloor(&world);

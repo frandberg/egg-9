@@ -7,10 +7,10 @@ the runtime hands to an app.
 - `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc)` from the `app` module's
   `app_desc` (an `application.Desc(App)`: the platform, and the window each canvas becomes — the
   `application` module is the contract, `src/application/CLAUDE.md`) and runs it.
-  - **The fixed time step is the app's** (`Declaration.time_step`, which every app writes out): a game's physics is
-    tuned to its step. `Runtime.Desc` had the field and `main` always passed the default, so no app
-    could choose; then it was `Desc.fixed_time_step`, the program's; it is declared on the app now, so
-    the editor playing a game reads it too.
+  - **The fixed time step is the app's** (`Declaration.time_step`, which every app writes out): its
+    physics is tuned to its step. `Runtime.Desc` had the field and `main` always passed the default, so
+    no app could choose; then it was `Desc.fixed_time_step`, the program's; it is declared on the app
+    now, so the editor playing a game reads it too.
   - **It forwards the app's `std_options`** when the app's root module declares one. Only an
     executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
     root, so without the forward no app could see its own log. The editor's log panel is the reason.

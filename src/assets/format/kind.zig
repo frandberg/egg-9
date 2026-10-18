@@ -13,12 +13,12 @@ pub const Kind = enum {
     /// A sprite sheet: one page image plus named regions, in Aseprite/TexturePacker JSON. One asset
     /// rather than a texture plus a layout referencing it — see `AtlasLayout.zig`.
     atlas,
-    /// Authored entities, in `engine.scene`'s JSON format. Read by the game as bytes; see `scene.zig`.
+    /// Authored entities, in `engine.scene`'s JSON format. Read by the app as bytes; see `scene.zig`.
     scene,
     /// A grid of atlas sprites, in `Tilemap.zig`'s format. Parsed by the build and the loader alike.
     tilemap,
     /// One entity's components without a place, which a scene's entities take theirs from: a scene
-    /// file of one entity. Read by the game as bytes; see `prefab.zig`.
+    /// file of one entity. Read by the app as bytes; see `prefab.zig`.
     prefab,
 
     pub fn toString(self: Kind) []const u8 {

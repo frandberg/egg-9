@@ -6,7 +6,7 @@
 //! the frame's sprites and costs nothing to set up. A line list with its own pipeline would be thinner
 //! on the GPU and a second renderer to keep.
 //!
-//! **Widths are world units**, so a line thickens as the camera zooms in: right for what a game shows
+//! **Widths are world units**, so a line thickens as the camera zooms in: right for what an app shows
 //! at its own zoom, wrong for an editor's outline, which must stay a hairline at any zoom — the editor
 //! draws those on its UI's draw list instead, from the same shapes.
 //!
@@ -28,7 +28,7 @@ style: Style,
 pub const Style = struct {
     /// World units.
     width: f32 = 0.05,
-    /// 0 is the nearest depth a camera sees, so a line is over the game by default.
+    /// 0 is the nearest depth a camera sees, so a line is over the scene by default.
     z: f32 = 0,
 };
 

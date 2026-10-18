@@ -169,7 +169,7 @@ fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []cons
 }
 
 /// Parses a tilemap at configure time, so a malformed one fails `zig build` with the format's own
-/// error name rather than failing the game at load. The format is pure `std` (`format/Tilemap.zig`),
+/// error name rather than failing the app at load. The format is pure `std` (`format/Tilemap.zig`),
 /// which is what lets the build check it at all — unlike a scene, whose format is the engine's. The
 /// sprite names are not checked here: that needs the atlas's layout, and a tilemap names its atlas by
 /// uuid, which only the registry tool resolves.

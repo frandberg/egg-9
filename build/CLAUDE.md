@@ -128,7 +128,7 @@ second artifact-path scheme.
   nothing at runtime consumes it, unlike the registry and manifest formats. The generated file
   does `@import("asset")`, so the caller must supply that import — it is not inherited.
   - **Each scene's tagged entities are in it too** (`pub const level_entities = struct { pub const
-    player: asset.EntityUuid = … }`), so a game finds its entities as it finds its assets. Each
+    player: asset.EntityUuid = … }`), so an app finds its entities as it finds its assets. Each
     registered scene's source is a **file argument** of the `Run`, as each atlas layout is, so editing
     a scene — retagging an entity — regenerates the constants; a tag two entities share, or an empty
     one, fails the step, naming the entities. The tool reads only the envelope and the tags

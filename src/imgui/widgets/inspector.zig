@@ -2,8 +2,8 @@
 //! has some, panels of the engine's for the engine's components, reflection for the rest.
 //!
 //! The reflection is the same type walk the scene serializer does (`src/engine/scene/serialize.zig`),
-//! aimed at widgets instead of JSON — so whatever a game can put in an authored entity, an editor can
-//! edit without the game writing UI for it. The two agree on the vocabulary: `BoundedString` and
+//! aimed at widgets instead of JSON — so whatever an app can put in an authored entity, an editor can
+//! edit without the app writing UI for it. The two agree on the vocabulary: `BoundedString` and
 //! `Uuid` are recognised by type identity, unions must be tagged, and pointers have no
 //! representation.
 //!
@@ -43,7 +43,7 @@ const BodyDesc = engine.physics.BodyDesc;
 ///
 /// **Overrides are asked at every level of the walk**, before the built-in panels and before
 /// reflection, so an app's widget for a `SpriteRef` appears wherever one is — inside the engine's
-/// `Sprite`, inside a game's own component — not only where a component *is* one. Asking only at the
+/// `Sprite`, inside an app's own component — not only where a component *is* one. Asking only at the
 /// top was the obvious first version and the test fails against it.
 pub fn Inspector(comptime Overrides: type) type {
     if (Overrides != void and !(@hasDecl(Overrides, "handles") and @hasDecl(Overrides, "edit"))) {
@@ -588,7 +588,7 @@ test "an app's widget is used wherever its type is, not only at the top" {
             return false;
         }
     };
-    // A game's component holding a sprite two levels down, and the engine's `Sprite` holding one.
+    // An app's component holding a sprite two levels down, and the engine's `Sprite` holding one.
     const Pickup = struct { icon: struct { sprite: engine.renderer2d.sprite.SpriteRef, scale: f32 = 1 }, sound: ?u32 = null };
     var overrides: Overrides = .{};
     var pickup = engine.entities.defaultValue(Pickup);

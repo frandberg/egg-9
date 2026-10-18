@@ -29,7 +29,7 @@ pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics:
 ///
 /// **It completes authored data and spawns nothing**: the result is an `Entity`, what a scene file
 /// could have held written out. It is not `instantiate`, which reads as the engine making live
-/// entities; that stays the game's.
+/// entities; that stays the app's.
 ///
 /// `tag` and `prefab` are never the prefab's: a tag is one entity's, and an instance names its prefab
 /// itself.

@@ -8,14 +8,14 @@ pub const KeyAction = vocabulary.KeyAction;
 pub const MouseButton = vocabulary.MouseButton;
 pub const Modifiers = vocabulary.Modifiers;
 
-/// The polled input an app or a hosted game reads: held state, this frame's edges, the cursor and the
+/// The polled input an app reads: held state, this frame's edges, the cursor and the
 /// wheel. Read-only — `InputState` is the fold that fills it, and whoever feeds that decides what a
 /// reader sees.
 ///
 /// **A view of an `InputState`, not an interface — a reversal.** It was a vtable of nine entries with
 /// one implementation, kept on the argument that replays would want another. They do not: a replay
 /// records the event stream and feeds it to an `InputState`, so the fold is what replays and this is
-/// only how its result is read. Nine thunks stood between a game and an array index.
+/// only how its result is read. Nine thunks stood between an app and an array index.
 ///
 /// **No `setCursorMode`.** It used to forward to `WindowSystem.Context.setCursorMode`, so callers had
 /// "one place to look" — but it was a second spelling of that call, nothing used it, and it took a
@@ -42,7 +42,7 @@ pub fn wasKeyReleased(self: Input, key: Key) bool {
 }
 
 /// Whether any of `keys` is held — one action bound to several keys, arrows and WASD alike. Every
-/// game with rebindable or doubled controls writes these three loops.
+/// app with rebindable or doubled controls writes these three loops.
 pub fn anyDown(self: Input, keys: []const Key) bool {
     for (keys) |key| if (self.isKeyDown(key)) return true;
     return false;

@@ -1,4 +1,4 @@
-//! The reflective half of scene files: a game's authored entity type to JSON and back, walked at
+//! The reflective half of scene files: an app's authored entity type to JSON and back, walked at
 //! compile time.
 //!
 //! What each type becomes:
@@ -30,24 +30,24 @@
 //! nothing on disk; references to entities and assets already have types that serialize. A slice
 //! would give an entity owned memory — copying it would make two owners of the same bytes — so a
 //! string or a list is a `BoundedString`/`BoundedArray` stored inline instead. In-play state — caches,
-//! pointers into a system's own objects — has no place here at all: it belongs in the game's live
+//! pointers into a system's own objects — has no place here at all: it belongs in the app's live
 //! entity type, which the engine never sees.
 //!
 //! **A live handle is rejected too, by its own declaration**: a type with `pub const live_only` — a
 //! sentence saying why — cannot be saved, whatever else it is. `SlotHandle` declares it (live entities,
-//! physics bodies) and so does `DistinctInt` (every GPU and window handle), and a game may mark its own
-//! types the same way. Without it a handle would serialize silently as `{ index, generation }` —
+//! physics bodies) and so does `DistinctInt` (every GPU and window handle), and an app may mark its
+//! own types the same way. Without it a handle would serialize silently as `{ index, generation }` —
 //! exactly the authored/live mix-up the two kinds of reference exist to prevent. It used to be one
 //! type compared by identity (`T == EntityHandle`), which made the serializer import the entity store
 //! and let every other handle through.
 //!
-//! **Fields are matched by name**, which is what lets a game's entity type evolve under existing
+//! **Fields are matched by name**, which is what lets an app's entity type evolve under existing
 //! files: a field the file lacks takes its default (or fails with `error.MissingField` if it has
 //! none), and a field the type no longer has is ignored.
 //!
-//! **References are uuids, and resolving them is the game's job.** Nothing here translates or checks
+//! **References are uuids, and resolving them is the app's job.** Nothing here translates or checks
 //! them: a uuid is written and read as itself, and whether it names an entity that exists is found out
-//! when the game builds its live world from the scene.
+//! when the app builds its live world from the scene.
 
 const std = @import("std");
 const utils = @import("utils");
@@ -158,7 +158,7 @@ pub fn writeValue(
     // walked here, so every rule above applies inside one too.
     if (comptime isBoundedString(T)) {
         const text = value.text();
-        // A JSON string must be UTF-8, and a `BoundedString` is a byte buffer the game can fill with
+        // A JSON string must be UTF-8, and a `BoundedString` is a byte buffer the app can fill with
         // anything. Loading needs no check: `std.json` has already validated what it read.
         if (!std.unicode.utf8ValidateSlice(text)) {
             Diagnostics.note(diagnostics, path);
@@ -368,7 +368,7 @@ fn expectRefused(comptime T: type, comptime needles: []const []const u8) !void {
     }
 }
 
-/// A game's own type marked live, with JSON hooks of its own: still refused.
+/// An app's own type marked live, with JSON hooks of its own: still refused.
 const MarkedLive = struct {
     id: u32,
     pub const live_only = "a test's live type";

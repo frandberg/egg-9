@@ -46,7 +46,7 @@ fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ "atlases", basename });
 }
 
-/// Copied verbatim, like a texture: a scene is read by the game as it was authored.
+/// Copied verbatim, like a texture: a scene is read by the app as it was authored.
 fn sceneArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ "scenes", basename });
 }

@@ -1,7 +1,7 @@
 //! Generational slot maps: values behind handles that miss once their value is gone, instead of
 //! reaching whatever took its slot.
 //!
-//! **One container where there were three.** A game's live entities (`EntityStore`), the physics
+//! **One container where there were three.** An app's live entities (`EntityStore`), the physics
 //! world's bodies and the Vulkan backend's staged writes each had one, the second built on the first
 //! with conversions back and forth so its handles could be a type of their own, the third written out
 //! again by hand. A tag makes a distinct handle type without a second container: `SlotHandle(.body)`

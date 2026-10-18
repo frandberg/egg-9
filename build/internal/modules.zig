@@ -108,7 +108,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const core_import = std.Build.Module.Import{ .name = "core", .module = core };
 
     // The contract between the runtime and the program it runs. Not part of `core`, which is the
-    // vocabulary engine code and games program against: neither ever names this.
+    // vocabulary engine code and apps program against: the engine never names this, an app does.
     const application = b.addModule("application", .{
         .root_source_file = b.path("src/application/root.zig"),
         .target = target,
