@@ -10,6 +10,8 @@ const std = @import("std");
 const engine = @import("egg-9");
 const options = @import("editor_options");
 const naming = @import("naming.zig");
+const instances = @import("instances.zig");
+const Prefabs = @import("Prefabs.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig").History(Scene);
 const clipboard = @import("clipboard.zig");
@@ -33,9 +35,16 @@ system_clipboard: engine.WindowSystem.Clipboard,
 /// Where each tilemap's source is: the game's registry.
 catalog: *const Catalog,
 status: *Status,
-/// The scene being edited — the single source of truth. Every frame redraws from it, so an edit in
-/// the inspector is on screen the same frame with nothing to keep in step.
+/// The scene being edited — the single source of truth, each prefab instance as authored: its prefab,
+/// its place, its overrides. What is saved, diffed for undo and copied. Every frame redraws from it, so
+/// an edit in the inspector is on screen the same frame with nothing to keep in step.
 scene: Scene,
+/// `scene` as drawn: every instance made whole from its prefab (`instances.view`), rebuilt by
+/// `refreshView` before the viewport reads it. Never edited — an edit to it would be lost at the next
+/// rebuild — and never saved.
+resolved: Scene,
+/// The prefabs the scene's instances name, parsed once each.
+prefabs: Prefabs,
 selection: Selection = .{},
 /// Every change to the scene, for undo and redo, and whether it differs from what was saved.
 history: History,
@@ -72,10 +81,20 @@ pub fn init(
         .catalog = catalog,
         .status = status,
         .scene = scene,
+        .resolved = .init(allocator),
+        .prefabs = .init(allocator, assets),
         .history = .init(allocator),
         .tile_edits = .init(allocator, assets),
         .prng = .init(std.mem.readInt(u64, &seed, .little)),
     };
+    errdefer self.deinit();
+    try self.refreshView();
+}
+
+/// `resolved`, rebuilt from `scene` as it is now. Once a frame, before the viewport draws, picks and
+/// outlines; what reads it earlier in a frame — the inspector — sees the last frame's.
+pub fn refreshView(self: *Document) !void {
+    try instances.view(&self.scene, &self.prefabs, &self.resolved);
 }
 
 pub fn deinit(self: *Document) void {
@@ -83,6 +102,8 @@ pub fn deinit(self: *Document) void {
     self.tile_edits.deinit();
     self.selection.deinit(self.allocator);
     self.history.deinit();
+    self.resolved.deinit();
+    self.prefabs.deinit();
     self.scene.deinit();
 }
 
@@ -241,9 +262,10 @@ pub fn seedTilemaps(self: *Document) void {
     self.seedMapsOf(.tilemap_collider);
 }
 
-/// The maps named by every `component` in the scene — a drawn tilemap's, or a colliding one's.
+/// The maps named by every `component` in the scene as drawn — a drawn tilemap's, or a colliding one's,
+/// an instance's from its prefab included.
 fn seedMapsOf(self: *Document, comptime component: Scene.Component) void {
-    var maps = self.scene.constQuery(&.{component});
+    var maps = self.resolved.constQuery(&.{component});
     while (maps.next()) |item| {
         const map = @field(item, @tagName(component)).map;
         if (!self.tile_edits.known(map)) self.seedTiles(map);

@@ -31,8 +31,8 @@ pub const AssetBrowser = struct {
     pub fn show(self: *Self, catalog: *const Catalog, owned: *engine.AssetSet, gui: *imgui.Gui) void {
         defer ig.end();
         if (!ig.begin(layout.assets, null, .{})) return;
-        if (catalog.atlases.len == 0 and catalog.tilemaps.len == 0) {
-            ig.textDisabled("The registry lists no atlases or tilemaps.");
+        if (catalog.atlases.len == 0 and catalog.tilemaps.len == 0 and catalog.prefabs.len == 0) {
+            ig.textDisabled("The registry lists no atlases, tilemaps or prefabs.");
             return;
         }
 
@@ -55,6 +55,18 @@ pub const AssetBrowser = struct {
                     ig.endDragDropSource();
                 }
                 ig.setItemTooltip("Drag into the viewport to place it, or onto a tilemap's Map");
+            }
+            ig.separatorText("Prefabs");
+            for (catalog.prefabs, 0..) |entry, index| {
+                ig.pushIDInt(@intCast(catalog.tilemaps.len + index));
+                defer ig.popID();
+                _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
+                if (ig.beginDragDropSource(.{})) {
+                    imgui.payload.offer(payload_kinds.prefab, entry.handle);
+                    ig.text("%s", entry.name.ptr);
+                    ig.endDragDropSource();
+                }
+                ig.setItemTooltip("Drag into the viewport to place an instance of it");
             }
         }
         ig.endChild();

@@ -6,6 +6,7 @@ const engine = @import("egg-9");
 const utils = @import("utils");
 const imgui = @import("imgui_integration");
 const naming = @import("../document/naming.zig");
+const instances = @import("../document/instances.zig");
 const Document = @import("../document/Document.zig");
 const SceneView = @import("../scene_view/SceneView.zig");
 const Catalog = @import("../Catalog.zig");
@@ -64,6 +65,11 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                     }
                 }
                 if (component == .name) nameWarning(document, primary, value.text());
+                // An instance's own component that its prefab also has is an override: dropping it
+                // shows the prefab's again. Last, since it removes what `value` points at.
+                if (allOverride(document, component) and ig.smallButton("Revert to prefab")) {
+                    instances.revert(&document.scene, &document.prefabs, document.selection.uuids(), component);
+                }
             }
             if (!keep) for (document.selection.uuids()) |uuid| {
                 _ = document.scene.remove(uuid, component);
@@ -71,13 +77,47 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         }
     }
 
+    // What the prefab gives: shown as the game will see it, read-only, each with "Override" to make it
+    // the instance's own. Only while every selected entity is an instance of one prefab, which is what
+    // they would all be overridden from.
+    if (sharedPrefab(document)) |prefab_handle| if (document.prefabs.get(prefab_handle)) |prefab| {
+        var title: [64:0]u8 = undefined;
+        const prefab_name = if (Catalog.find(Catalog.Prefab, catalog.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
+        const heading: [:0]const u8 = std.fmt.bufPrintSentinel(&title, "From {s}", .{prefab_name}, 0) catch "From its prefab";
+        ig.separatorText(heading.ptr);
+        inline for (info.field_names, info.field_types) |name, T| {
+            const component = @field(Scene.Component, name);
+            if (comptime component != .name and component != .prefab) {
+                if (allFromPrefab(document, component)) {
+                    ig.pushID("from_prefab_" ++ name);
+                    defer ig.popID();
+                    if (ig.collapsingHeader(comptime imgui.inspector.title(name), .{})) {
+                        var shown = @field(prefab, name).?;
+                        ig.beginDisabled(true);
+                        _ = inspector.editFields(T, &shown);
+                        ig.endDisabled();
+                    }
+                    if (ig.smallButton("Override")) {
+                        instances.override(&document.scene, &document.prefabs, document.selection.uuids(), component) catch |err| {
+                            document.status.set("cannot override {s}: {t}", .{ name, err });
+                        };
+                    }
+                }
+            }
+        }
+    };
+
     ig.separator();
     // What some selected entity lacks; adding it gives each that lacks it the default.
     if (ig.beginCombo("##add", "Add component", .{})) {
         defer ig.endCombo();
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
-            if (selectionHas(document, component) != .all and ig.selectable(comptime imgui.inspector.title(name))) {
+            // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
+            // placing a prefab.
+            if (component != .prefab and selectionHas(document, component) != .all and !allFromPrefab(document, component) and
+                ig.selectable(comptime imgui.inspector.title(name)))
+            {
                 for (document.selection.uuids()) |uuid| {
                     if (!document.scene.has(uuid, component)) document.scene.add(uuid, component, engine.entities.defaultValue(T)) catch unreachable;
                 }
@@ -96,12 +136,13 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
 
     // A name the atlas lacks — from an older export, or typed into the file — would otherwise show only
     // as the sprite vanishing from the viewport.
-    if (document.scene.has(primary, .transform) and document.scene.has(primary, .sprite)) {
-        if (SceneView.Drawing.sprite(&document.scene, owned, primary)) |_| {} else |err| {
+    // As drawn: an instance's sprite may be its prefab's.
+    if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
+        if (SceneView.Drawing.sprite(&document.resolved, owned, primary)) |_| {} else |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
         }
     }
-    if (document.scene.has(primary, .tilemap) and document.scene.has(primary, .transform)) {
+    if (document.resolved.has(primary, .tilemap) and document.resolved.has(primary, .transform)) {
         if (view.drawing.failure(primary)) |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw tilemap: %s", @errorName(err).ptr);
         }
@@ -120,6 +161,35 @@ fn nameWarning(document: *Document, primary: engine.asset.EntityUuid, name: []co
     else
         return;
     ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "%s", why.ptr);
+}
+
+/// The prefab every selected entity is an instance of, or `null` when they are not all of one.
+fn sharedPrefab(document: *Document) ?engine.asset.PrefabHandle {
+    var shared: ?engine.asset.PrefabHandle = null;
+    for (document.selection.uuids()) |uuid| {
+        const handle = (document.scene.get(uuid, .prefab) orelse return null).*;
+        if (shared) |first| if (!first.eql(handle)) return null;
+        shared = handle;
+    }
+    return shared;
+}
+
+/// Whether `component` comes from the prefab on every selected entity.
+fn allFromPrefab(document: *Document, comptime component: Scene.Component) bool {
+    if (document.selection.count() == 0) return false;
+    for (document.selection.uuids()) |uuid| {
+        if (!instances.fromPrefab(&document.scene, &document.prefabs, uuid, component)) return false;
+    }
+    return true;
+}
+
+/// Whether `component` is an override of the prefab's on every selected entity.
+fn allOverride(document: *Document, comptime component: Scene.Component) bool {
+    if (document.selection.count() == 0) return false;
+    for (document.selection.uuids()) |uuid| {
+        if (!instances.overrides(&document.scene, &document.prefabs, uuid, component)) return false;
+    }
+    return true;
 }
 
 /// Whether every selected entity has `component`, some do, or none.

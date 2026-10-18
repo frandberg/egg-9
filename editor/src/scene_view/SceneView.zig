@@ -121,6 +121,10 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
             const entry = Catalog.find(Catalog.Tilemap, catalog.tilemaps, map);
             try self.place(document, if (entry) |found| found.name else "tilemap", .{ .tilemap = map });
         }
+        if (imgui.payload.accept(engine.asset.PrefabHandle, payload_kinds.prefab)) |prefab| {
+            const entry = Catalog.find(Catalog.Prefab, catalog.prefabs, prefab);
+            try self.place(document, if (entry) |found| found.name else "prefab", .{ .prefab = prefab });
+        }
     }
 
     // The scene, redrawn from the authored data every frame. Recorded here, while the window is current,
@@ -128,8 +132,11 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
     // handles on top, then the selection box.
     const draw_list = ig.getWindowDrawList().?;
     if (self.show_grid) self.drawGrid(draw_list);
+    // Every instance made whole from its prefab, as the game will load it: what is drawn, picked and
+    // outlined. Edits go to `document.scene`, as authored.
+    try document.refreshView();
     document.seedTilemaps();
-    try self.drawing.draw(&document.scene, owned, &self.renderer);
+    try self.drawing.draw(&document.resolved, owned, &self.renderer);
     // Once, as soon as there is a size to fit to, and after the draw has loaded what the bounds need.
     if (!self.framed and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
         self.frameScene(document, owned);
@@ -152,7 +159,7 @@ pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
 /// named after it (`Document.add` numbers the name if it is taken), and selected. Depth 0, the nearest a camera sees, so whatever is dropped is in front
 /// of what is there and seen.
-fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.renderer2d.sprite.SpriteRef, tilemap: engine.asset.TilemapHandle }) !void {
+fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.renderer2d.sprite.SpriteRef, tilemap: engine.asset.TilemapHandle, prefab: engine.asset.PrefabHandle }) !void {
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
     if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };
@@ -165,6 +172,8 @@ fn place(self: *SceneView, document: *Document, label: []const u8, what: union(e
             entity.tilemap = .{ .map = map };
             entity.tilemap_collider = .{ .map = map };
         },
+        // An instance: its place, and everything else its prefab's until overridden.
+        .prefab => |prefab| entity.prefab = prefab,
     }
     try document.add(entity, label);
 }
@@ -287,13 +296,13 @@ pub fn frameSelection(self: *SceneView, document: *Document, owned: *engine.Asse
 /// scene stays at `default_scale`.
 fn frameScene(self: *SceneView, document: *Document, owned: *engine.AssetSet) void {
     var bounds = math.AABB2f.empty;
-    var entities = Drawing.walk(&document.scene);
+    var entities = Drawing.walk(&document.resolved);
     while (entities.next()) |item| bounds = self.extendByDrawn(bounds, document, owned, item.uuid);
     framing.frame(&self.camera, self.viewport.size, bounds, .fit, self.camera_control.zoom_range);
 }
 
 fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, owned: *engine.AssetSet, uuid: EntityUuid) math.AABB2f {
-    const drawn = self.drawing.bounds(&document.scene, owned, uuid) orelse return bounds;
+    const drawn = self.drawing.bounds(&document.resolved, owned, uuid) orelse return bounds;
     var extended = bounds;
     for (drawn.corners()) |corner| extended = extended.extend(corner);
     return extended;
@@ -304,15 +313,15 @@ fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, own
 fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, owned: *engine.AssetSet) !void {
     var shapes: std.ArrayList(engine.physics.Placed) = .empty;
     defer shapes.deinit(self.allocator);
-    var entities = Drawing.walk(&document.scene);
+    var entities = Drawing.walk(&document.resolved);
     while (entities.next()) |item| {
         const selected = document.selection.contains(item.uuid);
-        if (selected) if (self.drawing.bounds(&document.scene, owned, item.uuid)) |drawn| {
+        if (selected) if (self.drawing.bounds(&document.resolved, owned, item.uuid)) |drawn| {
             self.outline(draw_list, &drawn.corners(), theme.selection, outlineWidth(document, item.uuid));
         };
         if (!self.show_colliders) continue;
         shapes.clearRetainingCapacity();
-        try self.drawing.colliders(&document.scene, owned, item.uuid, &shapes);
+        try self.drawing.colliders(&document.resolved, owned, item.uuid, &shapes);
         const colour: u32 = if (selected) theme.collider_selected else theme.collider;
         // The shapes' own outlines (`Placed.outline`), so the editor traces what the narrow phase
         // tests, as a game's debug view does — drawn here as hairlines at any zoom.
@@ -388,9 +397,9 @@ fn inBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math
     const max = math.Vec2f{ .x = @max(a.x, b.x), .y = @max(a.y, b.y) };
     var found: std.ArrayList(EntityUuid) = .empty;
     errdefer found.deinit(self.allocator);
-    var entities = Drawing.walk(&document.scene);
+    var entities = Drawing.walk(&document.resolved);
     while (entities.next()) |item| {
-        const drawn = self.drawing.bounds(&document.scene, owned, item.uuid) orelse continue;
+        const drawn = self.drawing.bounds(&document.resolved, owned, item.uuid) orelse continue;
         if (insideBox(self.toScreen(.{ .x = drawn.translation.x, .y = drawn.translation.y }), min, max)) try found.append(self.allocator, item.uuid);
     }
     return found.toOwnedSlice(self.allocator);
@@ -406,7 +415,7 @@ fn insideBox(point: ig.Vec2, min: math.Vec2f, max: math.Vec2f) bool {
 /// and selecting it by its gaps would be a game of finding a tile.
 fn pick(self: *SceneView, document: *Document, owned: *engine.AssetSet, cursor: math.Vec2f) ?EntityUuid {
     const world = self.camera.screenToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
-    return self.drawing.pick(&document.scene, owned, world);
+    return self.drawing.pick(&document.resolved, owned, world);
 }
 
 /// The tile brush, on the primary selection's tilemap: the cell under the cursor outlined, a left drag
@@ -447,7 +456,8 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
 fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, transform: engine.entities.Transform } {
     if (!self.brush.painting) return null;
     const primary = document.selection.primary orelse return null;
-    const tilemap = document.scene.get(primary, .tilemap) orelse return null;
+    // The map as drawn — an instance's may be its prefab's — at the place as authored.
+    const tilemap = document.resolved.get(primary, .tilemap) orelse return null;
     const transform = document.scene.get(primary, .transform) orelse return null;
     if (document.tile_edits.get(tilemap.map) == null) return null;
     return .{ .tilemap = tilemap.*, .transform = transform.* };

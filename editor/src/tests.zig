@@ -14,6 +14,7 @@ test {
     _ = @import("document/TileEdits.zig");
     _ = @import("scene_view/SceneDrawing.zig");
     _ = @import("document/naming.zig");
+    _ = @import("document/instances.zig");
     _ = @import("play/PlaySession.zig");
     _ = @import("play/ServedScene.zig");
     _ = @import("panels/Inspector.zig");

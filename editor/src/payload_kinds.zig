@@ -8,3 +8,5 @@
 pub const sprite = "EGG9_SPRITE";
 /// An `asset.TilemapHandle`.
 pub const tilemap = "EGG9_TILEMAP";
+/// An `asset.PrefabHandle`.
+pub const prefab = "EGG9_PREFAB";

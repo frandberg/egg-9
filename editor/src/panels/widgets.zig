@@ -38,7 +38,8 @@ pub const Widgets = struct {
 
     pub fn handles(comptime T: type) bool {
         return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
-            T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider;
+            T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider or
+            T == engine.asset.PrefabHandle;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -49,6 +50,7 @@ pub const Widgets = struct {
             engine.renderer2d.sprite.SpriteRef => self.spriteRef(value),
             engine.renderer2d.tilemap.Tilemap => self.tilemap(value),
             engine.physics.tilemap.TilemapCollider => self.tilemapCollider(value),
+            engine.asset.PrefabHandle => self.prefabPicker(value),
             else => comptime unreachable,
         };
     }
@@ -146,6 +148,33 @@ pub const Widgets = struct {
         inspector.row("Friction");
         changed = ig.dragFloatEx("##friction", &value.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
         changed = inspector.editOtherFields(engine.physics.tilemap.TilemapCollider, value, &.{ "map", "friction" }) or changed;
+        return changed;
+    }
+
+    /// The prefab an instance is of, picked from the registry's or dropped from the Assets panel. A
+    /// handle the registry lacks is shown as its uuid.
+    fn prefabPicker(self: *Self, prefab: *engine.asset.PrefabHandle) bool {
+        var changed = false;
+        inspector.row("Prefab");
+        var uuid_text: [37]u8 = undefined;
+        const entry = Catalog.find(Catalog.Prefab, self.catalog.prefabs, prefab.*);
+        if (ig.beginCombo("##prefab", if (entry) |found| found.name else uuidText(&uuid_text, prefab.*), .{})) {
+            defer ig.endCombo();
+            for (self.catalog.prefabs) |candidate| {
+                const selected = candidate.handle.eql(prefab.*);
+                if (ig.selectableEx(candidate.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
+                    prefab.* = candidate.handle;
+                    changed = true;
+                }
+            }
+        }
+        if (ig.beginDragDropTarget()) {
+            defer ig.endDragDropTarget();
+            if (imgui.payload.accept(engine.asset.PrefabHandle, payload_kinds.prefab)) |dropped| {
+                prefab.* = dropped;
+                changed = true;
+            }
+        }
         return changed;
     }
 

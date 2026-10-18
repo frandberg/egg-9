@@ -135,7 +135,9 @@ fn resolveInstances(allocator: std.mem.Allocator, assets: core.Assets, of: *Scen
     }
 }
 
-fn loadPrefab(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.PrefabHandle) !Entity {
+/// The prefab `handle`'s one entity, loaded, parsed and unloaded — what `loadAsset` resolves with, and
+/// what an editor drawing instances caches. A failure is logged with the prefab and where in it.
+pub fn loadPrefab(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.PrefabHandle) !Entity {
     try assets.loadPrefab(handle);
     defer assets.unload(.{ .prefab = handle });
     const bytes = assets.prefabBytes(handle) orelse return error.AssetNotLoaded;
