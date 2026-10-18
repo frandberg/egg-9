@@ -19,7 +19,6 @@ pub const Declaration = interface.Declaration;
 pub const declarationOf = interface.declarationOf;
 pub const hertz = interface.hertz;
 pub const CanvasName = interface.CanvasName;
-pub const hasCanvases = interface.hasCanvases;
 /// What an app is handed in `onInit`.
 pub const Context = interface.Context;
 /// What `onUpdate` asks of the app's host.

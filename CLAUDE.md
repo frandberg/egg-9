@@ -799,6 +799,9 @@ window's title and size moved from the app to its program: `application.Desc(App
 plus one window per canvas, and the editor sizes a game's panels itself. Checked by the 120-frame body
 probe (byte-identical), the editor probes for play, an unsaved edit reaching the game and the close
 guard, a temporary second canvas (two windows, two panels at 640×360), and each new test inverted.
+Then the context: `Context(declaration)`, one shape for every app, reading what was declared through
+`ctx.gpu()`, `ctx.clipboard()` and `ctx.canvas(.main)`, each a compile error where it was not
+declared — not fields that turned `void` (`src/application/CLAUDE.md`).
 
 Also done: **scenes hold only the engine's components** (`engine.authoring`;
 `docs/design/closed-scene-format.md`). A game declares no `Components`, and a scene says what is there

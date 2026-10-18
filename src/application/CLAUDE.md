@@ -2,7 +2,7 @@
 
 Module `application`: the contract between an app and whatever runs it. **What an app declares**:
 a `Declaration`, on its own type — its canvases, whether it takes the device, its step, what closing
-means. **What it is handed**: `Context(App)`. **What it may ask**: `Request`. **How something runs
+means. **What it is handed**: `Context(declaration)`. **What it may ask**: `Request`. **How something runs
 one**: `Hosted(App)`. The runtime is one host; the editor, playing its game, is another. **What a
 program declares to the runtime**: a `Desc(App)` — the platform it runs on, and the window each
 canvas becomes.
@@ -90,14 +90,30 @@ what it replaced: `docs/design/app-is-the-game.md`.
 
 ## What an app is handed (`Context`)
 
-- **A plain struct any host fills**: allocator, io, the device (when `gpu`), the assets, the clipboard
-  (when it has canvases), each canvas, and the environment for `userConfigDir`. Nothing in it is the
-  runtime's own type. The device and the clipboard are `void` when not declared — read straight off
-  the declaration, not a default.
-- **Generic over the app's own declarations, never the platform `Config`.** The same app is one type
-  under every host. A context that changed with the config made the game a different type under two
-  configs differing in anything — the reason `Game(config)` was undone, and `RuntimeContext(config)`
-  with it.
+- **A plain struct any host fills**: allocator, io, the assets, the environment for `userConfigDir`,
+  and what it provides of what was declared — `device`, `system_clipboard`, `canvases`. Nothing in it
+  is the runtime's own type.
+- **One shape for every app; the declaration decides which calls compile.** The app reads what it
+  declared through checked methods: `ctx.gpu()` in an app declaring `.gpu = false`, `ctx.clipboard()`
+  in one with no canvas, and `ctx.canvas(.map)` with no `.map` are each a compile error at that call,
+  as a sentence naming what to declare. Each was seen to fire, by a temporary test per error.
+  - **A reversal: the type changed shape.** The device and the clipboard were fields that turned
+    `void` when not declared, which the user found too implicit — the type of `ctx.gpu` depending on
+    a line elsewhere.
+  - **Why not one opaque context, the obvious alternative.** A call through a vtable cannot tell which
+    app it is in, so it can only fail at run time; and a `@compileError` behind a vtable entry fires
+    when the table is built, whether the app calls it or not. A compile error at the wrong call needs
+    the declaration where the call is compiled — in the type.
+  - **`canvas` takes its name as a literal**, so an undeclared one gets that sentence rather than
+    Zig's "no member" over the whole declaration printed out. A name chosen at run time, from
+    `canvasOf`, picks its canvas through a `switch`.
+- **Generic over the declaration, not the app (`Context(declaration)`), and never the platform
+  `Config`.** The declaration is all it checks: two apps declaring the same things are handed the same
+  type, and a test needs a declaration, not a fake app. It was `Context(App)`. A context that changed
+  with the config made the game a different type under two configs differing in anything — the
+  reason `Game(config)` was undone, and `RuntimeContext(config)` with it. A declaration is
+  compile-time-known where an app writes it, as a container-level constant; a local one in a function
+  is not, and cannot parameterise a context.
 - **The name is the handle: `ctx.canvas(.main)`, `ctx.canvasOf(event)`.** No runtime id to store, no
   lookup that can fail, a name not declared is a compile error, a switch over canvases is exhaustive.
   A `Canvas` is a plain value an app may also keep in a field. `canvasOf` maps an event to the canvas
@@ -111,7 +127,7 @@ what it replaced: `docs/design/app-is-the-game.md`.
 
 ## The methods, and `check`
 
-- `onInit(self: *App, ctx: Context(App)) !void`, `onDeinit(self: *App) void`,
+- `onInit(self: *App, ctx: Context(declaration)) !void`, `onDeinit(self: *App) void`,
   `onUpdate(self: *App, input: Input, time_step) !Request`, and optionally `onRender(self, frame)` and
   `onEvent(self, event)`. `on*` because something else drives every call — the runtime or a host.
 - **`check(App)` names what an app gets wrong, with the signature it expected**; `validate` is the

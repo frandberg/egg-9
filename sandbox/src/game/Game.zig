@@ -142,7 +142,7 @@ pub const Game = struct {
         .on_close = .quit,
     };
 
-    ctx: application.Context(Self),
+    ctx: application.Context(declaration),
     /// The renderer, owned here and handed its canvas's target each frame. It knows nothing of
     /// windows.
     renderer: engine.renderer2d.Renderer2D,
@@ -179,13 +179,13 @@ pub const Game = struct {
 
     /// Load the level and build the live world from it. The level is dropped once built: nothing here
     /// points into it.
-    pub fn onInit(self: *Self, ctx: application.Context(Self)) !void {
+    pub fn onInit(self: *Self, ctx: application.Context(declaration)) !void {
         const allocator = ctx.allocator;
 
         var level = try Level.loadAsset(allocator, ctx.assets, asset_names.level);
         defer level.deinit();
 
-        var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu, .{ .clear_color = sky_colour });
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu(), .{ .clear_color = sky_colour });
         errdefer renderer.deinit();
 
         var owned: engine.AssetSet = .init(allocator, ctx.assets);

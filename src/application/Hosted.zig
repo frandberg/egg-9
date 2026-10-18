@@ -29,7 +29,7 @@ pub fn Hosted(comptime App: type) type {
 
         /// Start `App` where it will live: the app may keep pointers into itself, so it is initialised
         /// in place rather than returned and moved — `self` must not move afterwards.
-        pub fn start(self: *Self, ctx: interface.Context(App)) !void {
+        pub fn start(self: *Self, ctx: interface.Context(App.declaration)) !void {
             self.* = .{ .app = undefined };
             try App.onInit(&self.app, ctx);
         }
@@ -74,7 +74,7 @@ const Counter = struct {
     quit_next: bool = false,
     /// Where `onInit` ran.
     address: usize = 0,
-    pub fn onInit(self: *Counter, _: interface.Context(Counter)) !void {
+    pub fn onInit(self: *Counter, _: interface.Context(declaration)) !void {
         self.* = .{ .address = @intFromPtr(self) };
     }
     pub fn onDeinit(_: *Counter) void {}
@@ -88,8 +88,8 @@ const Counter = struct {
 const step_time: std.Io.Duration = .fromNanoseconds(16_666_667);
 const press: core.WindowSystem.Event = .{ .key = .{ .window = .{ .value = 0 }, .key = .space, .action = .press, .mods = .{} } };
 
-fn testContext() interface.Context(Counter) {
-    var ctx: interface.Context(Counter) = undefined;
+fn testContext() interface.Context(Counter.declaration) {
+    var ctx: interface.Context(Counter.declaration) = undefined;
     ctx.allocator = std.testing.allocator;
     return ctx;
 }

@@ -26,7 +26,7 @@ pub fn check(comptime App: type) ?[]const u8 {
         }
     }
 
-    if (checkMethod(App, "onInit", &.{ *App, Context(App) }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(Self)) !void")) |message| return message;
+    if (checkMethod(App, "onInit", &.{ *App, Context(declaration) }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(declaration)) !void")) |message| return message;
     if (checkMethod(App, "onDeinit", &.{*App}, void, .infallible, "pub fn onDeinit(self: *Self) void")) |message| return message;
     if (checkMethod(App, "onUpdate", &.{ *App, core.Input, std.Io.Duration }, Request, .fallible, "pub fn onUpdate(self: *Self, input: Input, time_step: std.Io.Duration) !application.Request")) |message| return message;
     if (@hasDecl(App, "onRender")) {
@@ -93,7 +93,7 @@ const headless: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time
 /// The whole interface, with a canvas and the optional methods.
 const Complete = struct {
     pub const declaration: interface.Declaration = .{ .canvases = &.{.main}, .gpu = true, .time_step = interface.hertz(60), .on_close = .quit };
-    pub fn onInit(_: *Complete, _: Context(Complete)) !void {}
+    pub fn onInit(_: *Complete, _: Context(declaration)) !void {}
     pub fn onDeinit(_: *Complete) void {}
     pub fn onUpdate(_: *Complete, _: core.Input, _: std.Io.Duration) !Request {
         return .none;
@@ -123,7 +123,7 @@ test "a canvas declared twice is refused, by name" {
 test "an onInit that returns the app to be moved is rejected, by name" {
     const ByValue = struct {
         pub const declaration = headless;
-        pub fn onInit(_: Context(@This())) !@This() {
+        pub fn onInit(_: Context(headless)) !@This() {
             return .{};
         }
         pub fn onDeinit(_: *@This()) void {}
@@ -137,7 +137,7 @@ test "an onInit that returns the app to be moved is rejected, by name" {
 test "an onDeinit that can fail is rejected, by name" {
     const FallibleDeinit = struct {
         pub const declaration = headless;
-        pub fn onInit(_: *@This(), _: Context(@This())) !void {}
+        pub fn onInit(_: *@This(), _: Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) !void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
             return .none;
@@ -149,7 +149,7 @@ test "an onDeinit that can fail is rejected, by name" {
 test "an onUpdate that cannot ask its host anything is rejected, by name" {
     const NoRequest = struct {
         pub const declaration = headless;
-        pub fn onInit(_: *@This(), _: Context(@This())) !void {}
+        pub fn onInit(_: *@This(), _: Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !void {}
     };
@@ -159,7 +159,7 @@ test "an onUpdate that cannot ask its host anything is rejected, by name" {
 test "an onRender of the wrong shape is rejected, by name, though onRender is optional" {
     const OldRender = struct {
         pub const declaration = headless;
-        pub fn onInit(_: *@This(), _: Context(@This())) !void {}
+        pub fn onInit(_: *@This(), _: Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
             return .none;
@@ -172,7 +172,7 @@ test "an onRender of the wrong shape is rejected, by name, though onRender is op
 test "an app asking before it closes is told it needs onEvent" {
     const Asks = struct {
         pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .ask };
-        pub fn onInit(_: *@This(), _: Context(@This())) !void {}
+        pub fn onInit(_: *@This(), _: Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
             return .none;

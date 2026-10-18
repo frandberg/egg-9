@@ -57,7 +57,7 @@ comptime {
     }
 }
 
-ctx: application.Context(Application),
+ctx: application.Context(declaration),
 gui: *imgui.Gui,
 /// Where ImGui keeps the window layout between runs — the user's settings directory, versioned by
 /// `layout.version` — or `null` when there is no such directory, and the layout is not remembered.
@@ -93,15 +93,15 @@ play: PlaySession(Game) = .{},
 inspector: Inspector = .{},
 log_panel: Log = .{},
 
-pub fn onInit(self: *Application, ctx: application.Context(Application)) !void {
+pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     const ini_path = layoutFile(ctx);
     errdefer if (ini_path) |path| ctx.allocator.free(path);
 
     // The only thing drawing to the canvas, so it clears it; the scene is an image in a window.
     const gui = try imgui.Gui.create(ctx.allocator, .{
         .canvas = ctx.canvas(.main),
-        .clipboard = ctx.clipboard,
-        .gpu = ctx.gpu,
+        .clipboard = ctx.clipboard(),
+        .gpu = ctx.gpu(),
         .ini_path = ini_path,
         .clear_color = .{ .float = theme.background },
         .style = &theme.apply,
@@ -129,9 +129,9 @@ pub fn onInit(self: *Application, ctx: application.Context(Application)) !void {
     };
     // The parts point into `self` — the catalog, the status line, the tile edits — which is where it
     // lives (`application`'s in-place init).
-    try self.document.init(ctx.allocator, ctx.io, ctx.clipboard, ctx.assets, &self.catalog, &self.status);
+    try self.document.init(ctx.allocator, ctx.io, ctx.clipboard(), ctx.assets, &self.catalog, &self.status);
     errdefer self.document.deinit();
-    try self.view.init(ctx.allocator, ctx.gpu, format, &self.document.tile_edits, &self.status);
+    try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.status);
     errdefer self.view.deinit();
     // Through the tile edits, as the game it plays will be: the maps being painted are served as
     // painted.
@@ -253,9 +253,9 @@ fn startPlay(self: *Application) void {
     const lent: PlaySession(Game).Lent = .{
         .allocator = self.ctx.allocator,
         .io = self.ctx.io,
-        .gpu = self.ctx.gpu,
+        .gpu = self.ctx.gpu(),
         .assets = self.document.tile_edits.assets(),
-        .clipboard = self.ctx.clipboard,
+        .clipboard = self.ctx.clipboard(),
         .environ = self.ctx.environ,
         .primary = &self.view.viewport,
         .format = self.gui.canvasFormat(),
@@ -297,7 +297,7 @@ pub fn togglePlay(self: *Application) void {
 /// The window layout's settings file (`layout.settingsFile`), in the editor's settings directory, which
 /// is made if it is missing. `null` — with a warning — when there is none: the editor then works with
 /// the default layout every run rather than writing somewhere arbitrary, like its working directory.
-fn layoutFile(ctx: application.Context(Application)) ?[:0]u8 {
+fn layoutFile(ctx: application.Context(declaration)) ?[:0]u8 {
     // The editor's own, per game: one shared by every game's editor mixed their layouts.
     const dir = ctx.userConfigDir(ctx.allocator, options.editor_name) catch |err| {
         log.warn("no settings directory ({t}); the window layout will not be remembered", .{err});

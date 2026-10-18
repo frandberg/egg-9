@@ -30,10 +30,10 @@ const log = std.log.scoped(.editor);
 const panel_size: ig.Vec2 = .{ .x = 640, .y = 360 };
 
 pub fn PlaySession(comptime Game: type) type {
-    const CanvasName = application.CanvasName(Game);
-    const names = comptime std.enums.values(CanvasName);
-    const has_canvases = application.hasCanvases(Game);
     const declaration = application.declarationOf(Game);
+    const CanvasName = application.CanvasName(declaration);
+    const names = comptime std.enums.values(CanvasName);
+    const has_canvases = declaration.canvases.len > 0;
 
     return struct {
         const Self = @This();
@@ -42,16 +42,17 @@ pub fn PlaySession(comptime Game: type) type {
         pub const Scene = engine.authoring.Scene;
 
         /// What the editor lends the game it plays — its own services, and where its first canvas is.
+        /// What the game declared is passed on; the rest is left out of its context.
         pub const Lent = struct {
             allocator: std.mem.Allocator,
             io: std.Io,
-            gpu: if (declaration.gpu) engine.Gpu.Context else void,
+            gpu: ?engine.Gpu.Context,
             /// The editor's assets: `TileEdits.assets()`, the maps being painted as painted.
             assets: engine.Assets,
-            clipboard: if (has_canvases) engine.WindowSystem.Clipboard else void,
+            clipboard: ?engine.WindowSystem.Clipboard,
             environ: *const std.process.Environ.Map,
             /// The scene view's viewport, where the game's first canvas is shown.
-            primary: if (has_canvases) *imgui.Viewport else void,
+            primary: ?*imgui.Viewport,
             /// The UI's colour format, which every viewport is made in (`Gui.canvasFormat`).
             format: engine.Gpu.Format.Color,
         };
@@ -62,7 +63,7 @@ pub fn PlaySession(comptime Game: type) type {
         served: ServedScene = undefined,
         /// Every canvas after the first, each in a panel of its own while playing.
         extra: std.enums.EnumArray(CanvasName, ?imgui.Viewport) = .initFill(null),
-        primary: if (has_canvases) ?*imgui.Viewport else void = if (has_canvases) null else {},
+        primary: ?*imgui.Viewport = null,
         /// Not updating: each tick idles the game instead, clearing its input's edges all the same.
         paused: bool = false,
         /// While paused, update once at the next tick.
@@ -94,10 +95,10 @@ pub fn PlaySession(comptime Game: type) type {
 
             var canvases: std.enums.EnumArray(CanvasName, engine.WindowSystem.Canvas) = .initUndefined();
             if (comptime has_canvases) {
-                self.primary = lent.primary;
-                canvases.set(names[0], lent.primary.asCanvas());
+                self.primary = lent.primary.?;
+                canvases.set(names[0], lent.primary.?.asCanvas());
                 for (names[1..]) |name| {
-                    self.extra.set(name, imgui.Viewport.init(lent.gpu, lent.format));
+                    self.extra.set(name, imgui.Viewport.init(lent.gpu.?, lent.format));
                     canvases.set(name, self.extra.getPtr(name).*.?.asCanvas());
                 }
             }
@@ -108,11 +109,11 @@ pub fn PlaySession(comptime Game: type) type {
             try self.hosted.?.start(.{
                 .allocator = lent.allocator,
                 .io = lent.io,
-                .gpu = lent.gpu,
                 .assets = self.served.assets(),
-                .clipboard = lent.clipboard,
-                .canvases = canvases,
                 .environ = lent.environ,
+                .device = if (declaration.gpu) lent.gpu.? else null,
+                .system_clipboard = if (has_canvases) lent.clipboard.? else null,
+                .canvases = canvases,
             });
             self.paused = false;
             self.stepping = false;
@@ -230,7 +231,7 @@ pub fn PlaySession(comptime Game: type) type {
 const Counter = struct {
     pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit };
     updates: u32 = 0,
-    pub fn onInit(self: *Counter, _: application.Context(Counter)) !void {
+    pub fn onInit(self: *Counter, _: application.Context(declaration)) !void {
         self.* = .{};
     }
     pub fn onDeinit(_: *Counter) void {}
@@ -243,11 +244,11 @@ const Counter = struct {
 const test_lent: PlaySession(Counter).Lent = .{
     .allocator = std.testing.allocator,
     .io = undefined,
-    .gpu = {},
+    .gpu = null,
     .assets = undefined,
-    .clipboard = {},
+    .clipboard = null,
     .environ = undefined,
-    .primary = {},
+    .primary = null,
     .format = .r8g8b8a8_srgb,
 };
 const step_time: std.Io.Duration = .fromNanoseconds(16_666_667);

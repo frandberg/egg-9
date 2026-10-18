@@ -393,7 +393,9 @@ integration's rules.
     the game type, so its tests host a fake one; a real one makes a renderer, which needs a device.
   - **The game is handed the editor's versions of what it declared** (`PlaySession.Lent`): the
     editor's memory, I/O and device; its clipboard; its assets, with the maps being painted and the
-    scene being edited served as they are; and its canvases as viewports of the editor's UI.
+    scene being edited served as they are; and its canvases as viewports of the editor's UI. `Lent`
+    holds the device, the clipboard and the first viewport as optionals, and passes on only what the
+    game declared; its fields changed type with the game's declaration once, as the context's did.
   - **The game loads its own scene; the editor serves it the edits (`play/ServedScene.zig`).** A scene
     is an asset, so the game loads its level as it does under the runtime, and the editor's assets
     answer the scene being edited — found in the registry by its source file

@@ -27,7 +27,7 @@ pub fn Desc(comptime Application: type) type {
         platform: Config,
         /// One per canvas the app declared. A canvas without one, or one for no canvas, is a compile
         /// error.
-        windows: std.enums.EnumFieldStruct(CanvasName(Application), WindowSystem.WindowSpec, null),
+        windows: std.enums.EnumFieldStruct(CanvasName(declarationOf(Application)), WindowSystem.WindowSpec, null),
     };
 }
 
@@ -82,11 +82,11 @@ pub fn declarationOf(comptime App: type) Declaration {
     return App.declaration;
 }
 
-/// The names of an app's canvases, as an enum the engine makes from its declaration: what its
-/// context, a host's tables and a program's `windows` are keyed by, and what a `switch` over its
-/// canvases is exhaustive over.
-pub fn CanvasName(comptime App: type) type {
-    const canvases = declarationOf(App).canvases;
+/// The names of a declaration's canvases, as an enum the engine makes from them: what a context, a
+/// host's tables and a program's `windows` are keyed by, and what a `switch` over canvases is
+/// exhaustive over.
+pub fn CanvasName(comptime declaration: Declaration) type {
+    const canvases = declaration.canvases;
     // `@Enum` refuses an empty exhaustive enum; `enum {}` is the same thing spelled the one way it allows.
     if (canvases.len == 0) return enum {};
     var names: [canvases.len][]const u8 = undefined;
@@ -98,40 +98,61 @@ pub fn CanvasName(comptime App: type) type {
     return @Enum(u8, .exhaustive, &names, &values);
 }
 
-/// Whether `App` declares any canvas — and so a window, a surface and a clipboard to be handed.
-pub fn hasCanvases(comptime App: type) bool {
-    return declarationOf(App).canvases.len > 0;
-}
-
-/// What an app is handed in `onInit`: memory, I/O, the device, the assets, and what it declared. A
-/// plain struct any host fills — the runtime for the app it runs, the editor for the game it plays —
-/// so nothing in it is the runtime's own type.
+/// What an app is handed in `onInit`: memory, I/O, the assets, and what it declared — the device, the
+/// clipboard, its canvases. A plain struct any host fills — the runtime for the app it runs, the editor
+/// for the game it plays — so nothing in it is the runtime's own type.
 ///
-/// **Generic over the app's own declarations, never the platform's `Config`.** The same app is one
-/// type under every host; a context that changed with the config would make it a different type
-/// under two configs differing in anything (the reason `Game(config)` was undone).
-pub fn Context(comptime App: type) type {
-    const Name = CanvasName(App);
-    const declaration = declarationOf(App);
+/// **One shape for every app; the declaration only decides which calls compile.** `ctx.gpu()` in an
+/// app declaring `.gpu = false` is a compile error at that call, naming the declaration to change, and
+/// so are `ctx.clipboard()` with no canvas and `ctx.canvas(.map)` with no `.map`. It was a type
+/// generated per app, the device and the clipboard fields turning `void` when not declared — the type
+/// changing shape under the app. A single opaque context could not do this: a call through a vtable
+/// cannot tell which app it is in, and a `@compileError` behind a vtable entry fires when the table is
+/// built, called or not.
+///
+/// **Generic over the declaration, not the app**, since that is all it checks: two apps declaring the
+/// same things are handed the same type, and a test needs a declaration, not a fake app. Never over
+/// the platform's `Config` either — a context that changed with the config made the same game a
+/// different type under two configs (the reason `Game(config)` was undone).
+pub fn Context(comptime declaration: Declaration) type {
+    const Name = CanvasName(declaration);
+    const has_canvases = declaration.canvases.len > 0;
     return struct {
         const Self = @This();
 
         allocator: std.mem.Allocator,
         io: std.Io,
-        gpu: if (declaration.gpu) Gpu.Context else void,
         assets: Assets,
-        /// The system clipboard — there is one only where there is a window, so only for an app with
-        /// canvases.
-        clipboard: if (hasCanvases(App)) WindowSystem.Clipboard else void,
-        /// Each declared canvas, as its host provides it. Read through `canvas`.
-        canvases: std.enums.EnumArray(Name, WindowSystem.Canvas),
         /// For `userConfigDir`: the runtime reads the environment, an app asks for what it needs of it.
         environ: *const std.process.Environ.Map,
+        /// What the host provides of what was declared, read through `gpu`, `clipboard` and `canvas`.
+        /// The device when the app declared it.
+        device: ?Gpu.Context,
+        /// The system clipboard, which there is only where there is a window.
+        system_clipboard: ?WindowSystem.Clipboard,
+        /// Each declared canvas, as its host provides it.
+        canvases: std.enums.EnumArray(Name, WindowSystem.Canvas),
+
+        /// The device. A compile error in an app declaring `.gpu = false`.
+        pub fn gpu(self: Self) Gpu.Context {
+            if (comptime !declaration.gpu) @compileError("application: this app declares `.gpu = false`, so it is handed no device; declare `.gpu = true` to use one");
+            return self.device.?;
+        }
+
+        /// The system clipboard. A compile error in an app declaring no canvas, since there is a clipboard
+        /// only where there is a window.
+        pub fn clipboard(self: Self) WindowSystem.Clipboard {
+            if (comptime !has_canvases) @compileError("application: this app declares no canvas, so it has no clipboard; a clipboard comes with a window");
+            return self.system_clipboard.?;
+        }
 
         /// The canvas the app declared as `name` — `ctx.canvas(.main)`; a name it did not declare is a
-        /// compile error. The name is the handle, and the canvas a plain value an app may keep.
-        pub fn canvas(self: Self, name: Name) WindowSystem.Canvas {
-            return self.canvases.get(name);
+        /// compile error. The name is the handle, and the canvas a plain value an app may keep. A
+        /// literal, so the error is a sentence; a name chosen at run time — from `canvasOf` — picks its
+        /// canvas through `switch`, one literal per branch.
+        pub fn canvas(self: Self, comptime name: @EnumLiteral()) WindowSystem.Canvas {
+            if (comptime !@hasField(Name, @tagName(name))) @compileError("application: this app declares no canvas ." ++ @tagName(name) ++ "; add it to `.canvases` in its declaration");
+            return self.canvases.get(@field(Name, @tagName(name)));
         }
 
         /// Which declared canvas `event` is about, or `null` for one about none of them — `window_quit`,
@@ -153,13 +174,11 @@ pub fn Context(comptime App: type) type {
 }
 
 /// Two canvases that only carry ids: `canvasOf` reads nothing else.
-const TestApp = struct {
-    pub const declaration: Declaration = .{
-        .canvases = &.{ .main, .map },
-        .gpu = false,
-        .time_step = hertz(60),
-        .on_close = .quit,
-    };
+const two_canvases: Declaration = .{
+    .canvases = &.{ .main, .map },
+    .gpu = false,
+    .time_step = hertz(60),
+    .on_close = .quit,
 };
 
 fn testCanvas(id: u32) WindowSystem.Canvas {
@@ -167,7 +186,7 @@ fn testCanvas(id: u32) WindowSystem.Canvas {
 }
 
 test "an event is mapped to the canvas it is about, and window_quit to none" {
-    var ctx: Context(TestApp) = undefined;
+    var ctx: Context(two_canvases) = undefined;
     ctx.canvases = .init(.{ .main = testCanvas(10), .map = testCanvas(11) });
     const pressed = core.Input.KeyAction.press;
     const on = struct {
@@ -175,7 +194,7 @@ test "an event is mapped to the canvas it is about, and window_quit to none" {
             return .{ .key = .{ .window = .{ .value = window }, .key = .a, .action = pressed, .mods = .{} } };
         }
     };
-    const Name = CanvasName(TestApp);
+    const Name = CanvasName(two_canvases);
     try std.testing.expectEqual(@as(?Name, .map), ctx.canvasOf(on.key(11)));
     try std.testing.expectEqual(@as(?Name, .main), ctx.canvasOf(on.key(10)));
     try std.testing.expectEqual(@as(?Name, null), ctx.canvasOf(on.key(12)));

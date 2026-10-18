@@ -29,8 +29,8 @@ pub fn Runtime(comptime desc: anytype) type {
     comptime application.validate(App);
 
     const declaration = App.declaration;
-    const CanvasName = application.CanvasName(App);
-    const has_canvases = application.hasCanvases(App);
+    const CanvasName = application.CanvasName(declaration);
+    const has_canvases = declaration.canvases.len > 0;
     const draws = @hasDecl(App, "onRender");
     if (has_canvases and !(config.hasWindowSystem() and config.enablePresentation())) {
         @compileError(@typeName(App) ++ " declares canvases, so the program's platform needs a window system and a GPU with presentation");
@@ -317,7 +317,7 @@ pub fn Runtime(comptime desc: anytype) type {
 
         /// What the app is handed: the runtime's services, and each declared canvas as its window and
         /// surface (`presentation/canvases.zig`).
-        fn context(self: *Self) application.Context(App) {
+        fn context(self: *Self) application.Context(declaration) {
             var views: std.enums.EnumArray(CanvasName, core.WindowSystem.Canvas) = .initUndefined();
             for (comptime std.enums.values(CanvasName)) |name| {
                 views.set(name, canvases.canvas(Self, self, self.windows.get(name).window));
@@ -325,15 +325,15 @@ pub fn Runtime(comptime desc: anytype) type {
             return .{
                 .allocator = self.allocator,
                 .io = self.io,
-                .gpu = if (comptime declaration.gpu) self.gpu.gpuContext() else {},
                 .assets = self.asset_manager.assets(),
+                .environ = self.environ,
+                .device = if (comptime declaration.gpu) self.gpu.gpuContext() else null,
                 // The first canvas's window: some platforms tie the clipboard to one, and any will do.
-                .clipboard = if (comptime has_canvases) .{
+                .system_clipboard = if (comptime has_canvases) .{
                     .window_system = self.window_system.context(),
                     .window = self.windows.values[0].window,
-                } else {},
+                } else null,
                 .canvases = views,
-                .environ = self.environ,
             };
         }
 
@@ -356,7 +356,7 @@ pub fn Runtime(comptime desc: anytype) type {
 /// An app with no canvases and no device: what a headless program runs.
 const Headless = struct {
     pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit };
-    pub fn onInit(_: *Headless, _: application.Context(Headless)) !void {}
+    pub fn onInit(_: *Headless, _: application.Context(declaration)) !void {}
     pub fn onDeinit(_: *Headless) void {}
     pub fn onUpdate(_: *Headless, _: core.Input, _: std.Io.Duration) !application.Request {
         return .none;
