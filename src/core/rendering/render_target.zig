@@ -5,7 +5,7 @@ const math = @import("math");
 /// resource, and a surface is just as much a target, which is why neither variant is named `target`.
 pub const RenderTarget = union(enum) {
     /// A swapchain image, acquired at pass begin and returned to `present` at frame end.
-    surface: Gpu.SurfaceHandle,
+    surface: Gpu.Surface.Handle,
     /// An engine-owned image: a depth buffer, or colour rendered for a later pass to sample.
     offscreen: Gpu.OffscreenTarget.Handle,
 

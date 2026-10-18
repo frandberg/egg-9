@@ -1,6 +1,6 @@
 const std = @import("std");
 const math = @import("math");
-const WindowSystem = @import("../window_system/WindowSystem.zig");
+const WindowSystem = @import("../window_system/window_system.zig");
 const Input = @import("Input.zig");
 
 const Key = Input.Key;

@@ -16,7 +16,7 @@ const engine = @import("egg-9");
 const assets_overlay = @import("../assets/assets_overlay.zig");
 
 const Scene = engine.scene.Scene;
-const Entity = engine.scene.Entity;
+const Entity = engine.scene.Scene.Entity;
 const EntityUuid = engine.asset.EntityUuid;
 const PrefabHandle = engine.asset.PrefabHandle;
 const Prefabs = engine.scene.Prefabs;

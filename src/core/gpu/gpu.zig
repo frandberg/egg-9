@@ -1,21 +1,18 @@
 pub const Context = @import("Context.zig");
-pub const Surface = @import("Surface.zig");
-pub const SurfaceHandle = Surface.Handle;
+pub const Surface = @import("surface.zig");
 const fmt = @import("format.zig");
 
 pub const Format = fmt.Format;
-pub const Buffer = @import("Buffer.zig");
-pub const Texture = @import("Texture.zig");
-pub const Sampler = @import("Sampler.zig");
-pub const ShaderData = @import("ShaderData.zig");
-pub const ShaderConstants = @import("ShaderConstants.zig");
+pub const Buffer = @import("buffer.zig");
+pub const Texture = @import("texture.zig");
+pub const Sampler = @import("sampler.zig");
+pub const ShaderData = @import("shader_data.zig");
+pub const ShaderConstants = @import("shader_constants.zig");
 pub const Limits = @import("Limits.zig");
-/// The kind-neutral handle a staged write is tracked by, aliased as `Buffer.WriteHandle` and
-/// `Texture.WriteHandle`. Named here too because the backend's write store is generic over both.
-pub const Write = @import("Write.zig");
-pub const OffscreenTarget = @import("OffscreenTarget.zig");
+/// The kind-neutral handle a staged write — a buffer's or a texture's — is tracked by: one handle type,
+/// because the backend's write store is generic over both.
+pub const Write = @import("write.zig");
+pub const OffscreenTarget = @import("offscreen_target.zig");
 
-pub const PipelineLayout = @import("PipelineLayout.zig");
-pub const Pipeline = @import("Pipeline.zig");
-
-pub const Config = @import("config").GpuConfig;
+pub const PipelineLayout = @import("pipeline_layout.zig");
+pub const Pipeline = @import("pipeline.zig");

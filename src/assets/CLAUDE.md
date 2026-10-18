@@ -30,8 +30,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - `Kind` (texture/shader/atlas/scene/tilemap/prefab); `Uuid` (a kind-less asset id, what the file format stores)
   and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/`SceneHandle`/`TilemapHandle`/`PrefabHandle`
   built from it (`Handle.fromUuid`), which exist for type safety at *use* sites rather than in the file format;
-  per-kind `MetaData` (`shader.zig`: stage/entry_point; `texture.zig` and `atlas.zig`: color_space;
-  `scene.zig`, `tilemap.zig` and `prefab.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
+  per-kind `MetaData` (`shader.zig`: stage/entry_point; `texture.zig` and `AtlasLayout.zig`: color_space;
+  `scene.zig`, `Tilemap.zig` and `prefab.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
 - **A prefab is a scene file holding exactly one entity**, registered as a kind of its own
   (`asset-reg -- add --prefab=prefabs/coin.json`), copied as authored to `prefabs/`, and read as bytes
   (`Assets.loadPrefab`/`prefabBytes`). The format is the scene's, so there is nothing here to parse or
@@ -71,13 +71,13 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - **They say how they are sampled too: `filter`** (`linear` or `nearest`, default `linear`). Pixel
   art is drawn `nearest` and a painting `linear`, and that is the art's, not the game's: it was a
   setting on the renderer, so one game could not mix the two, and a second program drawing the game's
-  art had to be told it. Loaded, it is `Gpu.Sampler.Filter` on `core.Atlas` and `core.Texture`.
+  art had to be told it. Loaded, it is `Gpu.Sampler.Filter` on `core.Assets.Atlas` and `core.Assets.Texture`.
 - **And whether they are mipped: `mipmaps`** (default `true`), for the same reason — anything a camera
   can zoom out from wants mipmaps, an image only ever shown at its own size does not, and which it is
   is the art's. It replaced the long-commented `generate_mipmaps`. The levels are made at load
   (`src/runtime/CLAUDE.md`); an atlas page gets only as many as its padding allows. Adding it rewrote
   every registry entry once with its default.
-- **A tilemap is a grid of atlas sprites in a format of its own** (`format/tilemap.zig`):
+- **A tilemap is a grid of atlas sprites in a format of its own** (`format/Tilemap.zig`):
   `{"format":"egg9.tilemap","version":1,"atlas":"<uuid>","width","height","palette","cells"}`, cells
   row-major and top row first, `0` empty and `n` naming `palette[n-1]`, each palette entry a sprite
   *name*, whether it is solid, whether it is one-way, and its collider's `inset` from the cell's edges
@@ -118,7 +118,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **`clone` copies a map into an allocator of the caller's**, strings and cells included — how a
     loaded map, which is immutable, is taken to be changed. Its test frees the
     source before writing the copy; a clone sharing the cells or the names reads freed memory.
-- `registry.zig` — `Registry`/`Registry.Entry`, the one definition of what a registry entry is.
+- `Registry.zig` — `Registry`/`Registry.Entry`, the one definition of what a registry entry is.
   **There is no separate `JsonEntry` and no hand-written serialization anywhere in this module**:
   `MetaData` is a `union(Kind)`, which `std.json` reflects over in both directions, and `Uuid`
   carries `jsonStringify`/`jsonParse` hooks. Reading is `std.json.parseFromSliceLeaky([]Entry, …)`; writing is
@@ -131,7 +131,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - Compiler inputs that aren't authored in the registry (the target environment, the optimize
   mode) are decided by `build/internal/shaders.zig`, deliberately *not* `MetaData` fields, so they can't
   leak into `registry.json`.
-- `atlas.zig` — the sprite-atlas layout format, which is **Aseprite/TexturePacker JSON, adopted
+- `AtlasLayout.zig` — the sprite-atlas layout format, which is **Aseprite/TexturePacker JSON, adopted
   rather than invented**. Aseprite, TexturePacker, Free Texture Packer, Phaser and PixiJS all
   speak it, so an artist's export drops in with no translation layer, and it is JSON so `std.json`
   derives it like everything else here. Field names are the format's spelling — `spriteSourceSize`,
@@ -162,7 +162,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - **`texture.usage` was removed for being read by *nothing*** — not the build, not the runtime, and
   `.normal`/`.data` were never constructed. That is a different case from `shader.stage`, which
   the build genuinely reads and which rides into `manifest.json` as the accepted cost of one
-  shared `MetaData` union (see `manifest.zig`'s header). `color_space` is the field that survived
+  shared `MetaData` union (see `Manifest.zig`'s header). `color_space` is the field that survived
   because it has a real reader: `AssetManager` picks `r8g8b8a8_srgb` versus `_unorm` from it, and
   it is the one the sRGB trap in `src/runtime/CLAUDE.md` is about. Putting `usage` back when
   compression lands is one
@@ -207,7 +207,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     exported, UID paths become invalid, meaning the only out of the box option is file paths."
     A reference therefore belongs on the registry side.
   - **Prefer ownership to reference.** An atlas owns its page; a font should own its page for the
-    same reasons (see `atlas.zig` above for the four). A reference is right only when two entries
+    same reasons (see `AtlasLayout.zig` above for the four). A reference is right only when two entries
     genuinely *share* a third — several materials and one normal map is the canonical case, and
     nothing on the priority list is one.
   - What is missing is **validation, not expressiveness**: `validate` checks only duplicate names
@@ -215,7 +215,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     already exist** (`TextureHandle` is `Uuid(.texture_asset)`, hooks included) rather than a bare
     `Uuid`, so validation derives the expected kind from the field's type instead of being told —
     then extend `validate` to check it resolves, is the right kind, and forms no cycle.
-- `manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
+- `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
   and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` /
   `scenes/<name>` scheme lives in `format/artifact_path.zig` (`artifactPath`) — **the single
   definition**, called both

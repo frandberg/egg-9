@@ -7,11 +7,11 @@ const Atlas = @This();
 
 /// A loaded sprite atlas: the page texture, plus its layout resolved into normalised rects.
 ///
-/// This is where the format's pixels become texture coordinates. `src/assets/format/atlas.zig` holds the
+/// This is where the format's pixels become texture coordinates. `src/assets/format/AtlasLayout.zig` holds the
 /// file format and is pure `std`, so it cannot speak `math`; the conversion has to happen at this
 /// boundary rather than there.
 page: Gpu.Texture.Handle,
-layout: *const asset.atlas,
+layout: *const asset.AtlasLayout,
 /// Atlas pixels per world unit: the scale every sprite of it is drawn at (`atlas.MetaData`).
 pixels_per_unit: f32,
 /// How its sprites are sampled (`atlas.MetaData.filter`).
@@ -62,7 +62,7 @@ pub const Sprite = struct {
     /// corners when it is drawn upright — what an image drawn by a UI needs, since an image's two
     /// corners cannot say a rotation.
     ///
-    /// The page holds a rotated sprite turned 90° clockwise (`asset.atlas.Frame.rotated`), so its
+    /// The page holds a rotated sprite turned 90° clockwise (`asset.AtlasLayout.Frame.rotated`), so its
     /// upright top-left is the page rect's top-right, and each corner after it one step on: the CPU
     /// copy of the shift the sprite pass makes per vertex (`batch.vert`'s `(corner + 3) % 4`, whose
     /// corners go the other way round). It was written in the editor first.
@@ -130,7 +130,7 @@ pub fn sprite(self: Atlas, index: u32) ?Sprite {
 }
 
 /// The index of the sprite with this name, for callers choosing from data rather than by a
-/// generated constant. A linear scan — see `asset.atlas.find`.
+/// generated constant. A linear scan — see `asset.AtlasLayout.find`.
 pub fn find(self: Atlas, name: []const u8) ?u32 {
     return self.layout.find(name);
 }
@@ -140,8 +140,8 @@ pub fn find(self: Atlas, name: []const u8) ?u32 {
 const test_layout_json = @embedFile("atlas_test_layout");
 
 fn testAtlas(allocator: std.mem.Allocator) !Atlas {
-    const layout = try allocator.create(asset.atlas);
-    layout.* = try asset.atlas.parse(allocator, test_layout_json);
+    const layout = try allocator.create(asset.AtlasLayout);
+    layout.* = try asset.AtlasLayout.parse(allocator, test_layout_json);
     return .{ .page = .next(), .layout = layout, .pixels_per_unit = 100, .filter = .linear };
 }
 

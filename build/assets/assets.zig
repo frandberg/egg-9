@@ -156,20 +156,20 @@ fn readRegistry(b: *std.Build, registry_path: []const u8) []const AssetSpec {
 /// about it: which page image to install beside the layout. Same rationale as `readRegistry` — a
 /// real checked-in source file, read directly, panicking because a malformed one is a build-script
 /// error rather than a recoverable condition.
-fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []const u8) format.atlas {
+fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []const u8) format.AtlasLayout {
     const path = b.pathJoin(&.{ anchor(registry_path), source_path });
     const io = b.graph.io;
     b.dependOnFileContents(b.path(path));
     const bytes = b.root.root_dir.handle.readFileAlloc(io, path, b.allocator, .limited(max_source_bytes)) catch |err| {
         std.debug.panic("failed to read atlas layout '{s}': {t}", .{ path, err });
     };
-    return format.atlas.parse(b.allocator, bytes) catch |err| {
+    return format.AtlasLayout.parse(b.allocator, bytes) catch |err| {
         std.debug.panic("failed to parse atlas layout '{s}': {t}", .{ path, err });
     };
 }
 
 /// Parses a tilemap at configure time, so a malformed one fails `zig build` with the format's own
-/// error name rather than failing the game at load. The format is pure `std` (`format/tilemap.zig`),
+/// error name rather than failing the game at load. The format is pure `std` (`format/Tilemap.zig`),
 /// which is what lets the build check it at all — unlike a scene, whose format is the engine's. The
 /// sprite names are not checked here: that needs the atlas's layout, and a tilemap names its atlas by
 /// uuid, which only the registry tool resolves.
@@ -179,7 +179,7 @@ fn checkTilemap(b: *std.Build, registry_path: []const u8, source_path: []const u
     const bytes = b.root.root_dir.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(max_source_bytes)) catch |err| {
         std.debug.panic("failed to read tilemap '{s}': {t}", .{ path, err });
     };
-    _ = format.tilemap.parse(b.allocator, bytes) catch |err| {
+    _ = format.Tilemap.parse(b.allocator, bytes) catch |err| {
         std.debug.panic("tilemap '{s}' is malformed: {t}", .{ path, err });
     };
 }

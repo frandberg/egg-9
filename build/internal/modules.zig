@@ -208,7 +208,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const vulkan_glfw_import = std.Build.Module.Import{ .name = "vulkan_glfw_integration", .module = vulkan_glfw };
 
-    // `asset` for the manifest/handle types, `zigimg` for `asset_manager/ImageLoader.zig`.
+    // `asset` for the manifest/handle types, `zigimg` for `asset_manager/image_loader.zig`.
     //
     // A *template*, not a module anything is built from: `App.create` resolves it by name through
     // `engine_builder.modules.get("runtime")` — the path a downstream consumer has too — and clones
@@ -239,7 +239,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —
     // the runtime module itself is a per-app template no test can import.
     const asset_manager_tests_import = std.Build.Module.Import{ .name = "asset_manager", .module = b.createModule(.{
-        .root_source_file = b.path("src/runtime/asset_manager/Manager.zig"),
+        .root_source_file = b.path("src/runtime/asset_manager/manager.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },

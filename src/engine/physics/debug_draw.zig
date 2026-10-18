@@ -18,8 +18,8 @@
 
 const std = @import("std");
 const math = @import("math");
-const World = @import("World.zig").World;
-const BodyHandle = @import("World.zig").BodyHandle;
+const World = @import("world.zig").World;
+const BodyHandle = @import("world.zig").BodyHandle;
 const shapes = @import("shapes.zig");
 
 const Vec2f = math.Vec2f;

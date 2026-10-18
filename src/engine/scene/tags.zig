@@ -7,7 +7,7 @@ const entities = @import("../entities/entities.zig");
 const scene = @import("scene.zig");
 
 const Scene = scene.Scene;
-const Entity = scene.Entity;
+const Entity = scene.Scene.Entity;
 const Components = scene.Components;
 
 comptime {

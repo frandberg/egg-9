@@ -3,4 +3,4 @@
 //! The editor contract (`editor/CLAUDE.md`): `Game`, the app. Its scenes hold the engine's components
 //! only (`engine.scene`), so there is nothing else to name.
 
-pub const Game = @import("Game.zig").Game;
+pub const Game = @import("Game.zig");

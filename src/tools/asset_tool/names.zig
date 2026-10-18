@@ -142,7 +142,7 @@ fn renderAtlasSprites(
     layout_path: []const u8,
 ) !void {
     const bytes = try ops.readFile(ctx, layout_path);
-    const layout = asset.atlas.parse(ctx.allocator, bytes) catch |err| {
+    const layout = asset.AtlasLayout.parse(ctx.allocator, bytes) catch |err| {
         return fail("unable to parse atlas layout '{s}': {t}", .{ layout_path, err });
     };
 

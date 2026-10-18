@@ -21,7 +21,7 @@
 const std = @import("std");
 const format = @import("format/format.zig");
 const handles = @import("handle.zig");
-const Registry = @import("registry.zig");
+const Registry = @import("Registry.zig");
 
 const Manifest = @This();
 

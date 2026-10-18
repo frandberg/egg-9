@@ -27,7 +27,7 @@ The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root
 path, the format conversions — and `common.zig` held a constant only `Swapchain` read beside the
 transfer-queue preference `Queue` chooses families by; each is where its users are now.
 
-`vulkan/backend.zig` exposes `Backend(config: Gpu.Config)`, which implements
+`vulkan/backend.zig` exposes `Backend(config: config.GpuConfig)`, which implements
 `core.Gpu.Context` and owns real GPU resources; `vulkan/resources/` owns lifetime/tracking
 for buffers, images, pipelines, swapchains, etc. `vulkan/device/Loader.zig` dlopens `libvulkan`/MoltenVK
 and resolves

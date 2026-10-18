@@ -14,7 +14,7 @@
 const math = @import("math");
 const shapes = @import("shapes.zig");
 const Layers = @import("Layers.zig");
-const Kind = @import("World.zig").Kind;
+const Kind = @import("world.zig").Kind;
 
 const Vec2f = math.Vec2f;
 

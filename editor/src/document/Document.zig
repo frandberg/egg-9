@@ -21,7 +21,7 @@ const math = engine.math;
 const log = std.log.scoped(.editor);
 
 const Scene = engine.scene.Scene;
-const Entity = engine.scene.Entity;
+const Entity = engine.scene.Scene.Entity;
 const TilemapHandle = engine.asset.TilemapHandle;
 
 const Document = @This();

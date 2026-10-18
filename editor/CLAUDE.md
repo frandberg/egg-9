@@ -424,7 +424,7 @@ integration's rules.
   it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
   `docs/design/app-is-the-game.md` (and `game-shell.md` before it); it replaced an earlier plan for a
   physics-only preview with no game logic at all.
-  - **`play/PlaySession.zig` is the session**: the game as an `application.Hosted`, paused or
+  - **`play/play_session.zig` is the session**: the game as an `application.Hosted`, paused or
     stepping, a start or stop waiting for the next `onUpdate`, and what the game is lent. Generic over
     the game type, so its tests host a fake one; a real one makes a renderer, which needs a device.
     **One `?Playing` holds the game and everything lent to it** — the served scene, the primary

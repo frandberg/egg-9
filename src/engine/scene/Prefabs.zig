@@ -12,7 +12,7 @@ const asset = @import("asset");
 const entities = @import("../entities/entities.zig");
 const scene = @import("scene.zig");
 
-const Entity = scene.Entity;
+const Entity = scene.Scene.Entity;
 const PrefabHandle = asset.PrefabHandle;
 const log = std.log.scoped(.scene);
 

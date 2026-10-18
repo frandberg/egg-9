@@ -5,7 +5,7 @@ const engine_core = @import("core");
 const Gpu = engine_core.Gpu;
 const rendering = engine_core.rendering;
 const FrameContext = @import("FrameContext.zig");
-const ResourceManager = @import("../resources/Manager.zig").ResourceManager;
+const ResourceManager = @import("../resources/resource_manager.zig").ResourceManager;
 const Image = @import("../resources/Image.zig");
 const vk_format = @import("../resources/format.zig");
 
@@ -208,7 +208,7 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.bindVertexBuffers(0, &buffers, &offsets);
         }
 
-        pub fn bindIndexBuffer(self: *const Self, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.IndexType) !void {
+        pub fn bindIndexBuffer(self: *const Self, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.CommandBuffer.IndexType) !void {
             const buffer = (try self.resources.getBuffer(buffer_handle, self.frame_index)) orelse
                 return error.BufferNotFound;
 
@@ -256,7 +256,7 @@ pub fn RenderPass(comptime frames: u32) type {
 
         fn acquireSurfaceAttachment(
             resource_manager: *ResourceManager(frames),
-            surface_handle: Gpu.SurfaceHandle,
+            surface_handle: Gpu.Surface.Handle,
         ) anyerror!?AcquiredAttachment {
             const image = try resource_manager.acquireSurfaceImage(surface_handle) orelse return null;
             // A swapchain image is always colour, and is owed back in `present` layout at frame end.
@@ -282,7 +282,7 @@ pub fn RenderPass(comptime frames: u32) type {
             return .{ .depth_stencil = .{ .depth = value.depth, .stencil = value.stencil } };
         }
 
-        fn indexTypeToVk(index_type: rendering.IndexType) vk.IndexType {
+        fn indexTypeToVk(index_type: rendering.CommandBuffer.IndexType) vk.IndexType {
             return switch (index_type) {
                 .u16 => .uint16,
                 .u32 => .uint32,

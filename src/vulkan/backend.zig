@@ -1,9 +1,9 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const RenderContext = @import("recording/RenderContext.zig").RenderContext;
+const RenderContext = @import("recording/render_context.zig").RenderContext;
 const TransferContext = @import("transfer/TransferContext.zig");
 const core = @import("device/device.zig");
-const ResourceManager = @import("resources/Manager.zig").ResourceManager;
+const ResourceManager = @import("resources/resource_manager.zig").ResourceManager;
 const engine_core = @import("core");
 const math = @import("math");
 const Queue = @import("device/Queue.zig");
@@ -117,7 +117,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         /// Take ownership of `surface`, made by a window system's integration against `instance()`,
         /// as `surface_handle`, `size` pixels large. Destroyed by this backend from here on, on
         /// failure included.
-        pub fn adoptSurface(self: *VulkanBackend, surface: vk.SurfaceKHR, size: math.Size2Du, surface_handle: Gpu.SurfaceHandle) !void {
+        pub fn adoptSurface(self: *VulkanBackend, surface: vk.SurfaceKHR, size: math.Size2Du, surface_handle: Gpu.Surface.Handle) !void {
             if (!gpu_config.presentation) {
                 @compileError("Surface creation requires presentation to be enabled in the GPU config.");
             }
@@ -127,13 +127,13 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         /// Not on `Gpu.Context`: a surface is the presentation service's, which the runtime owns
         /// (`runtime/presentation/CanvasWindow.zig`), so a game holding the device cannot destroy or resize its
         /// host's. Waits for the device, like every destroy that frees what a frame may read.
-        pub fn destroySurface(self: *VulkanBackend, surface_handle: Gpu.SurfaceHandle) void {
+        pub fn destroySurface(self: *VulkanBackend, surface_handle: Gpu.Surface.Handle) void {
             self.resource_manager.destroySurface(surface_handle);
         }
 
         /// The window behind `surface_handle` changed size. The runtime calls this on every
         /// `window_resized` (`Runtime.resizeSurfaces`, which says why that is the runtime's to do).
-        pub fn resizeSurface(self: *VulkanBackend, surface_handle: Gpu.SurfaceHandle, size: math.Size2Du) !void {
+        pub fn resizeSurface(self: *VulkanBackend, surface_handle: Gpu.Surface.Handle, size: math.Size2Du) !void {
             try self.resource_manager.resizeSurface(surface_handle, size);
         }
 
@@ -252,12 +252,12 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return self.core.limits();
         }
 
-        fn surfaceSize(ctx: *anyopaque, surface_handle: Gpu.SurfaceHandle) anyerror!math.Size2Du {
+        fn surfaceSize(ctx: *anyopaque, surface_handle: Gpu.Surface.Handle) anyerror!math.Size2Du {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             return try self.resource_manager.surfaceSize(surface_handle);
         }
 
-        fn surfaceFormat(ctx: *anyopaque, surface_handle: Gpu.SurfaceHandle) anyerror!Gpu.Format.Color {
+        fn surfaceFormat(ctx: *anyopaque, surface_handle: Gpu.Surface.Handle) anyerror!Gpu.Format.Color {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             return try self.resource_manager.surfaceFormat(surface_handle);
         }

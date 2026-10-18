@@ -23,27 +23,27 @@ test {
     _ = @import("device/Loader.zig");
     _ = @import("device/device.zig");
     _ = @import("device/Queue.zig");
-    _ = @import("recording/CommandPool.zig");
+    _ = @import("recording/per_frame_command_pool.zig");
     _ = @import("recording/FrameContext.zig");
-    _ = @import("recording/RenderContext.zig");
-    _ = @import("recording/RenderPass.zig");
+    _ = @import("recording/render_context.zig");
+    _ = @import("recording/render_pass.zig");
     _ = @import("transfer/TransferContext.zig");
     _ = @import("resources/Buffer.zig");
     _ = @import("resources/format.zig");
     _ = @import("resources/GlobalTables.zig");
     _ = @import("resources/Image.zig");
-    _ = @import("resources/Manager.zig");
+    _ = @import("resources/resource_manager.zig");
     _ = @import("resources/memory_usage.zig");
     _ = @import("resources/Pipeline.zig");
     _ = @import("resources/PipelineLayout.zig");
     _ = @import("resources/Sampler.zig");
-    _ = @import("resources/ShaderData.zig");
-    _ = @import("resources/Swapchain.zig");
-    _ = @import("resources/Target.zig");
+    _ = @import("resources/shader_data.zig");
+    _ = @import("resources/swapchain.zig");
+    _ = @import("resources/offscreen_target.zig");
     _ = @import("resources/Texture.zig");
     // The device tests. Their own files rather than beside the code: they reach nothing private, they
     // each exercise several of the files above, and in place they made up a quarter of
-    // `RenderContext.zig`.
+    // `render_context.zig`.
     _ = @import("tests/harness.zig");
     _ = @import("tests/bindless.zig");
     _ = @import("tests/buffer_address.zig");

@@ -11,12 +11,12 @@ const PipelineLayout = @import("PipelineLayout.zig");
 const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
-const ShaderData = @import("ShaderData.zig");
-const Target = @import("Target.zig");
+const ShaderData = @import("shader_data.zig");
+const Target = @import("offscreen_target.zig");
 const GlobalTables = @import("GlobalTables.zig");
 const Queue = @import("../device/Queue.zig");
 const TransferContext = @import("../transfer/TransferContext.zig");
-const Swapchain = @import("Swapchain.zig").Swapchain;
+const Swapchain = @import("swapchain.zig").Swapchain;
 const format = @import("format.zig");
 const utils = @import("utils");
 

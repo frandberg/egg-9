@@ -42,7 +42,7 @@ pub const Tag = @import("tag.zig").Tag;
 pub const Store = @import("store.zig").Store;
 pub const SaveError = @import("store.zig").SaveError;
 
-pub const serialize = @import("serialize.zig");
+const serialize = @import("serialize.zig");
 /// Where a `save` or `load` failed: the field path and the entity. Pass one to either to find out.
 pub const Diagnostics = serialize.Diagnostics;
 /// Whether two authored values — components, whole `Store.Entity` values — hold the same data. Not

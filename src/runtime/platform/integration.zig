@@ -34,7 +34,7 @@ pub fn createSurface(
     gpu: anytype,
     window_system: *WindowSystemBackend,
     window: core.WindowSystem.WindowHandle,
-    surface_handle: core.Gpu.SurfaceHandle,
+    surface_handle: core.Gpu.Surface.Handle,
 ) !void {
     const size = try window_system.context().framebufferSize(window);
     switch (window_system.*) {

@@ -1,12 +1,10 @@
 const utils = @import("utils");
-const Write = @import("Write.zig");
+const Write = @import("write.zig");
 
 pub const Handle = utils.DistinctInt(.buffer, u32);
 
-pub const WriteHandle = Write.Handle;
-
 pub const WriteDesc = struct {
-    handle: WriteHandle,
+    handle: Write.Handle,
     bytes: []u8,
 };
 

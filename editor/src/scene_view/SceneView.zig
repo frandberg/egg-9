@@ -25,7 +25,7 @@ const Viewport = imgui.Viewport;
 const math = engine.math;
 
 const EntityUuid = engine.asset.EntityUuid;
-pub const Drawing = @import("SceneDrawing.zig").SceneDrawing;
+pub const Drawing = @import("SceneDrawing.zig");
 
 const SceneView = @This();
 
@@ -161,7 +161,7 @@ fn place(self: *SceneView, document: *Document, label: []const u8, what: union(e
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
     if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };
-    var entity: engine.scene.Entity = .{ .transform = .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } } };
+    var entity: engine.scene.Scene.Entity = .{ .transform = .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } } };
     switch (what) {
         .sprite => |ref| entity.sprite = .{ .ref = ref },
         // And what it collides as, naming the same map: a map is usually both, and taking the collider

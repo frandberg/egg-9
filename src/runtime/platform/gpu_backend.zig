@@ -35,7 +35,7 @@ pub const Bootstrap = union(config.GpuApi) {
 };
 
 pub fn GpuBackend(
-    comptime gpu_config: Gpu.Config,
+    comptime gpu_config: config.GpuConfig,
 ) type {
     return union(config.GpuApi) {
         const VulkanBackend = switch (gpu_config.backend) {
@@ -63,13 +63,13 @@ pub fn GpuBackend(
         }
 
         /// Not on `Gpu.Context`: a surface is the presentation service's (`runtime/presentation/`).
-        pub fn resizeSurface(self: *Self, surface: Gpu.SurfaceHandle, size: math.Size2Du) !void {
+        pub fn resizeSurface(self: *Self, surface: Gpu.Surface.Handle, size: math.Size2Du) !void {
             switch (self.*) {
                 .vulkan => |*vulkan_backend| try vulkan_backend.resizeSurface(surface, size),
             }
         }
 
-        pub fn destroySurface(self: *Self, surface: Gpu.SurfaceHandle) void {
+        pub fn destroySurface(self: *Self, surface: Gpu.Surface.Handle) void {
             switch (self.*) {
                 .vulkan => |*vulkan_backend| vulkan_backend.destroySurface(surface),
             }

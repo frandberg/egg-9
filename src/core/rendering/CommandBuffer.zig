@@ -5,7 +5,7 @@ const Buffer = Gpu.Buffer;
 const Pipeline = Gpu.Pipeline;
 const PipelineLayout = Gpu.PipelineLayout;
 const ShaderData = Gpu.ShaderData;
-const RenderPass = @import("RenderPass.zig");
+const RenderPass = @import("render_pass.zig");
 
 const CommandBuffer = @This();
 

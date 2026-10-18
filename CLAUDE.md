@@ -52,6 +52,13 @@ else. If something the sandbox needs isn't reachable through
     **zero**, because `root.zig` re-exports `Vector`/`Matrix`/`Transform` as `pub const` imports and
     that is not enough — Zig collects tests only from files the root pulls in *for analysis*. The step
     reported "success" either way. If a new test step shows no count in `--summary all`, that is this.
+  - **Every test root names every file of its module**, tests or not, directly or through a
+    namespace file's own block — so a test written later runs the day it is written. A file is left
+    out only when the test root's build module cannot compile it: the runtime's program (`main`,
+    `runtime.zig`, `platform/`'s backends), which needs the backends and an app; and `asset_tool`'s
+    `ops.zig`, a module of its own with its own test step. The engine's and the Vulkan backend's
+    blocks were written this way first; the rest caught up when a scan found about sixty files no block
+    reached.
   - **The count includes one per collection block.** Zig counts each `test { _ = @import(...); }` as
     a test, so `71/71` is 64 named tests plus seven blocks. Compare against named tests plus one per
     block when checking that a file is collected — `utils` reporting 5 for uuid's 4 is what exposed
@@ -132,7 +139,7 @@ automated coverage; those are verified by building and smoke-testing the sandbox
 - **A test that sets up real resources and checks behaviour through the public API gets its own
   file, inside the module it tests** — `src/vulkan/tests/`. These reach nothing private, so sitting
   beside the code buys nothing, and each one exercises several files at once; in place they had
-  grown to a quarter of `RenderContext.zig`.
+  grown to a quarter of `render_context.zig`.
 - **A test that crosses modules lives under `tests/` at the repo root**, named for its subject. The
   golden test is the engine's render systems running on the Vulkan backend: it cannot live in
   `src/engine/`, whose module is backend-agnostic and cannot import `vulkan_api` — a file there that
@@ -169,8 +176,8 @@ The rules that come with it:
   fail probes, and quads shrunk by a fraction of a pixel pass every probe and fail the reference.
 - **Look at a regenerated reference before committing it.** `EGG9_UPDATE_GOLDEN=1` writes whatever
   rendered.
-- **`--fuzz` exists in Zig 0.17**, and the three JSON parsers (`registry.zig`, `manifest.zig`,
-  `format/atlas.zig`) are the natural first targets. Nothing uses it yet.
+- **`--fuzz` exists in Zig 0.17**, and the three JSON parsers (`Registry.zig`, `Manifest.zig`,
+  `format/AtlasLayout.zig`) are the natural first targets. Nothing uses it yet.
 
 ### Verifying changes
 
@@ -466,7 +473,7 @@ made, and add a line here with it.
 
   The shape to watch for: a test whose assertion restates the implementation in different arithmetic,
   or that reaches past the function named in its own comment to the helper underneath. Both pass
-  forever and neither is load-bearing. `src/assets/format/atlas.zig`'s rotation tests were written
+  forever and neither is load-bearing. `src/assets/format/AtlasLayout.zig`'s rotation tests were written
   this way deliberately — "checked to fail when inverted, not merely to pass" — and that is the
   standard.
 - **"No callers" is not the test for dead code.** This is a game engine: it uses one corner of each
@@ -903,7 +910,7 @@ reverting, duplicating and playing instances, and each new test inverted.
   - `BatchRenderer` and `FullscreenPass` in comments;
   - history paragraphs in this file that read as current;
   - comments describing a general helper by its one caller, and engine comments that name the sandbox
-    as a helper's history (`AssetSet`, `Orthographic`, `format/atlas.zig`, `dynamics_test.zig`).
+    as a helper's history (`AssetSet`, `Orthographic`, `format/AtlasLayout.zig`, `dynamics_test.zig`).
 
 Known gaps with no plan yet: audio (no subsystem at all), asset hot-reload — the manager reloading its
 own files when they change, which needs no app interface — and

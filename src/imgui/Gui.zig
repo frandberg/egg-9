@@ -167,7 +167,7 @@ pub fn textureRef(self: *Gui, texture: Gpu.Texture.Handle) !ig.TextureRef {
 /// thumbnail. Draws only; the caller lays out the item it belongs to. A rotated sprite is turned back
 /// (`Atlas.Sprite.pageCorners`) and a trimmed one sits where its content was in its untrimmed bounds
 /// (`spriteFit`). Drawn with the app images' sampler (`Desc.image_filter`).
-pub fn drawSprite(self: *Gui, draw_list: *ig.DrawList, atlas: core.Atlas, index: u32, origin: ig.Vec2, size: f32) void {
+pub fn drawSprite(self: *Gui, draw_list: *ig.DrawList, atlas: core.Assets.Atlas, index: u32, origin: ig.Vec2, size: f32) void {
     const sprite = atlas.sprite(index) orelse return;
     const texture = self.textureRef(atlas.page) catch return;
     const rect = spriteFit(sprite, size);
@@ -192,7 +192,7 @@ pub fn drawSprite(self: *Gui, draw_list: *ig.DrawList, atlas: core.Atlas, index:
 
 /// Where a sprite's surviving pixels sit in a `size` square that holds its untrimmed bounds, centred
 /// and scaled to fit — so a trimmed sprite is drawn where its content is, not stretched to fill.
-fn spriteFit(sprite: core.Atlas.Sprite, size: f32) math.Rectf {
+fn spriteFit(sprite: core.Assets.Atlas.Sprite, size: f32) math.Rectf {
     const width: f32 = @floatFromInt(@max(1, sprite.size.width));
     const height: f32 = @floatFromInt(@max(1, sprite.size.height));
     const scale = size / @max(width, height);
@@ -274,7 +274,7 @@ test "a theme set by the style hook survives a change of display scale" {
 test "a trimmed sprite's content sits where it was in its fitted bounds" {
     // 16 by 32 untrimmed in a 64 square: drawn 32 wide and centred, so its bounds start 16 in. The
     // content is its right half, from a quarter of the way down, half its height.
-    const sprite = core.Atlas.Sprite{
+    const sprite = core.Assets.Atlas.Sprite{
         .uv = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 1, .height = 1 } },
         .local = .{ .origin = .{ .x = 0.5, .y = 0.25 }, .size = .{ .width = 0.5, .height = 0.5 } },
         .size = .{ .width = 16, .height = 32 },

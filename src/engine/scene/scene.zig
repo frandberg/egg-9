@@ -11,10 +11,9 @@ const tags = @import("tags.zig");
 const prefab = @import("prefab.zig");
 
 pub const Components = @import("Components.zig");
-/// A scene of the engine's components: what a scene asset holds.
+/// A scene of the engine's components: what a scene asset holds. One whole entity, every component
+/// optional, is `Scene.Entity`.
 pub const Scene = entities.Store(Components);
-/// One whole entity, every component optional.
-pub const Entity = Scene.Entity;
 
 /// Load a scene asset, every prefab instance made whole. See `load.zig`.
 pub const loadAsset = @import("load.zig").loadAsset;

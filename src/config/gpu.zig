@@ -39,7 +39,7 @@ pub const VulkanConfig = struct {
     /// How many frames the CPU may run ahead before waiting on the GPU. Every per-frame resource
     /// creates exactly this many slots, so this is a real resource multiplier and not a capacity
     /// hint: `n` command pools, `n` images per offscreen target, and `n` whole allocations for every
-    /// dynamic buffer (see `vulkan/Resources/Buffer.zig`). Depths above 4 are also already
+    /// dynamic buffer (see `vulkan/resources/Buffer.zig`). Depths above 4 are also already
     /// pathological for input latency; `Backend` rejects depths outside 1..8 at compile time.
     ///
     /// **Not a `comptime` field**, deliberately. The value is already comptime-*known* because

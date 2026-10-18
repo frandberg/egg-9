@@ -2,7 +2,7 @@ const std = @import("std");
 const vk = @import("vulkan");
 
 const engine_core = @import("core");
-const shaderStages = @import("ShaderData.zig").shaderStages;
+const shaderStages = @import("shader_data.zig").shaderStages;
 
 const Gpu = engine_core.Gpu;
 

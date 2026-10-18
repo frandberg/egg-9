@@ -2,20 +2,20 @@ const std = @import("std");
 
 const texture = @import("texture.zig");
 const shader = @import("shader.zig");
-const atlas = @import("atlas.zig");
+const AtlasLayout = @import("AtlasLayout.zig");
 const scene = @import("scene.zig");
-const tilemap = @import("tilemap.zig");
+const Tilemap = @import("Tilemap.zig");
 const prefab = @import("prefab.zig");
 
 pub const Kind = enum {
     texture,
     shader,
     /// A sprite sheet: one page image plus named regions, in Aseprite/TexturePacker JSON. One asset
-    /// rather than a texture plus a layout referencing it — see `atlas.zig`.
+    /// rather than a texture plus a layout referencing it — see `AtlasLayout.zig`.
     atlas,
     /// Authored entities, in `engine.scene`'s JSON format. Read by the game as bytes; see `scene.zig`.
     scene,
-    /// A grid of atlas sprites, in `tilemap.zig`'s format. Parsed by the build and the loader alike.
+    /// A grid of atlas sprites, in `Tilemap.zig`'s format. Parsed by the build and the loader alike.
     tilemap,
     /// One entity's components without a place, which a scene's entities take theirs from: a scene
     /// file of one entity. Read by the game as bytes; see `prefab.zig`.
@@ -33,8 +33,8 @@ pub const Kind = enum {
 pub const MetaData = union(Kind) {
     texture: texture.MetaData,
     shader: shader.MetaData,
-    atlas: atlas.MetaData,
+    atlas: AtlasLayout.MetaData,
     scene: scene.MetaData,
-    tilemap: tilemap.MetaData,
+    tilemap: Tilemap.MetaData,
     prefab: prefab.MetaData,
 };

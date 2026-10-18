@@ -1018,7 +1018,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   component's). The two name one map as a rule, which an editor sets together; an entity may have
   either alone — the sandbox's foreground grass draws and has no collider.
 - **A ground of many tiles is one entity**, whose cells live in a `tilemap` asset
-  (`src/assets/format/tilemap.zig`). One thing to select, move and delete; one place the tiles live,
+  (`src/assets/format/Tilemap.zig`). One thing to select, move and delete; one place the tiles live,
   which a tile brush writes. Inline in the scene, hundreds of cells would bury every other change in a
   diff, and two scenes sharing a ground would hold two copies.
   - The entity's `Transform` places the **centre of the top-left cell**: its grid is

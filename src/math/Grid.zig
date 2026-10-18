@@ -7,8 +7,8 @@
 //! physics, and a game asks it for the tile under the player; each of them places cells, so where a
 //! cell is is answered here, once, rather than by one of them for the others.
 
-const Vector = @import("Vector.zig");
-const Transform = @import("Transform.zig");
+const Vector = @import("vector.zig");
+const Transform = @import("transform.zig");
 const std = @import("std");
 
 const Vec2f = Vector.Vec(2, f32);

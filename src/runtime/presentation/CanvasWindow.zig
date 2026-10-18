@@ -17,7 +17,7 @@ const CanvasWindow = @This();
 
 window_system: WindowSystem.Context,
 window: WindowSystem.WindowHandle,
-surface: core.Gpu.SurfaceHandle,
+surface: core.Gpu.Surface.Handle,
 
 /// This window as an app's canvas. It must stay where it is while the canvas is used.
 pub fn canvas(self: *CanvasWindow) WindowSystem.Canvas {

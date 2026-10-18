@@ -89,7 +89,7 @@ pub const Quad = struct {
     /// sprites together more tightly. Set it and the texcoords are turned back; `source` must then
     /// be the rect the pixels actually occupy, which is the sprite's rect transposed.
     ///
-    /// `core.Atlas.Sprite` reports both, so an atlas sprite passes them straight through.
+    /// `core.Assets.Atlas.Sprite` reports both, so an atlas sprite passes them straight through.
     source_rotated: bool = false,
     /// Multiplied with the sampled texel. White leaves the texture as it is; alpha scales the whole
     /// sprite's opacity.

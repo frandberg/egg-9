@@ -7,7 +7,7 @@
 
 const std = @import("std");
 const asset = @import("asset");
-const Manager = @import("Manager.zig").Manager;
+const Manager = @import("manager.zig").Manager;
 const fixtures = @import("testing.zig");
 const makeArtifactRoot = fixtures.makeArtifactRoot;
 const scene_bytes = fixtures.scene_bytes;

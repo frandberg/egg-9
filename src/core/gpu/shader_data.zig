@@ -1,8 +1,8 @@
 const utils = @import("utils");
-const Buffer = @import("Buffer.zig");
-const Texture = @import("Texture.zig");
-const Sampler = @import("Sampler.zig");
-const OffscreenTarget = @import("OffscreenTarget.zig");
+const Buffer = @import("buffer.zig");
+const Texture = @import("texture.zig");
+const Sampler = @import("sampler.zig");
+const OffscreenTarget = @import("offscreen_target.zig");
 
 pub const LayoutHandle = utils.DistinctInt(.shader_data_layout, u32);
 pub const SetPoolHandle = utils.DistinctInt(.shader_data_set_pool, u32);
@@ -100,20 +100,18 @@ pub const BufferRange = struct {
     size: u64,
 };
 
-/// What a sampled-image binding reads: a texture. An offscreen target cannot be named here — it is
-/// one image *per frame slot*, and a descriptor write is not frame-scoped. Shaders reach one through
+/// A sampled-image binding reads a texture, by its handle. An offscreen target cannot be named here — it
+/// is one image *per frame slot*, and a descriptor write is not frame-scoped. Shaders reach one through
 /// the global texture table instead (`CommandBuffer.offscreenTextureIndex`).
-pub const TextureSource = Texture.Handle;
-
 pub const TextureSampler = struct {
-    texture: TextureSource,
+    texture: Texture.Handle,
     sampler: Sampler.Handle,
 };
 
 pub const Value = union(BindingKind) {
     uniform_buffer: BufferRange,
     storage_buffer: BufferRange,
-    texture: TextureSource,
+    texture: Texture.Handle,
     sampler: Sampler.Handle,
     texture_sampler: TextureSampler,
 };

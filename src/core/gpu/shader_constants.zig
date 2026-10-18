@@ -1,4 +1,4 @@
-const ShaderData = @import("ShaderData.zig");
+const ShaderData = @import("shader_data.zig");
 
 pub const Range = struct {
     offset: u32 = 0,

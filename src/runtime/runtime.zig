@@ -5,7 +5,7 @@ const application = @import("application");
 const window_system_backend = @import("platform/window_system_backend.zig");
 const gpu_backend = @import("platform/gpu_backend.zig");
 const install_root = @import("asset_manager/install_root.zig");
-const AssetManager = @import("asset_manager/Manager.zig").Manager;
+const AssetManager = @import("asset_manager/manager.zig").Manager;
 const shutdown = @import("platform/shutdown.zig");
 const CanvasWindow = @import("presentation/CanvasWindow.zig");
 const integration = @import("platform/integration.zig");
@@ -37,7 +37,7 @@ pub fn Runtime(comptime desc: anytype) type {
         @compileError(@typeName(App) ++ " is handed the device or draws, so the program's platform needs a GPU with rendering");
     }
 
-    const ConfiguredGpuBackend = GpuBackend(config.gpu orelse core.Gpu.Config{});
+    const ConfiguredGpuBackend = GpuBackend(config.gpu orelse config_module.GpuConfig{});
     const Hosted = application.Hosted(App);
 
     return struct {
@@ -263,7 +263,7 @@ pub fn Runtime(comptime desc: anytype) type {
             inline for (comptime std.enums.values(CanvasName)) |name| {
                 const window = try window_system.createWindow(@field(desc.windows, @tagName(name)));
                 errdefer window_system.destroyWindow(window);
-                const surface = core.Gpu.SurfaceHandle.next();
+                const surface = core.Gpu.Surface.Handle.next();
                 try integration.createSurface(&self.gpu, &self.window_system, window, surface);
                 self.windows.set(name, .{ .window_system = window_system, .window = window, .surface = surface });
                 self.windows_made += 1;
@@ -369,7 +369,7 @@ comptime {
     // `enable_renderer` for a field called `enable_rendering`). Instantiating `Runtime` here
     // evaluates the generic's body, so this is a real check rather than a comment.
     //
-    // Same purpose as the guard in `asset_manager/Manager.zig`, which force-analyses its own
+    // Same purpose as the guard in `asset_manager/manager.zig`, which force-analyses its own
     // headless paths.
     _ = Runtime(application.Desc(Headless){ .platform = .{}, .windows = .{} });
 }

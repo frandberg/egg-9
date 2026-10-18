@@ -1,6 +1,6 @@
 const std = @import("std");
 const assert = std.debug.assert;
-const Vector = @import("Vector.zig");
+const Vector = @import("vector.zig");
 
 const testing = std.testing;
 const expectEql = testing.expectEqual;

@@ -3,7 +3,11 @@
 //! template that needs `install_options` and an `app`, which a test has neither of.
 
 test {
-    _ = @import("asset_manager/Manager.zig");
+    _ = @import("asset_manager/manager.zig");
     _ = @import("asset_manager/mipmaps.zig");
     _ = @import("presentation/CanvasWindow.zig");
+    _ = @import("platform/shutdown.zig");
+    _ = @import("asset_manager/image_loader.zig");
+    _ = @import("asset_manager/install_root.zig");
+    _ = @import("asset_manager/testing.zig");
 }

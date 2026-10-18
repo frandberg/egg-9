@@ -9,9 +9,9 @@ pub const Placed = @import("shapes.zig").Placed;
 pub const Manifold = @import("narrow.zig").Manifold;
 /// The narrow phase on its own, for a game testing two shapes without a world.
 pub const collide = @import("narrow.zig").collide;
-pub const World = @import("World.zig").World;
-pub const BodyHandle = @import("World.zig").BodyHandle;
-pub const Kind = @import("World.zig").Kind;
+pub const World = @import("world.zig").World;
+pub const BodyHandle = @import("world.zig").BodyHandle;
+pub const Kind = @import("world.zig").Kind;
 /// The authored part of a body — an entity's `body` component. `World.addFromDesc` makes it a body.
 pub const BodyDesc = @import("BodyDesc.zig");
 /// Collision layers as bits: a body's `layer` and `mask`. See `Layers.zig`.
@@ -26,7 +26,7 @@ test {
     _ = @import("shapes.zig");
     _ = @import("narrow.zig");
     _ = @import("broad.zig");
-    _ = @import("World.zig");
+    _ = @import("world.zig");
     _ = @import("BodyDesc.zig");
     _ = @import("tilemap/tilemap.zig");
     _ = @import("debug_draw.zig");

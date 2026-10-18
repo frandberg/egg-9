@@ -5,7 +5,7 @@
 //!   * `format/` is pure `std` and has no named imports, ever. The build graph `@import`s it by
 //!     relative path, which is only possible because of that — see `format/format.zig` for the
 //!     full reasoning and the grep that checks it.
-//!   * `handle.zig`, `registry.zig` and `manifest.zig` need `utils` for the uuid generic, so this
+//!   * `handle.zig`, `Registry.zig` and `Manifest.zig` need `utils` for the uuid generic, so this
 //!     is a named-import module and the build graph cannot see it. The
 //!     build reaches these through the `asset_tool` executable instead
 //!     (`src/tools/asset_tool/main.zig`), which is what keeps one definition of every format.
@@ -18,12 +18,12 @@ const handle = @import("handle.zig");
 pub const shader = format.shader;
 pub const texture = format.texture;
 /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
-pub const atlas = format.atlas;
-/// Authored entities: the empty metadata, the envelope and the entities' names. Their components are
+pub const AtlasLayout = format.AtlasLayout;
+/// Authored entities: the empty metadata, the envelope and the entities' tags. Their components are
 /// `engine.scene`'s.
 pub const scene = format.scene;
 /// A grid of atlas sprites — format, parser and writer.
-pub const tilemap = format.tilemap;
+pub const Tilemap = format.Tilemap;
 /// One entity's components without a place. Only the empty metadata; a prefab is a scene file of one
 /// entity, read by `engine.scene`.
 pub const prefab = format.prefab;
@@ -51,12 +51,13 @@ pub const PrefabHandle = handle.PrefabHandle;
 pub const EntityUuid = handle.EntityUuid;
 
 /// Hand-authored, committed: the source assets a project has.
-pub const Registry = @import("registry.zig");
+pub const Registry = @import("Registry.zig");
 /// Generated from a `Registry`: which artifact file backs which asset.
-pub const Manifest = @import("manifest.zig");
+pub const Manifest = @import("Manifest.zig");
 
 test {
     _ = @import("format/format.zig");
-    _ = @import("registry.zig");
-    _ = @import("manifest.zig");
+    _ = @import("Registry.zig");
+    _ = @import("Manifest.zig");
+    _ = @import("handle.zig");
 }

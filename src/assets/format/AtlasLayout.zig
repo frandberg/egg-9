@@ -6,7 +6,7 @@
 //!
 //! Field names are the JSON keys verbatim, which is why `spriteSourceSize` and `sourceSize` are
 //! camelCase in Zig code. That is the format's spelling, not a style lapse: `std.json` derives both
-//! directions from these declarations, exactly as `registry.zig` and `manifest.zig` do, so renaming
+//! directions from these declarations, exactly as `Registry.zig` and `Manifest.zig` do, so renaming
 //! a field would silently rename a key we do not own.
 //!
 //! Only the subset the engine consumes is declared. `app`, `version`, `format`, `scale`, `layers`,
@@ -107,7 +107,7 @@ meta: Meta,
 ///
 /// Parsed via `std.json.Value` first so that `frames` being an object rather than an array — the
 /// `json-hash` export that Aseprite also offers — produces a message naming the fix instead of a
-/// generic type error. `manifest.zig` parses the same way, for the same kind of reason.
+/// generic type error. `Manifest.zig` parses the same way, for the same kind of reason.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Layout {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     const object = switch (root) {

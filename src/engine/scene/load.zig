@@ -7,7 +7,7 @@ const entities = @import("../entities/entities.zig");
 const scene = @import("scene.zig");
 
 const Scene = scene.Scene;
-const Entity = scene.Entity;
+const Entity = scene.Scene.Entity;
 const Prefabs = @import("Prefabs.zig");
 const prefab = @import("prefab.zig");
 

@@ -5,10 +5,10 @@ const engine_core = @import("core");
 const utils = @import("utils");
 
 const core = @import("../device/device.zig");
-const RenderPass = @import("RenderPass.zig").RenderPass;
+const RenderPass = @import("render_pass.zig").RenderPass;
 const FrameContext = @import("FrameContext.zig");
-const ResourceManager = @import("../resources/Manager.zig").ResourceManager;
-const CommandPool = @import("CommandPool.zig");
+const ResourceManager = @import("../resources/resource_manager.zig").ResourceManager;
+const CommandPool = @import("per_frame_command_pool.zig");
 const Queue = @import("../device/Queue.zig");
 
 const Gpu = engine_core.Gpu;
@@ -249,7 +249,7 @@ pub fn RenderContext(comptime frames: u32) type {
             try (try activeRenderPass(ctx)).bindVertexBuffer(buffer_handle, offset);
         }
 
-        fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.IndexType) anyerror!void {
+        fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.CommandBuffer.IndexType) anyerror!void {
             try (try activeRenderPass(ctx)).bindIndexBuffer(buffer_handle, offset, index_type);
         }
 

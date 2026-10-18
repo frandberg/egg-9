@@ -23,8 +23,8 @@ pub const CanvasName = interface.CanvasName;
 pub const Context = interface.Context;
 /// What `onUpdate` asks of the app's host.
 pub const Request = interface.Request;
-/// An app as something runs it. See `Hosted.zig`.
-pub const Hosted = @import("Hosted.zig").Hosted;
+/// An app as something runs it. See `hosted.zig`.
+pub const Hosted = @import("hosted.zig").Hosted;
 /// Whether a type is an app, as a sentence; `validate` as a compile error.
 pub const check = checks.check;
 pub const validate = checks.validate;
@@ -34,6 +34,6 @@ test {
     // enough (root `CLAUDE.md`).
     _ = @import("interface.zig");
     _ = @import("check.zig");
-    _ = @import("Hosted.zig");
+    _ = @import("hosted.zig");
     _ = @import("paths.zig");
 }

@@ -3,11 +3,9 @@ const math = @import("math");
 const utils = @import("utils");
 const fmt = @import("format.zig");
 const Format = fmt.Format;
-const Write = @import("Write.zig");
+const Write = @import("write.zig");
 
 pub const Handle = utils.DistinctInt(.texture, u32);
-
-pub const WriteHandle = Write.Handle;
 
 /// The most mip levels a texture may have: a full chain for a side of 2^15, past any device's limit.
 pub const max_levels = 16;
@@ -48,7 +46,7 @@ pub const Level = struct {
 };
 
 pub const WriteDesc = struct {
-    handle: WriteHandle,
+    handle: Write.Handle,
     /// Each level the write fills, level 0 first.
     levels: utils.BoundedArray(Level, max_levels),
 };

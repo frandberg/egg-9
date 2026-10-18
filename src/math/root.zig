@@ -1,10 +1,11 @@
 const std = @import("std");
 
-pub const Vector = @import("Vector.zig");
-pub const Matrix = @import("Matrix.zig");
-pub const Transform = @import("Transform.zig");
-
-pub const Geometry = @import("Geometry.zig");
+pub const Vector = @import("vector.zig");
+pub const Matrix = @import("matrix.zig");
+/// `Transform2D` and `rotate`, flat below; the file's namespace is not a second spelling of them.
+const Transform = @import("transform.zig");
+/// Sizes, rectangles, boxes and quads, flat below.
+const Geometry = @import("geometry.zig");
 
 pub const Vec = Vector.Vec;
 pub const Mat = Matrix.Mat;
@@ -51,10 +52,10 @@ test {
     // not enough, which is why all fifteen of these ran nowhere even once `math` had a test step.
     // Same block `core/root.zig` and `assets/root.zig` carry, for the same reason. Named one by one
     // rather than relying on `Transform.zig` to drag the other two in transitively.
-    _ = @import("Geometry.zig");
-    _ = @import("Vector.zig");
-    _ = @import("Matrix.zig");
-    _ = @import("Transform.zig");
+    _ = @import("geometry.zig");
+    _ = @import("vector.zig");
+    _ = @import("matrix.zig");
+    _ = @import("transform.zig");
     _ = @import("Grid.zig");
     _ = @import("color.zig");
 }

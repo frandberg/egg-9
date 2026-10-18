@@ -28,14 +28,14 @@ const artifact_path = @import("artifact_path.zig");
 pub const shader = @import("shader.zig");
 pub const texture = @import("texture.zig");
 /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
-pub const atlas = @import("atlas.zig");
-/// Authored entities: the (empty) metadata, the envelope and the entities' names. Their components
+pub const AtlasLayout = @import("AtlasLayout.zig");
+/// Authored entities: the (empty) metadata, the envelope and the entities' tags. Their components
 /// are `engine.scene`'s.
 pub const scene = @import("scene.zig");
 /// One entity's components without a place: a scene file of one entity. Only the (empty) metadata.
 pub const prefab = @import("prefab.zig");
 /// A grid of atlas sprites, with a palette and per-tile solidity.
-pub const tilemap = @import("tilemap.zig");
+pub const Tilemap = @import("Tilemap.zig");
 
 /// The generated manifest's filename, beside the artifacts it names. See `artifact_path.zig`.
 pub const manifest_file_name = artifact_path.manifest_file_name;
@@ -54,12 +54,16 @@ pub const artifactPath = artifact_path.artifactPath;
 pub const atlasPagePath = artifact_path.atlasPagePath;
 
 // Every file with tests, named. A `pub const` re-export does not make a file's tests collected — see
-// the root `CLAUDE.md` — so relying on `pub const atlas` would leave `atlas.zig` covered only by
+// the root `CLAUDE.md` — so relying on `pub const AtlasLayout` would leave `AtlasLayout.zig` covered only by
 // accident of `kind.zig` importing it.
 test {
     _ = @import("artifact_path.zig");
     _ = @import("spec.zig");
-    _ = @import("atlas.zig");
-    _ = @import("tilemap.zig");
+    _ = @import("AtlasLayout.zig");
+    _ = @import("Tilemap.zig");
     _ = @import("scene.zig");
+    _ = @import("kind.zig");
+    _ = @import("prefab.zig");
+    _ = @import("shader.zig");
+    _ = @import("texture.zig");
 }

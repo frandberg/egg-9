@@ -15,7 +15,21 @@ test {
     _ = @import("scene_view/SceneDrawing.zig");
     _ = @import("document/tags.zig");
     _ = @import("document/instances.zig");
-    _ = @import("play/PlaySession.zig");
+    _ = @import("play/play_session.zig");
     _ = @import("play/ServedScene.zig");
     _ = @import("panels/Inspector.zig");
+    _ = @import("assets/assets_overlay.zig");
+    _ = @import("document/Document.zig");
+    _ = @import("panels/AssetBrowser.zig");
+    _ = @import("panels/Log.zig");
+    _ = @import("panels/hierarchy.zig");
+    _ = @import("panels/log_sink.zig");
+    _ = @import("scene_view/SceneView.zig");
+    _ = @import("ui/Status.zig");
+    _ = @import("ui/layout.zig");
+    _ = @import("ui/menus.zig");
+    _ = @import("ui/payload_kinds.zig");
+    _ = @import("ui/theme.zig");
+    _ = @import("Application.zig");
+    _ = @import("root.zig");
 }

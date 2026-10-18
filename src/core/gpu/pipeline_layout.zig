@@ -1,6 +1,6 @@
 const utils = @import("utils");
-const ShaderData = @import("ShaderData.zig");
-const ShaderConstants = @import("ShaderConstants.zig");
+const ShaderData = @import("shader_data.zig");
+const ShaderConstants = @import("shader_constants.zig");
 
 pub const Handle = utils.DistinctInt(.pipeline_layout, u32);
 

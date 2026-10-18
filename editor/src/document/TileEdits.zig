@@ -24,7 +24,7 @@ const engine = @import("egg-9");
 const assets_overlay = @import("../assets/assets_overlay.zig");
 
 const Assets = engine.Assets;
-const Tilemap = engine.asset.tilemap;
+const Tilemap = engine.asset.Tilemap;
 const Handle = engine.asset.TilemapHandle;
 
 const TileEdits = @This();

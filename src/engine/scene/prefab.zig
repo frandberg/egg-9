@@ -9,7 +9,7 @@ const entities = @import("../entities/entities.zig");
 const scene = @import("scene.zig");
 
 const Scene = scene.Scene;
-const Entity = scene.Entity;
+const Entity = scene.Scene.Entity;
 const Prefabs = @import("Prefabs.zig");
 
 /// A prefab file's one entity: a scene file holding exactly one, which names no prefab itself —

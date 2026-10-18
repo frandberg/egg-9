@@ -157,8 +157,8 @@ Key pieces:
     copies everything it needs, so a game can `unload` the bytes straight after; they stay resident
     otherwise, like shader code, for a re-parse or a later hot-reload.
   - **Tilemaps are parsed here, unlike scenes: `loadTilemap` reads and parses, `tilemap` hands back
-    the parsed `*const asset.tilemap`.** The difference is where the format lives: a tilemap's is
-    `asset`'s own (`format/tilemap.zig`, pure `std`), so `core` can read it and the build has already
+    the parsed `*const asset.Tilemap`.** The difference is where the format lives: a tilemap's is
+    `asset`'s own (`format/Tilemap.zig`, pure `std`), so `core` can read it and the build has already
     validated it, where a scene's belongs to `engine`. Headless like scenes. The tileset atlas it
     names is *not* loaded with it — whoever draws the tilemap loads that through an `AssetSet`, which
     owns the atlas's lifetime.

@@ -15,7 +15,7 @@
 //!   a game that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
 //!   The error fails at the load that should not have happened.
 //!
-//! A fat pointer. The runtime implements it (`runtime/asset_manager/Manager.zig`, `Manager.assets()`) —
+//! A fat pointer. The runtime implements it (`runtime/asset_manager/manager.zig`, `Manager.assets()`) —
 //! `core` cannot import `runtime`, so the interface has to live here — and a host may hand what it runs
 //! one over the runtime's: the editor serves the tilemaps it is painting and the scene it is editing
 //! that way (`editor/src/document/TileEdits.zig`, `editor/src/play/ServedScene.zig`).
@@ -42,12 +42,12 @@
 const asset = @import("asset");
 const Gpu = @import("../gpu/gpu.zig");
 
-pub const Handle = asset.Handle;
-pub const TextureHandle = asset.TextureHandle;
-pub const ShaderHandle = asset.ShaderHandle;
-pub const AtlasHandle = asset.AtlasHandle;
-pub const SceneHandle = asset.SceneHandle;
-pub const TilemapHandle = asset.TilemapHandle;
+const Handle = asset.Handle;
+const TextureHandle = asset.TextureHandle;
+const ShaderHandle = asset.ShaderHandle;
+const AtlasHandle = asset.AtlasHandle;
+const SceneHandle = asset.SceneHandle;
+const TilemapHandle = asset.TilemapHandle;
 pub const Atlas = @import("Atlas.zig");
 pub const Texture = @import("Texture.zig");
 
@@ -148,7 +148,7 @@ pub fn loadTilemap(self: Assets, handle: TilemapHandle) !void {
 ///
 /// Parsed here, unlike a scene's bytes, because the format is `asset`'s own — `core` can read
 /// it, and the build has already validated it.
-pub fn tilemap(self: Assets, handle: TilemapHandle) ?*const asset.tilemap {
+pub fn tilemap(self: Assets, handle: TilemapHandle) ?*const asset.Tilemap {
     return self.vtab.tilemap(self.ctx, handle);
 }
 
@@ -186,7 +186,7 @@ pub const VTab = struct {
     loadScene: *const fn (*anyopaque, SceneHandle) anyerror!void,
     sceneBytes: *const fn (*anyopaque, SceneHandle) ?[]const u8,
     loadTilemap: *const fn (*anyopaque, TilemapHandle) anyerror!void,
-    tilemap: *const fn (*anyopaque, TilemapHandle) ?*const asset.tilemap,
+    tilemap: *const fn (*anyopaque, TilemapHandle) ?*const asset.Tilemap,
     loadPrefab: *const fn (*anyopaque, asset.PrefabHandle) anyerror!void,
     prefabBytes: *const fn (*anyopaque, asset.PrefabHandle) ?[]const u8,
     unload: *const fn (*anyopaque, Handle) void,

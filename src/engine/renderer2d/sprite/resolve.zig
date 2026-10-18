@@ -13,8 +13,8 @@ const log = std.log.scoped(.sprite);
 
 /// A sprite found in its atlas: the loaded atlas, and the sprite's rects in it.
 pub const Found = struct {
-    atlas: core.Atlas,
-    sprite: core.Atlas.Sprite,
+    atlas: core.Assets.Atlas,
+    sprite: core.Assets.Atlas.Sprite,
 };
 
 /// `ref`'s sprite, its atlas loaded into `set` if it was not — for what needs the sprite's rects
@@ -65,7 +65,7 @@ pub const Placement = struct {
 /// which applies the trim offset and the flip between image y-down and world y-up. Sizing from the
 /// trimmed rect instead would stretch trimmed content to fill bounds it no longer spans, and doing
 /// the offset by hand is where the flip gets lost.
-pub fn quadFor(page: core.Gpu.Texture.Handle, pixels_per_unit: f32, sprite: core.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
+pub fn quadFor(page: core.Gpu.Texture.Handle, pixels_per_unit: f32, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
     const bounds = math.Transform2D{
         .translation = placement.position,
         .rotation = placement.rotation,
@@ -86,7 +86,7 @@ pub fn quadFor(page: core.Gpu.Texture.Handle, pixels_per_unit: f32, sprite: core
 test "a sprite is sized from its untrimmed pixels, with the trim offset applied" {
     // A 30x30 sprite whose content is the 20x14 rect starting 5px in and 4px down — the
     // `frame_shapes_test_atlas.json` "trimmed" frame, written out by hand.
-    const sprite = core.Atlas.Sprite{
+    const sprite = core.Assets.Atlas.Sprite{
         .uv = .{ .origin = .{ .x = 0.5, .y = 0 }, .size = .{ .width = 20.0 / 64.0, .height = 14.0 / 64.0 } },
         .local = .{ .origin = .{ .x = 5.0 / 30.0, .y = 4.0 / 30.0 }, .size = .{ .width = 20.0 / 30.0, .height = 14.0 / 30.0 } },
         .size = .{ .width = 30, .height = 30 },
@@ -108,7 +108,7 @@ test "a sprite is sized from its untrimmed pixels, with the trim offset applied"
 
 test "a scaled placement scales the quad, and a flip mirrors the trim offset" {
     // The trimmed sprite above: its content sits 4px above centre in a 30px-tall sprite.
-    const sprite = core.Atlas.Sprite{
+    const sprite = core.Assets.Atlas.Sprite{
         .uv = .{ .origin = .{ .x = 0.5, .y = 0 }, .size = .{ .width = 20.0 / 64.0, .height = 14.0 / 64.0 } },
         .local = .{ .origin = .{ .x = 5.0 / 30.0, .y = 4.0 / 30.0 }, .size = .{ .width = 20.0 / 30.0, .height = 14.0 / 30.0 } },
         .size = .{ .width = 30, .height = 30 },
@@ -123,7 +123,7 @@ test "a scaled placement scales the quad, and a flip mirrors the trim offset" {
 }
 
 test "a rotated sprite passes its rotation flag and the placement's tint through" {
-    const sprite = core.Atlas.Sprite{
+    const sprite = core.Assets.Atlas.Sprite{
         .uv = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 1, .height = 1 } },
         .local = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 1, .height = 1 } },
         .size = .{ .width = 10, .height = 20 },

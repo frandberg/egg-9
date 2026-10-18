@@ -19,127 +19,125 @@ const ig = imgui.ig;
 /// What a drag from this panel carries, by kind: shared with the drop targets. See `payload_kinds.zig`.
 const payload_kinds = @import("../ui/payload_kinds.zig");
 
-pub const AssetBrowser = struct {
-    const Self = @This();
+const AssetBrowser = @This();
 
-    /// Which atlas's sprites are shown, as an index into the registry index's atlases.
-    atlas: usize = 0,
-    filter: [32:0]u8 = @splat(0),
-    /// A sprite tile's side, in points.
-    tile_size: f32 = 56,
+/// Which atlas's sprites are shown, as an index into the registry index's atlases.
+atlas: usize = 0,
+filter: [32:0]u8 = @splat(0),
+/// A sprite tile's side, in points.
+tile_size: f32 = 56,
 
-    pub fn show(self: *Self, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui) void {
-        defer ig.end();
-        if (!ig.begin(layout.assets, null, .{})) return;
-        if (registry_index.atlases.len == 0 and registry_index.tilemaps.len == 0 and registry_index.prefabs.len == 0) {
-            ig.textDisabled("The registry lists no atlases, tilemaps or prefabs.");
-            return;
-        }
-
-        // What there is, on the left; the chosen atlas's sprites fill the rest.
-        if (ig.beginChild("##kinds", .{ .x = 10 * ig.getFontSize(), .y = 0 }, .{ .resize_x = true }, .{})) {
-            // Each section under an ID of its own, so the rows' indices cannot collide across them.
-            ig.separatorText("Atlases");
-            ig.pushID("atlases");
-            for (registry_index.atlases, 0..) |entry, index| {
-                ig.pushIDInt(@intCast(index));
-                defer ig.popID();
-                if (ig.selectableEx(entry.name, self.atlas == index, .{}, .{ .x = 0, .y = 0 })) self.atlas = index;
-            }
-            ig.popID();
-            ig.separatorText("Tilemaps");
-            ig.pushID("tilemaps");
-            for (registry_index.tilemaps, 0..) |entry, index| {
-                ig.pushIDInt(@intCast(index));
-                defer ig.popID();
-                _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
-                if (ig.beginDragDropSource(.{})) {
-                    imgui.payload.offer(payload_kinds.tilemap, entry.handle);
-                    ig.text("%s", entry.name.ptr);
-                    ig.endDragDropSource();
-                }
-                ig.setItemTooltip("Drag into the viewport to place it, or onto a tilemap's Map");
-            }
-            ig.popID();
-            ig.separatorText("Prefabs");
-            ig.pushID("prefabs");
-            for (registry_index.prefabs, 0..) |entry, index| {
-                ig.pushIDInt(@intCast(index));
-                defer ig.popID();
-                _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
-                if (ig.beginDragDropSource(.{})) {
-                    imgui.payload.offer(payload_kinds.prefab, entry.handle);
-                    ig.text("%s", entry.name.ptr);
-                    ig.endDragDropSource();
-                }
-                ig.setItemTooltip("Drag into the viewport to place an instance of it");
-            }
-            ig.popID();
-        }
-        ig.endChild();
-        ig.sameLine();
-        if (ig.beginChild("##sprites", .{ .x = 0, .y = 0 }, .{}, .{})) {
-            if (self.atlas < registry_index.atlases.len) self.sprites(registry_index.atlases[self.atlas], owned, gui);
-        }
-        ig.endChild();
+pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui) void {
+    defer ig.end();
+    if (!ig.begin(layout.assets, null, .{})) return;
+    if (registry_index.atlases.len == 0 and registry_index.tilemaps.len == 0 and registry_index.prefabs.len == 0) {
+        ig.textDisabled("The registry lists no atlases, tilemaps or prefabs.");
+        return;
     }
 
-    /// One atlas's sprites as a grid of thumbnails, each a drag source.
-    fn sprites(self: *Self, entry: RegistryIndex.Atlas, owned: *engine.AssetSet, gui: *imgui.Gui) void {
-        const atlas = owned.loadAtlas(entry.handle) catch |err| {
-            ig.textDisabled("cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
-            return;
-        };
-
-        ig.setNextItemWidth(12 * ig.getFontSize());
-        _ = ig.inputTextWithHint("##filter", "Filter", &self.filter[0], self.filter.len + 1, .{});
-        ig.sameLine();
-        ig.setNextItemWidth(8 * ig.getFontSize());
-        _ = ig.sliderFloatEx("##size", &self.tile_size, 32, 128, "size %.0f", .{});
-        const filter = std.mem.sliceTo(&self.filter, 0);
-
-        const style = ig.getStyle().?;
-        const tile = self.tile_size;
-        const label_height = ig.getTextLineHeight();
-        const columns: usize = @max(1, @as(usize, @intFromFloat((ig.getContentRegionAvail().x + style.item_spacing.x) / (tile + style.item_spacing.x))));
-        const draw_list = ig.getWindowDrawList().?;
-        var column: usize = 0;
-        for (atlas.layout.frames, 0..) |frame, index| {
-            if (filter.len > 0 and std.ascii.findIgnoreCase(frame.filename, filter) == null) continue;
+    // What there is, on the left; the chosen atlas's sprites fill the rest.
+    if (ig.beginChild("##kinds", .{ .x = 10 * ig.getFontSize(), .y = 0 }, .{ .resize_x = true }, .{})) {
+        // Each section under an ID of its own, so the rows' indices cannot collide across them.
+        ig.separatorText("Atlases");
+        ig.pushID("atlases");
+        for (registry_index.atlases, 0..) |entry, index| {
             ig.pushIDInt(@intCast(index));
             defer ig.popID();
-            if (column > 0) ig.sameLine();
-            column = (column + 1) % columns;
-
-            var name: [33]u8 = undefined;
-            const text = zeroTerminated(&name, frame.filename);
-            const origin = ig.getCursorScreenPos();
-            _ = ig.invisibleButton("##tile", .{ .x = tile, .y = tile + label_height }, .{});
-            if (ig.isItemHovered(.{})) draw_list.addRectFilled(origin, .{ .x = origin.x + tile, .y = origin.y + tile + label_height }, ig.getColorU32(.header_hovered));
-            gui.drawSprite(draw_list, atlas, @intCast(index), origin, tile);
-            // The name under its thumbnail, cut at the tile's edge.
-            draw_list.pushClipRect(origin, .{ .x = origin.x + tile, .y = origin.y + tile + label_height }, true);
-            draw_list.addText(.{ .x = origin.x, .y = origin.y + tile }, ig.getColorU32(.text), text);
-            draw_list.popClipRect();
-
+            if (ig.selectableEx(entry.name, self.atlas == index, .{}, .{ .x = 0, .y = 0 })) self.atlas = index;
+        }
+        ig.popID();
+        ig.separatorText("Tilemaps");
+        ig.pushID("tilemaps");
+        for (registry_index.tilemaps, 0..) |entry, index| {
+            ig.pushIDInt(@intCast(index));
+            defer ig.popID();
+            _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
             if (ig.beginDragDropSource(.{})) {
-                var ref: engine.renderer2d.sprite.SpriteRef = .{ .atlas = entry.handle, .name = .{} };
-                ref.name.set(frame.filename) catch {};
-                imgui.payload.offer(payload_kinds.sprite, ref);
-                const preview_origin = ig.getCursorScreenPos();
-                ig.dummy(.{ .x = 48, .y = 48 });
-                gui.drawSprite(ig.getWindowDrawList().?, atlas, @intCast(index), preview_origin, 48);
-                ig.text("%s", text.ptr);
+                imgui.payload.offer(payload_kinds.tilemap, entry.handle);
+                ig.text("%s", entry.name.ptr);
                 ig.endDragDropSource();
-            } else if (ig.beginItemTooltip()) {
-                const size = atlas.sprite(@intCast(index)).?.size;
-                ig.text("%s  %u x %u", text.ptr, size.width, size.height);
-                ig.textDisabled("Drag into the viewport to place it, or onto a sprite field");
-                ig.endTooltip();
             }
+            ig.setItemTooltip("Drag into the viewport to place it, or onto a tilemap's Map");
+        }
+        ig.popID();
+        ig.separatorText("Prefabs");
+        ig.pushID("prefabs");
+        for (registry_index.prefabs, 0..) |entry, index| {
+            ig.pushIDInt(@intCast(index));
+            defer ig.popID();
+            _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
+            if (ig.beginDragDropSource(.{})) {
+                imgui.payload.offer(payload_kinds.prefab, entry.handle);
+                ig.text("%s", entry.name.ptr);
+                ig.endDragDropSource();
+            }
+            ig.setItemTooltip("Drag into the viewport to place an instance of it");
+        }
+        ig.popID();
+    }
+    ig.endChild();
+    ig.sameLine();
+    if (ig.beginChild("##sprites", .{ .x = 0, .y = 0 }, .{}, .{})) {
+        if (self.atlas < registry_index.atlases.len) self.sprites(registry_index.atlases[self.atlas], owned, gui);
+    }
+    ig.endChild();
+}
+
+/// One atlas's sprites as a grid of thumbnails, each a drag source.
+fn sprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.AssetSet, gui: *imgui.Gui) void {
+    const atlas = owned.loadAtlas(entry.handle) catch |err| {
+        ig.textDisabled("cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
+        return;
+    };
+
+    ig.setNextItemWidth(12 * ig.getFontSize());
+    _ = ig.inputTextWithHint("##filter", "Filter", &self.filter[0], self.filter.len + 1, .{});
+    ig.sameLine();
+    ig.setNextItemWidth(8 * ig.getFontSize());
+    _ = ig.sliderFloatEx("##size", &self.tile_size, 32, 128, "size %.0f", .{});
+    const filter = std.mem.sliceTo(&self.filter, 0);
+
+    const style = ig.getStyle().?;
+    const tile = self.tile_size;
+    const label_height = ig.getTextLineHeight();
+    const columns: usize = @max(1, @as(usize, @intFromFloat((ig.getContentRegionAvail().x + style.item_spacing.x) / (tile + style.item_spacing.x))));
+    const draw_list = ig.getWindowDrawList().?;
+    var column: usize = 0;
+    for (atlas.layout.frames, 0..) |frame, index| {
+        if (filter.len > 0 and std.ascii.findIgnoreCase(frame.filename, filter) == null) continue;
+        ig.pushIDInt(@intCast(index));
+        defer ig.popID();
+        if (column > 0) ig.sameLine();
+        column = (column + 1) % columns;
+
+        var name: [33]u8 = undefined;
+        const text = zeroTerminated(&name, frame.filename);
+        const origin = ig.getCursorScreenPos();
+        _ = ig.invisibleButton("##tile", .{ .x = tile, .y = tile + label_height }, .{});
+        if (ig.isItemHovered(.{})) draw_list.addRectFilled(origin, .{ .x = origin.x + tile, .y = origin.y + tile + label_height }, ig.getColorU32(.header_hovered));
+        gui.drawSprite(draw_list, atlas, @intCast(index), origin, tile);
+        // The name under its thumbnail, cut at the tile's edge.
+        draw_list.pushClipRect(origin, .{ .x = origin.x + tile, .y = origin.y + tile + label_height }, true);
+        draw_list.addText(.{ .x = origin.x, .y = origin.y + tile }, ig.getColorU32(.text), text);
+        draw_list.popClipRect();
+
+        if (ig.beginDragDropSource(.{})) {
+            var ref: engine.renderer2d.sprite.SpriteRef = .{ .atlas = entry.handle, .name = .{} };
+            ref.name.set(frame.filename) catch {};
+            imgui.payload.offer(payload_kinds.sprite, ref);
+            const preview_origin = ig.getCursorScreenPos();
+            ig.dummy(.{ .x = 48, .y = 48 });
+            gui.drawSprite(ig.getWindowDrawList().?, atlas, @intCast(index), preview_origin, 48);
+            ig.text("%s", text.ptr);
+            ig.endDragDropSource();
+        } else if (ig.beginItemTooltip()) {
+            const size = atlas.sprite(@intCast(index)).?.size;
+            ig.text("%s  %u x %u", text.ptr, size.width, size.height);
+            ig.textDisabled("Drag into the viewport to place it, or onto a sprite field");
+            ig.endTooltip();
         }
     }
-};
+}
 
 fn zeroTerminated(buffer: []u8, text: []const u8) [:0]const u8 {
     const len = @min(text.len, buffer.len - 1);

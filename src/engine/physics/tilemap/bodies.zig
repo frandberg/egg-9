@@ -5,13 +5,13 @@ const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
 
-const World = @import("../World.zig").World;
-const BodyHandle = @import("../World.zig").BodyHandle;
-const Kind = @import("../World.zig").Kind;
+const World = @import("../world.zig").World;
+const BodyHandle = @import("../world.zig").BodyHandle;
+const Kind = @import("../world.zig").Kind;
 const BodyDesc = @import("../BodyDesc.zig");
 
 const TilemapCollider = @import("TilemapCollider.zig");
-const Map = asset.tilemap;
+const Map = asset.Tilemap;
 
 /// A rectangle of cells that collide alike: columns `x..x+w`, rows `y..y+h`, and how its cells collide.
 pub const CellRect = struct {

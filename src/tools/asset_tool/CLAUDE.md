@@ -97,8 +97,8 @@ writes.
   build.zig's own compilation resolves nothing but `std` — so it would mean manipulating
   `registry.json` and `manifest.json` at the `std.json.Value` level: the schema as string literals
   in build code, a second writer of the manifest format beside the reflective one in
-  `manifest.zig`, and a hand-rolled `std.Build.Cache.Manifest` to recover the caching `Run` gives
-  away. Roughly 150 lines restating what `registry.zig`/`manifest.zig` already define as types and
+  `Manifest.zig`, and a hand-rolled `std.Build.Cache.Manifest` to recover the caching `Run` gives
+  away. Roughly 150 lines restating what `Registry.zig`/`Manifest.zig` already define as types and
   pin with a byte-for-byte round-trip test — and a rename on either side would break silently,
   with no compile error and no test watching. This is the same reasoning that keeps `mr_glsl` a
   separate binary.

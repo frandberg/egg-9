@@ -40,218 +40,216 @@ const Scene = engine.scene.Scene;
 const TileQuery = Scene.ConstQuery(&.{ .transform, .tilemap });
 const SpriteQuery = Scene.ConstQuery(&.{ .transform, .sprite });
 
-pub const SceneDrawing = struct {
-    const Self = @This();
+const SceneDrawing = @This();
 
-    allocator: std.mem.Allocator,
-    /// The maps being painted, whose revisions say when a map's cells changed.
-    edits: *const TileEdits,
-    /// Each drawn tilemap's quads and bounds, and each colliding one's bodies, rebuilt when its
-    /// component or transform changes, or its map's revision (`TileEdits.revision`). A failure is
-    /// kept too, with nothing built, so it is reported once rather than every frame. Pruned each
-    /// `draw` of entities that no longer have the component, so a deleted map's quads go with it.
-    tiles: std.AutoHashMapUnmanaged(EntityUuid, Tiles) = .empty,
-    tile_bodies: std.AutoHashMapUnmanaged(EntityUuid, TileBodies) = .empty,
+allocator: std.mem.Allocator,
+/// The maps being painted, whose revisions say when a map's cells changed.
+edits: *const TileEdits,
+/// Each drawn tilemap's quads and bounds, and each colliding one's bodies, rebuilt when its
+/// component or transform changes, or its map's revision (`TileEdits.revision`). A failure is
+/// kept too, with nothing built, so it is reported once rather than every frame. Pruned each
+/// `draw` of entities that no longer have the component, so a deleted map's quads go with it.
+tiles: std.AutoHashMapUnmanaged(EntityUuid, Tiles) = .empty,
+tile_bodies: std.AutoHashMapUnmanaged(EntityUuid, TileBodies) = .empty,
 
-    pub const Tiles = struct {
-        component: Tilemap,
-        transform: entities.Transform,
-        quads: []Renderer2D.Quad = &.{},
-        bounds: math.Transform2D = undefined,
-        failure: ?anyerror = null,
-        /// The map's revision this was built from.
-        revision: u32,
+pub const Tiles = struct {
+    component: Tilemap,
+    transform: entities.Transform,
+    quads: []Renderer2D.Quad = &.{},
+    bounds: math.Transform2D = undefined,
+    failure: ?anyerror = null,
+    /// The map's revision this was built from.
+    revision: u32,
+};
+
+pub const TileBodies = struct {
+    component: TilemapCollider,
+    transform: entities.Transform,
+    /// Where the bodies the game would make for it collide (`physics.tilemap.bodies`).
+    bodies: []physics.Placed = &.{},
+    failure: ?anyerror = null,
+    revision: u32,
+};
+
+pub const Kind = enum { tilemap, sprite };
+pub const Item = struct { uuid: EntityUuid, kind: Kind };
+
+pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits) SceneDrawing {
+    return .{ .allocator = allocator, .edits = edits };
+}
+
+pub fn deinit(self: *SceneDrawing) void {
+    var cached = self.tiles.valueIterator();
+    while (cached.next()) |tiles| self.allocator.free(tiles.quads);
+    self.tiles.deinit(self.allocator);
+    var cached_bodies = self.tile_bodies.valueIterator();
+    while (cached_bodies.next()) |tile_bodies| self.allocator.free(tile_bodies.bodies);
+    self.tile_bodies.deinit(self.allocator);
+}
+
+/// The entities that draw, each kind in scene order: tilemaps, then sprites, though which kind
+/// comes first decides nothing (`Quad.sort_order` does). An entity with both is visited for
+/// each.
+pub fn walk(of: *const Scene) Walk {
+    return .{
+        .tilemaps = of.constQuery(&.{ .transform, .tilemap }),
+        .sprites = of.constQuery(&.{ .transform, .sprite }),
     };
+}
 
-    pub const TileBodies = struct {
-        component: TilemapCollider,
-        transform: entities.Transform,
-        /// Where the bodies the game would make for it collide (`physics.tilemap.bodies`).
-        bodies: []physics.Placed = &.{},
-        failure: ?anyerror = null,
-        revision: u32,
-    };
+pub const Walk = struct {
+    tilemaps: TileQuery,
+    sprites: SpriteQuery,
 
-    pub const Kind = enum { tilemap, sprite };
-    pub const Item = struct { uuid: EntityUuid, kind: Kind };
-
-    pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits) Self {
-        return .{ .allocator = allocator, .edits = edits };
-    }
-
-    pub fn deinit(self: *Self) void {
-        var cached = self.tiles.valueIterator();
-        while (cached.next()) |tiles| self.allocator.free(tiles.quads);
-        self.tiles.deinit(self.allocator);
-        var cached_bodies = self.tile_bodies.valueIterator();
-        while (cached_bodies.next()) |tile_bodies| self.allocator.free(tile_bodies.bodies);
-        self.tile_bodies.deinit(self.allocator);
-    }
-
-    /// The entities that draw, each kind in scene order: tilemaps, then sprites, though which kind
-    /// comes first decides nothing (`Quad.sort_order` does). An entity with both is visited for
-    /// each.
-    pub fn walk(of: *const Scene) Walk {
-        return .{
-            .tilemaps = of.constQuery(&.{ .transform, .tilemap }),
-            .sprites = of.constQuery(&.{ .transform, .sprite }),
-        };
-    }
-
-    pub const Walk = struct {
-        tilemaps: TileQuery,
-        sprites: SpriteQuery,
-
-        pub fn next(self: *Walk) ?Item {
-            if (self.tilemaps.next()) |item| return .{ .uuid = item.uuid, .kind = .tilemap };
-            if (self.sprites.next()) |item| return .{ .uuid = item.uuid, .kind = .sprite };
-            return null;
-        }
-    };
-
-    /// Submit everything `of` draws to `renderer`, in `walk`'s order. An entity that cannot be
-    /// resolved — a sprite name its atlas lacks — is skipped; `sprite` and `failure` say why.
-    pub fn draw(self: *Self, of: *const Scene, assets: *AssetSet, renderer: *Renderer2D) !void {
-        try self.prune(of);
-        var walking = walk(of);
-        while (walking.next()) |item| switch (item.kind) {
-            .tilemap => {
-                const tiles = try self.tilesOf(of, assets, item.uuid);
-                for (tiles.quads) |quad| try renderer.draw(quad);
-            },
-            .sprite => try renderer.draw(sprite(of, assets, item.uuid) catch continue),
-        };
-    }
-
-    /// Drop every cached tilemap and collider whose entity no longer has it — deleted, undone, its
-    /// component removed — freeing what was built for it.
-    fn prune(self: *Self, of: *const Scene) !void {
-        var gone: std.ArrayList(EntityUuid) = .empty;
-        defer gone.deinit(self.allocator);
-        var drawn = self.tiles.iterator();
-        while (drawn.next()) |cached| if (!of.has(cached.key_ptr.*, .tilemap)) try gone.append(self.allocator, cached.key_ptr.*);
-        for (gone.items) |uuid| self.allocator.free(self.tiles.fetchRemove(uuid).?.value.quads);
-        gone.clearRetainingCapacity();
-        var colliding = self.tile_bodies.iterator();
-        while (colliding.next()) |cached| if (!of.has(cached.key_ptr.*, .tilemap_collider)) try gone.append(self.allocator, cached.key_ptr.*);
-        for (gone.items) |uuid| self.allocator.free(self.tile_bodies.fetchRemove(uuid).?.value.bodies);
-    }
-
-    /// The quad an entity's sprite draws. It must have a transform and a sprite.
-    pub fn sprite(of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
-        const entity = of.entity(uuid) orelse return error.UnknownEntity;
-        const transform = entity.transform orelse return error.NoTransform;
-        const authored = entity.sprite orelse return error.NoSprite;
-        return engine.renderer2d.sprite.resolve(assets, authored.ref, authored.placement(transform));
-    }
-
-    /// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
-    pub fn tilesOf(self: *Self, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const Tiles {
-        const entity = of.entity(uuid) orelse return error.UnknownEntity;
-        const transform = entity.transform orelse return error.NoTransform;
-        const component = entity.tilemap orelse return error.NoTilemap;
-        const revision = self.edits.revision(component.map);
-        const slot = try self.tiles.getOrPut(self.allocator, uuid);
-        if (slot.found_existing) {
-            const cached = slot.value_ptr;
-            if (cached.revision == revision and entities.eql(Tilemap, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
-            self.allocator.free(cached.quads);
-        }
-        slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
-        self.build(slot.value_ptr, assets) catch |err| {
-            slot.value_ptr.failure = err;
-        };
-        return slot.value_ptr;
-    }
-
-    fn build(self: *Self, tiles: *Tiles, assets: *AssetSet) !void {
-        const map = try assets.loadTilemap(tiles.component.map);
-        const cells = tiles.transform.grid(map.cell_size);
-        tiles.quads = try tilemaps.buildQuads(self.allocator, assets, map, cells);
-        tiles.bounds = cells.bounds(map.width, map.height);
-    }
-
-    /// A colliding tilemap's bodies, placed, cached as `tilesOf` caches what one draws.
-    fn bodiesOf(self: *Self, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
-        const entity = of.entity(uuid) orelse return error.UnknownEntity;
-        const transform = entity.transform orelse return error.NoTransform;
-        const component = entity.tilemap_collider orelse return error.NoTilemapCollider;
-        const revision = self.edits.revision(component.map);
-        const slot = try self.tile_bodies.getOrPut(self.allocator, uuid);
-        if (slot.found_existing) {
-            const cached = slot.value_ptr;
-            if (cached.revision == revision and entities.eql(TilemapCollider, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
-            self.allocator.free(cached.bodies);
-        }
-        slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
-        self.buildBodies(slot.value_ptr, assets) catch |err| {
-            slot.value_ptr.failure = err;
-        };
-        return slot.value_ptr;
-    }
-
-    fn buildBodies(self: *Self, tile_bodies: *TileBodies, assets: *AssetSet) !void {
-        const map = try assets.loadTilemap(tile_bodies.component.map);
-        const bodies = try physics.tilemap.bodies(self.allocator, map, tile_bodies.component, tile_bodies.transform.grid(map.cell_size));
-        defer self.allocator.free(bodies);
-        tile_bodies.bodies = try self.allocator.alloc(physics.Placed, bodies.len);
-        for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placed(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);
-    }
-
-    /// Why a tilemap entity drew nothing, if it did not.
-    pub fn failure(self: *const Self, uuid: EntityUuid) ?anyerror {
-        const tiles = self.tiles.get(uuid) orelse return null;
-        return tiles.failure;
-    }
-
-    /// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, or
-    /// the whole of its tilemap, empty cells included. `null` if it draws nothing that resolves.
-    pub fn bounds(self: *Self, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
-        if (of.has(uuid, .sprite)) {
-            if (sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
-        }
-        if (of.has(uuid, .tilemap)) {
-            const tiles = self.tilesOf(of, assets, uuid) catch return null;
-            if (tiles.failure == null) return tiles.bounds;
-        }
+    pub fn next(self: *Walk) ?Item {
+        if (self.tilemaps.next()) |item| return .{ .uuid = item.uuid, .kind = .tilemap };
+        if (self.sprites.next()) |item| return .{ .uuid = item.uuid, .kind = .sprite };
         return null;
     }
-
-    /// The entity drawn on top at `point`, or `null` over empty space — by drawn rectangle, since
-    /// every entity is drawn and not every one collides.
-    pub fn pick(self: *Self, of: *const Scene, assets: *AssetSet, point: math.Vec2f) ?EntityUuid {
-        var topmost: Topmost = .{};
-        var walking = walk(of);
-        while (walking.next()) |item| {
-            switch (item.kind) {
-                .sprite => {
-                    const quad = sprite(of, assets, item.uuid) catch continue;
-                    topmost.consider(item.uuid, quad.transform, quad.sort_order, point);
-                },
-                .tilemap => {
-                    const tiles = self.tilesOf(of, assets, item.uuid) catch continue;
-                    if (tiles.failure != null) continue;
-                    topmost.consider(item.uuid, tiles.bounds, tilemaps.backdrop_sort_order, point);
-                },
-            }
-        }
-        return topmost.best;
-    }
-
-    /// Where an entity collides, as the shapes the game's bodies would have: its `body`, and its
-    /// tilemap collider's merged boxes. Appended to `out`.
-    pub fn colliders(self: *Self, of: *const Scene, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) !void {
-        const entity = of.entity(uuid) orelse return;
-        const transform = entity.transform orelse return;
-        if (entity.body) |desc| {
-            try out.append(self.allocator, desc.placed(transform.xy(), transform.rotation, transform.scale));
-        }
-        if (entity.tilemap_collider != null) {
-            const tile_bodies = self.bodiesOf(of, assets, uuid) catch return;
-            try out.appendSlice(self.allocator, tile_bodies.bodies);
-        }
-    }
 };
+
+/// Submit everything `of` draws to `renderer`, in `walk`'s order. An entity that cannot be
+/// resolved — a sprite name its atlas lacks — is skipped; `sprite` and `failure` say why.
+pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: *Renderer2D) !void {
+    try self.prune(of);
+    var walking = walk(of);
+    while (walking.next()) |item| switch (item.kind) {
+        .tilemap => {
+            const tiles = try self.tilesOf(of, assets, item.uuid);
+            for (tiles.quads) |quad| try renderer.draw(quad);
+        },
+        .sprite => try renderer.draw(sprite(of, assets, item.uuid) catch continue),
+    };
+}
+
+/// Drop every cached tilemap and collider whose entity no longer has it — deleted, undone, its
+/// component removed — freeing what was built for it.
+fn prune(self: *SceneDrawing, of: *const Scene) !void {
+    var gone: std.ArrayList(EntityUuid) = .empty;
+    defer gone.deinit(self.allocator);
+    var drawn = self.tiles.iterator();
+    while (drawn.next()) |cached| if (!of.has(cached.key_ptr.*, .tilemap)) try gone.append(self.allocator, cached.key_ptr.*);
+    for (gone.items) |uuid| self.allocator.free(self.tiles.fetchRemove(uuid).?.value.quads);
+    gone.clearRetainingCapacity();
+    var colliding = self.tile_bodies.iterator();
+    while (colliding.next()) |cached| if (!of.has(cached.key_ptr.*, .tilemap_collider)) try gone.append(self.allocator, cached.key_ptr.*);
+    for (gone.items) |uuid| self.allocator.free(self.tile_bodies.fetchRemove(uuid).?.value.bodies);
+}
+
+/// The quad an entity's sprite draws. It must have a transform and a sprite.
+pub fn sprite(of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
+    const entity = of.entity(uuid) orelse return error.UnknownEntity;
+    const transform = entity.transform orelse return error.NoTransform;
+    const authored = entity.sprite orelse return error.NoSprite;
+    return engine.renderer2d.sprite.resolve(assets, authored.ref, authored.placement(transform));
+}
+
+/// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
+pub fn tilesOf(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const Tiles {
+    const entity = of.entity(uuid) orelse return error.UnknownEntity;
+    const transform = entity.transform orelse return error.NoTransform;
+    const component = entity.tilemap orelse return error.NoTilemap;
+    const revision = self.edits.revision(component.map);
+    const slot = try self.tiles.getOrPut(self.allocator, uuid);
+    if (slot.found_existing) {
+        const cached = slot.value_ptr;
+        if (cached.revision == revision and entities.eql(Tilemap, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
+        self.allocator.free(cached.quads);
+    }
+    slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
+    self.build(slot.value_ptr, assets) catch |err| {
+        slot.value_ptr.failure = err;
+    };
+    return slot.value_ptr;
+}
+
+fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) !void {
+    const map = try assets.loadTilemap(tiles.component.map);
+    const cells = tiles.transform.grid(map.cell_size);
+    tiles.quads = try tilemaps.buildQuads(self.allocator, assets, map, cells);
+    tiles.bounds = cells.bounds(map.width, map.height);
+}
+
+/// A colliding tilemap's bodies, placed, cached as `tilesOf` caches what one draws.
+fn bodiesOf(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
+    const entity = of.entity(uuid) orelse return error.UnknownEntity;
+    const transform = entity.transform orelse return error.NoTransform;
+    const component = entity.tilemap_collider orelse return error.NoTilemapCollider;
+    const revision = self.edits.revision(component.map);
+    const slot = try self.tile_bodies.getOrPut(self.allocator, uuid);
+    if (slot.found_existing) {
+        const cached = slot.value_ptr;
+        if (cached.revision == revision and entities.eql(TilemapCollider, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
+        self.allocator.free(cached.bodies);
+    }
+    slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
+    self.buildBodies(slot.value_ptr, assets) catch |err| {
+        slot.value_ptr.failure = err;
+    };
+    return slot.value_ptr;
+}
+
+fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet) !void {
+    const map = try assets.loadTilemap(tile_bodies.component.map);
+    const bodies = try physics.tilemap.bodies(self.allocator, map, tile_bodies.component, tile_bodies.transform.grid(map.cell_size));
+    defer self.allocator.free(bodies);
+    tile_bodies.bodies = try self.allocator.alloc(physics.Placed, bodies.len);
+    for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placed(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);
+}
+
+/// Why a tilemap entity drew nothing, if it did not.
+pub fn failure(self: *const SceneDrawing, uuid: EntityUuid) ?anyerror {
+    const tiles = self.tiles.get(uuid) orelse return null;
+    return tiles.failure;
+}
+
+/// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, or
+/// the whole of its tilemap, empty cells included. `null` if it draws nothing that resolves.
+pub fn bounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
+    if (of.has(uuid, .sprite)) {
+        if (sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
+    }
+    if (of.has(uuid, .tilemap)) {
+        const tiles = self.tilesOf(of, assets, uuid) catch return null;
+        if (tiles.failure == null) return tiles.bounds;
+    }
+    return null;
+}
+
+/// The entity drawn on top at `point`, or `null` over empty space — by drawn rectangle, since
+/// every entity is drawn and not every one collides.
+pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: math.Vec2f) ?EntityUuid {
+    var topmost: Topmost = .{};
+    var walking = walk(of);
+    while (walking.next()) |item| {
+        switch (item.kind) {
+            .sprite => {
+                const quad = sprite(of, assets, item.uuid) catch continue;
+                topmost.consider(item.uuid, quad.transform, quad.sort_order, point);
+            },
+            .tilemap => {
+                const tiles = self.tilesOf(of, assets, item.uuid) catch continue;
+                if (tiles.failure != null) continue;
+                topmost.consider(item.uuid, tiles.bounds, tilemaps.backdrop_sort_order, point);
+            },
+        }
+    }
+    return topmost.best;
+}
+
+/// Where an entity collides, as the shapes the game's bodies would have: its `body`, and its
+/// tilemap collider's merged boxes. Appended to `out`.
+pub fn colliders(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) !void {
+    const entity = of.entity(uuid) orelse return;
+    const transform = entity.transform orelse return;
+    if (entity.body) |desc| {
+        try out.append(self.allocator, desc.placed(transform.xy(), transform.rotation, transform.scale));
+    }
+    if (entity.tilemap_collider != null) {
+        const tile_bodies = self.bodiesOf(of, assets, uuid) catch return;
+        try out.appendSlice(self.allocator, tile_bodies.bodies);
+    }
+}
 
 /// The topmost of what is considered, ranked as the renderer stacks: the nearest — smallest `z`, since
 /// it draws farthest first — then the higher `sort_order`, then the later in walk order, which the
@@ -293,9 +291,9 @@ test "the topmost is the nearest, and the later of two at one depth" {
 
 test "a sprite is picked over a tilemap at its depth, whichever is walked later" {
     const at = math.Transform2D{ .translation = .{ .x = 0, .y = 0, .z = 0.5 }, .rotation = 0, .scale = .{ .x = 2, .y = 2 } };
-    const sprite = (Renderer2D.Quad{ .transform = at, .texture = .next() }).sort_order;
+    const sprite_order = (Renderer2D.Quad{ .transform = at, .texture = .next() }).sort_order;
     var topmost: Topmost = .{};
-    topmost.consider(testUuid(1), at, sprite, .{ .x = 0, .y = 0 });
+    topmost.consider(testUuid(1), at, sprite_order, .{ .x = 0, .y = 0 });
     topmost.consider(testUuid(2), at, tilemaps.backdrop_sort_order, .{ .x = 0, .y = 0 });
     try std.testing.expect(topmost.best.?.eql(testUuid(1)));
 }
@@ -304,13 +302,13 @@ test "each kind is walked in uuid order" {
     var authored = Scene.init(std.testing.allocator);
     defer authored.deinit();
     const transform: entities.Transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } };
-    const sprite: Sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = .{} } };
+    const drawn: Sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = .{} } };
     const tilemap: Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a2) };
     try authored.put(testUuid(5), .{ .transform = transform, .tilemap = tilemap });
-    try authored.put(testUuid(3), .{ .transform = transform, .sprite = sprite });
+    try authored.put(testUuid(3), .{ .transform = transform, .sprite = drawn });
     try authored.put(testUuid(4), .{ .transform = transform, .tilemap = tilemap });
-    try authored.put(testUuid(2), .{ .transform = transform, .sprite = sprite });
-    try authored.put(testUuid(1), .{ .transform = transform, .sprite = sprite });
+    try authored.put(testUuid(2), .{ .transform = transform, .sprite = drawn });
+    try authored.put(testUuid(1), .{ .transform = transform, .sprite = drawn });
 
     // Submission order is the tie-break left after depth and `sort_order`, which only ever falls
     // between two of a kind: so each kind must come in the order a game walking the scene meets it.

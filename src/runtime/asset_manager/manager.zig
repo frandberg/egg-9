@@ -17,10 +17,10 @@ const math = @import("math");
 const asset = @import("asset");
 
 const Gpu = core.Gpu;
-const ImageLoader = @import("ImageLoader.zig");
+const ImageLoader = @import("image_loader.zig");
 const mipmaps = @import("mipmaps.zig");
 
-pub const Config = @import("config").Config;
+const Config = @import("config").Config;
 
 /// The resource an asset became. Access returns these directly, so nothing on the read path has to
 /// consult the manifest.
@@ -40,7 +40,7 @@ const LoadedAtlas = struct {
     /// unloading actually reclaims it.
     arena: std.heap.ArenaAllocator,
     /// Heap-allocated so the pointer `Atlas` borrows stays valid when the map rehashes.
-    layout: *asset.atlas,
+    layout: *asset.AtlasLayout,
 };
 
 /// A loaded asset and the number of loads not yet balanced by an `unload`.
@@ -76,7 +76,7 @@ const LoadedTilemap = struct {
     arena: std.heap.ArenaAllocator,
     /// Its own allocation, outside the arena, so the pointer `tilemap()` hands out stays valid when the
     /// map rehashes.
-    map: *asset.tilemap,
+    map: *asset.Tilemap,
 };
 
 /// The format's filter as the device names it.
@@ -218,11 +218,11 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Which mip levels an image is loaded with: none, every level, or as many as an atlas page's
-        /// padding keeps its sprites apart (`asset.atlas.countMipLevels`).
+        /// padding keeps its sprites apart (`asset.AtlasLayout.countMipLevels`).
         const Mips = union(enum) {
             none,
             full,
-            atlas: *const asset.atlas,
+            atlas: *const asset.AtlasLayout,
         };
 
         /// Decode an image artifact, make its mip levels, and stage the upload of all of them in one
@@ -292,8 +292,8 @@ pub fn Manager(comptime config: Config) type {
                 return error.AtlasLayoutUnreadable;
             };
 
-            const layout = try arena.allocator().create(asset.atlas);
-            layout.* = asset.atlas.parse(arena.allocator(), bytes) catch |err| {
+            const layout = try arena.allocator().create(asset.AtlasLayout);
+            layout.* = asset.AtlasLayout.parse(arena.allocator(), bytes) catch |err| {
                 std.log.err("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
                 return error.AtlasLayoutInvalid;
             };
@@ -316,7 +316,7 @@ pub fn Manager(comptime config: Config) type {
 
         /// The loaded atlas, or `null` until its page is resident. Never loads and never fails, like
         /// `texture`.
-        pub fn atlas(self: *const Self, handle: asset.AtlasHandle) ?core.Atlas {
+        pub fn atlas(self: *const Self, handle: asset.AtlasHandle) ?core.Assets.Atlas {
             if (comptime !config.hasGpu()) {
                 @compileError("Atlas assets require gpu to be configured.");
             }
@@ -333,7 +333,7 @@ pub fn Manager(comptime config: Config) type {
         /// Uploads run on the transfer queue independently of frames, so a texture loaded now typically
         /// becomes available a short time later. Callers substitute a placeholder until then — see
         /// `core.Assets`.
-        pub fn texture(self: *const Self, handle: asset.TextureHandle) ?core.Texture {
+        pub fn texture(self: *const Self, handle: asset.TextureHandle) ?core.Assets.Texture {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
@@ -491,11 +491,11 @@ pub fn Manager(comptime config: Config) type {
                 return err;
             };
             // The build validated it already; this catches an artifact edited behind the build's back.
-            const parsed = asset.tilemap.parse(arena.allocator(), bytes) catch |err| {
+            const parsed = asset.Tilemap.parse(arena.allocator(), bytes) catch |err| {
                 std.log.err("tilemap '{s}' is malformed: {t}", .{ path, err });
                 return error.TilemapInvalid;
             };
-            const map = try self.allocator.create(asset.tilemap);
+            const map = try self.allocator.create(asset.Tilemap);
             errdefer self.allocator.destroy(map);
             map.* = parsed;
 
@@ -504,7 +504,7 @@ pub fn Manager(comptime config: Config) type {
 
         /// The loaded tilemap, or null if it has not been loaded. Never loads and never fails. The pointer
         /// is valid until the tilemap is unloaded.
-        pub fn tilemap(self: *const Self, handle: asset.TilemapHandle) ?*const asset.tilemap {
+        pub fn tilemap(self: *const Self, handle: asset.TilemapHandle) ?*const asset.Tilemap {
             const loaded = self.resourceFor(.{ .tilemap = handle }) orelse return null;
             return loaded.tilemap.map;
         }
@@ -561,7 +561,7 @@ pub fn Manager(comptime config: Config) type {
             fn loadTexture(ctx: *anyopaque, handle: asset.TextureHandle) anyerror!void {
                 return from(ctx).loadTexture(handle);
             }
-            fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?core.Texture {
+            fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?core.Assets.Texture {
                 return from(ctx).texture(handle);
             }
             fn waitUntilResident(ctx: *anyopaque, handle: asset.Handle) anyerror!void {
@@ -570,7 +570,7 @@ pub fn Manager(comptime config: Config) type {
             fn loadAtlas(ctx: *anyopaque, handle: asset.AtlasHandle) anyerror!void {
                 return from(ctx).loadAtlas(handle);
             }
-            fn atlas(ctx: *anyopaque, handle: asset.AtlasHandle) ?core.Atlas {
+            fn atlas(ctx: *anyopaque, handle: asset.AtlasHandle) ?core.Assets.Atlas {
                 return from(ctx).atlas(handle);
             }
             fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) anyerror!void {
@@ -594,7 +594,7 @@ pub fn Manager(comptime config: Config) type {
             fn loadTilemap(ctx: *anyopaque, handle: asset.TilemapHandle) anyerror!void {
                 return from(ctx).loadTilemap(handle);
             }
-            fn tilemap(ctx: *anyopaque, handle: asset.TilemapHandle) ?*const asset.tilemap {
+            fn tilemap(ctx: *anyopaque, handle: asset.TilemapHandle) ?*const asset.Tilemap {
                 return from(ctx).tilemap(handle);
             }
             fn unload(ctx: *anyopaque, handle: asset.Handle) void {
@@ -608,7 +608,7 @@ pub fn Manager(comptime config: Config) type {
             fn loadTexture(_: *anyopaque, _: asset.TextureHandle) anyerror!void {
                 return error.NeedsGpu;
             }
-            fn texture(_: *anyopaque, _: asset.TextureHandle) ?core.Texture {
+            fn texture(_: *anyopaque, _: asset.TextureHandle) ?core.Assets.Texture {
                 return null;
             }
             fn waitUntilResident(_: *anyopaque, handle: asset.Handle) anyerror!void {
@@ -620,7 +620,7 @@ pub fn Manager(comptime config: Config) type {
             fn loadAtlas(_: *anyopaque, _: asset.AtlasHandle) anyerror!void {
                 return error.NeedsGpu;
             }
-            fn atlas(_: *anyopaque, _: asset.AtlasHandle) ?core.Atlas {
+            fn atlas(_: *anyopaque, _: asset.AtlasHandle) ?core.Assets.Atlas {
                 return null;
             }
         };

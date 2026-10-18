@@ -39,10 +39,10 @@ pub const asset = struct {
     /// An authored entity's identity, in a scene and in what refers to one.
     pub const EntityUuid = asset_module.EntityUuid;
     /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
-    pub const atlas = asset_module.atlas;
+    pub const AtlasLayout = asset_module.AtlasLayout;
     pub const shader = asset_module.shader;
     pub const texture = asset_module.texture;
-    pub const tilemap = asset_module.tilemap;
+    pub const Tilemap = asset_module.Tilemap;
     pub const MetaData = asset_module.MetaData;
 };
 

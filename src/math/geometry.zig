@@ -1,5 +1,5 @@
 const std = @import("std");
-const Vector = @import("Vector.zig");
+const Vector = @import("vector.zig");
 const Vec2 = Vector.Vec2;
 const Vec3 = Vector.Vec3;
 

@@ -1,6 +1,6 @@
-const Vector = @import("Vector.zig");
-const Matrix = @import("Matrix.zig");
-const Geometry = @import("Geometry.zig");
+const Vector = @import("vector.zig");
+const Matrix = @import("matrix.zig");
+const Geometry = @import("geometry.zig");
 const std = @import("std");
 
 const Vec = Vector.Vec;
