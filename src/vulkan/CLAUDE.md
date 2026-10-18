@@ -137,6 +137,17 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     this one variable, while the runtime already read `VULKAN_SDK` and passed the result — the
     application contract says what is decided from the environment is the runtime's, and now it is.
     The device-test harness reads it the same way.
+  - **A texture's mip levels go up in one copy, with a region per level**, after one transition of
+    the whole image (`Image.mip_levels`; every barrier covers all its levels, so one `last_usage`
+    describes them). The levels are made on the CPU by the loader, not by `vkCmdBlitImage`, which a
+    transfer-only family cannot run — the plan said "a blit chain on the transfer queue", and would
+    have worked only where the transfer queue is the graphics one, as on this Mac.
+  - **Staging offsets are aligned as a copy region requires**: a buffer-to-image copy's
+    `bufferOffset` must be a multiple of the texel size, and of 4 on a queue without graphics or
+    compute. Staging is shared with buffer writes of any size, so a texture written after a 3-byte
+    buffer write landed on an offset no region may name — latent until mip levels made small writes
+    common. `"a texture's rows start aligned in staging, whatever a buffer write before it took"`
+    fails without it; the validation layer catches a misplaced region too.
   - Resources written on transfer and read on graphics use **concurrent sharing** when the families
     differ (`core.Handles.sharingWithTransfer`), not ownership transfers. An acquire barrier would
     have to be recorded into a *graphics* command buffer, coupling uploads back into the frame they

@@ -92,6 +92,14 @@ Key pieces:
     usage), and `OffscreenTarget.readbackSize` is the one list of formats it supports — a short list on
     purpose, checked at target creation, so an unsupported format fails when the target is made rather
     than at the first screenshot. Exists for screenshots and for `zig build test-golden`.
+  - **A texture has `mip_levels`, and one write fills a chain** (`UploadDesc.levels`): `WriteDesc.levels()`
+    is a slice per level, each tight, written as rows like level 0. `Texture.levelSize` and
+    `levelCount` are the one statement of a chain's sizes. One write rather than one per level, so an
+    image is transitioned whole and the backend keeps one usage per image, not per level. A chain is
+    written whole: its smaller levels have no region of their own to aim at.
+  - **A sampler blends between levels by `mipmap_filter`, and reaches every level a texture has.**
+    No LOD fields: a texture of one level clamps itself, so unclamping changed nothing that existed —
+    the sampler used to pin `max_lod` to 0, which would have hidden every level made since.
   - **`pendingUploadTicket` names the *next* transfer submission.** Read it after staging and *before*
     `flushUploads`, as `AssetManager` does at load time. Read after the flush, it names a submission
     that has not been made, and a loop waiting for `completedUploads` to reach it spins forever — the

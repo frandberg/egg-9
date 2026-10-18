@@ -69,6 +69,11 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   art is drawn `nearest` and a painting `linear`, and that is the art's, not the game's: it was a
   setting on the renderer, so one game could not mix the two, and a second program drawing the game's
   art had to be told it. Loaded, it is `Gpu.Sampler.Filter` on `core.Atlas` and `core.Texture`.
+- **And whether they are mipped: `mipmaps`** (default `true`), for the same reason — anything a camera
+  can zoom out from wants mipmaps, an image only ever shown at its own size does not, and which it is
+  is the art's. It replaced the long-commented `generate_mipmaps`. The levels are made at load
+  (`src/runtime/CLAUDE.md`); an atlas page gets only as many as its padding allows. Adding it rewrote
+  every registry entry once with its default.
 - **A tilemap is a grid of atlas sprites in a format of its own** (`format/tilemap.zig`):
   `{"format":"egg9.tilemap","version":1,"atlas":"<uuid>","width","height","palette","cells"}`, cells
   row-major and top row first, `0` empty and `n` naming `palette[n-1]`, each palette entry a sprite

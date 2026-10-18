@@ -660,11 +660,7 @@ once proposed: every program would then import the backends to name its context.
 Undone, roughly in the order they unblock each other:
 
 1. **Text**, which is an atlas plus glyph metrics plus a layout pass. The atlas half now exists.
-2. **Mipmaps.** Every image is created with `mip_levels = 1`, so a minified sprite aliases — visible
-   in the sandbox already, which zooms. `src/assets/format/texture.zig` has the `generate_mipmaps` field
-   commented out, so the shape is anticipated but the generation (a blit chain on the transfer
-   queue) is not written.
-3. **Move `on_render` to its own thread.** The upload path is already independent of frames, which
+2. **Move `on_render` to its own thread.** The upload path is already independent of frames, which
    was the groundwork: a loading thread submits to the transfer queue without touching the render
    thread. What remains is per-thread transfer command pools (pools are externally synchronised, and
    `TransferContext` still has one), turning `upload_lock` from a `tryLock` spin into a real mutex,
@@ -819,6 +815,22 @@ save two entities named alike. The `Kind` component the first sketch proposed wa
 by the 120-frame body probe (byte-identical), the build failing on a duplicate name and on a renamed
 entity the game names, editor probes for naming, the save refusal and a byte-stable save, and each
 new test inverted.
+
+Also done: **mipmaps** (`src/runtime/CLAUDE.md`, the loader; `src/core/CLAUDE.md` and
+`src/vulkan/CLAUDE.md`, the device). A texture is created with `mip_levels` and one write fills every
+level; samplers blend between levels (`mipmap_filter`) and no longer clamp to level 0. The loader
+makes the levels on the CPU from the pixels it decoded — averaged in linear light, colour weighted by
+alpha — unless the art's metadata says `mipmaps: false`, and an atlas page only as deep as its
+padding keeps sprites from bleeding (the sandbox's: two levels). **The old plan, "a blit chain on the
+transfer queue", could not have worked**: `vkCmdBlitImage` needs a graphics-capable queue, uploads
+run on a transfer-only family where a device has one, and the Mac this was planned on has none — so
+it would have seemed to work here and failed on a discrete GPU. On the way: staging offsets aligned
+as a copy region requires (a latent hazard after an odd-sized buffer write), and the background
+shader sampling before its band discards. Checked by golden tests sampling a hand-written marker
+level at half size, device tests of a chain and of the alignment (validation-clean, on both queue
+choices), unit tests of the filter and the atlas cap, each inverted. Not built: anisotropic
+filtering, levels made at build time (their home once textures are compressed), and uploading a
+level on its own.
 
 Also done: **prefabs** (`engine.scene`; `src/engine/CLAUDE.md`, `scene/`). A prefab is an asset
 holding one entity's components without a place — a scene file of one entity — and an instance is an

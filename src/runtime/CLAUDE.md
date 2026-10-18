@@ -105,6 +105,19 @@ the runtime hands to an app.
     reasonable, and the result is a plausible image that is merely *wrong*. The sandbox shipped
     every texture as `linear` from the start and nobody noticed until artwork with real mid-tones
     arrived.
+  - **Textures and atlas pages are mipped at load, on the CPU** (`AssetManager/mipmaps.zig`), unless
+    their metadata says `mipmaps: false`. Each texel is its four parents averaged, colour weighted by
+    alpha so a transparent texel's colour does not darken an edge, and sRGB art averaged as light
+    (`math.srgbToLinear`) — averaging encoded bytes comes out too dark: black and sRGB 188 average to
+    137, not 94. Every level goes up in one write.
+    - **Not a blit chain, which the plan once said.** `vkCmdBlitImage` needs a graphics-capable queue;
+      uploads go to a transfer-only family where one exists, and blitting on the graphics queue would
+      tie uploads back to frames. The loader already holds the decoded pixels, and a copy per level
+      works on any queue. Build time is their home once textures are compressed.
+    - **An atlas page is mipped only as deep as half the smallest gap between its frames**
+      (`atlasLevels`): at a deeper level, a sprite's edge texel — and the filter's neighbour of it —
+      covers its neighbour's pixels. It assumes each frame's padding is its own extrusion, split evenly,
+      as packers write it. The sandbox's 4 px gaps give two levels.
   - **The manager has headless tests** (`AssetManager/manager_test.zig`, in `zig build test`), on an
     artifact root they share as `Manager.testing` (`testing.zig`, test builds only). **The engine's
     half is not here**: `AssetSet` against the manager, and `Scene.parse` reading what it loads, are

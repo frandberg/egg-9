@@ -416,6 +416,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     regardless. A zoom-independent layer would be a field of its own; nothing wants one yet.
   - **`repeat_y = false` is a band cut off in the shader, not a clamp.** Clamping would smear the
     band's edge row across the rest of the screen; a discard lets the layers behind show through.
+    **It samples before it discards**: a mip level is chosen from the derivatives across a 2x2 quad
+    of pixels, undefined once one of them has been discarded, so a band's top and bottom rows could
+    read a wrong level. `"a background layer drawn at half size samples its first mip level"` pins
+    the level; the edge itself is undefined behaviour no probe can reliably show.
   - Immediate, like the sprite pass: `draw` records, `render` draws in recorded order (back first)
     and forgets. Each layer pushes its texture's global index and the index of the pass's repeating
     sampler for the layer's `filter` — its texture's, as for a quad. `"each background layer is

@@ -89,7 +89,9 @@ implements.
   alike; the second is the camera's starting zoom (`screen_pixels_per_unit` in `Game.zig`), the
   game's own and no one else's — the editor frames the scene itself. A tile is one unit, so the level sits on a whole-number grid, and three screen pixels per art pixel
   is a whole multiple, so pixels stay square at the starting zoom. Zooming is allowed and goes
-  uneven — mipmaps (a listed priority) are what would make zoomed-out art clean.
+  uneven; zoomed out, mipmaps keep the art clean. The backgrounds have full chains, the atlas two
+  levels — as deep as its 2 px extrusion keeps sprites apart (`src/runtime/CLAUDE.md`). Zooming
+  further out than half size would need wider padding in `platformer.png`.
 - **The game owns its `Renderer2D` and renders to its canvas's target, asked for each frame** — the
   window's surface under the runtime, the editor's viewport while it plays; the renderer sizes itself
   from that target, and the camera follows within the canvas's `framebufferSize`. The window and
