@@ -15,7 +15,7 @@
 //!   a game that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
 //!   The error fails at the load that should not have happened.
 //!
-//! A fat pointer. The runtime implements it (`runtime/AssetManager/Manager.zig`, `Manager.assets()`) —
+//! A fat pointer. The runtime implements it (`runtime/asset_manager/Manager.zig`, `Manager.assets()`) —
 //! `core` cannot import `runtime`, so the interface has to live here — and a host may hand what it runs
 //! one over the runtime's: the editor serves the tilemaps it is painting and the scene it is editing
 //! that way (`editor/src/document/TileEdits.zig`, `editor/src/play/ServedScene.zig`).

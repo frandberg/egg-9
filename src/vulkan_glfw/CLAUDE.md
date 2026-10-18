@@ -11,7 +11,7 @@ backends meet. The root `CLAUDE.md` holds the layering diagram; `src/vulkan/CLAU
   `vulkan_api` takes what presenting needs as data — `vulkan.Wsi`, the instance extensions plus a
   presentation-support query — and adopts a `vk.SurfaceKHR` it is handed (`Backend.adoptSurface`).
   This module builds both from GLFW, and the runtime, which holds one backend of each kind, calls it
-  (`src/runtime/Platform/integration.zig`). A second window system or GPU backend is a second module
+  (`src/runtime/platform/integration.zig`). A second window system or GPU backend is a second module
   of this shape, not a branch inside either backend.
 - **`initLoader` runs before GLFW starts.** GLFW reads the Vulkan loader as an *init* hint: handed
   over after `glfw.init`, it is silently ignored and GLFW opens `libvulkan` by name itself — which a

@@ -29,7 +29,6 @@ test {
     _ = @import("World.zig");
     _ = @import("BodyDesc.zig");
     _ = @import("tilemap/tilemap.zig");
-    _ = @import("tilemap/TilemapCollider.zig");
     _ = @import("debug_draw.zig");
     _ = @import("Layers.zig");
     _ = @import("dynamics_test.zig");

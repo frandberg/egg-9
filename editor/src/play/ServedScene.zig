@@ -13,7 +13,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
-const assets_overlay = @import("../assets_overlay.zig");
+const assets_overlay = @import("../assets/assets_overlay.zig");
 
 const Assets = engine.Assets;
 const SceneHandle = engine.asset.SceneHandle;

@@ -1,10 +1,10 @@
-//! The Log panel: what the program logged (`log.zig`).
+//! The Log panel: what the program logged (`log_sink.zig`).
 
 const std = @import("std");
 const imgui = @import("imgui_integration");
-const program_log = @import("../log.zig");
-const layout = @import("../layout.zig");
-const theme = @import("../theme.zig");
+const program_log = @import("log_sink.zig");
+const layout = @import("../ui/layout.zig");
+const theme = @import("../ui/theme.zig");
 
 const ig = imgui.ig;
 

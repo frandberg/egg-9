@@ -8,9 +8,9 @@ const imgui = @import("imgui_integration");
 const instances = @import("../document/instances.zig");
 const Document = @import("../document/Document.zig");
 const SceneView = @import("../scene_view/SceneView.zig");
-const Catalog = @import("../Catalog.zig");
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const Widgets = @import("widgets.zig").Widgets;
-const layout = @import("../layout.zig");
+const layout = @import("../ui/layout.zig");
 
 const ig = imgui.ig;
 
@@ -24,7 +24,7 @@ sprite_filter: [32:0]u8 = @splat(0),
 
 /// The selection's components, an edit to the primary carried to the rest. `view` is asked why an
 /// entity draws nothing, `owned` holds what the pickers load.
-pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *SceneView, catalog: *const Catalog, owned: *engine.AssetSet) void {
+pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *SceneView, registry_index: *const RegistryIndex, owned: *engine.AssetSet) void {
     defer ig.end();
     if (!ig.begin(layout.inspector, null, .{})) return;
     const primary = document.selection.primary orelse {
@@ -39,7 +39,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.textDisabled("(%d selected)", @as(c_int, @intCast(document.selection.count())));
     }
 
-    var widgets: Widgets = .{ .catalog = catalog, .owned = owned, .gui = gui, .filter = &self.sprite_filter, .brush = &view.brush, .tile_edits = &document.tile_edits };
+    var widgets: Widgets = .{ .registry_index = registry_index, .owned = owned, .gui = gui, .filter = &self.sprite_filter, .brush = &view.brush, .tile_edits = &document.tile_edits };
     const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
 
     // One header per component every selected entity has, showing the primary's. An edit is made to
@@ -81,7 +81,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // they would all be overridden from.
     if (sharedPrefab(document)) |prefab_handle| if (document.prefabs.get(prefab_handle) catch null) |prefab| {
         var title: [64:0]u8 = undefined;
-        const prefab_name = if (Catalog.find(Catalog.Prefab, catalog.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
+        const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
         const heading: [:0]const u8 = std.fmt.bufPrintSentinel(&title, "From {s}", .{prefab_name}, 0) catch "From its prefab";
         ig.separatorText(heading.ptr);
         inline for (info.field_names, info.field_types) |name, T| {

@@ -19,7 +19,7 @@
 const math = @import("math");
 const window = @import("window.zig");
 const cursor = @import("cursor.zig");
-const RenderTarget = @import("../renderer/render_target.zig").RenderTarget;
+const RenderTarget = @import("../rendering/render_target.zig").RenderTarget;
 
 const Canvas = @This();
 

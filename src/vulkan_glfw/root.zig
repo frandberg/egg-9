@@ -4,34 +4,12 @@
 //! needs as a `vulkan.Wsi` and adopts surfaces it is handed; this module builds both from GLFW, and
 //! the runtime, which holds one of each backend, calls it. See `CLAUDE.md` beside this file.
 
-const vk = @import("vulkan");
-const glfw = @import("glfw");
-const vulkan = @import("vulkan_api");
+const presentation = @import("presentation.zig");
 
-/// Hand GLFW the `vkGetInstanceProcAddr` of the Vulkan library the runtime opened.
-///
-/// **Before `glfw.init`.** GLFW reads this as an init hint: set afterwards it is ignored, and GLFW
-/// opens `libvulkan` itself — which a macOS dist bundle, carrying only MoltenVK, does not have.
-pub fn initLoader(get_instance_proc_addr: vk.PfnGetInstanceProcAddr) void {
-    glfw.initVulkanLoader(get_instance_proc_addr);
-}
+pub const initLoader = presentation.initLoader;
+pub const wsi = presentation.wsi;
+pub const createSurface = presentation.createSurface;
 
-/// What the Vulkan backend needs from GLFW to present: its surfaces' instance extensions, and a
-/// presentation-support query. After `glfw.init`, which the extensions query needs.
-pub fn wsi() !vulkan.Wsi {
-    return .{
-        .instance_extensions = try glfw.getRequiredInstanceExtensions(),
-        .presentationSupport = &presentationSupport,
-    };
-}
-
-fn presentationSupport(instance: vk.Instance, physical_device: vk.PhysicalDevice, queue_family: u32) bool {
-    return glfw.getPhysicalDevicePresentationSupport(instance, physical_device, queue_family) catch false;
-}
-
-/// A surface for `window`, against `instance`, for `Backend.adoptSurface` to take over.
-pub fn createSurface(window: *glfw.Window, instance: vk.Instance) !vk.SurfaceKHR {
-    var surface: vk.SurfaceKHR = undefined;
-    try glfw.createWindowSurface(instance, window, null, &surface);
-    return surface;
+test {
+    _ = @import("presentation.zig");
 }

@@ -2,6 +2,11 @@ const std = @import("std");
 
 const kind = @import("kind.zig");
 
+/// A sanity bound on reading a registry or an atlas layout — small, hand-authored or
+/// exporter-written files. One constant because the build reads `registry.json` at configure time
+/// and `asset_tool` reads the same file at make time; `format/` is the only place both can see.
+pub const max_source_bytes = 16 * 1024 * 1024;
+
 /// A registry entry as the build graph sees it: everything but the identity.
 ///
 /// `build/assets/assets.zig` reads `registry.json` as a `[]AssetSpec` with `ignore_unknown_fields`,

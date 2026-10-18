@@ -16,7 +16,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const core = @import("../device/core.zig");
+const core = @import("../device/device.zig");
 
 const GlobalTables = @This();
 

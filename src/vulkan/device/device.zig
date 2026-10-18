@@ -4,7 +4,7 @@ const vk = @import("vulkan");
 const vma = @import("vma");
 const Loader = @import("Loader.zig");
 
-const Wsi = @import("../Wsi.zig");
+const Wsi = @import("Wsi.zig");
 const utils = @import("utils");
 const engine_core = @import("core");
 const config = @import("config");

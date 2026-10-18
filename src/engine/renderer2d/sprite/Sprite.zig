@@ -5,7 +5,7 @@
 const math = @import("math");
 const SpriteRef = @import("SpriteRef.zig");
 const Transform = @import("../../entities/entities.zig").Transform;
-const Placement = @import("sprites.zig").Placement;
+const Placement = @import("resolve.zig").Placement;
 
 ref: SpriteRef,
 /// Multiplied with the sprite's texels; an editor shows a colour picker for it, because it is a

@@ -34,7 +34,7 @@ pub const Binding = struct {
     /// **Not a capability switch, and there is no non-bindless path.** Descriptor indexing is
     /// required at device selection (`core.zig`'s `Features`), so a device lacking it is never
     /// chosen. This is per-*binding* because one layout mixes kinds: the device's global tables
-    /// (`vulkan/Resources/GlobalTables.zig`) set it on both their arrays, while a set holding one
+    /// (`vulkan/resources/GlobalTables.zig`) set it on both their arrays, while a set holding one
     /// sampler and a large texture array would want it on the array only. Setting it on the sampler would buy nothing and would relax validation
     /// that is worth keeping — "never written" becomes legal, which is exactly what you want flagged
     /// on a sampler you forgot to write.

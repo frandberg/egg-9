@@ -4,7 +4,7 @@ const math = @import("math");
 
 const engine_core = @import("core");
 const Gpu = engine_core.Gpu;
-const core = @import("../device/core.zig");
+const core = @import("../device/device.zig");
 const Buffer = @import("Buffer.zig");
 const Image = @import("Image.zig");
 const PipelineLayout = @import("PipelineLayout.zig");

@@ -1,8 +1,8 @@
 //! The engine's surface (root `CLAUDE.md`, Structure: a namespace mirrors the tree). Three kinds of
 //! entry and nothing else:
 //!
-//! - **the lower modules a game uses, forwarded whole** — `math`, `utils`, the `asset` vocabulary — so
-//!   a game imports `egg-9` alone;
+//! - **the lower modules a game uses** — `math` and `utils` forwarded whole, and the part of `asset` a
+//!   game reads, curated (below) — so a game imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`;
 //! - **one entry per engine system**, each its directory's namespace or the one type it exists for —
@@ -24,9 +24,9 @@ pub const utils = @import("utils");
 /// the shader and texture metadata.
 ///
 /// No `Manager` and no `Config`, deliberately: the loader is a *runtime* service, reached through
-/// `Context.assets`, not something an app constructs. See `src/runtime/AssetManager/`. No `Registry` or
-/// `Manifest` either: those are the authoring and install formats, which a tool — the editor's asset
-/// catalog, `asset_tool` — reads from the `asset` module itself.
+/// `Context.assets`, not something an app constructs. See `src/runtime/asset_manager/`. No `Registry` or
+/// `Manifest` either: those are the authoring and install formats, which a tool — the editor's
+/// registry index, `asset_tool` — reads from the `asset` module itself.
 pub const asset = struct {
     pub const Kind = asset_module.Kind;
     pub const Handle = asset_module.Handle;
@@ -82,11 +82,11 @@ pub const renderer2d = struct {
     pub const tilemap = @import("renderer2d/tilemap/tilemaps.zig");
 };
 /// Authored entities and how they are stored and saved: uuid-keyed components in a JSON format,
-/// generic over the component set, with the components every system consumes, `Transform` and `Name`.
+/// generic over the component set, with the components every system consumes, `Transform` and `Tag`.
 /// The machinery under `scene`; see `entities/entities.zig` for the authored/live split.
 pub const entities = @import("entities/entities.zig");
-/// Scenes as a game uses them: the engine's components and nothing else (`scene.Scene`), each named
-/// entity's name its tag. Above every system, since its component set names each one's components.
+/// Scenes as an app uses them: the engine's components and nothing else (`scene.Scene`), a tagged
+/// entity findable by its tag. Above every system, since its component set names each one's components.
 pub const scene = @import("scene/scene.zig");
 /// 2D collision: colliders, a `World` of bodies, the contacts between them, and the components it
 /// consumes — `BodyDesc`, `tilemap.TilemapCollider`.
@@ -97,29 +97,23 @@ test {
     // reports success and runs nothing. See `src/assets/root.zig`, which carries the same block.
     //
     // Every file under `src/engine/`, whether it has tests today or not: naming only the ones that do
-    // is how a later test silently runs nowhere. Directories with a root of their own (`physics/`,
-    // `entities/` via `store_test.zig`) are reached through that root's own test block.
+    // is how a later test silently runs nowhere. A directory with a namespace file of its own
+    // (`entities/`, `scene/`, `physics/`, `renderer2d/sprite/`, `renderer2d/tilemap/`) names its files
+    // in that file's test block, and is reached through it.
     _ = @import("renderer2d/Renderer2D.zig");
     _ = @import("renderer2d/SpritePass.zig");
     _ = @import("renderer2d/BackgroundPass.zig");
     _ = @import("renderer2d/BlitPass.zig");
     _ = @import("renderer2d/SceneImages.zig");
     _ = @import("renderer2d/Lines.zig");
-    _ = @import("renderer2d/sprite/SpriteRef.zig");
-    _ = @import("renderer2d/sprite/Sprite.zig");
     _ = @import("renderer2d/sprite/sprites.zig");
-    _ = @import("renderer2d/tilemap/Tilemap.zig");
     _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
-    _ = @import("entities/entities.zig");
-    _ = @import("entities/serialize.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
+    _ = @import("entities/entities.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics/physics.zig");
     _ = @import("scene/scene.zig");
-    _ = @import("scene/Components.zig");
-    _ = @import("scene/Prefabs.zig");
-    _ = @import("scene/bounds.zig");
 }

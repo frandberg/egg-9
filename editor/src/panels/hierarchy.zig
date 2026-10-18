@@ -3,7 +3,7 @@
 const std = @import("std");
 const imgui = @import("imgui_integration");
 const Document = @import("../document/Document.zig");
-const layout = @import("../layout.zig");
+const layout = @import("../ui/layout.zig");
 
 const ig = imgui.ig;
 

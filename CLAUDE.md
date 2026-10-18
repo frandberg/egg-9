@@ -128,7 +128,7 @@ automated coverage; those are verified by building and smoke-testing the sandbox
 - **A test of a file's own logic sits in that file**, usually because it needs the file's private
   declarations — `computeDrawOrder`, `packQuad`, `tileQuads`. Most unit tests are this kind; the
   exceptions are whole-format round trips that reach nothing private, which get a `*_test.zig` beside
-  the code (`entities/store_test.zig`, `AssetManager/manager_test.zig`).
+  the code (`entities/store_test.zig`, `asset_manager/manager_test.zig`).
 - **A test that sets up real resources and checks behaviour through the public API gets its own
   file, inside the module it tests** — `src/vulkan/tests/`. These reach nothing private, so sitting
   beside the code buys nothing, and each one exercises several files at once; in place they had
@@ -242,6 +242,11 @@ piece of work is done and where new work goes. Every rule below protects that.
   `backend.zig`). The root is for everything, so nothing specific may live there. `debug_draw.zig`
   and `time.zig` were added loose at the engine root; `common.zig` and seven more sat at the Vulkan
   backend's.
+  - **Recorded exception: a test root sits at its module's root** — `runtime/tests.zig`,
+    `editor/src/tests.zig`. It is the root of a build module of its own (the runtime's is a per-app
+    template a test cannot instantiate; the editor's tests need no window), so it is an entry point
+    beside the facade, as `main.zig` is, not something specific living there. It names the files
+    whose tests it collects and defines nothing.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
   `renderer2d/`, `physics/`, `camera/`, `assets/`, `entities/` (authored entities: their storage and
   file format, below the systems), `scene/` (what a scene holds: the engine's components, named

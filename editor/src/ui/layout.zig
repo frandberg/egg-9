@@ -12,7 +12,7 @@ const std = @import("std");
 const application = @import("application");
 const imgui = @import("imgui_integration");
 const options = @import("editor_options");
-const Application = @import("Application.zig");
+const Application = @import("../Application.zig");
 const ig = imgui.ig;
 
 /// `log` is the Log window's name, below.

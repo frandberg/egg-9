@@ -4,34 +4,34 @@
 //! entity where it is dropped; dropped on a sprite or tilemap field in the inspector, it sets that
 //! field. The drag carries a value (`imgui.payload`), so the panel keeps no state a drop depends on.
 //!
-//! What is listed comes from the registry (`Catalog`); an atlas's sprites are read from the atlas
+//! What is listed comes from the registry (`RegistryIndex`); an atlas's sprites are read from the atlas
 //! itself, loaded the first time it is opened, through the editor's own `AssetSet` — so the editor
 //! holds a reference to every atlas it has shown, as it does for every atlas it draws.
 
 const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
-const Catalog = @import("../Catalog.zig");
-const layout = @import("../layout.zig");
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
+const layout = @import("../ui/layout.zig");
 
 const ig = imgui.ig;
 
 /// What a drag from this panel carries, by kind: shared with the drop targets. See `payload_kinds.zig`.
-const payload_kinds = @import("../payload_kinds.zig");
+const payload_kinds = @import("../ui/payload_kinds.zig");
 
 pub const AssetBrowser = struct {
     const Self = @This();
 
-    /// Which atlas's sprites are shown, as an index into the catalog's atlases.
+    /// Which atlas's sprites are shown, as an index into the registry index's atlases.
     atlas: usize = 0,
     filter: [32:0]u8 = @splat(0),
     /// A sprite tile's side, in points.
     tile_size: f32 = 56,
 
-    pub fn show(self: *Self, catalog: *const Catalog, owned: *engine.AssetSet, gui: *imgui.Gui) void {
+    pub fn show(self: *Self, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui) void {
         defer ig.end();
         if (!ig.begin(layout.assets, null, .{})) return;
-        if (catalog.atlases.len == 0 and catalog.tilemaps.len == 0 and catalog.prefabs.len == 0) {
+        if (registry_index.atlases.len == 0 and registry_index.tilemaps.len == 0 and registry_index.prefabs.len == 0) {
             ig.textDisabled("The registry lists no atlases, tilemaps or prefabs.");
             return;
         }
@@ -41,7 +41,7 @@ pub const AssetBrowser = struct {
             // Each section under an ID of its own, so the rows' indices cannot collide across them.
             ig.separatorText("Atlases");
             ig.pushID("atlases");
-            for (catalog.atlases, 0..) |entry, index| {
+            for (registry_index.atlases, 0..) |entry, index| {
                 ig.pushIDInt(@intCast(index));
                 defer ig.popID();
                 if (ig.selectableEx(entry.name, self.atlas == index, .{}, .{ .x = 0, .y = 0 })) self.atlas = index;
@@ -49,7 +49,7 @@ pub const AssetBrowser = struct {
             ig.popID();
             ig.separatorText("Tilemaps");
             ig.pushID("tilemaps");
-            for (catalog.tilemaps, 0..) |entry, index| {
+            for (registry_index.tilemaps, 0..) |entry, index| {
                 ig.pushIDInt(@intCast(index));
                 defer ig.popID();
                 _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
@@ -63,7 +63,7 @@ pub const AssetBrowser = struct {
             ig.popID();
             ig.separatorText("Prefabs");
             ig.pushID("prefabs");
-            for (catalog.prefabs, 0..) |entry, index| {
+            for (registry_index.prefabs, 0..) |entry, index| {
                 ig.pushIDInt(@intCast(index));
                 defer ig.popID();
                 _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
@@ -79,13 +79,13 @@ pub const AssetBrowser = struct {
         ig.endChild();
         ig.sameLine();
         if (ig.beginChild("##sprites", .{ .x = 0, .y = 0 }, .{}, .{})) {
-            if (self.atlas < catalog.atlases.len) self.sprites(catalog.atlases[self.atlas], owned, gui);
+            if (self.atlas < registry_index.atlases.len) self.sprites(registry_index.atlases[self.atlas], owned, gui);
         }
         ig.endChild();
     }
 
     /// One atlas's sprites as a grid of thumbnails, each a drag source.
-    fn sprites(self: *Self, entry: Catalog.Atlas, owned: *engine.AssetSet, gui: *imgui.Gui) void {
+    fn sprites(self: *Self, entry: RegistryIndex.Atlas, owned: *engine.AssetSet, gui: *imgui.Gui) void {
         const atlas = owned.loadAtlas(entry.handle) catch |err| {
             ig.textDisabled("cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
             return;

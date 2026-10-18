@@ -7,10 +7,10 @@
 //!   camera, picking, the brush;
 //! - `PlaySession` — the game playing the scene, paused or stepped;
 //! - `panels/` — the Hierarchy, Inspector and Log panels;
-//! - `menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog: the one
+//! - `ui/menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog: the one
 //!   part that reaches every other, so the one that takes the application.
 //!
-//! What stays here is what they share — its canvas and the UI, the registry's catalog, the editor's
+//! What stays here is what they share — its canvas and the UI, the registry index, the editor's
 //! asset references, the status line — and the composition.
 //!
 //! **An app like any other** (`application`): it declares the one canvas it draws its UI to and asks
@@ -26,12 +26,12 @@ const Game = @import("game").Game;
 const Document = @import("document/Document.zig");
 const SceneView = @import("scene_view/SceneView.zig");
 const PlaySession = @import("play/PlaySession.zig").PlaySession;
-const Status = @import("Status.zig");
-const Catalog = @import("Catalog.zig");
+const Status = @import("ui/Status.zig");
+const RegistryIndex = @import("assets/RegistryIndex.zig");
 const AssetBrowser = @import("panels/AssetBrowser.zig").AssetBrowser;
-const theme = @import("theme.zig");
-const layout = @import("layout.zig");
-const menus = @import("menus.zig");
+const theme = @import("ui/theme.zig");
+const layout = @import("ui/layout.zig");
+const menus = @import("ui/menus.zig");
 const hierarchy = @import("panels/hierarchy.zig");
 const Inspector = @import("panels/Inspector.zig");
 const Log = @import("panels/Log.zig");
@@ -77,7 +77,7 @@ show_demo: bool = false,
 status: Status = .{},
 /// The game's atlases and tilemaps by name, from its registry: what the pickers and the Assets panel
 /// offer, and where each tilemap's source is.
-catalog: Catalog,
+registry_index: RegistryIndex,
 /// The editor's own references to what it draws — atlases and tilemaps — never whether something is
 /// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
 /// through `document.tile_edits.assets()`, so a map being painted is drawn as painted.
@@ -115,21 +115,21 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     ig.getIO().?.config_windows_move_from_title_bar_only = true;
     const format = gui.canvasFormat();
 
-    var catalog = Catalog.read(ctx.allocator, ctx.io);
-    errdefer catalog.deinit();
+    var registry_index = RegistryIndex.read(ctx.allocator, ctx.io);
+    errdefer registry_index.deinit();
 
     self.* = .{
         .ctx = ctx,
         .gui = gui,
         .ini_path = ini_path,
-        .catalog = catalog,
+        .registry_index = registry_index,
         .owned = undefined,
         .document = undefined,
         .view = undefined,
     };
-    // The parts point into `self` — the catalog, the status line, the tile edits — which is where it
+    // The parts point into `self` — the registry index, the status line, the tile edits — which is where it
     // lives (`application`'s in-place init).
-    try self.document.init(ctx.allocator, ctx.io, ctx.clipboard(), ctx.assets, &self.catalog, &self.status);
+    try self.document.init(ctx.allocator, ctx.io, ctx.clipboard(), ctx.assets, &self.registry_index, &self.status);
     errdefer self.document.deinit();
     try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.status);
     errdefer self.view.deinit();
@@ -146,7 +146,7 @@ pub fn onDeinit(self: *Application) void {
     // The references before the edits they are served through.
     self.owned.deinit();
     self.document.deinit();
-    self.catalog.deinit();
+    self.registry_index.deinit();
     // ImGui writes the layout file as it goes, so the path outlives the context.
     self.gui.destroy();
     if (self.ini_path) |path| self.ctx.allocator.free(path);
@@ -224,16 +224,16 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     try self.document.refreshView();
     self.document.seedTilemaps();
     try hierarchy.show(&self.document);
-    self.inspector.show(self.gui, &self.document, &self.view, &self.catalog, &self.owned);
+    self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned);
     self.log_panel.show(self.ctx.io);
     if (self.front_assets > 0) {
         self.front_assets -= 1;
         if (self.front_assets == 0) ig.setNextWindowFocus();
     }
-    self.asset_browser.show(&self.catalog, &self.owned, self.gui);
+    self.asset_browser.show(&self.registry_index, &self.owned, self.gui);
     try menus.confirmDialog(self);
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
-    try self.view.window(self.gui, &self.document, &self.owned, &self.catalog, self.dt, self.play.playing());
+    try self.view.window(self.gui, &self.document, &self.owned, &self.registry_index, self.dt, self.play.playing());
     self.play.showPanels(self.gui);
 
     // A gesture ends when nothing is held — no widget, no handle: a drag is one step back, not one per
@@ -267,7 +267,7 @@ fn startPlay(self: *Application) void {
 /// `null`, with a warning, when the registry has no entry for its file: the game then plays what was
 /// built.
 fn editedScene(self: *Application) ?engine.asset.SceneHandle {
-    const entry = self.catalog.findBySource(Catalog.Scene, self.ctx.allocator, self.catalog.scenes, options.scene_path) catch |err| {
+    const entry = self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, self.registry_index.scenes, options.scene_path) catch |err| {
         log.warn("finding {s} in the registry: {t}", .{ options.scene_path, err });
         return null;
     } orelse {

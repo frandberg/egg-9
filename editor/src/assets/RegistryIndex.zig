@@ -1,6 +1,9 @@
 //! The game's assets by name, read from its registry: what the inspector's pickers list, and how a
 //! handle in the scene is shown as something a person recognises.
 //!
+//! **An index of the registry, named so** — it was `Catalog`, which said nothing of where its entries
+//! come from. It owns the registry's directory too, which every entry's source path is relative to.
+//!
 //! **The registry, not the manifest or the asset manager.** A handle is a uuid, and only the
 //! registry — the hand-authored source list — says what each one is called; the manifest a build
 //! installs maps uuids to artifact files and knows no names. Read once at startup, so an asset added
@@ -14,7 +17,7 @@ const options = @import("editor_options");
 
 const log = std.log.scoped(.editor);
 
-const Catalog = @This();
+const RegistryIndex = @This();
 
 pub fn Named(comptime Handle: type) type {
     return struct {
@@ -42,31 +45,31 @@ scenes: []const Scene = &.{},
 /// By name: what the Assets panel offers to place, and the `prefab` field's picker.
 prefabs: []const Prefab = &.{},
 
-/// The game's registry as a catalog, or an empty one — with a warning, since the editor still edits
+/// The game's registry as an index, or an empty one — with a warning, since the editor still edits
 /// without names, showing uuids where they would be.
-pub fn read(allocator: std.mem.Allocator, io: std.Io) Catalog {
+pub fn read(allocator: std.mem.Allocator, io: std.Io) RegistryIndex {
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, options.registry_path, allocator, .limited(4 << 20)) catch |err| {
         log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
         return .empty(allocator);
     };
     defer allocator.free(bytes);
-    return Catalog.parse(allocator, std.fs.path.dirname(options.registry_path) orelse ".", bytes) catch |err| {
+    return RegistryIndex.parse(allocator, std.fs.path.dirname(options.registry_path) orelse ".", bytes) catch |err| {
         log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
         return .empty(allocator);
     };
 }
 
 /// Nothing to pick from: the editor still runs, showing handles as uuids.
-pub fn empty(allocator: std.mem.Allocator) Catalog {
+pub fn empty(allocator: std.mem.Allocator) RegistryIndex {
     return .{ .arena = .init(allocator) };
 }
 
 /// The registry `registry_bytes`, whose entries' sources are relative to `directory`.
-pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes: []const u8) !Catalog {
-    var catalog: Catalog = .empty(allocator);
-    errdefer catalog.deinit();
-    const arena = catalog.arena.allocator();
-    catalog.directory = try arena.dupe(u8, directory);
+pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes: []const u8) !RegistryIndex {
+    var registry_index: RegistryIndex = .empty(allocator);
+    errdefer registry_index.deinit();
+    const arena = registry_index.arena.allocator();
+    registry_index.directory = try arena.dupe(u8, directory);
     const registry = try asset.Registry.parse(arena, registry_bytes);
     var atlases: std.ArrayList(Atlas) = .empty;
     var tilemaps: std.ArrayList(Tilemap) = .empty;
@@ -87,14 +90,14 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     std.mem.sort(Atlas, atlases.items, {}, byName(Atlas));
     std.mem.sort(Tilemap, tilemaps.items, {}, byName(Tilemap));
     std.mem.sort(Prefab, prefabs.items, {}, byName(Prefab));
-    catalog.atlases = atlases.items;
-    catalog.tilemaps = tilemaps.items;
-    catalog.scenes = scenes.items;
-    catalog.prefabs = prefabs.items;
-    return catalog;
+    registry_index.atlases = atlases.items;
+    registry_index.tilemaps = tilemaps.items;
+    registry_index.scenes = scenes.items;
+    registry_index.prefabs = prefabs.items;
+    return registry_index;
 }
 
-pub fn deinit(self: *Catalog) void {
+pub fn deinit(self: *RegistryIndex) void {
     self.arena.deinit();
 }
 
@@ -107,13 +110,13 @@ pub fn find(comptime Entry: type, entries: []const Entry, handle: @FieldType(Ent
 
 /// Where an entry's source is, as a path from the working directory: its `source_path` read from the
 /// registry's directory, as the registry means it. Caller owns the path.
-pub fn sourcePath(self: *const Catalog, allocator: std.mem.Allocator, source_path: []const u8) ![]u8 {
+pub fn sourcePath(self: *const RegistryIndex, allocator: std.mem.Allocator, source_path: []const u8) ![]u8 {
     return std.fs.path.join(allocator, &.{ self.directory, source_path });
 }
 
 /// The entry of `entries` whose source file is `path`, however either is spelled — or `null` when no
 /// entry is that file.
-pub fn findBySource(self: *const Catalog, comptime Entry: type, allocator: std.mem.Allocator, entries: []const Entry, path: []const u8) !?Entry {
+pub fn findBySource(self: *const RegistryIndex, comptime Entry: type, allocator: std.mem.Allocator, entries: []const Entry, path: []const u8) !?Entry {
     const wanted = try std.fs.path.resolve(allocator, &.{path});
     defer allocator.free(wanted);
     for (entries) |entry| {
@@ -139,12 +142,12 @@ test "a scene is found by its source file, however the path is spelled" {
         \\  { "name": "other", "uuid": "00000000-0000-4000-8000-0000000000b2", "source_path": "scenes/other.json", "metadata": { "scene": {} } }
         \\]
     ;
-    var catalog = try Catalog.parse(std.testing.allocator, "/game/assets", registry);
-    defer catalog.deinit();
-    const found = (try catalog.findBySource(Scene, std.testing.allocator, catalog.scenes, "/game/assets/x/../scenes/level.json")).?;
+    var registry_index = try RegistryIndex.parse(std.testing.allocator, "/game/assets", registry);
+    defer registry_index.deinit();
+    const found = (try registry_index.findBySource(Scene, std.testing.allocator, registry_index.scenes, "/game/assets/x/../scenes/level.json")).?;
     try std.testing.expectEqualStrings("level", found.name);
-    try std.testing.expect(try catalog.findBySource(Scene, std.testing.allocator, catalog.scenes, "/elsewhere/scenes/level.json") == null);
-    const source = try catalog.sourcePath(std.testing.allocator, found.source_path);
+    try std.testing.expect(try registry_index.findBySource(Scene, std.testing.allocator, registry_index.scenes, "/elsewhere/scenes/level.json") == null);
+    const source = try registry_index.sourcePath(std.testing.allocator, found.source_path);
     defer std.testing.allocator.free(source);
     try std.testing.expectEqualStrings("/game/assets/scenes/level.json", source);
 }
@@ -160,23 +163,23 @@ test "atlases, tilemaps and prefabs are listed by name, and nothing else" {
         \\  { "name": "coin", "uuid": "00000000-0000-4000-8000-0000000000a5", "source_path": "prefabs/coin.json", "metadata": { "prefab": {} } }
         \\]
     ;
-    // From a buffer freed straight after, as the editor reads the file: the catalog must hold nothing
+    // From a buffer freed straight after, as the editor reads the file: the index must hold nothing
     // that points into it. (The testing allocator overwrites what is freed.)
     const bytes = try std.testing.allocator.dupe(u8, registry);
-    var catalog = try Catalog.parse(std.testing.allocator, ".", bytes);
-    defer catalog.deinit();
+    var registry_index = try RegistryIndex.parse(std.testing.allocator, ".", bytes);
+    defer registry_index.deinit();
     std.testing.allocator.free(bytes);
-    try std.testing.expectEqual(@as(usize, 2), catalog.atlases.len);
-    try std.testing.expectEqualStrings("props", catalog.atlases[0].name);
-    try std.testing.expectEqualStrings("tiles", catalog.atlases[1].name);
-    try std.testing.expectEqual(@as(usize, 1), catalog.tilemaps.len);
-    try std.testing.expectEqualStrings("tilemaps/ground.json", catalog.tilemaps[0].source_path);
-    try std.testing.expectEqual(@as(usize, 2), catalog.prefabs.len);
-    try std.testing.expectEqualStrings("coin", catalog.prefabs[0].name);
-    try std.testing.expectEqualStrings("crate", catalog.prefabs[1].name);
+    try std.testing.expectEqual(@as(usize, 2), registry_index.atlases.len);
+    try std.testing.expectEqualStrings("props", registry_index.atlases[0].name);
+    try std.testing.expectEqualStrings("tiles", registry_index.atlases[1].name);
+    try std.testing.expectEqual(@as(usize, 1), registry_index.tilemaps.len);
+    try std.testing.expectEqualStrings("tilemaps/ground.json", registry_index.tilemaps[0].source_path);
+    try std.testing.expectEqual(@as(usize, 2), registry_index.prefabs.len);
+    try std.testing.expectEqualStrings("coin", registry_index.prefabs[0].name);
+    try std.testing.expectEqualStrings("crate", registry_index.prefabs[1].name);
 
     const tiles = try engine.asset.AtlasHandle.parse("00000000-0000-4000-8000-0000000000a1");
-    try std.testing.expectEqualStrings("tiles", find(Atlas, catalog.atlases, tiles).?.name);
+    try std.testing.expectEqualStrings("tiles", find(Atlas, registry_index.atlases, tiles).?.name);
     // The texture's uuid is in the registry, but not as an atlas.
-    try std.testing.expect(find(Atlas, catalog.atlases, try .parse("59872d1c-8aad-4abd-8757-748038857e51")) == null);
+    try std.testing.expect(find(Atlas, registry_index.atlases, try .parse("59872d1c-8aad-4abd-8757-748038857e51")) == null);
 }

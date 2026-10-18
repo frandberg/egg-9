@@ -10,14 +10,14 @@ const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Document = @import("../document/Document.zig");
-const payload_kinds = @import("../payload_kinds.zig");
-const layout = @import("../layout.zig");
-const Status = @import("../Status.zig");
-const Catalog = @import("../Catalog.zig");
+const payload_kinds = @import("../ui/payload_kinds.zig");
+const layout = @import("../ui/layout.zig");
+const Status = @import("../ui/Status.zig");
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("../document/TileEdits.zig");
-const handles = @import("handles.zig");
+const gizmo = @import("gizmo.zig");
 const grid = @import("grid.zig");
-const theme = @import("../theme.zig");
+const theme = @import("../ui/theme.zig");
 const framing = @import("framing.zig");
 
 const ig = imgui.ig;
@@ -53,7 +53,7 @@ select_drag: ?struct { start: math.Vec2f, boxing: bool = false } = null,
 show_colliders: bool = true,
 show_grid: bool = true,
 /// What the gizmo's handles do — W, E and R.
-gizmo_operation: handles.Operation = .translate,
+gizmo_operation: gizmo.Operation = .translate,
 /// Move and turn along the entity's own axes rather than the world's. A stretch is always along its
 /// own.
 gizmo_local: bool = false,
@@ -104,7 +104,7 @@ pub fn deinit(self: *SceneView) void {
 /// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays, and
 /// the camera and picking, all through the image's rectangle. `dt` is the last update's step, for the
 /// camera's controls.
-pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, catalog: *const Catalog, dt: f32, playing: bool) !void {
+pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, dt: f32, playing: bool) !void {
     ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
     ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
     const open = ig.begin(layout.viewport, null, Viewport.window_flags);
@@ -118,11 +118,11 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
         defer ig.endDragDropTarget();
         if (imgui.payload.accept(engine.renderer2d.sprite.SpriteRef, payload_kinds.sprite)) |ref| try self.place(document, ref.name.text(), .{ .sprite = ref });
         if (imgui.payload.accept(engine.asset.TilemapHandle, payload_kinds.tilemap)) |map| {
-            const entry = Catalog.find(Catalog.Tilemap, catalog.tilemaps, map);
+            const entry = RegistryIndex.find(RegistryIndex.Tilemap, registry_index.tilemaps, map);
             try self.place(document, if (entry) |found| found.name else "tilemap", .{ .tilemap = map });
         }
         if (imgui.payload.accept(engine.asset.PrefabHandle, payload_kinds.prefab)) |prefab| {
-            const entry = Catalog.find(Catalog.Prefab, catalog.prefabs, prefab);
+            const entry = RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab);
             try self.place(document, if (entry) |found| found.name else "prefab", .{ .prefab = prefab });
         }
     }
@@ -183,7 +183,7 @@ fn snapping(self: *const SceneView) bool {
 }
 
 /// The handles on the primary selection. A drag moves, turns or stretches it, and the rest of the
-/// selection with it about its position (`handles.carry`).
+/// selection with it about its position (`gizmo.carry`).
 fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) void {
     const rect = self.viewport.rect;
     imgui.gizmo.setDrawList(draw_list);
@@ -194,7 +194,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
 
     const snap_on = self.snapping();
     const operation = self.gizmo_operation;
-    // A move is snapped to the grid by `handles.snap`, not by ImGuizmo, which counts steps from where
+    // A move is snapped to the grid by `gizmo.snap`, not by ImGuizmo, which counts steps from where
     // the drag began.
     const step: f32 = switch (operation) {
         .translate => 0,
@@ -215,11 +215,11 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     if (!changed) return;
     const before = transform.*;
     const after = imgui.gizmo.apply(operation.handles(), before, handed, matrix);
-    transform.* = if (snap_on and operation == .translate) handles.snap(before, after, self.grid_step) else after;
+    transform.* = if (snap_on and operation == .translate) gizmo.snap(before, after, self.grid_step) else after;
     for (document.selection.uuids()) |uuid| {
         if (uuid.eql(primary)) continue;
         const other = document.scene.get(uuid, .transform) orelse continue;
-        other.* = handles.carry(operation, before, transform.*, other.*);
+        other.* = gizmo.carry(operation, before, transform.*, other.*);
     }
 }
 

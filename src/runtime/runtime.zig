@@ -2,13 +2,13 @@ const std = @import("std");
 const core = @import("core");
 const config_module = @import("config");
 const application = @import("application");
-const window_system_backend = @import("Platform/window_system_backend.zig");
-const gpu_backend = @import("Platform/gpu_backend.zig");
-const install_root = @import("AssetManager/install_root.zig");
-const AssetManager = @import("AssetManager/Manager.zig").Manager;
-const shutdown = @import("shutdown.zig");
+const window_system_backend = @import("platform/window_system_backend.zig");
+const gpu_backend = @import("platform/gpu_backend.zig");
+const install_root = @import("asset_manager/install_root.zig");
+const AssetManager = @import("asset_manager/Manager.zig").Manager;
+const shutdown = @import("platform/shutdown.zig");
 const CanvasWindow = @import("presentation/CanvasWindow.zig");
-const integration = @import("Platform/integration.zig");
+const integration = @import("platform/integration.zig");
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const GpuBackend = gpu_backend.GpuBackend;
@@ -369,7 +369,7 @@ comptime {
     // `enable_renderer` for a field called `enable_rendering`). Instantiating `Runtime` here
     // evaluates the generic's body, so this is a real check rather than a comment.
     //
-    // Same purpose as the guard in `AssetManager/Manager.zig`, which force-analyses its own
+    // Same purpose as the guard in `asset_manager/Manager.zig`, which force-analyses its own
     // headless paths.
     _ = Runtime(application.Desc(Headless){ .platform = .{}, .windows = .{} });
 }

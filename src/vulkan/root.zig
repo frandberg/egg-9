@@ -2,7 +2,7 @@ const backend = @import("backend.zig");
 pub const Backend = backend.Backend;
 pub const Loader = @import("device/Loader.zig");
 /// What a window system presenting through this backend supplies: see `Wsi.zig`.
-pub const Wsi = @import("Wsi.zig");
+pub const Wsi = @import("device/Wsi.zig");
 /// Which queue family uploads are submitted on — `Backend.init` is handed it, and
 /// `readTransferQueuePreference` reads it from `EGG9_TRANSFER_QUEUE` for whoever holds the
 /// environment. See `device/Queue.zig`.
@@ -18,29 +18,29 @@ test {
     // whether it has tests today or not, following `src/engine/root.zig`: naming only the ones that
     // do is how a later test silently runs nowhere.
     _ = @import("backend.zig");
-    _ = @import("Wsi.zig");
+    _ = @import("device/Wsi.zig");
     _ = @import("device/DynamicLibrary.zig");
     _ = @import("device/Loader.zig");
-    _ = @import("device/core.zig");
+    _ = @import("device/device.zig");
     _ = @import("device/Queue.zig");
-    _ = @import("renderer/CommandPool.zig");
-    _ = @import("renderer/FrameContext.zig");
-    _ = @import("renderer/RenderContext.zig");
-    _ = @import("renderer/RenderPass.zig");
+    _ = @import("recording/CommandPool.zig");
+    _ = @import("recording/FrameContext.zig");
+    _ = @import("recording/RenderContext.zig");
+    _ = @import("recording/RenderPass.zig");
     _ = @import("transfer/TransferContext.zig");
-    _ = @import("Resources/Buffer.zig");
-    _ = @import("Resources/format.zig");
-    _ = @import("Resources/GlobalTables.zig");
-    _ = @import("Resources/Image.zig");
-    _ = @import("Resources/Manager.zig");
-    _ = @import("Resources/memory_usage.zig");
-    _ = @import("Resources/Pipeline.zig");
-    _ = @import("Resources/PipelineLayout.zig");
-    _ = @import("Resources/Sampler.zig");
-    _ = @import("Resources/ShaderData.zig");
-    _ = @import("Resources/Swapchain.zig");
-    _ = @import("Resources/Target.zig");
-    _ = @import("Resources/Texture.zig");
+    _ = @import("resources/Buffer.zig");
+    _ = @import("resources/format.zig");
+    _ = @import("resources/GlobalTables.zig");
+    _ = @import("resources/Image.zig");
+    _ = @import("resources/Manager.zig");
+    _ = @import("resources/memory_usage.zig");
+    _ = @import("resources/Pipeline.zig");
+    _ = @import("resources/PipelineLayout.zig");
+    _ = @import("resources/Sampler.zig");
+    _ = @import("resources/ShaderData.zig");
+    _ = @import("resources/Swapchain.zig");
+    _ = @import("resources/Target.zig");
+    _ = @import("resources/Texture.zig");
     // The device tests. Their own files rather than beside the code: they reach nothing private, they
     // each exercise several of the files above, and in place they made up a quarter of
     // `RenderContext.zig`.

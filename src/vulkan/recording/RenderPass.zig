@@ -5,9 +5,9 @@ const engine_core = @import("core");
 const Gpu = engine_core.Gpu;
 const rendering = engine_core.rendering;
 const FrameContext = @import("FrameContext.zig");
-const ResourceManager = @import("../Resources/Manager.zig").ResourceManager;
-const Image = @import("../Resources/Image.zig");
-const vk_format = @import("../Resources/format.zig");
+const ResourceManager = @import("../resources/Manager.zig").ResourceManager;
+const Image = @import("../resources/Image.zig");
+const vk_format = @import("../resources/format.zig");
 
 pub const AcquiredAttachment = struct {
     image: *Image,

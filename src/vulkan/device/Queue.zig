@@ -1,7 +1,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const Wsi = @import("../Wsi.zig");
+const Wsi = @import("Wsi.zig");
 
 handle: vk.QueueProxy,
 family_index: u32,

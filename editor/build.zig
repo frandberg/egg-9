@@ -60,7 +60,7 @@ pub fn add(
         .{ .name = "application", .module = engine_modules.application },
         .{ .name = "imgui_integration", .module = engine_modules.imgui },
         .{ .name = "game", .module = project.game_module },
-        // The authoring formats — the registry the asset catalog reads — which the engine facade does
+        // The authoring formats — the registry the registry index reads — which the engine facade does
         // not re-export: a game has no use for them.
         .{ .name = "asset", .module = engine_modules.asset },
         // `isBoundedString` and its kin, for carrying an edit across a selection leaf by leaf.

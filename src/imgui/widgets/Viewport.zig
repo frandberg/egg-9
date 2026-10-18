@@ -14,8 +14,8 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
-const Gui = @import("Gui.zig");
-const Platform = @import("Platform.zig");
+const Gui = @import("../Gui.zig");
+const Platform = @import("../gui/Platform.zig");
 
 const ig = @import("dear_imgui");
 const math = engine.math;

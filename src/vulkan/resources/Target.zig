@@ -2,7 +2,7 @@ const vk = @import("vulkan");
 const math = @import("math");
 const engine_core = @import("core");
 
-const core = @import("../device/core.zig");
+const core = @import("../device/device.zig");
 const vk_format = @import("format.zig");
 const Image = @import("Image.zig");
 const vma = @import("vma");

@@ -3,10 +3,10 @@ const vk = @import("vulkan");
 const math = @import("math");
 const utils = @import("utils");
 
-const core = @import("../device/core.zig");
+const core = @import("../device/device.zig");
 const Queue = @import("../device/Queue.zig");
-const Buffer = @import("../Resources/Buffer.zig");
-const Texture = @import("../Resources/Texture.zig");
+const Buffer = @import("../resources/Buffer.zig");
+const Texture = @import("../resources/Texture.zig");
 const engine_core = @import("core");
 
 const Gpu = engine_core.Gpu;

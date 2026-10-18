@@ -37,15 +37,10 @@ pub const prefab = @import("prefab.zig");
 /// A grid of atlas sprites, with a palette and per-tile solidity.
 pub const tilemap = @import("tilemap.zig");
 
-/// The generated manifest's filename. A single definition because three places must agree: the
-/// build names the `Run` output, the installer names the installed file, and the runtime joins it
-/// onto the asset root. It was a free literal in all three.
-pub const manifest_file_name = "manifest.json";
-
-/// A sanity bound on reading a registry or an atlas layout — small, hand-authored or
-/// exporter-written files. One constant because the build reads `registry.json` at configure time
-/// and `asset_tool` reads the same file at make time; `format/` is the only place both can see.
-pub const max_source_bytes = 16 * 1024 * 1024;
+/// The generated manifest's filename, beside the artifacts it names. See `artifact_path.zig`.
+pub const manifest_file_name = artifact_path.manifest_file_name;
+/// A sanity bound on reading a source file the build reads. See `spec.zig`.
+pub const max_source_bytes = spec.max_source_bytes;
 
 pub const Kind = kind.Kind;
 pub const MetaData = kind.MetaData;

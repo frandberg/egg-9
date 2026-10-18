@@ -13,9 +13,9 @@ const tags = @import("tags.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig");
 const clipboard = @import("clipboard.zig");
-const Catalog = @import("../Catalog.zig");
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("TileEdits.zig");
-const Status = @import("../Status.zig");
+const Status = @import("../ui/Status.zig");
 
 const math = engine.math;
 const log = std.log.scoped(.editor);
@@ -31,7 +31,7 @@ io: std.Io,
 /// The system clipboard, which copied entities go through.
 system_clipboard: engine.WindowSystem.Clipboard,
 /// Where each tilemap's source is: the game's registry.
-catalog: *const Catalog,
+registry_index: *const RegistryIndex,
 status: *Status,
 /// The scene being edited — the single source of truth, each prefab instance as authored: its prefab,
 /// its place, its overrides. What is saved, diffed for undo and copied. Every frame redraws from it, so
@@ -66,7 +66,7 @@ pub fn init(
     io: std.Io,
     system_clipboard: engine.WindowSystem.Clipboard,
     assets: engine.Assets,
-    catalog: *const Catalog,
+    registry_index: *const RegistryIndex,
     status: *Status,
 ) !void {
     const scene = try readScene(allocator, io);
@@ -76,7 +76,7 @@ pub fn init(
         .allocator = allocator,
         .io = io,
         .system_clipboard = system_clipboard,
-        .catalog = catalog,
+        .registry_index = registry_index,
         .status = status,
         .scene = scene,
         .resolved = .init(allocator),
@@ -296,8 +296,8 @@ fn seedTiles(self: *Document, handle: TilemapHandle) void {
 }
 
 fn readTiles(self: *Document, handle: TilemapHandle) !void {
-    const entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, handle) orelse return error.NotInRegistry;
-    const path = try self.catalog.sourcePath(self.allocator, entry.source_path);
+    const entry = RegistryIndex.find(RegistryIndex.Tilemap, self.registry_index.tilemaps, handle) orelse return error.NotInRegistry;
+    const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
     defer self.allocator.free(path);
     const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 << 20));
     defer self.allocator.free(bytes);

@@ -8,6 +8,11 @@ const std = @import("std");
 
 const kind = @import("kind.zig");
 
+/// The generated manifest's filename, at the artifact root beside what it names. A single definition
+/// because three places must agree: the build names the `Run` output, the installer names the
+/// installed file, and the runtime joins it onto the asset root. It was a free literal in all three.
+pub const manifest_file_name = "manifest.json";
+
 pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) ![]u8 {
     const basename = std.fs.path.basename(source_path);
     return switch (asset_kind) {

@@ -4,10 +4,10 @@ const vk = @import("vulkan");
 const engine_core = @import("core");
 const utils = @import("utils");
 
-const core = @import("../device/core.zig");
+const core = @import("../device/device.zig");
 const RenderPass = @import("RenderPass.zig").RenderPass;
 const FrameContext = @import("FrameContext.zig");
-const ResourceManager = @import("../Resources/Manager.zig").ResourceManager;
+const ResourceManager = @import("../resources/Manager.zig").ResourceManager;
 const CommandPool = @import("CommandPool.zig");
 const Queue = @import("../device/Queue.zig");
 

@@ -7,16 +7,17 @@ the window-system side.
 
 ## Layout
 
-The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root.zig`, `backend.zig`
-(`Backend`, the `Gpu.Context` implementation) and `Wsi.zig` (what a window system hands it). Its parts:
+The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root.zig` and
+`backend.zig` (`Backend`, the `Gpu.Context` implementation). Its parts:
 
 - **`device/`** — bringing a device up: `DynamicLibrary` and `Loader` (opening the Vulkan library),
-  `core` (instance, device, VMA) and `Queue` (queue families — chosen by `TransferQueuePreference` —
-  queues, timelines and tickets).
-- **`renderer/`** — the frame side: `RenderContext`, `FrameContext`, `RenderPass`, and the per-frame
-  `CommandPool` only they use.
+  `device` (instance, device, VMA — it was `core.zig`, which read as the engine's `core`), `Queue`
+  (queue families — chosen by `TransferQueuePreference` — queues, timelines and tickets), and `Wsi`
+  (what a window system hands the device to present, which sat at the root).
+- **`recording/`** — the frame side: `RenderContext`, `FrameContext`, `RenderPass`, and the per-frame
+  `CommandPool` only they use. It was `renderer/`, which holds no renderer: it records.
 - **`transfer/`** — the upload side, apart from frames: `TransferContext`.
-- **`Resources/`** — what the resource manager creates and tracks, the global tables, and `format`,
+- **`resources/`** — what the resource manager creates and tracks, the global tables, and `format`,
   the core ↔ Vulkan conversions: each Vulkan format question answered once there — an image's
   aspects — where the render pass and images each kept a copy of their own. A texel's size is not a
   Vulkan question, and is `core`'s (`Format.Color.texelSize`), which readback sizes its rows by too.
@@ -27,17 +28,17 @@ path, the format conversions — and `common.zig` held a constant only `Swapchai
 transfer-queue preference `Queue` chooses families by; each is where its users are now.
 
 `vulkan/backend.zig` exposes `Backend(config: Gpu.Config)`, which implements
-`core.Gpu.Context` and owns real GPU resources; `vulkan/Resources/` owns lifetime/tracking
+`core.Gpu.Context` and owns real GPU resources; `vulkan/resources/` owns lifetime/tracking
 for buffers, images, pipelines, swapchains, etc. `vulkan/device/Loader.zig` dlopens `libvulkan`/MoltenVK
 and resolves
 `vkGetInstanceProcAddr` at *runtime* (constructed via `gpu_backend.Bootstrap.init` in
-`src/runtime/Platform/gpu_backend.zig`) — this used to be a build-time concern
+`src/runtime/platform/gpu_backend.zig`) — this used to be a build-time concern
 (`build/vulkan_loader.zig`, now deleted); Vulkan library loading moved to the runtime as part of the
 runtime taking over process startup. `Loader.has_loader` records whether a Khronos loader was
 opened or an ICD directly (a macOS dist build bundles only MoltenVK): layers and
 `VK_KHR_portability_enumeration` are *loader* features, so both are dropped when it is false —
 requesting either against a bare ICD fails instance creation outright.
-`vulkan/device/core.zig` heap-allocates the `vki`/`vkd` dispatch tables on purpose: `instance`/`device`
+`vulkan/device/device.zig` heap-allocates the `vki`/`vkd` dispatch tables on purpose: `instance`/`device`
 are proxies holding a pointer to their table, and `VulkanCore` is returned by value then copied
 into `VulkanBackend` and again into `Runtime.gpu` — inline tables would leave those proxies
 pointing at a dead stack slot, which Debug survives on stale memory and Release does not.
@@ -157,8 +158,8 @@ instance extensions and a presentation-support query) and surfaces arrive made (
 - **Memory goes through VMA** (`zigsel/vma`, which compiles VulkanMemoryAllocator and links
   libc++ inside its own static library). The allocator is created in `VulkanCore.init` after the
   device, destroyed before it, and carried on `core.Handles`, so `createBuffer`/`createImage`
-  allocate and bind in one call. `Resources/Memory.zig` is gone — `findMemoryTypeIndex` was
-  exactly the heuristic VMA replaces. `Resources/memory_usage.zig` holds the only remaining
+  allocate and bind in one call. `resources/Memory.zig` is gone — `findMemoryTypeIndex` was
+  exactly the heuristic VMA replaces. `resources/memory_usage.zig` holds the only remaining
   decision: `.device_local` → `usage = .auto`, `.host_visible` → `.auto` plus `mapped` and
   `host_access_sequential_write`. That last flag permits write-combined memory, so **host-visible
   mappings are write-only — never read back through one**.
@@ -215,7 +216,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     comptime field makes: the depth is part of every per-frame type, so changing it means different
     types. Changing it back would mean reintroducing a ceiling and runtime slot counts — see the
     frame-pacing bullet for why that machinery was not worth keeping for a build-time decision.
-- **The global tables (`Resources/GlobalTables.zig`) are one descriptor set for the device's life**:
+- **The global tables (`resources/GlobalTables.zig`) are one descriptor set for the device's life**:
   a sampler array at binding 0 and a texture array at binding 1, both partially bound,
   update-after-bind and update-unused-while-pending, at set 0 of every pipeline layout
   (`Manager.createPipelineLayout` prepends the layout; `RenderPass.bindPipeline` binds the set).

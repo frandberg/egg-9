@@ -50,11 +50,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 ## The module surface
 
 - **Asset loading does not live here.** See `src/assets/CLAUDE.md` for the formats and
-  `src/runtime/AssetManager/` for the loader. `engine/root.zig`'s `asset` facade re-exports the
+  `src/runtime/asset_manager/` for the loader. `engine/root.zig`'s `asset` facade re-exports the
   vocabulary a game uses — handles, kinds, the formats it reads (atlas, tilemap, shader and texture
   metadata) — and deliberately has no `Manager`/`Config`: the loader is a runtime service reached via
   `Context.assets`, not something an app constructs. **Nor `Registry`/`Manifest`**: the authoring and
-  install formats were re-exported for the editor's asset catalog alone; a tool imports the `asset`
+  install formats were re-exported for the editor's registry index alone; a tool imports the `asset`
   module for them (the editor's build does).
 - **`root.zig` is the engine's surface, and `Core` is private so that it is.** It used to be
   `pub const Core = @import("core")`, which made every curated re-export below it a second spelling

@@ -6,17 +6,17 @@
 //! **Picked, not typed.** A sprite used to be named by typing into a text field, and a half-typed name
 //! drew nothing until it was right; an atlas was a uuid. Both are choices among things the game's
 //! registry and atlases already list, so the widgets list them: atlases and tilemaps by their registry
-//! name (`Catalog`), sprites by name with a thumbnail of each. A handle the registry does not have is
+//! name (`RegistryIndex`), sprites by name with a thumbnail of each. A handle the registry does not have is
 //! shown as its uuid, so a scene naming a removed asset still says what it names. A sprite or a tilemap
 //! dragged from the Assets panel can be dropped on its field.
 
 const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
-const Catalog = @import("../Catalog.zig");
-const payload_kinds = @import("../payload_kinds.zig");
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
+const payload_kinds = @import("../ui/payload_kinds.zig");
 const TileEdits = @import("../document/TileEdits.zig");
-const theme = @import("../theme.zig");
+const theme = @import("../ui/theme.zig");
 
 const ig = imgui.ig;
 const inspector = imgui.inspector;
@@ -27,7 +27,7 @@ const name_capacity = @FieldType(engine.renderer2d.sprite.SpriteRef, "name").cap
 pub const Widgets = struct {
     const Self = @This();
 
-    catalog: *const Catalog,
+    registry_index: *const RegistryIndex,
     owned: *engine.AssetSet,
     gui: *imgui.Gui,
     /// What is typed into the sprite picker's filter, kept while it is open.
@@ -66,11 +66,11 @@ pub const Widgets = struct {
         var changed = false;
         inspector.row("Atlas");
         var uuid_text: [37]u8 = undefined;
-        const atlas_entry = Catalog.find(Catalog.Atlas, self.catalog.atlases, ref.atlas);
+        const atlas_entry = RegistryIndex.find(RegistryIndex.Atlas, self.registry_index.atlases, ref.atlas);
         const atlas_preview = if (atlas_entry) |entry| entry.name else uuidText(&uuid_text, ref.atlas);
         if (ig.beginCombo("##atlas", atlas_preview, .{})) {
             defer ig.endCombo();
-            for (self.catalog.atlases) |entry| {
+            for (self.registry_index.atlases) |entry| {
                 const selected = entry.handle.eql(ref.atlas);
                 if (ig.selectableEx(entry.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
                     ref.atlas = entry.handle;
@@ -157,10 +157,10 @@ pub const Widgets = struct {
         var changed = false;
         inspector.row("Prefab");
         var uuid_text: [37]u8 = undefined;
-        const entry = Catalog.find(Catalog.Prefab, self.catalog.prefabs, prefab.*);
+        const entry = RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, prefab.*);
         if (ig.beginCombo("##prefab", if (entry) |found| found.name else uuidText(&uuid_text, prefab.*), .{})) {
             defer ig.endCombo();
-            for (self.catalog.prefabs) |candidate| {
+            for (self.registry_index.prefabs) |candidate| {
                 const selected = candidate.handle.eql(prefab.*);
                 if (ig.selectableEx(candidate.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
                     prefab.* = candidate.handle;
@@ -183,10 +183,10 @@ pub const Widgets = struct {
         var changed = false;
         inspector.row("Map");
         var uuid_text: [37]u8 = undefined;
-        const map_entry = Catalog.find(Catalog.Tilemap, self.catalog.tilemaps, map.*);
+        const map_entry = RegistryIndex.find(RegistryIndex.Tilemap, self.registry_index.tilemaps, map.*);
         if (ig.beginCombo("##map", if (map_entry) |entry| entry.name else uuidText(&uuid_text, map.*), .{})) {
             defer ig.endCombo();
-            for (self.catalog.tilemaps) |entry| {
+            for (self.registry_index.tilemaps) |entry| {
                 const selected = entry.handle.eql(map.*);
                 if (ig.selectableEx(entry.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
                     map.* = entry.handle;
@@ -244,7 +244,7 @@ pub const Widgets = struct {
     /// does not list, which is never loaded: the editor would only be told it does not exist, every
     /// frame.
     fn view(self: *Self, handle: engine.asset.AtlasHandle) ?engine.Assets.Atlas {
-        _ = Catalog.find(Catalog.Atlas, self.catalog.atlases, handle) orelse return null;
+        _ = RegistryIndex.find(RegistryIndex.Atlas, self.registry_index.atlases, handle) orelse return null;
         return self.owned.loadAtlas(handle) catch null;
     }
 

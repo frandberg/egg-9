@@ -200,7 +200,8 @@ Key pieces:
     (`DistinctInt.next()` is monotonic), so a stale handle misses rather than aliasing a different
     resource. There is no generation, so holding one past the last unload is the caller's problem —
     another reason to hold the asset handle instead.
-- `renderer/` — the frame-scoped recording API. `rendering.zig` is the namespace; `Renderer` is
+- `rendering/` — the frame-scoped recording API (a move: it was `renderer/`, which said nothing of
+  recording and read as a renderer). `rendering.zig` is the namespace; `Renderer` is
   **gone**, replaced by two types:
   - `Frame` is what `on_render` receives. Its only job is `commandBuffer()`, which vends a
     buffer that is already recording. **The app never submits** — the runtime submits every buffer

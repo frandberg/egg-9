@@ -208,7 +208,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const vulkan_glfw_import = std.Build.Module.Import{ .name = "vulkan_glfw_integration", .module = vulkan_glfw };
 
-    // `asset` for the manifest/handle types, `zigimg` for `AssetManager/ImageLoader.zig`.
+    // `asset` for the manifest/handle types, `zigimg` for `asset_manager/ImageLoader.zig`.
     //
     // A *template*, not a module anything is built from: `App.create` resolves it by name through
     // `engine_builder.modules.get("runtime")` — the path a downstream consumer has too — and clones
@@ -239,7 +239,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —
     // the runtime module itself is a per-app template no test can import.
     const asset_manager_tests_import = std.Build.Module.Import{ .name = "asset_manager", .module = b.createModule(.{
-        .root_source_file = b.path("src/runtime/AssetManager/Manager.zig"),
+        .root_source_file = b.path("src/runtime/asset_manager/Manager.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
@@ -437,10 +437,10 @@ fn createImgui(
     });
     const engine_includes = [_]std.Build.LazyPath{b.path("src/core/gpu")};
     integration.addAnonymousImport("imgui_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/shaders/imgui.vert"), .vertex, "imgui.vert.spv", &engine_includes),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/gui/shaders/imgui.vert"), .vertex, "imgui.vert.spv", &engine_includes),
     });
     integration.addAnonymousImport("imgui_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/shaders/imgui.frag"), .fragment, "imgui.frag.spv", &engine_includes),
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/gui/shaders/imgui.frag"), .fragment, "imgui.frag.spv", &engine_includes),
     });
     integration.linkLibrary(createImGuizmo(b, target, optimize, dear_imgui_dep));
     return integration;

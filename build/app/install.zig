@@ -76,7 +76,7 @@ pub fn addInstallOptions(info: InstallInfo) void {
     const install_options = info.b.addOptions();
     install_options.addOption(bool, "portable", info.kind != .default);
     install_options.addOption(bool, "dist", info.kind == .dist);
-    // Resolved against the executable's own directory at startup (`runtime/AssetManager/install_root.zig:rootPath`),
+    // Resolved against the executable's own directory at startup (`runtime/asset_manager/install_root.zig:rootPath`),
     // so the layout is defined only here and a copied install still finds its assets. A baked
     // absolute path would point into this machine's build cache.
     install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info, info.kind));

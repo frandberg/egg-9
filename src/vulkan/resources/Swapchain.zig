@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 const math = @import("math");
 const utils = @import("utils");
 
-const core = @import("../device/core.zig");
+const core = @import("../device/device.zig");
 
 const Queue = @import("../device/Queue.zig");
 const vk_format = @import("format.zig");

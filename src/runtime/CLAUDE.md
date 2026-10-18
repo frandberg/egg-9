@@ -65,12 +65,12 @@ the runtime hands to an app.
       `onInit`, but it does create GPU resources and the unwind destroys the device.
   - **Startup order: the GPU library, the window system told where it is, the window system, the GPU
     backend.** GLFW reads the Vulkan loader as an *init* hint, so it is handed over
-    (`Platform/integration.zig`, `connectLoader`) before the window system starts — afterwards it is
+    (`platform/integration.zig`, `connectLoader`) before the window system starts — afterwards it is
     ignored and GLFW opens `libvulkan` itself, absent from a MoltenVK-only dist bundle. The GPU
     backend comes last because it needs the window system's instance extensions. Teardown is the
     reverse, the library last. The window system used to start first, so the hint never took.
-  - **The runtime never switches on a backend union itself.** `Platform/gpu_backend.zig` and
-    `Platform/window_system_backend.zig` wrap each backend, and `Platform/integration.zig` pairs the
+  - **The runtime never switches on a backend union itself.** `platform/gpu_backend.zig` and
+    `platform/window_system_backend.zig` wrap each backend, and `platform/integration.zig` pairs the
     two (the loader hint, the WSI description, surfaces from windows) through the `*_integration`
     module for the configured pair.
   - **`gfx_bootstrap` is a field, not a local.** It owns the dynamic library every Vulkan entry point
@@ -79,12 +79,13 @@ the runtime hands to an app.
     `deinit` closes it after `gpu.deinit()`; closing it earlier would unload the code behind
     every function pointer still reachable.
 - **Layout** (root `CLAUDE.md`, Structure): the root holds the program — `main.zig`, `runtime.zig`
-  (the loop), `shutdown.zig` (its signals) and `tests.zig` — and each service it provides has a
-  directory: `AssetManager/` (the loader, and `install_root.zig`, where an install keeps its
+  (the loop) and `tests.zig` — and each service it provides has a
+  directory: `asset_manager/` (the loader, and `install_root.zig`, where an install keeps its
   artifacts), `presentation/` (`CanvasWindow`: the window and surface it makes for each of an app's
-  canvases, as the canvas), and `Platform/` (the backends and where they meet). **A move:** `assets.zig`,
+  canvases, as the canvas), and `platform/` (the backends, where they meet, and `shutdown.zig`, the
+  signals the process gets from its platform). **A move:** `assets.zig`,
   `presentation.zig` and `SurfacePairs.zig` sat loose at the root beside the loop.
-- `AssetManager/` — the runtime asset loader, which is its own `core.Assets`
+- `asset_manager/` — the runtime asset loader, which is its own `core.Assets`
   (`Manager.assets()`), and where its artifacts live. The adapter used to be in `assets.zig`, erasing
   the whole *runtime* and reaching `runtime.asset_manager` through it, so an `Assets` could only exist
   with a runtime around it; a headless test holding a manager could not hand an engine helper
@@ -109,7 +110,7 @@ the runtime hands to an app.
     reasonable, and the result is a plausible image that is merely *wrong*. The sandbox shipped
     every texture as `linear` from the start and nobody noticed until artwork with real mid-tones
     arrived.
-  - **Textures and atlas pages are mipped at load, on the CPU** (`AssetManager/mipmaps.zig`), unless
+  - **Textures and atlas pages are mipped at load, on the CPU** (`asset_manager/mipmaps.zig`), unless
     their metadata says `mipmaps: false`. Each texel is its four parents averaged, colour weighted by
     alpha so a transparent texel's colour does not darken an edge, and sRGB art averaged as light
     (`math.srgbToLinear`) — averaging encoded bytes comes out too dark: black and sRGB 188 average to
@@ -122,7 +123,7 @@ the runtime hands to an app.
       (`asset.atlas.countMipLevels`, the layout's own question): at a deeper level, a sprite's edge texel — and the filter's neighbour of it —
       covers its neighbour's pixels. It assumes each frame's padding is its own extrusion, split evenly,
       as packers write it. The sandbox's 4 px gaps give two levels.
-  - **The manager has headless tests** (`AssetManager/manager_test.zig`, in `zig build test`), on an
+  - **The manager has headless tests** (`asset_manager/manager_test.zig`, in `zig build test`), on an
     artifact root they share as `Manager.testing` (`testing.zig`, test builds only). **The engine's
     half is not here**: `AssetSet` against the manager, and `Scene.parse` reading what it loads, are
     `tests/assets/asset_set.zig`, because a test that crosses modules lives under `tests/` — they were
@@ -138,8 +139,8 @@ the runtime hands to an app.
     going away with the manager. See `src/core/CLAUDE.md` for why loads are counted. Rooted
     in a separate module instance (`Modules.runtime_tests`, rooted at `src/runtime/tests.zig`), because the `runtime` module is a
     per-app template that needs `install_options` and an `app`, which a test has neither of.
-- `Platform/gpu_backend.zig` and `Platform/window_system_backend.zig` select and wrap the
+- `platform/gpu_backend.zig` and `platform/window_system_backend.zig` select and wrap the
   concrete backend (currently Vulkan / GLFW) behind the same shape the runtime expects.
-- `shutdown.zig` installs a signal handler so `SIGINT` cleanly flips `is_running` and lets `run()`
+- `platform/shutdown.zig` installs a signal handler so `SIGINT` cleanly flips `is_running` and lets `run()`
   exit its loop (this is what the sandbox smoke-test workflow under `### Verifying changes` in the
   root `CLAUDE.md` relies on).

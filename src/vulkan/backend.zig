@@ -1,9 +1,9 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const RenderContext = @import("renderer/RenderContext.zig").RenderContext;
+const RenderContext = @import("recording/RenderContext.zig").RenderContext;
 const TransferContext = @import("transfer/TransferContext.zig");
-const core = @import("device/core.zig");
-const ResourceManager = @import("Resources/Manager.zig").ResourceManager;
+const core = @import("device/device.zig");
+const ResourceManager = @import("resources/Manager.zig").ResourceManager;
 const engine_core = @import("core");
 const math = @import("math");
 const Queue = @import("device/Queue.zig");
@@ -14,7 +14,7 @@ const assert = utils.assert;
 const log = std.log.scoped(.vulkan_backend);
 const rendering = engine_core.rendering;
 
-const Wsi = @import("Wsi.zig");
+const Wsi = @import("device/Wsi.zig");
 const Gpu = engine_core.Gpu;
 const config = @import("config");
 const GpuConfig = config.GpuConfig;

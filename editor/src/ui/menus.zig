@@ -3,8 +3,8 @@
 const std = @import("std");
 const imgui = @import("imgui_integration");
 const options = @import("editor_options");
-const Application = @import("Application.zig");
-const handles = @import("scene_view/handles.zig");
+const Application = @import("../Application.zig");
+const gizmo = @import("../scene_view/gizmo.zig");
 
 const ig = imgui.ig;
 
@@ -70,7 +70,7 @@ pub fn toolbar(self: *Application) void {
     ig.textDisabled("|");
     ig.sameLine();
     // The gizmo's handles; the current one is drawn pressed.
-    inline for (.{ .{ "Move", "W", handles.Operation.translate }, .{ "Rotate", "E", handles.Operation.rotate }, .{ "Scale", "R", handles.Operation.scale } }) |tool| {
+    inline for (.{ .{ "Move", "W", gizmo.Operation.translate }, .{ "Rotate", "E", gizmo.Operation.rotate }, .{ "Scale", "R", gizmo.Operation.scale } }) |tool| {
         if (modeButton(tool[0], self.view.gizmo_operation == tool[2])) self.view.gizmo_operation = tool[2];
         ig.setItemTooltip(tool[0] ++ " (" ++ tool[1] ++ ")");
         ig.sameLine();

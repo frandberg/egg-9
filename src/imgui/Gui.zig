@@ -3,8 +3,8 @@ const math = @import("math");
 const core = @import("core");
 const ig = @import("dear_imgui");
 
-const Platform = @import("Platform.zig");
-const Renderer = @import("Renderer.zig");
+const Platform = @import("gui/Platform.zig");
+const Renderer = @import("gui/Renderer.zig");
 
 const WindowSystem = core.WindowSystem;
 const Gpu = core.Gpu;

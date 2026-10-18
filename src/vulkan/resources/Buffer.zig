@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 
 const utils = @import("utils");
 const engine_core = @import("core");
-const core = @import("../device/core.zig");
+const core = @import("../device/device.zig");
 const vma = @import("vma");
 const memory_usage = @import("memory_usage.zig");
 

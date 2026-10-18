@@ -11,8 +11,8 @@ integration's rules.
   that canvas a 1280×800 window named for its game, and the runtime makes it. It used to make its own window and surface. It plays its game the way
   the runtime runs one — as an app it hosts (`play/`, below).
 - **The editor is parts that own their state — a reversal.** `Application.zig` is the composition and
-  the four callbacks, holding only what every part shares: its context and the UI, the registry's
-  `Catalog`, the editor's `AssetSet`, the `Status` line. The parts:
+  the four callbacks, holding only what every part shares: its context and the UI, the
+  `RegistryIndex`, the editor's `AssetSet`, the `Status` line. The parts:
   - `document/Document` — the scene, the selection, the history, the tilemaps being painted
     (`TileEdits`) and a brush stroke under way, and what changes them as a whole: the clipboard, undo,
     redo, save, revert, reading tile sources;
@@ -23,23 +23,27 @@ integration's rules.
   - `panels/` — `hierarchy.show(*Document)`, `Inspector` with its widgets, `Log`, and the Assets panel
     (`AssetBrowser`), each owning its own state (the sprite filter; the log's lines and its debug
     toggle);
-  - `menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog, the one
-    part that reaches every other, and so the only one that takes `*Application`.
+  - `ui/menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog, the
+    one part that reaches every other, and so the only one that takes `*Application`.
   Each part takes what it reads of the others on each call — a panel that edits the scene takes a
   `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits`, the
   `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game is `Game`, imported
   where play needs it; the scene is `engine.scene.Scene`.
   - **Each part in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
-    `document/` (`Document`, `Selection`, `History`, `clipboard`, `TileEdits`), `scene_view/`
-    (`SceneView`, `SceneDrawing`, `framing`, `grid`, `handles`), `play/` (`PlaySession`,
-    `ServedScene`), `panels/`. The root holds the program — `root`, `Application`, `menus`, `layout`,
-    `theme` — and what every part shares: `components`, `Catalog`, `Status`, `log`,
-    `assets_overlay` (the one way the editor serves an `Assets` over another, for `TileEdits` and
-    `ServedScene` alike), and `payload_kinds`, the drag kinds the Assets panel
-    offers and the viewport and the inspector accept. **A move:** after the parts came to own their
-    state, they and their helpers still sat flat in `src/`, twenty files at one level; and three
-    functions sat in the file that first needed them — the catalog's reading in `Document`, the layout
-    file's name in `Application`, the drag kinds in the Assets panel. Each is in its concern's file.
+    `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `TileEdits`),
+    `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `gizmo` — the grid snap and
+    carrying a selection, which ImGuizmo's handles hand back), `play/` (`PlaySession`, `ServedScene`),
+    `panels/` (with `log_sink`, the `logFn` and its ring the Log panel shows). What every part shares
+    has a directory by concern: `assets/` — the `RegistryIndex` and `assets_overlay` (the one way the
+    editor serves an `Assets` over another, for `TileEdits` and `ServedScene` alike) — and `ui/` —
+    `menus`, `layout`, `theme`, the `Status` line and `payload_kinds`, the drag kinds the Assets panel
+    offers and the viewport and the inspector accept. The root holds the program alone: `root`,
+    `Application` and the test root. **Two moves:** after the parts came to own their state, they and
+    their helpers still sat flat in `src/`, twenty files at one level; three functions sat in the file
+    that first needed them — the registry's reading in `Document`, the layout file in `Application`,
+    the drag kinds in the Assets panel. Then what they share still sat at the root beside the program,
+    ten files, until it went to `assets/` and `ui/`. `log_sink` is not `panels/log.zig` because a
+    case-insensitive disk takes that for `Log.zig`.
   - **The split before this moved functions, not ownership:** one struct of about forty fields, every
     concern file a namespace of `fn(self: *Application)` copying a 26-name alias header, every helper
     `pub`. Its reason — "every part reads the same state" — was true only because nothing owned
@@ -52,7 +56,7 @@ integration's rules.
   identifier, its module, its registry, the scene to open — and the root build assembles one from what
   the sandbox's build produced (`sandbox/build.zig`'s `Built`). The sandbox used to declare the
   editor's type itself, field for field. The editor imports the `asset` module for the registry its
-  catalog reads, which the engine facade does not re-export.
+  registry index reads, which the engine facade does not re-export.
   - **The editor is named for its game: "<name> Editor"** — its window, its macOS bundle (identifier
     the game's plus `.editor`) and its settings directory, so two games' editors keep their layouts
     and identities apart. It was "Editor", with the settings directory `egg-9` and one bundle
@@ -175,7 +179,7 @@ integration's rules.
   - **Thumbnails are `Gui.drawSprite`** — upright and trimmed where they were (`src/imgui/CLAUDE.md`).
     They were drawn here first, with the rotation rule copied from the sprite shader; it is
     `Atlas.Sprite.pageCorners` now.
-  - **Names come from the registry (`Catalog.zig`)**, read once at startup from the source registry
+  - **Names come from the registry (`assets/RegistryIndex.zig`)**, read once at startup from the source registry
     (`editor_options.registry_path`, made absolute like the scene's). The manifest a build installs
     maps uuids to files and knows no names. An asset added with `asset-reg` while the editor runs
     appears at the next start, which is also when the build has made its artifact. No registry, no
@@ -194,7 +198,7 @@ integration's rules.
     it, and a line says how many components only some of them have. **Mixed values are not shown**:
     the fields show the primary's, and only a changed field is carried.
   - Checked by a temporary patch that selected every entity of the level in turn, then all four crates,
-    then one: every panel drew under ImGui's own checks, and the catalog listed one atlas and three
+    then one: every panel drew under ImGui's own checks, and the index listed one atlas and three
     tilemaps.
 - **Entities are listed by their tag**, or by uuid when they have none. "New" makes an
   empty entity; "Duplicate" copies every selected entity; "Delete" takes every selected entity.
@@ -257,13 +261,13 @@ integration's rules.
   threshold draws a box selecting every entity whose drawn centre it holds (any modifier adds to what
   was selected). A click on empty space clears. The selection is pruned of whatever the scene lost — a
   revert, a cut, an undo of a paste. Each rule has a test that fails without it.
-- **Its look is `theme.zig`: dark grays, red for what is active.** Gray says what is there, red what
+- **Its look is `ui/theme.zig`: dark grays, red for what is active.** Gray says what is there, red what
   you are doing — hovered, held, selected, focused, dragged — so the eye finds the active thing without
   the panels shouting. It goes in through `Gui.Desc.style`, not onto the live style, or a move to
   another display would restore ImGui's stock colours (`src/imgui/CLAUDE.md`). The font is Inter
   (`editor/fonts/`, OFL — the licence sits beside it), embedded through an anonymous import because
   `@embedFile` cannot leave a module's directory, and rasterized at the display's density.
-- **The default layout is three columns** (`layout.zig`): the Hierarchy on the left, the Viewport in
+- **The default layout is three columns** (`ui/layout.zig`): the Hierarchy on the left, the Viewport in
   the middle with the Assets and the Log tabbed under it, the Inspector on the right, with a toolbar
   under the menu (play controls, the gizmo's handles, grid and snapping, colliders) and a status bar
   along the bottom (the scene and whether it is saved, the entity count, play state, the last
@@ -284,7 +288,7 @@ integration's rules.
 - **The Log panel shows what the program logged** — the editor's messages, the engine's, the game's
   while it plays — coloured by level, debug lines on request, following the newest while scrolled to the
   bottom. The editor installs a `logFn` through its root's `std_options` (forwarded by the runtime), which
-  writes to stderr as before and keeps the line in `log.buffer`, a ring of the newest 512. That buffer
+  writes to stderr as before and keeps the line in `log_sink.buffer`, a ring of the newest 512. That buffer
   is the editor's one global, because a `logFn` has no context; it is locked, because uploads complete
   and log off the frame's thread. Every status-bar message is logged too, so the history is there.
 - **Nothing that would lose unsaved edits happens without asking.** Closing the window with unsaved
@@ -311,11 +315,11 @@ integration's rules.
 - **The primary selection has a gizmo** — ImGuizmo's move, rotate or scale handles (`imgui.gizmo`,
   `src/imgui/CLAUDE.md`), chosen in the toolbar or with W, E, R; moving and turning along the world's
   axes or, with "Local", the entity's own. A drag of the primary carries the rest of the selection
-  with it, moved by as much or turned and stretched about the primary's position (`handles.carry`).
+  with it, moved by as much or turned and stretched about the primary's position (`gizmo.carry`).
   - **Only what the drag changes is written, and never z (`imgui.gizmo.apply`).** ImGuizmo hands back
     a whole matrix; decomposing it would round every field each frame and lose two things a matrix
     cannot hold — a flip, and turns past a circle. Those are ImGuizmo's conventions, so the write-back
-    lives with `gizmo.matrices` in `src/imgui/`; the editor's `scene_view/handles.zig` keeps what is its own: the
+    lives with `gizmo.matrices` in `src/imgui/`; the editor's `scene_view/gizmo.zig` keeps what is its own: the
     grid snap and carrying the selection.
   - **ImGuizmo activates only where no ImGui item is hovered**, so the viewport is a plain `ig.image`,
     which is not an item; an `invisibleButton` there would keep every handle dead. A click on a handle
@@ -343,7 +347,7 @@ integration's rules.
   - **The inspector no longer edits a map's cell size**: it is the map file's (`cell_size`), like an
     atlas's `pixels_per_unit`, since the tilemap became two components that both need it. Editing it
     from here, with undo, would be a feature of its own.
-  - **A drag carries a value (`imgui.payload`, the kinds in `payload_kinds.zig`)** — the
+  - **A drag carries a value (`imgui.payload`, the kinds in `ui/payload_kinds.zig`)** — the
     `SpriteRef` or the tilemap handle — copied by
     ImGui when the drag starts, never a pointer into the panel. It is read back by copying out of
     ImGui's buffer, not by pointing into it: the buffer has no alignment promise and a `SpriteRef`
@@ -436,7 +440,7 @@ integration's rules.
   - **The game loads its own scene; the editor serves it the edits (`play/ServedScene.zig`).** A scene
     is an asset, so the game loads its level as it does under the runtime, and the editor's assets
     answer the scene being edited — found in the registry by its source file
-    (`Catalog.findBySource`) — with its save, taken when Play starts, and pass every other scene to
+    (`RegistryIndex.findBySource`) — with its save, taken when Play starts, and pass every other scene to
     what was built. So a scene that cannot be saved does not play either, with the save's diagnostics
     in the status line (`"a scene that cannot be saved does not play, and says where"`), and a scene
     the game does not load — `-DEditorScene=<other>`, or one the registry lacks, which logs a warning

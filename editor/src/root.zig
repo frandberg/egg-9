@@ -2,7 +2,7 @@ const std = @import("std");
 const application = @import("application");
 const Application = @import("Application.zig");
 const options = @import("editor_options");
-const log = @import("log.zig");
+const log = @import("panels/log_sink.zig");
 
 /// The editor keeps what the program logs for its Log panel, as well as writing it to stderr. The
 /// runtime forwards this from the app's root (`src/runtime/CLAUDE.md`).
