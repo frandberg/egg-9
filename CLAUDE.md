@@ -664,8 +664,8 @@ quad carrying a target handle resolved on the recorder, waiting for a user.
 
 **Residue**, for a later pass:
 
-- **The engine's wording made neutral** — a real-time application engine, games among its uses: about
-  150 comments say "game" where any app is meant (`docs/design/applet-rename.md` sorted them).
+- **"Game" in strings and test names** where any app is meant — the serializer's `live_only` refusal
+  text and two test names; the comments were made neutral, these need a code change.
 - **`Config` has two spellings**: `application.Config` beside `config.Config`.
 - **`zig fmt` would rewrite `@intFromEnum` to `@backingInt`** across files that predate Zig 0.17's
   rename, and a few files carry a stray blank line; formatting them is a pass of its own.
