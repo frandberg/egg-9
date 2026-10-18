@@ -10,8 +10,8 @@ implements.
   `build/`, it is in the wrong file.
 - **`sandbox/` is a game and the platform it runs on, apart** (`application`; design in
   `docs/design/app-is-the-game.md`).
-  - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, the components
-    in `scene_types.zig`, and `root.zig` exporting `Game`. **`Game` is the app**: it declares the one
+  - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, and `root.zig`
+    exporting it. **`Game` is the app**: it declares the one
     canvas it draws to (`.main`), the device, its 60 Hz step and that closing quits, and is handed the canvas, its input and the device
     by whatever runs it — the runtime alone, or the editor playing the scene. It never creates a
     window and never quits: Escape returns `.quit` from `onUpdate`, and its host decides what that
@@ -70,13 +70,15 @@ implements.
     `TEMPORARY` constant that was 0. A benchmark is not a feature test, and the numbers it produced
     are recorded in `src/engine/CLAUDE.md`; re-measuring means writing a benchmark, not reviving a
     switch in the sample app.
-- **`src/game/scene_types.zig` holds the authored components**: `Components` (the engine's `name`,
-  `transform`, `sprite`, `body`, `tilemap` and `tilemap_collider`, and the game's own `role` and
-  `spin`). The game
-  declares them (`Game.Components`), and the editor reads them there — the editor contract in
-  `editor/CLAUDE.md`. It was a module of its own while the editor took only the
-  components; now that it takes the game, nothing imports it alone, but it still imports only
-  `egg-9`, so it can be a module again the day something wants the components without the game.
+- **The level holds the engine's components only; what an entity means is the game's, by name.** A
+  scene holds `engine.authoring.Components` and nothing a game defines (`src/engine/CLAUDE.md`,
+  `authoring/`). The game finds the player, the five coins and the saw by the constants the build
+  generates from their names (`asset_names.level_entities.player`, `coin_1`…`coin_5`, `saw`), gives
+  each its `Role` — a live-only type in `Game.zig` — and turns the saw at `saw_spin_speed`, a constant
+  beside it. **A reversal:** `src/game/scene_types.zig` held the game's own `role` and `spin`
+  components beside the engine's, declared as `Game.Components`, and the editor read them there. The
+  names were made unique for it — numbered left to right, `player_idle` became `player` — and a coin
+  added in the editor is a coin once `coins` lists it.
 - **Scale: 16 art pixels to a world unit, 48 screen pixels to a world unit, nearest filtering.** The
   first and the last are the art's own — `pixels_per_unit: 16` and `filter: nearest` on the atlas and
   the three backgrounds in `registry.json` — and size and sample sprites, tiles and background tiles
@@ -94,21 +96,21 @@ implements.
   visible top edge. Running through the level, with the camera following, is the parallax check.
 - **The scene is data: `assets/scenes/level.json`, which the game loads in `onInit`** — an asset like
   any other; the editor serves its unsaved edits under the same handle while it plays. The file holds
-  *components* — every drawn entity a `transform` and a `sprite`, some a `body`, a `role` or a
-  `spin`, the ground, the platforms and the foreground grass a `tilemap` each, and the ground and the
-  platforms a `tilemap_collider` — and `Sprite` is the
+  the engine's *components* — every entity a `name`, every drawn one a `transform` and a `sprite`,
+  some a `body`, the ground, the platforms and the foreground grass a `tilemap` each, and the ground
+  and the platforms a `tilemap_collider` — and `Sprite` is the
   *live* type the frame works on, a fat struct: a resolved `Renderer2D.Quad` (or, for a tilemap's
   entity, the range of its quads in `tiles`), the spin, the body, the role.
   The game loads the scene with `Scene.loadAsset` and walks it with `constQuery`
-  (`transform` + `sprite`, with `entity(uuid)` for the optional `role`, `spin` and `body`), resolves
+  (`transform` + `sprite`, with `entity(uuid)` for the optional `body`, and its uuid for its role), resolves
   each sprite through an `AssetSet` (which holds one reference per asset and gives them back in
   `deinit`), makes
   bodies with `World.addFromDesc`, and builds each tilemap's quads with `renderer2d.tilemap` and each
   colliding one's merged bodies with `physics.tilemap`, both on the map's grid
   (`transform.grid(map.cell_size)`). It is the full example of the authored → live pattern described in
   `src/engine/CLAUDE.md` — components in the file, whatever shape the game likes at run time.
-  - **A role and a spin are absent rather than defaulted**: scenery has no `role` component, and only
-    the saw has a `spin`. Absence is the default a component scene gives for free.
+  - **Scenery has no role**: an entity the game does not name is drawn and collides, and touching it
+    means nothing.
   - **No `onSceneLoad` callback, deliberately.** The game asks for the scene and has it on the next
     line, because `loadScene` is synchronous; a callback fired from inside that call would hand back
     what it just asked for. A load callback belongs with *asynchronous* scene requests, where only the
@@ -172,7 +174,7 @@ implements.
 - **It plays as a platformer: arrows or A/D run, Space/Up/W jumps, Down + jump drops through a
   plank, the scroll wheel zooms, F1 shows contacts, `[` / `]` halve and double the physics sub-steps
   (logged).** The `body` component carries the physics — collider, kind, sensor, one-way — and the
-  `role` component says what touching a thing does: `player`, `coin` or `hazard`. How a thing moves is
+  game's `Role`, given by name, says what touching a thing does: `player`, `coin` or `hazard`. How a thing moves is
   data; what touching it means is game logic in `handleContacts`.
   - **The player is kinematic and its movement is game code** over one engine call,
     `moveAndSlide`: acceleration on the ground and less in the air, gravity applied by the game,

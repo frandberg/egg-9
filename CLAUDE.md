@@ -233,7 +233,8 @@ piece of work is done and where new work goes. Every rule below protects that.
   and `time.zig` were added loose at the engine root; `common.zig` and seven more sat at the Vulkan
   backend's.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
-  `renderer2d/`, `physics/`, `scene/`, `camera/`, `assets/`, `game/`. A system's directory holds its
+  `renderer2d/`, `physics/`, `scene/`, `camera/`, `assets/`, `authoring/` (what a scene holds: the
+  engine's components, named together above the systems that own them). A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.
@@ -549,11 +550,11 @@ and short lists in authored data are `BoundedString`/`BoundedArray`; raw slices,
 entity handles stay compile errors
 by design. Scenes are an asset kind (`asset-reg -- add --scene=…`, `Assets.loadScene`/`sceneBytes`),
 and the sandbox builds its live world from one (`sandbox/assets/scenes/level.json`). Next for scenes:
-schema export for an editor, and prefabs.
+prefabs — which is also where a kind of entity a game knows without naming each instance belongs.
 
-Also done: **authored entities are components** — a uuid plus at most one component of each type,
-the game declaring its set as a struct (`scene.Scene(Components)`, format version 2), with the
-engine's `Transform`, `Name`, `Sprite`, `physics.BodyDesc` and `Tilemap` beside the game's own. It
+Also done: **authored entities are components** — a uuid plus at most one component of each type
+(`scene.Scene(Components)`, format version 2), the engine's `Transform`, `Name`, `Sprite`,
+`physics.BodyDesc` and `Tilemap` — at first beside a game's own, since closed to the engine's (below). It
 is not a runtime ECS: the sandbox still builds a fat live struct from it. The editor knows the
 engine's components by type and edits each under its own header, and tints became `math.Color` so a
 colour is known by type too. A ground of many tiles is one entity with a `Tilemap` component, its
@@ -620,7 +621,7 @@ Also done: **the editor round.**
 
 The sandbox's platforms and foreground grass became two tilemap entities. See `editor/CLAUDE.md` for
 each piece and how it was checked. **Next for the editor:**
-- scene schema export, which would let one editor binary open any game's scenes (playing them still
+- one editor binary for any project's scenes, which the closed scene format allows (playing them still
   needs the game, so play stays per-game);
 - prefabs;
 - mixed values shown in a multi-selection;
@@ -798,6 +799,19 @@ window's title and size moved from the app to its program: `application.Desc(App
 plus one window per canvas, and the editor sizes a game's panels itself. Checked by the 120-frame body
 probe (byte-identical), the editor probes for play, an unsaved edit reaching the game and the close
 guard, a temporary second canvas (two windows, two panels at 640×360), and each new test inverted.
+
+Also done: **scenes hold only the engine's components** (`engine.authoring`;
+`docs/design/closed-scene-format.md`). A game declares no `Components`, and a scene says what is there
+while the game says what it means — a coin is a transform, a sprite and a body, and what touching it
+does is game code. An entity's name is its tag, unique within its scene, and the build generates a
+constant per named entity beside the asset names (`asset_names.level_entities.player`), so a game
+finds its entities as it finds its assets and renaming one breaks its build. `EntityUuid` and the
+scene envelope moved to `asset` for the generator. The sandbox decides its player, coins and saw by
+name; the editor lost its per-game component contract, names what it adds (`crate_5`), and refuses to
+save two entities named alike. The `Kind` component the first sketch proposed was rejected. Checked
+by the 120-frame body probe (byte-identical), the build failing on a duplicate name and on a renamed
+entity the game names, editor probes for naming, the save refusal and a byte-stable save, and each
+new test inverted.
 
 **Next: naming and residue.**
 - **The engine's wording made neutral** — this is a real-time application engine, games among its

@@ -126,6 +126,11 @@ second artifact-path scheme.
   shader name where a texture is wanted is a compile error. Lives here, **not** in `src/assets/`:
   nothing at runtime consumes it, unlike the registry and manifest formats. The generated file
   does `@import("asset")`, so the caller must supply that import — it is not inherited.
+  - **Each scene's named entities are in it too** (`pub const level_entities = struct { pub const
+    player: asset.EntityUuid = … }`), so a game finds its entities as it finds its assets. Each
+    registered scene's source is a **file argument** of the `Run`, as each atlas layout is, so editing
+    a scene — renaming an entity — regenerates the constants; a duplicate or empty name fails the step,
+    naming both entities. The tool reads only the envelope and the names (`asset.scene.entityNames`).
 - `addArtifacts` uses **plain build primitives, one per entry**: a shader is an
   `addRunArtifact` of the compiler, a texture is an `addCopyFile` of the source. Both are cached
   per-artifact by the build system itself, so editing one shader recompiles that shader and

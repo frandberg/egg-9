@@ -27,8 +27,8 @@ integration's rules.
     part that reaches every other, and so the only one that takes `*Application`.
   Each part takes what it reads of the others on each call — a panel that edits the scene takes a
   `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits`, the
-  `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game's types and the
-  engine components the editor knows by type are `components.zig`'s.
+  `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game is `Game`, imported
+  where play needs it; the scene is `engine.authoring.Scene`.
   - **Each part in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
     `document/` (`Document`, `Selection`, `History`, `clipboard`, `TileEdits`), `scene_view/`
     (`SceneView`, `SceneDrawing`, `framing`, `grid`, `handles`), `play/` (`PlaySession`,
@@ -71,29 +71,37 @@ integration's rules.
     editor exists to keep. Checked by a temporary patch saving a scratch copy of the level opened with
     `-DEditorScene`: byte-identical, and nothing left beside it. Across files it is one file at a time:
     a map that fails to save after the scene did is named in the status line.
-- **An editor is built per game, because the game's components and logic are Zig code.** The game
-  hands the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports
-  as `game`. That module is the whole contract, and it exports one thing: `Game`, the game — an app
-  (`application`) that also names its scene components. The editor checks it with
-  `application.validate` and its own check for `Components`, so a game that cannot be hosted fails
-  with a sentence naming what it lacks; its step (`Game.declaration.time_step`) must be the editor's, a compile error otherwise,
-  since the editor steps it once per update of its own. What the editor reads from it is
-  `Game.Components` — what the editor edits, the components a scene entity may have, as
-  `engine.scene.Scene` takes them — and the game itself, to play. **Nothing about how to show the
+- **An editor is built per game, because the game's logic is Zig code — to play it.** The game hands
+  the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports as
+  `game`. That module is the whole contract, and it exports one thing: `Game`, the game, an app
+  (`application`). `application.validate` checks it, so a game that cannot be hosted fails with a
+  sentence naming what it lacks; its step (`Game.declaration.time_step`) must be the editor's, a
+  compile error otherwise, since the editor steps it once per update of its own. **What the editor
+  edits is not the game's**: a scene holds the engine's components only (`engine.authoring`,
+  `src/engine/CLAUDE.md`), so editing needs nothing of the game — a reversal of `Game.Components`, the
+  set the game declared and the editor read. Only Play needs the game. **Nothing about how to show the
   art**: that was `Game.art` once (a scale, a filter, a starting zoom) after the sandbox moved to 16 px
   pixel art and the editor's hardcoded 300 px per unit drew every tile 300 px wide and blurred it. The
   scale and the filter are the asset's now (`pixels_per_unit`, `filter`), so the editor draws the art
   as the game does with nothing to be told, and it frames the scene itself (below). The sandbox's is `sandbox/src/game/root.zig`. It used to be only the components module
   (`game_scene`); the editor takes the whole game now, so it can play the scene with the game's own
   logic.
-- **The editor knows the engine's components by type, among whatever the game declares.**
-  `engine.scene.Transform` and `engine.renderer2d.sprite.Sprite` are required — a compile error names the missing one,
-  since without them there is nothing to show — and `physics.BodyDesc`, `renderer2d.tilemap.Tilemap`,
-  `physics.tilemap.TilemapCollider` and `scene.Name` are used when present. By type, not name, so a game may call its transform `place`
-  (`components.zig`, the editor's own: a game names its components, so only a tool hosting any game
-  finds them by type).
-  This replaced `editorView`, a per-game function mapping a fat struct to what the editor draws: the
-  component types *are* that mapping, and every game would have written the same one.
+- **The editor edits `engine.authoring.Scene` and names its components directly** (`.transform`,
+  `.sprite`, …). It found the engine's components among a game's by type once (`components.zig`,
+  `componentOfType`), with compile errors for a game missing a transform or a sprite; the set being
+  the engine's, that and `SceneDrawing`'s generic parameter went. This replaced `editorView` before
+  that, a per-game function mapping a fat struct to what the editor draws: the component types *are*
+  that mapping.
+- **Names stay one entity's each (`document/naming.zig`).** A name is the entity's tag, which the build
+  makes a constant of, so every way the editor adds an entity takes a free one: a drop the asset's
+  name, a paste or a duplicate its original's, numbered past what is taken from the name's stem
+  (`crate_2`'s copy is `crate_5` when `crate_3` and `crate_4` exist), cut to fit without splitting a
+  character. The inspector edits a name on the primary only — never carried across a selection — and
+  flags one another entity has or an empty one, rather than refusing it as it is typed, which would
+  stop a name being cleared and retyped. Saving refuses a scene with a name problem
+  (`engine.authoring.nameProblem`), naming both entities. Checked by a probe: duplicates named
+  `crate_5` and `crate_6`, drops `crate` then `crate_7`, a save refused over two `coin_1`s, and a clean
+  save byte-stable; the naming tests inverted.
   - **The scene is drawn, outlined and picked through `scene_view/SceneDrawing.zig`** — the editor's, moved out
     of the engine (a second interpreter of the scene is a tool's, not a game's) — each kind in uuid
     order, as the game walks it. Which of two things at one depth is on top is the renderer's key
@@ -112,9 +120,9 @@ integration's rules.
     whether to load by what it holds, not by whether the asset is loaded. Loads are counted
     (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads it, so
     "already loaded" was never the editor's to rely on. The game's registry is the editor's too, so the
-  editor draws with the game's own atlases at the game's own scale. The alternative — an editor that
-  opens any game's scenes without rebuilding — needs the authored type described as data, which is
-  scene schema export, still a listed next step.
+  editor draws with the game's own atlases at the game's own scale. An editor that opens any
+  project's scenes without rebuilding is possible now that the format is the engine's; it would need
+  its registry at run time instead of the build's, and is a listed next step.
 - **The scene is the single source of truth, redrawn every frame.** The inspector writes straight
   into `Scene`'s entities and the viewport resolves each one afresh, so an edit is on screen the frame
   it is made and there is no second copy to keep in step. Resolution failures (a sprite name typed

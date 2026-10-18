@@ -1,108 +1,89 @@
-# Design sketch: a scene format the engine closes
+# Design: a scene format the engine closes
 
-**Status: sketch, 2026-10-18. Not decided in detail, not started.** Written to come back to once the
-app contract (`docs/design/app-is-the-game.md`) has settled. What is decided is the direction: a
-scene holds only component types the engine defines. Everything under "Shape" and "Open questions" is
-a proposal.
+**Status:** implemented 2026-10-18 (commits `ad22e2f`, `9d8ffed`). It was a sketch first (`607bd2e`),
+whose central proposal, a `Kind` component, was rejected; the decided design is below, and the
+rejected one is recorded at the end. The rationale lives beside the code:
+- `src/engine/CLAUDE.md`, under `scene/` and `authoring/`;
+- `src/assets/CLAUDE.md`, for the envelope and `EntityUuid`;
+- `src/tools/asset_tool/CLAUDE.md` and `build/CLAUDE.md`, for the generated names;
+- `editor/CLAUDE.md`, for naming;
+- `sandbox/CLAUDE.md`, for roles by name.
 
 ## Why
 
-Today an authored entity is a uuid plus components from a set **the game declares**
-(`pub const Components` on the game, `scene.Scene(Components)`): the engine's standard components
-beside the game's own (`Role`, `Spin` in the sandbox). That was the 2026-10-12 decision, made so the
-editor could know the engine's components by type and edit the rest by reflection.
+An authored entity was a uuid plus components from a set **the game declared**
+(`pub const Components` on the game, `scene.Scene(Components)`). The set held the engine's standard
+components beside the game's own: `Role` and `Spin` in the sandbox. That was decided on 2026-10-12, so
+the editor could know the engine's components by type and edit the rest by reflection.
 
-What it costs:
+What it cost:
 
-- **The format is the engine's, but the vocabulary is each game's**, so no tool can read a scene
-  without the game's code. One editor binary per game; "scene schema export" was on the list only to
-  paper over that.
-- **The game carries an editor contract.** `Components` sits on the app type because the editor finds
-  it there (`editor/src/components.zig`), and the editor finds the engine's components among the
-  game's by type (`componentOfType`), with compile errors for a game missing a transform or sprite.
-- **A scene file means nothing on its own.** `"role": "coin"` is readable only by the game that
+- **The format was the engine's, but the vocabulary was each game's.** No tool could read a scene
+  without the game's code, so there was one editor binary per game. "Scene schema export" was on the
+  list only to paper over that.
+- **The game carried an editor contract.** `Components` sat on the app type because the editor
+  found it there. The editor then found the engine's components among the game's by type
+  (`componentOfType`), with compile errors for a game missing a transform or a sprite.
+- **A scene file meant nothing on its own.** `"role": "coin"` was readable only by the game that
   declared `Role`.
 
-The direction instead: **the engine decides which components a scene may hold.** A game's own data
-still has to live somewhere, so the closed set needs one component that carries it, in a shape the
-engine defines.
+## The model, as decided with the user
 
-## Shape (proposed)
+It works like an ECS. A scene holds the engine's components only, and the game decides what to do
+with them.
 
-### The fixed set
+- A coin is a transform, a sprite (which holds the texture asset needed to draw it) and a body.
+- All the logic is in game code.
+- The game addresses entities by uuid, as it addresses assets, through named constants the build
+  generates.
 
-The standard components stay what they are, each owned by the system that consumes it:
-`scene.Transform`, `scene.Name`, `renderer2d.sprite.Sprite`, `renderer2d.tilemap.Tilemap`,
-`physics.BodyDesc`, `physics.tilemap.TilemapCollider`. A new engine system's component is an engine
-change, on purpose.
+## The shape, as built
 
-### Game data: a kind with typed fields, defined in data
+- **`engine.authoring`** is the closed set: `Components` (`name`, `transform`, `sprite`, `body`,
+  `tilemap`, `tilemap_collider`) and `Scene = scene.Scene(Components)`.
+  - It is its own directory above the systems, because it names each system's components and
+    `scene/` sits below the renderer that imports it.
+  - `scene.Scene(Components)` stays generic as the storage mechanism. Its serializer rules are tested
+    on component sets of their own.
+- **`Name` is the entity's tag.** It is unique within its scene, never empty, and optional.
+  - The build generates `asset_names.<scene>_entities.<name>: asset.EntityUuid`, mirroring an atlas's
+    `<atlas>_sprites`.
+  - Renaming an entity breaks the build of whatever named it.
+  - A duplicate fails the build and names both uuids.
+- **What the generator needed moved into `asset`.**
+  - `EntityUuid`, beside the asset handles.
+  - The scene envelope (`format_name`, `format_version`), with `entityNames`, which reads the envelope,
+    the uuids and the names, and nothing else.
+  - `nameProblem`, the one statement of the naming rule, applied by the generator to a file and by
+    `engine.authoring.nameProblem` to a scene in memory.
+  - The components stay `engine.scene`'s to read.
+- **The sandbox decides meaning by name.** `Role` is a live-only type in its game. The player, the five
+  coins and the saw are named constants, and the saw's spin speed is a constant in game code.
+- **The editor names what it adds.** A drop takes the asset's name, and a paste or a duplicate takes
+  its original's, each numbered past what is taken (`document/naming.zig`).
+  - The inspector never carries a name across a selection, and flags a taken one.
+  - Saving refuses a scene with two entities named alike.
+  - `components.zig` and its per-game check went.
+- **No format version bump.** The envelope is unchanged, and a component the set does not have is
+  ignored by the existing rule.
 
-Prior art: LDtk's entity definitions, Tiled's custom properties, Godot's metadata. The proposal follows
-LDtk, the strictest of the three:
+## Consequence, accepted
 
-- **A project declares its entity kinds in an asset** (say `kinds.json`, registered like any asset):
-  each kind a name and a list of typed fields with defaults.
-  ```json
-  { "kinds": [
-      { "name": "player" },
-      { "name": "coin" },
-      { "name": "hazard", "fields": [ { "name": "spin_speed", "type": "f32", "default": 0 } ] }
-  ] }
-  ```
-- **An entity has at most one `Kind` component**: the kind's name and its field values. On disk:
-  `"kind": { "name": "hazard", "fields": { "spin_speed": 3 } }`.
-- **Field types are a closed list too**: bool, integers, f32, string, enum (with its values listed in
-  the definition), `Vec2`, `Color`, asset handle, entity uuid. That is the authored-value vocabulary
-  the serializer already supports, minus nested structs.
-- **The build validates scenes against the kinds**, the way it validates tilemaps today: an unknown
-  kind, a missing or ill-typed field is a build error naming the entity.
-- **The game gets types back through generated code**, as it gets `asset_names` today: the build
-  emits a `Kind` enum and one field struct per kind, so building the live world is
-  `switch (entity.kind) { .hazard => |h| h.spin_speed, … }`, with typos as compile errors.
+**A coin placed in the editor is a coin only once game code lists its name.** The scene says what is
+there; the game says what it means. Data that differs per entity, like a spin speed, is game code
+keyed by name.
 
-So the schema lives in project data, not in game code, and the editor reads it like any other asset.
+**Open, for prefabs:** an entity kind the game knows without listing each instance. Most likely that
+is a prefab named by the game, with instances found through it, which needs no game data in the
+scene format either.
 
-### What changes
+## Rejected: a `Kind` component with typed fields
 
-- **`engine.scene`**: the storage stays generic (`Scene(Components)` as a mechanism, tested with test
-  components), and the engine fixes one set on top of it. The set names every system's components, so
-  it cannot sit in `scene/` without importing sideways. It needs a home above the systems (see open
-  questions).
-- **The scene format** goes to version 3: `role`/`spin` become a `kind`. `level.json` is migrated by
-  script and checked byte-stable after a save.
-- **The editor** loses `componentOfType` and the `Components` check. It knows every component by
-  type, and edits a `Kind` from the kinds asset: a kind picker, then a typed widget per field. It
-  could open **any** project's scenes without that project's code. Play still needs the game, so a
-  play build stays per game.
-- **The game** declares no `Components`. It reads `Kind` while building its live world, as it reads
-  `role` and `spin` now.
-- **"Scene schema export"** leaves the next-priorities list: the kinds asset is the schema.
+The sketch proposed:
+- one engine-defined `Kind` component carrying a kind name and typed field values;
+- kinds declared in a project file, LDtk style;
+- a generated typed union for the game.
 
-### The sandbox, migrated
-
-| today | after |
-|---|---|
-| `role: .player` | `kind: player` |
-| `role: .coin` | `kind: coin` |
-| `role: .hazard`, `spin: { speed: 3 }` | `kind: hazard { spin_speed: 3 }` |
-| `scene_types.Components`, `Role`, `Spin` | gone; `kinds.json` and generated `Kind` |
-
-## Open questions
-
-- **Where the fixed set lives.** It names `renderer2d`'s and `physics`' components, so it sits above
-  both. One answer is a subsystem of its own, `engine/authoring/` ("what a scene may hold"), consuming
-  the others the way an app does. The engine root cannot hold it: a facade re-exports, and does not
-  define.
-- **One kind per entity, or several?** One keeps "what is this" a single answer. Several (traits)
-  would let a spinning coin be `coin` + `spin` without a new kind, at the cost of the
-  one-component-per-type rule for kinds.
-- **Kinds and prefabs.** A kind is a schema; a prefab is an authored template (components with
-  values). Prefabs are next on the scenes list, and probably reference a kind rather than replace it.
-  Settle both together.
-- **Generated code or plain lookups.** Generating the `Kind` types needs the build to read the kinds
-  asset at configure time, as `assetNames` reads the registry. The alternative, string lookups at
-  load (`kind.field(f32, "spin_speed")`), is simpler and loses the compile errors.
-- **Lists in fields** (a patrol path, a loot table): `BoundedArray` of a field type, or an asset.
-- **Engine-known kinds?** A camera start or spawn point might want a standard kind or component.
-  Leave it until something needs one.
+The user rejected it. The game's data would still be in the scene, under a schema of its own, which
+was the vocabulary problem one level down. Entities should instead have many general components, and
+the game should define what to do with them.

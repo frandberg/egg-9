@@ -9,8 +9,8 @@
 //!
 //! **A type's widget comes from its type alone** — a `math.Color` gets a colour picker because it is a
 //! `Color`, a `scene.Transform` its position, angle and scale because it is a `Transform`, never
-//! because of what a field is called. Ranges, tooltips and hiding a field are what schema export (a
-//! listed next step for scenes) would add.
+//! because of what a field is called. Ranges, tooltips and hiding a field would be declared on the
+//! component types themselves — the engine's, since a scene holds no others.
 //!
 //! **Fields are rows of a two-column table, the label left and the widget filling the right**, the
 //! property grid every inspector converges on: labels line up whatever their length, and widgets get
