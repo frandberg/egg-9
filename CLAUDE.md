@@ -187,6 +187,16 @@ The rules that come with it:
 - If a build fails, confirm the failure is caused by your own changes before fixing it. If unrelated
   errors are blocking the build, ask before refactoring other parts of the code to make it pass.
 
+### Plans
+
+- **A plan that touches more than one part of the tree says where each change lands.** Tag every
+  item with its part — **[engine]**, **[core]**, **[application]**, **[runtime]**, **[vulkan]**,
+  **[assets]**, **[tools]** (`asset_tool`, the build), **[imgui]**, **[editor]**, **[sandbox]**,
+  **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
+  a glance what moves in the engine, what is editor behaviour and what is only the sample app, and
+  check each against the rule for its part: engine code an app other than the editor would call,
+  editor code nothing else would, a sandbox that only uses the engine.
+
 ## Architecture
 
 The codebase is layered strictly bottom-up; each layer only depends on the ones below it, and higher
@@ -507,6 +517,29 @@ made, and add a line here with it.
   (`App.zig`, `Manager.zig`); **snake_case** for files and structs that act as namespaces
   (`modules.zig`, `install.zig`, `assets.zig`, `shaders.zig`). A quick check: if the file has
   top-level fields, it is a type.
+- **Functions are named as verbs**: what they do — `findTagConflicts`, `loadAsset`,
+  `resolveInstances`, `countMipLevels`. A noun-named function reads as a type or an enum tag even in
+  camelCase: `tagConflict(tags)` beside a `TagConflict` type left it unclear which was the function and
+  what it returned. A plural verb returns every match; a singular one, one. The exceptions, each
+  forced:
+  - **`on*` callbacks**, whose prefix says something else drives the call (below);
+  - **functions returning a type**, which are PascalCase like the type (`Store(…)`, `Context(…)`);
+  - **plain accessors** reading what a value holds, where the receiver makes them read as a property —
+    `ctx.gpu()`, `assets.texture(handle)`, `write.levels()`. A function that computes or searches is
+    never an accessor, receiver or not;
+  - **a `bool` result is named as a question** — `isSrgb`, `hasCanvases`, `contains`.
+- **Types are named as nouns**: what one value of the type is — `Canvas`, `Declaration`,
+  `TagConflict`, `Request`. The two rules keep a function and its result apart:
+  `findTagConflicts` returns `[]TagConflict`, and neither could be mistaken for the other.
+  - **A type holding many of a thing is named for them**: the plural (`Prefabs`, a cache of prefabs)
+    or a collection noun (`Store`, `SlotMap`). Never a verb (`Resolve`), and never a word for a role
+    with no content (`Helper`, `Util`, `Data` or `Info` alone — `QuadData` says whose).
+  - **An enum is named for the choice it makes, and its tags read as values** where they are written:
+    `on_close: OnClose = .ask`, `filter: Filter = .nearest`, `return .quit`.
+  - **An error names what is wrong, as a state**: `error.EmptyTag`, `error.NestedPrefab`,
+    `error.MipChainNotWhole` — not the step that noticed it (`error.CheckFailed`).
+  - **A function returning a type is named for the type it makes**, PascalCase like it:
+    `Store(Components)`, `Context(declaration)`, `CanvasName(declaration)`.
 - Avoid scene-graph complexity in the core for now.
 - `Runtime.fixed_time_step` must be built with `fromNanoseconds`, not `fromSeconds(1 / 60)`: both
   operands there are comptime integers, so that expression is `0`. It was, for a while — `onUpdate`
