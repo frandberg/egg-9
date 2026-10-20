@@ -35,14 +35,16 @@ else. If something the sandbox needs isn't reachable through
     flags, the generated entity constants; the baker's packer and its GPOS kerning reader;
   - **`math`, `utils`**: vectors, matrices, transforms, the one rotation, the grid, boxes,
     colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
-  - **`core`, `application`**: the atlas's pixels-to-texcoords, texel sizes and mip chain sizes, the
+  - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
+    sizes and mip chain sizes, the
     input fold's edges and focus rules; an app initialised where it lives, its declaration checked,
     each platform's settings directory;
   - **`engine`**: the sprite pass's draw order, quad packing and view culling, the camera and its
     controllers, collision, dynamics, `moveAndSlide` and randomized invariants, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
     loaded and every rule of what a scene may hold, tags, prefab resolution and its cache; text laid
-    out — kerning, lines, alignment, the fallback — and its glyphs' quads;
+    out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
+    each frame resolved;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps and prefabs headless
     from a real artifact root, counted, and mip levels made on the CPU;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
@@ -610,7 +612,9 @@ the work happened, which read as history and, in places, contradicted the code.
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — tiled parallax background
   layers, then immediate-mode depth-sorted sprites (per-quad filter and `sort_order`, view culling,
   growing capacity, solid quads, lines, distance-field quads), into scene images it owns, blitted to
-  whatever output it is handed. Cameras in `camera/`: `Orthographic`, `PanZoom`, `Follow`.
+  whatever output it is handed. Sprites animate by their atlas's Aseprite frame tags (a
+  `SpriteAnimation` component, a `Playback` clock). Cameras in `camera/`: `Orthographic`, `PanZoom`,
+  `Follow`.
 - **Text** (`src/engine/CLAUDE.md`, `renderer2d/text/`; `src/tools/asset_baker/CLAUDE.md`): fonts baked
   at build time from TrueType into a distance-field page with kerning; a pure layout (lines, alignment,
   a fallback glyph); each glyph a distance-field quad through the sprite pass, sharp at any size; a
@@ -631,7 +635,7 @@ the work happened, which read as history and, in places, contradicted the code.
   inspector, ImGuizmo's handles, viewports that are canvases.
 - **The editor** (`editor/CLAUDE.md`): the sandbox's scene in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
-  panel, a tile brush, prefab placement and overrides, text placed in a font.
+  panel, a tile brush, prefab placement and overrides, text placed in a font, animations playing.
 - **The sandbox** (`sandbox/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.

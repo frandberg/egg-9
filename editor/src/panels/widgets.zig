@@ -35,11 +35,14 @@ pub const Widgets = struct {
     /// The tile brush, which a tilemap's panel turns on and chooses the tile of.
     brush: *TileEdits.Brush,
     tile_edits: *const TileEdits,
+    /// The atlas of the entity's sprite, which its animation is named in; `null` with no sprite.
+    sprite_atlas: ?engine.asset.AtlasHandle = null,
 
     pub fn handles(comptime T: type) bool {
         return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
             T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider or
-            T == engine.asset.PrefabHandle or T == engine.asset.FontHandle;
+            T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or
+            T == engine.renderer2d.sprite.SpriteAnimation;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -52,6 +55,7 @@ pub const Widgets = struct {
             engine.physics.tilemap.TilemapCollider => self.tilemapCollider(value),
             engine.asset.PrefabHandle => self.prefabPicker(value),
             engine.asset.FontHandle => self.fontPicker(value),
+            engine.renderer2d.sprite.SpriteAnimation => self.spriteAnimation(value),
             else => comptime unreachable,
         };
     }
@@ -100,6 +104,39 @@ pub const Widgets = struct {
             inspector.row("Preview");
             self.thumbnail(loaded, index, 4 * ig.getFrameHeight());
             changed = dropSprite(ref) or changed;
+        };
+        return changed;
+    }
+
+    /// An animation, picked from the frame tags of its sprite's atlas, then its speed and whether it
+    /// plays; a preview playing it as the edit view does.
+    fn spriteAnimation(self: *Self, value: *engine.renderer2d.sprite.SpriteAnimation) bool {
+        var changed = false;
+        inspector.row("Animation");
+        const atlas = if (self.sprite_atlas) |handle| self.view(handle) else null;
+        var name_text: [name_capacity + 1]u8 = undefined;
+        ig.beginDisabled(atlas == null);
+        if (ig.beginCombo("##animation", zeroTerminated(&name_text, value.name.text()), .{})) {
+            defer ig.endCombo();
+            if (atlas) |loaded| for (loaded.layout.meta.frameTags, 0..) |tag, index| {
+                ig.pushIDInt(@intCast(index));
+                defer ig.popID();
+                var tag_text: [name_capacity + 1]u8 = undefined;
+                const selected = std.mem.eql(u8, tag.name, value.name.text());
+                if (ig.selectableEx(zeroTerminated(&tag_text, tag.name), selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
+                    value.name.set(tag.name) catch {};
+                    changed = true;
+                }
+            };
+        }
+        ig.endDisabled();
+        if (atlas == null) ig.setItemTooltip("Give the entity a sprite: an animation plays its atlas's frame tags");
+        changed = inspector.editOtherFields(engine.renderer2d.sprite.SpriteAnimation, value, &.{"name"}) or changed;
+        if (atlas) |loaded| if (loaded.findAnimation(value.name.text())) |index| {
+            inspector.row("Preview");
+            const seconds: f32 = @floatCast(ig.getTime());
+            const frame = loaded.animation(index).?.frameAt(if (value.playing) seconds * value.speed else 0);
+            self.thumbnail(loaded, frame.index, 4 * ig.getFrameHeight());
         };
         return changed;
     }

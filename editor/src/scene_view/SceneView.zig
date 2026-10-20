@@ -132,6 +132,7 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
     // so the overlays land on its draw list and are clipped to it: the grid, then outlines, then the
     // handles on top, then the selection box.
     const draw_list = ig.getWindowDrawList().?;
+    self.drawing.clock += dt;
     if (self.show_grid) self.drawGrid(draw_list);
     // Every instance made whole from its prefab, as the game will load it (`Document.resolved`): what is
     // drawn, picked and outlined. Edits go to `document.scene`, as authored.

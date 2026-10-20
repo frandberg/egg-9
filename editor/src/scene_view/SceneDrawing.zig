@@ -46,6 +46,9 @@ const TextQuery = Scene.ConstQuery(&.{ .transform, .text });
 const SceneDrawing = @This();
 
 allocator: std.mem.Allocator,
+/// Seconds the edit view has shown: the time its animations play at, so a scene being edited moves as
+/// it will in play. Advanced by the view each frame.
+clock: f32 = 0,
 /// The maps being painted, whose revisions say when a map's cells changed.
 edits: *const TileEdits,
 /// Each drawn tilemap's quads and bounds, and each colliding one's bodies, rebuilt when its
@@ -140,7 +143,7 @@ pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: 
             const tiles = try self.resolveTiles(of, assets, item.uuid);
             for (tiles.quads) |quad| try renderer.draw(quad);
         },
-        .sprite => try renderer.draw(sprite(of, assets, item.uuid) catch continue),
+        .sprite => try renderer.draw(self.sprite(of, assets, item.uuid) catch continue),
         .text => {
             const writing = try self.resolveWriting(of, assets, item.uuid);
             for (writing.quads) |quad| try renderer.draw(quad);
@@ -166,12 +169,15 @@ fn prune(self: *SceneDrawing, of: *const Scene) !void {
     for (gone.items) |uuid| self.allocator.free(self.writing.fetchRemove(uuid).?.value.quads);
 }
 
-/// The quad an entity's sprite draws. It must have a transform and a sprite.
-pub fn sprite(of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
+/// The quad an entity's sprite draws — as its animation shows at `clock`, if it has one. It must have
+/// a transform and a sprite.
+pub fn sprite(self: *const SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
     const entity = of.entity(uuid) orelse return error.UnknownEntity;
     const transform = entity.transform orelse return error.NoTransform;
     const authored = entity.sprite orelse return error.NoSprite;
-    return engine.renderer2d.sprite.resolve(assets, authored.ref, authored.placement(transform));
+    const placement = authored.placement(transform);
+    if (entity.animation) |animation| return engine.renderer2d.sprite.resolveAnimated(assets, authored.ref, animation, self.clock, placement);
+    return engine.renderer2d.sprite.resolve(assets, authored.ref, placement);
 }
 
 /// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
@@ -268,7 +274,7 @@ pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?any
 /// resolves.
 pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
     if (of.has(uuid, .sprite)) {
-        if (sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
+        if (self.sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
     }
     if (of.has(uuid, .tilemap)) {
         const tiles = self.resolveTiles(of, assets, uuid) catch return null;
@@ -289,7 +295,7 @@ pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: mat
     while (walking.next()) |item| {
         switch (item.kind) {
             .sprite => {
-                const quad = sprite(of, assets, item.uuid) catch continue;
+                const quad = self.sprite(of, assets, item.uuid) catch continue;
                 topmost.consider(item.uuid, quad.transform, quad.sort_order, point);
             },
             .tilemap => {

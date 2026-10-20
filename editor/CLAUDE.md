@@ -392,6 +392,13 @@ its registry at run time instead of the build's, and is a listed next step.
     wrote `ground.json` with exactly one row changed and `level.json` byte-identical; Undo emptied it
     again in both and left the scene dirty, the save point being after the stroke. The file was restored
     from git afterwards.
+- **Animated sprites play in the edit view**, on the view's own clock (`SceneDrawing.clock`, advanced
+  each frame): a sprite with an `animation` is drawn as it shows at that time
+  (`renderer2d.sprite.resolveAnimated`), so a scene being edited moves as it will in play, its coins
+  turning. No live state is kept: the time is all a frame needs. The inspector's `animation` panel
+  picks a frame tag of the entity's sprite atlas — `Widgets.sprite_atlas`, the drawn sprite's, so an
+  instance's is its prefab's — and previews it playing at its speed. Checked by a probe: a coin
+  instance's frame alternating as the clock ran, and a byte-stable save.
 - **Text is drawn, picked and placed like any other drawable** (`renderer2d.text`,
   `src/engine/CLAUDE.md`). `SceneDrawing` caches each text's glyph quads and the rectangle it covers,
   rebuilt when its component or transform changes — a string being typed rebuilds per keystroke, a few

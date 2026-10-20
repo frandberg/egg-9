@@ -39,7 +39,16 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.textDisabled("(%d selected)", @as(c_int, @intCast(document.selection.count())));
     }
 
-    var widgets: Widgets = .{ .registry_index = registry_index, .owned = owned, .gui = gui, .filter = &self.sprite_filter, .brush = &view.brush, .tile_edits = &document.tile_edits };
+    var widgets: Widgets = .{
+        .registry_index = registry_index,
+        .owned = owned,
+        .gui = gui,
+        .filter = &self.sprite_filter,
+        .brush = &view.brush,
+        .tile_edits = &document.tile_edits,
+        // An animation is named in its sprite's atlas: as drawn, so an instance's is its prefab's.
+        .sprite_atlas = if (document.resolved.get(primary, .sprite)) |drawn| drawn.ref.atlas else null,
+    };
     const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
 
     // One header per component every selected entity has, showing the primary's. An edit is made to
@@ -141,7 +150,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // as the sprite vanishing from the viewport.
     // As drawn: an instance's sprite may be its prefab's.
     if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
-        if (SceneView.Drawing.sprite(&document.resolved, owned, primary)) |_| {} else |err| {
+        if (view.drawing.sprite(&document.resolved, owned, primary)) |_| {} else |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
         }
     }
