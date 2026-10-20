@@ -36,6 +36,8 @@ const LoadedTexture = struct {
 /// a separate asset with a count of its own to keep in step with the atlas's.
 const LoadedAtlas = struct {
     page: LoadedTexture,
+    /// The page's normal map, when its metadata names one: owned the same way, one lifetime.
+    normal_page: ?LoadedTexture,
     /// The parsed layout's backing store. Per-atlas rather than the manager's arena so that
     /// unloading actually reclaims it.
     arena: std.heap.ArenaAllocator,
@@ -170,7 +172,10 @@ pub fn Manager(comptime config: Config) type {
                 .texture => |loaded_texture| if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_texture.handle),
                 .shader => |shader| self.allocator.free(shader.code),
                 .atlas => |loaded_atlas| {
-                    if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_atlas.page.handle);
+                    if (comptime config.hasGpu()) {
+                        self.gpu.destroyTexture(loaded_atlas.page.handle);
+                        if (loaded_atlas.normal_page) |normal_page| self.gpu.destroyTexture(normal_page.handle);
+                    }
                     var arena = loaded_atlas.arena;
                     arena.deinit();
                 },
@@ -331,11 +336,29 @@ pub fn Manager(comptime config: Config) type {
             const page_artifact_path = try asset.pagePath(self.allocator, entry.artifact_path, layout.meta.image);
             defer self.allocator.free(page_artifact_path);
 
-            const page = try self.loadImageAsTexture(page_artifact_path, .{ .color = metadata.color_space }, if (metadata.mipmaps) .{ .atlas = layout } else .none);
+            const mips: Mips = if (metadata.mipmaps) .{ .atlas = layout } else .none;
+            const page = try self.loadImageAsTexture(page_artifact_path, .{ .color = metadata.color_space }, mips);
             errdefer self.gpu.destroyTexture(page.handle);
+
+            // The normal map is data, not colour: linear whatever the page's colour space says, or a
+            // normal's bytes would be decoded as light and every surface would face the wrong way
+            // (`src/runtime/CLAUDE.md`). Mipped as deep as the page, since the sprites sit alike in it.
+            const normal_page: ?LoadedTexture = if (metadata.normal_map) |normal_map| loaded: {
+                const normal_artifact_path = try asset.pagePath(self.allocator, entry.artifact_path, normal_map);
+                defer self.allocator.free(normal_artifact_path);
+                const normals = try self.loadImageAsTexture(normal_artifact_path, .{ .color = .linear }, mips);
+                if (!normals.size.eql(page.size)) {
+                    self.gpu.destroyTexture(normals.handle);
+                    std.log.err("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ layout_path, normals.size.width, normals.size.height, page.size.width, page.size.height });
+                    return error.NormalPageSizeMismatch;
+                }
+                break :loaded normals;
+            } else null;
+            errdefer if (normal_page) |normals| self.gpu.destroyTexture(normals.handle);
 
             try self.insert(asset_handle, .{ .atlas = .{
                 .page = page,
+                .normal_page = normal_page,
                 .arena = arena,
                 .layout = layout,
             } });
@@ -350,8 +373,15 @@ pub fn Manager(comptime config: Config) type {
             const loaded = self.resourceFor(.{ .atlas = handle }) orelse return null;
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.atlas.page.upload_ticket > completed) return null;
+            if (loaded.atlas.normal_page) |normal_page| if (normal_page.upload_ticket > completed) return null;
             const metadata = (self.entryFor(.{ .atlas = handle }) catch return null).metadata.atlas;
-            return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout, .pixels_per_unit = metadata.pixels_per_unit, .filter = samplerFilter(metadata.filter) };
+            return .{
+                .page = loaded.atlas.page.handle,
+                .normal_page = if (loaded.atlas.normal_page) |normal_page| normal_page.handle else null,
+                .layout = loaded.atlas.layout,
+                .pixels_per_unit = metadata.pixels_per_unit,
+                .filter = samplerFilter(metadata.filter),
+            };
         }
 
         /// Reads a font's layout and uploads the distance-field page it names. Counted, like
@@ -426,7 +456,7 @@ pub fn Manager(comptime config: Config) type {
             const loaded = self.resourceFor(handle) orelse return error.AssetNotLoaded;
             const ticket = switch (loaded) {
                 .texture => |loaded_texture| loaded_texture.upload_ticket,
-                .atlas => |loaded_atlas| loaded_atlas.page.upload_ticket,
+                .atlas => |loaded_atlas| @max(loaded_atlas.page.upload_ticket, if (loaded_atlas.normal_page) |normal_page| normal_page.upload_ticket else 0),
                 .font => |loaded_font| loaded_font.page.upload_ticket,
                 // Shaders and scenes are read straight into memory; there is no transfer to wait on.
                 .shader, .scene, .tilemap, .prefab => return,

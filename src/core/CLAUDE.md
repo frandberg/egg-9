@@ -317,13 +317,13 @@ Key pieces:
   GPU handle it was, which left whatever drew a texture in the world to know its scale and sampling
   from somewhere else. An atlas carries both the same way.
 - `assets/Font.zig` — a loaded font: its distance-field page and its `asset.FontLayout`, with
-  `glyph(codepoint)` resolving a glyph's page pixels to texture coordinates and its plane to a box —
+  `findGlyph(codepoint)` resolving a glyph's page pixels to texture coordinates and its plane to a box —
   the conversion `Atlas` makes for sprites, here for the same reason. `Assets.loadFont`/`font` load
   and reach it like an atlas: the page uploads on the transfer queue, `font` is `null` until resident,
   and a GPU-less manager fails the load with `error.NeedsGpu`.
-- `assets/Atlas.zig` — a loaded atlas: the page texture plus its layout resolved into normalised
-  rects. **This is where the format's pixels become texture coordinates**, because `src/assets/` is
-  pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:
+- `assets/Atlas.zig` — a loaded atlas: the page texture, its normal page if it has one, plus its
+  layout resolved into normalised rects. **This is where the format's pixels become texture
+  coordinates**, because `src/assets/` is pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:
   `spriteSourceSize.y` counts down from the sprite's top while world +y is up, so placing trimmed
   content needs a flip, and it lives in one method rather than at every call site. Sizing a quad
   from `Sprite.size` (the *untrimmed* bounds) is what makes a trimmed and an untrimmed export of

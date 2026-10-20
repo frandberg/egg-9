@@ -109,7 +109,12 @@ the runtime hands to an app.
     `src/engine/CLAUDE.md` for why the scene format is pinned to linear fp16 rather than inherited
     from the surface.
   - `linear` is for data that is not colour — normal maps, masks, roughness — where the bytes mean
-    what they say and a gamma curve would corrupt them.
+    what they say and a gamma curve would corrupt them. **An atlas's normal map is loaded linear
+    whatever its atlas's `color_space` says** (`atlas.MetaData.normal_map`): the page beside it is
+    colour and the normal map never is, so one setting cannot serve both. It is mipped as deep as the
+    page, refused if its size is not the page's (`error.NormalPageSizeMismatch`, logged with both),
+    and owned by the atlas — destroyed with it, waited for with it, and `atlas()` is `null` until
+    both are resident.
   - This is invisible from either side alone: the registry looks reasonable, the render targets look
     reasonable, and the result is a plausible image that is merely *wrong*. The sandbox shipped
     every texture as `linear` from the start and nobody noticed until artwork with real mid-tones

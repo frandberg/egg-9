@@ -11,6 +11,9 @@ const Atlas = @This();
 /// file format and is pure `std`, so it cannot speak `math`; the conversion has to happen at this
 /// boundary rather than there.
 page: Gpu.Texture.Handle,
+/// The page's normal map, laid out as the page is (`atlas.MetaData.normal_map`) — linear, each texel a
+/// sprite's surface normal — or `null` for an atlas without one, whose sprites are lit flat.
+normal_page: ?Gpu.Texture.Handle = null,
 layout: *const asset.AtlasLayout,
 /// Atlas pixels per world unit: the scale every sprite of it is drawn at (`atlas.MetaData`).
 pixels_per_unit: f32,
