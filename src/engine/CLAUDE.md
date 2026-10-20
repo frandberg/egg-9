@@ -1183,6 +1183,15 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     saving them; the change is the new field and nothing else. Golden-tested in a black ambient: a lit
     quad black, an unlit one exactly its tint, a lit quad in front of it black again; ignoring the
     mask, not writing it, not blending it by coverage and not packing the bit each fail.
+- **Bloom is a dual-filter chain** (`BloomPass`): the lit scene downsampled into up to six half-size
+  fp16 levels — the first keeping only what is above the threshold, read through the same lit formula
+  the post pass uses (`color.glsl`'s `lit`, one statement for both) — then each level, enlarged and
+  blurred, added into the one above it; the post pass adds the top level at the bloom's intensity,
+  before exposure and the tonemap. The chain is made the first time a frame blooms and remade with the
+  scene's size. A chain rather than one wide blur: each halving doubles a tap's reach for the same cost.
+  Golden-tested by its order — a neighbour lifted well above the clear, the far corner less and close
+  to it, nothing without bloom — since its exact shape is the filter's; no add, no threshold, a wrong
+  intensity and bloom when off each fail.
 
 ## Live entities: `SlotMap`
 

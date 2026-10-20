@@ -23,6 +23,10 @@ layout(push_constant) uniform Params {
   uint lit;
   uint light_index;
   uint mask_index;
+  // Non-zero when bloom is added, before exposure and the tonemap.
+  uint bloom;
+  uint bloom_index;
+  float bloom_intensity;
 } params;
 
 // The scene target is linear 16-bit float, so this is where scene-referred values become
@@ -34,7 +38,10 @@ void main() {
     // Lit by the light image, except where an unlit quad is on top: there the colour as drawn.
     vec3 light = texture(sampler2D(u_textures[params.light_index], u_samplers[params.sampler_index]), v_texcoord).rgb;
     float unlit = texture(sampler2D(u_textures[params.mask_index], u_samplers[params.sampler_index]), v_texcoord).r;
-    color.rgb *= mix(light, vec3(1.0), unlit);
+    color.rgb = lit(color.rgb, light, unlit);
+  }
+  if (params.bloom != 0u) {
+    color.rgb += texture(sampler2D(u_textures[params.bloom_index], u_samplers[params.sampler_index]), v_texcoord).rgb * params.bloom_intensity;
   }
   color.rgb = tonemapped(color.rgb * params.exposure, params.tonemap);
   if (params.encode_srgb != 0u) {

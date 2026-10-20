@@ -12,6 +12,7 @@ const SceneImages = @import("SceneImages.zig");
 const Orthographic = @import("../camera/Orthographic.zig");
 const Environment = @import("light/Environment.zig");
 const LightPass = @import("light/LightPass.zig");
+const BloomPass = @import("light/BloomPass.zig");
 
 const Renderer2D = @This();
 
@@ -47,6 +48,8 @@ sprites: SpritePass,
 blit: BlitPass,
 /// The frame's lights, drawn into `light_image` when the environment has an ambient.
 lights: LightPass,
+/// The environment's bloom, its chain made the first time a frame blooms.
+bloom: BloomPass,
 /// The screen layer: quads placed in the output's pixels, drawn onto it after the blit — a HUD. A
 /// second sprite pass, not a second `render` of the first, since a pass renders once a frame (its
 /// buffer is written from the start each time). Display-referred: it skips the scene, so nothing done
@@ -98,6 +101,9 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !R
     var lights = try LightPass.init(allocator, gpu);
     errdefer lights.deinit();
 
+    var bloom = try BloomPass.init(allocator, gpu);
+    errdefer bloom.deinit();
+
     return .{
         .allocator = allocator,
         .gpu = gpu,
@@ -107,11 +113,13 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !R
         .blit = blit,
         .screen = screen,
         .lights = lights,
+        .bloom = bloom,
     };
 }
 
 /// In reverse: the passes before the images they use.
 pub fn deinit(self: *Renderer2D) void {
+    self.bloom.deinit();
     self.lights.deinit();
     if (self.light_image) |image| self.gpu.destroyOffscreenTarget(image.target);
     self.screen.deinit();
@@ -191,7 +199,12 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         self.lights.discard();
         break :unlit null;
     };
-    try self.blit.render(frame, scene, output, self.environment, light);
+    // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.
+    const bloom: ?BlitPass.Bloom = if (self.environment.bloom) |settings| .{
+        .image = try self.bloom.render(frame, scene, light, settings.threshold),
+        .intensity = settings.intensity,
+    } else null;
+    try self.blit.render(frame, scene, output, self.environment, light, bloom);
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,

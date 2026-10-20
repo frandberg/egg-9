@@ -50,6 +50,16 @@ const Params = extern struct {
     light_index: u32,
     /// The scene's unlit mask: where it is 1 the light is not applied.
     mask_index: u32,
+    /// Non-zero when bloom is added: the image at `bloom_index`, times `bloom_intensity`.
+    bloom: u32,
+    bloom_index: u32,
+    bloom_intensity: f32,
+};
+
+/// The bloom the post pass adds: the chain's top level, at its intensity.
+pub const Bloom = struct {
+    image: Gpu.OffscreenTarget.Handle,
+    intensity: f32,
 };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !BlitPass {
@@ -81,13 +91,13 @@ pub fn deinit(self: *BlitPass) void {
 
 /// Copy `source`'s colour image over the whole of `output`, exposed and tonemapped as `environment`
 /// says — exactly a copy at its defaults.
-pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, environment: Environment, light: ?Gpu.OffscreenTarget.Handle) !void {
+pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) !void {
     const output_format = try outputColorFormat(self.gpu, output);
     const pipeline = try self.pipelineFor(output_format);
 
     const cmd_buffer = try frame.commandBuffer();
 
-    beginRenderPass(self.gpu, cmd_buffer, source, output, light) catch |err| switch (err) {
+    beginRenderPass(self.gpu, cmd_buffer, source, output, light, bloom) catch |err| switch (err) {
         // The output is a surface, and a swapchain that has gone out of date mid-resize cannot hand
         // one over. Not frame-killing: it rebuilds itself and the next frame draws. This is the only
         // error that means "skip this frame" — everything else reaching here is a resource or
@@ -113,6 +123,9 @@ pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: render
         .lit = @intFromBool(light != null),
         .light_index = if (light) |image| try cmd_buffer.offscreenTextureIndex(image) else 0,
         .mask_index = if (light != null) try cmd_buffer.offscreenTextureIndex(source.mask) else 0,
+        .bloom = @intFromBool(bloom != null),
+        .bloom_index = if (bloom) |added| try cmd_buffer.offscreenTextureIndex(added.image) else 0,
+        .bloom_intensity = if (bloom) |added| added.intensity else 0,
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
 
@@ -128,8 +141,21 @@ fn pipelineFor(self: *BlitPass, format: Gpu.Format.Color) !Gpu.Pipeline.Handle {
     return entry.value_ptr.*;
 }
 
-fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneImages, output: rendering.RenderTarget, light: ?Gpu.OffscreenTarget.Handle) !void {
-    const sampled_lit = [_]Gpu.OffscreenTarget.Handle{ source.color, light orelse source.color, source.mask };
+fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneImages, output: rendering.RenderTarget, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) !void {
+    // The scene, and what the post pass reads beside it: the light and the mask when lit, the bloom.
+    var sampled: [4]Gpu.OffscreenTarget.Handle = undefined;
+    var count: usize = 0;
+    sampled[count] = source.color;
+    count += 1;
+    if (light) |image| {
+        sampled[count] = image;
+        sampled[count + 1] = source.mask;
+        count += 2;
+    }
+    if (bloom) |added| {
+        sampled[count] = added.image;
+        count += 1;
+    }
     try cmd_buffer.beginRenderPass(.{
         .color_attachments = &.{.{
             .target = output,
@@ -140,7 +166,7 @@ fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneIma
         .depth_stencil_attachment = null,
         // Naming the source here is what moves it to `shader_read` before rendering opens, which is
         // the only legal point — dynamic rendering forbids transitions between begin and end.
-        .sampled_targets = if (light != null) &sampled_lit else sampled_lit[0..1],
+        .sampled_targets = sampled[0..count],
         .size = try output.getSize(gpu),
     });
 }

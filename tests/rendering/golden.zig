@@ -409,6 +409,40 @@ test "an unlit quad keeps its colour in the dark, and a lit quad in front of it 
     });
 }
 
+test "bloom spills a bright quad's light into its neighbours, less the farther, and off it spills none" {
+    // A 2x2 quad eight times white on columns 3..4, rows 7..8, over the 0.1 clear (89). Bloomed above a
+    // threshold of 1 at full intensity, the light above 1 spreads: the pixel two to its right is lifted
+    // well above the clear, the far corner less. Bloom's shape is the filter's, not a number worth
+    // deriving, so the probes are its order — near above far, both at or above the clear, the far one
+    // close to it, which only the threshold keeps it — and without bloom the neighbour is exactly the
+    // clear, as the quad itself is white either way.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const bright = engine.math.Color{ .r = 8, .g = 8, .b = 8, .a = 1 };
+    for ([_]bool{ true, false }) |blooming| {
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+        defer renderer.deinit();
+        if (blooming) renderer.environment = .{ .bloom = .{ .threshold = 1, .intensity = 1 } };
+        try renderer.draw(.{ .transform = quad(-12, 0, 0.5, 2), .texture = null, .tint = bright });
+        var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+        try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+        const near = pixels[(7 * filter_size.width + 6) * 4];
+        const far = pixels[(15 * filter_size.width + 31) * 4];
+        const centre = pixels[(7 * filter_size.width + 3) * 4];
+        try std.testing.expectEqual(@as(u8, 255), centre);
+        if (blooming) {
+            if (!(near > 89 + 10 and near > far and far >= 89 and far < 89 + 25)) {
+                std.debug.print("bloom: near {d}, far {d}, expected near well above the clear and above far\n", .{ near, far });
+                return error.ProbeMismatch;
+            }
+        } else {
+            try std.testing.expectEqual(@as(u8, 89), near);
+            try std.testing.expectEqual(@as(u8, 89), far);
+        }
+    }
+}
+
 const text_size = math.Size2Du{ .width = 128, .height = 48 };
 
 test "text is written in a baked font, each glyph where the layout puts it" {

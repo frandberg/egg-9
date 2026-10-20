@@ -457,6 +457,12 @@ fn attachInternalShaders(
     engine.addAnonymousImport("light_frag_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/light.frag"), .fragment, "light.frag.spv", &engine_includes),
     });
+    engine.addAnonymousImport("bloom_down_frag_shader", .{
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/bloom_down.frag"), .fragment, "bloom_down.frag.spv", &engine_includes),
+    });
+    engine.addAnonymousImport("bloom_up_frag_shader", .{
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/bloom_up.frag"), .fragment, "bloom_up.frag.spv", &engine_includes),
+    });
     engine.addAnonymousImport("background_frag_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/background.frag"), .fragment, "background.frag.spv", &engine_includes),
     });

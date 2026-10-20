@@ -13,4 +13,5 @@ test {
     _ = @import("Environment.zig");
     _ = @import("Light.zig");
     _ = @import("LightPass.zig");
+    _ = @import("BloomPass.zig");
 }
