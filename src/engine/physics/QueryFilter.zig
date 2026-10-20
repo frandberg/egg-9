@@ -5,8 +5,8 @@
 //! asked the same way. The defaults find every solid body: sensors are left out, since a query is
 //! nearly always asking what is in the way — a coin is not ground — as Godot's queries do by default.
 
-const utils = @import("utils");
 const Layers = @import("Layers.zig");
+const BodyHandle = @import("world.zig").BodyHandle;
 
 const QueryFilter = @This();
 
@@ -16,10 +16,10 @@ mask: Layers = .all,
 /// Whether sensors are found.
 sensors: bool = false,
 /// A body never found — usually the asker's own.
-exclude: ?utils.SlotHandle(.body) = null,
+exclude: ?BodyHandle = null,
 
 /// Whether a body with this handle, layer and sensor flag may be found.
-pub fn admits(self: QueryFilter, handle: utils.SlotHandle(.body), layer: Layers, sensor: bool) bool {
+pub fn admits(self: QueryFilter, handle: BodyHandle, layer: Layers, sensor: bool) bool {
     if (sensor and !self.sensors) return false;
     if (self.exclude) |excluded| if (excluded.eql(handle)) return false;
     return layer.overlaps(self.mask);

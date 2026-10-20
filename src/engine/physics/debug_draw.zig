@@ -56,7 +56,7 @@ pub fn draw(comptime User: type, world: *const World(User), contacts: []const Wo
 }
 
 fn outline(body: anytype, buffer: []Vec2f, drawer: anytype, color: math.Color) !void {
-    const placed = shapes.Placed.place(body.collider, body.position, body.rotation);
+    const placed = body.placed();
     try drawer.polyline(placed.outline(buffer), true, color);
 }
 

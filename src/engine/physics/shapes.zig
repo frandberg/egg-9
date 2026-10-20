@@ -80,14 +80,37 @@ pub const Shape = union(enum) {
 /// the trigonometry is paid once rather than once per pair.
 pub const Placed = union(enum) {
     circle: struct { center: Vec2f, radius: f32 },
-    box: struct {
+    box: Box,
+
+    /// A box placed in the world: where it is, which way it turns, how large it is — and its own frame,
+    /// where it is axis-aligned, which is where the narrow phase and the casts do their sums.
+    pub const Box = struct {
         center: Vec2f,
         /// Unit vectors along the box's local x and y.
         axes: [2]Vec2f,
         half_extents: Vec2f,
 
+        /// A world-space direction or offset in the box's own frame.
+        pub fn toLocal(self: Box, v: Vec2f) Vec2f {
+            return .{ .x = dot(v, self.axes[0]), .y = dot(v, self.axes[1]) };
+        }
+
+        /// A direction or offset in the box's own frame back in world space.
+        pub fn toWorld(self: Box, v: Vec2f) Vec2f {
+            return .{
+                .x = self.axes[0].x * v.x + self.axes[1].x * v.y,
+                .y = self.axes[0].y * v.x + self.axes[1].y * v.y,
+            };
+        }
+
+        /// How far the box reaches from its centre along a unit `axis`: half its projection there —
+        /// what the separating axis test compares, at rest and over time.
+        pub fn reachAlong(self: Box, axis: Vec2f) f32 {
+            return self.half_extents.x * @abs(dot(self.axes[0], axis)) + self.half_extents.y * @abs(dot(self.axes[1], axis));
+        }
+
         /// Its corners, anticlockwise from its own `(-x, -y)` — what an outline of it goes through.
-        pub fn corners(self: @This()) [4]Vec2f {
+        pub fn corners(self: Box) [4]Vec2f {
             const signs = [4][2]f32{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 } };
             var result: [4]Vec2f = undefined;
             for (&result, signs) |*corner, sign| {
@@ -100,7 +123,13 @@ pub const Placed = union(enum) {
             }
             return result;
         }
-    },
+    };
+
+    /// A point, as a circle of radius zero: what a ray casts as, so it takes the circle's path with no
+    /// case of its own.
+    pub fn fromPoint(at: Vec2f) Placed {
+        return .{ .circle = .{ .center = at, .radius = 0 } };
+    }
 
     pub fn place(collider: Collider, position: Vec2f, rotation: f32) Placed {
         const offset = math.rotate(collider.offset, rotation);

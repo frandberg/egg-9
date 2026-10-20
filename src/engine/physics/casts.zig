@@ -1,6 +1,6 @@
 //! Casts: how far a point or a shape can move along a straight line before it meets another shape,
 //! and the surface it meets there. Pure geometry over placed shapes, as the narrow phase is; the
-//! world's `castRay` and `castShape` run it against every body.
+//! world's `castRay` and `castShape` run it against every body; `castPoint` is the bare ray.
 //!
 //! **A ray is a circle of radius zero.** Every cast is a sweep of the moving shape against the still
 //! one, and a ray is the sweep of a point, so it takes the circle's path with no case of its own.
@@ -51,8 +51,8 @@ pub fn cast(mover: Placed, motion: Vec2f, other: Placed) ?Cast {
 
 /// A ray from `origin` along `motion`, against `other`: `cast` of a point. One starting inside meets
 /// it at 0, along the nearest way out.
-pub fn castRay(origin: Vec2f, motion: Vec2f, other: Placed) ?Cast {
-    return cast(.{ .circle = .{ .center = origin, .radius = 0 } }, motion, other);
+pub fn castPoint(origin: Vec2f, motion: Vec2f, other: Placed) ?Cast {
+    return cast(.fromPoint(origin), motion, other);
 }
 
 fn flip(found: ?Cast) ?Cast {
@@ -63,27 +63,27 @@ fn flip(found: ?Cast) ?Cast {
 /// A circle swept along `motion` against `other`, assumed apart at the start.
 fn sweepCircle(center: Vec2f, radius: f32, motion: Vec2f, other: Placed) ?Cast {
     switch (other) {
-        .circle => |still| return rayCircle(center, motion, still.center, still.radius + radius),
+        .circle => |still| return castRayCircle(center, motion, still.center, still.radius + radius),
         .box => |box| {
             // Into the box's frame, where the rounded box is two stretched boxes and four corners.
-            const local_origin = toLocal(box, sub(center, box.center));
-            const local_motion = toLocal(box, motion);
+            const local_origin = box.toLocal(sub(center, box.center));
+            const local_motion = box.toLocal(motion);
             const half = box.half_extents;
             var best: ?Cast = null;
-            best = earlier(best, raySlabs(local_origin, local_motion, .{ .x = half.x + radius, .y = half.y }));
-            best = earlier(best, raySlabs(local_origin, local_motion, .{ .x = half.x, .y = half.y + radius }));
+            best = earlier(best, castRayBox(local_origin, local_motion, .{ .x = half.x + radius, .y = half.y }));
+            best = earlier(best, castRayBox(local_origin, local_motion, .{ .x = half.x, .y = half.y + radius }));
             if (radius > 0) for ([4][2]f32{ .{ 1, 1 }, .{ -1, 1 }, .{ -1, -1 }, .{ 1, -1 } }) |sign| {
-                best = earlier(best, rayCircle(local_origin, local_motion, .{ .x = half.x * sign[0], .y = half.y * sign[1] }, radius));
+                best = earlier(best, castRayCircle(local_origin, local_motion, .{ .x = half.x * sign[0], .y = half.y * sign[1] }, radius));
             };
             const hit = best orelse return null;
-            return .{ .fraction = hit.fraction, .normal = toWorld(box, hit.normal) };
+            return .{ .fraction = hit.fraction, .normal = box.toWorld(hit.normal) };
         },
     }
 }
 
 /// A ray against a circle it starts outside or on: the smaller root of `|origin + t·motion − centre| =
 /// radius`, if it lies within the motion and the ray is moving in.
-fn rayCircle(origin: Vec2f, motion: Vec2f, center: Vec2f, radius: f32) ?Cast {
+fn castRayCircle(origin: Vec2f, motion: Vec2f, center: Vec2f, radius: f32) ?Cast {
     const from = sub(origin, center);
     const a = dot(motion, motion);
     const b = dot(from, motion);
@@ -101,70 +101,61 @@ fn rayCircle(origin: Vec2f, motion: Vec2f, center: Vec2f, radius: f32) ?Cast {
 }
 
 /// A ray against an axis-aligned box about the origin, `half` its half extents, that it starts outside
-/// or on: the slabs' latest entry, if it comes before their earliest exit and within the motion. The
-/// normal is the face entered through.
-fn raySlabs(origin: Vec2f, motion: Vec2f, half: Vec2f) ?Cast {
-    var enter: f32 = -std.math.inf(f32);
-    var exit: f32 = std.math.inf(f32);
-    var normal: Vec2f = .{ .x = 0, .y = 0 };
-    const origins = [2]f32{ origin.x, origin.y };
-    const motions = [2]f32{ motion.x, motion.y };
-    const halves = [2]f32{ half.x, half.y };
-    for (origins, motions, halves, 0..) |start, along, extent, axis| {
-        if (along == 0) {
-            // Parallel to this pair of faces: inside the slab throughout, or never in it.
-            if (@abs(start) >= extent) return null;
-            continue;
-        }
-        // Entering through the face the ray faces, leaving through the other.
-        const face: f32 = if (along > 0) -1 else 1;
-        const t_enter = (face * extent - start) / along;
-        const t_exit = (-face * extent - start) / along;
-        if (t_enter > enter) {
-            enter = t_enter;
-            normal = if (axis == 0) .{ .x = face, .y = 0 } else .{ .x = 0, .y = face };
-        }
-        exit = @min(exit, t_exit);
-    }
-    // Strictly before the exit, so grazing an edge or a corner is not a hit — touching is not
-    // overlapping.
-    if (enter >= exit or exit <= 0 or enter > 1) return null;
-    return .{ .fraction = @max(0, enter), .normal = normal };
+/// or on: the slab test over its two axes.
+fn castRayBox(origin: Vec2f, motion: Vec2f, half: Vec2f) ?Cast {
+    var slabs: Slabs = .{};
+    if (!slabs.cross(origin.x, motion.x, half.x, .{ .x = 1, .y = 0 })) return null;
+    if (!slabs.cross(origin.y, motion.y, half.y, .{ .x = 0, .y = 1 })) return null;
+    return slabs.findHit();
 }
 
-/// A box swept along `motion` against another, both apart at the start: over each of the four axes,
-/// when the projections begin and stop overlapping; they meet at the latest beginning, if it comes
-/// before the earliest end.
+/// A box swept along `motion` against another, both apart at the start: the slab test over the four
+/// axes, each slab the two boxes' reach either side of the still one's centre.
 fn sweepBox(mover_shape: Placed, motion: Vec2f, other_shape: Placed) ?Cast {
     const mover = mover_shape.box;
     const other = other_shape.box;
-    const axes = [4]Vec2f{ mover.axes[0], mover.axes[1], other.axes[0], other.axes[1] };
-    var enter: f32 = -std.math.inf(f32);
-    var exit: f32 = std.math.inf(f32);
-    var normal: Vec2f = .{ .x = 0, .y = 0 };
-    for (axes) |axis| {
-        const reach = mover.half_extents.x * @abs(dot(mover.axes[0], axis)) + mover.half_extents.y * @abs(dot(mover.axes[1], axis)) +
-            other.half_extents.x * @abs(dot(other.axes[0], axis)) + other.half_extents.y * @abs(dot(other.axes[1], axis));
+    var slabs: Slabs = .{};
+    for ([4]Vec2f{ mover.axes[0], mover.axes[1], other.axes[0], other.axes[1] }) |axis| {
+        const reach = mover.reachAlong(axis) + other.reachAlong(axis);
         // The mover's centre relative to the other's, along the axis: overlapping while within `reach`.
-        const start = dot(sub(mover.center, other.center), axis);
-        const along = dot(motion, axis);
-        if (along == 0) {
-            if (@abs(start) >= reach) return null;
-            continue;
-        }
+        if (!slabs.cross(dot(sub(mover.center, other.center), axis), dot(motion, axis), reach, axis)) return null;
+    }
+    return slabs.findHit();
+}
+
+/// The slab test's running answer over several axes: on each, when the moving point's projection
+/// enters the slab and leaves it; they meet at the latest entry, if it comes before the earliest exit
+/// and within the motion. The normal is the face entered last through.
+const Slabs = struct {
+    enter: f32 = -std.math.inf(f32),
+    exit: f32 = std.math.inf(f32),
+    normal: Vec2f = .{ .x = 0, .y = 0 },
+
+    /// One slab: the point starts `start` from its middle along unit `axis`, moves `along` over the
+    /// motion, and is inside while within `reach`. False when it can never be inside.
+    fn cross(self: *Slabs, start: f32, along: f32, reach: f32, axis: Vec2f) bool {
+        // Parallel to the slab's faces: inside throughout, or never.
+        if (along == 0) return @abs(start) < reach;
+        // Entering through the face the motion faces, leaving through the other — whose surface
+        // faces back the way the point came.
         const face: f32 = if (along > 0) -1 else 1;
         const t_enter = (face * reach - start) / along;
         const t_exit = (-face * reach - start) / along;
-        if (t_enter > enter) {
-            enter = t_enter;
-            // The other's surface faces the side the mover arrives from.
-            normal = scale(axis, face);
+        if (t_enter > self.enter) {
+            self.enter = t_enter;
+            self.normal = scale(axis, face);
         }
-        exit = @min(exit, t_exit);
+        self.exit = @min(self.exit, t_exit);
+        return true;
     }
-    if (enter >= exit or exit <= 0 or enter > 1) return null;
-    return .{ .fraction = @max(0, enter), .normal = normal };
-}
+
+    /// Where the slabs meet, if they do within the motion. Strictly before the exit, so grazing an edge
+    /// or a corner is not a hit — touching is not overlapping.
+    fn findHit(self: Slabs) ?Cast {
+        if (self.enter >= self.exit or self.exit <= 0 or self.enter > 1) return null;
+        return .{ .fraction = @max(0, self.enter), .normal = self.normal };
+    }
+};
 
 fn earlier(best: ?Cast, candidate: ?Cast) ?Cast {
     const found = candidate orelse return best;
@@ -172,21 +163,9 @@ fn earlier(best: ?Cast, candidate: ?Cast) ?Cast {
     return if (found.fraction < current.fraction) found else current;
 }
 
-fn toLocal(box: anytype, v: Vec2f) Vec2f {
-    return .{ .x = dot(v, box.axes[0]), .y = dot(v, box.axes[1]) };
-}
-
-fn toWorld(box: anytype, v: Vec2f) Vec2f {
-    return add(scale(box.axes[0], v.x), scale(box.axes[1], v.y));
-}
-
-fn testCircle(x: f32, y: f32, radius: f32) Placed {
-    return Placed.place(.{ .shape = .{ .circle = .{ .radius = radius } } }, .{ .x = x, .y = y }, 0);
-}
-
-fn testBox(x: f32, y: f32, half_x: f32, half_y: f32, rotation: f32) Placed {
-    return Placed.place(.{ .shape = .{ .box = .{ .half_extents = .{ .x = half_x, .y = half_y } } } }, .{ .x = x, .y = y }, rotation);
-}
+const fixtures = @import("fixtures.zig");
+const testCircle = fixtures.placedCircle;
+const testBox = fixtures.placedBox;
 
 fn expectCast(fraction: f32, normal: Vec2f, actual: ?Cast) !void {
     const hit = actual orelse return error.TestExpectedHit;
@@ -197,30 +176,30 @@ fn expectCast(fraction: f32, normal: Vec2f, actual: ?Cast) !void {
 
 test "a ray meets a circle where it first crosses it, facing back along the radius" {
     // From (-5, 0) by 10 toward a unit circle at the origin: in at x = -1, a tenth of the way plus three.
-    try expectCast(0.4, .{ .x = -1, .y = 0 }, castRay(.{ .x = -5, .y = 0 }, .{ .x = 10, .y = 0 }, testCircle(0, 0, 1)));
+    try expectCast(0.4, .{ .x = -1, .y = 0 }, castPoint(.{ .x = -5, .y = 0 }, .{ .x = 10, .y = 0 }, testCircle(0, 0, 1)));
     // Off-centre by 0.6: the chord's near end is at x = -0.8, normal (-0.8, 0.6).
-    try expectCast(0.42, .{ .x = -0.8, .y = 0.6 }, castRay(.{ .x = -5, .y = 0.6 }, .{ .x = 10, .y = 0 }, testCircle(0, 0, 1)));
+    try expectCast(0.42, .{ .x = -0.8, .y = 0.6 }, castPoint(.{ .x = -5, .y = 0.6 }, .{ .x = 10, .y = 0 }, testCircle(0, 0, 1)));
     // Too short, passing beside, and moving away: nothing.
-    try std.testing.expectEqual(@as(?Cast, null), castRay(.{ .x = -5, .y = 0 }, .{ .x = 3, .y = 0 }, testCircle(0, 0, 1)));
-    try std.testing.expectEqual(@as(?Cast, null), castRay(.{ .x = -5, .y = 1.5 }, .{ .x = 10, .y = 0 }, testCircle(0, 0, 1)));
-    try std.testing.expectEqual(@as(?Cast, null), castRay(.{ .x = -5, .y = 0 }, .{ .x = -10, .y = 0 }, testCircle(0, 0, 1)));
+    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = -5, .y = 0 }, .{ .x = 3, .y = 0 }, testCircle(0, 0, 1)));
+    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = -5, .y = 1.5 }, .{ .x = 10, .y = 0 }, testCircle(0, 0, 1)));
+    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = -5, .y = 0 }, .{ .x = -10, .y = 0 }, testCircle(0, 0, 1)));
 }
 
 test "a ray meets a box through the face it enters by, in the box's own frame" {
     // Straight down onto a 2x1 box's top at y = 0.5, from y = 4: 3.5 of 7.
-    try expectCast(0.5, .{ .x = 0, .y = 1 }, castRay(.{ .x = 0.9, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 1, 0.5, 0)));
+    try expectCast(0.5, .{ .x = 0, .y = 1 }, castPoint(.{ .x = 0.9, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 1, 0.5, 0)));
     // Diagonally into the left face (x = -1) at y = 0.25: from (-3, 2.25) by (4, -4), half way.
-    try expectCast(0.5, .{ .x = -1, .y = 0 }, castRay(.{ .x = -3, .y = 2.25 }, .{ .x = 4, .y = -4 }, testBox(0, 0, 1, 0.5, 0)));
+    try expectCast(0.5, .{ .x = -1, .y = 0 }, castPoint(.{ .x = -3, .y = 2.25 }, .{ .x = 4, .y = -4 }, testBox(0, 0, 1, 0.5, 0)));
     // The same box turned a quarter: its long side is upright, so the top is at y = 1 and faces +y.
-    try expectCast(3.0 / 7.0, .{ .x = 0, .y = 1 }, castRay(.{ .x = 0, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 1, 0.5, std.math.pi / 2.0)));
+    try expectCast(3.0 / 7.0, .{ .x = 0, .y = 1 }, castPoint(.{ .x = 0, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 1, 0.5, std.math.pi / 2.0)));
     // Beside the turned box, where the unturned one would have been.
-    try std.testing.expectEqual(@as(?Cast, null), castRay(.{ .x = 0.9, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 1, 0.5, std.math.pi / 2.0)));
+    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = 0.9, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 1, 0.5, std.math.pi / 2.0)));
     // Along the top face exactly, grazing: touching is not a hit.
-    try std.testing.expectEqual(@as(?Cast, null), castRay(.{ .x = -3, .y = 0.5 }, .{ .x = 6, .y = 0 }, testBox(0, 0, 1, 0.5, 0)));
+    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = -3, .y = 0.5 }, .{ .x = 6, .y = 0 }, testBox(0, 0, 1, 0.5, 0)));
 }
 
 test "a cast that starts inside meets at 0, along the way out" {
-    try expectCast(0, .{ .x = 0, .y = 1 }, castRay(.{ .x = 0, .y = 0.4 }, .{ .x = 5, .y = 0 }, testBox(0, 0, 1, 0.5, 0)));
+    try expectCast(0, .{ .x = 0, .y = 1 }, castPoint(.{ .x = 0, .y = 0.4 }, .{ .x = 5, .y = 0 }, testBox(0, 0, 1, 0.5, 0)));
     try expectCast(0, .{ .x = 1, .y = 0 }, cast(testCircle(1.5, 0, 1), .{ .x = 0, .y = 5 }, testCircle(0, 0, 1)));
     // Touching is not inside: moving away from a touch never meets it, moving into one meets it at 0.
     try std.testing.expectEqual(@as(?Cast, null), cast(testCircle(2, 0, 1), .{ .x = 1, .y = 0 }, testCircle(0, 0, 1)));

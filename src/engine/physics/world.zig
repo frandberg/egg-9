@@ -102,7 +102,28 @@ pub fn World(comptime User: type) type {
             fn up(self: Body) Vec2f {
                 return math.rotate(.{ .x = 0, .y = 1 }, self.rotation);
             }
+
+            /// Its collider where it is: what the narrow phase, the queries, the casts and the debug
+            /// view test.
+            pub fn placed(self: Body) shapes.Placed {
+                return .place(self.collider, self.position, self.rotation);
+            }
+
+            /// Whether this body and `other` collide by their layers: each one's mask has a bit of the
+            /// other's layer — symmetric, so neither's settings can force a contact on the other.
+            /// `within` narrows this body's mask further, for a move that asks to be blocked by less.
+            fn collidesWith(self: Body, other: Body, within: Layers) bool {
+                return other.layer.overlaps(.{ .bits = self.mask.bits & within.bits }) and self.layer.overlaps(other.mask);
+            }
+
+            /// Whether a surface of this one-way body facing along unit `normal` is its top: within
+            /// about 45° of its up (`one_way_cos`), the only side it blocks from.
+            fn isTopFace(self: Body, normal: Vec2f) bool {
+                return dot(normal, self.up()) >= one_way_cos;
+            }
         };
+
+        const Bodies = utils.SlotMap(.body, Body);
 
         /// Two bodies that overlap, with `a` the lower handle index.
         pub const Contact = struct {
@@ -166,7 +187,7 @@ pub fn World(comptime User: type) type {
         };
 
         allocator: std.mem.Allocator,
-        bodies: utils.SlotMap(.body, Body),
+        bodies: Bodies,
         /// World units per second squared. Down, at a rate that reads as Earth when a unit is a metre;
         /// an app whose unit is a tile will want its own.
         gravity: Vec2f = .{ .x = 0, .y = -9.8 },
@@ -289,7 +310,7 @@ pub fn World(comptime User: type) type {
             return self.bodies.constIterator();
         }
 
-        pub const BodyIterator = utils.SlotMap(.body, Body).ConstIterator;
+        pub const BodyIterator = Bodies.ConstIterator;
 
         pub fn count(self: *const Self) u32 {
             return self.bodies.count();
@@ -342,7 +363,7 @@ pub fn World(comptime User: type) type {
             for (self.pairs.items) |pair| {
                 const a = self.bodies.get(self.handles.items[pair.a]).?;
                 const b = self.bodies.get(self.handles.items[pair.b]).?;
-                if (!a.layer.overlaps(b.mask) or !b.layer.overlaps(a.mask)) continue;
+                if (!a.collidesWith(b.*, .all)) continue;
                 const margin: f32 = if (horizon == 0 or a.sensor or b.sensor)
                     0
                 else
@@ -593,9 +614,8 @@ pub fn World(comptime User: type) type {
             const other = if (a.one_way) b else a;
             // From the platform toward the other body.
             const outward = if (a.one_way) normal else scale(normal, -1);
-            const up_dir = platform.up();
-            if (dot(outward, up_dir) < one_way_cos) return false;
-            const rising = dot(sub(other.velocity, platform.velocity), up_dir);
+            if (!platform.isTopFace(outward)) return false;
+            const rising = dot(sub(other.velocity, platform.velocity), platform.up());
             if (rising > 0) return false;
             return depth <= -rising * dt + one_way_tolerance_slops * slop;
         }
@@ -662,15 +682,15 @@ pub fn World(comptime User: type) type {
                     if (entry.handle.index == handle.index) continue;
                     const other = entry.value;
                     if (other.sensor) continue;
-                    if (!other.layer.overlaps(.{ .bits = body.mask.bits & options.mask.bits }) or !body.layer.overlaps(other.mask)) continue;
-                    const mine = shapes.Placed.place(body.collider, body.position, body.rotation);
-                    const theirs = shapes.Placed.place(other.collider, other.position, other.rotation);
+                    if (!body.collidesWith(other.*, options.mask)) continue;
+                    const mine = body.placed();
+                    const theirs = other.placed();
                     // Normal from this body toward the other.
                     const manifold = narrow.collide(mine, theirs) orelse continue;
                     if (other.one_way) {
                         if (options.pass_one_way) continue;
                         const outward = scale(manifold.normal, -1);
-                        if (dot(outward, other.up()) < one_way_cos) continue;
+                        if (!other.isTopFace(outward)) continue;
                         const falling = -dot(step_motion, other.up());
                         if (falling < 0 or manifold.depth > falling + one_way_tolerance_slops * self.slop) continue;
                     }
@@ -748,7 +768,7 @@ pub fn World(comptime User: type) type {
         /// a line of sight, the ground below a foot, what a shot hits. A body the ray starts inside is
         /// met at 0, along its nearest way out. Two met at one fraction: the lower handle.
         pub fn castRay(self: *const Self, origin: Vec2f, translation: Vec2f, filter: QueryFilter) ?RayHit {
-            const found = self.findFirstHit(.of(pointAt(origin), translation), filter, null) orelse return null;
+            const found = self.findFirstHit(.of(.fromPoint(origin), translation), filter, null) orelse return null;
             return rayHit(found, origin, translation);
         }
 
@@ -757,7 +777,7 @@ pub fn World(comptime User: type) type {
         /// built with.
         pub fn castRayAll(self: *const Self, allocator: std.mem.Allocator, origin: Vec2f, translation: Vec2f, filter: QueryFilter, hits: *std.ArrayList(RayHit)) !void {
             const first = hits.items.len;
-            const ray = Sweep.of(pointAt(origin), translation);
+            const ray = Sweep.of(.fromPoint(origin), translation);
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const found = castAgainst(ray, filter, null, entry) orelse continue;
@@ -785,7 +805,7 @@ pub fn World(comptime User: type) type {
         /// move before something stops it, a character's look before it leaps.
         pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec2f, filter: QueryFilter) !?ShapeHit {
             const body = self.bodies.get(handle) orelse return error.StaleBodyHandle;
-            const mover = shapes.Placed.place(body.collider, body.position, body.rotation);
+            const mover = body.placed();
             const found = self.findFirstHit(.of(mover, translation), filter, .{ .handle = handle, .body = body.* }) orelse return null;
             return shapeHit(found, body.position, translation);
         }
@@ -797,7 +817,7 @@ pub fn World(comptime User: type) type {
             while (it.next()) |entry| {
                 const body = entry.value;
                 if (!filter.admits(entry.handle, body.layer, body.sensor)) continue;
-                const bounds = shapes.Placed.place(body.collider, body.position, body.rotation).bounds();
+                const bounds = body.placed().bounds();
                 if (bounds.min.x > rect.max.x or bounds.max.x < rect.min.x) continue;
                 if (bounds.min.y > rect.max.y or bounds.max.y < rect.min.y) continue;
                 try hits.append(allocator, entry.handle);
@@ -813,7 +833,7 @@ pub fn World(comptime User: type) type {
             while (it.next()) |entry| {
                 const body = entry.value;
                 if (!filter.admits(entry.handle, body.layer, body.sensor)) continue;
-                if (!shapes.Placed.place(body.collider, body.position, body.rotation).containsPoint(point)) continue;
+                if (!body.placed().containsPoint(point)) continue;
                 try hits.append(allocator, entry.handle);
             }
         }
@@ -822,10 +842,6 @@ pub fn World(comptime User: type) type {
         const Caster = struct { handle: BodyHandle, body: Body };
 
         const Found = struct { handle: BodyHandle, user: User, cast: casts.Cast };
-
-        fn pointAt(origin: Vec2f) shapes.Placed {
-            return .{ .circle = .{ .center = origin, .radius = 0 } };
-        }
 
         /// A shape and its motion, with the box it covers on the way: what nothing outside of can be
         /// met, checked before the exact cast.
@@ -856,21 +872,21 @@ pub fn World(comptime User: type) type {
         }
 
         /// A sweep cast against one body, if the filter and the caster's layers let it be met.
-        fn castAgainst(sweep: Sweep, filter: QueryFilter, caster: ?Caster, entry: anytype) ?Found {
+        fn castAgainst(sweep: Sweep, filter: QueryFilter, caster: ?Caster, entry: Bodies.ConstEntry) ?Found {
             const mover = sweep.mover;
             const other = entry.value;
             if (!filter.admits(entry.handle, other.layer, other.sensor)) return null;
             if (caster) |as| {
                 if (as.handle.eql(entry.handle)) return null;
-                if (!other.layer.overlaps(as.body.mask) or !as.body.layer.overlaps(other.mask)) return null;
+                if (!as.body.collidesWith(other.*, .all)) return null;
             }
-            const theirs = shapes.Placed.place(other.collider, other.position, other.rotation);
+            const theirs = other.placed();
             if (!theirs.bounds().overlaps(sweep.covered)) return null;
             const hit = casts.cast(mover, sweep.translation, theirs) orelse return null;
             // A one-way body is met only from above, arriving at its top — `moveAndSlide`'s rule. Not
             // when starting inside it, which is a body on its way up through.
             if (other.one_way) {
-                if (dot(hit.normal, other.up()) < one_way_cos) return null;
+                if (!other.isTopFace(hit.normal)) return null;
                 if (narrow.collide(mover, theirs) != null) return null;
             }
             return .{ .handle = entry.handle, .user = other.user, .cast = hit };
@@ -910,7 +926,7 @@ pub fn World(comptime User: type) type {
 
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
-                const placed = shapes.Placed.place(entry.value.collider, entry.value.position, entry.value.rotation);
+                const placed = entry.value.placed();
                 self.placed.appendAssumeCapacity(placed);
                 var bounds = placed.bounds();
                 if (horizon > 0) {
@@ -927,10 +943,11 @@ pub fn World(comptime User: type) type {
     };
 }
 
-const TestWorld = World(u32);
+const fixtures = @import("fixtures.zig");
+const TestWorld = fixtures.TestWorld;
 
 fn circleBody(x: f32, y: f32, radius: f32, user: u32) TestWorld.Body {
-    return .{ .collider = .{ .shape = .{ .circle = .{ .radius = radius } } }, .position = .{ .x = x, .y = y }, .user = user };
+    return fixtures.withUser(fixtures.circle(x, y, radius, .static), user);
 }
 
 test "overlapping bodies are reported once, lower handle first, with their users" {
@@ -987,7 +1004,7 @@ test "a description placed is where the body made from it collides" {
     const entity_scale = Vec2f{ .x = -2, .y = 1.5 };
     const handle = try world.addFromDesc(desc, position, 0.3, entity_scale, 7);
     const body = world.get(handle).?;
-    try std.testing.expectEqual(shapes.Placed.place(body.collider, body.position, body.rotation), desc.placed(position, 0.3, entity_scale));
+    try std.testing.expectEqual(body.placed(), desc.placed(position, 0.3, entity_scale));
 }
 
 test "layers filter symmetrically" {

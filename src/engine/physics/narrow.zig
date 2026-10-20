@@ -105,8 +105,7 @@ fn circleCircle(center_a: Vec2f, radius_a: f32, center_b: Vec2f, radius_b: f32, 
 fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32, internal: Faces) ?Manifold {
     const box = box_shape.box;
     // Into the box's frame, where it is axis-aligned.
-    const d = sub(center, box.center);
-    const local = Vec2f{ .x = dot(d, box.axes[0]), .y = dot(d, box.axes[1]) };
+    const local = box.toLocal(sub(center, box.center));
     const half = box.half_extents;
 
     const inside = @abs(local.x) <= half.x and @abs(local.y) <= half.y;
@@ -140,10 +139,7 @@ fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32, interna
     if (distance_squared >= (radius + margin) * (radius + margin)) return null;
     const distance = @sqrt(distance_squared);
     // From the circle toward the box: the reverse of the closest point's offset, back in world space.
-    const away = Vec2f{
-        .x = box.axes[0].x * offset_local.x + box.axes[1].x * offset_local.y,
-        .y = box.axes[0].y * offset_local.x + box.axes[1].y * offset_local.y,
-    };
+    const away = box.toWorld(offset_local);
     return .{ .normal = scale(away, -1 / distance), .depth = radius - distance };
 }
 
@@ -160,8 +156,8 @@ fn boxBox(a_shape: Placed, b_shape: Placed, margin: f32, internal_a: Faces, inte
     // The same choice among faces neither box has marked internal; used whenever there is one.
     var best_external: ?Manifold = null;
     for (axes) |axis| {
-        const reach_a = a.half_extents.x * @abs(dot(a.axes[0], axis)) + a.half_extents.y * @abs(dot(a.axes[1], axis));
-        const reach_b = b.half_extents.x * @abs(dot(b.axes[0], axis)) + b.half_extents.y * @abs(dot(b.axes[1], axis));
+        const reach_a = a.reachAlong(axis);
+        const reach_b = b.reachAlong(axis);
         const along = dot(between, axis);
         const overlap = reach_a + reach_b - @abs(along);
         // Apart along this axis by more than the margin: no contact. Apart by less, and this is a
@@ -181,13 +177,9 @@ fn boxBox(a_shape: Placed, b_shape: Placed, margin: f32, internal_a: Faces, inte
 
 const Collider = shapes.Collider;
 
-fn testCircle(x: f32, y: f32, radius: f32) Placed {
-    return Placed.place(.{ .shape = .{ .circle = .{ .radius = radius } } }, .{ .x = x, .y = y }, 0);
-}
-
-fn testBox(x: f32, y: f32, half_x: f32, half_y: f32, rotation: f32) Placed {
-    return Placed.place(.{ .shape = .{ .box = .{ .half_extents = .{ .x = half_x, .y = half_y } } } }, .{ .x = x, .y = y }, rotation);
-}
+const fixtures = @import("fixtures.zig");
+const testCircle = fixtures.placedCircle;
+const testBox = fixtures.placedBox;
 
 fn expectManifold(expected_normal: Vec2f, expected_depth: f32, actual: ?Manifold) !void {
     const m = actual orelse return error.TestExpectedContact;

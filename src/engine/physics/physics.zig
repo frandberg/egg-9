@@ -9,11 +9,11 @@ pub const Placed = @import("shapes.zig").Placed;
 pub const Manifold = @import("narrow.zig").Manifold;
 /// The narrow phase on its own, for an app testing two shapes without a world.
 pub const collide = @import("narrow.zig").collide;
-/// Casts on their own: how far a shape (`cast`) or a point (`castRay`) moves before meeting another,
+/// Casts on their own: how far a shape (`cast`) or a point (`castPoint`) moves before meeting another,
 /// for an app testing two shapes without a world. See `casts.zig`.
 pub const Cast = @import("casts.zig").Cast;
 pub const cast = @import("casts.zig").cast;
-pub const castRay = @import("casts.zig").castRay;
+pub const castPoint = @import("casts.zig").castPoint;
 pub const World = @import("world.zig").World;
 pub const BodyHandle = @import("world.zig").BodyHandle;
 pub const Kind = @import("world.zig").Kind;
@@ -43,4 +43,5 @@ test {
     _ = @import("dynamics_test.zig");
     _ = @import("invariants_test.zig");
     _ = @import("casts_test.zig");
+    _ = @import("fixtures.zig");
 }

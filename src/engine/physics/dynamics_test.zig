@@ -6,27 +6,13 @@ const std = @import("std");
 const math = @import("math");
 const physics = @import("physics.zig");
 
-const TestWorld = physics.World(u32);
+const TestWorld = @import("fixtures.zig").TestWorld;
 const Vec2f = math.Vec2f;
 const dt: f32 = 1.0 / 60.0;
 
-fn box(x: f32, y: f32, half_x: f32, half_y: f32, kind: physics.Kind) TestWorld.Body {
-    return .{
-        .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = half_x, .y = half_y } } } },
-        .position = .{ .x = x, .y = y },
-        .kind = kind,
-        .user = 0,
-    };
-}
-
-fn circle(x: f32, y: f32, radius: f32, kind: physics.Kind) TestWorld.Body {
-    return .{
-        .collider = .{ .shape = .{ .circle = .{ .radius = radius } } },
-        .position = .{ .x = x, .y = y },
-        .kind = kind,
-        .user = 0,
-    };
-}
+const fixtures = @import("fixtures.zig");
+const box = fixtures.box;
+const circle = fixtures.circle;
 
 fn stepFor(world: *TestWorld, steps: usize) !void {
     for (0..steps) |_| _ = try world.step(dt);

@@ -7,32 +7,20 @@ const math = @import("math");
 const physics = @import("physics.zig");
 const narrow = @import("narrow.zig");
 
-const TestWorld = physics.World(u32);
+const fixtures = @import("fixtures.zig");
+const TestWorld = fixtures.TestWorld;
+const box = fixtures.box;
+const circle = fixtures.circle;
+const withUser = fixtures.withUser;
 const Vec2f = math.Vec2f;
-
-fn box(x: f32, y: f32, half_x: f32, half_y: f32, user: u32) TestWorld.Body {
-    return .{
-        .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = half_x, .y = half_y } } } },
-        .position = .{ .x = x, .y = y },
-        .user = user,
-    };
-}
-
-fn circle(x: f32, y: f32, radius: f32, user: u32) TestWorld.Body {
-    return .{
-        .collider = .{ .shape = .{ .circle = .{ .radius = radius } } },
-        .position = .{ .x = x, .y = y },
-        .user = user,
-    };
-}
 
 test "a ray meets the nearest body, and every body in order" {
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
     // A floor whose top is y = 0, and a crate on it whose top is y = 1. The floor first, so handle
     // order is not the answer.
-    const floor = try world.add(box(0, -1, 10, 1, 1));
-    const crate = try world.add(box(2, 0.5, 0.5, 0.5, 2));
+    const floor = try world.add(withUser(box(0, -1, 10, 1, .static), 1));
+    const crate = try world.add(withUser(box(2, 0.5, 0.5, 0.5, .static), 2));
 
     // Straight down from y = 5 over the crate: its top, 4 of 10.
     const hit = world.castRay(.{ .x = 2, .y = 5 }, .{ .x = 0, .y = -10 }, .{}) orelse return error.TestExpectedHit;
@@ -63,8 +51,8 @@ test "bodies met at one fraction come in handle order" {
     // end — so neither user order nor the sort's input order is the answer, and enough of them that
     // an unstable sort reorders the tie.
     const count = 64;
-    for (0..count) |index| _ = try world.add(box(0, 0, 0.5, 0.5, @intCast(count - index)));
-    _ = try world.add(box(0, 2, 0.5, 0.5, 0));
+    for (0..count) |index| _ = try world.add(withUser(box(0, 0, 0.5, 0.5, .static), @intCast(count - index)));
+    _ = try world.add(withUser(box(0, 2, 0.5, 0.5, .static), 0));
     const first = world.castRay(.{ .x = 0, .y = 5 }, .{ .x = 0, .y = -10 }, .{}).?;
     try std.testing.expectEqual(@as(u32, 0), first.user);
     var hits: std.ArrayList(TestWorld.RayHit) = .empty;
@@ -79,13 +67,13 @@ test "bodies met at one fraction come in handle order" {
 test "the filter leaves out sensors, bodies off its mask and the one excluded" {
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
-    var coin = circle(0, 2, 0.5, 1);
+    var coin = withUser(circle(0, 2, 0.5, .static), 1);
     coin.sensor = true;
     const sensor = try world.add(coin);
-    var glass = box(0, 1, 1, 0.1, 2);
+    var glass = withUser(box(0, 1, 1, 0.1, .static), 2);
     glass.layer = .{ .bits = 0b10 };
     const pane = try world.add(glass);
-    const floor = try world.add(box(0, -1, 10, 1, 3));
+    const floor = try world.add(withUser(box(0, -1, 10, 1, .static), 3));
 
     const down = Vec2f{ .x = 0, .y = -10 };
     const from = Vec2f{ .x = 0, .y = 5 };
@@ -108,7 +96,7 @@ test "the filter leaves out sensors, bodies off its mask and the one excluded" {
 test "a one-way body is met from above only" {
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
-    var plank = box(0, 0, 2, 0.1, 1);
+    var plank = withUser(box(0, 0, 2, 0.1, .static), 1);
     plank.one_way = true;
     const platform = try world.add(plank);
 
@@ -128,12 +116,12 @@ test "a one-way body is met from above only" {
 test "a body cast as itself meets what it collides with, never itself" {
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
-    _ = try world.add(box(0, -1, 10, 1, 1));
+    _ = try world.add(withUser(box(0, -1, 10, 1, .static), 1));
     // A ghost on a layer the player's mask leaves out, in the way.
-    var ghost = box(0, 2, 2, 0.2, 2);
+    var ghost = withUser(box(0, 2, 2, 0.2, .static), 2);
     ghost.layer = .{ .bits = 0b100 };
     _ = try world.add(ghost);
-    var player = circle(0, 4, 0.5, 3);
+    var player = withUser(circle(0, 4, 0.5, .static), 3);
     player.kind = .kinematic;
     player.mask = .{ .bits = 0b011 };
     const handle = try world.add(player);
