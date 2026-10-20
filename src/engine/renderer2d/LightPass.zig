@@ -1,5 +1,5 @@
 //! Draws a frame's lights into the light image: cleared to the ambient, each light a quad over its
-//! radius added on top. The post pass (`BlitPass`) multiplies the scene by it.
+//! radius added on top. The post pass (`PostPass`) multiplies the scene by it.
 //!
 //! **A light image, not lights evaluated per sprite.** Each light touches only the pixels it reaches,
 //! once, however many sprites are under it, and the sprite pass stays as it was — no light list per
@@ -13,8 +13,8 @@ const core = @import("core");
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
-const CommandBuffer = rendering.CommandBuffer;
 const Orthographic = @import("../camera/Orthographic.zig");
+const RecordBuffer = @import("record_buffer.zig").RecordBuffer;
 
 const LightPass = @This();
 
@@ -31,8 +31,8 @@ pub const PointLight = struct {
     /// `(1 - d / radius) ^ falloff`.
     falloff: f32 = 2,
 
-    /// The box it lights, for culling against the camera.
-    fn measureBounds(self: PointLight) math.AABB2f {
+    /// The box it lights: what it is culled by against the camera, and what a view of it frames.
+    pub fn measureBounds(self: PointLight) math.AABB2f {
         return .{
             .min = .{ .x = self.position.x - self.radius, .y = self.position.y - self.radius },
             .max = .{ .x = self.position.x + self.radius, .y = self.position.y + self.radius },
@@ -67,16 +67,14 @@ gpu: Gpu.Context,
 lights: std.ArrayList(PointLight) = .empty,
 /// The ones the camera sees, packed for the shader.
 visible: std.ArrayList(GpuLight) = .empty,
-/// Dynamic, one allocation per frame slot, grown as a frame needs.
-light_buffer: Gpu.Buffer.Handle,
-capacity: u32,
+/// The visible lights, rewritten each frame and read by `light.vert` through its address.
+records: RecordBuffer(GpuLight),
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !LightPass {
-    const capacity = 64;
-    const light_buffer = try gpu.createDynamicBuffer(.storage, capacity * @sizeOf(GpuLight));
-    errdefer gpu.destroyBuffer(light_buffer);
+    const records = try RecordBuffer(GpuLight).init(gpu, 64);
+    errdefer records.deinit(gpu);
     const pipeline_layout = try gpu.createPipelineLayout(.{ .shader_constants = &.{.{
         .offset = 0,
         .size = @sizeOf(PushConstants),
@@ -99,8 +97,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !LightPass {
     return .{
         .allocator = allocator,
         .gpu = gpu,
-        .light_buffer = light_buffer,
-        .capacity = capacity,
+        .records = records,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
@@ -111,7 +108,7 @@ pub fn deinit(self: *LightPass) void {
     self.visible.deinit(self.allocator);
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
-    self.gpu.destroyBuffer(self.light_buffer);
+    self.records.deinit(self.gpu);
 }
 
 pub fn draw(self: *LightPass, light: PointLight) !void {
@@ -138,7 +135,7 @@ pub fn render(self: *LightPass, frame: Frame, camera: Orthographic, image: Gpu.O
             .falloff = light.falloff,
         });
     }
-    if (self.visible.items.len > self.capacity) try self.grow(@intCast(self.visible.items.len));
+    try self.records.reserve(self.gpu, @intCast(self.visible.items.len));
 
     const cmd_buffer = try frame.commandBuffer();
     try cmd_buffer.beginRenderPass(.{
@@ -155,25 +152,15 @@ pub fn render(self: *LightPass, frame: Frame, camera: Orthographic, image: Gpu.O
 
     try cmd_buffer.bindPipeline(self.pipeline);
     {
-        const write = try cmd_buffer.beginBufferWrite(self.light_buffer, 0, count * @sizeOf(GpuLight));
+        const write = try cmd_buffer.beginBufferWrite(self.records.handle, 0, count * @sizeOf(GpuLight));
         errdefer cmd_buffer.cancelBufferWrite(write);
         @memcpy(write.bytes[0 .. count * @sizeOf(GpuLight)], std.mem.sliceAsBytes(self.visible.items));
         try cmd_buffer.endBufferWrite(write);
     }
     const constants: PushConstants = .{
         .view_projection = @bitCast(camera.viewProjectionMatrix(size)),
-        .lights = try cmd_buffer.gpuAddress(self.light_buffer),
+        .lights = try cmd_buffer.gpuAddress(self.records.handle),
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
     try cmd_buffer.draw(@intCast(count * 6), 1, 0, 0);
-}
-
-/// As the sprite pass grows its buffer: doubling, the new before the old is destroyed.
-fn grow(self: *LightPass, needed: u32) !void {
-    var next = self.capacity;
-    while (next < needed) next = std.math.mul(u32, next, 2) catch needed;
-    const buffer = try self.gpu.createDynamicBuffer(.storage, @as(usize, next) * @sizeOf(GpuLight));
-    self.gpu.destroyBuffer(self.light_buffer);
-    self.light_buffer = buffer;
-    self.capacity = next;
 }

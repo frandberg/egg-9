@@ -5,6 +5,7 @@
 #extension GL_ARB_shading_language_include : require
 #include "bindless.glsl"
 #include "color.glsl"
+#include "lit.glsl"
 #include "bloom.glsl"
 
 layout(location = 0) in vec2 v_texcoord;
@@ -12,11 +13,7 @@ layout(location = 0) out vec4 frag_color;
 
 vec3 sampleScene(vec2 uv) {
   vec3 color = sampleSource(uv);
-  if (params.lit != 0u) {
-    vec3 light = texture(sampler2D(u_textures[params.light_index], u_samplers[params.sampler_index]), uv).rgb;
-    float unlit = texture(sampler2D(u_textures[params.mask_index], u_samplers[params.sampler_index]), uv).r;
-    color = lit(color, light, unlit);
-  }
+  if (params.lit != 0u) color = sampleLit(color, uv, params.light_index, params.mask_index, params.sampler_index);
   return max(color - vec3(params.threshold), vec3(0.0));
 }
 

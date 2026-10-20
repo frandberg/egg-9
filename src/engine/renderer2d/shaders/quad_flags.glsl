@@ -1,0 +1,14 @@
+// `GpuQuad.texture_and_flags` in `SpritePass.zig`: the texture's index in the device's global table in
+// the low 27 bits, the flags above it. The Zig constants of the same names are the other half of this
+// agreement; the golden tests probe each flag.
+const uint index_mask = 0x07FFFFFFu;
+// The light does not reach it (`Quad.unlit`).
+const uint unlit_bit = 0x08000000u;
+// The texel is a distance — a font's glyph (`Quad.coverage`).
+const uint distance_bit = 0x10000000u;
+// Sampled nearest rather than linear (`Quad.filter`).
+const uint nearest_bit = 0x20000000u;
+// No texture: the quad is its tint, and the index is 0 and unread.
+const uint solid_bit = 0x40000000u;
+// The source rect holds the sprite turned 90° clockwise.
+const uint rotated_bit = 0x80000000u;

@@ -8,6 +8,7 @@ const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const OrthographicCamera = @import("../camera/camera.zig").Orthographic;
 const SceneImages = @import("SceneImages.zig");
+const fullscreen = @import("fullscreen.zig");
 
 const BackgroundPass = @This();
 
@@ -109,7 +110,9 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, formats: SceneImages
     });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
 
-    const pipeline = try createPipeline(gpu, formats, pipeline_layout);
+    // Layers composite over the clear and over each other: a hill's transparent sky lets the farther
+    // layer through.
+    const pipeline = try fullscreen.createPipeline(gpu, pipeline_layout, formats.color, @embedFile("background_frag_shader"), .alpha);
     errdefer gpu.destroyPipeline(pipeline);
 
     return .{
@@ -187,21 +190,4 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
         // Three vertices, no buffers: `fullscreen.vert`'s triangle, shared with the post pass (`PostPass`).
         try cmd_buffer.draw(3, 1, 0, 0);
     }
-}
-
-fn createPipeline(gpu: Gpu.Context, formats: SceneImages.Formats, pipeline_layout: Gpu.PipelineLayout.Handle) !Gpu.Pipeline.Handle {
-    const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_vert_shader")));
-    const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("background_frag_shader")));
-    return gpu.createGraphicsPipeline(.{
-        .layout = pipeline_layout,
-        .color_formats = &.{formats.color},
-        .depth_format = null,
-        .depth_state = null,
-        // Layers composite over the clear and over each other: a hill's transparent sky lets the
-        // farther layer through.
-        .blend = .alpha,
-        .vertex_shader = .{ .code = vertex_shader_code },
-        .fragment_shader = .{ .code = fragment_shader_code },
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
-    });
 }

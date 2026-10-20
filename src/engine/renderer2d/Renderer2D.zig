@@ -210,11 +210,11 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         .image = try self.bloom.render(frame, scene, light, settings.threshold),
         .intensity = settings.intensity,
     } else null;
-    try self.post.render(frame, scene, output, self.environment, light, bloom);
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,
     };
+    try self.post.render(frame, scene, output, output_format, self.environment, light, bloom);
     try self.screen.render(frame, screen_space.makeCamera(size), .{
         .color = output,
         .color_format = output_format,
@@ -232,7 +232,7 @@ const LightImage = struct {
 /// The light image at `size`, made or remade as the scene images are.
 fn lightImageAt(self: *Renderer2D, size: math.Size2Du) !Gpu.OffscreenTarget.Handle {
     if (self.light_image) |image| {
-        if (image.size.width == size.width and image.size.height == size.height) return image.target;
+        if (image.size.eql(size)) return image.target;
     }
     const replacement = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = LightPass.image_format }, .sampled = true });
     if (self.light_image) |old| self.gpu.destroyOffscreenTarget(old.target);
@@ -247,7 +247,7 @@ fn lightImageAt(self: *Renderer2D, size: math.Size2Du) !Gpu.OffscreenTarget.Hand
 /// old images), which is affordable because sizes change on a resize, not per frame.
 fn sceneAt(self: *Renderer2D, size: math.Size2Du) !SceneImages {
     if (self.scene) |scene| {
-        if (scene.size.width == size.width and scene.size.height == size.height) return scene;
+        if (scene.size.eql(size)) return scene;
     }
     const replacement = try SceneImages.create(self.gpu, size, self.formats);
     if (self.scene) |old| old.destroy(self.gpu);

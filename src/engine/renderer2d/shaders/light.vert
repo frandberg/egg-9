@@ -2,6 +2,8 @@
 // Each light a quad over its radius, pulled from a storage buffer by its GPU address as the sprite
 // pass pulls its quads: no vertex or index buffer.
 #extension GL_EXT_buffer_reference : require
+#extension GL_ARB_shading_language_include : require
+#include "quad.glsl"
 
 // Must match `GpuLight` in `LightPass.zig`, whose comptime asserts pin its std430 layout.
 struct Light {
@@ -26,12 +28,10 @@ layout(location = 0) out vec2 out_local;
 layout(location = 1) out flat vec3 out_color;
 layout(location = 2) out flat float out_falloff;
 
-const vec2 corner_positions[4] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(1, 1), vec2(-1, 1));
-const uint corner_of_vertex[6] = uint[](0, 1, 2, 2, 3, 0);
-
 void main() {
-  Light light = push_constants.lights.lights[uint(gl_VertexIndex) / 6u];
-  vec2 local = corner_positions[corner_of_vertex[uint(gl_VertexIndex) % 6u]];
+  Light light = push_constants.lights.lights[findQuadOfVertex()];
+  // The unit quad doubled: -1..1, the light's radius either side of its centre.
+  vec2 local = corner_positions[findCornerOfVertex()] * 2.0;
   out_local = local;
   out_color = light.color * light.intensity;
   out_falloff = light.falloff;

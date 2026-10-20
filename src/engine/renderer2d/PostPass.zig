@@ -7,6 +7,8 @@ const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const SceneImages = @import("SceneImages.zig");
 const Environment = @import("light/Environment.zig");
+const PipelineCache = @import("pipeline_cache.zig").PipelineCache;
+const fullscreen = @import("fullscreen.zig");
 
 const PostPass = @This();
 
@@ -35,7 +37,7 @@ gpu: Gpu.Context,
 sampler: Gpu.Sampler.Handle,
 pipeline_layout: Gpu.PipelineLayout.Handle,
 /// One per output format seen so far.
-pipelines: std.AutoArrayHashMapUnmanaged(Gpu.Format.Color, Gpu.Pipeline.Handle) = .empty,
+pipelines: PipelineCache(Gpu.Format.Color) = .{},
 
 /// What the fragment shader reads as a push constant.
 const Params = extern struct {
@@ -85,17 +87,16 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !PostPass {
 }
 
 pub fn deinit(self: *PostPass) void {
-    for (self.pipelines.values()) |pipeline| self.gpu.destroyPipeline(pipeline);
-    self.pipelines.deinit(self.allocator);
+    self.pipelines.deinit(self.allocator, self.gpu);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.gpu.destroySampler(self.sampler);
 }
 
-/// `source` over the whole of `output`: lit by `light` if there is one, `bloom` added, exposed and
-/// tonemapped as `environment` says — exactly a copy at its defaults.
-pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) !void {
-    const output_format = try outputColorFormat(self.gpu, output);
-    const pipeline = try self.pipelineFor(output_format);
+/// `source` over the whole of `output`, whose colour format is `output_format`: lit by `light` if there
+/// is one, `bloom` added, exposed and tonemapped as `environment` says — exactly a copy at its
+/// defaults.
+pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) !void {
+    const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, output_format, self.pipeline_layout, createPipeline);
 
     const cmd_buffer = try frame.commandBuffer();
 
@@ -135,14 +136,6 @@ pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: render
     try cmd_buffer.draw(3, 1, 0, 0);
 }
 
-fn pipelineFor(self: *PostPass, format: Gpu.Format.Color) !Gpu.Pipeline.Handle {
-    const entry = try self.pipelines.getOrPut(self.allocator, format);
-    if (entry.found_existing) return entry.value_ptr.*;
-    errdefer self.pipelines.swapRemoveAt(entry.index);
-    entry.value_ptr.* = try createPipeline(self.gpu, format, self.pipeline_layout);
-    return entry.value_ptr.*;
-}
-
 fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneImages, output: rendering.RenderTarget, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) !void {
     // The scene, and what the post pass reads beside it: the light and the mask when lit, the bloom.
     var sampled: [4]Gpu.OffscreenTarget.Handle = undefined;
@@ -173,33 +166,7 @@ fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneIma
     });
 }
 
-fn createPipeline(
-    gpu: Gpu.Context,
-    color_format: Gpu.Format.Color,
-    pipeline_layout: Gpu.PipelineLayout.Handle,
-) !Gpu.Pipeline.Handle {
-    const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_vert_shader")));
-    const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_frag_shader")));
-
-    return gpu.createGraphicsPipeline(.{
-        .layout = pipeline_layout,
-        .color_formats = &.{color_format},
-        // No depth: a full-screen pass has nothing to test against and nothing to write.
-        .depth_format = null,
-        .depth_state = null,
-        // No blending either: every pixel of the output is written, never composited against what was
-        // there.
-        .blend = null,
-        .vertex_shader = .{ .code = vertex_shader_code },
-        .fragment_shader = .{ .code = fragment_shader_code },
-        // Empty: the vertex shader generates its own positions, so there is no vertex input at all.
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
-    });
-}
-
-fn outputColorFormat(gpu: Gpu.Context, output: rendering.RenderTarget) !Gpu.Format.Color {
-    return switch (try output.getFormat(gpu)) {
-        .color => |color| color,
-        else => error.UnsupportedRenderTargetFormat,
-    };
+/// No blending: every pixel of the output is written, never composited against what was there.
+fn createPipeline(gpu: Gpu.Context, color_format: Gpu.Format.Color, pipeline_layout: Gpu.PipelineLayout.Handle) !Gpu.Pipeline.Handle {
+    return fullscreen.createPipeline(gpu, pipeline_layout, color_format, @embedFile("fullscreen_frag_shader"), null);
 }

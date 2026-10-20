@@ -14,9 +14,9 @@ const core = @import("core");
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
-const CommandBuffer = rendering.CommandBuffer;
 const SceneImages = @import("SceneImages.zig");
 const LightPass = @import("LightPass.zig");
+const fullscreen = @import("fullscreen.zig");
 
 const BloomPass = @This();
 
@@ -69,10 +69,10 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !BloomPass {
         .visibility = .{ .fragment = true },
     }} });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
-    const down = try createPipeline(gpu, pipeline_layout, @embedFile("bloom_down_frag_shader"), null);
+    const down = try fullscreen.createPipeline(gpu, pipeline_layout, LightPass.image_format, @embedFile("bloom_down_frag_shader"), null);
     errdefer gpu.destroyPipeline(down);
     // Added: each level accumulates the blurred levels below it.
-    const up = try createPipeline(gpu, pipeline_layout, @embedFile("bloom_up_frag_shader"), .additive);
+    const up = try fullscreen.createPipeline(gpu, pipeline_layout, LightPass.image_format, @embedFile("bloom_up_frag_shader"), .additive);
     return .{ .allocator = allocator, .gpu = gpu, .sampler = sampler, .pipeline_layout = pipeline_layout, .down = down, .up = up };
 }
 
@@ -165,15 +165,14 @@ fn texelOf(size: math.Size2Du) [2]f32 {
 /// The chain for a scene of `size`, remade when the size changes — the new before the old goes, as
 /// the scene images are.
 fn levelsFor(self: *BloomPass, size: math.Size2Du) ![]const Level {
-    if (self.levels.items.len != 0 and self.levels_size.width == size.width and self.levels_size.height == size.height) return self.levels.items;
+    if (self.levels.items.len != 0 and self.levels_size.eql(size)) return self.levels.items;
     var made: std.ArrayList(Level) = .empty;
     errdefer {
         for (made.items) |level| self.gpu.destroyOffscreenTarget(level.target);
         made.deinit(self.allocator);
     }
-    var level_size = size;
-    for (0..countLevels(size)) |_| {
-        level_size = .{ .width = @max(1, level_size.width / 2), .height = @max(1, level_size.height / 2) };
+    for (1..countLevels(size) + 1) |level| {
+        const level_size = Gpu.Texture.computeLevelSize(size, @intCast(level));
         const target = try self.gpu.createOffscreenTarget(.{ .size = level_size, .format = .{ .color = LightPass.image_format }, .sampled = true });
         made.append(self.allocator, .{ .target = target, .size = level_size }) catch |err| {
             self.gpu.destroyOffscreenTarget(target);
@@ -190,21 +189,6 @@ fn levelsFor(self: *BloomPass, size: math.Size2Du) ![]const Level {
 fn destroyLevels(self: *BloomPass) void {
     for (self.levels.items) |level| self.gpu.destroyOffscreenTarget(level.target);
     self.levels.clearRetainingCapacity();
-}
-
-fn createPipeline(gpu: Gpu.Context, layout: Gpu.PipelineLayout.Handle, comptime fragment: []const u8, blend: ?Gpu.Pipeline.BlendState) !Gpu.Pipeline.Handle {
-    const vertex_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_vert_shader")));
-    const fragment_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, fragment));
-    return gpu.createGraphicsPipeline(.{
-        .layout = layout,
-        .color_formats = &.{LightPass.image_format},
-        .depth_format = null,
-        .depth_state = null,
-        .blend = blend,
-        .vertex_shader = .{ .code = vertex_code },
-        .fragment_shader = .{ .code = fragment_code },
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
-    });
 }
 
 test "a chain has a level for each halving of the shorter side, up to six, and at least one" {

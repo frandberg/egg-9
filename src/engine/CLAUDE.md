@@ -389,6 +389,22 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     quad path needs its V inversion because `orthographic` negates Y so world +y is up; the
     triangle writes NDC directly and needs none.
 
+## The passes' shared parts
+
+- **What several passes do is written once, in a part file of its own** (root `CLAUDE.md`, one answer
+  per question): `fullscreen.zig`, the full-screen triangle's pipeline, which the background, bloom
+  and post passes each built from the same description; `pipeline_cache.zig`, pipelines made per key
+  on first use, the sprite pass's per set of formats and the post pass's per output format;
+  `record_buffer.zig`, a per-frame storage buffer of records read by address that doubles when a
+  frame needs more, the sprite pass's quads and the light pass's lights — the light pass's growth was
+  a copy of the sprite pass's, its comment said so. In the shaders, `quad.glsl` (a quad pulled as six
+  vertices, its corners), `quad_flags.glsl` (the texture word's bits, which `batch.vert` and
+  `sprite.glsl` each wrote) and `lit.glsl` (the light image and the mask applied at a point, for the
+  post pass and bloom's first level). Each was a cleanup's; every golden reference stayed byte for
+  byte through it.
+- **The output's colour format is read once a frame**, by the renderer, and handed to the post pass
+  and the screen layer; each read it for itself.
+
 ## renderer2d/Lines.zig
 
 - **`renderer.lines(style)` draws lines, polylines and arrows as solid quads** stretched and turned

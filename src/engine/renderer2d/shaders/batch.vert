@@ -5,6 +5,9 @@
 // frame. `Features.buffer_device_address` in `vulkan/core.zig` is what guarantees the device honours
 // this.
 #extension GL_EXT_buffer_reference : require
+#extension GL_ARB_shading_language_include : require
+#include "quad.glsl"
+#include "quad_flags.glsl"
 
 // Must match `GpuQuad` in `SpritePass.zig` byte for byte; a comptime assert there pins its size and
 // field offsets to the std430 layout of this struct.
@@ -12,9 +15,7 @@ struct Quad {
   // The transform's linear part as two columns: (axis_x.xy, axis_y.xy).
   vec4 axes;
   vec3 origin;
-  // Bits 0-26: the texture's index in the device's global table. Bit 27: unlit — the light does not
-  // reach it. Bit 28: the texel is a distance (a font's glyph). Bit 29: sample nearest. Bit 30: solid, no texture — the index is 0 and unread.
-  // Bit 31: the source rect holds the sprite turned 90° clockwise. One word rather than four keeps the
+  // The texture's index and the flags above it (`quad_flags.glsl`). One word rather than six keeps the
   // record at 64 bytes.
   uint texture_and_flags;
   // The source rect in texture space: origin (u, v of its top-left) and size.
@@ -29,7 +30,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Qu
 layout(push_constant) uniform PushConstants {
   mat4 view_projection;
   Quads quads;
-  // Read by `batch.frag`; declared here too so both stages see one block.
+  // Read by the fragment stage (`sprite.glsl`); declared here too so both stages see one block, up to
+  // what the vertex stage needs.
   uint linear_sampler;
   uint nearest_sampler;
 } push_constants;
@@ -37,25 +39,18 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) out vec2 out_texcoord;
 layout(location = 1) out flat uint out_texture_index;
 layout(location = 2) out vec4 out_color;
-// The flag bits above the index, for `batch.frag` to read all but `rotated`.
+// The flag bits above the index, for the fragment stage (`sprite.glsl`) to read all but `rotated`.
 layout(location = 3) out flat uint out_flags;
 
-// The unit quad, anticlockwise from bottom-left, +y up.
-const vec2 corner_positions[4] = vec2[](vec2(-0.5, -0.5), vec2(0.5, -0.5), vec2(0.5, 0.5), vec2(-0.5, 0.5));
-// Two triangles per quad: 0-1-2 and 2-3-0. This table is what the static index buffer used to hold.
-const uint corner_of_vertex[6] = uint[](0, 1, 2, 2, 3, 0);
 // Where each corner samples within the source rect, as fractions of its size from its top-left. V runs
 // opposite to Y: texel (0,0) is the image's top-left, and with +y up the quad's *top* corners (2, 3)
 // are the ones at +0.5, so they take the rect's top edge. Swap these and every sprite renders
 // vertically mirrored — which a symmetric texture would hide.
 const vec2 corner_texcoords[4] = vec2[](vec2(0, 1), vec2(1, 1), vec2(1, 0), vec2(0, 0));
 
-const uint index_mask = 0x07FFFFFFu;
-const uint rotated_bit = 0x80000000u;
-
 void main() {
-  uint quad_index = uint(gl_VertexIndex) / 6u;
-  uint corner = corner_of_vertex[uint(gl_VertexIndex) % 6u];
+  uint quad_index = findQuadOfVertex();
+  uint corner = findCornerOfVertex();
   Quad quad = push_constants.quads.quads[quad_index];
 
   vec2 local = corner_positions[corner];

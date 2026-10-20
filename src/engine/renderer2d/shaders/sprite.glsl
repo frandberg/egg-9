@@ -4,13 +4,10 @@
 layout(location = 0) in vec2 v_tex_coords;
 layout(location = 1) in flat uint v_tex_index;
 layout(location = 2) in vec4 v_color;
-// `GpuQuad`'s flag bits, as `batch.vert` passes them.
+// `GpuQuad`'s flag bits, as `batch.vert` passes them (`quad_flags.glsl`).
 layout(location = 3) in flat uint v_flags;
 
-const uint unlit_bit = 0x08000000u;
-const uint distance_bit = 0x10000000u;
-const uint nearest_bit = 0x20000000u;
-const uint solid_bit = 0x40000000u;
+#include "quad_flags.glsl"
 
 // The fragment stage's view of `PushConstants` in `SpritePass.zig`: only the samplers and the encode,
 // at the offsets comptime asserts there pin.

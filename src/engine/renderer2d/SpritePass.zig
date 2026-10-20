@@ -8,6 +8,8 @@ const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const camera = @import("../camera/camera.zig");
 const OrthographicCamera = camera.Orthographic;
+const RecordBuffer = @import("record_buffer.zig").RecordBuffer;
+const PipelineCache = @import("pipeline_cache.zig").PipelineCache;
 
 const SpritePass = @This();
 
@@ -57,19 +59,19 @@ pub const Desc = struct {
 allocator: std.mem.Allocator,
 /// How many quads the buffer currently holds. Raised by `grow`, never lowered — a scene that peaked
 /// once will peak again, and shrinking would mean another device stall.
-max_quads: u32,
 gpu: Gpu.Context,
 /// `Desc.clear_color`: what the scene's colour is cleared to, or `null` to load it.
 clear_color: ?rendering.RenderPass.ColorClearValue,
 
 /// One `GpuQuad` per drawn quad, rewritten every frame and read by the vertex shader through its
-/// address — see `batch.vert`. Dynamic, so one allocation per frame slot, and `.storage` so it is
-/// addressable.
-quad_buffer: Gpu.Buffer.Handle,
+/// address — see `batch.vert`. Nothing is staged, unlike the vertex/index pair this replaced: the
+/// index pattern lives in `batch.vert`, so there is no static upload and no flush that every later
+/// `destroyBuffer` had to wait behind.
+quads: RecordBuffer(GpuQuad),
 
 pipeline_layout: Gpu.PipelineLayout.Handle,
 /// By the formats drawn to, built on first use, as the post pass's are per output format.
-pipelines: std.AutoArrayHashMapUnmanaged(Formats, Gpu.Pipeline.Handle) = .empty,
+pipelines: PipelineCache(Formats) = .{},
 
 /// One clamped sampler per filter — under linear filtering, repeat would wrap a sprite's edge into
 /// its opposite one. Both indices in the device's global sampler table ride in the push constants,
@@ -271,8 +273,8 @@ pub fn init(
 ) !SpritePass {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
 
-    const quad_buffer = try createQuadBuffer(gpu, desc.max_quads);
-    errdefer gpu.destroyBuffer(quad_buffer);
+    const quads = try RecordBuffer(GpuQuad).init(gpu, desc.max_quads);
+    errdefer quads.deinit(gpu);
 
     const linear_sampler = try gpu.createSampler(.{ .min_filter = .linear, .mag_filter = .linear, .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(linear_sampler);
@@ -291,12 +293,11 @@ pub fn init(
 
     return SpritePass{
         .allocator = allocator,
-        .max_quads = desc.max_quads,
         .clear_color = desc.clear_color,
         .linear_sampler = linear_sampler,
         .nearest_sampler = nearest_sampler,
         .gpu = gpu,
-        .quad_buffer = quad_buffer,
+        .quads = quads,
         .pipeline_layout = pipeline_layout,
     };
 }
@@ -304,12 +305,11 @@ pub fn init(
 pub fn deinit(self: *SpritePass) void {
     self.order.deinit(self.allocator);
     self.draws.deinit(self.allocator);
-    for (self.pipelines.values()) |pipeline| self.gpu.destroyPipeline(pipeline);
-    self.pipelines.deinit(self.allocator);
+    self.pipelines.deinit(self.allocator, self.gpu);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.gpu.destroySampler(self.nearest_sampler);
     self.gpu.destroySampler(self.linear_sampler);
-    self.gpu.destroyBuffer(self.quad_buffer);
+    self.quads.deinit(self.gpu);
 }
 
 /// Records a quad to be drawn by the next `render`.
@@ -415,10 +415,10 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
 
     // One draw against one buffer, so the only limit is its capacity. Counted after
     // culling, so what is offscreen does not count against it.
-    if (self.order.items.len > self.max_quads) try self.grow(@intCast(self.order.items.len));
+    try self.quads.reserve(self.gpu, @intCast(self.order.items.len));
 
     const cmd_buffer = try frame.commandBuffer();
-    const pipeline = try self.findPipeline(.{ .color = target.color_format, .depth = target.depth_format, .mask = target.mask != null });
+    const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, .{ .color = target.color_format, .depth = target.depth_format, .mask = target.mask != null }, self.pipeline_layout, createPipeline);
 
     self.beginRenderPass(cmd_buffer, target) catch |err| switch (err) {
         // Drawing onto a surface whose swapchain went out of date mid-resize, as the post pass absorbs:
@@ -443,7 +443,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
     // is already closed is a stale-handle error the cancel path logs at `.err`.
     {
         const buffer_write = try cmd_buffer.beginBufferWrite(
-            self.quad_buffer,
+            self.quads.handle,
             0,
             quad_count * @sizeOf(GpuQuad),
         );
@@ -469,7 +469,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
     // Pushed with the draw rather than bound, so nothing outlives the frame and nothing goes stale.
     const push_constants = PushConstants{
         .view_projection = @bitCast(ortho_camera.viewProjectionMatrix(target_size)),
-        .quads = try cmd_buffer.gpuAddress(self.quad_buffer),
+        .quads = try cmd_buffer.gpuAddress(self.quads.handle),
         .linear_sampler = try self.gpu.samplerIndex(self.linear_sampler),
         .nearest_sampler = try self.gpu.samplerIndex(self.nearest_sampler),
         .encode_srgb = @intFromBool(target.encode_srgb),
@@ -508,15 +508,6 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32) GpuQuad {
     };
 }
 
-/// The pipeline for `formats`, built the first time a target of them is drawn to.
-fn findPipeline(self: *SpritePass, formats: Formats) !Gpu.Pipeline.Handle {
-    const entry = try self.pipelines.getOrPut(self.allocator, formats);
-    if (entry.found_existing) return entry.value_ptr.*;
-    errdefer self.pipelines.swapRemoveAt(entry.index);
-    entry.value_ptr.* = try createPipeline(self.gpu, formats, self.pipeline_layout);
-    return entry.value_ptr.*;
-}
-
 fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target) !void {
     const attachments = [_]rendering.RenderPass.ColorAttachment{
         .{ .target = target.color, .clear_value = self.clear_color },
@@ -535,40 +526,6 @@ fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target)
         .size = target.size,
     };
     try cmd_buffer.beginRenderPass(desc);
-}
-
-/// The quad buffer for `max_quads` quads.
-///
-/// Nothing is staged, unlike the vertex/index pair this replaced: the index pattern now lives in
-/// `batch.vert`, so there is no static upload and no flush that every later `destroyBuffer` had to
-/// wait behind.
-fn createQuadBuffer(gpu: Gpu.Context, max_quads: u32) !Gpu.Buffer.Handle {
-    return gpu.createDynamicBuffer(.storage, @as(usize, max_quads) * @sizeOf(GpuQuad));
-}
-
-/// Resize the buffer to hold at least `needed` quads.
-///
-/// Doubling rather than exact, so a scene that creeps upward does not stall on every frame. The new
-/// buffer is built before the old one is destroyed, the same shape `Renderer2D`'s scene resize uses, so a
-/// failure here leaves the renderer able to draw at its previous capacity.
-///
-/// Destroying the old buffer is only safe because `destroyBuffer` waits for the device — a dynamic
-/// buffer is one allocation per frame slot and frames may still be reading them. See the note on
-/// `ResourceManager.destroyBuffer`. The new buffer has new addresses; nothing holds the old ones,
-/// because `render` resolves the address per frame.
-fn grow(self: *SpritePass, needed: u32) !void {
-    var next = self.max_quads;
-    // Falls back to `needed` exactly if doubling would overflow a `u32`, rather than wrapping. That
-    // needs upwards of 2^31 quads in one frame, so it is robustness and not a live bug — but a wrap
-    // here would either loop forever or hand back a buffer smaller than `max_quads` then claims, and
-    // this stays a growth policy rather than reintroducing a cap: the capacity still ends up at least
-    // `needed`, and an absurd one fails in `createQuadBuffer` where an allocation failure belongs.
-    while (next < needed) next = std.math.mul(u32, next, 2) catch needed;
-
-    const buffer = try createQuadBuffer(self.gpu, next);
-    self.gpu.destroyBuffer(self.quad_buffer);
-    self.quad_buffer = buffer;
-    self.max_quads = next;
 }
 
 fn createPipeline(
@@ -630,7 +587,7 @@ fn testRenderer(allocator: std.mem.Allocator) SpritePass {
     renderer.order = .empty;
     // What `render` reads before it asks for a command buffer. Without it `render` cannot be called
     // at all, which is why the reset-on-every-path test used to stand in for it.
-    renderer.max_quads = 1024;
+    renderer.quads.capacity = 1024;
     return renderer;
 }
 

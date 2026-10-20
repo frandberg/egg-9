@@ -17,6 +17,10 @@ pub fn Size2D(comptime T: type) type {
     return struct {
         width: T,
         height: T,
+
+        pub fn eql(self: @This(), other: @This()) bool {
+            return self.width == other.width and self.height == other.height;
+        }
     };
 }
 

@@ -2,6 +2,7 @@
 #extension GL_ARB_shading_language_include : require
 #include "bindless.glsl"
 #include "color.glsl"
+#include "lit.glsl"
 
 layout(location = 0) in vec2 v_texcoord;
 
@@ -36,9 +37,7 @@ void main() {
   vec4 color = texture(sampler2D(u_textures[params.source_index], u_samplers[params.sampler_index]), v_texcoord);
   if (params.lit != 0u) {
     // Lit by the light image, except where an unlit quad is on top: there the colour as drawn.
-    vec3 light = texture(sampler2D(u_textures[params.light_index], u_samplers[params.sampler_index]), v_texcoord).rgb;
-    float unlit = texture(sampler2D(u_textures[params.mask_index], u_samplers[params.sampler_index]), v_texcoord).r;
-    color.rgb = lit(color.rgb, light, unlit);
+    color.rgb = sampleLit(color.rgb, v_texcoord, params.light_index, params.mask_index, params.sampler_index);
   }
   if (params.bloom != 0u) {
     color.rgb += texture(sampler2D(u_textures[params.bloom_index], u_samplers[params.sampler_index]), v_texcoord).rgb * params.bloom_intensity;

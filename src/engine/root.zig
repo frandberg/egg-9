@@ -117,6 +117,9 @@ test {
     _ = @import("renderer2d/PostPass.zig");
     _ = @import("renderer2d/LightPass.zig");
     _ = @import("renderer2d/BloomPass.zig");
+    _ = @import("renderer2d/fullscreen.zig");
+    _ = @import("renderer2d/pipeline_cache.zig");
+    _ = @import("renderer2d/record_buffer.zig");
     _ = @import("renderer2d/SceneImages.zig");
     _ = @import("renderer2d/Lines.zig");
     _ = @import("renderer2d/screen.zig");
