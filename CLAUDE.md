@@ -32,7 +32,8 @@ else. If something the sandbox needs isn't reachable through
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
     tilemap and font-layout formats round-tripped, the page rules both pages share, the scene envelope
     and tag rule, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
-    flags, the generated entity constants; the baker's packer and its GPOS kerning reader;
+    flags and their optionals, an atlas's normal map named and left out, the generated entity constants;
+    the baker's packer and its GPOS kerning reader;
   - **`math`, `utils`**: vectors, matrices, transforms, the one rotation, the grid, boxes,
     colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
@@ -51,7 +52,8 @@ else. If something the sandbox needs isn't reachable through
     from a real artifact root, counted, and mip levels made on the CPU;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
-    from Inter, its glyphs, a kerning pair and its field read back), and the
+    from Inter, its glyphs, a kerning pair and its field read back; a hand-made atlas installed with
+    its page and its normal map), and the
     engine's `AssetSet`, scene loading and drawn bounds against the real manager;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
     mapping, viewports' mapping, drag payloads, the gizmo's matrices;
@@ -93,7 +95,7 @@ else. If something the sandbox needs isn't reachable through
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
   `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
-  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it; text in the fixtures' baked Inter against `references/text.png` and its own probes; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, and bloom's spread; a quad and a background layer at half size sampling
+  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it; text in the fixtures' baked Inter against `references/text.png` and its own probes; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
@@ -629,8 +631,9 @@ the work happened, which read as history and, in places, contradicted the code.
   `Follow`.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
   exposure, a Reinhard or ACES tonemap, bloom — and point `Light`s added into a light image the scene
-  is multiplied by; unlit quads kept at their colour by a mask; bloom as a dual-filter chain. Off is
-  exact: an unlit scene draws as before, byte for byte.
+  is multiplied by; unlit quads kept at their colour by a mask; normal-mapped sprites, an atlas's
+  normal page shading each pixel by the direction its light comes from; bloom as a dual-filter chain.
+  Off is exact: an unlit scene, and a sprite with no normal map, draw as before, byte for byte.
 - **Text** (`src/engine/CLAUDE.md`, `renderer2d/text/`; `src/tools/asset_baker/CLAUDE.md`): fonts baked
   at build time from TrueType into a distance-field page with kerning; a pure layout (lines, alignment,
   a fallback glyph); each glyph a distance-field quad through the sprite pass, sharp at any size; a
@@ -686,8 +689,9 @@ Per subsystem, each when something needs it:
 - **The editor:** one editor binary for any project's scenes (play stays per game); saving a
   selection as a prefab and editing one in place; mixed values shown in a multi-selection; a brush that
   grows a map; detaching the view to the editor's camera during play.
-- **Light:** normal-mapped sprites, lit per pixel by the lights' direction; 2D shadows cast by
-  occluders; light shapes past the point (spot, area).
+- **Light:** 2D shadows cast by occluders; light shapes past the point (spot, area); a normal map's
+  slope kept under a non-uniform stretch; mip levels of a normal page averaged as directions rather
+  than as colours.
 - **Text:** wrapping to a width; strings longer than a component's 128 bytes, from an asset; multi-channel fields for sharp
   corners drawn far larger than baked; shaping past pair kerning (ligatures, right-to-left, combining
   marks); outlines and glow, which the field's range already allows.

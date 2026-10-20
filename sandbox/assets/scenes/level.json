@@ -313,7 +313,8 @@
           "kind": {
             "point": {
               "radius": 3.5,
-              "falloff": 2
+              "falloff": 2,
+              "height": 1
             }
           }
         }
@@ -405,7 +406,8 @@
           "kind": {
             "point": {
               "radius": 2,
-              "falloff": 2
+              "falloff": 2,
+              "height": 1
             }
           }
         }

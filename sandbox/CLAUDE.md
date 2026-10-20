@@ -87,6 +87,15 @@ implements.
   files are in `Scene.save`'s shape; checked by a temporary print (seven lights a frame, the
   environment read) and the body probe, unchanged. **How it looks is for a person to judge**: no
   screenshot is taken here.
+  - **The atlas has a normal map, derived from its page** (`atlases/platformer_n.png`, the registry's
+    `normal_map`), so every sprite and tile is lit by the direction its light comes from. Derived by a
+    throwaway script, not committed (the sandbox has no tools): per frame, a height field — a bevel
+    rising over three pixels from every transparent pixel inside the frame, never from its border, so
+    a tile that fills its cell tiles without a seam, plus the art's brightness — and normals by its
+    slope, never read across a frame; the padding extruded as the page's is. A real normal map, painted
+    or exported, drops in under the same name. The lights keep their default height of one unit,
+    added to the level and the coin prefab when `height` was, so the files save byte-stable; the
+    editor reads the page back and the saw's quad carries it.
 - **The level holds the engine's components only; what an entity means is the game's.** A scene
   holds `engine.scene.Components` and nothing a game defines (`src/engine/CLAUDE.md`, `scene/`).
   - **One-offs by tag:** the player and the saw are the constants the build generates from their

@@ -57,7 +57,8 @@
           "kind": {
             "point": {
               "radius": 1.5,
-              "falloff": 2
+              "falloff": 2,
+              "height": 1
             }
           }
         }

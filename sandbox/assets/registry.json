@@ -8,7 +8,8 @@
         "color_space": "srgb",
         "pixels_per_unit": 16,
         "filter": "nearest",
-        "mipmaps": true
+        "mipmaps": true,
+        "normal_map": "platformer_n.png"
       }
     }
   },
