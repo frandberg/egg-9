@@ -612,7 +612,8 @@ the work happened, which read as history and, in places, contradicted the code.
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — tiled parallax background
   layers, then immediate-mode depth-sorted sprites (per-quad filter and `sort_order`, view culling,
   growing capacity, solid quads, lines, distance-field quads), into scene images it owns, blitted to
-  whatever output it is handed. Sprites animate by their atlas's Aseprite frame tags (a
+  whatever output it is handed, then a screen layer over it in the output's pixels (a HUD). Sprites
+  animate by their atlas's Aseprite frame tags (a
   `SpriteAnimation` component, a `Playback` clock). Cameras in `camera/`: `Orthographic`, `PanZoom`,
   `Follow`.
 - **Text** (`src/engine/CLAUDE.md`, `renderer2d/text/`; `src/tools/asset_baker/CLAUDE.md`): fonts baked
@@ -668,8 +669,7 @@ Per subsystem, each when something needs it:
 - **The editor:** one editor binary for any project's scenes (play stays per game); saving a
   selection as a prefab and editing one in place; mixed values shown in a multi-selection; a brush that
   grows a map; detaching the view to the editor's camera during play.
-- **Text:** screen-space text — a HUD — which needs a layer apart from the world camera; wrapping to
-  a width; strings longer than a component's 128 bytes, from an asset; multi-channel fields for sharp
+- **Text:** wrapping to a width; strings longer than a component's 128 bytes, from an asset; multi-channel fields for sharp
   corners drawn far larger than baked; shaping past pair kerning (ligatures, right-to-left, combining
   marks); outlines and glow, which the field's range already allows.
 - **The app contract** (`src/application/CLAUDE.md`): windows made on demand, network endpoints bound

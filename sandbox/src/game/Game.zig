@@ -183,6 +183,9 @@ debug: bool = false,
 contacts: []const Physics.Contact = &.{},
 /// Coins touched this update, removed after the contact loop.
 collected: std.ArrayList(EntityHandle),
+/// The level's coins, and how many are taken: the counter in the top-left corner.
+coins_total: u32,
+coins_taken: u32 = 0,
 
 /// Load the level and build the live world from it. The level is dropped once built: nothing here
 /// points into it.
@@ -199,6 +202,8 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     var owned: engine.AssetSet = .init(allocator, ctx.assets);
     errdefer owned.deinit();
     for (backgrounds) |background| _ = try owned.loadTexture(background.texture);
+    // The HUD's font, as the sign's: loaded here so the counter is drawn from the first frame.
+    _ = try owned.loadFont(asset_names.inter);
 
     var world: engine.utils.SlotMap(.entity, Sprite) = .init(allocator);
     errdefer world.deinit();
@@ -302,6 +307,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         .player = player,
         .kill_y = level_bounds.min.y - 4,
         .collected = .empty,
+        .coins_total = countCoins(&world),
     };
 }
 
@@ -445,6 +451,7 @@ fn handleContacts(self: *Game, contacts: []const Physics.Contact) !void {
         const sprite = self.world.get(coin) orelse continue;
         if (sprite.body) |body| self.physics.remove(body);
         self.world.destroy(coin);
+        self.coins_taken += 1;
     }
     if (hit_hazard) self.respawn();
 }
@@ -499,7 +506,43 @@ pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
     var it = self.world.constIterator();
     while (it.next()) |entry| if (entry.value.quad) |quad| try self.renderer.draw(quad);
     if (self.debug) try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
+    try self.drawCounter();
     try self.renderer.render(frame, self.camera, try self.ctx.canvas(.main).target());
+}
+
+/// The coin counter, in the screen layer: in the output's pixels, so it keeps to the top-left corner
+/// whatever the camera does and however the window is sized — scaled by the display's content scale,
+/// so it reads the same size on a dense display. A shadow behind it, one step farther.
+fn drawCounter(self: *Game) !void {
+    const font = self.owned.font(asset_names.inter) orelse return;
+    const canvas = self.ctx.canvas(.main);
+    const scale = (try canvas.contentScale()).y;
+    const em = 22 * scale;
+    var buffer: [32]u8 = undefined;
+    const counter = try std.fmt.bufPrint(&buffer, "Coins {d}/{d}", .{ self.coins_taken, self.coins_total });
+    // The text's origin is its first baseline, so it sits an ascent below the corner's margin.
+    const at = engine.renderer2d.screen.placeAt(try canvas.framebufferSize(), .top_left, .{ .x = 16 * scale, .y = -16 * scale - font.layout.ascent * em });
+    const shadow = 2 * scale;
+    for ([_]struct { offset: math.Vec2f, depth: f32, color: math.Color }{
+        .{ .offset = .{ .x = shadow, .y = -shadow }, .depth = 0.5, .color = .{ .r = 0, .g = 0, .b = 0, .a = 0.6 } },
+        .{ .offset = .{ .x = 0, .y = 0 }, .depth = 0, .color = .white },
+    }) |layer| {
+        _ = try engine.renderer2d.text.draw(&self.renderer, font, counter, .{
+            .transform = .{ .translation = .{ .x = at.x + layer.offset.x, .y = at.y + layer.offset.y, .z = layer.depth }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 },
+            .size = em,
+            .color = layer.color,
+            .layer = .screen,
+        });
+    }
+}
+
+fn countCoins(world: *const engine.utils.SlotMap(.entity, Sprite)) u32 {
+    var count: u32 = 0;
+    var it = world.constIterator();
+    while (it.next()) |entry| {
+        if (entry.value.role == .coin) count += 1;
+    }
+    return count;
 }
 
 const jump_keys = [_]engine.Input.Key{ .space, .up, .w };
