@@ -17,7 +17,7 @@ pub const Layout = layout.Layout;
 
 const quads = @import("quads.zig");
 pub const Placement = quads.Placement;
-pub const quadFor = quads.quadFor;
+pub const makeQuad = quads.makeQuad;
 pub const draw = quads.draw;
 pub const buildQuads = quads.buildQuads;
 pub const measureBounds = quads.measureBounds;

@@ -1,5 +1,5 @@
 //! Turning a named sprite into something drawable: `lookup` finds it in its atlas, `resolve` builds the
-//! quad that draws it, `quadFor` is the pure half of that; `lookupAnimation` starts an animation by
+//! quad that draws it, `makeQuad` is the pure half of that; `lookupAnimation` starts an animation by
 //! name, as `lookup` finds a sprite.
 
 const std = @import("std");
@@ -15,7 +15,7 @@ const Playback = @import("Playback.zig");
 const log = std.log.scoped(.sprite);
 
 /// A sprite found in its atlas: the loaded atlas, and the sprite's rects in it.
-pub const Found = struct {
+pub const LoadedSprite = struct {
     atlas: core.Assets.Atlas,
     sprite: core.Assets.Atlas.Sprite,
 };
@@ -24,7 +24,7 @@ pub const Found = struct {
 /// without a quad: an animation swapping the source rect of a quad it already has, a UI thumbnail.
 /// An unknown name is logged, since the error alone cannot say *which* name, and a typo in a scene
 /// file is the usual cause.
-pub fn lookup(set: *AssetSet, ref: SpriteRef) !Found {
+pub fn lookup(set: *AssetSet, ref: SpriteRef) !LoadedSprite {
     const atlas = try set.loadAtlas(ref.atlas);
     const index = atlas.find(ref.name.text()) orelse {
         log.err("atlas {f} has no sprite named '{s}'", .{ ref.atlas, ref.name.text() });
@@ -61,7 +61,7 @@ pub fn lookupAnimation(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimatio
 }
 
 fn resolveSprite(atlas: core.Assets.Atlas, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
-    var quad = quadFor(atlas.page, atlas.pixels_per_unit, sprite, placement);
+    var quad = makeQuad(atlas.page, atlas.pixels_per_unit, sprite, placement);
     // The atlas's own filter (`atlas.MetaData.filter`): every program samples its art alike.
     quad.filter = atlas.filter;
     return quad;
@@ -90,7 +90,7 @@ pub const Placement = struct {
 /// which applies the trim offset and the flip between image y-down and world y-up. Sizing from the
 /// trimmed rect instead would stretch trimmed content to fill bounds it no longer spans, and doing
 /// the offset by hand is where the flip gets lost.
-pub fn quadFor(page: core.Gpu.Texture.Handle, pixels_per_unit: f32, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
+pub fn makeQuad(page: core.Gpu.Texture.Handle, pixels_per_unit: f32, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
     const bounds = math.Transform2D{
         .translation = placement.position,
         .rotation = placement.rotation,
@@ -119,7 +119,7 @@ test "a sprite is sized from its untrimmed pixels, with the trim offset applied"
         .rotated = false,
     };
     const page: core.Gpu.Texture.Handle = .next();
-    const quad = quadFor(page, 100, sprite, .{ .position = .{ .x = 1, .y = 2, .z = 0.5 } });
+    const quad = makeQuad(page, 100, sprite, .{ .position = .{ .x = 1, .y = 2, .z = 0.5 } });
 
     // Bounds are 0.3 x 0.3; the content is 20/30 and 14/30 of that.
     try std.testing.expectApproxEqAbs(@as(f32, 0.2), quad.transform.scale.x, 1e-6);
@@ -140,7 +140,7 @@ test "a scaled placement scales the quad, and a flip mirrors the trim offset" {
         .size = .{ .width = 30, .height = 30 },
         .rotated = false,
     };
-    const quad = quadFor(.next(), 100, sprite, .{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .scale = .{ .x = 2, .y = -1 } });
+    const quad = makeQuad(.next(), 100, sprite, .{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .scale = .{ .x = 2, .y = -1 } });
 
     try std.testing.expectApproxEqAbs(@as(f32, 0.4), quad.transform.scale.x, 1e-6);
     // Flipped vertically: drawn upside down, and its content now 4px *below* centre.
@@ -156,7 +156,7 @@ test "a rotated sprite passes its rotation flag and the placement's tint through
         .rotated = true,
     };
     const tint = math.Color{ .r = 0.2, .g = 1, .b = 0.2, .a = 1 };
-    const quad = quadFor(.next(), 10, sprite, .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .tint = tint });
+    const quad = makeQuad(.next(), 10, sprite, .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .tint = tint });
     try std.testing.expect(quad.source_rotated);
     try std.testing.expectEqual(tint, quad.tint);
     // Untrimmed size, unrotated: the *sprite* is 10 wide and 20 tall whatever the page stores.

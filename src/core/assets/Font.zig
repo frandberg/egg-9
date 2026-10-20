@@ -27,7 +27,7 @@ pub const Glyph = struct {
 };
 
 /// The glyph for `codepoint`, or `null` when the font has none.
-pub fn glyph(self: Font, codepoint: u21) ?Glyph {
+pub fn findGlyph(self: Font, codepoint: u21) ?Glyph {
     const found = self.layout.find(codepoint) orelse return null;
     const ink = found.ink orelse return .{ .advance = found.advance, .ink = null };
     const page_width: f32 = @floatFromInt(self.layout.page_size.w);
@@ -54,8 +54,8 @@ pub fn glyph(self: Font, codepoint: u21) ?Glyph {
 }
 
 /// How much closer (negative) or further `right` sits after `left` than their advances say, in em.
-pub fn kerningOf(self: Font, left: u21, right: u21) f32 {
-    return self.layout.kerningOf(left, right);
+pub fn findKerning(self: Font, left: u21, right: u21) f32 {
+    return self.layout.findKerning(left, right);
 }
 
 test "a glyph's page rect becomes texture coordinates, and its plane a box" {
@@ -74,12 +74,12 @@ test "a glyph's page rect becomes texture coordinates, and its plane a box" {
     };
     const font: Font = .{ .page = .next(), .layout = &layout };
 
-    const a = font.glyph('A').?;
+    const a = font.findGlyph('A').?;
     try std.testing.expectEqual(@as(f32, 0.5), a.advance);
     try std.testing.expectEqual(math.Rectf{ .origin = .{ .x = 0.25, .y = 0.25 }, .size = .{ .width = 0.1875, .height = 0.5 } }, a.ink.?.uv);
     try std.testing.expectEqual(math.Vec2f{ .x = -0.125, .y = -0.25 }, a.ink.?.plane.min);
     try std.testing.expectEqual(math.Vec2f{ .x = 0.625, .y = 0.75 }, a.ink.?.plane.max);
 
-    try std.testing.expectEqual(@as(?Glyph.Ink, null), font.glyph(' ').?.ink);
-    try std.testing.expectEqual(@as(?Glyph, null), font.glyph('B'));
+    try std.testing.expectEqual(@as(?Glyph.Ink, null), font.findGlyph(' ').?.ink);
+    try std.testing.expectEqual(@as(?Glyph, null), font.findGlyph('B'));
 }

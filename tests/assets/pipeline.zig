@@ -71,7 +71,7 @@ fn expectBakedFont(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
     try std.testing.expectEqual(@as(u32, 48), layout.bake_size);
     try std.testing.expect(layout.find('A').?.advance > 0);
     try std.testing.expectEqual(@as(?asset.FontLayout.Ink, null), layout.find(' ').?.ink);
-    try std.testing.expect(layout.kerningOf('A', 'V') < 0);
+    try std.testing.expect(layout.findKerning('A', 'V') < 0);
     try std.testing.expect(layout.ascent > 0 and layout.descent < 0 and layout.line_height > layout.ascent - layout.descent - 0.001);
 
     // The page sits beside the layout, at the size the layout says, one byte a texel.

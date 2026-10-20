@@ -328,7 +328,7 @@ Key pieces:
   content needs a flip, and it lives in one method rather than at every call site. Sizing a quad
   from `Sprite.size` (the *untrimmed* bounds) is what makes a trimmed and an untrimmed export of
   the same art render identically.
-  **`Atlas.Animation` is a frame tag and its play rules**: `frameAt(seconds)` is which frame shows
+  **`Atlas.Animation` is a frame tag and its play rules**: `findFrame(seconds)` is which frame shows
   then — every direction in Aseprite's order (a ping-pong shows each end once a turn), each frame for
   its own duration, a repeated one stopping after its turns, forward on its last frame and a ping-pong
   back where it began. Here rather than in the engine because it is the format's answer, as a sprite's

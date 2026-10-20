@@ -22,7 +22,7 @@ pub fn measureDrawnBounds(authored: *const scene.Scene, assets: *AssetSet) math.
     var bounds = math.AABB2f.empty;
     var drawn = authored.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |entity| {
-        const quad = sprites.resolve(assets, entity.sprite.ref, entity.sprite.placement(entity.transform.*)) catch continue;
+        const quad = sprites.resolve(assets, entity.sprite.ref, entity.sprite.placeAt(entity.transform.*)) catch continue;
         bounds = include(bounds, quad.transform.bounds());
     }
     var maps = authored.constQuery(&.{ .transform, .tilemap });
@@ -33,7 +33,7 @@ pub fn measureDrawnBounds(authored: *const scene.Scene, assets: *AssetSet) math.
     var written = authored.constQuery(&.{ .transform, .text });
     while (written.next()) |entity| {
         const font = assets.loadFont(entity.text.font) catch continue;
-        const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placement(entity.transform.*)) catch continue;
+        const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placeAt(entity.transform.*)) catch continue;
         if (covered) |rectangle| bounds = include(bounds, rectangle.bounds());
     }
     return bounds;

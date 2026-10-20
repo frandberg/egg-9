@@ -167,7 +167,7 @@ pub const Animation = struct {
     /// `pingpong` runs there and back with each end shown once per turn — 0 1 2 1, then 0 again — and
     /// `pingpong_reverse` the same from `to`. A repeated animation stops after that many turns: a
     /// forward or reverse one on its last frame, a ping-pong back where it started.
-    pub fn frameAt(self: Animation, seconds: f32) Frame {
+    pub fn findFrame(self: Animation, seconds: f32) Frame {
         const turn = self.measureTurn();
         const elapsed = @max(seconds, 0);
         const repeat = self.tag.repeatCount();
@@ -363,7 +363,7 @@ fn testAnimation(direction: asset.AtlasLayout.Direction, repeat: ?[]const u8) An
 
 fn expectFrames(animation_under_test: Animation, times: []const f32, frames: []const u32) !void {
     for (times, frames) |time, frame| {
-        const shown = animation_under_test.frameAt(time);
+        const shown = animation_under_test.findFrame(time);
         if (shown.index != frame) {
             std.debug.print("at {d}s: frame {d}, expected {d}\n", .{ time, shown.index, frame });
             return error.TestUnexpectedFrame;
@@ -390,12 +390,12 @@ test "a ping-pong shows each end once a turn" {
 
 test "a repeated animation stops after its turns: forward on its last frame, a ping-pong where it began" {
     const twice = testAnimation(.forward, "2");
-    try std.testing.expect(!twice.frameAt(0.79).finished);
-    const done = twice.frameAt(0.8);
+    try std.testing.expect(!twice.findFrame(0.79).finished);
+    const done = twice.findFrame(0.8);
     try std.testing.expect(done.finished);
     try std.testing.expectEqual(@as(u32, 2), done.index);
-    try std.testing.expectEqual(@as(u32, 2), twice.frameAt(5).index);
-    const bounced = testAnimation(.pingpong, "1").frameAt(0.6);
+    try std.testing.expectEqual(@as(u32, 2), twice.findFrame(5).index);
+    const bounced = testAnimation(.pingpong, "1").findFrame(0.6);
     try std.testing.expect(bounced.finished);
     try std.testing.expectEqual(@as(u32, 0), bounced.index);
 }

@@ -11,7 +11,7 @@ pub const Size = struct { w: u32, h: u32 };
 /// Whether a page named relative to its layout stays beside it: not absolute and no `..` component.
 /// The name is joined onto the layout's directory (`artifact_path.pagePath`) and used as a real path
 /// by the build and the loader, so an escape would reach outside the artifact root.
-pub fn staysBeside(page: []const u8) bool {
+pub fn isBeside(page: []const u8) bool {
     if (std.fs.path.isAbsolute(page)) return false;
     var parts = std.mem.splitAny(u8, page, "/\\");
     while (parts.next()) |part| {
@@ -21,7 +21,7 @@ pub fn staysBeside(page: []const u8) bool {
 }
 
 /// The gap between two regions: along whichever axis separates them, 0 when they touch or overlap.
-pub fn separation(a: Rect, b: Rect) u32 {
+pub fn measureGap(a: Rect, b: Rect) u32 {
     return @max(gapBetween(a.x, a.w, b.x, b.w), gapBetween(a.y, a.h, b.y, b.h));
 }
 
@@ -45,11 +45,11 @@ pub fn countMipLevels(smallest_gap: ?u32, full: u32) u32 {
 
 test "regions are separated along the axis that parts them, and touching is no gap" {
     const a: Rect = .{ .x = 0, .y = 0, .w = 16, .h = 16 };
-    try std.testing.expectEqual(@as(u32, 4), separation(a, .{ .x = 20, .y = 0, .w = 16, .h = 16 }));
-    try std.testing.expectEqual(@as(u32, 4), separation(.{ .x = 20, .y = 0, .w = 16, .h = 16 }, a));
-    try std.testing.expectEqual(@as(u32, 6), separation(a, .{ .x = 0, .y = 22, .w = 16, .h = 16 }));
-    try std.testing.expectEqual(@as(u32, 0), separation(a, .{ .x = 16, .y = 0, .w = 16, .h = 16 }));
-    try std.testing.expectEqual(@as(u32, 0), separation(a, .{ .x = 8, .y = 8, .w = 16, .h = 16 }));
+    try std.testing.expectEqual(@as(u32, 4), measureGap(a, .{ .x = 20, .y = 0, .w = 16, .h = 16 }));
+    try std.testing.expectEqual(@as(u32, 4), measureGap(.{ .x = 20, .y = 0, .w = 16, .h = 16 }, a));
+    try std.testing.expectEqual(@as(u32, 6), measureGap(a, .{ .x = 0, .y = 22, .w = 16, .h = 16 }));
+    try std.testing.expectEqual(@as(u32, 0), measureGap(a, .{ .x = 16, .y = 0, .w = 16, .h = 16 }));
+    try std.testing.expectEqual(@as(u32, 0), measureGap(a, .{ .x = 8, .y = 8, .w = 16, .h = 16 }));
 }
 
 test "a page is mipped as deep as half its smallest gap allows" {
@@ -63,9 +63,9 @@ test "a page is mipped as deep as half its smallest gap allows" {
 }
 
 test "a page stays beside its layout unless absolute or climbing out" {
-    try std.testing.expect(staysBeside("page.png"));
-    try std.testing.expect(staysBeside("pages/page.png"));
-    try std.testing.expect(!staysBeside("/abs/page.png"));
-    try std.testing.expect(!staysBeside("../page.png"));
-    try std.testing.expect(!staysBeside("pages\\..\\..\\page.png"));
+    try std.testing.expect(isBeside("page.png"));
+    try std.testing.expect(isBeside("pages/page.png"));
+    try std.testing.expect(!isBeside("/abs/page.png"));
+    try std.testing.expect(!isBeside("../page.png"));
+    try std.testing.expect(!isBeside("pages\\..\\..\\page.png"));
 }

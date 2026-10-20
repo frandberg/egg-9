@@ -130,12 +130,12 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     its codepoint, advance and, if it draws, its `ink`: a `plane` (its quad's box from the pen) and a
     `rect` in the page. **Metrics in em units, y up**, so a text's size is one number whatever it was
     baked at; page positions in pixels, top-left, as an atlas's. Glyphs and kerning pairs are sorted
-    and validated so (`find`, `kerningOf` are binary searches). The baker writes it through `write`
+    and validated so (`find`, `findKerning` are binary searches). The baker writes it through `write`
     and the loader parses it: one owner of the format, round-trip tested.
   - **A font owns its page, as an atlas does** — the reason the reference rule below gave in advance.
     The page is named inside the layout and sits beside it; one registry entry installs both.
   - **`pages.zig` is what every packed page shares**, an atlas's and a font's: the region and size
-    types, `staysBeside` (a page named relative to its layout does not escape it), `separation` and
+    types, `isBeside` (a page named relative to its layout does not escape it), `measureGap` and
     the mip rule — as deep as half the smallest gap between regions. It was the atlas's alone; a
     font's page asked the same questions, so they moved down a level rather than being written twice.
     A font's gap counts its glyphs' padding (`FontLayout.countMipLevels`): a glyph's padding holds its

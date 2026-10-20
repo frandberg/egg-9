@@ -36,6 +36,6 @@ linear_damping: f32 = 0,
 /// `scale`: the collider `World.addFromDesc` makes, placed, without a world — for anything that
 /// must agree with where the body will collide (a debug outline, a spawn-overlap check) without a
 /// second copy of the placement rule.
-pub fn placed(self: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f) shapes.Placed {
+pub fn placeAt(self: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f) shapes.Placed {
     return shapes.Placed.place(self.collider.scaled(entity_scale), position, rotation);
 }

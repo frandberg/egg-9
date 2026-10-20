@@ -16,7 +16,7 @@ tint: math.Color = .white,
 unlit: bool = false,
 
 /// Where `sprite.resolve` should draw this sprite for an entity at `transform`.
-pub fn placement(self: @This(), transform: Transform) Placement {
+pub fn placeAt(self: @This(), transform: Transform) Placement {
     return .{
         .position = transform.position,
         .rotation = transform.rotation,

@@ -1,6 +1,6 @@
 //! Sprites: the component an authored entity draws one with (`Sprite`, naming it by `SpriteRef`), and
 //! what makes it drawable — `lookup` finds one in its atlas, `resolve` builds the quad that draws it,
-//! `quadFor` is the pure half of that.
+//! `makeQuad` is the pure half of that.
 //!
 //! **The renderer's, under it** (root `CLAUDE.md`, Structure): a sprite is a component the renderer
 //! consumes, so it lives with the system that draws it, not at the systems' level beside it.
@@ -21,13 +21,13 @@ pub const SpriteAnimation = @import("SpriteAnimation.zig");
 pub const Playback = @import("Playback.zig");
 
 const resolution = @import("resolve.zig");
-pub const Found = resolution.Found;
+pub const LoadedSprite = resolution.LoadedSprite;
 pub const lookup = resolution.lookup;
 pub const resolve = resolution.resolve;
 pub const resolveFrame = resolution.resolveFrame;
 pub const lookupAnimation = resolution.lookupAnimation;
 pub const Placement = resolution.Placement;
-pub const quadFor = resolution.quadFor;
+pub const makeQuad = resolution.makeQuad;
 
 test {
     _ = @import("Sprite.zig");

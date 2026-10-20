@@ -561,7 +561,12 @@ made, and add a line here with it.
   - **plain accessors** reading what a value holds, where the receiver makes them read as a property —
     `ctx.gpu()`, `assets.texture(handle)`, `ctx.canvas(.main)`. A function that computes or searches is
     never an accessor, receiver or not;
-  - **a `bool` result is named as a question** — `isSrgb`, `hasCanvases`, `contains`.
+  - **a value's other form**, computed from it alone with nothing to search, cache or allocate, which
+    reads as a property of the receiver — `Transform2D.bounds`, `corners`, `mat4`, the camera's
+    `viewProjectionMatrix` and `worldBounds`, `Atlas.Sprite.pageCorners`, `Body.placed`. These were a
+    residue list of judgement calls; a cleanup kept them and wrote the reason here. A function placing
+    a component by its entity's transform is a verb, `placeAt` on every component that has one;
+  - **a `bool` result is named as a question** — `isSrgb`, `isTouching`, `contains`.
 - **Types are named as nouns**: what one value of the type is — `Canvas`, `Declaration`,
   `TagConflict`, `Request`. The two rules keep a function and its result apart:
   `findTagConflicts` returns `[]TagConflict`, and neither could be mistaken for the other.
@@ -714,6 +719,3 @@ handle resolved on the recorder, waiting for a user.
 - **`Config` has two spellings**: `application.Config` beside `config.Config`.
 - **The Vulkan backend names its device file `core`** (`const core = @import("device/device.zig")`),
   beside the engine's `core` it also imports as `engine_core`.
-- **Noun-named functions the verb rule may want renamed**, left as judgement calls: the maths'
-  conversions (`Transform2D.bounds`, `corners`, `mat4`), the camera's matrices (`viewProjectionMatrix`,
-  `worldBounds`), `Atlas.Sprite.pageCorners`, `sprite.quadFor`, `BodyDesc.placed`.

@@ -169,7 +169,7 @@ pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
 /// of what is there and seen.
 fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.renderer2d.sprite.SpriteRef, tilemap: engine.asset.TilemapHandle, prefab: engine.asset.PrefabHandle, font: engine.asset.FontHandle }) !void {
     const mouse = ig.getIO().?.mouse_pos;
-    var at = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
+    var at = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
     if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };
     var entity: engine.scene.Scene.Entity = .{ .transform = .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } } };
     switch (what) {
@@ -376,7 +376,7 @@ fn outline(self: *SceneView, draw_list: *ig.DrawList, points: []const math.Vec2f
 
 /// World to ImGui's coordinates: through the camera to the target's pixels, then through the image.
 fn toScreen(self: *SceneView, world: math.Vec2f) ig.Vec2 {
-    const point = self.viewport.screenAt(self.camera.worldToScreen(world, self.viewport.size));
+    const point = self.viewport.screenAt(self.camera.worldToPixel(world, self.viewport.size));
     return .{ .x = point.x, .y = point.y };
 }
 
@@ -438,7 +438,7 @@ fn inBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math
 /// A tilemap is picked anywhere in the rectangle it covers, empty cells included: it is one entity,
 /// and selecting it by its gaps would be a game of finding a tile.
 fn pick(self: *SceneView, document: *Document, owned: *engine.AssetSet, cursor: math.Vec2f) ?EntityUuid {
-    const world = self.camera.screenToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
+    const world = self.camera.pixelToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
     return self.drawing.pick(&document.resolved, owned, world, light_handle_pixels / self.measurePixelsPerUnit());
 }
 
@@ -452,7 +452,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
     };
     const map = document.tile_edits.get(target.tilemap.map) orelse return false;
     const io = ig.getIO().?;
-    const world = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
+    const world = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
     const cells = target.transform.grid(map.current().cell_size);
     const cell = cells.cellAt(world, map.current().width, map.current().height);
     const erasing = ig.isMouseDown(.right) or io.key_shift;

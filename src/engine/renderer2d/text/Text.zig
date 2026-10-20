@@ -22,7 +22,7 @@ alignment: layout.Alignment = .left,
 unlit: bool = false,
 
 /// Where `text.draw` and `text.buildQuads` should write this text for an entity at `transform`.
-pub fn placement(self: @This(), transform: Transform) Placement {
+pub fn placeAt(self: @This(), transform: Transform) Placement {
     return .{
         .transform = .{ .translation = transform.position, .rotation = transform.rotation, .scale = transform.scale },
         .size = self.size,

@@ -1,6 +1,6 @@
 //! An animation playing: which one, and how far in. Live state, as a quad is — an app keeps one per
 //! animated sprite, advances it each update and draws the frame it names. Which frame shows at a time
-//! is the animation's own question (`Assets.Atlas.Animation.frameAt`); this is only the clock.
+//! is the animation's own question (`Assets.Atlas.Animation.findFrame`); this is only the clock.
 
 const std = @import("std");
 const core = @import("core");
@@ -39,7 +39,7 @@ pub fn play(self: *Playback, animation: u32) void {
 /// The frame showing now, or `null` when the atlas has no such animation.
 pub fn findFrame(self: Playback, atlas: Atlas) ?Atlas.Animation.Frame {
     const animation = atlas.animation(self.animation) orelse return null;
-    return animation.frameAt(self.elapsed);
+    return animation.findFrame(self.elapsed);
 }
 
 test "the clock runs at its speed while playing, and a switch restarts only a different animation" {

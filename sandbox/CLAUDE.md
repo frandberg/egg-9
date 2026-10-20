@@ -226,7 +226,7 @@ implements.
     (body and sprite removed after the contact loop, never during it). **The saw** is a kinematic
     sensor whose spin turns its box collider; touching it, or falling out of the level, respawns.
   - **A coin counter in the top-left corner** ("Coins 2/5"), written in `inter` on the screen layer
-    (`Renderer2D.drawScreen`, `text.Placement.layer`), placed by `renderer2d.screen.placeAt` and scaled
+    (`Renderer2D.drawScreen`, `text.Placement.layer`), placed by `renderer2d.screen.locate` and scaled
     by the canvas's content scale, with a shadow one step farther behind it. It keeps to the corner
     whatever the camera does and however the window or the editor's viewport is sized. Checked by a
     temporary print (16 screen quads: the eight glyphs and their shadows) and in the editor's Play.

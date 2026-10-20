@@ -44,7 +44,7 @@ pub fn draw(comptime User: type, world: *const World(User), contacts: []const Wo
     var bodies = world.iterator();
     while (bodies.next()) |entry| try outline(entry.value.*, buffer[0..sides], drawer, style.collider);
     for (contacts) |contact| {
-        if (!contact.touching()) continue;
+        if (!contact.isTouching()) continue;
         // A body removed since the step — a coin collected — has nothing left to outline.
         for ([_]BodyHandle{ contact.a, contact.b }) |handle| {
             if (world.get(handle)) |body| try outline(body.*, buffer[0..sides], drawer, style.touching);

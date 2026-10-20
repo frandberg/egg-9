@@ -180,8 +180,8 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Layout {
 fn validate(self: Layout) !void {
     if (self.meta.image.len == 0) return error.AtlasMissingImage;
     // Rejected here — at parse, beside the emptiness check — rather than at each join of the page
-    // onto the layout's directory (`pages.staysBeside`).
-    if (!pages.staysBeside(self.meta.image)) return error.AtlasPageEscapesLayout;
+    // onto the layout's directory (`pages.isBeside`).
+    if (!pages.isBeside(self.meta.image)) return error.AtlasPageEscapesLayout;
     if (self.meta.size.w == 0 or self.meta.size.h == 0) return error.AtlasEmptyPage;
 
     for (self.frames, 0..) |frame, index| {
@@ -242,7 +242,7 @@ pub fn findTag(self: Layout, name: []const u8) ?u32 {
 pub fn countMipLevels(self: Layout, full: u32) u32 {
     var gap: ?u32 = null;
     for (self.frames, 0..) |a, i| for (self.frames[i + 1 ..]) |b| {
-        const between = pages.separation(a.pageRect(), b.pageRect());
+        const between = pages.measureGap(a.pageRect(), b.pageRect());
         gap = if (gap) |smallest| @min(smallest, between) else between;
     };
     return pages.countMipLevels(gap, full);

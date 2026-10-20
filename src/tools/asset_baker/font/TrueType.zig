@@ -41,14 +41,14 @@ pub fn close(self: TrueType) void {
 }
 
 /// The factor from font units to `pixels` per em.
-pub fn scaleForEm(self: TrueType, pixels: f32) f32 {
+pub fn computeEmScale(self: TrueType, pixels: f32) f32 {
     return egg9_font_scale_for_em(self.handle, pixels);
 }
 
 pub const VerticalMetrics = struct { ascent: i32, descent: i32, line_gap: i32 };
 
 /// In font units.
-pub fn verticalMetrics(self: TrueType) VerticalMetrics {
+pub fn readVerticalMetrics(self: TrueType) VerticalMetrics {
     var ascent: c_int = 0;
     var descent: c_int = 0;
     var line_gap: c_int = 0;
@@ -65,12 +65,12 @@ pub fn findGlyph(self: TrueType, codepoint: u21) ?Glyph {
 pub const Glyph = struct { index: c_int };
 
 /// In font units.
-pub fn advanceOf(self: TrueType, glyph: Glyph) i32 {
+pub fn measureAdvance(self: TrueType, glyph: Glyph) i32 {
     return egg9_font_advance(self.handle, glyph.index);
 }
 
 /// In font units; 0 for a pair the face does not adjust.
-pub fn kerningOf(self: TrueType, left: Glyph, right: Glyph) i32 {
+pub fn findKerning(self: TrueType, left: Glyph, right: Glyph) i32 {
     return egg9_font_kerning(self.handle, left.index, right.index);
 }
 

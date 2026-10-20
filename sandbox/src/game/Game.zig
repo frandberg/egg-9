@@ -232,7 +232,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     while (drawn.next()) |authored| {
         const transform = authored.transform.*;
         const extras = level.entity(authored.uuid).?;
-        const quad = try engine.renderer2d.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placement(transform));
+        const quad = try engine.renderer2d.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placeAt(transform));
         const role = roleOf(authored.uuid, extras);
         const spin_speed: f32 = if (authored.uuid.eql(tagged.saw)) saw_spin_speed else 0;
         const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = role });
@@ -251,7 +251,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         if (playback) |clock| world.get(handle).?.animation = .{
             .playback = clock,
             .atlas = authored.sprite.ref.atlas,
-            .placement = authored.sprite.placement(transform),
+            .placement = authored.sprite.placeAt(transform),
         };
         const position = transform.xy();
         if (extras.body) |desc| {
@@ -553,7 +553,7 @@ fn drawCounter(self: *Game) !void {
     var buffer: [32]u8 = undefined;
     const counter = try std.fmt.bufPrint(&buffer, "Coins {d}/{d}", .{ self.coins_taken, self.coins_total });
     // The text's origin is its first baseline, so it sits an ascent below the corner's margin.
-    const at = engine.renderer2d.screen.placeAt(try canvas.framebufferSize(), .top_left, .{ .x = 16 * scale, .y = -16 * scale - font.layout.ascent * em });
+    const at = engine.renderer2d.screen.locate(try canvas.framebufferSize(), .top_left, .{ .x = 16 * scale, .y = -16 * scale - font.layout.ascent * em });
     const shadow = 2 * scale;
     for ([_]struct { offset: math.Vec2f, depth: f32, color: math.Color }{
         .{ .offset = .{ .x = shadow, .y = -shadow }, .depth = 0.5, .color = .{ .r = 0, .g = 0, .b = 0, .a = 0.6 } },

@@ -83,12 +83,17 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 ## camera/Orthographic.zig
 
 - **The camera's inverse map is written once: `ndcToWorld(target_size)`**, an affine
-  (`origin + ndc.x·x + ndc.y·y`) that `screenToWorld` applies to a pixel's NDC and the background pass
+  (`origin + ndc.x·x + ndc.y·y`) that `pixelToWorld` applies to a pixel's NDC and the background pass
   pushes to its shader. It was the background pass's own, whose comment called it "the same steps as
-  `screenToWorld`" (root `CLAUDE.md`, Structure: a function lives with the concern it answers).
+  `pixelToWorld`" (root `CLAUDE.md`, Structure: a function lives with the concern it answers).
   `"the NDC map inverts the projection the shader draws with, turned and stretched"` sends NDC points
   through it and back through `viewProjectionMatrix`, a path it shares nothing with; it fails with the
   Y negation dropped or the camera's own scale ignored.
+- **`pixelToWorld` and `worldToPixel`, not "screen" — a rename.** They take a render target's pixels
+  from its top-left, as a target is addressed. They were `screenToWorld`/`worldToScreen` while
+  "screen" meant two other things: the window system's screen coordinates, which must be scaled to
+  pixels first, and the renderer's screen layer, whose pixels count from the bottom-left, y up
+  (`renderer2d.screen`). One word, one meaning.
 - **`Orthographic.Projection` is a union, not a height plus a mode flag**, so each convention
   carries only the parameter it needs and no field is ever meaningless. `fixed_scale` (pixels per
   world unit) keeps things the same size on screen and reveals more or less world on
@@ -521,13 +526,13 @@ keeps one out: it decides something only the app can — which is why there is s
   (defaults 100, Unity's import default, and `linear`; the sandbox's art says 16 and `nearest`). It was `world_per_pixel`, a number every
   caller passed — the game declared it (`game.Art`, since removed), the editor copied it from there to
   draw the scene as the game did — which made one property of the art a contract between programs. On the asset, a
-  sprite (`quadFor`), a tile (`buildQuads`) and a background tile (`Texture.worldSize`) are sized the
+  sprite (`makeQuad`), a tile (`buildQuads`) and a background tile (`Texture.worldSize`) are sized the
   same in every program with nothing to restate, and sampled the same (the sprite pass's filter
   bullet). Checked by the first-frame quad probe: identical, since 1/16 is exact either way, and every
   quad `nearest` once the registry said so.
 - **`engine.renderer2d.sprite` turns a named sprite into something drawable.** `lookup(set, ref)` loads the
   atlas through the set, finds the name and logs an unknown one (the error alone cannot say which);
-  `resolve(set, ref, placement)` is `lookup` plus `quadFor`: size from the **untrimmed** bounds →
+  `resolve(set, ref, placement)` is `lookup` plus `makeQuad`: size from the **untrimmed** bounds →
   `Atlas.Sprite.transform`. `lookup` alone is for what needs a sprite's rects without a quad — the
   sandbox swaps its player's pose by source rect, and used to resolve three whole quads to read
   `.source` off them.
@@ -536,12 +541,12 @@ keeps one out: it decides something only the app can — which is why there is s
     to keep in step. (`engine.renderer2d.sprite.Sprite` is the *authored* component, which names a sprite rather than
     drawing one.) The day a sprite needs more than a quad (animation frames), that is a new type with a
     reason to exist.
-  - `quadFor` is the pure part and is what the unit tests drive, with a hand-built `Atlas.Sprite`;
+  - `makeQuad` is the pure part and is what the unit tests drive, with a hand-built `Atlas.Sprite`;
     `lookup` and `resolve` need a loaded atlas and so a device, and log at `.err` on an unknown name,
     which a unit test cannot (it would fail the test); both compose tested parts — the set's loads and
     `Atlas.find`. The split was checked by a probe diffing the sandbox's first-frame quads: identical.
 - **`renderer2d/sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
-  `placement(transform)` the `Placement` that `sprite.resolve` takes. **Tints are
+  `placeAt(transform)` the `Placement` that `sprite.resolve` takes. **Tints are
   `math.Color` (`engine.math.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
   so a reflected editor knows a colour by its type. The inspector used to guess one from a field called
   `tint` or `color`.
@@ -554,7 +559,7 @@ keeps one out: it decides something only the app can — which is why there is s
   state was `resolveAnimated` here, called by the editor alone; it is the editor's now
   (`SceneDrawing.resolveSprite`), a `Playback` started and advanced by its clock, since drawing an
   authored scene without its game is editor behaviour. **Which frame shows when is the animation's own
-  question** (`Assets.Atlas.Animation.frameAt`, `src/core/CLAUDE.md`), so the clock here is only a
+  question** (`Assets.Atlas.Animation.findFrame`, `src/core/CLAUDE.md`), so the clock here is only a
   clock. A drawable animated sprite is still a quad, re-resolved as its frame changes — the "new type
   with a reason to exist" the next bullet anticipated turned out to be the clock alone.
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus `BoundedString(32)`
@@ -579,7 +584,7 @@ keeps one out: it decides something only the app can — which is why there is s
   here, and it moved to the editor (`editor/src/scene_view/SceneDrawing.zig`): it interprets the scene a second
   time, imitating the game, and its picking, outlining and caching are editor choices. The pieces any
   host shares stay here, per component — `sprite` resolution, `tilemap.buildQuads`/`bodies`/`grid`,
-  `BodyDesc.placed`, `Transform2D.contains`.
+  `BodyDesc.placeAt`, `Transform2D.contains`.
 - **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
   dependent, overshoots past 1) instead of `1 − exp(−rate·dt)`, and bounds that ignore the view's
@@ -593,7 +598,7 @@ keeps one out: it decides something only the app can — which is why there is s
     editor and map. The correction is applied *after* the clamp, so it follows the zoom that happened,
     not the one asked for; the test holds the zoom at the range's top and fails if the order is
     swapped. **`drag`** moves the camera so the world point under one pixel ends under another — the
-    view follows the mouse — through `screenToWorld`, so a turned or scaled camera drags right too.
+    view follows the mouse — through `pixelToWorld`, so a turned or scaled camera drags right too.
 
 ## No game interface — a removal
 
@@ -643,7 +648,7 @@ keeps one out: it decides something only the app can — which is why there is s
   Rotation needs contact *points*, inertia and that re-detection; it comes with all three.
 - **Speculative contacts: chains and fast bodies resolve within the step.** `predictContacts`
   reports every overlap plus every pair close enough to meet within the step (negative `depth`, the
-  gap; `Contact.touching` tells them apart). The solver lets a speculative pair close exactly its gap
+  gap; `Contact.isTouching` tells them apart). The solver lets a speculative pair close exactly its gap
   and no further. Before, touching was not a contact, so a push reached a touching crate a step late —
   which is what made pushing two crates sometimes stick — and a fast body could pass a thin wall
   between steps. `"a push reaches the end of a touching chain in the same step"` and `"a fast dynamic
@@ -682,7 +687,7 @@ keeps one out: it decides something only the app can — which is why there is s
   normal there stopped a sliding crate dead — measured, after exactly one tile. Faces two static
   boxes share (same orientation, coplanar, covering the whole face) are marked internal from the
   broad phase's static pairs each query, and the narrow phase never reports a normal through one
-  (`narrow.separationCulled`); if every candidate face is internal, the unculled answer stands, so a
+  (`narrow.measureSeparationCulled`); if every candidate face is internal, the unculled answer stands, so a
   body buried in a block is still pushed out. No dirty tracking: a static body moved by hand is
   re-examined on the next query. `"a crate sliding across tile seams does not snag on them"` fails
   without it. The box version of Box2D's chain-shape ghost vertices.
@@ -748,7 +753,7 @@ keeps one out: it decides something only the app can — which is why there is s
   fields left out, because `Body` is generic over the app's `User` and an authored component cannot
   be: the file is written before any live handle exists. `World.addFromDesc(desc, position, rotation,
   scale, user)` copies every field by name; its test sets each one away from its default and fails if a
-  field is dropped. **`BodyDesc.placed(position, rotation, scale)`** is the same collider placed —
+  field is dropped. **`BodyDesc.placeAt(position, rotation, scale)`** is the same collider placed —
   what an editor outlines, so the outline is where the body collides; its test compares it with the
   body `addFromDesc` made, and fails if the scale is dropped.
 - **A collider has its own dimensions, never the art's; the entity's authored scale applies — a
@@ -1188,7 +1193,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   unkerned against the last; `left`/`center`/`right` per line; a codepoint the font lacks drawn as
   `?`, counted (`missing`) and measured as drawn, so a centred line with one stays centred; bytes
   that are not UTF-8 refused. Each rule has a test on a font made by hand, inverted.
-- **`quads.zig` places glyphs in the world**: `quadFor` a glyph's quad at a `Placement` — the
+- **`quads.zig` places glyphs in the world**: `makeQuad` a glyph's quad at a `Placement` — the
   transform's turn, scale and mirror applied to where the glyph is as well as to its quad, the em's
   `size` in world units, sampled linearly since the edge is found between texels; `draw` writes a
   string straight to a renderer, immediate and allocating nothing, returning the missing count;

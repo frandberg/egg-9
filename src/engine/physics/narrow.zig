@@ -25,7 +25,7 @@ pub const Manifold = struct {
 /// contact needs positive depth, so two boxes resting edge to edge report nothing — what a resting
 /// stack wants, and the only answer that does not flicker with float noise at exactly zero.
 pub fn collide(a: Placed, b: Placed) ?Manifold {
-    return separation(a, b, 0);
+    return measureSeparation(a, b, 0);
 }
 
 /// Like `collide`, but also reports pairs that are *apart by less than `margin`*, with a negative
@@ -37,15 +37,15 @@ pub fn collide(a: Placed, b: Placed) ?Manifold {
 /// can underestimate a corner-to-corner distance. That direction is conservative — the solver lets
 /// the pair close by at most the reported gap — so it never allows an overlap, only a slightly early
 /// stop, which is the standard speculative trade-off. A `margin` of 0 is `collide`.
-pub fn separation(a: Placed, b: Placed, margin: f32) ?Manifold {
-    return separationCulled(a, b, margin, 0, 0);
+pub fn measureSeparation(a: Placed, b: Placed, margin: f32) ?Manifold {
+    return measureSeparationCulled(a, b, margin, 0, 0);
 }
 
 /// A box's faces, as bits: `+x`, `-x`, `+y`, `-y` in its own frame. A set bit marks an *internal*
 /// face — one flush against a neighbouring static box — which a contact normal must not come from.
 pub const Faces = u4;
 
-/// `separation`, never reporting a contact through an internal face of either box. See `Faces` and
+/// `measureSeparation`, never reporting a contact through an internal face of either box. See `Faces` and
 /// `World`'s internal-face pass.
 ///
 /// **Why.** A floor of separate tiles is one surface to whatever slides on it, but each tile is a box
@@ -54,7 +54,7 @@ pub const Faces = u4;
 /// wall that is not there. These are ghost collisions; culling the faces two tiles share leaves only
 /// the real surface. If every candidate face is internal — a body buried inside a solid block of
 /// tiles — the unculled answer stands, so something always pushes it out.
-pub fn separationCulled(a: Placed, b: Placed, margin: f32, internal_a: Faces, internal_b: Faces) ?Manifold {
+pub fn measureSeparationCulled(a: Placed, b: Placed, margin: f32, internal_a: Faces, internal_b: Faces) ?Manifold {
     return switch (a) {
         .circle => |ca| switch (b) {
             .circle => |cb| circleCircle(ca.center, ca.radius, cb.center, cb.radius, margin),
@@ -254,26 +254,26 @@ test "a diamond off a square's corner is separated by the diamond's own face" {
 
 test "separation reports a gap under the margin, with a negative depth, and nothing beyond it" {
     // Circles 0.5 apart edge to edge.
-    try expectManifold(.{ .x = 1, .y = 0 }, -0.5, separation(testCircle(0, 0, 1), testCircle(2.5, 0, 1), 1));
-    try std.testing.expectEqual(@as(?Manifold, null), separation(testCircle(0, 0, 1), testCircle(2.5, 0, 1), 0.4));
+    try expectManifold(.{ .x = 1, .y = 0 }, -0.5, measureSeparation(testCircle(0, 0, 1), testCircle(2.5, 0, 1), 1));
+    try std.testing.expectEqual(@as(?Manifold, null), measureSeparation(testCircle(0, 0, 1), testCircle(2.5, 0, 1), 0.4));
     // Touching exactly: depth 0 with any margin, still nothing from `collide`.
-    try expectManifold(.{ .x = 1, .y = 0 }, 0, separation(testCircle(0, 0, 1), testCircle(2, 0, 1), 0.1));
+    try expectManifold(.{ .x = 1, .y = 0 }, 0, measureSeparation(testCircle(0, 0, 1), testCircle(2, 0, 1), 0.1));
     try std.testing.expectEqual(@as(?Manifold, null), collide(testCircle(0, 0, 1), testCircle(2, 0, 1)));
 }
 
 test "a circle's gap to a box is measured to the face, or to the corner" {
     // Above the top face (at y = 1) by 0.25: normal straight down into the box.
-    try expectManifold(.{ .x = 0, .y = -1 }, -0.25, separation(testCircle(0, 1.75, 0.5), testBox(0, 0, 1, 1, 0), 1));
+    try expectManifold(.{ .x = 0, .y = -1 }, -0.25, measureSeparation(testCircle(0, 1.75, 0.5), testBox(0, 0, 1, 1, 0), 1));
     // Off the corner (1, 1) diagonally: the closest point is the corner, at distance sqrt(2)·0.5.
     const d = std.math.sqrt1_2;
     // Gap: 0.5·sqrt(2) − 0.5 = 0.2071.
-    try expectManifold(.{ .x = -d, .y = -d }, 0.5 - 0.5 * std.math.sqrt2, separation(testCircle(1.5, 1.5, 0.5), testBox(0, 0, 1, 1, 0), 1));
+    try expectManifold(.{ .x = -d, .y = -d }, 0.5 - 0.5 * std.math.sqrt2, measureSeparation(testCircle(1.5, 1.5, 0.5), testBox(0, 0, 1, 1, 0), 1));
 }
 
 test "two separated boxes report the gap along the separating face" {
     // A to the left, B to the right, faces 0.3 apart.
-    try expectManifold(.{ .x = 1, .y = 0 }, -0.3, separation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.5));
-    try std.testing.expectEqual(@as(?Manifold, null), separation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.2));
+    try expectManifold(.{ .x = 1, .y = 0 }, -0.3, measureSeparation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.5));
+    try std.testing.expectEqual(@as(?Manifold, null), measureSeparation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.2));
 }
 
 test "a contact never comes through an internal face" {
@@ -281,11 +281,11 @@ test "a contact never comes through an internal face" {
     // and a top face at once, and the side face wins the tie — a ghost wall.
     const crate = testBox(0, 0.5, 0.5, 0.5, 0);
     const right_tile = testBox(1, -0.5, 0.5, 0.5, 0);
-    try expectManifold(.{ .x = 1, .y = 0 }, 0, separation(crate, right_tile, 0.1));
+    try expectManifold(.{ .x = 1, .y = 0 }, 0, measureSeparation(crate, right_tile, 0.1));
     // With the tile's left face (-x, bit 1) marked internal, only the top face remains.
-    try expectManifold(.{ .x = 0, .y = -1 }, 0, separationCulled(crate, right_tile, 0.1, 0, 0b0010));
+    try expectManifold(.{ .x = 0, .y = -1 }, 0, measureSeparationCulled(crate, right_tile, 0.1, 0, 0b0010));
     // A circle inside a box nearest an internal face leaves through the other.
     const inside = testCircle(0.45, 0.2, 0.1);
-    try expectManifold(.{ .x = -1, .y = 0 }, 0.15, separation(inside, testBox(0, 0, 0.5, 0.5, 0), 0));
-    try expectManifold(.{ .x = 0, .y = -1 }, 0.4, separationCulled(inside, testBox(0, 0, 0.5, 0.5, 0), 0, 0, 0b0001));
+    try expectManifold(.{ .x = -1, .y = 0 }, 0.15, measureSeparation(inside, testBox(0, 0, 0.5, 0.5, 0), 0));
+    try expectManifold(.{ .x = 0, .y = -1 }, 0.4, measureSeparationCulled(inside, testBox(0, 0, 0.5, 0.5, 0), 0, 0, 0b0001));
 }

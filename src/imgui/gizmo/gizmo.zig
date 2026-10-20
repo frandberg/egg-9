@@ -218,7 +218,7 @@ test "ImGuizmo sees each world point where the engine draws it, under a turned a
     const size = math.Size2Du{ .width = 800, .height = 600 };
     const view = matrices(camera, size);
     for ([_]math.Vec3f{ .{ .x = 3, .y = -1, .z = 0 }, .{ .x = 7, .y = 2, .z = 0.5 }, .{ .x = -2, .y = -4, .z = 1 } }) |point| {
-        const expected = camera.worldToScreen(.{ .x = point.x, .y = point.y }, size);
+        const expected = camera.worldToPixel(.{ .x = point.x, .y = point.y }, size);
         const got = imguizmoScreen(view, point, .{ .x = 800, .y = 600 });
         try std.testing.expectApproxEqAbs(expected.x, got.x, 1e-2);
         try std.testing.expectApproxEqAbs(expected.y, got.y, 1e-2);

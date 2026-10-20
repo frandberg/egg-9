@@ -440,7 +440,7 @@ its registry at run time instead of the build's, and is a listed next step.
   since the renderer draws farthest first; a crate standing on the ground is picked over it at the
   same depth, which `"a sprite is picked over a tilemap at its depth, whichever is walked later"`
   fails without the key. A click in the viewport goes through the image to a target pixel, then
-  `Orthographic.screenToWorld`; outlines go the other way through `worldToScreen` and the image.
+  `Orthographic.pixelToWorld`; outlines go the other way through `worldToPixel` and the image.
 - **It owns its `Renderer2D`, which draws into the viewport's target**; the window and surface are
   its declared canvas's, made by the runtime.
 - **The editor opens framed on the scene** (`scene_view/framing.zig`): once the viewport has a size and the

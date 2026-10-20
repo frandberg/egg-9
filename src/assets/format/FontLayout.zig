@@ -56,7 +56,7 @@ ascent: f32,
 descent: f32,
 /// Sorted by codepoint, each once: `find` searches them.
 glyphs: []const Glyph,
-/// Sorted by `left` then `right`, each pair once, none of zero: `kerningOf` searches them.
+/// Sorted by `left` then `right`, each pair once, none of zero: `findKerning` searches them.
 kerning: []const Pair = &.{},
 
 /// Every string and slice is owned by `allocator` — pass an arena.
@@ -78,7 +78,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !FontLayout {
 
 pub fn validate(self: FontLayout) !void {
     if (self.page.len == 0) return error.FontMissingPage;
-    if (!pages.staysBeside(self.page)) return error.FontPageEscapesLayout;
+    if (!pages.isBeside(self.page)) return error.FontPageEscapesLayout;
     if (self.page_size.w == 0 or self.page_size.h == 0) return error.FontEmptyPage;
     if (self.bake_size == 0 or self.distance_range == 0) return error.FontBakeInvalid;
     if (!isFinite(self.ascent) or !isFinite(self.descent) or !(self.line_height > 0) or !isFinite(self.line_height)) return error.FontMetricsInvalid;
@@ -119,7 +119,7 @@ pub fn find(self: FontLayout, codepoint: u21) ?*const Glyph {
 
 /// How much closer (negative) or further apart `right` sits after `left` than their advances say, in
 /// em: 0 for a pair the font does not adjust.
-pub fn kerningOf(self: FontLayout, left: u21, right: u21) f32 {
+pub fn findKerning(self: FontLayout, left: u21, right: u21) f32 {
     const key: Pair = .{ .left = left, .right = right, .advance = 0 };
     const index = std.sort.binarySearch(Pair, self.kerning, key, struct {
         fn order(wanted: Pair, pair: Pair) std.math.Order {
@@ -139,7 +139,7 @@ pub fn countMipLevels(self: FontLayout, full: u32) u32 {
         const a_ink = a.ink orelse continue;
         for (self.glyphs[i + 1 ..]) |b| {
             const b_ink = b.ink orelse continue;
-            const between = pages.separation(a_ink.rect, b_ink.rect) + self.distance_range;
+            const between = pages.measureGap(a_ink.rect, b_ink.rect) + self.distance_range;
             gap = if (gap) |smallest| @min(smallest, between) else between;
         }
     }
@@ -221,8 +221,8 @@ test "glyphs and pairs are found by binary search, and an absent pair kerns noth
     try std.testing.expectEqual(@as(f32, 0.6), layout.find('V').?.advance);
     try std.testing.expectEqual(@as(u21, ' '), layout.find(' ').?.codepoint);
     try std.testing.expectEqual(@as(?*const Glyph, null), layout.find('B'));
-    try std.testing.expectEqual(@as(f32, -0.08), layout.kerningOf('A', 'V'));
-    try std.testing.expectEqual(@as(f32, 0), layout.kerningOf('V', 'A'));
+    try std.testing.expectEqual(@as(f32, -0.08), layout.findKerning('A', 'V'));
+    try std.testing.expectEqual(@as(f32, 0), layout.findKerning('V', 'A'));
 }
 
 test "an inconsistent font layout is refused" {

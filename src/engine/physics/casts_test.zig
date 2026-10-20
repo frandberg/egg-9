@@ -193,7 +193,7 @@ fn checkCastAgainstStepping(seed: u64) !void {
         const met = world.get(found.body).?;
         const theirs = physics.Placed.place(met.collider, met.position, met.rotation);
         // Touching: within the tolerance of it either way.
-        const contact = narrow.separation(at, theirs, tolerance) orelse return error.TestCastNotTouching;
+        const contact = narrow.measureSeparation(at, theirs, tolerance) orelse return error.TestCastNotTouching;
         try std.testing.expect(contact.depth <= tolerance);
     }
     // The walk up to where the cast stopped, short of it by the tolerance: no overlap anywhere.

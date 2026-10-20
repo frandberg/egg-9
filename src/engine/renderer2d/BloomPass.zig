@@ -22,7 +22,7 @@ const BloomPass = @This();
 
 /// At most this many halvings, and none smaller than a pixel: past six the spread is wider than any
 /// glow wants, and the levels cost nothing to stop at.
-pub const max_levels = 6;
+const max_levels = 6;
 
 /// One level of the chain: an fp16 image, half the size of the one above it.
 const Level = struct {
@@ -87,7 +87,7 @@ pub fn deinit(self: *BloomPass) void {
 
 /// How many levels a scene of `size` gets: a halving for each power of two its shorter side has, up to
 /// `max_levels`, and at least one.
-pub fn countLevels(size: math.Size2Du) u32 {
+fn countBloomLevels(size: math.Size2Du) u32 {
     const shorter = @min(size.width, size.height);
     if (shorter < 2) return 1;
     return @min(max_levels, std.math.log2_int(u32, shorter));
@@ -96,7 +96,7 @@ pub fn countLevels(size: math.Size2Du) u32 {
 /// Bloom `scene` — lit by `light` through its mask when it is lit — keeping what is above `threshold`,
 /// and return the level the post pass adds: the chain's top, half the scene's size.
 pub fn render(self: *BloomPass, frame: Frame, scene: SceneImages, light: ?Gpu.OffscreenTarget.Handle, threshold: f32) !Gpu.OffscreenTarget.Handle {
-    const levels = try self.levelsFor(scene.size);
+    const levels = try self.fitLevels(scene.size);
     const cmd_buffer = try frame.commandBuffer();
     const sampler_index = try self.gpu.samplerIndex(self.sampler);
 
@@ -118,7 +118,7 @@ pub fn render(self: *BloomPass, frame: Frame, scene: SceneImages, light: ?Gpu.Of
         const params: Params = .{
             .source_index = try cmd_buffer.offscreenTextureIndex(source),
             .sampler_index = sampler_index,
-            .texel = texelOf(source_size),
+            .texel = measureTexel(source_size),
             .first = @intFromBool(first),
             .lit = @intFromBool(first and light != null),
             .light_index = if (first and light != null) try cmd_buffer.offscreenTextureIndex(light.?) else 0,
@@ -145,7 +145,7 @@ pub fn render(self: *BloomPass, frame: Frame, scene: SceneImages, light: ?Gpu.Of
         const params: Params = .{
             .source_index = try cmd_buffer.offscreenTextureIndex(source.target),
             .sampler_index = sampler_index,
-            .texel = texelOf(source.size),
+            .texel = measureTexel(source.size),
             .first = 0,
             .lit = 0,
             .light_index = 0,
@@ -158,20 +158,20 @@ pub fn render(self: *BloomPass, frame: Frame, scene: SceneImages, light: ?Gpu.Of
     return levels[0].target;
 }
 
-fn texelOf(size: math.Size2Du) [2]f32 {
+fn measureTexel(size: math.Size2Du) [2]f32 {
     return .{ 1 / @as(f32, @floatFromInt(size.width)), 1 / @as(f32, @floatFromInt(size.height)) };
 }
 
 /// The chain for a scene of `size`, remade when the size changes — the new before the old goes, as
 /// the scene images are.
-fn levelsFor(self: *BloomPass, size: math.Size2Du) ![]const Level {
+fn fitLevels(self: *BloomPass, size: math.Size2Du) ![]const Level {
     if (self.levels.items.len != 0 and self.levels_size.eql(size)) return self.levels.items;
     var made: std.ArrayList(Level) = .empty;
     errdefer {
         for (made.items) |level| self.gpu.destroyOffscreenTarget(level.target);
         made.deinit(self.allocator);
     }
-    for (1..countLevels(size) + 1) |level| {
+    for (1..countBloomLevels(size) + 1) |level| {
         const level_size = Gpu.Texture.computeLevelSize(size, @intCast(level));
         const target = try self.gpu.createOffscreenTarget(.{ .size = level_size, .format = .{ .color = LightPass.image_format }, .sampled = true });
         made.append(self.allocator, .{ .target = target, .size = level_size }) catch |err| {
@@ -192,8 +192,8 @@ fn destroyLevels(self: *BloomPass) void {
 }
 
 test "a chain has a level for each halving of the shorter side, up to six, and at least one" {
-    try std.testing.expectEqual(@as(u32, 4), countLevels(.{ .width = 32, .height = 16 }));
-    try std.testing.expectEqual(@as(u32, 6), countLevels(.{ .width = 1920, .height = 1080 }));
-    try std.testing.expectEqual(@as(u32, 1), countLevels(.{ .width = 1, .height = 1 }));
-    try std.testing.expectEqual(@as(u32, 1), countLevels(.{ .width = 3, .height = 2 }));
+    try std.testing.expectEqual(@as(u32, 4), countBloomLevels(.{ .width = 32, .height = 16 }));
+    try std.testing.expectEqual(@as(u32, 6), countBloomLevels(.{ .width = 1920, .height = 1080 }));
+    try std.testing.expectEqual(@as(u32, 1), countBloomLevels(.{ .width = 1, .height = 1 }));
+    try std.testing.expectEqual(@as(u32, 1), countBloomLevels(.{ .width = 3, .height = 2 }));
 }

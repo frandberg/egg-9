@@ -71,7 +71,7 @@ fn expectApart(packing: Packing, spacing: u32) !void {
     for (packing.rects, 0..) |a, i| {
         try std.testing.expect(a.x + a.w <= packing.page.w and a.y + a.h <= packing.page.h);
         for (packing.rects[i + 1 ..]) |b| {
-            try std.testing.expect(asset.pages.separation(a, b) >= spacing);
+            try std.testing.expect(asset.pages.measureGap(a, b) >= spacing);
         }
     }
 }

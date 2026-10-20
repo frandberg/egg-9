@@ -145,7 +145,7 @@ pub fn World(comptime User: type) type {
 
             /// Whether the pair actually overlaps, rather than being a speculative contact — close
             /// enough that it could meet within the step. An app reacting to touches filters on this.
-            pub fn touching(self: Contact) bool {
+            pub fn isTouching(self: Contact) bool {
                 return self.depth > 0;
             }
         };
@@ -368,7 +368,7 @@ pub fn World(comptime User: type) type {
                     0
                 else
                     self.speculative_margin + (Vector.length(a.velocity) + Vector.length(b.velocity)) * horizon;
-                const manifold = narrow.separationCulled(
+                const manifold = narrow.measureSeparationCulled(
                     self.placed.items[pair.a],
                     self.placed.items[pair.b],
                     margin,
@@ -394,7 +394,7 @@ pub fn World(comptime User: type) type {
         /// side as much as its top — a *ghost collision* that stops a sliding crate dead. A face is
         /// internal when another static box of the same orientation has the opposite face in the same
         /// plane and covers its whole span; the narrow phase then never reports a normal through it
-        /// (`narrow.separationCulled`). The box version of Box2D's chain-shape ghost vertices.
+        /// (`narrow.measureSeparationCulled`). The box version of Box2D's chain-shape ghost vertices.
         ///
         /// Found from the static–static pairs the broad phase already reports — it is inclusive on
         /// touching edges, so flush neighbours are always a pair — so it needs no index of its own and
@@ -438,7 +438,7 @@ pub fn World(comptime User: type) type {
         }
 
         /// Advance the world by `dt` seconds: `predictContacts`, then `solve`. Returns this step's
-        /// contacts — sensors, speculative pairs and one-way passes included; `Contact.touching`
+        /// contacts — sensors, speculative pairs and one-way passes included; `Contact.isTouching`
         /// tells the overlaps apart — valid until the next call.
         pub fn step(self: *Self, dt: f32) ![]Contact {
             const contacts = try self.predictContacts(dt);
@@ -768,8 +768,8 @@ pub fn World(comptime User: type) type {
         /// a line of sight, the ground below a foot, what a shot hits. A body the ray starts inside is
         /// met at 0, along its nearest way out. Two met at one fraction: the lower handle.
         pub fn castRay(self: *const Self, origin: Vec2f, translation: Vec2f, filter: QueryFilter) ?RayHit {
-            const found = self.findFirstHit(.of(.fromPoint(origin), translation), filter, null) orelse return null;
-            return rayHit(found, origin, translation);
+            const found = self.findFirstHit(.init(.fromPoint(origin), translation), filter, null) orelse return null;
+            return makeRayHit(found, origin, translation);
         }
 
         /// Append to `hits` every body the ray meets, nearest first — ties in handle order — of those
@@ -777,11 +777,11 @@ pub fn World(comptime User: type) type {
         /// built with.
         pub fn castRayAll(self: *const Self, allocator: std.mem.Allocator, origin: Vec2f, translation: Vec2f, filter: QueryFilter, hits: *std.ArrayList(RayHit)) !void {
             const first = hits.items.len;
-            const ray = Sweep.of(.fromPoint(origin), translation);
+            const ray = Sweep.init(.fromPoint(origin), translation);
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const found = castAgainst(ray, filter, null, entry) orelse continue;
-                try hits.append(allocator, rayHit(found, origin, translation));
+                try hits.append(allocator, makeRayHit(found, origin, translation));
             }
             // Stable, so equal fractions keep the iterator's handle order.
             std.mem.sort(RayHit, hits.items[first..], {}, struct {
@@ -796,8 +796,8 @@ pub fn World(comptime User: type) type {
         /// thrown thing lands. Exact for motion without turning (`casts.zig`). A body the shape starts
         /// overlapping is met at 0, along the way out.
         pub fn castShape(self: *const Self, collider: shapes.Collider, position: Vec2f, rotation: f32, translation: Vec2f, filter: QueryFilter) ?ShapeHit {
-            const found = self.findFirstHit(.of(shapes.Placed.place(collider, position, rotation), translation), filter, null) orelse return null;
-            return shapeHit(found, position, translation);
+            const found = self.findFirstHit(.init(shapes.Placed.place(collider, position, rotation), translation), filter, null) orelse return null;
+            return makeShapeHit(found, position, translation);
         }
 
         /// `castShape` with a body's own shape from where it is, meeting only what the body collides
@@ -806,8 +806,8 @@ pub fn World(comptime User: type) type {
         pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec2f, filter: QueryFilter) !?ShapeHit {
             const body = self.bodies.get(handle) orelse return error.StaleBodyHandle;
             const mover = body.placed();
-            const found = self.findFirstHit(.of(mover, translation), filter, .{ .handle = handle, .body = body.* }) orelse return null;
-            return shapeHit(found, body.position, translation);
+            const found = self.findFirstHit(.init(mover, translation), filter, .{ .handle = handle, .body = body.* }) orelse return null;
+            return makeShapeHit(found, body.position, translation);
         }
 
         /// Append to `hits` every body whose bounds overlap `rect`, of those `filter` admits, in handle
@@ -841,7 +841,7 @@ pub fn World(comptime User: type) type {
         /// The body a cast is made as, by `castBody`: itself excluded, and its layers applied.
         const Caster = struct { handle: BodyHandle, body: Body };
 
-        const Found = struct { handle: BodyHandle, user: User, cast: casts.Cast };
+        const BodyCast = struct { handle: BodyHandle, user: User, cast: casts.Cast };
 
         /// A shape and its motion, with the box it covers on the way: what nothing outside of can be
         /// met, checked before the exact cast.
@@ -850,7 +850,7 @@ pub fn World(comptime User: type) type {
             translation: Vec2f,
             covered: math.AABB2f,
 
-            fn of(mover: shapes.Placed, translation: Vec2f) Sweep {
+            fn init(mover: shapes.Placed, translation: Vec2f) Sweep {
                 const start = mover.bounds();
                 return .{ .mover = mover, .translation = translation, .covered = .{
                     .min = .{ .x = start.min.x + @min(translation.x, 0), .y = start.min.y + @min(translation.y, 0) },
@@ -861,8 +861,8 @@ pub fn World(comptime User: type) type {
 
         /// The earliest hit over every body, the lower handle on a tie. Every body, in handle order: a
         /// level-sized world is cheap, and a broad-phase query is the change for a large one.
-        fn findFirstHit(self: *const Self, sweep: Sweep, filter: QueryFilter, caster: ?Caster) ?Found {
-            var best: ?Found = null;
+        fn findFirstHit(self: *const Self, sweep: Sweep, filter: QueryFilter, caster: ?Caster) ?BodyCast {
+            var best: ?BodyCast = null;
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const found = castAgainst(sweep, filter, caster, entry) orelse continue;
@@ -872,7 +872,7 @@ pub fn World(comptime User: type) type {
         }
 
         /// A sweep cast against one body, if the filter and the caster's layers let it be met.
-        fn castAgainst(sweep: Sweep, filter: QueryFilter, caster: ?Caster, entry: Bodies.ConstEntry) ?Found {
+        fn castAgainst(sweep: Sweep, filter: QueryFilter, caster: ?Caster, entry: Bodies.ConstEntry) ?BodyCast {
             const mover = sweep.mover;
             const other = entry.value;
             if (!filter.admits(entry.handle, other.layer, other.sensor)) return null;
@@ -892,7 +892,7 @@ pub fn World(comptime User: type) type {
             return .{ .handle = entry.handle, .user = other.user, .cast = hit };
         }
 
-        fn rayHit(found: Found, origin: Vec2f, translation: Vec2f) RayHit {
+        fn makeRayHit(found: BodyCast, origin: Vec2f, translation: Vec2f) RayHit {
             return .{
                 .body = found.handle,
                 .user = found.user,
@@ -902,7 +902,7 @@ pub fn World(comptime User: type) type {
             };
         }
 
-        fn shapeHit(found: Found, position: Vec2f, translation: Vec2f) ShapeHit {
+        fn makeShapeHit(found: BodyCast, position: Vec2f, translation: Vec2f) ShapeHit {
             return .{
                 .body = found.handle,
                 .user = found.user,
@@ -1004,7 +1004,7 @@ test "a description placed is where the body made from it collides" {
     const entity_scale = Vec2f{ .x = -2, .y = 1.5 };
     const handle = try world.addFromDesc(desc, position, 0.3, entity_scale, 7);
     const body = world.get(handle).?;
-    try std.testing.expectEqual(body.placed(), desc.placed(position, 0.3, entity_scale));
+    try std.testing.expectEqual(body.placed(), desc.placeAt(position, 0.3, entity_scale));
 }
 
 test "layers filter symmetrically" {

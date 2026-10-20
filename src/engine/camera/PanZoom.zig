@@ -71,7 +71,7 @@ pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void
         panned.translation.y += intent.pan.y * self.pan_speed * dt;
         camera.setTransform(panned);
     }
-    const anchored = if (intent.anchor) |anchor| camera.screenToWorld(anchor.pixel, anchor.target_size) else null;
+    const anchored = if (intent.anchor) |anchor| camera.pixelToWorld(anchor.pixel, anchor.target_size) else null;
     if (intent.scroll != 0) {
         // `pow`, not `1 + scroll * speed`: scroll is summed over the frame, and the linear form gave a
         // factor of 0 at four notches out and negative past it — a zero or negative scale that
@@ -85,7 +85,7 @@ pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void
     // After the clamp, so the correction is for the zoom that actually happened: move the camera by
     // however far the anchored world point drifted from under its pixel.
     if (intent.anchor) |anchor| {
-        const drifted = camera.screenToWorld(anchor.pixel, anchor.target_size);
+        const drifted = camera.pixelToWorld(anchor.pixel, anchor.target_size);
         var moved = camera.transform();
         moved.translation.x += anchored.?.x - drifted.x;
         moved.translation.y += anchored.?.y - drifted.y;
@@ -96,8 +96,8 @@ pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void
 /// Move `camera` so the world point that was under pixel `from` is under pixel `to` — dragging the view
 /// with the mouse, the world following the cursor. Pixels on a target of `target_size`.
 pub fn drag(camera: *Orthographic, from: math.Vec2f, to: math.Vec2f, target_size: math.Size2Du) void {
-    const grabbed = camera.screenToWorld(from, target_size);
-    const now = camera.screenToWorld(to, target_size);
+    const grabbed = camera.pixelToWorld(from, target_size);
+    const now = camera.pixelToWorld(to, target_size);
     var moved = camera.transform();
     moved.translation.x += grabbed.x - now.x;
     moved.translation.y += grabbed.y - now.y;
@@ -152,12 +152,12 @@ test "zooming about an anchor keeps the world point under it in place" {
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100 } });
     const size = math.Size2Du{ .width = 800, .height = 600 };
     const anchor = PanZoom.Anchor{ .pixel = .{ .x = 700, .y = 100 }, .target_size = size };
-    const before = camera.screenToWorld(anchor.pixel, size);
+    const before = camera.pixelToWorld(anchor.pixel, size);
 
     // Held at the range's top, so the correction has to follow the clamped zoom, not the asked-for one.
     (PanZoom{ .zoom_range = .{ 50, 140 } }).apply(&camera, .{ .scroll = 3, .anchor = anchor }, 0);
     try std.testing.expectEqual(@as(f32, 140), camera.zoomScalar());
-    const after = camera.screenToWorld(anchor.pixel, size);
+    const after = camera.pixelToWorld(anchor.pixel, size);
     try std.testing.expectApproxEqAbs(before.x, after.x, 1e-4);
     try std.testing.expectApproxEqAbs(before.y, after.y, 1e-4);
 }
@@ -167,9 +167,9 @@ test "dragging carries the world point under the cursor along with it" {
     const size = math.Size2Du{ .width = 640, .height = 480 };
     const from = math.Vec2f{ .x = 100, .y = 400 };
     const to = math.Vec2f{ .x = 350, .y = 120 };
-    const grabbed = camera.screenToWorld(from, size);
+    const grabbed = camera.pixelToWorld(from, size);
     PanZoom.drag(&camera, from, to, size);
-    const under = camera.screenToWorld(to, size);
+    const under = camera.pixelToWorld(to, size);
     try std.testing.expectApproxEqAbs(grabbed.x, under.x, 1e-4);
     try std.testing.expectApproxEqAbs(grabbed.y, under.y, 1e-4);
 }

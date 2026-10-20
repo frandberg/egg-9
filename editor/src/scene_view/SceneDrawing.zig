@@ -7,7 +7,7 @@
 //! scene a second time, imitating the game's interpretation, and the picking, outlining and caching on
 //! top are editor choices; nothing a game does needs it. It is built on the per-component engine
 //! functions every host shares — `renderer2d.sprite` resolution, `renderer2d.tilemap.buildQuads`,
-//! `renderer2d.text.buildQuads`, `physics.tilemap.bodies`, `math.Grid`, `BodyDesc.placed`.
+//! `renderer2d.text.buildQuads`, `physics.tilemap.bodies`, `math.Grid`, `BodyDesc.placeAt`.
 //!
 //! **Stacked as a game stacks them, with nothing to imitate.** Which of two things at one depth is on
 //! top is the renderer's key (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below
@@ -191,7 +191,7 @@ pub fn resolveSprite(self: *const SceneDrawing, of: *const Scene, assets: *Asset
     const entity = of.entity(uuid) orelse return error.UnknownEntity;
     const transform = entity.transform orelse return error.NoTransform;
     const authored = entity.sprite orelse return error.NoSprite;
-    const placement = authored.placement(transform);
+    const placement = authored.placeAt(transform);
     const animation = entity.animation orelse return sprites.resolve(assets, authored.ref, placement);
     var playback = sprites.lookupAnimation(assets, authored.ref, animation) catch |err| switch (err) {
         error.UnknownAtlasAnimation => return sprites.resolve(assets, authored.ref, placement),
@@ -250,7 +250,7 @@ pub fn resolveWriting(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, 
 
 fn buildWriting(self: *SceneDrawing, writing: *Writing, assets: *AssetSet) !void {
     const font = try assets.loadFont(writing.component.font);
-    const placement = writing.component.placement(writing.transform);
+    const placement = writing.component.placeAt(writing.transform);
     writing.bounds = try texts.measureBounds(font, writing.component.string.text(), placement);
     writing.quads = try texts.buildQuads(self.allocator, assets, writing.component, writing.transform);
 }
@@ -279,7 +279,7 @@ fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet)
     const bodies = try physics.tilemap.bodies(self.allocator, map, tile_bodies.component, tile_bodies.transform.grid(map.cell_size));
     defer self.allocator.free(bodies);
     tile_bodies.bodies = try self.allocator.alloc(physics.Placed, bodies.len);
-    for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placed(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);
+    for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placeAt(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);
 }
 
 /// Why an entity's tilemap or text drew nothing, if it did not. A sprite is resolved each frame
@@ -371,7 +371,7 @@ pub fn appendColliders(self: *SceneDrawing, of: *const Scene, assets: *AssetSet,
     const entity = of.entity(uuid) orelse return;
     const transform = entity.transform orelse return;
     if (entity.body) |desc| {
-        try out.append(self.allocator, desc.placed(transform.xy(), transform.rotation, transform.scale));
+        try out.append(self.allocator, desc.placeAt(transform.xy(), transform.rotation, transform.scale));
     }
     if (entity.tilemap_collider != null) {
         const tile_bodies = self.resolveTileBodies(of, assets, uuid) catch return;

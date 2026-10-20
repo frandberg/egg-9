@@ -59,11 +59,11 @@ pub const Layout = struct {
                 self.at_line_start = true;
                 continue;
             }
-            const found = self.font.glyph(codepoint) orelse fallback: {
+            const found = self.font.findGlyph(codepoint) orelse fallback: {
                 self.missing += 1;
-                break :fallback self.font.glyph(fallback) orelse continue;
+                break :fallback self.font.findGlyph(fallback) orelse continue;
             };
-            if (self.previous) |previous| self.pen.x += self.font.kerningOf(previous, codepoint);
+            if (self.previous) |previous| self.pen.x += self.font.findKerning(previous, codepoint);
             self.previous = codepoint;
             const origin = self.pen;
             self.pen.x += found.advance;
@@ -98,9 +98,9 @@ fn measureLineWidth(font: Font, codepoints: *std.unicode.Utf8Iterator) f32 {
     var previous: ?u21 = null;
     while (codepoints.nextCodepoint()) |codepoint| {
         if (codepoint == '\n') break;
-        const drawn = if (font.glyph(codepoint) != null) codepoint else fallback;
-        const found = font.glyph(drawn) orelse continue;
-        if (previous) |before| width += font.kerningOf(before, codepoint);
+        const drawn = if (font.findGlyph(codepoint) != null) codepoint else fallback;
+        const found = font.findGlyph(drawn) orelse continue;
+        if (previous) |before| width += font.findKerning(before, codepoint);
         previous = codepoint;
         width += found.advance;
     }

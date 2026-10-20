@@ -35,7 +35,7 @@ pub const Placement = struct {
 };
 
 /// The quad that draws `glyph` from `page` at `placement`. The pure half of `draw`.
-pub fn quadFor(page: core.Gpu.Texture.Handle, glyph: layout.Glyph, placement: Placement) Renderer2D.Quad {
+pub fn makeQuad(page: core.Gpu.Texture.Handle, glyph: layout.Glyph, placement: Placement) Renderer2D.Quad {
     const centre: math.Vec2f = .{
         .x = (glyph.plane.min.x + glyph.plane.max.x) / 2 * placement.size,
         .y = (glyph.plane.min.y + glyph.plane.max.y) / 2 * placement.size,
@@ -66,8 +66,8 @@ pub fn quadFor(page: core.Gpu.Texture.Handle, glyph: layout.Glyph, placement: Pl
 pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, placement: Placement) !usize {
     var laid = try layout.Layout.init(font, string, placement.alignment);
     while (laid.next()) |glyph| switch (placement.layer) {
-        .world => try renderer.draw(quadFor(font.page, glyph, placement)),
-        .screen => try renderer.drawScreen(quadFor(font.page, glyph, placement)),
+        .world => try renderer.draw(makeQuad(font.page, glyph, placement)),
+        .screen => try renderer.drawScreen(makeQuad(font.page, glyph, placement)),
     };
     return laid.missing;
 }
@@ -77,11 +77,11 @@ pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, p
 /// are logged once here, rather than every frame they are drawn.
 pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, transform: Transform) ![]Renderer2D.Quad {
     const font = try set.loadFont(text.font);
-    const placement = text.placement(transform);
+    const placement = text.placeAt(transform);
     var quads: std.ArrayList(Renderer2D.Quad) = .empty;
     errdefer quads.deinit(allocator);
     var laid = try layout.Layout.init(font, text.string.text(), placement.alignment);
-    while (laid.next()) |glyph| try quads.append(allocator, quadFor(font.page, glyph, placement));
+    while (laid.next()) |glyph| try quads.append(allocator, makeQuad(font.page, glyph, placement));
     if (laid.missing > 0) log.warn("font {f} has no glyph for {d} of the codepoints in \"{s}\"; drawn as '?'", .{ text.font, laid.missing, text.string.text() });
     return quads.toOwnedSlice(allocator);
 }
@@ -93,7 +93,7 @@ pub fn measureBounds(font: core.Assets.Font, string: []const u8, placement: Plac
     const em = try layout.measureBounds(font, string, placement.alignment);
     if (em.isEmpty()) return null;
     // The em box placed as a glyph's plane is: it is one, for the whole string.
-    return quadFor(font.page, .{ .plane = em, .uv = undefined }, placement).transform;
+    return makeQuad(font.page, .{ .plane = em, .uv = undefined }, placement).transform;
 }
 
 test "a glyph's quad is its plane, sized by the em and placed, turned and scaled by the transform" {
@@ -102,7 +102,7 @@ test "a glyph's quad is its plane, sized by the em and placed, turned and scaled
     _ = laid.next().?;
     // The second A: plane (0.5, 0)..(1.0, 0.7) em.
     const glyph = laid.next().?;
-    const quad = quadFor(font.page, glyph, .{
+    const quad = makeQuad(font.page, glyph, .{
         .transform = .{ .translation = .{ .x = 10, .y = 20, .z = 0.3 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 2 } },
         .size = 2,
     });
@@ -122,7 +122,7 @@ test "a mirrored transform mirrors where each glyph goes, not only how it is dra
     const font = layout.testing.font();
     var laid = try layout.Layout.init(font, "AA", .left);
     _ = laid.next().?;
-    const quad = quadFor(font.page, laid.next().?, .{ .transform = .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -1, .y = 1 } } });
+    const quad = makeQuad(font.page, laid.next().?, .{ .transform = .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -1, .y = 1 } } });
     try std.testing.expectApproxEqAbs(@as(f32, -0.75), quad.transform.translation.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, -0.5), quad.transform.scale.x, 1e-6);
 }

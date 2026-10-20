@@ -182,7 +182,7 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         self.lights.discard();
         return;
     }
-    const scene = try self.sceneAt(size);
+    const scene = try self.fitScene(size);
 
     // Each records its own command buffer, and the order is the dependency: the sprites composite
     // over the background, the lights and bloom read the scene, the post pass samples them all, and
@@ -198,7 +198,7 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
     });
     // Lit, the scene is multiplied by a light image the post pass samples; unlit, there is none.
     const light: ?Gpu.OffscreenTarget.Handle = if (self.environment.ambient) |ambient| lit: {
-        const image = try self.lightImageAt(size);
+        const image = try self.fitLightImage(size);
         try self.lights.render(frame, camera, image, size, ambient);
         break :lit image;
     } else unlit: {
@@ -230,7 +230,7 @@ const LightImage = struct {
 };
 
 /// The light image at `size`, made or remade as the scene images are.
-fn lightImageAt(self: *Renderer2D, size: math.Size2Du) !Gpu.OffscreenTarget.Handle {
+fn fitLightImage(self: *Renderer2D, size: math.Size2Du) !Gpu.OffscreenTarget.Handle {
     if (self.light_image) |image| {
         if (image.size.eql(size)) return image.target;
     }
@@ -245,7 +245,7 @@ fn lightImageAt(self: *Renderer2D, size: math.Size2Du) !Gpu.OffscreenTarget.Hand
 /// The replacements are built before the old ones are destroyed, so a failure leaves the renderer
 /// able to draw at the old size. Destroying waits for the device (frames in flight still read the
 /// old images), which is affordable because sizes change on a resize, not per frame.
-fn sceneAt(self: *Renderer2D, size: math.Size2Du) !SceneImages {
+fn fitScene(self: *Renderer2D, size: math.Size2Du) !SceneImages {
     if (self.scene) |scene| {
         if (scene.size.eql(size)) return scene;
     }

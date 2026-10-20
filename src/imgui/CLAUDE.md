@@ -160,7 +160,7 @@ first user; any app may import it.
     and moves the eye one unit behind the camera's plane with the projection compensating, because
     ImGuizmo divides by the eye-to-entity vector and an entity exactly under the camera at its depth
     made that zero. The test runs world points through ImGuizmo's own screen mapping, written out from
-    its source, and compares them with `camera.worldToScreen` under a turned, zoomed camera; it fails
+    its source, and compares them with `camera.worldToPixel` under a turned, zoomed camera; it fails
     without the unflip.
 - **The API is `dear_imgui_zig`'s generated Zig bindings**, exported as `imgui_integration.ig`:
   `ig.begin`, `ig.text`, typed `ig.Key`/`ig.MouseCursor`, packed-struct flags (`.{ .default_open =

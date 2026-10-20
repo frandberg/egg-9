@@ -35,8 +35,8 @@ pub fn bake(allocator: std.mem.Allocator, ttf: []const u8, metadata: asset.font.
     const face = try TrueType.open(ttf);
     defer face.close();
 
-    const em = face.scaleForEm(1);
-    const bake_scale = face.scaleForEm(@floatFromInt(metadata.bake_size));
+    const em = face.computeEmScale(1);
+    const bake_scale = face.computeEmScale(@floatFromInt(metadata.bake_size));
     const padding = metadata.distance_range / 2;
     const bake_size: f32 = @floatFromInt(metadata.bake_size);
 
@@ -50,7 +50,7 @@ pub fn bake(allocator: std.mem.Allocator, ttf: []const u8, metadata: asset.font.
             try entries.append(allocator, .{
                 .codepoint = codepoint,
                 .glyph = glyph,
-                .advance = @as(f32, @floatFromInt(face.advanceOf(glyph))) * em,
+                .advance = @as(f32, @floatFromInt(face.measureAdvance(glyph))) * em,
                 .field = face.renderField(glyph, bake_scale, padding, onedge),
             });
         }
@@ -103,12 +103,12 @@ pub fn bake(allocator: std.mem.Allocator, ttf: []const u8, metadata: asset.font.
         const adjust = if (kern_lookups.len > 0)
             try gpos.findPairAdjustment(gpos_table.?, kern_lookups, glyphId(left.glyph), glyphId(right.glyph))
         else
-            face.kerningOf(left.glyph, right.glyph);
+            face.findKerning(left.glyph, right.glyph);
         if (adjust == 0) continue;
         try kerning.append(allocator, .{ .left = left.codepoint, .right = right.codepoint, .advance = @as(f32, @floatFromInt(adjust)) * em });
     };
 
-    const vertical = face.verticalMetrics();
+    const vertical = face.readVerticalMetrics();
     const ascent = @as(f32, @floatFromInt(vertical.ascent)) * em;
     const descent = @as(f32, @floatFromInt(vertical.descent)) * em;
     const layout: FontLayout = .{
