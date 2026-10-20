@@ -96,7 +96,7 @@ pub fn toolbar(self: *Application) void {
 
 /// A toolbar button for a mode, drawn pressed while it is the current one.
 fn modeButton(label: [:0]const u8, on: bool) bool {
-    if (on) ig.pushStyleColorImVec4(.button, ig.getStyle().?.colors[@intFromEnum(ig.Col.button_active)]);
+    if (on) ig.pushStyleColorImVec4(.button, ig.getStyle().?.colors[@backingInt(ig.Col.button_active)]);
     defer if (on) ig.popStyleColor();
     return ig.button(label);
 }
@@ -166,29 +166,29 @@ pub fn statusBar(self: *Application) void {
 /// while the game plays, when the keys are the game's; the play keys and Save always work.
 fn shortcuts(self: *Application) !void {
     const global: ig.InputFlags = .{ .route_global = true };
-    const ctrl = @intFromEnum(ig.Key.mod_ctrl);
-    const shift = @intFromEnum(ig.Key.mod_shift);
-    if (ig.shortcut(@intFromEnum(ig.Key.f5), global)) self.togglePlay();
-    if (ig.shortcut(@intFromEnum(ig.Key.f6), global)) self.play.togglePause();
-    if (ig.shortcut(@intFromEnum(ig.Key.f10), global)) self.play.step();
-    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.s), global)) try self.document.save();
+    const ctrl = @backingInt(ig.Key.mod_ctrl);
+    const shift = @backingInt(ig.Key.mod_shift);
+    if (ig.shortcut(@backingInt(ig.Key.f5), global)) self.togglePlay();
+    if (ig.shortcut(@backingInt(ig.Key.f6), global)) self.play.togglePause();
+    if (ig.shortcut(@backingInt(ig.Key.f10), global)) self.play.step();
+    if (ig.shortcut(ctrl | @backingInt(ig.Key.s), global)) try self.document.save();
     if (self.play.playing()) return;
     // Nothing else while a field takes text: these are a text field's own keys — its undo, its
     // clipboard, its letters — and a focused field outranks a global route only if it is asked first.
     if (ig.getIO().?.want_text_input) return;
-    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.z), global)) try self.document.undo();
-    if (ig.shortcut(ctrl | shift | @intFromEnum(ig.Key.z), global)) try self.document.redo();
-    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.y), global)) try self.document.redo();
-    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.c), global)) try self.document.copySelection();
-    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.x), global)) try self.document.cutSelection();
-    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.v), global)) try self.document.pasteClipboard();
-    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.d), global)) try self.document.duplicateSelection();
-    if (ig.shortcut(ctrl | @intFromEnum(ig.Key.a), global)) try self.document.selectAll();
-    if (ig.shortcut(@intFromEnum(ig.Key.delete), global) or ig.shortcut(@intFromEnum(ig.Key.backspace), global)) self.document.deleteSelection();
-    if (ig.shortcut(@intFromEnum(ig.Key.f), global)) self.view.frameSelection(&self.document, &self.owned);
-    if (ig.shortcut(@intFromEnum(ig.Key.w), global)) self.view.gizmo_operation = .translate;
-    if (ig.shortcut(@intFromEnum(ig.Key.e), global)) self.view.gizmo_operation = .rotate;
-    if (ig.shortcut(@intFromEnum(ig.Key.r), global)) self.view.gizmo_operation = .scale;
-    if (ig.shortcut(@intFromEnum(ig.Key.g), global)) self.view.show_grid = !self.view.show_grid;
-    if (ig.shortcut(@intFromEnum(ig.Key.b), global)) self.view.brush.painting = !self.view.brush.painting;
+    if (ig.shortcut(ctrl | @backingInt(ig.Key.z), global)) try self.document.undo();
+    if (ig.shortcut(ctrl | shift | @backingInt(ig.Key.z), global)) try self.document.redo();
+    if (ig.shortcut(ctrl | @backingInt(ig.Key.y), global)) try self.document.redo();
+    if (ig.shortcut(ctrl | @backingInt(ig.Key.c), global)) try self.document.copySelection();
+    if (ig.shortcut(ctrl | @backingInt(ig.Key.x), global)) try self.document.cutSelection();
+    if (ig.shortcut(ctrl | @backingInt(ig.Key.v), global)) try self.document.pasteClipboard();
+    if (ig.shortcut(ctrl | @backingInt(ig.Key.d), global)) try self.document.duplicateSelection();
+    if (ig.shortcut(ctrl | @backingInt(ig.Key.a), global)) try self.document.selectAll();
+    if (ig.shortcut(@backingInt(ig.Key.delete), global) or ig.shortcut(@backingInt(ig.Key.backspace), global)) self.document.deleteSelection();
+    if (ig.shortcut(@backingInt(ig.Key.f), global)) self.view.frameSelection(&self.document, &self.owned);
+    if (ig.shortcut(@backingInt(ig.Key.w), global)) self.view.gizmo_operation = .translate;
+    if (ig.shortcut(@backingInt(ig.Key.e), global)) self.view.gizmo_operation = .rotate;
+    if (ig.shortcut(@backingInt(ig.Key.r), global)) self.view.gizmo_operation = .scale;
+    if (ig.shortcut(@backingInt(ig.Key.g), global)) self.view.show_grid = !self.view.show_grid;
+    if (ig.shortcut(@backingInt(ig.Key.b), global)) self.view.brush.painting = !self.view.brush.painting;
 }

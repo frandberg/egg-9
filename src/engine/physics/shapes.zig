@@ -173,7 +173,6 @@ pub const Placed = union(enum) {
     }
 };
 
-
 test "a scaled box scales per axis, a circle by its larger axis, and an offset mirrors with a flip" {
     const box = Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 0.5 } } }, .offset = .{ .x = 0.5, .y = 0.25 } };
     const flipped = box.scaled(.{ .x = 2, .y = -3 });

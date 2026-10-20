@@ -89,4 +89,3 @@ pub fn destroy(self: *const Texture, core_handles: *const core.Handles) void {
     core_handles.device.destroyImageView(self.image.view, core_handles.vk_allocator);
     core_handles.memory_allocator.destroyImage(self.image.handle, self.allocation);
 }
-

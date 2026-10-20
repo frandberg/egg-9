@@ -56,7 +56,6 @@ const Assets = @This();
 ctx: *anyopaque,
 vtab: *const VTab,
 
-
 /// Decodes and uploads a texture on the first load; a later load takes another reference and
 /// returns at once. Balance each with one `unload`.
 ///

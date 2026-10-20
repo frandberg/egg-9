@@ -46,7 +46,6 @@ pub const Color = color.Color;
 pub const srgbToLinear = color.srgbToLinear;
 pub const linearToSrgb = color.linearToSrgb;
 
-
 test {
     // Zig only collects tests from files the root pulls in *for analysis* — a `pub const` import is
     // not enough, which is why all fifteen of these ran nowhere even once `math` had a test step.

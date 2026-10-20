@@ -92,7 +92,7 @@ pub fn apply(style: *ig.Style) void {
     style.item_inner_spacing = .{ .x = 5, .y = 4 };
     style.indent_spacing = 14;
 
-    for (palette) |entry| style.colors[@intCast(@intFromEnum(entry[0]))] = entry[1];
+    for (palette) |entry| style.colors[@intCast(@backingInt(entry[0]))] = entry[1];
 }
 
 /// What the surface is cleared to around the docked windows — the darkest gray in the palette, linear.

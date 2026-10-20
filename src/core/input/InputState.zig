@@ -59,7 +59,7 @@ pub fn beginFrame(self: *InputState) void {
 pub fn apply(self: *InputState, event: Event) void {
     switch (event) {
         .key => |key_event| {
-            const index = @intFromEnum(key_event.key);
+            const index = @backingInt(key_event.key);
             self.modifiers = key_event.mods;
             switch (key_event.action) {
                 .press => {
@@ -80,7 +80,7 @@ pub fn apply(self: *InputState, event: Event) void {
             }
         },
         .mouse_button => |button_event| {
-            const index = @intFromEnum(button_event.button);
+            const index = @backingInt(button_event.button);
             self.modifiers = button_event.mods;
             switch (button_event.action) {
                 .press => {

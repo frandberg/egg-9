@@ -38,7 +38,6 @@ pub fn snap(before: Transform, after: Transform, step: f32) Transform {
     return snapped;
 }
 
-
 /// What a drag of the primary does to another selected entity: moved by the same amount, or turned
 /// and stretched about the primary's position — so a selection moves, turns and scales as one piece.
 /// The same fields as `gizmo.apply`, and never z.

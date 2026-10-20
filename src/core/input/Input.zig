@@ -27,18 +27,18 @@ state: *const InputState,
 
 /// Held right now. For continuous action — movement, a held fire button.
 pub fn isKeyDown(self: Input, key: Key) bool {
-    return self.state.keys_down[@intFromEnum(key)];
+    return self.state.keys_down[@backingInt(key)];
 }
 
 /// Went down during *this* frame. For one-shot action — a jump should fire once, not every frame
 /// the key is held. Auto-repeat does not count as a press.
 pub fn wasKeyPressed(self: Input, key: Key) bool {
-    return self.state.keys_pressed[@intFromEnum(key)];
+    return self.state.keys_pressed[@backingInt(key)];
 }
 
 /// Came up during this frame.
 pub fn wasKeyReleased(self: Input, key: Key) bool {
-    return self.state.keys_released[@intFromEnum(key)];
+    return self.state.keys_released[@backingInt(key)];
 }
 
 /// Whether any of `keys` is held — one action bound to several keys, arrows and WASD alike. Every
@@ -61,11 +61,11 @@ pub fn anyReleased(self: Input, keys: []const Key) bool {
 }
 
 pub fn isMouseButtonDown(self: Input, button: MouseButton) bool {
-    return self.state.buttons_down[@intFromEnum(button)];
+    return self.state.buttons_down[@backingInt(button)];
 }
 
 pub fn wasMouseButtonPressed(self: Input, button: MouseButton) bool {
-    return self.state.buttons_pressed[@intFromEnum(button)];
+    return self.state.buttons_pressed[@backingInt(button)];
 }
 
 /// Cursor position from the window's top-left, in screen coordinates — not pixels on a high-DPI

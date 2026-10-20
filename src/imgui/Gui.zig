@@ -259,13 +259,13 @@ test "a theme set by the style hook survives a change of display scale" {
     const red = ig.Vec4{ .x = 1, .y = 0, .z = 0, .w = 1 };
     const theme = struct {
         fn apply(style: *ig.Style) void {
-            style.colors[@intFromEnum(ig.Col.window_bg)] = .{ .x = 1, .y = 0, .z = 0, .w = 1 };
+            style.colors[@backingInt(ig.Col.window_bg)] = .{ .x = 1, .y = 0, .z = 0, .w = 1 };
             style.window_rounding = 3;
         }
     }.apply;
 
     const scaled = scaledStyle(baseStyle(theme), 2);
-    try std.testing.expectEqual(red, scaled.colors[@intFromEnum(ig.Col.window_bg)]);
+    try std.testing.expectEqual(red, scaled.colors[@backingInt(ig.Col.window_bg)]);
     // Sizes scale from the theme's, colours do not.
     try std.testing.expectApproxEqAbs(@as(f32, 6), scaled.window_rounding, 1e-5);
     try std.testing.expectEqual(@as(f32, 2), scaled.font_scale_dpi);

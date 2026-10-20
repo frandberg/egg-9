@@ -11,7 +11,6 @@ pub const DistinctInt = distinct_int.DistinctInt;
 pub const Uuid = uuid.Uuid;
 pub const isUuid = uuid.isUuid;
 
-
 /// Fixed-capacity containers stored inline — what a scene entity uses for strings and short lists.
 pub const BoundedArray = bounded.BoundedArray;
 pub const BoundedString = bounded.BoundedString;

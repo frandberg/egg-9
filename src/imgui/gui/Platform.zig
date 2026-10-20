@@ -232,7 +232,7 @@ test "keys map by name, with the renamed ones spelled out" {
     try std.testing.expectEqual(ig.Key.left_arrow, imguiKey(.left));
     try std.testing.expectEqual(ig.Key.left_ctrl, imguiKey(.left_control));
     try std.testing.expectEqual(ig.Key.grave_accent, imguiKey(.grave_accent));
-    try std.testing.expectEqual(@as(c_int, 512), @intFromEnum(imguiKey(.tab)));
+    try std.testing.expectEqual(@as(c_int, 512), @backingInt(imguiKey(.tab)));
     // ImGui has no F25.
     try std.testing.expectEqual(ig.Key.none, imguiKey(.f25));
 }
