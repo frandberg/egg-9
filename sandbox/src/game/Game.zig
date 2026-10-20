@@ -178,7 +178,8 @@ player: ?Player,
 /// Below this the player has fallen out of the level and respawns.
 kill_y: f32,
 /// F1: the physics world drawn over the game — every collider, those touching, each contact's
-/// normal (`physics.World.debugDraw`, through the renderer's `Lines`).
+/// normal (`physics.World.debugDraw`, through the renderer's `Lines`) — and a ray cast down from the
+/// player to the ground under it (`drawGroundRay`).
 debug: bool = false,
 /// The last step's contacts, for the debug view. The world's own memory, valid until the next step,
 /// which is the next update.
@@ -514,9 +515,31 @@ pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
         if (entry.value.quad) |quad| try self.renderer.draw(quad);
         if (entry.value.light) |light| try self.renderer.drawLight(light);
     }
-    if (self.debug) try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
+    if (self.debug) {
+        try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
+        try self.drawGroundRay();
+    }
     try self.drawCounter();
     try self.renderer.render(frame, self.camera, try self.ctx.canvas(.main).target());
+}
+
+/// How far below the player the debug view looks for ground.
+const ground_ray_length = 12;
+
+/// A ray straight down from the player's centre (`physics.World.castRay`), past itself, to the first
+/// solid thing under it — yellow to where it lands, with the surface's normal there; red at full
+/// length over a drop.
+fn drawGroundRay(self: *Game) !void {
+    const player = self.player orelse return;
+    const body = self.physics.get(player.body) orelse return;
+    const lines = self.renderer.lines(.{ .width = 0.03 });
+    const down = math.Vec2f{ .x = 0, .y = -ground_ray_length };
+    const hit = self.physics.castRay(body.position, down, .{ .exclude = player.body }) orelse {
+        try lines.line(body.position, .{ .x = body.position.x, .y = body.position.y - ground_ray_length }, .red);
+        return;
+    };
+    try lines.line(body.position, hit.point, .yellow);
+    try lines.arrow(hit.point, .{ .x = hit.point.x + hit.normal.x * 0.5, .y = hit.point.y + hit.normal.y * 0.5 }, .yellow);
 }
 
 /// The coin counter, in the screen layer: in the output's pixels, so it keeps to the top-left corner

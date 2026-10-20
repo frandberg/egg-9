@@ -235,7 +235,11 @@ implements.
   - **F1 is the physics view, `physics.World.debugDraw` through the renderer's `Lines`**: every collider outlined, those touching in
     red, and an arrow from the second body along each contact's normal — so a normal pointing the
     wrong way is visible, not just a contact's existence. It was the game's own code: sprites tinted
-    red and tinted back every update, and a stretched white texel for each bar.
+    red and tinted back every update, and a stretched white texel for each bar. It also casts a ray
+    down from the player (`physics.World.castRay`, the player's own body excluded by the filter) and
+    draws it to the ground with the surface's normal, red at full length over a drop. Checked by a
+    temporary print: standing at the start, the ray meets the ground's top half a unit below the
+    player's centre, normal straight up.
   - Coins' glows stay when the coin is taken; they are separate entities, and tying them together
     is a parent reference the scene format does not have yet.
   - Checked by a temporary run with no input: the player stands on the floor at exactly its
