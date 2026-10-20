@@ -116,18 +116,19 @@ pub fn Runtime(comptime desc: anytype) type {
             // starts — afterwards it is ignored, and GLFW opens `libvulkan` itself, which a macOS dist
             // bundle (MoltenVK only) does not have; and the GPU backend needs the window system's
             // instance extensions, which it can name only once started.
-            if (comptime config.hasGpu()) {
+            if (gpu_api) |api| {
                 // The loader outlives the backend built on it: it owns the dynamic library every Vulkan
                 // entry point was resolved from, so it is stored and closed last rather than dropped here.
-                runtime.gpu_bootstrap = try gpu_backend.Bootstrap.init(gpu_api.?, allocator, environ);
+                runtime.gpu_bootstrap = try gpu_backend.Bootstrap.init(api, allocator, environ);
             }
             errdefer if (comptime config.hasGpu()) runtime.gpu_bootstrap.deinit();
 
             if (comptime config.hasGpu() and config.hasWindowSystem()) {
                 integration.connectLoader(&runtime.gpu_bootstrap, window_system_api.?);
             }
-            if (comptime config.hasWindowSystem()) {
-                runtime.window_system = try WindowSystemBackend.init(allocator, window_system_api.?);
+
+            if (window_system_api) |api| {
+                runtime.window_system = try WindowSystemBackend.init(allocator, api);
             }
             errdefer if (comptime config.hasWindowSystem()) runtime.window_system.deinit();
 
