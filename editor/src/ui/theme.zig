@@ -103,6 +103,9 @@ pub const background = [4]f32{ 0.004, 0.004, 0.004, 1 };
 pub const selection: u32 = 0xFF4A4AE0;
 pub const collider: u32 = 0x9060D060;
 pub const collider_selected: u32 = 0xFF70F070;
+/// A light's reach faint and warm, so a level of them stays readable; its handle's rim stronger.
+pub const light: u32 = 0x6050C8F0;
+pub const light_handle: u32 = 0xE050C8F0;
 /// The grid faint, so it is there to read off without competing with the art; the lines through the
 /// origin in the axis colours the inspector and the gizmo use — X red, Y green.
 pub const grid: u32 = 0x1CFFFFFF;

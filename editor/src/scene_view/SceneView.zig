@@ -34,6 +34,9 @@ const SceneView = @This();
 /// (`frameScene`): the editor has no game's word for a starting zoom, and needs none.
 const default_scale: f32 = 64;
 
+/// How wide a light's handle is on screen, in pixels: what picks it, whatever the zoom.
+const light_handle_pixels: f32 = 14;
+
 /// Degrees a turn snaps to, and the step a stretch snaps to, while snapping.
 pub const rotate_snap = 15;
 pub const scale_snap = 0.25;
@@ -52,6 +55,9 @@ panning: bool = false,
 select_drag: ?struct { start: math.Vec2f, boxing: bool = false } = null,
 show_colliders: bool = true,
 show_grid: bool = true,
+/// The edit view lit as the game lights it — the scene's environment and its lights — or every sprite
+/// at its own colour, which is what placing things in a dark level needs.
+show_lighting: bool = true,
 /// What the gizmo's handles do — W, E and R.
 gizmo_operation: gizmo.Operation = .translate,
 /// Move and turn along the entity's own axes rather than the world's. A stretch is always along its
@@ -134,6 +140,8 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
     const draw_list = ig.getWindowDrawList().?;
     self.drawing.clock += dt;
     if (self.show_grid) self.drawGrid(draw_list);
+    // Lit as the game will light it (`engine.scene.findEnvironment`), unless the toolbar says not.
+    self.renderer.environment = if (self.show_lighting) engine.scene.findEnvironment(&document.resolved) orelse .{} else .{};
     // Every instance made whole from its prefab, as the game will load it (`Document.resolved`): what is
     // drawn, picked and outlined. Edits go to `document.scene`, as authored.
     try self.drawing.draw(&document.resolved, owned, &self.renderer);
@@ -232,11 +240,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
 fn drawGrid(self: *SceneView, draw_list: *ig.DrawList) void {
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const bounds = self.camera.worldBounds(self.viewport.size);
-    // How far apart one unit is on screen, measured rather than derived, so the camera's zoom, scale
-    // and the image's stretch while a resize settles all count.
-    const origin = self.toScreen(.{ .x = 0, .y = 0 });
-    const unit = self.toScreen(.{ .x = 1, .y = 0 });
-    const gap = grid.spacing(self.grid_step, std.math.hypot(unit.x - origin.x, unit.y - origin.y));
+    const gap = grid.spacing(self.grid_step, self.measurePixelsPerUnit());
     const columns = grid.lines(bounds.min.x, bounds.max.x, gap);
     const rows = grid.lines(bounds.min.y, bounds.max.y, gap);
     var index = columns.first;
@@ -249,6 +253,14 @@ fn drawGrid(self: *SceneView, draw_list: *ig.DrawList) void {
         const y = @as(f32, @floatFromInt(index)) * gap;
         draw_list.addLine(self.toScreen(.{ .x = bounds.min.x, .y = y }), self.toScreen(.{ .x = bounds.max.x, .y = y }), if (index == 0) theme.grid_x_axis else theme.grid);
     }
+}
+
+/// How far apart one world unit is on screen, in ImGui's pixels — measured rather than derived, so the
+/// camera's zoom, scale and the image's stretch while a resize settles all count.
+fn measurePixelsPerUnit(self: *SceneView) f32 {
+    const origin = self.toScreen(.{ .x = 0, .y = 0 });
+    const unit = self.toScreen(.{ .x = 1, .y = 0 });
+    return std.math.hypot(unit.x - origin.x, unit.y - origin.y);
 }
 
 /// The edit view's controls, over the viewport: the wheel zooms about the cursor, a middle- or
@@ -316,6 +328,10 @@ fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, 
     var entities = Drawing.walk(&document.resolved);
     while (entities.next()) |item| {
         const selected = document.selection.contains(item.uuid);
+        if (item.kind == .light) {
+            self.drawLightOverlay(draw_list, document, item.uuid, selected);
+            continue;
+        }
         if (selected) if (self.drawing.measureBounds(&document.resolved, owned, item.uuid)) |drawn| {
             self.outline(draw_list, &drawn.corners(), theme.selection, outlineWidth(document, item.uuid));
         };
@@ -328,6 +344,22 @@ fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, 
         var points: [max_outline_points]math.Vec2f = undefined;
         for (shapes.items) |shape| self.outline(draw_list, shape.outline(&points), colour, 1.5);
     }
+}
+
+/// A light's reach as a circle — in the selection's colour while selected — and its handle, a disc of
+/// its own colour at its centre, which is what picks it (`SceneDrawing.pickLight`).
+fn drawLightOverlay(self: *SceneView, draw_list: *ig.DrawList, document: *const Document, uuid: EntityUuid, selected: bool) void {
+    const light = Drawing.placeLight(&document.resolved, uuid) orelse return;
+    var points: [max_outline_points]math.Vec2f = undefined;
+    for (&points, 0..) |*point, index| {
+        const angle = std.math.tau * @as(f32, @floatFromInt(index)) / max_outline_points;
+        point.* = .{ .x = light.position.x + light.radius * @cos(angle), .y = light.position.y + light.radius * @sin(angle) };
+    }
+    self.outline(draw_list, &points, if (selected) theme.selection else theme.light, if (selected) outlineWidth(document, uuid) else 1);
+    const centre = self.toScreen(light.position);
+    const fill = ig.colorConvertFloat4ToU32(.{ .x = math.linearToSrgb(light.color.r), .y = math.linearToSrgb(light.color.g), .z = math.linearToSrgb(light.color.b), .w = 1 });
+    draw_list.addCircleFilled(centre, light_handle_pixels / 2, fill, 0);
+    draw_list.addCircleEx(centre, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5);
 }
 
 /// The primary selection's outline is the heavier one: it is what the inspector shows.
@@ -411,7 +443,7 @@ fn inBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math
 /// and selecting it by its gaps would be a game of finding a tile.
 fn pick(self: *SceneView, document: *Document, owned: *engine.AssetSet, cursor: math.Vec2f) ?EntityUuid {
     const world = self.camera.screenToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
-    return self.drawing.pick(&document.resolved, owned, world);
+    return self.drawing.pick(&document.resolved, owned, world, light_handle_pixels / self.measurePixelsPerUnit());
 }
 
 /// The tile brush, on the primary selection's tilemap: the cell under the cursor outlined, a left drag

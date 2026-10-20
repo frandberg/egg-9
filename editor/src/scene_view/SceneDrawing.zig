@@ -15,8 +15,8 @@
 //! `Scene` is kept in, as a game walking its scene does. It used to be a convention instead: tilemaps
 //! handed over before sprites, here and in a game alike, kept in step by hand.
 //!
-//! Over the engine's scene (`engine.scene.Scene`): `Sprite`, `Tilemap` and `Text` are drawn, `BodyDesc`
-//! and `TilemapCollider` outlined and collided, each placed by its `Transform`. It found them by type among
+//! Over the engine's scene (`engine.scene.Scene`): `Sprite`, `Tilemap` and `Text` are drawn, `Light`s
+//! cast, `BodyDesc` and `TilemapCollider` outlined and collided, each placed by its `Transform`. It found them by type among
 //! a game's own components while a game had any. Assets come from an `AssetSet` the caller passes in on
 //! each call.
 
@@ -37,11 +37,13 @@ const EntityUuid = engine.asset.EntityUuid;
 const Tilemap = tilemaps.Tilemap;
 const TilemapCollider = physics.tilemap.TilemapCollider;
 const Text = texts.Text;
+const PointLight = Renderer2D.PointLight;
 
 const Scene = engine.scene.Scene;
 const TileQuery = Scene.ConstQuery(&.{ .transform, .tilemap });
 const SpriteQuery = Scene.ConstQuery(&.{ .transform, .sprite });
 const TextQuery = Scene.ConstQuery(&.{ .transform, .text });
+const LightQuery = Scene.ConstQuery(&.{ .transform, .light });
 
 const SceneDrawing = @This();
 
@@ -90,7 +92,7 @@ pub const Writing = struct {
     failure: ?anyerror = null,
 };
 
-pub const Kind = enum { tilemap, sprite, text };
+pub const Kind = enum { tilemap, sprite, text, light };
 pub const Item = struct { uuid: EntityUuid, kind: Kind };
 
 pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits) SceneDrawing {
@@ -109,14 +111,15 @@ pub fn deinit(self: *SceneDrawing) void {
     self.writing.deinit(self.allocator);
 }
 
-/// The entities that draw, each kind in scene order: tilemaps, then sprites, then texts, though which
-/// kind comes first decides nothing (`Quad.sort_order` does). An entity with several is visited for
-/// each.
+/// The entities that draw, each kind in scene order: tilemaps, then sprites, then texts, then lights,
+/// though which kind comes first decides nothing (`Quad.sort_order` does, and lights add up in any
+/// order). An entity with several is visited for each.
 pub fn walk(of: *const Scene) Walk {
     return .{
         .tilemaps = of.constQuery(&.{ .transform, .tilemap }),
         .sprites = of.constQuery(&.{ .transform, .sprite }),
         .texts = of.constQuery(&.{ .transform, .text }),
+        .lights = of.constQuery(&.{ .transform, .light }),
     };
 }
 
@@ -124,11 +127,13 @@ pub const Walk = struct {
     tilemaps: TileQuery,
     sprites: SpriteQuery,
     texts: TextQuery,
+    lights: LightQuery,
 
     pub fn next(self: *Walk) ?Item {
         if (self.tilemaps.next()) |item| return .{ .uuid = item.uuid, .kind = .tilemap };
         if (self.sprites.next()) |item| return .{ .uuid = item.uuid, .kind = .sprite };
         if (self.texts.next()) |item| return .{ .uuid = item.uuid, .kind = .text };
+        if (self.lights.next()) |item| return .{ .uuid = item.uuid, .kind = .light };
         return null;
     }
 };
@@ -148,7 +153,16 @@ pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: 
             const writing = try self.resolveWriting(of, assets, item.uuid);
             for (writing.quads) |quad| try renderer.draw(quad);
         },
+        // Cast whether or not the view is lit: an unlit frame drops them (`Renderer2D.environment`).
+        .light => try renderer.drawLight(placeLight(of, item.uuid).?),
     };
+}
+
+/// The light an entity casts, placed by its transform (`Light.placeAt`); `null` without both.
+pub fn placeLight(of: *const Scene, uuid: EntityUuid) ?PointLight {
+    const entity = of.entity(uuid) orelse return null;
+    const light = entity.light orelse return null;
+    return light.placeAt(entity.transform orelse return null);
 }
 
 /// Drop every cached tilemap, collider and text whose entity no longer has it — deleted, undone, its
@@ -265,13 +279,13 @@ pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?any
     return switch (kind) {
         .tilemap => (self.tiles.get(uuid) orelse return null).failure,
         .text => (self.writing.get(uuid) orelse return null).failure,
-        .sprite => null,
+        .sprite, .light => null,
     };
 }
 
 /// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, the whole
-/// of its tilemap, empty cells included, or what its text covers. `null` if it draws nothing that
-/// resolves.
+/// of its tilemap, empty cells included, what its text covers, or the square its light reaches. `null`
+/// if it draws nothing that resolves.
 pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
     if (of.has(uuid, .sprite)) {
         if (self.sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
@@ -282,14 +296,21 @@ pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, u
     }
     if (of.has(uuid, .text)) {
         const writing = self.resolveWriting(of, assets, uuid) catch return null;
-        return writing.bounds;
+        if (writing.bounds) |covered| return covered;
     }
+    if (placeLight(of, uuid)) |light| return .{
+        .translation = .{ .x = light.position.x, .y = light.position.y, .z = of.entity(uuid).?.transform.?.position.z },
+        .rotation = 0,
+        .scale = .{ .x = 2 * light.radius, .y = 2 * light.radius },
+    };
     return null;
 }
 
 /// The entity drawn on top at `point`, or `null` over empty space — by drawn rectangle, since
-/// every entity is drawn and not every one collides.
-pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: math.Vec2f) ?EntityUuid {
+/// every entity is drawn and not every one collides. A light's handle, `handle` world units across,
+/// is picked first (`pickLight`).
+pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: math.Vec2f, handle: f32) ?EntityUuid {
+    if (pickLight(of, point, handle)) |uuid| return uuid;
     var topmost: Topmost = .{};
     var walking = walk(of);
     while (walking.next()) |item| {
@@ -310,8 +331,25 @@ pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: mat
                 const covered = writing.bounds orelse continue;
                 topmost.consider(item.uuid, covered, (texts.Placement{}).sort_order, point);
             },
+            // By its handle alone: what it reaches is most of the screen around it.
+            .light => {},
         }
     }
+    return topmost.best;
+}
+
+/// The light whose handle — a square `handle` world units across at its centre — is under `point`, the
+/// nearest of two that overlap. Handles are the view's, drawn over the scene, so one is picked ahead
+/// of anything drawn: a light inside a sprite is still reachable, and one with nothing else to show
+/// has only its handle to be picked by.
+pub fn pickLight(of: *const Scene, point: math.Vec2f, handle: f32) ?EntityUuid {
+    var topmost: Topmost = .{};
+    var lights = of.constQuery(&.{ .transform, .light });
+    while (lights.next()) |item| topmost.consider(item.uuid, .{
+        .translation = item.transform.position,
+        .rotation = 0,
+        .scale = .{ .x = handle, .y = handle },
+    }, 0, point);
     return topmost.best;
 }
 
@@ -390,6 +428,8 @@ test "each kind is walked in uuid order" {
     const written: Text = .{ .font = .fromInt(0x00000000_0000_4000_8000_0000000000a3), .string = try .fromText("sign") };
     try authored.put(testUuid(7), .{ .transform = transform, .text = written });
     try authored.put(testUuid(6), .{ .transform = transform, .text = written });
+    try authored.put(testUuid(9), .{ .transform = transform, .light = .{} });
+    try authored.put(testUuid(8), .{ .transform = transform, .light = .{} });
 
     // Submission order is the tie-break left after depth and `sort_order`, which only ever falls
     // between two of a kind: so each kind must come in the order a game walking the scene meets it.
@@ -399,18 +439,37 @@ test "each kind is walked in uuid order" {
     defer maps.deinit(std.testing.allocator);
     var words: std.ArrayList(u8) = .empty;
     defer words.deinit(std.testing.allocator);
+    var glows: std.ArrayList(u8) = .empty;
+    defer glows.deinit(std.testing.allocator);
     var walking = SceneDrawing.walk(&authored);
     while (walking.next()) |item| {
         const list = switch (item.kind) {
             .sprite => &sprites,
             .tilemap => &maps,
             .text => &words,
+            .light => &glows,
         };
         try list.append(std.testing.allocator, @intCast(item.uuid.value & 0xff));
     }
     try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3 }, sprites.items);
     try std.testing.expectEqualSlices(u8, &.{ 4, 5 }, maps.items);
     try std.testing.expectEqualSlices(u8, &.{ 6, 7 }, words.items);
+    try std.testing.expectEqualSlices(u8, &.{ 8, 9 }, glows.items);
+}
+
+test "a light is picked by its handle, over what is drawn, and the nearest of two" {
+    var authored = Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    // The nearer first in walk order, so the later one would win a tie.
+    try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0.1, .y = 0, .z = 0.2 } }, .light = .{} });
+    try authored.put(testUuid(2), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } }, .light = .{ .radius = 4 } });
+    try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0.5 } }, .light = .{} });
+    // Inside the big light's reach, outside every handle: nothing.
+    try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(&authored, .{ .x = 1.5, .y = 0 }, 0.5));
+    try std.testing.expect(pickLight(&authored, .{ .x = 3.15, .y = 0.15 }, 0.5).?.eql(testUuid(3)));
+    try std.testing.expect(pickLight(&authored, .{ .x = 0.05, .y = 0 }, 0.5).?.eql(testUuid(1)));
+    // A smaller handle reaches less far.
+    try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(&authored, .{ .x = 3.15, .y = 0.15 }, 0.2));
 }
 
 test "a text's cache goes when its entity or component does, and only then" {

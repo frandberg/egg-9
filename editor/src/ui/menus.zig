@@ -36,6 +36,7 @@ pub fn menuBar(self: *Application) !void {
     if (ig.beginMenu("View")) {
         defer ig.endMenu();
         _ = ig.menuItemBoolPtr("Colliders", null, &self.view.show_colliders, true);
+        _ = ig.menuItemBoolPtr("Lighting", "L", &self.view.show_lighting, true);
         _ = ig.menuItemBoolPtr("Grid", "G", &self.view.show_grid, true);
         _ = ig.menuItemBoolPtr("ImGui demo", null, &self.show_demo, true);
         ig.separator();
@@ -92,6 +93,9 @@ pub fn toolbar(self: *Application) void {
     ig.textDisabled("|");
     ig.sameLine();
     _ = ig.checkbox("Colliders", &self.view.show_colliders);
+    ig.sameLine();
+    _ = ig.checkbox("Lighting", &self.view.show_lighting);
+    ig.setItemTooltip("Light the edit view as the game will: the scene's environment and its lights (L)");
 }
 
 /// A toolbar button for a mode, drawn pressed while it is the current one.
@@ -190,5 +194,6 @@ fn shortcuts(self: *Application) !void {
     if (ig.shortcut(@backingInt(ig.Key.e), global)) self.view.gizmo_operation = .rotate;
     if (ig.shortcut(@backingInt(ig.Key.r), global)) self.view.gizmo_operation = .scale;
     if (ig.shortcut(@backingInt(ig.Key.g), global)) self.view.show_grid = !self.view.show_grid;
+    if (ig.shortcut(@backingInt(ig.Key.l), global)) self.view.show_lighting = !self.view.show_lighting;
     if (ig.shortcut(@backingInt(ig.Key.b), global)) self.view.brush.painting = !self.view.brush.painting;
 }

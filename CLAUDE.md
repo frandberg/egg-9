@@ -54,7 +54,7 @@ else. If something the sandbox needs isn't reachable through
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
     mapping, viewports' mapping, drag payloads, the gizmo's matrices;
   - **the editor** (`editor/src/tests.zig`): selection, history, the clipboard, tags, prefab
-    overrides, the grid, framing, picking's ranking and the tile caches, tile edits and the overlays
+    overrides, the grid, framing, picking's ranking, lights' handles and the tile caches, tile edits and the overlays
     that serve them, the play session, carrying an edit across a selection, the registry index, text's
     drawing cache.
 
@@ -616,6 +616,10 @@ the work happened, which read as history and, in places, contradicted the code.
   animate by their atlas's Aseprite frame tags (a
   `SpriteAnimation` component, a `Playback` clock). Cameras in `camera/`: `Orthographic`, `PanZoom`,
   `Follow`.
+- **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
+  exposure, a Reinhard or ACES tonemap, bloom — and point `Light`s added into a light image the scene
+  is multiplied by; unlit quads kept at their colour by a mask; bloom as a dual-filter chain. Off is
+  exact: an unlit scene draws as before, byte for byte.
 - **Text** (`src/engine/CLAUDE.md`, `renderer2d/text/`; `src/tools/asset_baker/CLAUDE.md`): fonts baked
   at build time from TrueType into a distance-field page with kerning; a pure layout (lines, alignment,
   a fallback glyph); each glyph a distance-field quad through the sprite pass, sharp at any size; a
@@ -636,7 +640,8 @@ the work happened, which read as history and, in places, contradicted the code.
   inspector, ImGuizmo's handles, viewports that are canvases.
 - **The editor** (`editor/CLAUDE.md`): the sandbox's scene in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
-  panel, a tile brush, prefab placement and overrides, text placed in a font, animations playing.
+  panel, a tile brush, prefab placement and overrides, text placed in a font, animations playing, the
+  scene lit as its game lights it, with lights outlined and picked by a handle.
 - **The sandbox** (`sandbox/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
@@ -669,6 +674,8 @@ Per subsystem, each when something needs it:
 - **The editor:** one editor binary for any project's scenes (play stays per game); saving a
   selection as a prefab and editing one in place; mixed values shown in a multi-selection; a brush that
   grows a map; detaching the view to the editor's camera during play.
+- **Light:** normal-mapped sprites, lit per pixel by the lights' direction; 2D shadows cast by
+  occluders; light shapes past the point (spot, area).
 - **Text:** wrapping to a width; strings longer than a component's 128 bytes, from an asset; multi-channel fields for sharp
   corners drawn far larger than baked; shaping past pair kerning (ligatures, right-to-left, combining
   marks); outlines and glow, which the field's range already allows.

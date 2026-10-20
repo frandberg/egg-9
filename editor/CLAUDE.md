@@ -399,6 +399,25 @@ its registry at run time instead of the build's, and is a listed next step.
   picks a frame tag of the entity's sprite atlas — `Widgets.sprite_atlas`, the drawn sprite's, so an
   instance's is its prefab's — and previews it playing at its speed. Checked by a probe: a coin
   instance's frame alternating as the clock ran, and a byte-stable save.
+- **The edit view is lit as the game lights it**: the scene's environment
+  (`engine.scene.findEnvironment` over the scene as drawn) set on the view's renderer each frame, and
+  every `light` cast (`SceneDrawing.placeLight`, `Renderer2D.drawLight`) — so a dusk level is edited at
+  dusk. The toolbar's **Lighting** toggle (and L, and View → Lighting) shows every sprite at its own
+  colour instead, which placing things in a dark corner needs; off, the view's environment is the
+  default, and the renderer drops the lights an unlit frame is handed.
+  - **A light is outlined by its reach and picked by a handle**: a faint circle of its radius, and at
+    its centre a disc of its colour a fixed 14 pixels across, whatever the zoom. Handles are picked
+    ahead of anything drawn (`SceneDrawing.pickLight`): a light inside a sprite is still reachable, and
+    one with nothing else on its entity has only its handle. Picking by its reach instead would make a
+    light the topmost thing across most of the screen around it. Its bounds for framing and box
+    selection are the square its radius reaches. `light` and `environment` are inspected through
+    reflection, like the rest.
+  - Checked by a probe on the installed editor: the level's 7 lights (player, saw and five coins
+    through their prefab) and its environment read back on the view's renderer — the dusk ambient,
+    ACES, the bloom; the saw picked at its centre and not from inside its reach off the handle;
+    Lighting off resetting the view's environment to the default and on restoring it; and a save
+    leaving `level.json` byte-identical. `pickLight` and the walk's lights are unit-tested; the test
+    fails with the handle doubled, with depth ignored, and with lights left out of the walk.
 - **Text is drawn, picked and placed like any other drawable** (`renderer2d.text`,
   `src/engine/CLAUDE.md`). `SceneDrawing` caches each text's glyph quads and the rectangle it covers,
   rebuilt when its component or transform changes — a string being typed rebuilds per keystroke, a few
