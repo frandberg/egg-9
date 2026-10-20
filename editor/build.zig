@@ -96,7 +96,7 @@ pub fn add(
         .assets = .{
             .tools = .{
                 .shader_compiler = engine_modules.shader_compiler,
-                .asset_tool = engine_modules.asset_tool,
+                .asset_registry = engine_modules.asset_registry,
             },
             .registry_path = project.registry_path,
         },

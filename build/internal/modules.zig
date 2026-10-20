@@ -16,11 +16,11 @@ pub const Modules = struct {
     utils: *std.Build.Module,
     core: *std.Build.Module,
     shader_compiler: *std.Build.Step.Compile,
-    asset_tool: *std.Build.Step.Compile,
-    /// The registry operations `asset_tool` writes through. Exported only so `build.zig` can give
+    asset_registry: *std.Build.Step.Compile,
+    /// The registry operations `asset_registry` writes through. Exported only so `build.zig` can give
     /// it a test step: a module's tests are not collected by a root that merely imports it, so
-    /// `asset_tool`'s step does not cover this one.
-    asset_ops: *std.Build.Module,
+    /// `asset_registry`'s step does not cover this one.
+    registry_ops: *std.Build.Module,
     /// Exported only so `build.zig` can give it a test step — `Transform.zig`'s test was being
     /// collected by nothing, which is the hazard the comment on `addTests` warns about.
     math: *std.Build.Module,
@@ -86,7 +86,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // `utils` for the uuid generic, which means this module is *not* relative-importable from a
     // build script — build.zig's own compilation can resolve nothing but `std`. The build graph
     // imports `src/assets/format/` instead, which stays pure `std` for exactly that reason, and
-    // reaches `Registry`/`Manifest` through `asset_tool` below.
+    // reaches `Registry`/`Manifest` through `asset_registry` below.
     const assets = b.addModule("asset", .{
         .root_source_file = b.path("src/assets/root.zig"),
         .target = target,
@@ -95,8 +95,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const asset_import = std.Build.Module.Import{ .name = "asset", .module = assets };
 
-    const asset_tools = createAssetTool(b, optimize);
-    b.installArtifact(asset_tools.tool);
+    const registry_tool = createAssetRegistry(b, optimize);
+    b.installArtifact(registry_tool.tool);
 
     // `core` needs `asset` only for the handle types on the `Assets` interface.
     const core = b.addModule("core", .{
@@ -258,7 +258,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler, fixture_registry, optimize);
     const fixture_options = b.addOptions();
     fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
-    fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, asset_tools.tool, fixture_registry, fixture_artifacts));
+    fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool, fixture_registry, fixture_artifacts));
     const asset_pipeline_tests = b.createModule(.{
         .root_source_file = b.path("tests/assets/pipeline.zig"),
         .target = target,
@@ -294,8 +294,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .utils = utils,
         .core = core,
         .shader_compiler = shader_compiler,
-        .asset_tool = asset_tools.tool,
-        .asset_ops = asset_tools.ops,
+        .asset_registry = registry_tool.tool,
+        .registry_ops = registry_tool.ops,
         .math = math,
         .gpu_tests = .{
             .vulkan = vulkan_api,
@@ -331,7 +331,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 /// Host-targeted for the same reason as the shader compiler: it runs *during* the build, so
 /// building it for the app's target breaks every cross-compile. Installed for the same reason too
 /// — `Dependency.artifact` only searches install steps, which is what makes `Tools.get` work.
-fn createAssetTool(b: *std.Build, optimize: std.builtin.OptimizeMode) struct {
+fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode) struct {
     tool: *std.Build.Step.Compile,
     ops: *std.Build.Module,
 } {
@@ -355,7 +355,7 @@ fn createAssetTool(b: *std.Build, optimize: std.builtin.OptimizeMode) struct {
     const asset_import = std.Build.Module.Import{ .name = "asset", .module = host_asset };
 
     const ops = b.createModule(.{
-        .root_source_file = b.path("src/tools/asset_tool/ops.zig"),
+        .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
         .target = b.graph.host,
         .optimize = optimize,
         .imports = &.{asset_import},
@@ -364,14 +364,14 @@ fn createAssetTool(b: *std.Build, optimize: std.builtin.OptimizeMode) struct {
     return .{
         .ops = ops,
         .tool = b.addExecutable(.{
-            .name = asset_pipeline.artifact_names.asset_tool,
+            .name = asset_pipeline.artifact_names.asset_registry,
             .root_module = b.createModule(.{
-                .root_source_file = b.path("src/tools/asset_tool/main.zig"),
+                .root_source_file = b.path("src/tools/asset_registry/main.zig"),
                 .target = b.graph.host,
                 .optimize = optimize,
                 .imports = &.{
                     asset_import,
-                    .{ .name = "asset_ops", .module = ops },
+                    .{ .name = "registry_ops", .module = ops },
                     .{ .name = "clap", .module = clap },
                 },
             }),

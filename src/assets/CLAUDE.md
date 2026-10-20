@@ -3,7 +3,7 @@
 Module `asset` — the asset vocabulary and both file formats, in two layers split by whether a thing
 needs an asset's *identity*. The root `CLAUDE.md` holds the build commands and the project-wide
 design principles; `build/CLAUDE.md` holds the build graph that consumes these formats, and
-`src/tools/asset_tool/CLAUDE.md` the executable that writes the registry.
+`src/tools/asset_registry/CLAUDE.md` the executable that writes the registry.
 
 - **`src/assets/format/` is pure `std` and no file in it may ever gain a named import.** That is
   load-bearing, not stylistic — `build/assets/assets.zig` and `build/internal/shaders.zig`
@@ -15,15 +15,15 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   must report nothing (the older pattern matched comments; see `format/format.zig`).
   Formats only: *producing* artifacts is not here — see `build/assets/assets.zig`.
 - **Everything above `format/` — the handles, `Registry`, `Manifest` — imports `utils` (for `Uuid`),
-  so the build graph cannot see it at all.** It reaches those through `asset_tool` instead; see
-  `src/tools/asset_tool/CLAUDE.md`. The directory split is what makes the purity rule checkable
+  so the build graph cannot see it at all.** It reaches those through `asset_registry` instead; see
+  `src/tools/asset_registry/CLAUDE.md`. The directory split is what makes the purity rule checkable
   with one grep rather than being a claim about a file list.
 - **`Uuid(tag)` lives in `utils`, not here** — reversed from the original placement, and worth the
   note because the old rationale ("`asset` is its only consumer, and `utils` is a named module")
   reads convincingly. The first half stopped being true once serialized entities needed the same
   generic; reaching it as `@import("asset").Uuid` would have been backwards layering. The second
   half is a real obstacle, not an argument: gaining `@import("utils")` is exactly what put
-  `Registry`/`Manifest` out of the build's reach, and `asset_tool` is the answer to it. The
+  `Registry`/`Manifest` out of the build's reach, and `asset_registry` is the answer to it. The
   alternative considered was relative-importing `src/utils/uuid.zig` from build scripts, which
   works — but only by moving the "must never gain a named import" constraint onto that file
   forever, where nobody would expect it.
@@ -153,7 +153,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     `spriteSourceSize` rather than being transposed. Both halves are pinned by tests that were
     checked to fail when inverted, not merely to pass.
 - `registry.json` is the **source of truth**: hand-authorable, committed, and edited by
-  `asset_tool add`/`remove` rather than declared anywhere else.
+  `asset_registry add`/`remove` rather than declared anywhere else.
 - **`Registry.parse` rejects unknown fields**, which makes removing a `MetaData` field a breaking
   change with no migration path: every existing `registry.json` carrying it fails with
   `UnknownField` until edited. Found the honest way — dropping `texture.usage` broke seven tests
@@ -230,7 +230,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **`fromRegistry` takes an `artifact_root: ?[]const u8`**, and that is what lets a default
     build install `manifest.json` without the artifacts beside it: `null` leaves paths relative
     for a packaged build, a root makes them absolute into the build cache. The join lives here
-    rather than in `asset_tool` so path construction stays beside `artifactPath` where it is
+    rather than in `asset_registry` so path construction stays beside `artifactPath` where it is
     tested, and the tool contributes no path code of its own. A common prefix cannot disturb the
     sort by `artifact_path`.
 - **`Registry.deinit` and `Manifest.deinit` have no callers and stay anyway.** Every consumer
@@ -238,7 +238,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   with a gpa, and deleting them would make these types arena-only by omission rather than by
   design. Recorded so they are not re-deleted as dead.
 - **Any write rewrites every entry through the *current* `MetaData`.** `Registry.write` stringifies
-  the whole slice, so adding a metadata field and then running any `asset_tool` command migrates
+  the whole slice, so adding a metadata field and then running any `asset_registry` command migrates
   the entire file to include it at its default. That is the behaviour you want for a schema
   change, and it also means you cannot try a temporary field out without dirtying
   `registry.json` — `git checkout` it afterwards.

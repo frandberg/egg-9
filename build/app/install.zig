@@ -358,7 +358,7 @@ fn installAssetManifest(
 ) void {
     const manifest = assets.createManifest(
         b,
-        asset_info.tools.asset_tool,
+        asset_info.tools.asset_registry,
         asset_info.registry_path,
         artifact_root,
     );

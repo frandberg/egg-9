@@ -15,7 +15,7 @@
 //!
 //! Identity lives one level up, in `src/assets/handle.zig`, because `Uuid` comes from the `utils`
 //! module — a named import, and therefore not reachable from here. `Registry` and `Manifest` sit up
-//! there with it; the build reaches those through `asset_tool` rather than by importing them.
+//! there with it; the build reaches those through `asset_registry` rather than by importing them.
 //!
 //! Formats only — *producing* artifacts is not here. The build system already has the right
 //! primitives for that (`addRunArtifact` for shaders, `addCopyFile` for textures, atlases, scenes and tilemaps), each cached

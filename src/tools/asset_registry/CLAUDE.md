@@ -1,10 +1,14 @@
-# src/tools/asset_tool/
+# src/tools/asset_registry/
 
 The pipeline's build-time executable. Everything that touches `registry.json`, plus the two
 generators that need an asset's uuid. The root `CLAUDE.md` holds the `zig build asset-reg` command
 and the `mr_glsl` rationale this file cites; `src/assets/CLAUDE.md` holds the formats it reads and
 writes.
 
+- **Named for the registry — a rename.** It was `asset_tool`, the one tool that concerned assets.
+  Baking fonts is a second (`asset_baker`, turning sources into artifacts), and "the asset tool"
+  stopped saying which; this one edits the registry and generates what is read from it. Its ops
+  module was `asset_ops` and is `registry_ops`. `zig build asset-reg` kept its name.
 - `add`, `set`, `remove` and `list` **are** meant to be typed, through `zig build asset-reg -- …`.
   `manifest` and `names` are not — each is driven by a cached `Run` in `build/assets/assets.zig`.
 - **Files by concern**: `main.zig` parses the command line and dispatches, `args.zig` derives `add`'s
@@ -36,13 +40,13 @@ writes.
   rather than failing on a missing flag, and running it from inside the asset tree is the one way
   to get shell completion on the anchor-relative paths it stores. Upward rather than a downward
   scan: it cannot pick the wrong registry when a project has several.
-- **`ops.zig` is the one write path**, exposed as the `asset_ops` module. Everything that reads or
+- **`ops.zig` is the one write path**, exposed as the `registry_ops` module. Everything that reads or
   writes `registry.json`, validates a source path or prints an entry lives there, so `main.zig` is
   argument parsing and nothing else. `ops.add` takes an already-built `asset.MetaData` union, so
   it is not generic over `Kind` and the per-kind `inline for` stays in the collecting code.
   - A **module** rather than a plain sibling file, and the reason survives having one front end:
     it gets its **own test step** in `build.zig`. A module's tests are not collected by a root
-    that merely imports it, so `asset_tool`'s step does not reach them — easy to miss, because the
+    that merely imports it, so `asset_registry`'s step does not reach them — easy to miss, because the
     test binary builds and passes either way.
   - It briefly had a second consumer, an interactive `asset_prompt` binary. That was deleted: its
     prompt loop carried a second `inline for` over `MetaData`'s fields with its own per-type

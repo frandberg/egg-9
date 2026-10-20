@@ -52,7 +52,7 @@ entries: std.AutoArrayHashMapUnmanaged(handles.Handle, Entry) = .empty,
 /// build-cache directory instead, because it installs this manifest *without* copying the
 /// artifacts next to it: there is nothing for a relative path to be relative to.
 ///
-/// The join lives here rather than in `asset_tool` so that path construction stays beside
+/// The join lives here rather than in `asset_registry` so that path construction stays beside
 /// `artifactPath` where it is tested, and the tool contributes no path code of its own. Prefixing
 /// cannot disturb the sort below — a common prefix preserves ordering.
 pub fn fromRegistry(

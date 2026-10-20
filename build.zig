@@ -57,7 +57,7 @@ pub fn build(b: *std.Build) void {
 /// tests.
 ///
 /// Each `addTest` root is a *module*, and a module's tests are not collected by a root that merely
-/// imports it — which is why `asset_ops` needs its own line below even though `asset_tool` imports
+/// imports it — which is why `registry_ops` needs its own line below even though `asset_registry` imports
 /// it. Miss that and the step builds, reports success and runs nothing.
 fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
     const test_step = b.step("test", "Run unit tests (asset formats and registry ops, the asset pipeline on its fixtures, uuids, atlas rects, CLI flags, maths, draw order and culling, scenes, physics, the asset manager, the ImGui integration)");
@@ -71,13 +71,13 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
     // `engine` for everything in it that needs no device: the sprite pass's draw order and culling,
     // the cameras, physics, tilemaps, entities and scenes — a renderer itself needs a GPU to construct.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.engine })).step);
-    // `asset_tool` for the `add` flag parsing, which is generated from `MetaData`'s own fields and
+    // `asset_registry` for the `add` flag parsing, which is generated from `MetaData`'s own fields and
     // is the one part of the tool with logic rather than plumbing. Its root module is already
     // host-targeted, which is what `addTest` needs.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_tool.root_module })).step);
-    // `asset_ops` separately: a module's tests are not collected by a root that imports it, so
-    // `asset_tool`'s step above does not reach the shared registry operations.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_ops })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_registry.root_module })).step);
+    // `registry_ops` separately: a module's tests are not collected by a root that imports it, so
+    // `asset_registry`'s step above does not reach the shared registry operations.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.registry_ops })).step);
     // `math` for `Vector`/`Matrix`/`Transform` — fourteen tests that nothing ran, since `math` was not
     // a root here and `engine` merely imports it. Exactly the trap the paragraph above describes, and it
     // needed the `test {}` block in `math/root.zig` too: a test step alone collected zero.

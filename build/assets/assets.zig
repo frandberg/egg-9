@@ -7,7 +7,7 @@ const std = @import("std");
 //
 // This works for `src/assets/format/` and *only* for it. The rest of `src/assets/` imports `utils`
 // for the uuid generic, so `Registry` and `Manifest` are unreachable from here — the build drives
-// them through the `asset_tool` executable instead, which is what keeps one definition of every
+// them through the `asset_registry` executable instead, which is what keeps one definition of every
 // format rather than a second, untyped one written in `std.json.Value` calls.
 //
 // Only the *formats* are shared this way. Producing artifacts is not — the build system already
@@ -22,7 +22,7 @@ const shaders = @import("../internal/shaders.zig");
 const AssetSpec = format.AssetSpec;
 
 /// Registry and atlas-layout files are small; this is a sanity bound, not a real limit. Shared with
-/// `asset_tool`, which bounds reads of the same `registry.json` at make time — `format/` is pure
+/// `asset_registry`, which bounds reads of the same `registry.json` at make time — `format/` is pure
 /// `std`, so both sides can see one constant.
 const max_source_bytes = format.max_source_bytes;
 
@@ -40,7 +40,7 @@ const max_source_bytes = format.max_source_bytes;
 /// downstream silently, with nothing in this repo to catch it.
 pub const artifact_names = struct {
     pub const shader_compiler = "mr_glsl";
-    pub const asset_tool = "asset_tool";
+    pub const asset_registry = "asset_registry";
 };
 
 /// The generated manifest's filename, forwarded from `format/` so `install.zig` needs only this
@@ -57,7 +57,7 @@ pub const Tools = struct {
     shader_compiler: *std.Build.Step.Compile,
     /// Everything in the pipeline that needs an asset's uuid: editing `registry.json`, rendering
     /// `manifest.json`, generating the asset-name constants.
-    asset_tool: *std.Build.Step.Compile,
+    asset_registry: *std.Build.Step.Compile,
 
     /// The tools as published by an egg-9 dependency, so a consumer needn't know which artifacts
     /// the asset pipeline needs or what they're called:
@@ -70,7 +70,7 @@ pub const Tools = struct {
     pub fn get(dep: *std.Build.Dependency) Tools {
         return .{
             .shader_compiler = dep.artifact(artifact_names.shader_compiler),
-            .asset_tool = dep.artifact(artifact_names.asset_tool),
+            .asset_registry = dep.artifact(artifact_names.asset_registry),
         };
     }
 };
@@ -113,10 +113,10 @@ fn anchor(registry_path: []const u8) []const u8 {
 /// does not drag in the app.
 pub fn registryCommand(
     b: *std.Build,
-    asset_tool: *std.Build.Step.Compile,
+    asset_registry: *std.Build.Step.Compile,
     registry_path: []const u8,
 ) *std.Build.Step {
-    const run = b.addRunArtifact(asset_tool);
+    const run = b.addRunArtifact(asset_registry);
     run.has_side_effects = true;
 
     // The user's arguments lead, so the subcommand stays the first one the tool sees; clap's
@@ -199,7 +199,7 @@ fn addArtifacts(
     optimize: std.builtin.OptimizeMode,
 ) void {
     for (specs) |spec| {
-        // The same function `asset_tool` writes these paths into manifest.json with, so the two
+        // The same function `asset_registry` writes these paths into manifest.json with, so the two
         // can't drift.
         const artifact_path = format.artifactPath(b.allocator, std.meta.activeTag(spec.metadata), spec.source_path) catch @panic("OOM");
         const source = b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path }));
@@ -276,11 +276,11 @@ pub fn createArtifacts(
 /// a *source* tree the same way would silently never re-run.
 pub fn createManifest(
     b: *std.Build,
-    asset_tool: *std.Build.Step.Compile,
+    asset_registry: *std.Build.Step.Compile,
     registry_path: []const u8,
     artifact_root: ?std.Build.LazyPath,
 ) std.Build.LazyPath {
-    const run = b.addRunArtifact(asset_tool);
+    const run = b.addRunArtifact(asset_registry);
     run.addArg("manifest");
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
     if (artifact_root) |root| run.addPrefixedDirectoryArg("--artifact-root=", root);
@@ -292,13 +292,13 @@ pub fn createManifest(
 ///     pub const test_texture: asset.TextureHandle = .fromInt(0x59872d1c…);
 ///
 /// Referencing an asset by name means renaming or deleting it breaks the build, rather than
-/// failing with `AssetNotFound` at run time. The rendering lives in `asset_tool` because it needs
+/// failing with `AssetNotFound` at run time. The rendering lives in `asset_registry` because it needs
 /// the uuid; what lives here is deciding which layouts are inputs.
 ///
 /// Returned as a `LazyPath` rather than a module so the caller decides where it lands:
 /// ```zig
 /// const asset_names = b.createModule(.{
-///     .root_source_file = assets.assetNames(b, tools.asset_tool, registry_path),
+///     .root_source_file = assets.assetNames(b, tools.asset_registry, registry_path),
 ///     .imports = &.{.{ .name = "asset", .module = asset_module }},
 /// });
 /// game_module.addImport("asset_names", asset_names);
@@ -310,10 +310,10 @@ pub fn createManifest(
 /// from the importing module.
 pub fn assetNames(
     b: *std.Build,
-    asset_tool: *std.Build.Step.Compile,
+    asset_registry: *std.Build.Step.Compile,
     registry_path: []const u8,
 ) std.Build.LazyPath {
-    const run = b.addRunArtifact(asset_tool);
+    const run = b.addRunArtifact(asset_registry);
     run.addArg("names");
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
 

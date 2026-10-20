@@ -19,7 +19,7 @@ const asset = @import("asset");
 
 const args_mod = @import("args.zig");
 const names = @import("names.zig");
-const ops = @import("asset_ops");
+const ops = @import("registry_ops");
 
 const Context = ops.Context;
 const fail = ops.fail;
@@ -120,7 +120,7 @@ const common_usage =
 fn printHelp(io: std.Io, comptime command: Command, params: []const clap.Param(clap.Help)) !void {
     var buffer: [4096]u8 = undefined;
     var out = std.Io.File.stdout().writer(io, &buffer);
-    try out.interface.print("usage: asset_tool {s} [options]\n\n", .{@tagName(command)});
+    try out.interface.print("usage: asset_registry {s} [options]\n\n", .{@tagName(command)});
     try clap.help(&out.interface, clap.Help, params, .{});
     try out.interface.flush();
 }
@@ -241,7 +241,7 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
 }
 
 const usage =
-    \\usage: asset_tool <command> [options]
+    \\usage: asset_registry <command> [options]
     \\
     \\  add     Add an asset to the registry.
     \\  set     Change an existing asset, keeping its uuid.
@@ -250,7 +250,7 @@ const usage =
     \\
     \\  manifest, names   Generators driven by the build; not meant to be typed.
     \\
-    \\Run `asset_tool <command> --help` for a command's options.
+    \\Run `asset_registry <command> --help` for a command's options.
     \\
 ;
 

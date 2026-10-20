@@ -26,7 +26,7 @@ pub const utils = @import("utils");
 /// No `Manager` and no `Config`, deliberately: the loader is a *runtime* service, reached through
 /// `Context.assets`, not something an app constructs. See `src/runtime/asset_manager/`. No `Registry` or
 /// `Manifest` either: those are the authoring and install formats, which a tool — the editor's
-/// registry index, `asset_tool` — reads from the `asset` module itself.
+/// registry index, `asset_registry` — reads from the `asset` module itself.
 pub const asset = struct {
     pub const Kind = asset_module.Kind;
     pub const Handle = asset_module.Handle;

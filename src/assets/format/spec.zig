@@ -4,7 +4,7 @@ const kind = @import("kind.zig");
 
 /// A sanity bound on reading a registry or an atlas layout — small, hand-authored or
 /// exporter-written files. One constant because the build reads `registry.json` at configure time
-/// and `asset_tool` reads the same file at make time; `format/` is the only place both can see.
+/// and `asset_registry` reads the same file at make time; `format/` is the only place both can see.
 pub const max_source_bytes = 16 * 1024 * 1024;
 
 /// A registry entry as the build graph sees it: everything but the identity.
@@ -18,7 +18,7 @@ pub const AssetSpec = struct {
     metadata: kind.MetaData,
 };
 
-/// The default asset name for a source path, as `asset_tool add` assigns it when no `--name` is
+/// The default asset name for a source path, as `asset_registry add` assigns it when no `--name` is
 /// given. Free-form names are still legal — this is only the default.
 ///
 /// The rule is per-kind because the extension means different things. For a shader it is part of

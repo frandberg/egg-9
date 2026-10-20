@@ -7,8 +7,8 @@
 //!     full reasoning and the grep that checks it.
 //!   * `handle.zig`, `Registry.zig` and `Manifest.zig` need `utils` for the uuid generic, so this
 //!     is a named-import module and the build graph cannot see it. The
-//!     build reaches these through the `asset_tool` executable instead
-//!     (`src/tools/asset_tool/main.zig`), which is what keeps one definition of every format.
+//!     build reaches these through the `asset_registry` executable instead
+//!     (`src/tools/asset_registry/main.zig`), which is what keeps one definition of every format.
 //!
 //! Producing artifacts is not here — see `format/format.zig`, which states why once.
 

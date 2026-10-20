@@ -4,7 +4,7 @@
 //! or writes `registry.json`, validates a source path, or prints an entry lives here.
 //!
 //! A separate module rather than a plain sibling file, which is what makes its tests run — a
-//! module's tests are not collected by a root that merely imports it, so `asset_tool`'s test step
+//! module's tests are not collected by a root that merely imports it, so `asset_registry`'s test step
 //! does not reach them and `build.zig` gives this one its own. That is easy to get wrong silently,
 //! because the test binary builds and passes either way.
 //!
@@ -195,7 +195,7 @@ pub fn writeFile(ctx: Context, path: []const u8, bytes: []const u8) !void {
 
 /// Resolves a path against the working directory when it is not already absolute.
 ///
-/// `asset_tool manifest` needs this because the build system renders a `Run` path argument relative
+/// `asset_registry manifest` needs this because the build system renders a `Run` path argument relative
 /// to the child's working directory whenever the cache root itself is relative, which it is by
 /// default (`.zig-cache`). Doing it in the child is the only place that cwd is available.
 pub fn absolute(ctx: Context, path: []const u8) ![]const u8 {
@@ -234,7 +234,7 @@ pub fn print(ctx: Context, comptime fmt: []const u8, fmt_args: anytype) !void {
 /// Every failure here is an authoring or build-script error, so it exits rather than unwinding: the
 /// caller's job is to surface the message, not to recover.
 pub fn fail(comptime fmt: []const u8, fmt_args: anytype) noreturn {
-    std.debug.print("asset_tool: " ++ fmt ++ "\n", fmt_args);
+    std.debug.print("asset_registry: " ++ fmt ++ "\n", fmt_args);
     std.process.exit(1);
 }
 

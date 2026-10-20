@@ -966,7 +966,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   not define. Each component still lives with the system that consumes it.
 - **An entity's tag is what the app finds it by**, as it finds assets: unique within its scene,
   never empty, optional (`entities.Tag`). The build generates `asset_names.<scene>_entities.<tag>`,
-  each an `asset.EntityUuid` (`src/tools/asset_tool/CLAUDE.md`), so retagging an entity breaks the
+  each an `asset.EntityUuid` (`src/tools/asset_registry/CLAUDE.md`), so retagging an entity breaks the
   build of the code that named it rather than losing it at run time. It was a free label for people
   that five coins shared, then the `name` component made the tag — and spelled `tag` once that was
   what it was, since its doc comment still said two entities could share one.

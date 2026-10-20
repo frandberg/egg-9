@@ -29,7 +29,7 @@ else. If something the sandbox needs isn't reachable through
 - `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
   `assets/scenes/level.json` in place; `-DEditorScene=<path>` picks another scene source.
 - `zig build test` — every test that needs no device, by module:
-  - **`asset`, `asset_tool`/`asset_ops`**: the registry, manifest, atlas-layout and tilemap formats
+  - **`asset`, `asset_registry`/`registry_ops`**: the registry, manifest, atlas-layout and tilemap formats
     round-tripped, the scene envelope and tag rule, uuid parsing, the artifact-path scheme, the
     default asset name, `add`'s reflective flags, the generated entity constants;
   - **`math`, `utils`**: vectors, matrices, transforms, the one rotation, the grid, boxes,
@@ -65,7 +65,7 @@ else. If something the sandbox needs isn't reachable through
   - **Every test root names every file of its module**, tests or not, directly or through a
     namespace file's own block — so a test written later runs the day it is written. A file is left
     out only when the test root's build module cannot compile it: the runtime's program (`main`,
-    `runtime.zig`, `platform/`'s backends), which needs the backends and an app; and `asset_tool`'s
+    `runtime.zig`, `platform/`'s backends), which needs the backends and an app; and `asset_registry`'s
     `ops.zig`, a module of its own with its own test step. The engine's and the Vulkan backend's
     blocks were written this way first; the rest caught up when a scan found about sixty files no block
     reached.
@@ -89,7 +89,7 @@ else. If something the sandbox needs isn't reachable through
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
-- `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_tool`:
+- `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_registry`:
 
   ```sh
   zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb
@@ -108,7 +108,7 @@ else. If something the sandbox needs isn't reachable through
   the same `--`) and the only established one in Zig, where build steps are the toolchain's sole
   entry point. The binary is installed too, and `--registry` is optional — it falls back to the
   nearest `registry.json` at or above the working directory — so
-  `cd sandbox/assets && ../../zig-out/bin/asset_tool list` works, which is also the route where the
+  `cd sandbox/assets && ../../zig-out/bin/asset_registry list` works, which is also the route where the
   shell can complete the anchor-relative paths the registry stores.
 - `zig build install` — builds and installs the app and its assets, into
   `<install-root>/Resources/<app>/Assets/` for a `.default` build (per app, so two apps in one
@@ -209,7 +209,7 @@ The rules that come with it:
 
 - **A plan that touches more than one part of the tree says where each change lands.** Tag every
   item with its part — **[engine]**, **[core]**, **[application]**, **[runtime]**, **[vulkan]**,
-  **[assets]**, **[tools]** (`asset_tool`, the build), **[imgui]**, **[editor]**, **[sandbox]**,
+  **[assets]**, **[tools]** (`asset_registry`, the build), **[imgui]**, **[editor]**, **[sandbox]**,
   **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
   a glance what moves in the engine, what is editor behaviour and what is only the sample app, and
   check each against the rule for its part: engine code an app other than the editor would call,
@@ -277,7 +277,7 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **Recorded exception: a module that is one small concern keeps its files at its root.** `math`,
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
   none a subsystem of the others; `glfw` (a backend and the two parts it owns), `application` (the
-  contract) and `asset_tool` (a tool and its parts) are one concern of a few files. A directory per
+  contract) and `asset_registry` (a tool and its parts) are one concern of a few files. A directory per
   file there would say nothing its file name does not. The rule above is for modules of several
   concerns — the engine, the backend, the runtime, the editor — whose root is for everything.
 - **Avoid grab-bags.** A file of unrelated helpers is a set of things that each belong somewhere
@@ -370,7 +370,7 @@ and nothing else — **read the ones your change touches before you edit anythin
   colour-space trap. Read it before changing startup, shutdown or asset loading.
 - `src/assets/CLAUDE.md` — the asset vocabulary, the registry/manifest/atlas formats, and the
   pure-`std` invariant on `format/`. Read it before adding or removing a metadata field.
-- `src/tools/asset_tool/CLAUDE.md` — the registry tool: reflective flags, the one write path, the
+- `src/tools/asset_registry/CLAUDE.md` — the registry tool: reflective flags, the one write path, the
   host-targeted module instances.
 - `build/CLAUDE.md` — the build graph, `App` and `install.zig` packaging, the asset build graph, and
   the hazards that are not compile errors.
@@ -400,7 +400,7 @@ made, and add a line here with it.
     seven downstream; naming three keeps the header's claim true, and the compiler enforces it —
     `assets.createArtifacts` is *"struct 'build.assets' has no member named 'createArtifacts'"*.
   - **Each pipeline helper takes the one tool it uses**, not the `Tools` bundle: `registryCommand`,
-    `createManifest` and `assetNames` take the `asset_tool` compile step, `createArtifacts` takes
+    `createManifest` and `assetNames` take the `asset_registry` compile step, `createArtifacts` takes
     the shader compiler. Taking the bundle made every signature declare a dependency on both
     binaries, and made the asset graph look as though it needed the registry tool. `Tools` survives
     as what `Tools.get(dep)` hands a consumer and what `AssetInfo` carries. Modules and artifacts travel the other route —
@@ -589,7 +589,7 @@ One or two lines per subsystem; the decisions and how each was checked are in th
 it (`### Where the rules live`). This section used to be twenty "Also done" paragraphs in the order
 the work happened, which read as history and, in places, contradicted the code.
 
-- **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_tool/CLAUDE.md`, `build/CLAUDE.md`): a
+- **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_registry/CLAUDE.md`, `build/CLAUDE.md`): a
   committed `registry.json` edited through `zig build asset-reg -- …`, a generated manifest, artifacts
   built per entry; kinds are textures, shaders, atlases, scenes, tilemaps and prefabs. The formats are
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and

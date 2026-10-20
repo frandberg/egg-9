@@ -55,7 +55,7 @@ pub fn add(
     // A consumer would write `assets.Tools.get(dep)`; in-tree the artifacts are already to hand.
     const tools: assets.Tools = .{
         .shader_compiler = engine_modules.shader_compiler,
-        .asset_tool = engine_modules.asset_tool,
+        .asset_registry = engine_modules.asset_registry,
     };
 
     // Names every registry asset as a typed handle, so `asset_names.platformer` is a compile
@@ -65,7 +65,7 @@ pub fn add(
     // generated file would make two modules with one root file, which is a compile error in any
     // compilation that reaches both — the sandbox's, and the editor's through the game.
     const asset_names = b.createModule(.{
-        .root_source_file = assets.assetNames(b, tools.asset_tool, registry_path_str),
+        .root_source_file = assets.assetNames(b, tools.asset_registry, registry_path_str),
         .imports = &.{.{ .name = "asset", .module = engine_modules.asset }},
     });
 
@@ -98,7 +98,7 @@ pub fn add(
     // below is built from `registry.json` at configure time, so an asset added by the tool is
     // visible to the *next* `zig build`.
     const asset_registry_step = b.step("asset-reg", "Add, set, remove or list assets in registry.json");
-    asset_registry_step.dependOn(assets.registryCommand(b, tools.asset_tool, registry_path_str));
+    asset_registry_step.dependOn(assets.registryCommand(b, tools.asset_registry, registry_path_str));
 
     const app = App.create(b, .{
         .name = "Sandbox",

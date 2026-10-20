@@ -8,7 +8,7 @@
 
 const std = @import("std");
 const asset = @import("asset");
-const ops = @import("asset_ops");
+const ops = @import("registry_ops");
 
 const Context = ops.Context;
 const fail = ops.fail;

@@ -64,7 +64,7 @@ pub fn deinit(self: *Registry, allocator: std.mem.Allocator) void {
     self.* = undefined;
 }
 
-/// `*Registry`, not `*const`: the returned pointer is the write path. `asset_tool set` mutates the
+/// `*Registry`, not `*const`: the returned pointer is the write path. `asset_registry set` mutates the
 /// entry through it, and a const receiver handing out `?*Entry` only compiled because
 /// `ArrayList.items` makes the slice const and the elements not — a signature that said read-only
 /// while the one real caller wrote through it.

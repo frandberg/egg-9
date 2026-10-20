@@ -13,9 +13,9 @@ by relative path.
   not compile without them** — completing it anywhere else means handing out a broken module.
   `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
   resolves it by name the way a consumer would. Besides the modules an app links (`engine`,
-  `application`, `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler` and `asset_tool` the asset
+  `application`, `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler` and `asset_registry` the asset
   pipeline drives, and every test and benchmark root — they need `createModules`' private imports
-  (`asset_ops`, `math`, `runtime_tests`, `asset_pipeline_tests`, `asset_set_tests`, `bench_physics`,
+  (`registry_ops`, `math`, `runtime_tests`, `asset_pipeline_tests`, `asset_set_tests`, `bench_physics`,
   `gpu_tests`). **Roots are built here; `build.zig` only wires steps to them.** The pipeline's
   fixture module and the benchmark's root were built inline in `build.zig`'s `addTests` beside the
   step wiring, while every other root was built here.
@@ -92,7 +92,7 @@ second artifact-path scheme.
   what keeps `src/utils/uuid.zig` an ordinary file with no purity constraint on it. The
   alternative — a build-local struct mirroring `Entry` — is the second shape this whole
   arrangement exists to avoid.
-- **`manifest.json` and `asset_names.zig` are `Run` outputs of `asset_tool`, not configure-time
+- **`manifest.json` and `asset_names.zig` are `Run` outputs of `asset_registry`, not configure-time
   strings.** They have to be, because both need uuids. The side benefit is the caching: each is
   hashed on `registry.json`'s *contents* plus the tool binary, so they regenerate only on a real
   change. Before, both were re-rendered on every configure. `registry.json` is still *read* at
@@ -223,7 +223,7 @@ compile error: each is an invariant a copied line silently violates.
   and a macOS bundle could have been wrapped around a Linux executable. Both are now read through
   the exe, which also makes `install.zig`'s configure-time platform check and
   `vulkan/device/Loader.zig`'s compile-time `builtin.os.tag` the same value by construction.
-- **Build tools must be host-targeted.** `mr_glsl`, `asset_tool` (with its `clap`) and vulkan-zig's
+- **Build tools must be host-targeted.** `mr_glsl`, `asset_registry` (with its `clap`) and vulkan-zig's
   generator are
   built with `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's
   platform makes every cross-compile fail with "unable to execute binaries from the target" before
