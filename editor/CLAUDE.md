@@ -420,6 +420,10 @@ its registry at run time instead of the build's, and is a listed next step.
     Lighting off resetting the view's environment to the default and on restoring it; and a save
     leaving `level.json` byte-identical. `pickLight` and the walk's lights are unit-tested; the test
     fails with the handle doubled, with depth ignored, and with lights left out of the walk.
+  - **Normal maps need nothing of the editor**: the edit view draws through the same renderer, sprite
+    resolution hands each quad its atlas's normal page, and a light's `height` is inspected by
+    reflection. Checked by a probe: the sandbox atlas's normal page loaded, the saw's quad carrying
+    it, and a save leaving `level.json` byte-identical.
 - **Text is drawn, picked and placed like any other drawable** (`renderer2d.text`,
   `src/engine/CLAUDE.md`). `SceneDrawing` caches each text's glyph quads and the rectangle it covers,
   rebuilt when its component or transform changes — a string being typed rebuilds per keystroke, a few
