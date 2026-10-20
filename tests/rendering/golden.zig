@@ -279,6 +279,39 @@ test "a distance-field quad is its tint inside the edge, nothing outside it, and
     }
 }
 
+test "a screen quad lands on the output's pixels whatever the camera does, encoded once" {
+    // A 4x4 solid quad in the screen layer centred on (6, 6) — pixels 4..7 from the bottom-left of a
+    // 32x16 output, so columns 4..7 and rows 8..11 counted from the top — and a world quad the camera
+    // sees at the output's centre. The camera is moved far off and zoomed: a screen quad drawn through
+    // it would land nowhere near. Probes, by hand:
+    // - inside the screen quad, its tint encoded once — the scene's tint probe's (152, 109, 92) —
+    //   through an sRGB output (the hardware encodes) and a unorm one (the shader must);
+    // - beside it, the clear, (89, 89, 89), so it did not grow;
+    // - the world quad, magenta times white, where the camera puts it.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 3.0 } });
+    camera.setTransform(.{ .translation = .{ .x = 500, .y = -300, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    const tint = engine.math.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
+
+    for ([_]Gpu.Format.Color{ .r8g8b8a8_srgb, .r8g8b8a8_unorm }) |format| {
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+        defer renderer.deinit();
+        try renderer.drawScreen(.{ .transform = quad(6, 6, 0, 4), .texture = null, .tint = tint });
+        try renderer.draw(.{ .transform = quad(500, -300, 0.5, 2), .texture = null, .tint = .{ .r = 1, .g = 0, .b = 1, .a = 1 } });
+        var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+        try renderSized(backend, &renderer, camera, filter_size, format, &pixels);
+        try expectProbeSet(&pixels, filter_size.width, &.{
+            .{ .column = 4, .row = 11, .rgba = .{ 152, 109, 92, 255 }, .what = "screen quad, bottom-left pixel" },
+            .{ .column = 7, .row = 8, .rgba = .{ 152, 109, 92, 255 }, .what = "screen quad, top-right pixel" },
+            .{ .column = 8, .row = 8, .rgba = .{ 89, 89, 89, 255 }, .what = "beside the screen quad" },
+            .{ .column = 3, .row = 11, .rgba = .{ 89, 89, 89, 255 }, .what = "left of the screen quad" },
+            .{ .column = 16, .row = 8, .rgba = Fixtures.magenta, .what = "the world quad, at the camera's centre" },
+        });
+    }
+}
+
 const text_size = math.Size2Du{ .width = 128, .height = 48 };
 
 test "text is written in a baked font, each glyph where the layout puts it" {
@@ -328,7 +361,7 @@ test "text is written in a baked font, each glyph where the layout puts it" {
     const hyphen_y = -12 + (hyphen.min.y + hyphen.max.y) / 2 * 40;
 
     var pixels: [text_size.width * text_size.height * 4]u8 = undefined;
-    try renderSized(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), text_size, &pixels);
+    try renderSized(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), text_size, .r8g8b8a8_srgb, &pixels);
     try expectProbeSet(&pixels, text_size.width, &.{
         .{ .column = @intFromFloat(hyphen_x + 64), .row = @intFromFloat(24 - hyphen_y), .rgba = Fixtures.white, .what = "inside the hyphen's bar" },
         .{ .column = 64 - 56 - 4, .row = 24 + 12 - 20, .rgba = .{ 89, 89, 89, 255 }, .what = "left of the text" },
@@ -342,12 +375,12 @@ const filter_size = math.Size2Du{ .width = 32, .height = 16 };
 
 /// One frame of what `renderer` holds, into a `filter_size` output, read back into `pixels`.
 fn renderSmall(backend: anytype, renderer: *engine.renderer2d.Renderer2D, camera: engine.camera.Orthographic, pixels: []u8) !void {
-    return renderSized(backend, renderer, camera, filter_size, pixels);
+    return renderSized(backend, renderer, camera, filter_size, .r8g8b8a8_srgb, pixels);
 }
 
-fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, camera: engine.camera.Orthographic, output_size: math.Size2Du, pixels: []u8) !void {
+fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, camera: engine.camera.Orthographic, output_size: math.Size2Du, output_format: Gpu.Format.Color, pixels: []u8) !void {
     const gpu = backend.gpuContext();
-    const output_desc = Gpu.OffscreenTarget.Desc{ .size = output_size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
+    const output_desc = Gpu.OffscreenTarget.Desc{ .size = output_size, .format = .{ .color = output_format }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);

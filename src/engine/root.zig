@@ -86,6 +86,9 @@ pub const renderer2d = struct {
     /// Text: the `Text` component, laying a string out in a font, and drawing it as distance-field
     /// quads.
     pub const text = @import("renderer2d/text/texts.zig");
+    /// The screen layer's space — pixels of the output, from its bottom-left — and placing against
+    /// its corners and edges.
+    pub const screen = @import("renderer2d/screen.zig");
 };
 /// Authored entities and how they are stored and saved: uuid-keyed components in a JSON format,
 /// generic over the component set, with the components every system consumes, `Transform` and `Tag`.
@@ -112,6 +115,7 @@ test {
     _ = @import("renderer2d/BlitPass.zig");
     _ = @import("renderer2d/SceneImages.zig");
     _ = @import("renderer2d/Lines.zig");
+    _ = @import("renderer2d/screen.zig");
     _ = @import("renderer2d/sprite/sprites.zig");
     _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("renderer2d/text/texts.zig");

@@ -189,6 +189,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `max_samplers` is not capped by a bit field. The golden test's `"each quad is filtered as it asks,
   nearest and linear in one frame"` probes either side of a texel boundary on one quad of each, and
   fails with either sampler used for the whole frame.
+- **The pass draws onto a `Target` handed each frame**: colour and perhaps depth attachments, their
+  formats, and whether the shader encodes sRGB — the scene images for the world, the output for the
+  screen layer. Pipelines are built per pair of formats on first use, as the blit's are per output
+  format; they were one, made at `init` from the scene's formats, while the scene was all it drew to.
+  The encode is a push constant, `encode_srgb`, for an output whose format does not encode on write;
+  the sRGB curve is `shaders/color.glsl`, the one the blit includes too.
 - **`Desc.clear_color`.** `null` loads the colour a previous pass drew, which is how `Renderer2D`
   puts the background underneath; depth is always cleared here, as the one pass that uses it.
 - **Textures reach the shader through the device's global table.** Each quad carries its texture's
@@ -411,6 +417,16 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     background pass clears, even with no layers.
   - **An output with no area draws nothing** (a minimised window), and the recorded draws are dropped
     as they would have been after drawing.
+  - **The screen layer draws in the output's pixels, over everything** (`drawScreen`): a second
+    `SpritePass` instance, rendered onto the output after the blit, with no depth and a camera of its
+    own — one unit a pixel, the origin the output's bottom-left, y up, the world's orientation, so a
+    sprite or a text is placed the same way in either (`text.Placement.layer`). Display-referred: it
+    skips the scene, so nothing the post pass does to the scene reaches a HUD. A second instance, not a
+    second `render` of the first, because a pass writes its frame slot's buffer from the start each
+    time. `renderer2d/screen.zig` places against the output's corners and edges (`Anchor`,
+    `placeAt`). Golden-tested: a screen quad on exact pixels with the world camera far off and zoomed,
+    encoded once through an sRGB and a unorm output; the world camera, the origin at the centre and a
+    missing encode each fail it.
   - **`render` is the last scene call, not the last call of the frame.** Command buffers are
     submitted in the order they are vended, so an overlay recorded after it — an editor's UI —
     lands on top of the same output. That is why there is no overlay hook.

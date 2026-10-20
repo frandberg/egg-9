@@ -25,6 +25,11 @@ pub const Placement = struct {
     alignment: layout.Alignment = .left,
     /// As a sprite's: which of two things at one depth is on top.
     sort_order: i16 = 0,
+    /// Written in the world, through the camera, or on the screen layer in the output's pixels
+    /// (`Renderer2D.drawScreen`), where `size` is pixels to the em.
+    layer: Layer = .world,
+
+    pub const Layer = enum { world, screen };
 };
 
 /// The quad that draws `glyph` from `page` at `placement`. The pure half of `draw`.
@@ -57,7 +62,10 @@ pub fn quadFor(page: core.Gpu.Texture.Handle, glyph: layout.Glyph, placement: Pl
 /// allocated. Returns how many codepoints the font had no glyph for, drawn as `?`.
 pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, placement: Placement) !usize {
     var laid = try layout.Layout.init(font, string, placement.alignment);
-    while (laid.next()) |glyph| try renderer.draw(quadFor(font.page, glyph, placement));
+    while (laid.next()) |glyph| switch (placement.layer) {
+        .world => try renderer.draw(quadFor(font.page, glyph, placement)),
+        .screen => try renderer.drawScreen(quadFor(font.page, glyph, placement)),
+    };
     return laid.missing;
 }
 

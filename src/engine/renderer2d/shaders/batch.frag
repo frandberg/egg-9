@@ -1,6 +1,7 @@
 #version 450
 #extension GL_ARB_shading_language_include : require
 #include "bindless.glsl"
+#include "color.glsl"
 
 layout(location = 0) out vec4 frag_color;
 
@@ -19,13 +20,21 @@ const uint solid_bit = 0x40000000u;
 layout(push_constant) uniform PushConstants {
   layout(offset = 72) uint linear_sampler;
   uint nearest_sampler;
+  // Non-zero when drawing onto a display-referred output whose format is not sRGB, which therefore
+  // does not encode on write: the colour is encoded here instead. Zero for the linear scene.
+  uint encode_srgb;
 } push_constants;
+
+vec4 encoded(vec4 color) {
+  if (push_constants.encode_srgb != 0u) color.rgb = linearToSrgb(color.rgb);
+  return color;
+}
 
 void main() {
   // A solid quad is its tint. Per primitive, so a 2x2 shading quad never mixes the two branches and
   // the sample below keeps its derivatives.
   if ((v_flags & solid_bit) != 0u) {
-    frag_color = v_color;
+    frag_color = encoded(v_color);
     return;
   }
   // Multiplicative tint: white leaves the texture untouched, and alpha scales the whole sprite's
@@ -46,8 +55,8 @@ void main() {
     float distance = texel.r;
     float width = max(0.5 * length(vec2(dFdx(distance), dFdy(distance))), 1e-4);
     float coverage = smoothstep(0.5 - width, 0.5 + width, distance);
-    frag_color = vec4(v_color.rgb, v_color.a * coverage);
+    frag_color = encoded(vec4(v_color.rgb, v_color.a * coverage));
     return;
   }
-  frag_color = texel * v_color;
+  frag_color = encoded(texel * v_color);
 }

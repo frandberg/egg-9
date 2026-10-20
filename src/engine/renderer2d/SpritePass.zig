@@ -8,9 +8,30 @@ const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const camera = @import("../camera/camera.zig");
 const OrthographicCamera = camera.Orthographic;
-const SceneImages = @import("SceneImages.zig");
 
 const SpritePass = @This();
+
+/// Where a frame's quads are drawn: a colour attachment and perhaps a depth one, one size. The scene
+/// images, for the world; the output itself, for the screen layer drawn after the blit.
+pub const Target = struct {
+    color: rendering.RenderTarget,
+    color_format: Gpu.Format.Color,
+    depth: ?rendering.RenderTarget = null,
+    depth_format: ?Gpu.Format.Depth = null,
+    size: math.Size2Du,
+    /// The colour is display-referred and its format does not encode sRGB on write, so the shader
+    /// encodes — an output that is not an sRGB format. Blending then happens on encoded values, the
+    /// usual cost of such an output. `false` for the linear scene, and for an sRGB output, which
+    /// encodes itself.
+    encode_srgb: bool = false,
+};
+
+/// What a pipeline is built for: its attachments' formats. One pipeline per pair the pass has drawn
+/// to, made the first time — the scene's, an output's.
+const Formats = struct {
+    color: Gpu.Format.Color,
+    depth: ?Gpu.Format.Depth,
+};
 
 pub const Desc = struct {
     /// How many quads one frame may draw. Sizes the quad buffer, and grows on demand rather than
@@ -39,7 +60,8 @@ clear_color: ?rendering.RenderPass.ColorClearValue,
 quad_buffer: Gpu.Buffer.Handle,
 
 pipeline_layout: Gpu.PipelineLayout.Handle,
-pipeline: Gpu.Pipeline.Handle,
+/// By the formats drawn to, built on first use, as the blit's are per output format.
+pipelines: std.AutoArrayHashMapUnmanaged(Formats, Gpu.Pipeline.Handle) = .empty,
 
 /// One clamped sampler per filter — under linear filtering, repeat would wrap a sprite's edge into
 /// its opposite one. Both indices in the device's global sampler table ride in the push constants,
@@ -216,18 +238,21 @@ const PushConstants = extern struct {
     /// 64 B and the sampler table's size (`VulkanConfig.max_samplers`) is not capped by a field width.
     linear_sampler: u32,
     nearest_sampler: u32,
+    /// `Target.encode_srgb`, for `batch.frag`.
+    encode_srgb: u32,
 
     comptime {
         std.debug.assert(@offsetOf(PushConstants, "linear_sampler") == 72);
         std.debug.assert(@offsetOf(PushConstants, "nearest_sampler") == 76);
-        std.debug.assert(@sizeOf(PushConstants) == 80);
+        std.debug.assert(@offsetOf(PushConstants, "encode_srgb") == 80);
+        // Rounded up to the `u64` address's alignment; the shader's block ends at 84.
+        std.debug.assert(@sizeOf(PushConstants) == 88);
     }
 };
 
 pub fn init(
     allocator: std.mem.Allocator,
     gpu: Gpu.Context,
-    formats: SceneImages.Formats,
     desc: Desc,
 ) !SpritePass {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
@@ -250,9 +275,6 @@ pub fn init(
     });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
 
-    const pipeline = try createPipeline(gpu, formats, pipeline_layout);
-    errdefer gpu.destroyPipeline(pipeline);
-
     return SpritePass{
         .allocator = allocator,
         .max_quads = desc.max_quads,
@@ -262,14 +284,14 @@ pub fn init(
         .gpu = gpu,
         .quad_buffer = quad_buffer,
         .pipeline_layout = pipeline_layout,
-        .pipeline = pipeline,
     };
 }
 
 pub fn deinit(self: *SpritePass) void {
     self.order.deinit(self.allocator);
     self.draws.deinit(self.allocator);
-    self.gpu.destroyPipeline(self.pipeline);
+    for (self.pipelines.values()) |pipeline| self.gpu.destroyPipeline(pipeline);
+    self.pipelines.deinit(self.allocator);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.gpu.destroySampler(self.nearest_sampler);
     self.gpu.destroySampler(self.linear_sampler);
@@ -353,8 +375,8 @@ fn computeDrawOrder(
     std.mem.sort(u32, order.items, keys, drawsBefore);
 }
 
-/// Draw this frame's quads into `scene`, through `ortho_camera`, and forget them.
-pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera, scene: SceneImages) !void {
+/// Draw this frame's quads into `target`, through `ortho_camera`, and forget them.
+pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera, target: Target) !void {
     // Every path, including the early returns below. Recorded draws are frame-scoped, and one that
     // survived into the next frame would draw twice and then keep accumulating — a slow leak, and a
     // scene that never clears.
@@ -362,7 +384,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
 
     // Hoisted: `items` recomputes a column's slice from the shared allocation on every call, and the
     // size is read by the cull, the projection and the render pass, which all have to agree on it.
-    const target_size = scene.size;
+    const target_size = target.size;
     const quad_data = self.draws.items(.quad_data);
 
     // Farthest first, so a transparent quad composites against whatever is behind it, and only what
@@ -381,14 +403,18 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
     if (self.order.items.len > self.max_quads) try self.grow(@intCast(self.order.items.len));
 
     const cmd_buffer = try frame.commandBuffer();
+    const pipeline = try self.findPipeline(.{ .color = target.color_format, .depth = target.depth_format });
 
-    // No `catch` for the out-of-date case the blit has to absorb: this draws into the scene images,
-    // which are offscreen and always resolve. Only a surface can fail to acquire, so every error
-    // reaching here is real.
-    try self.beginRenderPass(cmd_buffer, scene);
+    self.beginRenderPass(cmd_buffer, target) catch |err| switch (err) {
+        // Drawing onto a surface whose swapchain went out of date mid-resize, as the blit absorbs:
+        // the frame is skipped and the next one draws. The scene images are offscreen and always
+        // resolve, so for them every error reaching here is real.
+        error.FailedToAcquireAttachment => return,
+        else => return err,
+    };
     defer cmd_buffer.endRenderPass();
 
-    try cmd_buffer.bindPipeline(self.pipeline);
+    try cmd_buffer.bindPipeline(pipeline);
 
     // One draw. With no texture-count limit there is nothing to split a batch on any more — the
     // only bound is buffer capacity, and `grow` above has already ensured it fits.
@@ -431,6 +457,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
         .quads = try cmd_buffer.gpuAddress(self.quad_buffer),
         .linear_sampler = try self.gpu.samplerIndex(self.linear_sampler),
         .nearest_sampler = try self.gpu.samplerIndex(self.nearest_sampler),
+        .encode_srgb = @intFromBool(target.encode_srgb),
     };
     // The global tables came with the pipeline; there is nothing else to bind.
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push_constants));
@@ -465,21 +492,30 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32) GpuQuad {
     };
 }
 
-fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, scene: SceneImages) !void {
+/// The pipeline for `formats`, built the first time a target of them is drawn to.
+fn findPipeline(self: *SpritePass, formats: Formats) !Gpu.Pipeline.Handle {
+    const entry = try self.pipelines.getOrPut(self.allocator, formats);
+    if (entry.found_existing) return entry.value_ptr.*;
+    errdefer self.pipelines.swapRemoveAt(entry.index);
+    entry.value_ptr.* = try createPipeline(self.gpu, formats, self.pipeline_layout);
+    return entry.value_ptr.*;
+}
+
+fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target) !void {
     const color_attachment = rendering.RenderPass.ColorAttachment{
-        .target = scene.colorTarget(),
+        .target = target.color,
         .clear_value = self.clear_color,
     };
 
     const desc = rendering.RenderPass.Desc{
         .color_attachments = &.{color_attachment},
-        .depth_stencil_attachment = if (scene.depthTarget()) |target| .{
-            .target = target,
+        .depth_stencil_attachment = if (target.depth) |depth| .{
+            .target = depth,
         } else null,
         // Nothing to declare: quads sample plain textures, never offscreen targets, so there is no
         // layout transition for this pass to arrange.
         .sampled_targets = &.{},
-        .size = scene.size,
+        .size = target.size,
     };
     try cmd_buffer.beginRenderPass(desc);
 }
@@ -520,7 +556,7 @@ fn grow(self: *SpritePass, needed: u32) !void {
 
 fn createPipeline(
     gpu: Gpu.Context,
-    formats: SceneImages.Formats,
+    formats: Formats,
     pipeline_layout: Gpu.PipelineLayout.Handle,
 ) !Gpu.Pipeline.Handle {
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
@@ -535,9 +571,9 @@ fn createPipeline(
         .entry_point = "main",
     };
 
-    // Both formats come from the renderer rather than being assumed: the pipeline's colour and depth
-    // formats have to match the pass's attachments. A scene resize keeps them, which is what keeps
-    // this pipeline valid across one.
+    // Both formats are the target's rather than being assumed: the pipeline's colour and depth formats
+    // have to match the pass's attachments. A scene resize keeps them, which is what keeps this
+    // pipeline valid across one.
     const color_format = formats.color;
     const depth_format = formats.depth;
 
@@ -603,11 +639,11 @@ fn testQuadAt(x: f32, y: f32, depth: f32) Quad {
     };
 }
 
-/// Scene images with no device behind them. `render` reads only `size` before it asks for a command
-/// buffer, and the test frame refuses to vend one.
-const test_scene = SceneImages{
-    .color = .{ .value = 0 },
-    .depth = null,
+/// A target with no device behind it. `render` reads only `size` before it asks for a command buffer,
+/// and the test frame refuses to vend one.
+const test_target = Target{
+    .color = .{ .offscreen = .{ .value = 0 } },
+    .color_format = .r16g16b16a16_sfloat,
     .size = .{ .width = 800, .height = 600 },
 };
 
@@ -759,7 +795,7 @@ test "draws do not survive a frame that failed" {
     const camera_for_test = OrthographicCamera.init(.{ .projection = .{ .fixed_scale = 1.0 } });
     try std.testing.expectError(
         error.TestFrameHasNoCommandBuffer,
-        renderer.render(testFrame(), camera_for_test, test_scene),
+        renderer.render(testFrame(), camera_for_test, test_target),
     );
 
     try std.testing.expectEqual(@as(usize, 0), renderer.draws.len);

@@ -433,8 +433,9 @@ fn attachInternalShaders(
     shader_compiler: *std.Build.Step.Compile,
     optimize: std.builtin.OptimizeMode,
 ) void {
-    // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes.
-    const engine_includes = [_]std.Build.LazyPath{b.path("src/core/gpu")};
+    // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes;
+    // `color.glsl`, the encodings the renderer's shaders share, beside them.
+    const engine_includes = [_]std.Build.LazyPath{ b.path("src/core/gpu"), b.path("src/engine/renderer2d/shaders") };
     engine.addAnonymousImport("batch_vert_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/batch.vert"), .vertex, "batch.vert.spv", &engine_includes),
     });
