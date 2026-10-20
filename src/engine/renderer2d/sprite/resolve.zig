@@ -8,6 +8,7 @@ const core = @import("core");
 const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
 const SpriteRef = @import("SpriteRef.zig");
+const SpriteAnimation = @import("SpriteAnimation.zig");
 
 const log = std.log.scoped(.sprite);
 
@@ -37,9 +38,33 @@ pub fn lookup(set: *AssetSet, ref: SpriteRef) !Found {
 /// `SpriteRef` and resolve per frame instead.
 pub fn resolve(set: *AssetSet, ref: SpriteRef, placement: Placement) !Renderer2D.Quad {
     const found = try lookup(set, ref);
-    var quad = quadFor(found.atlas.page, found.atlas.pixels_per_unit, found.sprite, placement);
+    return resolveSprite(found.atlas, found.sprite, placement);
+}
+
+/// The quad that draws frame `index` of `atlas` at `placement` — what an animation shows, each frame its
+/// own size and trim. `null` for an index the atlas lacks.
+pub fn resolveFrame(atlas: core.Assets.Atlas, index: u32, placement: Placement) ?Renderer2D.Quad {
+    return resolveSprite(atlas, atlas.sprite(index) orelse return null, placement);
+}
+
+/// The quad that draws `ref`'s sprite as `animation` shows it `seconds` after starting — or, when the
+/// atlas has no such animation, `ref`'s own sprite, with the name logged as `lookup` logs a sprite's.
+/// For what shows a scene at a time rather than keeping a `Playback` per sprite: an editor's view.
+pub fn resolveAnimated(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimation, seconds: f32, placement: Placement) !Renderer2D.Quad {
+    const atlas = try set.loadAtlas(ref.atlas);
+    const index = atlas.findAnimation(animation.name.text()) orelse {
+        log.err("atlas {f} has no animation named '{s}'", .{ ref.atlas, animation.name.text() });
+        return resolve(set, ref, placement);
+    };
+    const at = if (animation.playing) seconds * animation.speed else 0;
+    const frame = atlas.animation(index).?.frameAt(at);
+    return resolveFrame(atlas, frame.index, placement) orelse error.UnknownAtlasSprite;
+}
+
+fn resolveSprite(atlas: core.Assets.Atlas, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
+    var quad = quadFor(atlas.page, atlas.pixels_per_unit, sprite, placement);
     // The atlas's own filter (`atlas.MetaData.filter`): every program samples its art alike.
-    quad.filter = found.atlas.filter;
+    quad.filter = atlas.filter;
     return quad;
 }
 
@@ -136,4 +161,23 @@ test "a rotated sprite passes its rotation flag and the placement's tint through
     // Untrimmed size, unrotated: the *sprite* is 10 wide and 20 tall whatever the page stores.
     try std.testing.expectApproxEqAbs(@as(f32, 1), quad.transform.scale.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 2), quad.transform.scale.y, 1e-6);
+}
+
+test "a frame resolves from its own rect and size, with the atlas's filter, and an index past the frames is none" {
+    // Two frames of different sizes, as an animation's frames may be: the second 8x4 at (16, 0).
+    const layout: @import("asset").AtlasLayout = .{
+        .frames = &.{
+            .{ .filename = "a", .frame = .{ .x = 0, .y = 0, .w = 16, .h = 16 } },
+            .{ .filename = "b", .frame = .{ .x = 16, .y = 0, .w = 8, .h = 4 } },
+        },
+        .meta = .{ .image = "p.png", .size = .{ .w = 32, .h = 16 } },
+    };
+    const atlas: core.Assets.Atlas = .{ .page = .next(), .layout = &layout, .pixels_per_unit = 16, .filter = .nearest };
+    const quad = resolveFrame(atlas, 1, .{ .position = .{ .x = 0, .y = 0, .z = 0 } }).?;
+    try std.testing.expectEqual(math.Rectf{ .origin = .{ .x = 0.5, .y = 0 }, .size = .{ .width = 0.25, .height = 0.25 } }, quad.source.?);
+    // 8x4 pixels at 16 to a unit.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), quad.transform.scale.x, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.25), quad.transform.scale.y, 1e-6);
+    try std.testing.expectEqual(core.Gpu.Sampler.Filter.nearest, quad.filter);
+    try std.testing.expectEqual(@as(?Renderer2D.Quad, null), resolveFrame(atlas, 2, .{ .position = .{ .x = 0, .y = 0, .z = 0 } }));
 }

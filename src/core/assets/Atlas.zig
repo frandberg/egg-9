@@ -135,6 +135,95 @@ pub fn find(self: Atlas, name: []const u8) ?u32 {
     return self.layout.find(name);
 }
 
+/// The index of the animation — the layout's frame tag — with this name, for callers choosing from
+/// data rather than by a generated `<atlas>_animations` constant.
+pub fn findAnimation(self: Atlas, name: []const u8) ?u32 {
+    return self.layout.findTag(name);
+}
+
+/// The animation at `index`, or `null` if the atlas has no such animation.
+pub fn animation(self: Atlas, index: u32) ?Animation {
+    if (index >= self.layout.meta.frameTags.len) return null;
+    return .{ .layout = self.layout, .tag = self.layout.meta.frameTags[index] };
+}
+
+/// One animation: a frame tag of the layout, and which of its frames shows at a time — the format's
+/// play rules, answered once, for whatever plays it (`renderer2d.sprite.Playback`, an editor showing a
+/// scene without its game).
+pub const Animation = struct {
+    layout: *const asset.AtlasLayout,
+    tag: asset.AtlasLayout.FrameTag,
+
+    pub const Frame = struct {
+        /// The atlas frame showing — for `Atlas.sprite`.
+        index: u32,
+        /// A repeating animation has played every time it was told to and holds its last frame.
+        finished: bool,
+    };
+
+    /// The frame showing `seconds` after the animation started.
+    ///
+    /// **The play order is Aseprite's.** `forward` runs `from` to `to`, `reverse` the other way;
+    /// `pingpong` runs there and back with each end shown once per turn — 0 1 2 1, then 0 again — and
+    /// `pingpong_reverse` the same from `to`. A repeated animation stops after that many turns: a
+    /// forward or reverse one on its last frame, a ping-pong back where it started.
+    pub fn frameAt(self: Animation, seconds: f32) Frame {
+        const turn = self.measureTurn();
+        const elapsed = @max(seconds, 0);
+        const repeat = self.tag.repeatCount();
+        if (repeat > 0 and elapsed >= turn * @as(f32, @floatFromInt(repeat))) {
+            const resting = switch (self.tag.direction) {
+                .forward, .reverse => self.countSteps() - 1,
+                .pingpong, .pingpong_reverse => 0,
+            };
+            return .{ .index = self.findFrameOfStep(resting), .finished = true };
+        }
+        var within = @mod(elapsed, turn);
+        const steps = self.countSteps();
+        for (0..steps) |step| {
+            const frame = self.findFrameOfStep(@intCast(step));
+            const shown = self.measureFrame(frame);
+            if (within < shown) return .{ .index = frame, .finished = false };
+            within -= shown;
+        }
+        // Rounding at the turn's very end.
+        return .{ .index = self.findFrameOfStep(steps - 1), .finished = false };
+    }
+
+    /// How many frames one turn shows: the tag's frames, or there and back for a ping-pong.
+    fn countSteps(self: Animation) u32 {
+        const frames = self.tag.frameCount();
+        return switch (self.tag.direction) {
+            .forward, .reverse => frames,
+            .pingpong, .pingpong_reverse => if (frames == 1) 1 else 2 * frames - 2,
+        };
+    }
+
+    /// The atlas frame at `step` of a turn.
+    fn findFrameOfStep(self: Animation, step: u32) u32 {
+        const last = self.tag.frameCount() - 1;
+        const there_and_back = if (step <= last) step else 2 * last - step;
+        const offset = switch (self.tag.direction) {
+            .forward => step,
+            .reverse => last - step,
+            .pingpong => there_and_back,
+            .pingpong_reverse => last - there_and_back,
+        };
+        return self.tag.from + offset;
+    }
+
+    fn measureFrame(self: Animation, frame: u32) f32 {
+        return @as(f32, @floatFromInt(self.layout.frames[frame].duration)) / 1000;
+    }
+
+    /// How long one turn lasts, in seconds.
+    fn measureTurn(self: Animation) f32 {
+        var total: f32 = 0;
+        for (0..self.countSteps()) |step| total += self.measureFrame(self.findFrameOfStep(@intCast(step)));
+        return total;
+    }
+};
+
 /// The frame-shapes fixture (`frame_shapes_test_atlas.json`): plain, trimmed, rotated, and rotated-and-
 /// trimmed frames, the conventions this engine picks rather than reads from the format.
 const test_layout_json = @embedFile("atlas_test_layout");
@@ -257,4 +346,65 @@ test "a sprite stored turned clockwise has its top-left at the page rect's top-r
     try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0.625 }, corners[1]);
     try std.testing.expectEqual(math.Vec2f{ .x = 0.25, .y = 0.625 }, corners[2]);
     try std.testing.expectEqual(math.Vec2f{ .x = 0.25, .y = 0.5 }, corners[3]);
+}
+
+/// Three frames of 100, 200 and 100 ms, and a tag over all three played as `direction`, `repeat` times.
+fn testAnimation(direction: asset.AtlasLayout.Direction, repeat: ?[]const u8) Animation {
+    const frames = struct {
+        const all = [_]asset.AtlasLayout.Frame{
+            .{ .filename = "a", .frame = .{ .x = 0, .y = 0, .w = 1, .h = 1 }, .duration = 100 },
+            .{ .filename = "b", .frame = .{ .x = 1, .y = 0, .w = 1, .h = 1 }, .duration = 200 },
+            .{ .filename = "c", .frame = .{ .x = 2, .y = 0, .w = 1, .h = 1 }, .duration = 100 },
+        };
+        const layout: asset.AtlasLayout = .{ .frames = &all, .meta = .{ .image = "p.png", .size = .{ .w = 3, .h = 1 } } };
+    };
+    return .{ .layout = &frames.layout, .tag = .{ .name = "t", .from = 0, .to = 2, .direction = direction, .repeat = repeat } };
+}
+
+fn expectFrames(animation_under_test: Animation, times: []const f32, frames: []const u32) !void {
+    for (times, frames) |time, frame| {
+        const shown = animation_under_test.frameAt(time);
+        if (shown.index != frame) {
+            std.debug.print("at {d}s: frame {d}, expected {d}\n", .{ time, shown.index, frame });
+            return error.TestUnexpectedFrame;
+        }
+    }
+}
+
+test "a forward animation shows each frame for its own duration, then loops" {
+    // 0–0.1 a, 0.1–0.3 b, 0.3–0.4 c; 0.4 is a again.
+    try expectFrames(testAnimation(.forward, null), &.{ 0, 0.099, 0.1, 0.299, 0.3, 0.399, 0.4, 0.55 }, &.{ 0, 0, 1, 1, 2, 2, 0, 1 });
+}
+
+test "a reverse animation runs from its last frame" {
+    // c 0–0.1, b 0.1–0.3, a 0.3–0.4.
+    try expectFrames(testAnimation(.reverse, null), &.{ 0, 0.1, 0.299, 0.3, 0.4 }, &.{ 2, 1, 1, 0, 2 });
+}
+
+test "a ping-pong shows each end once a turn" {
+    // a 0–0.1, b 0.1–0.3, c 0.3–0.4, b 0.4–0.6; a again at 0.6, not twice.
+    try expectFrames(testAnimation(.pingpong, null), &.{ 0, 0.2, 0.35, 0.45, 0.6, 0.65 }, &.{ 0, 1, 2, 1, 0, 0 });
+    // From the far end: c, b, a, b.
+    try expectFrames(testAnimation(.pingpong_reverse, null), &.{ 0, 0.2, 0.35, 0.45, 0.6 }, &.{ 2, 1, 0, 1, 2 });
+}
+
+test "a repeated animation stops after its turns: forward on its last frame, a ping-pong where it began" {
+    const twice = testAnimation(.forward, "2");
+    try std.testing.expect(!twice.frameAt(0.79).finished);
+    const done = twice.frameAt(0.8);
+    try std.testing.expect(done.finished);
+    try std.testing.expectEqual(@as(u32, 2), done.index);
+    try std.testing.expectEqual(@as(u32, 2), twice.frameAt(5).index);
+    const bounced = testAnimation(.pingpong, "1").frameAt(0.6);
+    try std.testing.expect(bounced.finished);
+    try std.testing.expectEqual(@as(u32, 0), bounced.index);
+}
+
+test "an animation is found by name, and an index past the tags is none" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const atlas = try testAtlas(arena.allocator());
+    // The frame-shapes fixture has no tags.
+    try std.testing.expectEqual(@as(?u32, null), atlas.findAnimation("idle"));
+    try std.testing.expectEqual(@as(?Animation, null), atlas.animation(0));
 }

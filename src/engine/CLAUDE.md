@@ -501,6 +501,15 @@ keeps one out: it decides something only the app can — which is why there is s
   `math.Color` (`engine.math.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
   so a reflected editor knows a colour by its type. The inspector used to guess one from a field called
   `tint` or `color`.
+- **Sprites animate by their atlas's frame tags** (`renderer2d/sprite/`): the `SpriteAnimation`
+  component names one — beside a `sprite`, whose atlas it plays from — with a speed and whether it
+  plays; `Playback` is the live clock an app keeps per animated sprite (`advance`, `play`, which
+  restarts only a different animation, `findFrame`); `resolveFrame` draws one frame of an atlas, each
+  its own size and trim, and `resolveAnimated` draws a sprite as its animation shows at a time, for a
+  view of a scene with no live state — an editor. **Which frame shows when is the animation's own
+  question** (`Assets.Atlas.Animation.frameAt`, `src/core/CLAUDE.md`), so the clock here is only a
+  clock. A drawable animated sprite is still a quad, re-resolved as its frame changes — the "new type
+  with a reason to exist" the next bullet anticipated turned out to be the clock alone.
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus `BoundedString(32)`
   name, which serializes by reflection as a nested object with no code of its own. Named, not
   indexed, for the reason in `sandbox/CLAUDE.md`.
@@ -965,7 +974,7 @@ knows only the first:
 ## scene/
 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `prefab`,
-`transform`, `sprite`, `body`, `tilemap`, `tilemap_collider`, `text`), and `scene.Scene` is
+`transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`), and `scene.Scene` is
 `entities.Store` of exactly those. It is what an app uses — `engine.scene.Scene`, its queries — and
 was `engine.authoring` until the rename above. Design and what was weighed: `docs/design/closed-scene-format.md`.
 

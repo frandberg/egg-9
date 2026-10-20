@@ -15,11 +15,17 @@
 pub const Sprite = @import("Sprite.zig");
 /// A sprite named in authored data: atlas plus sprite *name*.
 pub const SpriteRef = @import("SpriteRef.zig");
+/// The animation component: which of the sprite's atlas animations an entity plays.
+pub const SpriteAnimation = @import("SpriteAnimation.zig");
+/// An animation playing — the live clock an app keeps per animated sprite.
+pub const Playback = @import("Playback.zig");
 
 const resolution = @import("resolve.zig");
 pub const Found = resolution.Found;
 pub const lookup = resolution.lookup;
 pub const resolve = resolution.resolve;
+pub const resolveFrame = resolution.resolveFrame;
+pub const resolveAnimated = resolution.resolveAnimated;
 pub const Placement = resolution.Placement;
 pub const quadFor = resolution.quadFor;
 
@@ -27,4 +33,6 @@ test {
     _ = @import("Sprite.zig");
     _ = @import("SpriteRef.zig");
     _ = @import("resolve.zig");
+    _ = @import("SpriteAnimation.zig");
+    _ = @import("Playback.zig");
 }

@@ -32,6 +32,8 @@ prefab: asset.PrefabHandle,
 transform: entities.Transform,
 /// What it looks like: a sprite of an atlas, placed by the transform.
 sprite: sprites.Sprite,
+/// Which of its sprite's atlas animations it plays.
+animation: sprites.SpriteAnimation,
 /// How it moves and collides, placed and turned by the transform.
 body: physics.BodyDesc,
 /// A grid of tiles drawn as one entity, its cells an asset.
