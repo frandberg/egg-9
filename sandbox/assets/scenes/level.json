@@ -310,8 +310,12 @@
             "a": 1
           },
           "intensity": 0.9,
-          "radius": 3.5,
-          "falloff": 2
+          "kind": {
+            "point": {
+              "radius": 3.5,
+              "falloff": 2
+            }
+          }
         }
       }
     },
@@ -398,8 +402,12 @@
             "a": 1
           },
           "intensity": 1.2,
-          "radius": 2,
-          "falloff": 2
+          "kind": {
+            "point": {
+              "radius": 2,
+              "falloff": 2
+            }
+          }
         }
       }
     },

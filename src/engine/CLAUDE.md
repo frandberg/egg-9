@@ -1196,9 +1196,20 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   - **A light image rather than lights evaluated per sprite**: each light touches the pixels it
     reaches, once, however many sprites are under it, and the sprite pass is untouched. Shading by a
     sprite's normal would need per-sprite evaluation, and is a later round.
-  - **The `Light` component** is a point light at its entity, its radius scaled by the larger axis
-    of the entity's scale (`placeAt`). `Renderer2D.drawLight` records one for a frame, immediately,
-    as quads are; lights are culled against the camera by the box they reach.
+  - **The `Light` component** is a light at its entity: a colour and an intensity every kind has,
+    and a `kind` union holding what one kind has of its own — `point`, its radius and falloff, the only
+    kind so far. Placed by `placeAt`, a point light's radius scaled by the larger axis of the entity's
+    scale. `Renderer2D.drawLight` records one for a frame, immediately, as quads are; lights are culled
+    against the camera by the box they reach.
+    - **A kind in the data, not in the name — a reshaping.** It was a bare `light` with `radius` and
+      `falloff` beside the colour, and nothing in the scene file or the inspector said it was a point
+      light; that was known only from this file. One component with a kind is Unity's `Light.type`,
+      and an entity casts one light anyway (one of each component). The other shape — a component per
+      kind, Godot's `PointLight2D` beside `DirectionalLight2D` — would let an entity hold two kinds, and
+      put shared fields in each. A spot or an area light is a variant, and `placeAt`'s exhaustive
+      switch is where it must be drawn. The level and the coin prefab were migrated by moving the two
+      fields into `"kind": { "point": … }`; the editor reads the authored radii back and re-saves the
+      level byte-identical.
   - Golden-tested on hand-derived probes: a light's centre and edge, beyond its radius the ambient
     alone, the clear lit too, and unlit the scene untouched — a light image not cleared to the
     ambient, no composite, the falloff ignored, a fixed radius, and lights drawn unlit each fail.

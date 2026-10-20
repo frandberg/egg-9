@@ -54,8 +54,12 @@
             "a": 1
           },
           "intensity": 0.8,
-          "radius": 1.5,
-          "falloff": 2
+          "kind": {
+            "point": {
+              "radius": 1.5,
+              "falloff": 2
+            }
+          }
         }
       }
     }

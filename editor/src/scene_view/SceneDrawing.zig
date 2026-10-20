@@ -462,7 +462,7 @@ test "a light is picked by its handle, over what is drawn, and the nearest of tw
     defer authored.deinit();
     // The nearer first in walk order, so the later one would win a tie.
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0.1, .y = 0, .z = 0.2 } }, .light = .{} });
-    try authored.put(testUuid(2), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } }, .light = .{ .radius = 4 } });
+    try authored.put(testUuid(2), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } }, .light = .{ .kind = .{ .point = .{ .radius = 4 } } } });
     try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0.5 } }, .light = .{} });
     // Inside the big light's reach, outside every handle: nothing.
     try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(&authored, .{ .x = 1.5, .y = 0 }, 0.5));
