@@ -671,9 +671,27 @@ Per subsystem, each when something needs it:
 - **The app contract** (`src/application/CLAUDE.md`): windows made on demand, network endpoints bound
   from a deployment config, fullscreen and title changes on a canvas.
 
-Known gaps with no plan yet: audio (no subsystem at all); asset hot-reload — the manager reloading its
-own files when they change, which needs no app interface; drawing an offscreen target as a sprite — a
-quad carrying a target handle resolved on the recorder, waiting for a user.
+**Audio is a task of its own, after the 2D pipeline** — set apart by the user, because it needs a
+platform integration in the runtime, not only engine code. There is no subsystem at all yet. What it
+takes, by part:
+
+- **[core]** an audio interface beside `Gpu` and `WindowSystem` — a device that plays sounds and
+  streams, with voices, volume and pan — backend-agnostic, as the GPU's is.
+- **[runtime]** a platform backend behind it, chosen per platform as the GPU and window system are
+  (`platform/`): CoreAudio, WASAPI, PulseAudio or ALSA — or one library covering them, such as
+  miniaudio, compiled as ImGuizmo and stb are. A mixing thread the backend's callback pulls from, apart
+  from the frame loop, and its startup and shutdown in `init`'s errdefer discipline.
+- **[application]** a declared capability (`Declaration.audio`) and what the context hands an app,
+  provided by every host: the runtime's device, and the editor's while it plays a game — which must
+  stop the game's sounds with it.
+- **[assets]**/**[tools]** sound assets: a kind, its metadata (streamed or loaded whole), decoding (WAV
+  at least, Ogg Vorbis likely) at build time by `asset_baker` or at load.
+- **[engine]** what a game uses: one-shot sounds, music, perhaps sound positioned in the world, and
+  an audio component the editor can place.
+
+Known gaps with no plan yet: asset hot-reload — the manager reloading its own files when they change,
+which needs no app interface; drawing an offscreen target as a sprite — a quad carrying a target
+handle resolved on the recorder, waiting for a user.
 
 **Residue**, for a later pass:
 
