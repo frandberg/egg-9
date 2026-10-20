@@ -5,7 +5,7 @@ layering diagram and the project-wide design principles; `src/core/CLAUDE.md` ho
 the runtime hands to an app.
 
 - `main.zig` is the actual `pub fn main`; it builds `Runtime(app_desc)` from the `app` module's
-  `app_desc` (an `application.Desc(App)`: the platform, and the window each canvas becomes — the
+  `app_desc` (an `application.Desc`: the app, the platform, and the window each canvas becomes — the
   `application` module is the contract, `src/application/CLAUDE.md`) and runs it.
   - **The fixed time step is the app's** (`Declaration.time_step`, which every app writes out): its
     physics is tuned to its step. `Runtime.Desc` had the field and `main` always passed the default, so
@@ -15,7 +15,8 @@ the runtime hands to an app.
     executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
     root, so without the forward no app could see its own log. The editor's log panel is the reason.
     A `logFn` has no context argument, so whatever it feeds is global by necessity.
-- `runtime.zig` defines `Runtime(comptime desc: application.Desc(App))`, specialised on the app and its platform, which
+- `runtime.zig` defines `Runtime(comptime desc: application.Desc)`, specialised on the app and its
+  platform (`desc.app`, `desc.platform`; `application.validateDesc` checks both and the windows), which
   owns the fixed-timestep main loop: poll events → update → render → submit → present, gated at
   compile time by which services are enabled. It owns program lifecycle and the canvases the app
   declared — no game types, no scene data. `context()` is where services are handed to the app; add
@@ -25,9 +26,9 @@ the runtime hands to an app.
     `InputState` and clear before the drain; the two points are the same moment. Generic over the app,
     it calls the app directly: the function-pointer table it was handed (`reflect`) went.
   - **It makes the window and surface for every canvas the app declares** before `onInit` — titled and
-    sized by the program's `desc.windows`, never by the app — and destroys them after `onDeinit`,
-    surface before window, since the app's renderers draw to them. **A reversal: apps made their
-    own**, and the runtime only kept each surface its window's size; the app now declares and the
+    sized by the program's `desc.windows` (`Desc.findWindow`), never by the app — and destroys them
+    after `onDeinit`, surface before window, since the app's renderers draw to them. **A reversal: apps
+    made their own**, and the runtime only kept each surface its window's size; the app now declares and the
     runtime provides, so a host that is not the runtime can provide the same canvases its own way.
     Each canvas is a `core.WindowSystem.Canvas` whose context is its `presentation/CanvasWindow` — the
     window, its surface and the window system — in `windows`, where it stays while the app runs: the
@@ -44,8 +45,11 @@ the runtime hands to an app.
     editor's guard against losing unsaved edits is the case.
   - **The platform must provide what the app declares, checked at compile time**: canvases need a
     window system and presentation; the device or an `onRender` needs rendering. A headless app
-    (`Runtime(application.Desc(Headless){ .platform = .{}, .windows = .{} })`) is instantiated in a
-    `comptime` block so the no-GPU paths cannot rot unseen.
+    (`Runtime(.{ .app = Headless, .platform = .{}, .windows = &.{} })`) is instantiated in a
+    `comptime` block so the no-GPU paths cannot rot unseen — **and its `init` is named there too**: Zig
+    analyses a method only when something refers to it, so the instantiation alone left the headless
+    startup uncompiled. Checked with a `@compileError` planted on that path: it fired with the line and
+    not without it.
   - **`init` builds every subsystem straight into `runtime`, and every `errdefer` names
     `runtime.<field>` — never a local.** The backends hold their hash maps and array lists *by
     value*, so the moment a local is copied into `runtime` the two stop sharing state: anything

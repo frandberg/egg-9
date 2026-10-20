@@ -1,9 +1,9 @@
-//! Whether a type is an app, as a sentence naming what is missing or mistyped. The runtime and every
-//! host call the same methods, so a mismatch fails at the host's door with the exact signature
-//! expected, not three generics deep.
+//! Whether a type is an app, and whether a program's `Desc` can be run, as a sentence naming what is
+//! missing or mistyped. The runtime and every host call the same methods, so a mismatch fails at the
+//! host's door with the exact signature expected, not three generics deep.
 //!
-//! `check` returns the message rather than failing so it can be tested; `validate` is the compile
-//! error, and what a host calls.
+//! `check` and `checkDesc` return the message rather than failing so they can be tested; `validate`
+//! and `validateDesc` are the compile errors, and what a host calls.
 
 const std = @import("std");
 const core = @import("core");
@@ -11,6 +11,7 @@ const interface = @import("interface.zig");
 
 const Context = interface.Context;
 const Request = interface.Request;
+const Desc = interface.Desc;
 
 /// The message for the first thing `App` gets wrong, or `null` when it is an app.
 pub fn check(comptime App: type) ?[]const u8 {
@@ -43,6 +44,33 @@ pub fn check(comptime App: type) ?[]const u8 {
 /// `check` as a compile error. Called by every host on the app type it runs.
 pub fn validate(comptime App: type) void {
     if (comptime check(App)) |message| @compileError(message);
+}
+
+/// The message for the first thing a program's `desc` gets wrong — its app, then its windows: exactly
+/// one for each canvas the app declares — or `null` when the runtime can run it.
+pub fn checkDesc(comptime desc: Desc) ?[]const u8 {
+    if (check(desc.app)) |message| return message;
+    const declaration = desc.app.declaration;
+    for (desc.windows, 0..) |window, i| {
+        const name = @tagName(window.canvas);
+        for (desc.windows[0..i]) |earlier| {
+            if (window.canvas == earlier.canvas) return "application: the program gives the canvas ." ++ name ++ " two windows — each canvas is one window";
+        }
+        for (declaration.canvases) |canvas| {
+            if (window.canvas == canvas) break;
+        } else return "application: the program gives a window to the canvas ." ++ name ++ ", which " ++ @typeName(desc.app) ++ " does not declare";
+    }
+    for (declaration.canvases) |canvas| {
+        for (desc.windows) |window| {
+            if (window.canvas == canvas) break;
+        } else return "application: " ++ @typeName(desc.app) ++ " declares the canvas ." ++ @tagName(canvas) ++ ", so the program needs a window for it in `windows`";
+    }
+    return null;
+}
+
+/// `checkDesc` as a compile error. Called by the runtime on the program it runs.
+pub fn validateDesc(comptime desc: Desc) void {
+    if (comptime checkDesc(desc)) |message| @compileError(message);
 }
 
 fn checkMethod(
@@ -179,4 +207,41 @@ test "an app asking before it closes is told it needs onEvent" {
         }
     };
     try expectNamed(comptime check(Asks), "must declare `pub fn onEvent");
+}
+
+/// A window spec for the desc tests: `checkDesc` reads only which canvas each window is for.
+const any_window: core.WindowSystem.WindowSpec = .{ .size = .{ .width = 1, .height = 1 }, .title = "" };
+
+test "a program giving each declared canvas one window passes the check" {
+    const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{.{ .canvas = .main, .spec = any_window }} };
+    try std.testing.expectEqual(@as(?[]const u8, null), comptime checkDesc(desc));
+}
+
+test "a program missing a declared canvas's window is told which" {
+    const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{} };
+    try expectNamed(comptime checkDesc(desc), "declares the canvas .main, so the program needs a window for it");
+}
+
+test "a program giving a window to an undeclared canvas is refused, by name" {
+    const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{
+        .{ .canvas = .main, .spec = any_window },
+        .{ .canvas = .map, .spec = any_window },
+    } };
+    try expectNamed(comptime checkDesc(desc), "gives a window to the canvas .map, which");
+}
+
+test "a program giving a canvas two windows is refused, by name" {
+    const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{
+        .{ .canvas = .main, .spec = any_window },
+        .{ .canvas = .main, .spec = any_window },
+    } };
+    try expectNamed(comptime checkDesc(desc), "gives the canvas .main two windows");
+}
+
+test "a program's app is checked before its windows" {
+    const Undeclared = struct {
+        pub fn onDeinit(_: *@This()) void {}
+    };
+    const desc: Desc = .{ .app = Undeclared, .platform = .{}, .windows = &.{} };
+    try expectNamed(comptime checkDesc(desc), "must declare `pub const declaration: application.Declaration`");
 }

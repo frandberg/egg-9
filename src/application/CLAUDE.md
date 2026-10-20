@@ -4,7 +4,7 @@ Module `application`: the contract between an app and whatever runs it. **What a
 a `Declaration`, on its own type — its canvases, whether it takes the device, its step, what closing
 means. **What it is handed**: `Context(declaration)`. **What it may ask**: `Request`. **How something runs
 one**: `Hosted(App)`. The runtime is one host; the editor, playing its game, is another. **What a
-program declares to the runtime**: a `Desc(App)` — the platform it runs on, and the window each
+program declares to the runtime**: a `Desc` — the app, the platform it runs on, and the window each
 canvas becomes.
 
 The root `CLAUDE.md` holds the layering diagram and the project-wide principles. `src/core/CLAUDE.md`
@@ -72,9 +72,18 @@ what it replaced: `docs/design/app-is-the-game.md`.
 - **What a canvas becomes is the host's — under the runtime, the program's `Desc.windows`.** A
   window's title and size are facts about one way of running the app: the editor shows the same
   canvas as a panel it sizes itself. **A reversal**: they were declared on the app (`Needs.outputs`),
-  and the editor opened a game's panel at the game's window size. `Desc(App)` is
-  `{ platform, windows }`, `windows` one spec per declared canvas — a missing or extra one a compile
-  error.
+  and the editor opened a game's panel at the game's window size. `Desc` is
+  `{ app, platform, windows }`, `windows` a list of `{ canvas, spec }` keyed by canvas name, and
+  `validateDesc` refuses a declared canvas with no window, a window for a canvas not declared, and a
+  canvas given two — each a sentence naming the canvas (tested, each inverted, and each seen to fire on
+  the sandbox's `app_desc`).
+  - **A plain type, not one made from the app — a reversal.** It was `Desc(App)`, its `windows` a
+    struct of one field per canvas, so a missing window was Zig's own "missing struct field" for free.
+    The cost was that the type depended on the app: the runtime could not name it in its signature, so
+    it took `anytype` and checked by hand that it was handed a `Desc(App)` at all. With the app a field
+    (`app: type`, so a `Desc` exists only at compile time, as a `Declaration` does) the runtime is
+    `Runtime(comptime desc: application.Desc)`, and the windows are named as the declaration names
+    canvases — by literal.
 - **An app never creates a window or a surface — a reversal of "apps own their window".** That rule
   held because a game had to be hostable and its window was the part that could not be. A declared
   canvas a host provides solves that without the app owning anything. What an app keeps is the use of

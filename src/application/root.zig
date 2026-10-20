@@ -28,6 +28,10 @@ pub const Hosted = @import("hosted.zig").Hosted;
 /// Whether a type is an app, as a sentence; `validate` as a compile error.
 pub const check = checks.check;
 pub const validate = checks.validate;
+/// Whether a program's `Desc` can be run — its app, and one window per declared canvas; `validateDesc`
+/// as a compile error.
+pub const checkDesc = checks.checkDesc;
+pub const validateDesc = checks.validateDesc;
 
 test {
     // Zig collects tests only from files the root pulls in for analysis; a `pub const` alone is not

@@ -13,18 +13,14 @@ const integration = @import("platform/integration.zig");
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const GpuBackend = gpu_backend.GpuBackend;
 
-/// The program: `desc`'s app run on `desc.platform`, each canvas it declared a window of `desc.windows`.
+/// The program: `desc.app` run on `desc.platform`, each canvas it declared a window of `desc.windows`.
 /// Generic over the app as well as the platform, so it calls the app's methods directly
 /// (`application.Hosted`) and makes the windows the app's canvases are.
-pub fn Runtime(comptime desc: anytype) type {
-    const Desc = @TypeOf(desc);
-    if (!@hasDecl(Desc, "App") or Desc != application.Desc(Desc.App)) {
-        @compileError("the runtime runs an `application.Desc(App)`, not " ++ @typeName(Desc));
-    }
-    const App = Desc.App;
+pub fn Runtime(comptime desc: application.Desc) type {
+    comptime application.validateDesc(desc);
+    const App = desc.app;
     const config = desc.platform;
     config.validate();
-    comptime application.validate(App);
 
     const declaration = App.declaration;
     const CanvasName = application.CanvasName(declaration);
@@ -262,7 +258,7 @@ pub fn Runtime(comptime desc: anytype) type {
         fn makeWindows(self: *Self) !void {
             const window_system = self.window_system.context();
             inline for (comptime std.enums.values(CanvasName)) |name| {
-                const window = try window_system.createWindow(@field(desc.windows, @tagName(name)));
+                const window = try window_system.createWindow(comptime desc.findWindow(@tagName(name)));
                 errdefer window_system.destroyWindow(window);
                 const surface = core.Gpu.Surface.Handle.next();
                 try integration.createSurface(&self.gpu, &self.window_system, window, surface);
@@ -370,7 +366,13 @@ comptime {
     // `enable_renderer` for a field called `enable_rendering`). Instantiating `Runtime` here
     // evaluates the generic's body, so this is a real check rather than a comment.
     //
+    // **And its `init`, named on its own:** Zig analyses a method only when something refers to it,
+    // so the instantiation alone checked the type's body and none of the headless startup — the
+    // backend branches pruned when `config` has no GPU or window system. Checked both ways by a
+    // `@compileError` planted on the headless path: it fired with this line, and not without it.
+    //
     // Same purpose as the guard in `asset_manager/manager.zig`, which force-analyses its own
     // headless paths.
-    _ = Runtime(application.Desc(Headless){ .platform = .{}, .windows = .{} });
+    const Program = Runtime(.{ .app = Headless, .platform = .{}, .windows = &.{} });
+    _ = &Program.init;
 }

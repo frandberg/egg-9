@@ -8,10 +8,13 @@ const log = @import("panels/log_sink.zig");
 /// runtime forwards this from the app's root (`src/runtime/CLAUDE.md`).
 pub const std_options: std.Options = .{ .logFn = log.logFn };
 
-pub const app_desc: application.Desc(Application) = .{
+pub const app_desc: application.Desc = .{
+    .app = Application,
     .platform = .{
         .window_system = .{ .glfw = .{} },
         .gpu = .{ .rendering = true, .presentation = true },
     },
-    .windows = .{ .main = .{ .title = options.editor_name, .size = .{ .width = 1280, .height = 800 } } },
+    .windows = &.{
+        .{ .canvas = .main, .spec = .{ .title = options.editor_name, .size = .{ .width = 1280, .height = 800 } } },
+    },
 };

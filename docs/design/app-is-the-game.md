@@ -131,7 +131,7 @@ Three parts of the shape above were reversed the same day, on the user's reading
   compile errors, and literals keep them.
 - **`needs` is `declaration`, with no defaults** — GPU, step and close behaviour written out by every
   app rather than assumed.
-- **Window specs are the program's** (`application.Desc(App).windows`), not the app's: a title and a
+- **Window specs are the program's** (`application.Desc.windows`), not the app's: a title and a
   size describe one way of running the app. The editor opens a game's extra canvases at its own size.
 
 The rationale lives in `src/application/CLAUDE.md`.

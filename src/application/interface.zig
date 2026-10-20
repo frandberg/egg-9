@@ -17,17 +17,34 @@ const paths = @import("paths.zig");
 /// running the app: the editor shows the same game's canvas as a panel it sizes itself, and a test
 /// would give it a readable target with no title at all. They were declared on the app, and the
 /// editor read a game's window size as its panel's first size; now it chooses its own.
-pub fn Desc(comptime Application: type) type {
-    return struct {
-        /// The app this program runs.
-        pub const App = Application;
+///
+/// **A plain type, not one made from the app.** It was `Desc(App)`, its `windows` a struct of one field
+/// per declared canvas, so a missing window was Zig's own "missing struct field". That made the type
+/// depend on the app, and the runtime, unable to name it, took `anytype` and checked by hand. Now the
+/// app is a field and `windows` a list keyed by canvas name, which `validateDesc` checks against the
+/// declaration with a sentence per mistake. Usable only at compile time, as `Declaration` is.
+pub const Desc = struct {
+    /// The app this program runs.
+    app: type,
+    platform: config.Config,
+    /// One per canvas the app declared. A canvas without one, one for no canvas, or a canvas given two
+    /// is a compile error (`validateDesc`).
+    windows: []const Window,
 
-        platform: config.Config,
-        /// One per canvas the app declared. A canvas without one, or one for no canvas, is a compile
-        /// error.
-        windows: std.enums.EnumFieldStruct(CanvasName(declarationOf(Application)), WindowSystem.WindowSpec, null),
+    /// What the canvas named `canvas` becomes under the runtime.
+    pub const Window = struct {
+        canvas: @EnumLiteral(),
+        spec: WindowSystem.WindowSpec,
     };
-}
+
+    /// The window for the canvas named `canvas`. After `validateDesc` there is exactly one.
+    pub fn findWindow(comptime desc: Desc, comptime canvas: []const u8) WindowSystem.WindowSpec {
+        for (desc.windows) |window| {
+            if (std.mem.eql(u8, @tagName(window.canvas), canvas)) return window.spec;
+        }
+        @compileError("application: the program gives the canvas ." ++ canvas ++ " no window");
+    }
+};
 
 /// What `onUpdate` asks of whoever runs the app. The app asks; its host decides what it means — the
 /// runtime ends the program, the editor stops playing.

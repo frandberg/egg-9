@@ -7,10 +7,13 @@
 const application = @import("application");
 const game = @import("game");
 
-pub const app_desc: application.Desc(game.Game) = .{
+pub const app_desc: application.Desc = .{
+    .app = game.Game,
     .platform = .{
         .window_system = .{ .glfw = .{} },
         .gpu = .{ .rendering = true, .presentation = true },
     },
-    .windows = .{ .main = .{ .title = "sandbox", .size = .{ .width = 960, .height = 540 } } },
+    .windows = &.{
+        .{ .canvas = .main, .spec = .{ .title = "sandbox", .size = .{ .width = 960, .height = 540 } } },
+    },
 };
