@@ -12,9 +12,10 @@ struct Quad {
   // The transform's linear part as two columns: (axis_x.xy, axis_y.xy).
   vec4 axes;
   vec3 origin;
-  // Bits 0-28: the texture's index in the device's global table. Bit 29: sample nearest. Bit 30: solid,
-  // no texture — the index is 0 and unread. Bit 31: the source rect holds the sprite turned 90°
-  // clockwise. One word rather than four keeps the record at 64 bytes.
+  // Bits 0-27: the texture's index in the device's global table. Bit 28: the texel is a distance
+  // (a font's glyph). Bit 29: sample nearest. Bit 30: solid, no texture — the index is 0 and unread.
+  // Bit 31: the source rect holds the sprite turned 90° clockwise. One word rather than four keeps the
+  // record at 64 bytes.
   uint texture_and_flags;
   // The source rect in texture space: origin (u, v of its top-left) and size.
   vec4 source;
@@ -36,7 +37,7 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) out vec2 out_texcoord;
 layout(location = 1) out flat uint out_texture_index;
 layout(location = 2) out vec4 out_color;
-// The flag bits above the index (nearest, solid, rotated), for `batch.frag` to read the first two.
+// The flag bits above the index, for `batch.frag` to read all but `rotated`.
 layout(location = 3) out flat uint out_flags;
 
 // The unit quad, anticlockwise from bottom-left, +y up.

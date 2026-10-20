@@ -19,6 +19,9 @@ layout(push_constant) uniform Params {
   // `Environment.exposure` and `.tonemap`: 1 and none leave the colour exactly as it was.
   float exposure;
   uint tonemap;
+  // Non-zero when lit: the scene is multiplied by the light image at `light_index`.
+  uint lit;
+  uint light_index;
 } params;
 
 // The scene target is linear 16-bit float, so this is where scene-referred values become
@@ -26,6 +29,9 @@ layout(push_constant) uniform Params {
 // written through rather than composited.
 void main() {
   vec4 color = texture(sampler2D(u_textures[params.source_index], u_samplers[params.sampler_index]), v_texcoord);
+  if (params.lit != 0u) {
+    color.rgb *= texture(sampler2D(u_textures[params.light_index], u_samplers[params.sampler_index]), v_texcoord).rgb;
+  }
   color.rgb = tonemapped(color.rgb * params.exposure, params.tonemap);
   if (params.encode_srgb != 0u) {
     color.rgb = linearToSrgb(color.rgb);

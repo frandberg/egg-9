@@ -345,6 +345,43 @@ test "the environment's exposure and tonemap shape what reaches the output, and 
     }
 }
 
+test "a lit scene is its colour times the ambient plus what each light adds, and unlit it is untouched" {
+    // A 0.4 grey quad over the left half, the 0.1 clear on the right; ambient 0.25 and a white light at
+    // the quad's centre, radius 6, falling linearly. By hand, each from (1 - d / 6) and then encoded:
+    // - pixel (7, 7), half a pixel diagonally off the centre: 1 - 0.118 = 0.882 added, so
+    //   0.4 × 1.132 = 0.453 → 179;
+    // - pixel (2, 7), 5.52 out: 0.080 added, 0.4 × 0.330 → 102;
+    // - pixel (0, 0), beyond the radius: the ambient alone, 0.4 × 0.25 = 0.1 → 89;
+    // - the clear, lit too: 0.025 → 44.
+    // With no ambient the light is dropped and the quad is its grey, 0.4 → 170.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const grey = engine.math.Color{ .r = 0.4, .g = 0.4, .b = 0.4, .a = 1 };
+    for ([_]bool{ true, false }) |lit| {
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+        defer renderer.deinit();
+        if (lit) renderer.environment = .{ .ambient = .{ .r = 0.25, .g = 0.25, .b = 0.25, .a = 1 } };
+        try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = grey });
+        try renderer.drawLight(.{ .position = .{ .x = -8, .y = 0 }, .radius = 6, .falloff = 1 });
+        var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+        try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+        if (lit) {
+            try expectProbeSet(&pixels, filter_size.width, &.{
+                .{ .column = 7, .row = 7, .rgba = .{ 179, 179, 179, 255 }, .what = "at the light's centre" },
+                .{ .column = 2, .row = 7, .rgba = .{ 102, 102, 102, 255 }, .what = "near the light's edge" },
+                .{ .column = 0, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "beyond the light: the ambient alone" },
+                .{ .column = 24, .row = 8, .rgba = .{ 44, 44, 44, 255 }, .what = "the clear, lit by the ambient" },
+            });
+        } else {
+            try expectProbeSet(&pixels, filter_size.width, &.{
+                .{ .column = 7, .row = 7, .rgba = .{ 170, 170, 170, 255 }, .what = "unlit, the quad's grey" },
+                .{ .column = 24, .row = 8, .rgba = .{ 89, 89, 89, 255 }, .what = "unlit, the clear" },
+            });
+        }
+    }
+}
+
 const text_size = math.Size2Du{ .width = 128, .height = 48 };
 
 test "text is written in a baked font, each glyph where the layout puts it" {

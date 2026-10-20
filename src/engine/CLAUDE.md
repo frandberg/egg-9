@@ -990,7 +990,8 @@ knows only the first:
 ## scene/
 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `prefab`,
-`transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`, `environment`), and `scene.Scene` is
+`transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`, `light`,
+`environment`), and `scene.Scene` is
 `entities.Store` of exactly those. It is what an app uses — `engine.scene.Scene`, its queries — and
 was `engine.authoring` until the rename above. Design and what was weighed: `docs/design/closed-scene-format.md`.
 
@@ -1151,6 +1152,19 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   comment said it would become. The curves are `shaders/color.glsl`'s, beside the sRGB one.
   Golden-tested by probes computed from each curve — Reinhard, ACES, exposure 2, and the defaults —
   each inverted.
+- **Lights draw into a light image the scene is multiplied by** (`LightPass`): an fp16 image the
+  scene's size, cleared to the ambient, each light a quad over its radius added on top —
+  `(1 - d / radius) ^ falloff` times its colour and intensity — and the post pass multiplies the scene
+  by it before exposure. The image exists only once a frame is lit; an unlit frame drops its lights.
+  - **A light image rather than lights evaluated per sprite**: each light touches the pixels it
+    reaches, once, however many sprites are under it, and the sprite pass is untouched. Shading by a
+    sprite's normal would need per-sprite evaluation, and is a later round.
+  - **The `Light` component** is a point light at its entity, its radius scaled by the larger axis
+    of the entity's scale (`placeAt`). `Renderer2D.drawLight` records one for a frame, immediately,
+    as quads are; lights are culled against the camera by the box they reach.
+  - Golden-tested on hand-derived probes: a light's centre and edge, beyond its radius the ambient
+    alone, the clear lit too, and unlit the scene untouched — a light image not cleared to the
+    ambient, no composite, the falloff ignored, a fixed radius, and lights drawn unlit each fail.
 
 ## Live entities: `SlotMap`
 

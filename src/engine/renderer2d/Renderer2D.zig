@@ -11,6 +11,7 @@ const BlitPass = @import("BlitPass.zig");
 const SceneImages = @import("SceneImages.zig");
 const Orthographic = @import("../camera/Orthographic.zig");
 const Environment = @import("light/Environment.zig");
+const LightPass = @import("light/LightPass.zig");
 
 const Renderer2D = @This();
 
@@ -38,9 +39,14 @@ scene: ?SceneImages = null,
 /// How the scene is lit and tonemapped — an app's to set, usually from its scene
 /// (`scene.findEnvironment`). Every default draws exactly as an unlit renderer.
 environment: Environment = .{},
+/// The light the scene is multiplied by: the ambient, and every light added. Made the first time a
+/// frame is lit, at the scene's size, and remade with it — an unlit renderer never has one.
+light_image: ?LightImage = null,
 background: BackgroundPass,
 sprites: SpritePass,
 blit: BlitPass,
+/// The frame's lights, drawn into `light_image` when the environment has an ambient.
+lights: LightPass,
 /// The screen layer: quads placed in the output's pixels, drawn onto it after the blit — a HUD. A
 /// second sprite pass, not a second `render` of the first, since a pass renders once a frame (its
 /// buffer is written from the start each time). Display-referred: it skips the scene, so nothing done
@@ -52,6 +58,8 @@ pub const Quad = SpritePass.Quad;
 /// A tiled, parallax-scrolled background layer: what `drawBackground` takes. See
 /// `BackgroundPass.Layer`.
 pub const BackgroundLayer = BackgroundPass.Layer;
+/// A point light: what `drawLight` takes. See `light/LightPass.zig`.
+pub const PointLight = LightPass.PointLight;
 /// Lines, polylines and arrows at one width and depth, drawn as solid quads: what `lines` returns.
 /// See `Lines.zig`.
 pub const Lines = @import("Lines.zig");
@@ -87,6 +95,9 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !R
     var blit = try BlitPass.init(allocator, gpu);
     errdefer blit.deinit();
 
+    var lights = try LightPass.init(allocator, gpu);
+    errdefer lights.deinit();
+
     return .{
         .allocator = allocator,
         .gpu = gpu,
@@ -95,11 +106,14 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !R
         .sprites = sprites,
         .blit = blit,
         .screen = screen,
+        .lights = lights,
     };
 }
 
 /// In reverse: the passes before the images they use.
 pub fn deinit(self: *Renderer2D) void {
+    self.lights.deinit();
+    if (self.light_image) |image| self.gpu.destroyOffscreenTarget(image.target);
     self.screen.deinit();
     self.blit.deinit();
     self.sprites.deinit();
@@ -110,6 +124,12 @@ pub fn deinit(self: *Renderer2D) void {
 /// Record a sprite for the next `render`. Immediate: nothing is kept past it.
 pub fn draw(self: *Renderer2D, quad: Quad) !void {
     try self.sprites.draw(quad);
+}
+
+/// Record a light for the next `render`. It lights only a frame whose environment has an ambient; an
+/// unlit frame drops it.
+pub fn drawLight(self: *Renderer2D, light: PointLight) !void {
+    try self.lights.draw(light);
 }
 
 /// Record a quad for the next `render`'s screen layer: placed in pixels of the output, from its
@@ -146,6 +166,7 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         self.background.discard();
         self.sprites.discard();
         self.screen.discard();
+        self.lights.discard();
         return;
     }
     const scene = try self.sceneAt(size);
@@ -160,7 +181,16 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         .depth_format = self.formats.depth,
         .size = scene.size,
     });
-    try self.blit.render(frame, scene, output, self.environment);
+    // Lit, the scene is multiplied by a light image the post pass samples; unlit, there is none.
+    const light: ?Gpu.OffscreenTarget.Handle = if (self.environment.ambient) |ambient| lit: {
+        const image = try self.lightImageAt(size);
+        try self.lights.render(frame, camera, image, size, ambient);
+        break :lit image;
+    } else unlit: {
+        self.lights.discard();
+        break :unlit null;
+    };
+    try self.blit.render(frame, scene, output, self.environment, light);
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,
@@ -184,6 +214,22 @@ fn makeScreenCamera(size: math.Size2Du) Orthographic {
         .rotation = 0,
     });
     return view;
+}
+
+const LightImage = struct {
+    target: Gpu.OffscreenTarget.Handle,
+    size: math.Size2Du,
+};
+
+/// The light image at `size`, made or remade as the scene images are.
+fn lightImageAt(self: *Renderer2D, size: math.Size2Du) !Gpu.OffscreenTarget.Handle {
+    if (self.light_image) |image| {
+        if (image.size.width == size.width and image.size.height == size.height) return image.target;
+    }
+    const replacement = try self.gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = LightPass.image_format }, .sampled = true });
+    if (self.light_image) |old| self.gpu.destroyOffscreenTarget(old.target);
+    self.light_image = .{ .target = replacement, .size = size };
+    return replacement;
 }
 
 /// The scene images at `size`, recreating them if the output has changed size.

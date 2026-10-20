@@ -6,7 +6,11 @@
 
 /// The environment component: ambient light, exposure, the tonemap, bloom.
 pub const Environment = @import("Environment.zig");
+/// The light component: a point light at its entity.
+pub const Light = @import("Light.zig");
 
 test {
     _ = @import("Environment.zig");
+    _ = @import("Light.zig");
+    _ = @import("LightPass.zig");
 }

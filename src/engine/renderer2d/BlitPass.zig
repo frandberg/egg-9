@@ -45,6 +45,9 @@ const Params = extern struct {
     exposure: f32,
     /// `Environment.Tonemap`'s tag, as `color.glsl` numbers it.
     tonemap: u32,
+    /// Non-zero when the scene is lit, and `light_index` the light image it is multiplied by.
+    lit: u32,
+    light_index: u32,
 };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !BlitPass {
@@ -76,13 +79,13 @@ pub fn deinit(self: *BlitPass) void {
 
 /// Copy `source`'s colour image over the whole of `output`, exposed and tonemapped as `environment`
 /// says — exactly a copy at its defaults.
-pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, environment: Environment) !void {
+pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, environment: Environment, light: ?Gpu.OffscreenTarget.Handle) !void {
     const output_format = try outputColorFormat(self.gpu, output);
     const pipeline = try self.pipelineFor(output_format);
 
     const cmd_buffer = try frame.commandBuffer();
 
-    beginRenderPass(self.gpu, cmd_buffer, source, output) catch |err| switch (err) {
+    beginRenderPass(self.gpu, cmd_buffer, source, output, light) catch |err| switch (err) {
         // The output is a surface, and a swapchain that has gone out of date mid-resize cannot hand
         // one over. Not frame-killing: it rebuilds itself and the next frame draws. This is the only
         // error that means "skip this frame" — everything else reaching here is a resource or
@@ -105,6 +108,8 @@ pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: render
         .sampler_index = try self.gpu.samplerIndex(self.sampler),
         .exposure = environment.exposure,
         .tonemap = @backingInt(environment.tonemap),
+        .lit = @intFromBool(light != null),
+        .light_index = if (light) |image| try cmd_buffer.offscreenTextureIndex(image) else 0,
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
 
@@ -120,7 +125,8 @@ fn pipelineFor(self: *BlitPass, format: Gpu.Format.Color) !Gpu.Pipeline.Handle {
     return entry.value_ptr.*;
 }
 
-fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneImages, output: rendering.RenderTarget) !void {
+fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneImages, output: rendering.RenderTarget, light: ?Gpu.OffscreenTarget.Handle) !void {
+    const sampled_lit = [_]Gpu.OffscreenTarget.Handle{ source.color, light orelse source.color };
     try cmd_buffer.beginRenderPass(.{
         .color_attachments = &.{.{
             .target = output,
@@ -131,7 +137,7 @@ fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneIma
         .depth_stencil_attachment = null,
         // Naming the source here is what moves it to `shader_read` before rendering opens, which is
         // the only legal point — dynamic rendering forbids transitions between begin and end.
-        .sampled_targets = &.{source.color},
+        .sampled_targets = if (light != null) &sampled_lit else sampled_lit[0..1],
         .size = try output.getSize(gpu),
     });
 }

@@ -44,5 +44,7 @@ tilemap: tilemaps.Tilemap,
 tilemap_collider: physics.tilemap.TilemapCollider,
 /// Words it writes, in a font, placed by the transform: its position is the first line's baseline.
 text: texts.Text,
+/// A point light at its position.
+light: lights.Light,
 /// How the scene is lit and its light reaches the screen. One per scene: the first is used.
 environment: lights.Environment,
