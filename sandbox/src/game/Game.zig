@@ -155,6 +155,9 @@ world: engine.utils.SlotMap(.entity, Sprite),
 /// Tiles never move, so they need no live entity each; the tilemap's one entity is what its bodies
 /// name in contacts.
 tiles: std.ArrayList(engine.renderer2d.Renderer2D.Quad),
+/// Every text's glyphs, built once in `onInit` and drawn every frame, as tiles are: a sign does not
+/// move.
+lettering: std.ArrayList(engine.renderer2d.Renderer2D.Quad),
 /// One body per sprite that has a collider. Physics owns the positions of what it moves — the player
 /// through `moveAndSlide`, crates through `step` — and `syncSprites` copies them back each update.
 physics: Physics,
@@ -197,6 +200,8 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     var player: ?Player = null;
     var tiles: std.ArrayList(engine.renderer2d.Renderer2D.Quad) = .empty;
     errdefer tiles.deinit(allocator);
+    var lettering: std.ArrayList(engine.renderer2d.Renderer2D.Quad) = .empty;
+    errdefer lettering.deinit(allocator);
 
     // Building the live world is game code: what an authored entity becomes is this game's
     // decision. One pass, because no sprite refers to another — the two-pass recipe in
@@ -228,6 +233,14 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         const quads = try engine.renderer2d.tilemap.buildQuads(allocator, &owned, map, cells);
         defer allocator.free(quads);
         try tiles.appendSlice(allocator, quads);
+    }
+
+    // The words the level writes — the sign under the planks.
+    var written = level.constQuery(&.{ .transform, .text });
+    while (written.next()) |authored| {
+        const quads = try engine.renderer2d.text.buildQuads(allocator, &owned, authored.text.*, authored.transform.*);
+        defer allocator.free(quads);
+        try lettering.appendSlice(allocator, quads);
     }
 
     // What a tilemap collides as: its solid cells' merged bodies, all naming its one live entity.
@@ -264,6 +277,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         .owned = owned,
         .world = world,
         .tiles = tiles,
+        .lettering = lettering,
         .physics = physics,
         .player = player,
         .poses = poses,
@@ -277,6 +291,7 @@ pub fn onDeinit(self: *Game) void {
     self.collected.deinit(allocator);
     self.physics.deinit();
     self.tiles.deinit(allocator);
+    self.lettering.deinit(allocator);
     self.world.deinit();
     self.owned.deinit();
     self.renderer.deinit();
@@ -444,6 +459,7 @@ pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
     // are handed over in matters only where both tie. Tiles are the backdrop at their depth
     // (`tilemap.backdrop_sort_order`): a crate on the ground, both at 0.5, is drawn over it.
     for (self.tiles.items) |tile| try self.renderer.draw(tile);
+    for (self.lettering.items) |glyph| try self.renderer.draw(glyph);
     var it = self.world.constIterator();
     while (it.next()) |entry| if (entry.value.quad) |quad| try self.renderer.draw(quad);
     if (self.debug) try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});

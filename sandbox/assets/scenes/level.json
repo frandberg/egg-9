@@ -356,6 +356,36 @@
       }
     },
     {
+      "uuid": "a016f468-8490-4c78-8f02-81d6c2b83cb3",
+      "components": {
+        "tag": "sign",
+        "transform": {
+          "position": {
+            "x": -4.5,
+            "y": -2.2,
+            "z": 0.55
+          },
+          "rotation": 0,
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        },
+        "text": {
+          "font": "ac886f9b-93d7-44c1-899d-688526c5c68e",
+          "string": "Down + jump: drop down",
+          "size": 0.3,
+          "color": {
+            "r": 1,
+            "g": 0.9,
+            "b": 0.7,
+            "a": 1
+          },
+          "alignment": "center"
+        }
+      }
+    },
+    {
       "uuid": "a4ba878f-d973-49f1-9a25-ec5ce946b31e",
       "components": {
         "tag": "bush_1",

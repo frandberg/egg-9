@@ -98,5 +98,17 @@
     "metadata": {
       "prefab": {}
     }
+  },
+  {
+    "name": "inter",
+    "uuid": "ac886f9b-93d7-44c1-899d-688526c5c68e",
+    "source_path": "fonts/Inter-Regular.ttf",
+    "metadata": {
+      "font": {
+        "bake_size": 48,
+        "distance_range": 8,
+        "charset": "ascii"
+      }
+    }
   }
 ]

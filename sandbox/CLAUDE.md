@@ -38,7 +38,8 @@ implements.
     placeholder pixel art, see below.
   - `level` is the scene; `ground`, `platforms` and `grass` are tilemaps, each pointed at by the
     scene entity tagged the same; `coin` and `crate` are prefabs, the level's coins and crates their
-    instances.
+    instances; `inter` is a font, Inter (`fonts/`, with its OFL licence), baked to a distance-field
+    page at build time, which the level's sign is written in.
   - The atlas and the textures declare `color_space: srgb`. That is not a default; see `src/runtime/CLAUDE.md` for
     why `linear` silently washes colour art out, and why `add` echoes the field it wrote.
 - **The art is placeholder pixel art, committed as files**: the atlas PNG and its Aseprite-array JSON,
@@ -176,6 +177,13 @@ implements.
     `grass_front` tiles from x = -3, y = -3, none solid — and no `tilemap_collider`: it draws and
     nothing collides with it, which is what splitting the tilemap into the renderer's component and
     physics' was for. The player starts in it, feet hidden; walking out shows them.
+  - **The `sign` under the lower planks** ("Down + jump: drop down", `z = 0.55`, centred at x = −4.5):
+    a `text` component in `inter`, 0.3 units to the em, so text drawn through the sprite pass is seen
+    at the game's own scale — where to look that it stays sharp at the starting zoom and zoomed either
+    way, which a distance field is for. Its glyphs are built once in `onInit` (`text.buildQuads`), as tiles are,
+    and `measureDrawnBounds` counts it, inside the level's bounds already. Added by script in the
+    shape `Scene.save` writes, checked by a temporary parse-and-save: byte-identical. The 120-frame
+    body probe was unchanged.
   - **The `saw`, spinning at 3 rad/s with a box collider**: its contacts exercise a *rotating* box
     against the player's circle, and the normal bar visibly turns with it. Without something
     animated, the quad buffer receives identical bytes every frame, which is what once made a
