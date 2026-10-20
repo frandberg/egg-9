@@ -261,6 +261,12 @@ fn parseValue(
             "--{s} expects a number, got '{s}'",
             .{ flag, text },
         ),
+        // An optional field takes its value as the child type does, or `none` to leave it unset —
+        // what `set` writes to clear one.
+        .optional => |optional| if (std.mem.eql(u8, text, "none"))
+            null
+        else
+            try parseValue(optional.child, flag, allocator, text),
         .pointer => |pointer| blk: {
             if (pointer.size != .slice or pointer.child != u8) {
                 @compileError("unsupported metadata field type: " ++ @typeName(T));
@@ -321,6 +327,7 @@ test "a defaulted field left out keeps its default" {
         .@"bake-size" = @as(?[]const u8, null),
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, null),
+        .@"normal-map" = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.texture, std.testing.allocator, parsed);
@@ -339,6 +346,7 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
         .@"bake-size" = @as(?[]const u8, null),
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, null),
+        .@"normal-map" = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.shader, allocator, parsed);
@@ -361,6 +369,7 @@ test "a number flag is parsed as a float" {
         .@"bake-size" = @as(?[]const u8, null),
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, null),
+        .@"normal-map" = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.atlas, std.testing.allocator, parsed);
@@ -378,10 +387,33 @@ test "a font's integer and enum flags are converted, and the rest keep their def
         .@"bake-size" = @as(?[]const u8, "64"),
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, "latin1"),
+        .@"normal-map" = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.font, std.testing.allocator, parsed);
     try std.testing.expectEqual(@as(u32, 64), metadata.bake_size);
     try std.testing.expectEqual(asset.font.Charset.latin1, metadata.charset);
     try std.testing.expectEqual((asset.font.MetaData{}).distance_range, metadata.distance_range);
+}
+
+test "an optional flag takes its child's value, or none to leave it unset" {
+    const Parsed = struct {
+        @"color-space": ?[]const u8 = null,
+        stage: ?[]const u8 = null,
+        @"entry-point": ?[]const u8 = null,
+        @"pixels-per-unit": ?[]const u8 = null,
+        filter: ?[]const u8 = null,
+        mipmaps: ?[]const u8 = null,
+        @"bake-size": ?[]const u8 = null,
+        @"distance-range": ?[]const u8 = null,
+        charset: ?[]const u8 = null,
+        @"normal-map": ?[]const u8 = null,
+    };
+    const given = try metaDataFor(.atlas, std.testing.allocator, Parsed{ .@"normal-map" = "platformer_n.png" });
+    try std.testing.expectEqualStrings("platformer_n.png", given.normal_map.?);
+
+    // Left out, it is unset; `none` unsets one that was set, and leaving it out of a patch keeps it.
+    try std.testing.expectEqual(@as(?[]const u8, null), (try metaDataFor(.atlas, std.testing.allocator, Parsed{})).normal_map);
+    try std.testing.expectEqual(@as(?[]const u8, null), (try metaDataPatch(.atlas, std.testing.allocator, Parsed{ .@"normal-map" = "none" }, given)).normal_map);
+    try std.testing.expectEqualStrings("platformer_n.png", (try metaDataPatch(.atlas, std.testing.allocator, Parsed{}, given)).normal_map.?);
 }

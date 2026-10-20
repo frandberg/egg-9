@@ -236,17 +236,22 @@ fn addArtifacts(
                 checkTilemap(b, registry_path, spec.source_path);
                 _ = merged.addCopyFile(source, artifact_path);
             },
-            // The one entry that installs *two* artifacts: its layout, and the page image the
-            // layout names. Still one `addCopyFile` each, still cached per-artifact.
-            .atlas => {
+            // The one entry that installs more than one artifact: its layout, the page image the
+            // layout names, and the page's normal map if the entry names one. Still one
+            // `addCopyFile` each, still cached per-artifact.
+            .atlas => |atlas_metadata| {
                 _ = merged.addCopyFile(source, artifact_path);
 
                 const layout = readAtlasLayout(b, registry_path, spec.source_path);
                 // `pagePath` is the one definition of "the page sits beside its layout" — the
                 // runtime loader derives the page the same way, from the same function.
-                const page_source = format.pagePath(b.allocator, spec.source_path, layout.meta.image) catch @panic("OOM");
-                const page_artifact = format.pagePath(b.allocator, artifact_path, layout.meta.image) catch @panic("OOM");
-                _ = merged.addCopyFile(b.path(b.pathJoin(&.{ anchor(registry_path), page_source })), page_artifact);
+                const pages = [_]?[]const u8{ layout.meta.image, atlas_metadata.normal_map };
+                for (pages) |maybe_page| {
+                    const page = maybe_page orelse continue;
+                    const page_source = format.pagePath(b.allocator, spec.source_path, page) catch @panic("OOM");
+                    const page_artifact = format.pagePath(b.allocator, artifact_path, page) catch @panic("OOM");
+                    _ = merged.addCopyFile(b.path(b.pathJoin(&.{ anchor(registry_path), page_source })), page_artifact);
+                }
             },
             // Baked, not copied: the TrueType face becomes a layout and the page it names, both
             // outputs of one cached `Run`, so editing the face or its metadata re-bakes that font

@@ -55,7 +55,9 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Registry {
 /// would refuse, so the tool cannot write one the next build cannot read.
 pub fn write(self: Registry, writer: *std.Io.Writer) !void {
     try self.validate();
-    try std.json.Stringify.value(self.entries.items, .{ .whitespace = .indent_2 }, writer);
+    // An optional field left unset is left out, as the file had it: the field's default fills it on
+    // the next read, and adding one to a kind does not write `null` into every entry of it.
+    try std.json.Stringify.value(self.entries.items, .{ .whitespace = .indent_2, .emit_null_optional_fields = false }, writer);
 }
 
 /// Frees only the entry list. Entry strings belong to the allocator `parse` was given.
@@ -183,6 +185,49 @@ test "registry round-trips through json byte-for-byte" {
     try registry.write(&out.writer);
 
     try std.testing.expectEqualStrings(test_registry_json, out.written());
+}
+
+test "an atlas's normal map is written when set and left out when not, and reads back either way" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const json =
+        \\[
+        \\  {
+        \\    "name": "plain",
+        \\    "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
+        \\    "source_path": "atlases/plain.json",
+        \\    "metadata": {
+        \\      "atlas": {
+        \\        "color_space": "srgb",
+        \\        "pixels_per_unit": 16,
+        \\        "filter": "nearest",
+        \\        "mipmaps": true
+        \\      }
+        \\    }
+        \\  },
+        \\  {
+        \\    "name": "bumpy",
+        \\    "uuid": "5c2744fa-966e-4b3f-8b59-897b7f30f16c",
+        \\    "source_path": "atlases/bumpy.json",
+        \\    "metadata": {
+        \\      "atlas": {
+        \\        "color_space": "srgb",
+        \\        "pixels_per_unit": 16,
+        \\        "filter": "nearest",
+        \\        "mipmaps": true,
+        \\        "normal_map": "bumpy_n.png"
+        \\      }
+        \\    }
+        \\  }
+        \\]
+    ;
+    var registry = try Registry.parse(arena.allocator(), json);
+    try std.testing.expectEqual(@as(?[]const u8, null), registry.find("plain").?.metadata.atlas.normal_map);
+    try std.testing.expectEqualStrings("bumpy_n.png", registry.find("bumpy").?.metadata.atlas.normal_map.?);
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try registry.write(&out.writer);
+    try std.testing.expectEqualStrings(json, out.written());
 }
 
 test "entry kind and handle follow the metadata tag" {

@@ -1,0 +1,58 @@
+{
+  "frames": [
+    {
+      "filename": "tilted",
+      "frame": {
+        "x": 1,
+        "y": 1,
+        "w": 8,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 8,
+        "h": 8
+      },
+      "duration": 100
+    },
+    {
+      "filename": "flat",
+      "frame": {
+        "x": 11,
+        "y": 1,
+        "w": 8,
+        "h": 8
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "sourceSize": {
+        "w": 8,
+        "h": 8
+      },
+      "duration": 100
+    }
+  ],
+  "meta": {
+    "app": "tests/assets/atlases (hand-made)",
+    "image": "bumps.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 20,
+      "h": 10
+    },
+    "scale": "1"
+  }
+}

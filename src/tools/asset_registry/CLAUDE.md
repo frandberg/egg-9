@@ -79,7 +79,8 @@ writes.
   happen — confirmed by uncommenting it and getting
   *"invalid format string 's' for type 'bool'"*. Both now `@compileError` on an unknown type
   rather than one silently diverging from the other. Floats joined both together, with
-  `pixels_per_unit`.
+  `pixels_per_unit`; optionals, with an atlas's `normal_map` — the child's value, or `none`, which
+  unsets one under `set` and is what `add` echoes for an unset field.
 - **stdout is written with `writerStreaming`, never `writer`.** `std.Io.File.writer` initialises
   in *positional* mode — the returned value carries `pos = 0` and writes via
   `fileWritePositional` — so every freshly created writer starts at byte offset 0 of the target.

@@ -58,5 +58,19 @@
         "charset": "ascii"
       }
     }
+  },
+  {
+    "name": "bumps",
+    "uuid": "ebd99c00-80c8-4b0c-8f81-0795db67ffff",
+    "source_path": "atlases/bumps.json",
+    "metadata": {
+      "atlas": {
+        "color_space": "srgb",
+        "pixels_per_unit": 8,
+        "filter": "nearest",
+        "mipmaps": true,
+        "normal_map": "bumps_n.png"
+      }
+    }
   }
 ]

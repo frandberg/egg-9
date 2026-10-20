@@ -6,7 +6,8 @@
 //! the two outcomes — a manifest naming a file the artifact directory does not hold fails only when an
 //! app asks for that asset. So every entry is opened, and each kind's bytes are checked to be what
 //! the pipeline makes of it: SPIR-V for a shader, the PNG it copied for a texture, and for a font what
-//! the baker made of the TrueType file — a layout naming a page beside it, and a distance field in it.
+//! the baker made of the TrueType file — a layout naming a page beside it, and a distance field in it;
+//! for an atlas, its layout and both pages, the colour and the normal map, beside it.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -25,12 +26,14 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
 
     const manifest_bytes = try std.Io.Dir.cwd().readFileAlloc(io, fixtures.manifest, arena, .limited(1 << 20));
     const manifest = try asset.Manifest.parse(arena, manifest_bytes);
-    // The fixtures' two textures, two shaders and a font: an entry dropped on the way is a miss too.
-    try std.testing.expectEqual(@as(usize, 5), manifest.entries.count());
+    // The fixtures' two textures, two shaders, a font and an atlas: an entry dropped on the way is a
+    // miss too.
+    try std.testing.expectEqual(@as(usize, 6), manifest.entries.count());
 
     var shaders: usize = 0;
     var textures: usize = 0;
     var fonts: usize = 0;
+    var atlases: usize = 0;
     for (manifest.entries.values()) |entry| {
         // A default build's manifest names artifacts absolutely, inside the artifact directory — which
         // the build hands this test relative to the build root, where the test runs.
@@ -54,12 +57,38 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
                 try expectBakedFont(arena, entry.artifact_path, bytes);
                 fonts += 1;
             },
+            .atlas => {
+                try expectAtlasPages(arena, entry.artifact_path, bytes, entry.metadata.atlas);
+                atlases += 1;
+            },
             else => return error.UnexpectedFixtureKind,
         }
     }
     try std.testing.expectEqual(@as(usize, 2), shaders);
     try std.testing.expectEqual(@as(usize, 2), textures);
     try std.testing.expectEqual(@as(usize, 1), fonts);
+    try std.testing.expectEqual(@as(usize, 1), atlases);
+}
+
+/// The hand-made `bumps` atlas: its layout, and beside it the page and the normal map its registry
+/// entry names, each at the size the layout says — the normal map copied as authored, its tilted
+/// frame's texel the normal it was painted.
+fn expectAtlasPages(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8, metadata: asset.AtlasLayout.MetaData) !void {
+    const layout = try asset.AtlasLayout.parse(arena, bytes);
+    try std.testing.expectEqual(@as(usize, 2), layout.frames.len);
+    const normal_map = metadata.normal_map orelse return error.TestExpectedNormalMap;
+    for ([_][]const u8{ layout.meta.image, normal_map }) |name| {
+        const page_path = try asset.pagePath(arena, layout_path, name);
+        var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
+        var page = try zigimg.Image.fromFilePath(arena, std.testing.io, page_path, &read_buffer);
+        defer page.deinit(arena);
+        try std.testing.expectEqual(@as(usize, layout.meta.size.w), page.width);
+        try std.testing.expectEqual(@as(usize, layout.meta.size.h), page.height);
+        if (name.ptr != normal_map.ptr) continue;
+        const tilted = layout.frames[layout.find("tilted").?].frame;
+        const texel = page.pixels.rgba32[(tilted.y + 1) * page.width + tilted.x + 1];
+        try std.testing.expectEqual([4]u8{ 37, 128, 218, 255 }, [4]u8{ texel.r, texel.g, texel.b, texel.a });
+    }
 }
 
 /// Inter, baked as the fixture registry says (ASCII at 48 pixels per em, 8 pixels of range): every

@@ -176,6 +176,15 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     for one lifetime, and breaks under a future packer where the page is a build *output*.
     Godot's `AtlasTexture` and Unity's Sprite sub-assets do model each region as its own asset, but
     they generate those from an editor; a hand-authored central registry cannot.
+  - **Its normal map is a second page, named in the registry** (`MetaData.normal_map`): an image the
+    page's size laid out as it is, beside the layout and checked so (`pages.isBeside`), installed
+    with it, loaded linear whatever `color_space` says. In the registry and not in the layout's
+    `meta`, because Aseprite and TexturePacker write the layout and know nothing of normals: it is how
+    the art is imported, which is what metadata says. One page per atlas rather than a texture per
+    sprite, so every sprite and every tile drawn from the atlas has its normal with no per-sprite data.
+  - **The first optional metadata field**, so the registry and the manifest leave an unset one out
+    (`emit_null_optional_fields = false`) rather than writing `"normal_map": null` into every atlas
+    entry; its default fills it on the next read. Round-trip tested both ways, inverted.
   - **`rotated` does not record its direction.** Clockwise versus counter-clockwise is an exporter
     setting with no JSON field, so clockwise is a convention *we pick*. `frame.w/h` are the
     **unrotated** dimensions, so a rotated frame occupies `h × w` in the page — that much follows

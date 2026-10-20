@@ -169,15 +169,24 @@ pub fn echoEntry(ctx: Context, entry: asset.Registry.Entry, verb: []const u8) !v
                 // `bool` and `int` were accepted there and formatted `{s}` here, so a `bool` field —
                 // `mipmaps`, as `format/texture.zig` has now — was a build break waiting to happen.
                 // Keep the two in step.
-                switch (@typeInfo(FieldType)) {
-                    .@"enum" => try w.print("  {s: <16} {t}\n", .{ field_name, value }),
-                    .bool => try w.print("  {s: <16} {}\n", .{ field_name, value }),
-                    .int, .float => try w.print("  {s: <16} {d}\n", .{ field_name, value }),
-                    .pointer => try w.print("  {s: <16} {s}\n", .{ field_name, value }),
-                    else => @compileError("unsupported metadata field type: " ++ @typeName(FieldType)),
-                }
+                try w.print("  {s: <16} ", .{field_name});
+                try echoValue(w, FieldType, value);
+                try w.writeByte('\n');
             }
         },
+    }
+}
+
+/// One metadata value as `echoEntry` prints it — an unset optional as `none`, which is also what
+/// `args.parseValue` reads back to unset one.
+fn echoValue(w: *std.Io.Writer, comptime T: type, value: T) !void {
+    switch (@typeInfo(T)) {
+        .@"enum" => try w.print("{t}", .{value}),
+        .bool => try w.print("{}", .{value}),
+        .int, .float => try w.print("{d}", .{value}),
+        .pointer => try w.print("{s}", .{value}),
+        .optional => |optional| if (value) |set| try echoValue(w, optional.child, set) else try w.writeAll("none"),
+        else => @compileError("unsupported metadata field type: " ++ @typeName(T)),
     }
 }
 

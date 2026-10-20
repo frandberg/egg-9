@@ -32,9 +32,18 @@ pub const MetaData = struct {
     /// padding keeps neighbouring sprites from bleeding into each other: the loader stops before a
     /// level where they would.
     mipmaps: bool = true,
+    /// The page's normal map, if it has one: an image of the page's size laid out as it is, each
+    /// sprite's surface normal where the page has its colour — red the normal's x, green its y, blue
+    /// its z, `0..255` for `-1..1`, x right and y up in the sprite as drawn. Named relative to the
+    /// layout, as `meta.image` is, and loaded linear whatever `color_space` says: it is data.
+    normal_map: ?[]const u8 = null,
 
     pub fn validate(self: MetaData) !void {
         try texture.validatePixelsPerUnit(self.pixels_per_unit);
+        if (self.normal_map) |path| {
+            if (path.len == 0) return error.AtlasNormalMapEmpty;
+            if (!pages.isBeside(path)) return error.AtlasNormalMapEscapesLayout;
+        }
     }
 };
 
@@ -420,6 +429,14 @@ test "a page image that escapes the layout's directory is rejected" {
         error.AtlasPageEscapesLayout,
         Layout.parse(arena.allocator(), absolute),
     );
+}
+
+test "a normal map is named beside its layout, or not at all" {
+    try (MetaData{}).validate();
+    try (MetaData{ .normal_map = "page_n.png" }).validate();
+    try std.testing.expectError(error.AtlasNormalMapEscapesLayout, (MetaData{ .normal_map = "../page_n.png" }).validate());
+    try std.testing.expectError(error.AtlasNormalMapEscapesLayout, (MetaData{ .normal_map = "/page_n.png" }).validate());
+    try std.testing.expectError(error.AtlasNormalMapEmpty, (MetaData{ .normal_map = "" }).validate());
 }
 
 test "layouts that are internally inconsistent are rejected" {

@@ -125,7 +125,8 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Manifest {
 /// Writes the uuid from the key, then every `Entry` field by reflection — so the on-disk shape
 /// tracks the struct automatically and the two cannot disagree.
 pub fn write(self: Manifest, writer: *std.Io.Writer) !void {
-    var stringify: std.json.Stringify = .{ .writer = writer, .options = .{ .whitespace = .indent_2 } };
+    // An unset optional is left out, as `Registry.write` leaves it.
+    var stringify: std.json.Stringify = .{ .writer = writer, .options = .{ .whitespace = .indent_2, .emit_null_optional_fields = false } };
 
     try stringify.beginArray();
     for (self.entries.keys(), self.entries.values()) |handle, entry| {
