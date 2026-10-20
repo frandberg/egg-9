@@ -10,3 +10,5 @@ pub const sprite = "EGG9_SPRITE";
 pub const tilemap = "EGG9_TILEMAP";
 /// An `asset.PrefabHandle`.
 pub const prefab = "EGG9_PREFAB";
+/// An `asset.FontHandle`.
+pub const font = "EGG9_FONT";

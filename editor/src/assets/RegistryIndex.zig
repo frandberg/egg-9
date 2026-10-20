@@ -32,6 +32,7 @@ pub const Atlas = Named(engine.asset.AtlasHandle);
 pub const Tilemap = Named(engine.asset.TilemapHandle);
 pub const Scene = Named(engine.asset.SceneHandle);
 pub const Prefab = Named(engine.asset.PrefabHandle);
+pub const Font = Named(engine.asset.FontHandle);
 
 arena: std.heap.ArenaAllocator,
 /// The registry's directory, which every entry's `source_path` is relative to (`sourcePath`).
@@ -44,6 +45,8 @@ tilemaps: []const Tilemap = &.{},
 scenes: []const Scene = &.{},
 /// By name: what the Assets panel offers to place, and the `prefab` field's picker.
 prefabs: []const Prefab = &.{},
+/// By name: what the Assets panel offers to write with, and a text's `font` field's picker.
+fonts: []const Font = &.{},
 
 /// The game's registry as an index, or an empty one — with a warning, since the editor still edits
 /// without names, showing uuids where they would be.
@@ -75,6 +78,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     var tilemaps: std.ArrayList(Tilemap) = .empty;
     var scenes: std.ArrayList(Scene) = .empty;
     var prefabs: std.ArrayList(Prefab) = .empty;
+    var fonts: std.ArrayList(Font) = .empty;
     for (registry.entries.items) |entry| {
         // Copied, both: a parsed string may point into `registry_bytes`, which the caller frees.
         const name = try arena.dupeSentinel(u8, entry.name, 0);
@@ -84,16 +88,19 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
             .tilemap => |handle| try tilemaps.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .scene => |handle| try scenes.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .prefab => |handle| try prefabs.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
+            .font => |handle| try fonts.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             else => {},
         }
     }
     std.mem.sort(Atlas, atlases.items, {}, byName(Atlas));
     std.mem.sort(Tilemap, tilemaps.items, {}, byName(Tilemap));
     std.mem.sort(Prefab, prefabs.items, {}, byName(Prefab));
+    std.mem.sort(Font, fonts.items, {}, byName(Font));
     registry_index.atlases = atlases.items;
     registry_index.tilemaps = tilemaps.items;
     registry_index.scenes = scenes.items;
     registry_index.prefabs = prefabs.items;
+    registry_index.fonts = fonts.items;
     return registry_index;
 }
 
@@ -152,7 +159,7 @@ test "a scene is found by its source file, however the path is spelled" {
     try std.testing.expectEqualStrings("/game/assets/scenes/level.json", source);
 }
 
-test "atlases, tilemaps and prefabs are listed by name, and nothing else" {
+test "atlases, tilemaps, prefabs and fonts are listed by name, and nothing else" {
     const registry =
         \\[
         \\  { "name": "tiles", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/tiles.json", "metadata": { "atlas": { "color_space": "srgb" } } },
@@ -160,7 +167,8 @@ test "atlases, tilemaps and prefabs are listed by name, and nothing else" {
         \\  { "name": "props", "uuid": "00000000-0000-4000-8000-0000000000a2", "source_path": "atlases/props.json", "metadata": { "atlas": { "color_space": "srgb" } } },
         \\  { "name": "ground", "uuid": "00000000-0000-4000-8000-0000000000a3", "source_path": "tilemaps/ground.json", "metadata": { "tilemap": {} } },
         \\  { "name": "crate", "uuid": "00000000-0000-4000-8000-0000000000a4", "source_path": "prefabs/crate.json", "metadata": { "prefab": {} } },
-        \\  { "name": "coin", "uuid": "00000000-0000-4000-8000-0000000000a5", "source_path": "prefabs/coin.json", "metadata": { "prefab": {} } }
+        \\  { "name": "coin", "uuid": "00000000-0000-4000-8000-0000000000a5", "source_path": "prefabs/coin.json", "metadata": { "prefab": {} } },
+        \\  { "name": "inter", "uuid": "00000000-0000-4000-8000-0000000000a6", "source_path": "fonts/Inter-Regular.ttf", "metadata": { "font": {} } }
         \\]
     ;
     // From a buffer freed straight after, as the editor reads the file: the index must hold nothing
@@ -177,6 +185,8 @@ test "atlases, tilemaps and prefabs are listed by name, and nothing else" {
     try std.testing.expectEqual(@as(usize, 2), registry_index.prefabs.len);
     try std.testing.expectEqualStrings("coin", registry_index.prefabs[0].name);
     try std.testing.expectEqualStrings("crate", registry_index.prefabs[1].name);
+    try std.testing.expectEqual(@as(usize, 1), registry_index.fonts.len);
+    try std.testing.expectEqualStrings("inter", registry_index.fonts[0].name);
 
     const tiles = try engine.asset.AtlasHandle.parse("00000000-0000-4000-8000-0000000000a1");
     try std.testing.expectEqualStrings("tiles", find(Atlas, registry_index.atlases, tiles).?.name);

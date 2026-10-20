@@ -33,8 +33,8 @@ pub fn measureDrawnBounds(authored: *const scene.Scene, assets: *AssetSet) math.
     var written = authored.constQuery(&.{ .transform, .text });
     while (written.next()) |entity| {
         const font = assets.loadFont(entity.text.font) catch continue;
-        const box = texts.measureBounds(font, entity.text.string.text(), entity.text.placement(entity.transform.*)) catch continue;
-        if (!box.isEmpty()) bounds = include(bounds, box);
+        const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placement(entity.transform.*)) catch continue;
+        if (covered) |rectangle| bounds = include(bounds, rectangle.bounds());
     }
     return bounds;
 }

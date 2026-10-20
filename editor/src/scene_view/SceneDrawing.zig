@@ -7,7 +7,7 @@
 //! scene a second time, imitating the game's interpretation, and the picking, outlining and caching on
 //! top are editor choices; nothing a game does needs it. It is built on the per-component engine
 //! functions every host shares — `renderer2d.sprite` resolution, `renderer2d.tilemap.buildQuads`,
-//! `physics.tilemap.bodies`, `math.Grid`, `BodyDesc.placed`.
+//! `renderer2d.text.buildQuads`, `physics.tilemap.bodies`, `math.Grid`, `BodyDesc.placed`.
 //!
 //! **Stacked as a game stacks them, with nothing to imitate.** Which of two things at one depth is on
 //! top is the renderer's key (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below
@@ -15,8 +15,8 @@
 //! `Scene` is kept in, as a game walking its scene does. It used to be a convention instead: tilemaps
 //! handed over before sprites, here and in a game alike, kept in step by hand.
 //!
-//! Over the engine's scene (`engine.scene.Scene`): `Sprite` and `Tilemap` are drawn, `BodyDesc` and
-//! `TilemapCollider` outlined and collided, each placed by its `Transform`. It found them by type among
+//! Over the engine's scene (`engine.scene.Scene`): `Sprite`, `Tilemap` and `Text` are drawn, `BodyDesc`
+//! and `TilemapCollider` outlined and collided, each placed by its `Transform`. It found them by type among
 //! a game's own components while a game had any. Assets come from an `AssetSet` the caller passes in on
 //! each call.
 
@@ -30,15 +30,18 @@ const AssetSet = engine.AssetSet;
 const Renderer2D = engine.renderer2d.Renderer2D;
 const Sprite = engine.renderer2d.sprite.Sprite;
 const tilemaps = engine.renderer2d.tilemap;
+const texts = engine.renderer2d.text;
 const physics = engine.physics;
 
 const EntityUuid = engine.asset.EntityUuid;
 const Tilemap = tilemaps.Tilemap;
 const TilemapCollider = physics.tilemap.TilemapCollider;
+const Text = texts.Text;
 
 const Scene = engine.scene.Scene;
 const TileQuery = Scene.ConstQuery(&.{ .transform, .tilemap });
 const SpriteQuery = Scene.ConstQuery(&.{ .transform, .sprite });
+const TextQuery = Scene.ConstQuery(&.{ .transform, .text });
 
 const SceneDrawing = @This();
 
@@ -51,6 +54,10 @@ edits: *const TileEdits,
 /// `draw` of entities that no longer have the component, so a deleted map's quads go with it.
 tiles: std.AutoHashMapUnmanaged(EntityUuid, Tiles) = .empty,
 tile_bodies: std.AutoHashMapUnmanaged(EntityUuid, TileBodies) = .empty,
+/// Each text's glyph quads and the rectangle it covers, rebuilt when its component or transform
+/// changes — a string being typed is a rebuild per keystroke, a few dozen quads — and pruned as tiles
+/// are.
+writing: std.AutoHashMapUnmanaged(EntityUuid, Writing) = .empty,
 
 pub const Tiles = struct {
     component: Tilemap,
@@ -71,7 +78,16 @@ pub const TileBodies = struct {
     revision: u32,
 };
 
-pub const Kind = enum { tilemap, sprite };
+pub const Writing = struct {
+    component: Text,
+    transform: entities.Transform,
+    quads: []Renderer2D.Quad = &.{},
+    /// The rectangle it covers (`text.measureBounds`): `null` when it draws nothing.
+    bounds: ?math.Transform2D = null,
+    failure: ?anyerror = null,
+};
+
+pub const Kind = enum { tilemap, sprite, text };
 pub const Item = struct { uuid: EntityUuid, kind: Kind };
 
 pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits) SceneDrawing {
@@ -85,25 +101,31 @@ pub fn deinit(self: *SceneDrawing) void {
     var cached_bodies = self.tile_bodies.valueIterator();
     while (cached_bodies.next()) |tile_bodies| self.allocator.free(tile_bodies.bodies);
     self.tile_bodies.deinit(self.allocator);
+    var cached_writing = self.writing.valueIterator();
+    while (cached_writing.next()) |writing| self.allocator.free(writing.quads);
+    self.writing.deinit(self.allocator);
 }
 
-/// The entities that draw, each kind in scene order: tilemaps, then sprites, though which kind
-/// comes first decides nothing (`Quad.sort_order` does). An entity with both is visited for
+/// The entities that draw, each kind in scene order: tilemaps, then sprites, then texts, though which
+/// kind comes first decides nothing (`Quad.sort_order` does). An entity with several is visited for
 /// each.
 pub fn walk(of: *const Scene) Walk {
     return .{
         .tilemaps = of.constQuery(&.{ .transform, .tilemap }),
         .sprites = of.constQuery(&.{ .transform, .sprite }),
+        .texts = of.constQuery(&.{ .transform, .text }),
     };
 }
 
 pub const Walk = struct {
     tilemaps: TileQuery,
     sprites: SpriteQuery,
+    texts: TextQuery,
 
     pub fn next(self: *Walk) ?Item {
         if (self.tilemaps.next()) |item| return .{ .uuid = item.uuid, .kind = .tilemap };
         if (self.sprites.next()) |item| return .{ .uuid = item.uuid, .kind = .sprite };
+        if (self.texts.next()) |item| return .{ .uuid = item.uuid, .kind = .text };
         return null;
     }
 };
@@ -119,10 +141,14 @@ pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: 
             for (tiles.quads) |quad| try renderer.draw(quad);
         },
         .sprite => try renderer.draw(sprite(of, assets, item.uuid) catch continue),
+        .text => {
+            const writing = try self.resolveWriting(of, assets, item.uuid);
+            for (writing.quads) |quad| try renderer.draw(quad);
+        },
     };
 }
 
-/// Drop every cached tilemap and collider whose entity no longer has it — deleted, undone, its
+/// Drop every cached tilemap, collider and text whose entity no longer has it — deleted, undone, its
 /// component removed — freeing what was built for it.
 fn prune(self: *SceneDrawing, of: *const Scene) !void {
     var gone: std.ArrayList(EntityUuid) = .empty;
@@ -134,6 +160,10 @@ fn prune(self: *SceneDrawing, of: *const Scene) !void {
     var colliding = self.tile_bodies.iterator();
     while (colliding.next()) |cached| if (!of.has(cached.key_ptr.*, .tilemap_collider)) try gone.append(self.allocator, cached.key_ptr.*);
     for (gone.items) |uuid| self.allocator.free(self.tile_bodies.fetchRemove(uuid).?.value.bodies);
+    gone.clearRetainingCapacity();
+    var written = self.writing.iterator();
+    while (written.next()) |cached| if (!of.has(cached.key_ptr.*, .text)) try gone.append(self.allocator, cached.key_ptr.*);
+    for (gone.items) |uuid| self.allocator.free(self.writing.fetchRemove(uuid).?.value.quads);
 }
 
 /// The quad an entity's sprite draws. It must have a transform and a sprite.
@@ -170,6 +200,32 @@ fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) !void {
     tiles.bounds = cells.bounds(map.width, map.height);
 }
 
+/// A text's quads and the rectangle it covers, cached as `resolveTiles` caches a map's. Its font is
+/// loaded into `assets` the first time.
+pub fn resolveWriting(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const Writing {
+    const entity = of.entity(uuid) orelse return error.UnknownEntity;
+    const transform = entity.transform orelse return error.NoTransform;
+    const component = entity.text orelse return error.NoText;
+    const slot = try self.writing.getOrPut(self.allocator, uuid);
+    if (slot.found_existing) {
+        const cached = slot.value_ptr;
+        if (entities.eql(Text, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
+        self.allocator.free(cached.quads);
+    }
+    slot.value_ptr.* = .{ .component = component, .transform = transform };
+    self.buildWriting(slot.value_ptr, assets) catch |err| {
+        slot.value_ptr.failure = err;
+    };
+    return slot.value_ptr;
+}
+
+fn buildWriting(self: *SceneDrawing, writing: *Writing, assets: *AssetSet) !void {
+    const font = try assets.loadFont(writing.component.font);
+    const placement = writing.component.placement(writing.transform);
+    writing.bounds = try texts.measureBounds(font, writing.component.string.text(), placement);
+    writing.quads = try texts.buildQuads(self.allocator, assets, writing.component, writing.transform);
+}
+
 /// A colliding tilemap's bodies, placed, cached as `resolveTiles` caches what one draws.
 fn resolveTileBodies(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
     const entity = of.entity(uuid) orelse return error.UnknownEntity;
@@ -197,14 +253,19 @@ fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet)
     for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placed(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);
 }
 
-/// Why a tilemap entity drew nothing, if it did not.
-pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid) ?anyerror {
-    const tiles = self.tiles.get(uuid) orelse return null;
-    return tiles.failure;
+/// Why an entity's tilemap or text drew nothing, if it did not. A sprite is resolved each frame
+/// (`sprite`), so its failure is that call's.
+pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?anyerror {
+    return switch (kind) {
+        .tilemap => (self.tiles.get(uuid) orelse return null).failure,
+        .text => (self.writing.get(uuid) orelse return null).failure,
+        .sprite => null,
+    };
 }
 
-/// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, or
-/// the whole of its tilemap, empty cells included. `null` if it draws nothing that resolves.
+/// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, the whole
+/// of its tilemap, empty cells included, or what its text covers. `null` if it draws nothing that
+/// resolves.
 pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
     if (of.has(uuid, .sprite)) {
         if (sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
@@ -212,6 +273,10 @@ pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, u
     if (of.has(uuid, .tilemap)) {
         const tiles = self.resolveTiles(of, assets, uuid) catch return null;
         if (tiles.failure == null) return tiles.bounds;
+    }
+    if (of.has(uuid, .text)) {
+        const writing = self.resolveWriting(of, assets, uuid) catch return null;
+        return writing.bounds;
     }
     return null;
 }
@@ -231,6 +296,13 @@ pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: mat
                 const tiles = self.resolveTiles(of, assets, item.uuid) catch continue;
                 if (tiles.failure != null) continue;
                 topmost.consider(item.uuid, tiles.bounds, tilemaps.backdrop_sort_order, point);
+            },
+            // Anywhere in the rectangle the text covers, between its letters too: one entity, not a
+            // hunt for a stroke.
+            .text => {
+                const writing = self.resolveWriting(of, assets, item.uuid) catch continue;
+                const covered = writing.bounds orelse continue;
+                topmost.consider(item.uuid, covered, (texts.Placement{}).sort_order, point);
             },
         }
     }
@@ -309,6 +381,9 @@ test "each kind is walked in uuid order" {
     try authored.put(testUuid(4), .{ .transform = transform, .tilemap = tilemap });
     try authored.put(testUuid(2), .{ .transform = transform, .sprite = drawn });
     try authored.put(testUuid(1), .{ .transform = transform, .sprite = drawn });
+    const written: Text = .{ .font = .fromInt(0x00000000_0000_4000_8000_0000000000a3), .string = try .fromText("sign") };
+    try authored.put(testUuid(7), .{ .transform = transform, .text = written });
+    try authored.put(testUuid(6), .{ .transform = transform, .text = written });
 
     // Submission order is the tie-break left after depth and `sort_order`, which only ever falls
     // between two of a kind: so each kind must come in the order a game walking the scene meets it.
@@ -316,16 +391,42 @@ test "each kind is walked in uuid order" {
     defer sprites.deinit(std.testing.allocator);
     var maps: std.ArrayList(u8) = .empty;
     defer maps.deinit(std.testing.allocator);
+    var words: std.ArrayList(u8) = .empty;
+    defer words.deinit(std.testing.allocator);
     var walking = SceneDrawing.walk(&authored);
     while (walking.next()) |item| {
         const list = switch (item.kind) {
             .sprite => &sprites,
             .tilemap => &maps,
+            .text => &words,
         };
         try list.append(std.testing.allocator, @intCast(item.uuid.value & 0xff));
     }
     try std.testing.expectEqualSlices(u8, &.{ 1, 2, 3 }, sprites.items);
     try std.testing.expectEqualSlices(u8, &.{ 4, 5 }, maps.items);
+    try std.testing.expectEqualSlices(u8, &.{ 6, 7 }, words.items);
+}
+
+test "a text's cache goes when its entity or component does, and only then" {
+    var authored = Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    const written: Text = .{ .font = .fromInt(0x00000000_0000_4000_8000_0000000000a3), .string = try .fromText("sign") };
+    const transform: entities.Transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
+    for ([_]u8{ 1, 2, 3 }) |n| try authored.put(testUuid(n), .{ .transform = transform, .text = written });
+    var edits: TileEdits = .init(std.testing.allocator, undefined);
+    defer edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    defer drawing.deinit();
+    for ([_]u8{ 1, 2, 3 }) |n| {
+        try drawing.writing.put(std.testing.allocator, testUuid(n), .{ .component = written, .transform = transform, .quads = try std.testing.allocator.alloc(Renderer2D.Quad, 1) });
+    }
+
+    try drawing.prune(&authored);
+    try std.testing.expectEqual(@as(u32, 3), drawing.writing.count());
+    _ = authored.destroy(testUuid(1));
+    _ = authored.remove(testUuid(2), .text);
+    try drawing.prune(&authored);
+    try std.testing.expect(!drawing.writing.contains(testUuid(1)) and !drawing.writing.contains(testUuid(2)) and drawing.writing.contains(testUuid(3)));
 }
 
 test "a tilemap's cache goes when its entity or component does, and only then" {

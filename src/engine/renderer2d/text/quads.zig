@@ -75,16 +75,14 @@ pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, tran
     return quads.toOwnedSlice(allocator);
 }
 
-/// The box around what `string` draws at `placement`, in the world — the exact box around each
-/// turned glyph, as the renderer culls with. `empty` when it draws nothing.
-pub fn measureBounds(font: core.Assets.Font, string: []const u8, placement: Placement) !math.AABB2f {
-    var laid = try layout.Layout.init(font, string, placement.alignment);
-    var bounds = math.AABB2f.empty;
-    while (laid.next()) |glyph| {
-        const box = quadFor(font.page, glyph, placement).transform.bounds();
-        bounds = bounds.extend(box.min).extend(box.max);
-    }
-    return bounds;
+/// The rectangle `string` covers at `placement`, every glyph's quad inside it, as the transform of a
+/// unit quad — turned and scaled with the text, as a tilemap's grid `bounds` is; `.bounds()` is the box
+/// around it in the world. `null` when it draws nothing.
+pub fn measureBounds(font: core.Assets.Font, string: []const u8, placement: Placement) !?math.Transform2D {
+    const em = try layout.measureBounds(font, string, placement.alignment);
+    if (em.isEmpty()) return null;
+    // The em box placed as a glyph's plane is: it is one, for the whole string.
+    return quadFor(font.page, .{ .plane = em, .uv = undefined }, placement).transform;
 }
 
 test "a glyph's quad is its plane, sized by the em and placed, turned and scaled by the transform" {
@@ -118,11 +116,13 @@ test "a mirrored transform mirrors where each glyph goes, not only how it is dra
     try std.testing.expectApproxEqAbs(@as(f32, -0.5), quad.transform.scale.x, 1e-6);
 }
 
-test "the world bounds are the placed glyphs' own" {
-    const bounds = try measureBounds(layout.testing.font(), "AV", .{ .transform = .{ .translation = .{ .x = 1, .y = 1, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } }, .size = 2 });
+test "the rectangle a text covers is its glyphs', placed, and nothing for nothing drawn" {
+    const covered = (try measureBounds(layout.testing.font(), "AV", .{ .transform = .{ .translation = .{ .x = 1, .y = 1, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } }, .size = 2 })).?;
+    const bounds = covered.bounds();
     // "AV" covers (0, 0)..(0.9, 0.7) em: at size 2 from (1, 1), (1, 1)..(2.8, 2.4).
     try std.testing.expectApproxEqAbs(@as(f32, 1), bounds.min.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 1), bounds.min.y, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 2.8), bounds.max.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 2.4), bounds.max.y, 1e-5);
+    try std.testing.expectEqual(@as(?math.Transform2D, null), try measureBounds(layout.testing.font(), " ", .{}));
 }

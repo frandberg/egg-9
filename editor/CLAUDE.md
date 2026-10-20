@@ -336,7 +336,7 @@ its registry at run time instead of the build's, and is a listed next step.
   - **Checked** by a temporary patch that fed ImGui a press on the X handle and a 60-point drag with
     snapping on: the crate went from −10 to −9 with y and z untouched, the selection stayed as it was,
     and one undo put it back with the scene clean — one step for the whole drag.
-- **The Assets panel (`panels/AssetBrowser.zig`) lists the game's atlases and tilemaps** from the registry,
+- **The Assets panel (`panels/AssetBrowser.zig`) lists the game's atlases, tilemaps, prefabs and fonts** from the registry,
   and an atlas's sprites as thumbnails, filtered by name, at a size the slider sets. **Its assets are
   dragged, not clicked into place**: a sprite or a tilemap dropped on the viewport becomes an entity
   under the cursor (snapped to the grid while snapping is on), named after what was dropped, at depth
@@ -392,6 +392,20 @@ its registry at run time instead of the build's, and is a listed next step.
     wrote `ground.json` with exactly one row changed and `level.json` byte-identical; Undo emptied it
     again in both and left the scene dirty, the save point being after the stroke. The file was restored
     from git afterwards.
+- **Text is drawn, picked and placed like any other drawable** (`renderer2d.text`,
+  `src/engine/CLAUDE.md`). `SceneDrawing` caches each text's glyph quads and the rectangle it covers,
+  rebuilt when its component or transform changes — a string being typed rebuilds per keystroke, a few
+  dozen quads — and prunes them with the entity, as it does a tilemap's; a text that cannot be drawn
+  (a font the build has not baked) says why under the inspector. It is picked anywhere in the
+  rectangle it covers, between letters too: one entity, not a hunt for a stroke. The Assets panel lists
+  the registry's fonts; one dropped on the viewport is `{ transform, text }` writing "Text" in it,
+  tagged `text`, and dropped on a text's Font it sets that. The font is a registry picker
+  (`widgets.fontPicker`); the string, size, colour and alignment are reflection's.
+  - Checked by a probe on the installed editor: the sandbox's sign drawn as its 18 glyphs; a text added
+    as a font drop adds one (through `Document.add`, not a dragged mouse), 4 quads, edited to
+    "Hello, egg" and 9, picked at its centre; two undos back to a clean
+    scene; Play drawing the game's own 18; a save leaving `level.json` byte-identical. The walk and the
+    cache's pruning are unit-tested, inverted.
 - **Picking is against the drawn rectangle, ranked as the renderer stacks** (`SceneDrawing.pick`,
   `Topmost`): nearest `z`, then the higher `sort_order`, then the later-drawn. Every entity is drawn,
   not every one collides, so colliders are the wrong thing to click. Smallest `z` is what is on top,

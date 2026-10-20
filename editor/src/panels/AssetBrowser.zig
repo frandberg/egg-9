@@ -1,8 +1,8 @@
-//! The Assets panel: the game's atlases and tilemaps, to drag into the scene.
+//! The Assets panel: the game's atlases, tilemaps, prefabs and fonts, to drag into the scene.
 //!
-//! **Dragged, not clicked into place.** A sprite or a tilemap dragged onto the viewport becomes an
-//! entity where it is dropped; dropped on a sprite or tilemap field in the inspector, it sets that
-//! field. The drag carries a value (`imgui.payload`), so the panel keeps no state a drop depends on.
+//! **Dragged, not clicked into place.** A sprite, a tilemap, a prefab or a font dragged onto the
+//! viewport becomes an entity where it is dropped — a font, text written in it; dropped on a field of
+//! its kind in the inspector, it sets that field. The drag carries a value (`imgui.payload`), so the panel keeps no state a drop depends on.
 //!
 //! What is listed comes from the registry (`RegistryIndex`); an atlas's sprites are read from the atlas
 //! itself, loaded the first time it is opened, through the editor's own `AssetSet` — so the editor
@@ -30,8 +30,8 @@ tile_size: f32 = 56,
 pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui) void {
     defer ig.end();
     if (!ig.begin(layout.assets, null, .{})) return;
-    if (registry_index.atlases.len == 0 and registry_index.tilemaps.len == 0 and registry_index.prefabs.len == 0) {
-        ig.textDisabled("The registry lists no atlases, tilemaps or prefabs.");
+    if (registry_index.atlases.len == 0 and registry_index.tilemaps.len == 0 and registry_index.prefabs.len == 0 and registry_index.fonts.len == 0) {
+        ig.textDisabled("The registry lists no atlases, tilemaps, prefabs or fonts.");
         return;
     }
 
@@ -72,6 +72,20 @@ pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *e
                 ig.endDragDropSource();
             }
             ig.setItemTooltip("Drag into the viewport to place an instance of it");
+        }
+        ig.popID();
+        ig.separatorText("Fonts");
+        ig.pushID("fonts");
+        for (registry_index.fonts, 0..) |entry, index| {
+            ig.pushIDInt(@intCast(index));
+            defer ig.popID();
+            _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
+            if (ig.beginDragDropSource(.{})) {
+                imgui.payload.offer(payload_kinds.font, entry.handle);
+                ig.text("%s", entry.name.ptr);
+                ig.endDragDropSource();
+            }
+            ig.setItemTooltip("Drag into the viewport to write text in it, or onto a text's Font");
         }
         ig.popID();
     }

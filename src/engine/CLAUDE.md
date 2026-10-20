@@ -1100,8 +1100,9 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   `size` in world units, sampled linearly since the edge is found between texels; `draw` writes a
   string straight to a renderer, immediate and allocating nothing, returning the missing count;
   `buildQuads` makes a `Text` component's quads to keep, as a tilemap's are, logging a missing
-  codepoint once rather than every frame; `measureBounds` is the world box `scene.measureDrawnBounds`
-  counts.
+  codepoint once rather than every frame; `measureBounds` is the rectangle a text covers, turned and
+  scaled with it as a tilemap's grid `bounds` is — what an editor picks and outlines by, and whose box
+  `scene.measureDrawnBounds` counts.
 - **`Text` is the component**: a font, a `BoundedString(128)` — inline, as every authored string is;
   long text belongs in an asset — a `size` (the em's height in world units), a `color` and an
   `alignment`. Placed by the transform, its position the first baseline.

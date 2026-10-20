@@ -146,8 +146,13 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         }
     }
     if (document.resolved.has(primary, .tilemap) and document.resolved.has(primary, .transform)) {
-        if (view.drawing.findFailure(primary)) |err| {
+        if (view.drawing.findFailure(primary, .tilemap)) |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw tilemap: %s", @errorName(err).ptr);
+        }
+    }
+    if (document.resolved.has(primary, .text) and document.resolved.has(primary, .transform)) {
+        if (view.drawing.findFailure(primary, .text)) |err| {
+            ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw text: %s", @errorName(err).ptr);
         }
     }
 }

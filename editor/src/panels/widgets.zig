@@ -39,7 +39,7 @@ pub const Widgets = struct {
     pub fn handles(comptime T: type) bool {
         return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
             T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider or
-            T == engine.asset.PrefabHandle;
+            T == engine.asset.PrefabHandle or T == engine.asset.FontHandle;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -51,6 +51,7 @@ pub const Widgets = struct {
             engine.renderer2d.tilemap.Tilemap => self.tilemap(value),
             engine.physics.tilemap.TilemapCollider => self.tilemapCollider(value),
             engine.asset.PrefabHandle => self.prefabPicker(value),
+            engine.asset.FontHandle => self.fontPicker(value),
             else => comptime unreachable,
         };
     }
@@ -172,6 +173,33 @@ pub const Widgets = struct {
             defer ig.endDragDropTarget();
             if (imgui.payload.accept(engine.asset.PrefabHandle, payload_kinds.prefab)) |dropped| {
                 prefab.* = dropped;
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /// A font, picked from the registry's or dropped from the Assets panel. A handle the registry lacks
+    /// is shown as its uuid.
+    fn fontPicker(self: *Self, font: *engine.asset.FontHandle) bool {
+        var changed = false;
+        inspector.row("Font");
+        var uuid_text: [37]u8 = undefined;
+        const entry = RegistryIndex.find(RegistryIndex.Font, self.registry_index.fonts, font.*);
+        if (ig.beginCombo("##font", if (entry) |found| found.name else uuidText(&uuid_text, font.*), .{})) {
+            defer ig.endCombo();
+            for (self.registry_index.fonts) |candidate| {
+                const selected = candidate.handle.eql(font.*);
+                if (ig.selectableEx(candidate.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
+                    font.* = candidate.handle;
+                    changed = true;
+                }
+            }
+        }
+        if (ig.beginDragDropTarget()) {
+            defer ig.endDragDropTarget();
+            if (imgui.payload.accept(engine.asset.FontHandle, payload_kinds.font)) |dropped| {
+                font.* = dropped;
                 changed = true;
             }
         }

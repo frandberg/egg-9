@@ -125,6 +125,7 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
             const entry = RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab);
             try self.place(document, if (entry) |found| found.name else "prefab", .{ .prefab = prefab });
         }
+        if (imgui.payload.accept(engine.asset.FontHandle, payload_kinds.font)) |font| try self.place(document, "text", .{ .font = font });
     }
 
     // The scene, redrawn from the authored data every frame. Recorded here, while the window is current,
@@ -157,7 +158,7 @@ pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
 /// named after it (`Document.add` numbers the name if it is taken), and selected. Depth 0, the nearest a camera sees, so whatever is dropped is in front
 /// of what is there and seen.
-fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.renderer2d.sprite.SpriteRef, tilemap: engine.asset.TilemapHandle, prefab: engine.asset.PrefabHandle }) !void {
+fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.renderer2d.sprite.SpriteRef, tilemap: engine.asset.TilemapHandle, prefab: engine.asset.PrefabHandle, font: engine.asset.FontHandle }) !void {
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.screenToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
     if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };
@@ -172,6 +173,8 @@ fn place(self: *SceneView, document: *Document, label: []const u8, what: union(e
         },
         // An instance: its place, and everything else its prefab's until overridden.
         .prefab => |prefab| entity.prefab = prefab,
+        // Words to edit, a unit to the em: a placeholder the inspector replaces.
+        .font => |font| entity.text = .{ .font = font, .string = try .fromText("Text") },
     }
     try document.add(entity, label);
 }
