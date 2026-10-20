@@ -9,10 +9,10 @@
 //! directions from these declarations, exactly as `Registry.zig` and `Manifest.zig` do, so renaming
 //! a field would silently rename a key we do not own.
 //!
-//! Only the subset the engine consumes is declared. `app`, `version`, `format`, `scale`, `layers`,
-//! `slices` and `meta.frameTags` are parsed over by `ignore_unknown_fields` — `frameTags` and the
-//! per-frame `duration` are animation metadata this format already carries, waiting for whatever
-//! consumes them later.
+//! Only the subset the engine consumes is declared. `app`, `version`, `format`, `scale`, `layers` and
+//! `slices` are parsed over by `ignore_unknown_fields`, as is each tag's `color` and `data`. Animation
+//! is read as the format carries it: each frame's `duration`, and `meta.frameTags` — a named run of
+//! frames played in a direction, an optional number of times.
 
 const std = @import("std");
 const texture = @import("texture.zig");
@@ -68,6 +68,9 @@ pub const Frame = struct {
     spriteSourceSize: ?Rect = null,
     /// The sprite's size before trimming — the bounds it should still occupy on screen.
     sourceSize: ?Size = null,
+    /// How long the frame shows when a tag plays it, in milliseconds. Aseprite writes it for every
+    /// frame; 100, Aseprite's own default, for an exporter that does not.
+    duration: u32 = 100,
 
     /// The content rect within the untrimmed sprite, defaulting to the whole of it.
     pub fn contentRect(self: Frame) Rect {
@@ -95,6 +98,41 @@ pub const Frame = struct {
     }
 };
 
+/// How a tag plays its frames, in Aseprite's spelling.
+pub const Direction = enum {
+    /// `from` to `to`.
+    forward,
+    /// `to` to `from`.
+    reverse,
+    /// `from` to `to` and back, the ends shown once per turn.
+    pingpong,
+    /// `to` to `from` and back.
+    pingpong_reverse,
+};
+
+/// A named run of frames — an animation. Aseprite's `meta.frameTags` entry, by its own field names.
+pub const FrameTag = struct {
+    name: []const u8,
+    /// The first and last frame, inclusive, as indices into `frames`.
+    from: u32,
+    to: u32,
+    direction: Direction = .forward,
+    /// How many times it plays before stopping on its last frame — a string, as Aseprite 1.3 writes
+    /// it. Absent or "0" plays forever.
+    repeat: ?[]const u8 = null,
+
+    /// How many times the tag plays; 0 is forever. `validate` has checked it parses.
+    pub fn repeatCount(self: FrameTag) u32 {
+        const text = self.repeat orelse return 0;
+        return std.fmt.parseInt(u32, text, 10) catch unreachable;
+    }
+
+    /// How many frames it holds.
+    pub fn frameCount(self: FrameTag) u32 {
+        return self.to - self.from + 1;
+    }
+};
+
 pub const Meta = struct {
     /// The page image, resolved relative to the directory holding this file — the rule Spine
     /// documents and every consumer of this family follows.
@@ -103,6 +141,8 @@ pub const Meta = struct {
     /// resolve without decoding anything; `validate` cannot catch a file that disagrees with its
     /// PNG, only one that is internally inconsistent.
     size: Size,
+    /// The animations, by name. The format's own spelling, as `spriteSourceSize` is.
+    frameTags: []const FrameTag = &.{},
 };
 
 const Layout = @This();
@@ -160,6 +200,17 @@ fn validate(self: Layout) !void {
         for (self.frames[0..index]) |earlier| {
             if (std.mem.eql(u8, earlier.filename, frame.filename)) return error.AtlasDuplicateFrame;
         }
+        // A frame shown for no time would be skipped by every animation, and divides nothing well.
+        if (frame.duration == 0) return error.AtlasZeroDuration;
+    }
+
+    for (self.meta.frameTags, 0..) |tag, index| {
+        if (tag.from > tag.to or tag.to >= self.frames.len) return error.AtlasTagOutOfBounds;
+        if (tag.repeat) |text| _ = std.fmt.parseInt(u32, text, 10) catch return error.AtlasTagRepeatInvalid;
+        // A tag's name is what authored data and the generated constants find it by.
+        for (self.meta.frameTags[0..index]) |earlier| {
+            if (std.mem.eql(u8, earlier.name, tag.name)) return error.AtlasDuplicateTag;
+        }
     }
 }
 
@@ -169,6 +220,15 @@ fn validate(self: Layout) !void {
 pub fn find(self: Layout, name: []const u8) ?u32 {
     for (self.frames, 0..) |frame, index| {
         if (std.mem.eql(u8, frame.filename, name)) return @intCast(index);
+    }
+    return null;
+}
+
+/// The index of the tag with this name, for authored data naming an animation. A linear scan, as
+/// `find` is; the generated `<atlas>_animations` indices are the hot path.
+pub fn findTag(self: Layout, name: []const u8) ?u32 {
+    for (self.meta.frameTags, 0..) |tag, index| {
+        if (std.mem.eql(u8, tag.name, name)) return @intCast(index);
     }
     return null;
 }
@@ -236,6 +296,62 @@ test "a real aseprite export parses, ignoring what the runtime does not read" {
     try std.testing.expectEqual(@as(u32, 64), layout.meta.size.w);
     try std.testing.expectEqual(@as(usize, 2), layout.frames.len);
     try std.testing.expectEqualStrings("red", layout.frames[0].filename);
+}
+
+test "frame tags and durations are read as Aseprite writes them" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const layout = try parse(arena.allocator(), test_layout_json);
+    try std.testing.expectEqual(@as(usize, 1), layout.meta.frameTags.len);
+    const idle = layout.meta.frameTags[layout.findTag("idle").?];
+    try std.testing.expectEqual(@as(u32, 0), idle.from);
+    try std.testing.expectEqual(@as(u32, 1), idle.to);
+    try std.testing.expectEqual(Direction.forward, idle.direction);
+    try std.testing.expectEqual(@as(u32, 0), idle.repeatCount());
+    try std.testing.expectEqual(@as(u32, 100), layout.frames[1].duration);
+    try std.testing.expectEqual(@as(?u32, null), layout.findTag("run"));
+
+    // Aseprite 1.3's own shape: a ping-pong played three times, its repeat a string, a colour ignored.
+    const pingpong =
+        \\{ "frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 4, "h": 4 }, "duration": 80 },
+        \\              { "filename": "b", "frame": { "x": 4, "y": 0, "w": 4, "h": 4 } } ],
+        \\  "meta": { "image": "p.png", "size": { "w": 8, "h": 4 },
+        \\            "frameTags": [ { "name": "spin", "from": 0, "to": 1, "direction": "pingpong_reverse", "color": "#000000ff", "repeat": "3" } ] } }
+    ;
+    const spinning = try parse(arena.allocator(), pingpong);
+    const spin = spinning.meta.frameTags[0];
+    try std.testing.expectEqual(Direction.pingpong_reverse, spin.direction);
+    try std.testing.expectEqual(@as(u32, 3), spin.repeatCount());
+    try std.testing.expectEqual(@as(u32, 2), spin.frameCount());
+    try std.testing.expectEqual(@as(u32, 80), spinning.frames[0].duration);
+    // Absent, Aseprite's default.
+    try std.testing.expectEqual(@as(u32, 100), spinning.frames[1].duration);
+}
+
+test "a tag outside the frames, a tag named twice, a bad repeat and a frame of no time are refused" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const frames =
+        \\"frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 4, "h": 4 } },
+        \\            { "filename": "b", "frame": { "x": 4, "y": 0, "w": 4, "h": 4 } } ],
+    ;
+    try std.testing.expectError(error.AtlasTagOutOfBounds, parse(allocator, "{" ++ frames ++
+        \\ "meta": { "image": "p.png", "size": { "w": 8, "h": 4 }, "frameTags": [ { "name": "t", "from": 1, "to": 2 } ] } }
+    ));
+    try std.testing.expectError(error.AtlasTagOutOfBounds, parse(allocator, "{" ++ frames ++
+        \\ "meta": { "image": "p.png", "size": { "w": 8, "h": 4 }, "frameTags": [ { "name": "t", "from": 1, "to": 0 } ] } }
+    ));
+    try std.testing.expectError(error.AtlasDuplicateTag, parse(allocator, "{" ++ frames ++
+        \\ "meta": { "image": "p.png", "size": { "w": 8, "h": 4 }, "frameTags": [ { "name": "t", "from": 0, "to": 0 }, { "name": "t", "from": 1, "to": 1 } ] } }
+    ));
+    try std.testing.expectError(error.AtlasTagRepeatInvalid, parse(allocator, "{" ++ frames ++
+        \\ "meta": { "image": "p.png", "size": { "w": 8, "h": 4 }, "frameTags": [ { "name": "t", "from": 0, "to": 1, "repeat": "twice" } ] } }
+    ));
+    try std.testing.expectError(error.AtlasZeroDuration, parse(allocator,
+        \\{ "frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 4, "h": 4 }, "duration": 0 } ],
+        \\  "meta": { "image": "p.png", "size": { "w": 4, "h": 4 } } }
+    ));
 }
 
 test "a rotated frame's footprint is its frame transposed" {

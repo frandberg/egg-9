@@ -159,9 +159,15 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   rather than invented**. Aseprite, TexturePacker, Free Texture Packer, Phaser and PixiJS all
   speak it, so an artist's export drops in with no translation layer, and it is JSON so `std.json`
   derives it like everything else here. Field names are the format's spelling — `spriteSourceSize`,
-  `sourceSize` — which is why they are camelCase in Zig; renaming one would rename a key we do not
-  own. `ignore_unknown_fields` carries `meta.frameTags` and per-frame `duration` over: animation
-  metadata already in the files, waiting for a consumer.
+  `sourceSize`, `frameTags` — which is why they are camelCase in Zig; renaming one would rename a key
+  we do not own.
+  - **Animation is read as Aseprite writes it**: each frame's `duration` in milliseconds (100 when an
+    exporter leaves it out, Aseprite's default), and `meta.frameTags` — a named run of frames, `from`
+    to `to` inclusive, played `forward`, `reverse`, `pingpong` or `pingpong_reverse`, and `repeat`ed
+    a number of times written **as a string**, absent or "0" for forever. Both were carried over by
+    `ignore_unknown_fields` until something played them. Refused: a tag outside the frames or back to
+    front, a tag named twice (`AtlasDuplicateTag` — a name is what authored data finds it by), a repeat
+    that is not a number and a frame of no time. Each refusal is tested and inverted.
   - **An atlas is one asset that owns its page**, not a texture plus a layout referencing it.
     `meta.image` names the page relative to the layout's own directory (the rule Spine documents),
     so one registry entry installs two artifacts and `Manifest.Entry` still carries one

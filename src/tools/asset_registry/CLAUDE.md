@@ -15,6 +15,10 @@ writes.
   flags, `ops.zig` is the one write path, and `names.zig` generates `asset_names.zig`. The generator
   sat at the bottom of `main.zig` while this file and `ops.zig` said `main.zig` was argument parsing
   and nothing else (root `CLAUDE.md`, Structure); moved, its output byte-identical.
+- **`names` writes each atlas's animations beside its sprites**: `<atlas>_animations`, an index per
+  frame tag, as `<atlas>_sprites` has one per frame, so code plays an animation by a name the build
+  checks. Written for every atlas, empty for one with no tags, so naming the namespace never depends on
+  the art. `renderAtlasAnimations` is pure over a parsed layout, and its output is pinned by a test.
 - **`names` also writes each scene's tagged entities** (`<scene>_entities`, an `asset.EntityUuid` per
   tag), from `--scene`/`--scene-source` pairs the build passes as `--atlas`/`--layout` are. It reads
   a scene through `asset.scene.readEntityTags` — the envelope, the uuids and the tags, never the

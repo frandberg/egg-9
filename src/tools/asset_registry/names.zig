@@ -160,6 +160,31 @@ fn renderAtlasSprites(
         try writer.print(": u32 = {d};\n", .{index});
     }
     try writer.writeAll("};\n");
+    try renderAtlasAnimations(ctx.allocator, writer, name, layout);
+}
+
+/// A namespace of animation indices per atlas — one per frame tag, as `<atlas>_sprites` has one per
+/// frame — so code plays an animation by a name the build checks, and renaming the tag breaks the
+/// build. Indices, for `Atlas.animation`, as sprites' are for `Atlas.sprite`. Written for every atlas,
+/// empty for one with no tags, so naming the namespace never depends on the art.
+fn renderAtlasAnimations(
+    allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
+    name: []const u8,
+    layout: asset.AtlasLayout,
+) !void {
+    try writer.print("/// Animation indices for `{s}`: its frame tags, in the order its layout lists them.\n", .{name});
+    try writer.writeAll("pub const ");
+    const namespace = try std.fmt.allocPrint(allocator, "{s}_animations", .{name});
+    defer allocator.free(namespace);
+    try writeIdentifier(writer, namespace);
+    try writer.writeAll(" = struct {\n");
+    for (layout.meta.frameTags, 0..) |tag, index| {
+        try writer.writeAll("    pub const ");
+        try writeIdentifier(writer, tag.name);
+        try writer.print(": u32 = {d};\n", .{index});
+    }
+    try writer.writeAll("};\n");
 }
 
 /// Asset names are free-form in the registry, so anything that isn't already a legal bare
@@ -208,4 +233,30 @@ test "a scene tagging two entities alike writes nothing and says which" {
     try std.testing.expectEqualStrings("coin", conflicts[0].tag);
     try std.testing.expectEqualSlices(usize, &.{ 0, 2 }, conflicts[0].entities);
     try std.testing.expectEqualStrings("", out.written());
+}
+
+test "an atlas's frame tags become animation indices, and an atlas without tags an empty namespace" {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const layout: asset.AtlasLayout = .{
+        .frames = &.{},
+        .meta = .{ .image = "p.png", .size = .{ .w = 1, .h = 1 }, .frameTags = &.{
+            .{ .name = "run", .from = 0, .to = 1 },
+            .{ .name = "jump up", .from = 2, .to = 2 },
+        } },
+    };
+    try renderAtlasAnimations(std.testing.allocator, &out.writer, "hero", layout);
+    try std.testing.expectEqualStrings(
+        \\/// Animation indices for `hero`: its frame tags, in the order its layout lists them.
+        \\pub const hero_animations = struct {
+        \\    pub const run: u32 = 0;
+        \\    pub const @"jump up": u32 = 1;
+        \\};
+        \\
+    , out.written());
+
+    var bare: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer bare.deinit();
+    try renderAtlasAnimations(std.testing.allocator, &bare.writer, "tiles", .{ .frames = &.{}, .meta = .{ .image = "p.png", .size = .{ .w = 1, .h = 1 } } });
+    try std.testing.expect(std.mem.indexOf(u8, bare.written(), "pub const tiles_animations = struct {\n};") != null);
 }
