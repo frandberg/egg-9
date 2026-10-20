@@ -9,6 +9,11 @@ pub const Placed = @import("shapes.zig").Placed;
 pub const Manifold = @import("narrow.zig").Manifold;
 /// The narrow phase on its own, for an app testing two shapes without a world.
 pub const collide = @import("narrow.zig").collide;
+/// Casts on their own: how far a shape (`cast`) or a point (`castRay`) moves before meeting another,
+/// for an app testing two shapes without a world. See `casts.zig`.
+pub const Cast = @import("casts.zig").Cast;
+pub const cast = @import("casts.zig").cast;
+pub const castRay = @import("casts.zig").castRay;
 pub const World = @import("world.zig").World;
 pub const BodyHandle = @import("world.zig").BodyHandle;
 pub const Kind = @import("world.zig").Kind;
@@ -16,6 +21,8 @@ pub const Kind = @import("world.zig").Kind;
 pub const BodyDesc = @import("BodyDesc.zig");
 /// Collision layers as bits: a body's `layer` and `mask`. See `Layers.zig`.
 pub const Layers = @import("Layers.zig");
+/// Which bodies a world's queries and casts may find. See `QueryFilter.zig`.
+pub const QueryFilter = @import("QueryFilter.zig");
 /// Tilemaps, collided: the `TilemapCollider` component and the merged static bodies a map's solid
 /// cells make. See `tilemap/tilemap.zig`.
 pub const tilemap = @import("tilemap/tilemap.zig");
@@ -25,12 +32,15 @@ pub const DebugStyle = @import("debug_draw.zig").DebugStyle;
 test {
     _ = @import("shapes.zig");
     _ = @import("narrow.zig");
+    _ = @import("casts.zig");
     _ = @import("broad.zig");
     _ = @import("world.zig");
     _ = @import("BodyDesc.zig");
     _ = @import("tilemap/tilemap.zig");
     _ = @import("debug_draw.zig");
     _ = @import("Layers.zig");
+    _ = @import("QueryFilter.zig");
     _ = @import("dynamics_test.zig");
     _ = @import("invariants_test.zig");
+    _ = @import("casts_test.zig");
 }

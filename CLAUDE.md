@@ -40,7 +40,8 @@ else. If something the sandbox needs isn't reachable through
     input fold's edges and focus rules; an app initialised where it lives, its declaration checked,
     each platform's settings directory;
   - **`engine`**: the sprite pass's draw order, quad packing and view culling, the camera and its
-    controllers, collision, dynamics, `moveAndSlide` and randomized invariants, tilemap quads and
+    controllers, collision, dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
+    against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
     loaded and every rule of what a scene may hold, tags, prefab resolution and its cache; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
@@ -86,8 +87,8 @@ else. If something the sandbox needs isn't reachable through
   cannot hold refused), the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
-  static and a moving world, and `World.step` with every body dynamic at 1, 4 and 8 sub-steps
-  (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
+  static and a moving world, `World.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
+  `castRay` and one `castShape` (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
   `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
@@ -632,7 +633,8 @@ the work happened, which read as history and, in places, contradicted the code.
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
 - **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `World` of circles and boxes, sort-and-sweep
   and SAT, a sequential-impulse solver with sub-steps and speculative contacts, sensors, one-way
-  bodies, `moveAndSlide`, and its own debug view through a drawer it declares.
+  bodies, `moveAndSlide`, rays and shape casts under one query filter, and its own debug view through
+  a drawer it declares.
 - **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
   step and what closing means; any host provides them through `Context` and runs it as a `Hosted`. The
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
@@ -668,9 +670,9 @@ Roughly in the order they unblock each other:
 Per subsystem, each when something needs it:
 
 - **Scenes:** prefabs of several entities, nested prefabs, per-field overrides.
-- **Physics:** rotation (contact points, inertia, warm starting), raycasts and
-  shape casts, interpolating rendered positions between fixed steps, crush reporting once a moving
-  platform exists.
+- **Physics:** rotation (contact points, inertia, warm starting), casts and queries through the
+  broad phase once a world is large enough for the brute-force walk to show (`bench-physics`),
+  interpolating rendered positions between fixed steps, crush reporting once a moving platform exists.
 - **The editor:** one editor binary for any project's scenes (play stays per game); saving a
   selection as a prefab and editing one in place; mixed values shown in a multi-selection; a brush that
   grows a map; detaching the view to the editor's camera during play.

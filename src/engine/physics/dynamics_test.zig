@@ -441,7 +441,7 @@ test "an AABB query finds the bodies whose bounds overlap it" {
     _ = try world.add(circle(5, 0, 0.5, .static));
     var hits: std.ArrayList(physics.BodyHandle) = .empty;
     defer hits.deinit(std.testing.allocator);
-    try world.queryAabb(std.testing.allocator, .{ .min = .{ .x = 0.4, .y = -1 }, .max = .{ .x = 2, .y = 1 } }, .all, &hits);
+    try world.queryAabb(std.testing.allocator, .{ .min = .{ .x = 0.4, .y = -1 }, .max = .{ .x = 2, .y = 1 } }, .{}, &hits);
     try std.testing.expectEqual(@as(usize, 1), hits.items.len);
     try std.testing.expect(hits.items[0].eql(inside));
 }

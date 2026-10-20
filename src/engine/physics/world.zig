@@ -4,6 +4,8 @@ const shapes = @import("shapes.zig");
 const Layers = @import("Layers.zig");
 const narrow = @import("narrow.zig");
 const broad = @import("broad.zig");
+const casts = @import("casts.zig");
+const QueryFilter = @import("QueryFilter.zig");
 const utils = @import("utils");
 
 const Vec2f = math.Vec2f;
@@ -718,13 +720,83 @@ pub fn World(comptime User: type) type {
             return slide;
         }
 
-        /// Append to `hits` every body whose bounds overlap `rect` and whose layer is in `mask`, in
-        /// handle order. Bounds, not shapes: a coarse query, for a trigger area or "what is near".
-        pub fn queryAabb(self: *Self, allocator: std.mem.Allocator, rect: math.AABB2f, mask: Layers, hits: *std.ArrayList(BodyHandle)) !void {
+        /// Where a ray meets a body (`castRay`).
+        pub const RayHit = struct {
+            body: BodyHandle,
+            user: User,
+            /// Where it meets the body's surface.
+            point: Vec2f,
+            /// The surface's unit normal there, pointing back toward the ray's origin.
+            normal: Vec2f,
+            /// How far along the ray: 0 at its origin, 1 at the end of its translation.
+            fraction: f32,
+        };
+
+        /// Where a cast shape meets a body (`castShape`, `castBody`).
+        pub const ShapeHit = struct {
+            body: BodyHandle,
+            user: User,
+            /// Where the shape's position is when it meets the body — as far as it can move.
+            position: Vec2f,
+            /// The surface's unit normal at the contact, pointing back toward the shape.
+            normal: Vec2f,
+            /// How far along the translation: 0 at its start, 1 at its end.
+            fraction: f32,
+        };
+
+        /// The first body a ray from `origin` to `origin + translation` meets, of those `filter` admits:
+        /// a line of sight, the ground below a foot, what a shot hits. A body the ray starts inside is
+        /// met at 0, along its nearest way out. Two met at one fraction: the lower handle.
+        pub fn castRay(self: *const Self, origin: Vec2f, translation: Vec2f, filter: QueryFilter) ?RayHit {
+            const found = self.findFirstHit(.of(pointAt(origin), translation), filter, null) orelse return null;
+            return rayHit(found, origin, translation);
+        }
+
+        /// Append to `hits` every body the ray meets, nearest first — ties in handle order — of those
+        /// `filter` admits: what a piercing shot passes through. `allocator` is the one `hits` was
+        /// built with.
+        pub fn castRayAll(self: *const Self, allocator: std.mem.Allocator, origin: Vec2f, translation: Vec2f, filter: QueryFilter, hits: *std.ArrayList(RayHit)) !void {
+            const first = hits.items.len;
+            const ray = Sweep.of(pointAt(origin), translation);
+            var it = self.bodies.constIterator();
+            while (it.next()) |entry| {
+                const found = castAgainst(ray, filter, null, entry) orelse continue;
+                try hits.append(allocator, rayHit(found, origin, translation));
+            }
+            // Stable, so equal fractions keep the iterator's handle order.
+            std.mem.sort(RayHit, hits.items[first..], {}, struct {
+                fn nearer(_: void, a: RayHit, b: RayHit) bool {
+                    return a.fraction < b.fraction;
+                }
+            }.nearer);
+        }
+
+        /// The first body `collider`, at `position` turned by `rotation`, meets when moved by
+        /// `translation`, of those `filter` admits: whether something fits through a gap, where a
+        /// thrown thing lands. Exact for motion without turning (`casts.zig`). A body the shape starts
+        /// overlapping is met at 0, along the way out.
+        pub fn castShape(self: *const Self, collider: shapes.Collider, position: Vec2f, rotation: f32, translation: Vec2f, filter: QueryFilter) ?ShapeHit {
+            const found = self.findFirstHit(.of(shapes.Placed.place(collider, position, rotation), translation), filter, null) orelse return null;
+            return shapeHit(found, position, translation);
+        }
+
+        /// `castShape` with a body's own shape from where it is, meeting only what the body collides
+        /// with — its layer and mask both ways, as a contact needs — and never itself: how far it can
+        /// move before something stops it, a character's look before it leaps.
+        pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec2f, filter: QueryFilter) !?ShapeHit {
+            const body = self.bodies.get(handle) orelse return error.StaleBodyHandle;
+            const mover = shapes.Placed.place(body.collider, body.position, body.rotation);
+            const found = self.findFirstHit(.of(mover, translation), filter, .{ .handle = handle, .body = body.* }) orelse return null;
+            return shapeHit(found, body.position, translation);
+        }
+
+        /// Append to `hits` every body whose bounds overlap `rect`, of those `filter` admits, in handle
+        /// order. Bounds, not shapes: a coarse query, for a trigger area or "what is near".
+        pub fn queryAabb(self: *const Self, allocator: std.mem.Allocator, rect: math.AABB2f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) !void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const body = entry.value;
-                if (!body.layer.overlaps(mask)) continue;
+                if (!filter.admits(entry.handle, body.layer, body.sensor)) continue;
                 const bounds = shapes.Placed.place(body.collider, body.position, body.rotation).bounds();
                 if (bounds.min.x > rect.max.x or bounds.max.x < rect.min.x) continue;
                 if (bounds.min.y > rect.max.y or bounds.max.y < rect.min.y) continue;
@@ -732,18 +804,96 @@ pub fn World(comptime User: type) type {
             }
         }
 
-        /// Append to `hits` every body containing `point` whose layer is in `mask`, in handle order.
+        /// Append to `hits` every body containing `point`, of those `filter` admits, in handle order.
         /// What an editor's click-to-select or a game's mouse picking wants; ordering by depth is the
         /// caller's, since the world has no notion of draw order.
         /// `allocator` is the one `hits` was built with, which need not be the world's.
-        pub fn queryPoint(self: *Self, allocator: std.mem.Allocator, point: Vec2f, mask: Layers, hits: *std.ArrayList(BodyHandle)) !void {
+        pub fn queryPoint(self: *const Self, allocator: std.mem.Allocator, point: Vec2f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) !void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const body = entry.value;
-                if (!body.layer.overlaps(mask)) continue;
+                if (!filter.admits(entry.handle, body.layer, body.sensor)) continue;
                 if (!shapes.Placed.place(body.collider, body.position, body.rotation).containsPoint(point)) continue;
                 try hits.append(allocator, entry.handle);
             }
+        }
+
+        /// The body a cast is made as, by `castBody`: itself excluded, and its layers applied.
+        const Caster = struct { handle: BodyHandle, body: Body };
+
+        const Found = struct { handle: BodyHandle, user: User, cast: casts.Cast };
+
+        fn pointAt(origin: Vec2f) shapes.Placed {
+            return .{ .circle = .{ .center = origin, .radius = 0 } };
+        }
+
+        /// A shape and its motion, with the box it covers on the way: what nothing outside of can be
+        /// met, checked before the exact cast.
+        const Sweep = struct {
+            mover: shapes.Placed,
+            translation: Vec2f,
+            covered: math.AABB2f,
+
+            fn of(mover: shapes.Placed, translation: Vec2f) Sweep {
+                const start = mover.bounds();
+                return .{ .mover = mover, .translation = translation, .covered = .{
+                    .min = .{ .x = start.min.x + @min(translation.x, 0), .y = start.min.y + @min(translation.y, 0) },
+                    .max = .{ .x = start.max.x + @max(translation.x, 0), .y = start.max.y + @max(translation.y, 0) },
+                } };
+            }
+        };
+
+        /// The earliest hit over every body, the lower handle on a tie. Every body, in handle order: a
+        /// level-sized world is cheap, and a broad-phase query is the change for a large one.
+        fn findFirstHit(self: *const Self, sweep: Sweep, filter: QueryFilter, caster: ?Caster) ?Found {
+            var best: ?Found = null;
+            var it = self.bodies.constIterator();
+            while (it.next()) |entry| {
+                const found = castAgainst(sweep, filter, caster, entry) orelse continue;
+                if (best == null or found.cast.fraction < best.?.cast.fraction) best = found;
+            }
+            return best;
+        }
+
+        /// A sweep cast against one body, if the filter and the caster's layers let it be met.
+        fn castAgainst(sweep: Sweep, filter: QueryFilter, caster: ?Caster, entry: anytype) ?Found {
+            const mover = sweep.mover;
+            const other = entry.value;
+            if (!filter.admits(entry.handle, other.layer, other.sensor)) return null;
+            if (caster) |as| {
+                if (as.handle.eql(entry.handle)) return null;
+                if (!other.layer.overlaps(as.body.mask) or !as.body.layer.overlaps(other.mask)) return null;
+            }
+            const theirs = shapes.Placed.place(other.collider, other.position, other.rotation);
+            if (!theirs.bounds().overlaps(sweep.covered)) return null;
+            const hit = casts.cast(mover, sweep.translation, theirs) orelse return null;
+            // A one-way body is met only from above, arriving at its top — `moveAndSlide`'s rule. Not
+            // when starting inside it, which is a body on its way up through.
+            if (other.one_way) {
+                if (dot(hit.normal, other.up()) < one_way_cos) return null;
+                if (narrow.collide(mover, theirs) != null) return null;
+            }
+            return .{ .handle = entry.handle, .user = other.user, .cast = hit };
+        }
+
+        fn rayHit(found: Found, origin: Vec2f, translation: Vec2f) RayHit {
+            return .{
+                .body = found.handle,
+                .user = found.user,
+                .point = Vector.add(origin, scale(translation, found.cast.fraction)),
+                .normal = found.cast.normal,
+                .fraction = found.cast.fraction,
+            };
+        }
+
+        fn shapeHit(found: Found, position: Vec2f, translation: Vec2f) ShapeHit {
+            return .{
+                .body = found.handle,
+                .user = found.user,
+                .position = Vector.add(position, scale(translation, found.cast.fraction)),
+                .normal = found.cast.normal,
+                .fraction = found.cast.fraction,
+            };
         }
 
         /// Resolve every live body to world space, once, into the parallel scratch lists. Slot order,
@@ -915,13 +1065,13 @@ test "a point query finds the bodies containing the point, filtered by layer" {
 
     var hits: std.ArrayList(BodyHandle) = .empty;
     defer hits.deinit(std.testing.allocator);
-    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 0.5 }, .all, &hits);
+    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 0.5 }, .{}, &hits);
     try std.testing.expectEqual(@as(usize, 2), hits.items.len);
     try std.testing.expect(hits.items[0].eql(near));
     try std.testing.expect(hits.items[1].eql(upright));
 
     hits.clearRetainingCapacity();
-    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 1.5 }, .{ .bits = 0b01 }, &hits);
+    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 1.5 }, .{ .mask = .{ .bits = 0b01 } }, &hits);
     // Inside the upright box only, and that box is not on layer 0b01.
     try std.testing.expectEqual(@as(usize, 0), hits.items.len);
 }

@@ -690,9 +690,12 @@ keeps one out: it decides something only the app can — which is why there is s
     landed on into the floor every frame, squeezed between two infinite masses, until past half a
     tile the narrow phase said the shortest way out was *down*. The off-centre landing, hard landing
     and side-push tests fail against that version.
-  - **Not shape casts.** A cast stops exactly at first contact, but needs swept-shape maths per
-    shape pair; step-and-push reuses the narrow phase. A raycast and shape-cast API is a listed next
-    step. Linear in body count per sub-step; a spatial index is the change when a level is not cheap.
+  - **Not shape casts**, though the world has them now (below). A cast stops exactly at first
+    contact, but answers one motion against still bodies; the slide pushes out, removes what is
+    blocked and goes on, handing speed to what it pushes, all of which step-and-push does with the
+    narrow phase it already has. Rebuilding it on casts would change every number the sandbox's body
+    probe pins, for no behaviour anyone has asked for. Linear in body count per sub-step; a spatial
+    index is the change when a level is not cheap.
 - **Two kinds of test.** `dynamics_test.zig` derives its expectations by hand — Euler's exact
   free-fall numbers, the friction stopping distance, momentum exchange at equal and 1000:1 masses,
   resting heights within slop — and every mechanism has been broken once to see one fail.
@@ -808,6 +811,39 @@ keeps one out: it decides something only the app can — which is why there is s
   - All three were bit-identical to the scalar path (each lane ordered its pair by slot so the
     kernels saw the scalar argument order), checked by exact-equality tests on random worlds and on
     hand-built ties, with every kernel mutation caught. Correctness was never the problem; speed was.
+- **Casts ask how far a point or a shape moves before meeting something** (`casts.zig`, pure
+  geometry; `World.castRay`, `castRayAll`, `castShape`, `castBody`): the hit's body and user, its
+  fraction of the motion, the surface's normal pointing back at the caster, and the point (a ray) or
+  where the shape's position stops (a shape). **A ray is a circle of radius zero**, so every cast is
+  one sweep: a circle against a circle is a ray against their summed radius; against a box, a ray
+  against the box rounded by the radius — two stretched boxes and four corner circles; a box against
+  a box is the separating axis test over time, the first contact the latest entry over the four axes;
+  a box against a circle the circle swept back. Exact for motion without turning.
+  - **Starting inside is a hit at 0, along the way out** (`narrow.collide`'s normal); touching is not
+    inside, so a cast resting against a wall meets it at 0 moving in and not at all moving away — the
+    same line detection draws. A ray grazing a box's edge exactly is not a hit, for the same reason.
+  - **A one-way body is met only from above**: on its top face, within `moveAndSlide`'s 45° of its
+    up, and never by a cast that starts inside it — a body on its way up through, as the slide lets
+    it pass. `castBody` casts a body's own shape as that body collides: its layer and mask both ways,
+    and never itself.
+  - **Ties go to the lower handle**, and `castRayAll` is nearest first, a tie in handle order, so a
+    result never depends on float noise between equal fractions.
+  - **One `QueryFilter` for every question** — the casts, `queryPoint`, `queryAabb`: a `mask` of
+    layers a body must be on (one-sided, since a query has no layer of its own), `sensors` (off: a query
+    nearly always asks what is in the way, and a coin is not ground — Godot's default too), and one
+    `exclude`d body, usually the asker's. The point and box queries took a bare mask and found sensors;
+    nothing called them but their own tests.
+  - **Every body is visited per cast**, behind a bounds check against the box the motion sweeps, which
+    made casts three times faster: at 16k bodies a ray takes 105 µs, 314 without it (`bench-physics`,
+    M4). A query through the broad phase is the change for a world where that shows; a level is a few
+    hundred bodies.
+  - Tested on hand-derived numbers per shape pair — a corner clipped and a corner just missed, a
+    diamond meeting a square on its own face either way up — and against the narrow phase: 300 seeded
+    scenes of turned boxes and circles, where the cast shape touches what it meets and a walk of 1500
+    steps along its path finds no overlap before (`casts_test.zig`). Inverted: no corner circles, one
+    stretched box, only one box's axes, the wrong face's normal, the far root, no start-overlap test,
+    no swept-bounds extension; and in the world, the one-way rules, the self-exclusion, the layers,
+    the sort, the sensor filter and the tie each fail a test.
 - `queryPoint` returns every body containing a point, in handle order. Draw order is the caller's — the
   world has no notion of it — so an editor picking the topmost sprite sorts the hits itself.
 

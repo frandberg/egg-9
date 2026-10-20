@@ -8,7 +8,10 @@
 //!   nearly right;
 //! - **step @N** — the same bodies made dynamic, with their drift as velocity and no gravity, timed
 //!   through `World.step` at N sub-steps: prediction, integration and the solver together. The
-//!   sub-step count is the physics accuracy knob, so its cost is measured at three settings.
+//!   sub-step count is the physics accuracy knob, so its cost is measured at three settings;
+//! - **ray** and **shape** — one `World.castRay` and one `World.castShape` (a box), each the mean over
+//!   a batch of seeded casts a quarter of the world long. Every body is visited per cast, so these
+//!   grow with the count; they are the figures that say when a broad-phase query is due.
 //!
 //! Bodies are a seeded random mix of circles and rotated boxes, spread so density (and so contacts
 //! per body) stays roughly constant as the count grows. The static figure is the fastest of several
@@ -26,6 +29,7 @@ const math = engine.math;
 const counts = [_]usize{ 256, 1024, 4096, 16384 };
 const static_runs = 25;
 const moving_frames = 120;
+const cast_count = 256;
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
@@ -42,7 +46,7 @@ pub fn main(init: std.process.Init) !void {
 
     const allocator = init.gpa;
     try out.print("World.findContacts: static is the fastest of {d} runs, moving the mean over {d} frames\n\n", .{ static_runs, moving_frames });
-    try out.print("{s: >7} {s: >9} | {s: >12} | {s: >12} | {s: >12} | {s: >12} | {s: >12}\n", .{ "bodies", "contacts", "static", "moving", "step @1", "step @4", "step @8" });
+    try out.print("{s: >7} {s: >9} | {s: >12} | {s: >12} | {s: >12} | {s: >12} | {s: >12} | {s: >12} | {s: >12}\n", .{ "bodies", "contacts", "static", "moving", "step @1", "step @4", "step @8", "ray", "shape" });
 
     for (counts) |count| {
         var prng: std.Random.DefaultPrng = .init(0x9e3779b9 + count);
@@ -92,6 +96,23 @@ pub fn main(init: std.process.Init) !void {
             moving_total += elapsed(io, start);
         }
 
+        // Casts from random points in random directions, a quarter of the world long.
+        const reach = side / 4;
+        const crate: physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.3, .y = 0.3 } } } };
+        var ray_total: u64 = 0;
+        var shape_total: u64 = 0;
+        for (0..cast_count) |_| {
+            const origin = math.Vec2f{ .x = random.float(f32) * side, .y = random.float(f32) * side };
+            const angle = random.float(f32) * std.math.tau;
+            const translation = math.Vec2f{ .x = @cos(angle) * reach, .y = @sin(angle) * reach };
+            var start = std.Io.Timestamp.now(io, .awake);
+            std.mem.doNotOptimizeAway(world.castRay(origin, translation, .{}));
+            ray_total += elapsed(io, start);
+            start = std.Io.Timestamp.now(io, .awake);
+            std.mem.doNotOptimizeAway(world.castShape(crate, origin, angle, translation, .{}));
+            shape_total += elapsed(io, start);
+        }
+
         // The solver resolves only pairs with a dynamic body, so make them all dynamic, carrying their
         // drift as velocity. No gravity: the bodies stay spread at the same density rather than piling
         // up, which would measure a different scene.
@@ -113,7 +134,7 @@ pub fn main(init: std.process.Init) !void {
             mean.* = micros(step_total / moving_frames);
         }
 
-        try out.print("{d: >7} {d: >9} | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us\n", .{
+        try out.print("{d: >7} {d: >9} | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us\n", .{
             count,
             contacts,
             micros(static_best),
@@ -121,6 +142,8 @@ pub fn main(init: std.process.Init) !void {
             step_means[0],
             step_means[1],
             step_means[2],
+            micros(ray_total / cast_count),
+            micros(shape_total / cast_count),
         });
     }
 }
