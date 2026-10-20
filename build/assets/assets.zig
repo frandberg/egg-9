@@ -11,9 +11,9 @@ const std = @import("std");
 // format rather than a second, untyped one written in `std.json.Value` calls.
 //
 // Only the *formats* are shared this way. Producing artifacts is not — the build system already
-// has the right primitives for every kind (`addRunArtifact` for shaders, `addCopyFile` for
-// textures, atlases and scenes), each cached per-artifact for free, so wrapping them in a shared routine would only
-// mean re-implementing that caching by hand.
+// has the right primitives for every kind (`addRunArtifact` of a tool for shaders and fonts,
+// `addCopyFile` for the rest), each cached per-artifact for free, so wrapping them in a shared
+// routine would only mean re-implementing that caching by hand.
 const format = @import("../../src/assets/format/format.zig");
 const shaders = @import("../internal/shaders.zig");
 
@@ -41,6 +41,7 @@ const max_source_bytes = format.max_source_bytes;
 pub const artifact_names = struct {
     pub const shader_compiler = "mr_glsl";
     pub const asset_registry = "asset_registry";
+    pub const asset_baker = "asset_baker";
 };
 
 /// The generated manifest's filename, forwarded from `format/` so `install.zig` needs only this
@@ -49,8 +50,8 @@ pub const manifest_file_name = format.manifest_file_name;
 
 /// The build-time executables the asset pipeline drives, as a bundle.
 ///
-/// The functions below take the single tool each one uses rather than this struct — a signature that
-/// asked for both would declare a dependency its body does not have, and `createArtifacts` would
+/// The functions below take the tools each one uses rather than this struct — a signature that asked
+/// for all of them would declare dependencies its body does not have, and `createArtifacts` would
 /// look as though the asset graph needed the registry tool. `Tools` is what `Tools.get` hands a
 /// consumer and what `AssetInfo` carries, which is where holding the pair together earns its keep.
 pub const Tools = struct {
@@ -58,6 +59,9 @@ pub const Tools = struct {
     /// Everything in the pipeline that needs an asset's uuid: editing `registry.json`, rendering
     /// `manifest.json`, generating the asset-name constants.
     asset_registry: *std.Build.Step.Compile,
+    /// Turning a source into an artifact of another shape: a TrueType face into a font's page and
+    /// layout.
+    asset_baker: *std.Build.Step.Compile,
 
     /// The tools as published by an egg-9 dependency, so a consumer needn't know which artifacts
     /// the asset pipeline needs or what they're called:
@@ -71,6 +75,7 @@ pub const Tools = struct {
         return .{
             .shader_compiler = dep.artifact(artifact_names.shader_compiler),
             .asset_registry = dep.artifact(artifact_names.asset_registry),
+            .asset_baker = dep.artifact(artifact_names.asset_baker),
         };
     }
 };
@@ -187,13 +192,14 @@ fn checkTilemap(b: *std.Build, registry_path: []const u8, source_path: []const u
 /// Adds every registry entry's artifact to `merged`, at the path `manifest.json` will name it.
 ///
 /// Deliberately plain build primitives, one per entry: a shader is an `addRunArtifact` of the
-/// compiler, a texture is an `addCopyFile` of the source. Both are cached per-artifact by the
+/// compiler, a font one of the baker, a texture an `addCopyFile` of the source. Both are cached per-artifact by the
 /// build system itself, so editing one shader recompiles that shader and nothing else — no cache
 /// bookkeeping of our own, and `registry.json` is never an input to any of them.
 fn addArtifacts(
     b: *std.Build,
     merged: *std.Build.Step.WriteFile,
     shader_compiler: *std.Build.Step.Compile,
+    asset_baker: *std.Build.Step.Compile,
     registry_path: []const u8,
     specs: []const AssetSpec,
     optimize: std.builtin.OptimizeMode,
@@ -236,18 +242,37 @@ fn addArtifacts(
                 _ = merged.addCopyFile(source, artifact_path);
 
                 const layout = readAtlasLayout(b, registry_path, spec.source_path);
-                // `atlasPagePath` is the one definition of "the page sits beside its layout" — the
+                // `pagePath` is the one definition of "the page sits beside its layout" — the
                 // runtime loader derives the page the same way, from the same function.
-                const page_source = format.atlasPagePath(b.allocator, spec.source_path, layout.meta.image) catch @panic("OOM");
-                const page_artifact = format.atlasPagePath(b.allocator, artifact_path, layout.meta.image) catch @panic("OOM");
+                const page_source = format.pagePath(b.allocator, spec.source_path, layout.meta.image) catch @panic("OOM");
+                const page_artifact = format.pagePath(b.allocator, artifact_path, layout.meta.image) catch @panic("OOM");
                 _ = merged.addCopyFile(b.path(b.pathJoin(&.{ anchor(registry_path), page_source })), page_artifact);
+            },
+            // Baked, not copied: the TrueType face becomes a layout and the page it names, both
+            // outputs of one cached `Run`, so editing the face or its metadata re-bakes that font
+            // alone. The build names the page and tells the baker, so the layout and the file beside
+            // it agree by construction (`fontPageName`, `pagePath`).
+            .font => |font_metadata| {
+                const page_name = format.fontPageName(b.allocator, spec.source_path) catch @panic("OOM");
+                const bake = b.addRunArtifact(asset_baker);
+                bake.addArg("font");
+                bake.addPrefixedFileArg("--source=", source);
+                bake.addArg(b.fmt("--bake-size={d}", .{font_metadata.bake_size}));
+                bake.addArg(b.fmt("--distance-range={d}", .{font_metadata.distance_range}));
+                bake.addArg(b.fmt("--charset={t}", .{font_metadata.charset}));
+                bake.addArg(b.fmt("--page-name={s}", .{page_name}));
+                const layout = bake.addPrefixedOutputFileArg("--layout=", std.fs.path.basename(artifact_path));
+                const page = bake.addPrefixedOutputFileArg("--page=", page_name);
+                _ = merged.addCopyFile(layout, artifact_path);
+                _ = merged.addCopyFile(page, format.pagePath(b.allocator, artifact_path, page_name) catch @panic("OOM"));
             },
         }
     }
 }
 
 /// A single directory holding every artifact (`shaders/<name>.spv`, `textures/<name>`,
-/// `atlases/<name>`, `scenes/<name>`), for `install.zig` to install or to point a manifest at.
+/// `atlases/<name>`, `scenes/<name>`, `tilemaps/<name>`, `prefabs/<name>`, `fonts/<stem>.json` and
+/// their pages), for `install.zig` to install or to point a manifest at.
 ///
 /// **`manifest.json` is deliberately not in here.** A default build names these artifacts by this
 /// directory's absolute path, and a `WriteFile` directory's path *is* a digest of its contents — a
@@ -255,11 +280,12 @@ fn addArtifacts(
 pub fn createArtifacts(
     b: *std.Build,
     shader_compiler: *std.Build.Step.Compile,
+    asset_baker: *std.Build.Step.Compile,
     registry_path: []const u8,
     optimize: std.builtin.OptimizeMode,
 ) std.Build.LazyPath {
     const merged = b.addWriteFiles();
-    addArtifacts(b, merged, shader_compiler, registry_path, readRegistry(b, registry_path), optimize);
+    addArtifacts(b, merged, shader_compiler, asset_baker, registry_path, readRegistry(b, registry_path), optimize);
     return merged.getDirectory();
 }
 

@@ -6,7 +6,7 @@ pub const Input = @import("input/Input.zig");
 /// keep its own, fed with only the events meant for what it hosts.
 pub const InputState = @import("input/InputState.zig");
 /// The asset service, and what it hands back: a loaded atlas is `Assets.Atlas`, a texture
-/// `Assets.Texture` — one spelling each.
+/// `Assets.Texture`, a font `Assets.Font` — one spelling each.
 pub const Assets = @import("assets/Assets.zig");
 
 test {
@@ -15,6 +15,7 @@ test {
     // same block for the same reason.
     _ = @import("assets/Atlas.zig");
     _ = @import("assets/Texture.zig");
+    _ = @import("assets/Font.zig");
     _ = @import("gpu/format.zig");
     _ = @import("gpu/texture.zig");
     _ = @import("input/InputState.zig");

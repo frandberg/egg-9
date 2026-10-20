@@ -318,6 +318,9 @@ test "a defaulted field left out keeps its default" {
         .@"pixels-per-unit" = @as(?[]const u8, null),
         .filter = @as(?[]const u8, null),
         .mipmaps = @as(?[]const u8, null),
+        .@"bake-size" = @as(?[]const u8, null),
+        .@"distance-range" = @as(?[]const u8, null),
+        .charset = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.texture, std.testing.allocator, parsed);
@@ -333,6 +336,9 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
         .@"pixels-per-unit" = @as(?[]const u8, null),
         .filter = @as(?[]const u8, null),
         .mipmaps = @as(?[]const u8, null),
+        .@"bake-size" = @as(?[]const u8, null),
+        .@"distance-range" = @as(?[]const u8, null),
+        .charset = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.shader, allocator, parsed);
@@ -352,8 +358,30 @@ test "a number flag is parsed as a float" {
         .@"pixels-per-unit" = @as(?[]const u8, "12.5"),
         .filter = @as(?[]const u8, null),
         .mipmaps = @as(?[]const u8, null),
+        .@"bake-size" = @as(?[]const u8, null),
+        .@"distance-range" = @as(?[]const u8, null),
+        .charset = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.atlas, std.testing.allocator, parsed);
     try std.testing.expectEqual(@as(f32, 12.5), metadata.pixels_per_unit);
+}
+
+test "a font's integer and enum flags are converted, and the rest keep their defaults" {
+    const parsed = .{
+        .@"color-space" = @as(?[]const u8, null),
+        .stage = @as(?[]const u8, null),
+        .@"entry-point" = @as(?[]const u8, null),
+        .@"pixels-per-unit" = @as(?[]const u8, null),
+        .filter = @as(?[]const u8, null),
+        .mipmaps = @as(?[]const u8, null),
+        .@"bake-size" = @as(?[]const u8, "64"),
+        .@"distance-range" = @as(?[]const u8, null),
+        .charset = @as(?[]const u8, "latin1"),
+    };
+
+    const metadata = try metaDataFor(.font, std.testing.allocator, parsed);
+    try std.testing.expectEqual(@as(u32, 64), metadata.bake_size);
+    try std.testing.expectEqual(asset.font.Charset.latin1, metadata.charset);
+    try std.testing.expectEqual((asset.font.MetaData{}).distance_range, metadata.distance_range);
 }

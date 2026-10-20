@@ -17,6 +17,8 @@ pub const Modules = struct {
     core: *std.Build.Module,
     shader_compiler: *std.Build.Step.Compile,
     asset_registry: *std.Build.Step.Compile,
+    /// The baker: a source into an artifact of another shape, run per entry (`build/assets/assets.zig`).
+    asset_baker: *std.Build.Step.Compile,
     /// The registry operations `asset_registry` writes through. Exported only so `build.zig` can give
     /// it a test step: a module's tests are not collected by a root that merely imports it, so
     /// `asset_registry`'s step does not cover this one.
@@ -95,8 +97,12 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const asset_import = std.Build.Module.Import{ .name = "asset", .module = assets };
 
-    const registry_tool = createAssetRegistry(b, optimize);
+    const host_modules = createHostModules(b, optimize);
+    const registry_tool = createAssetRegistry(b, optimize, host_modules);
     b.installArtifact(registry_tool.tool);
+    const asset_baker = createAssetBaker(b, optimize, host_modules);
+    // Installed for the reason the shader compiler is (below): `Tools.get` finds it only installed.
+    b.installArtifact(asset_baker);
 
     // `core` needs `asset` only for the handle types on the `Assets` interface.
     const core = b.addModule("core", .{
@@ -255,7 +261,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // does — and handed to the test as paths. The fixtures were the sandbox's once: two textures and
     // two shaders nothing loaded, kept in a sample game so the build had something to compile.
     const fixture_registry = "tests/assets/registry.json";
-    const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler, fixture_registry, optimize);
+    const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler, asset_baker, fixture_registry, optimize);
     const fixture_options = b.addOptions();
     fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
     fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool, fixture_registry, fixture_artifacts));
@@ -263,7 +269,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("tests/assets/pipeline.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ asset_import, .{ .name = "fixtures", .module = fixture_options.createModule() } },
+        .imports = &.{ asset_import, zigimg_import, .{ .name = "fixtures", .module = fixture_options.createModule() } },
     });
 
     const bench_physics = b.createModule(.{
@@ -295,6 +301,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .core = core,
         .shader_compiler = shader_compiler,
         .asset_registry = registry_tool.tool,
+        .asset_baker = asset_baker,
         .registry_ops = registry_tool.ops,
         .math = math,
         .gpu_tests = .{
@@ -317,42 +324,15 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 /// it needs its own test step — a module's tests are not collected by a root that merely imports it,
 /// which passes silently if you miss it.
 ///
-/// **Its `asset`, `utils` and `clap` are private host-targeted instances**, built here with
-/// `b.createModule` — never a second `b.addModule("asset", …)`, which would overwrite the public
-/// entry a downstream consumer resolves. A `Module` carries its own `resolved_target` and emits a
-/// per-module `-target`, and **nothing checks that an imported module's target matches the
-/// compilation's root**: handing a host tool the app-targeted `asset` module does not fail, it
-/// miscompiles quietly (LLVM "not a recognized processor/feature" warnings, wrong codegen). It only
-/// bites on a real cross-compile, because a native `standardTargetOptions` query emits nothing.
-/// Untargeted modules would inherit correctly, but `addTest` panics on a root module without a
-/// target and `asset`/`utils` both have test steps — so the public pair keeps `.target` and these
-/// get their own.
-///
 /// Host-targeted for the same reason as the shader compiler: it runs *during* the build, so
 /// building it for the app's target breaks every cross-compile. Installed for the same reason too
-/// — `Dependency.artifact` only searches install steps, which is what makes `Tools.get` work.
-fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode) struct {
+/// — `Dependency.artifact` only searches install steps, which is what makes `Tools.get` work. Its
+/// `asset` and `clap` are the host instances every build tool shares (`createHostModules`).
+fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode, host: HostModules) struct {
     tool: *std.Build.Step.Compile,
     ops: *std.Build.Module,
 } {
-    // Argument parsing. A host-tool dependency only — nothing at runtime uses it.
-    const clap = b.dependency("clap", .{
-        .target = b.graph.host,
-        .optimize = optimize,
-    }).module("clap");
-
-    const host_utils = b.createModule(.{
-        .root_source_file = b.path("src/utils/root.zig"),
-        .target = b.graph.host,
-        .optimize = optimize,
-    });
-    const host_asset = b.createModule(.{
-        .root_source_file = b.path("src/assets/root.zig"),
-        .target = b.graph.host,
-        .optimize = optimize,
-        .imports = &.{.{ .name = "utils", .module = host_utils }},
-    });
-    const asset_import = std.Build.Module.Import{ .name = "asset", .module = host_asset };
+    const asset_import = std.Build.Module.Import{ .name = "asset", .module = host.asset };
 
     const ops = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
@@ -372,11 +352,74 @@ fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode) struct
                 .imports = &.{
                     asset_import,
                     .{ .name = "registry_ops", .module = ops },
-                    .{ .name = "clap", .module = clap },
+                    .{ .name = "clap", .module = host.clap },
                 },
             }),
         }),
     };
+}
+
+/// What the build tools import, built for the host.
+///
+/// **Private host-targeted instances of `asset`, `utils`, `clap` and `zigimg`**, built here with
+/// `b.createModule` — never a second `b.addModule("asset", …)`, which would overwrite the public
+/// entry a downstream consumer resolves. A `Module` carries its own `resolved_target` and emits a
+/// per-module `-target`, and **nothing checks that an imported module's target matches the
+/// compilation's root**: handing a host tool the app-targeted `asset` module does not fail, it
+/// miscompiles quietly (LLVM "not a recognized processor/feature" warnings, wrong codegen). It only
+/// bites on a real cross-compile, because a native `standardTargetOptions` query emits nothing.
+/// Untargeted modules would inherit correctly, but `addTest` panics on a root module without a
+/// target and `asset`/`utils` both have test steps — so the public pair keeps `.target` and these
+/// get their own.
+const HostModules = struct {
+    asset: *std.Build.Module,
+    clap: *std.Build.Module,
+    zigimg: *std.Build.Module,
+};
+
+fn createHostModules(b: *std.Build, optimize: std.builtin.OptimizeMode) HostModules {
+    const utils = b.createModule(.{
+        .root_source_file = b.path("src/utils/root.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+    });
+    return .{
+        .asset = b.createModule(.{
+            .root_source_file = b.path("src/assets/root.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "utils", .module = utils }},
+        }),
+        // Argument parsing. A host-tool dependency only — nothing at runtime uses it.
+        .clap = b.dependency("clap", .{ .target = b.graph.host, .optimize = optimize }).module("clap"),
+        // The baker writes a font's page as a PNG with the decoder the runtime reads it with.
+        .zigimg = b.dependency("zigimg", .{ .target = b.graph.host, .optimize = optimize }).module("zigimg"),
+    };
+}
+
+/// The baker (`src/tools/asset_baker/`): a source into an artifact of another shape — a TrueType
+/// face into a distance-field page and its layout. Host-targeted and installed, as the registry tool
+/// is, and apart from it because it links C: stb_truetype, a plain source package pinned by commit
+/// (public domain), compiled with the shim `truetype_shim.c` the Zig side declares by hand.
+fn createAssetBaker(b: *std.Build, optimize: std.builtin.OptimizeMode, host: HostModules) *std.Build.Step.Compile {
+    const stb = b.dependency("stb", .{});
+    const root_module = b.createModule(.{
+        .root_source_file = b.path("src/tools/asset_baker/main.zig"),
+        .target = b.graph.host,
+        .optimize = optimize,
+        .link_libc = true,
+        .imports = &.{
+            .{ .name = "asset", .module = host.asset },
+            .{ .name = "clap", .module = host.clap },
+            .{ .name = "zigimg", .module = host.zigimg },
+        },
+    });
+    root_module.addIncludePath(stb.path(""));
+    root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/truetype_shim.c") });
+    return b.addExecutable(.{
+        .name = asset_pipeline.artifact_names.asset_baker,
+        .root_module = root_module,
+    });
 }
 
 /// `Renderer2D`'s passes (`src/engine/renderer2d/`) `@embedFile` these, so they are part of the `egg-9` module

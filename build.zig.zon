@@ -73,6 +73,10 @@
             .url = "git+https://github.com/CedricGuillemet/ImGuizmo#105e4fde45e4e74aae8973d98750820ef7aca7e2",
             .hash = "N-V-__8AALUZeADQ5El3nUvF-izKYeoNP6IiIDAfTyAJ2BEq",
         },
+        .stb = .{
+            .url = "git+https://github.com/nothings/stb#a7d4c2175630e1ea5b6f8dd00ab96fed0b97b96d",
+            .hash = "N-V-__8AAFNETgDxQPwefsoBQhY7el1SUgPWt8Q8IYvZyOt9",
+        },
     },
     .paths = .{
         "build.zig",

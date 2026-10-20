@@ -123,7 +123,13 @@ the runtime hands to an app.
       uploads go to a transfer-only family where one exists, and blitting on the graphics queue would
       tie uploads back to frames. The loader already holds the decoded pixels, and a copy per level
       works on any queue. Build time is their home once textures are compressed.
-    - **An atlas page is mipped only as deep as half the smallest gap between its frames**
+    - **A font's page is `r8_unorm`, mipped by plain averages** (`mipmaps.Texels.distance`,
+    `image_loader.loadR8`): a distance is data, not colour — decoding it as sRGB would move every
+    edge, the same trap as the colour-space one above in the other direction — and one byte a texel,
+    since it is one number. Mipped as deep as its glyphs' padding allows
+    (`asset.FontLayout.countMipLevels`), with no metadata to switch it off: text is drawn at every
+    size. Headless, a font load is `error.NeedsGpu`, as an atlas's.
+  - **An atlas page is mipped only as deep as half the smallest gap between its frames**
       (`asset.AtlasLayout.countMipLevels`, the layout's own question): at a deeper level, a sprite's edge texel — and the filter's neighbour of it —
       covers its neighbour's pixels. It assumes each frame's padding is its own extrusion, split evenly,
       as packers write it. The sandbox's 4 px gaps give two levels.

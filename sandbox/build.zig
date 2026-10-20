@@ -56,6 +56,7 @@ pub fn add(
     const tools: assets.Tools = .{
         .shader_compiler = engine_modules.shader_compiler,
         .asset_registry = engine_modules.asset_registry,
+        .asset_baker = engine_modules.asset_baker,
     };
 
     // Names every registry asset as a typed handle, so `asset_names.platformer` is a compile

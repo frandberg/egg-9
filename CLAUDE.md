@@ -29,9 +29,10 @@ else. If something the sandbox needs isn't reachable through
 - `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
   `assets/scenes/level.json` in place; `-DEditorScene=<path>` picks another scene source.
 - `zig build test` — every test that needs no device, by module:
-  - **`asset`, `asset_registry`/`registry_ops`**: the registry, manifest, atlas-layout and tilemap formats
-    round-tripped, the scene envelope and tag rule, uuid parsing, the artifact-path scheme, the
-    default asset name, `add`'s reflective flags, the generated entity constants;
+  - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
+    tilemap and font-layout formats round-tripped, the page rules both pages share, the scene envelope
+    and tag rule, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
+    flags, the generated entity constants; the baker's packer and its GPOS kerning reader;
   - **`math`, `utils`**: vectors, matrices, transforms, the one rotation, the grid, boxes,
     colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
   - **`core`, `application`**: the atlas's pixels-to-texcoords, texel sizes and mip chain sizes, the
@@ -44,7 +45,8 @@ else. If something the sandbox needs isn't reachable through
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps and prefabs headless
     from a real artifact root, counted, and mip levels made on the CPU;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
-    `createArtifacts` and `createManifest`, every entry opened and its bytes checked), and the
+    `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
+    from Inter, its glyphs, a kerning pair and its field read back), and the
     engine's `AssetSet`, scene loading and drawn bounds against the real manager;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
     mapping, viewports' mapping, drag payloads, the gizmo's matrices;
@@ -209,7 +211,7 @@ The rules that come with it:
 
 - **A plan that touches more than one part of the tree says where each change lands.** Tag every
   item with its part — **[engine]**, **[core]**, **[application]**, **[runtime]**, **[vulkan]**,
-  **[assets]**, **[tools]** (`asset_registry`, the build), **[imgui]**, **[editor]**, **[sandbox]**,
+  **[assets]**, **[tools]** (`asset_registry`, `asset_baker`, the build), **[imgui]**, **[editor]**, **[sandbox]**,
   **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
   a glance what moves in the engine, what is editor behaviour and what is only the sample app, and
   check each against the rule for its part: engine code an app other than the editor would call,
@@ -370,6 +372,8 @@ and nothing else — **read the ones your change touches before you edit anythin
   colour-space trap. Read it before changing startup, shutdown or asset loading.
 - `src/assets/CLAUDE.md` — the asset vocabulary, the registry/manifest/atlas formats, and the
   pure-`std` invariant on `format/`. Read it before adding or removing a metadata field.
+- `src/tools/asset_baker/CLAUDE.md` — the baker: fonts into distance-field pages, stb_truetype
+  behind a shim, packing, and the kerning it reads itself.
 - `src/tools/asset_registry/CLAUDE.md` — the registry tool: reflective flags, the one write path, the
   host-targeted module instances.
 - `build/CLAUDE.md` — the build graph, `App` and `install.zig` packaging, the asset build graph, and
@@ -591,7 +595,7 @@ the work happened, which read as history and, in places, contradicted the code.
 
 - **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_registry/CLAUDE.md`, `build/CLAUDE.md`): a
   committed `registry.json` edited through `zig build asset-reg -- …`, a generated manifest, artifacts
-  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps and prefabs. The formats are
+  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs and fonts (baked by `asset_baker`). The formats are
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
   tagged entity, so a rename breaks the build.
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset

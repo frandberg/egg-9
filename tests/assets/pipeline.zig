@@ -5,10 +5,12 @@
 //! and `asset_registry manifest` writes the same function's answer into the manifest, but nothing compared
 //! the two outcomes — a manifest naming a file the artifact directory does not hold fails only when an
 //! app asks for that asset. So every entry is opened, and each kind's bytes are checked to be what
-//! the pipeline makes of it: SPIR-V for a shader, the PNG it copied for a texture.
+//! the pipeline makes of it: SPIR-V for a shader, the PNG it copied for a texture, and for a font what
+//! the baker made of the TrueType file — a layout naming a page beside it, and a distance field in it.
 
 const std = @import("std");
 const asset = @import("asset");
+const zigimg = @import("zigimg");
 const fixtures = @import("fixtures");
 
 /// SPIR-V's magic number, as the first word of the module, little-endian on disk.
@@ -23,11 +25,12 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
 
     const manifest_bytes = try std.Io.Dir.cwd().readFileAlloc(io, fixtures.manifest, arena, .limited(1 << 20));
     const manifest = try asset.Manifest.parse(arena, manifest_bytes);
-    // The fixtures' two textures and two shaders: an entry dropped on the way is a miss too.
-    try std.testing.expectEqual(@as(usize, 4), manifest.entries.count());
+    // The fixtures' two textures, two shaders and a font: an entry dropped on the way is a miss too.
+    try std.testing.expectEqual(@as(usize, 5), manifest.entries.count());
 
     var shaders: usize = 0;
     var textures: usize = 0;
+    var fonts: usize = 0;
     for (manifest.entries.values()) |entry| {
         // A default build's manifest names artifacts absolutely, inside the artifact directory — which
         // the build hands this test relative to the build root, where the test runs.
@@ -47,9 +50,45 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
                 try std.testing.expect(std.mem.startsWith(u8, bytes, &png_signature));
                 textures += 1;
             },
+            .font => {
+                try expectBakedFont(arena, entry.artifact_path, bytes);
+                fonts += 1;
+            },
             else => return error.UnexpectedFixtureKind,
         }
     }
     try std.testing.expectEqual(@as(usize, 2), shaders);
     try std.testing.expectEqual(@as(usize, 2), textures);
+    try std.testing.expectEqual(@as(usize, 1), fonts);
+}
+
+/// Inter, baked as the fixture registry says (ASCII at 48 pixels per em, 8 pixels of range): every
+/// printable ASCII glyph, a kerning pair the face is known for, and a page whose field reads inside
+/// a stroke as inside and around a glyph as outside.
+fn expectBakedFont(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8) !void {
+    const layout = try asset.FontLayout.parse(arena, bytes);
+    try std.testing.expectEqual(@as(usize, 95), layout.glyphs.len);
+    try std.testing.expectEqual(@as(u32, 48), layout.bake_size);
+    try std.testing.expect(layout.find('A').?.advance > 0);
+    try std.testing.expectEqual(@as(?asset.FontLayout.Ink, null), layout.find(' ').?.ink);
+    try std.testing.expect(layout.kerningOf('A', 'V') < 0);
+    try std.testing.expect(layout.ascent > 0 and layout.descent < 0 and layout.line_height > layout.ascent - layout.descent - 0.001);
+
+    // The page sits beside the layout, at the size the layout says, one byte a texel.
+    const page_path = try asset.pagePath(arena, layout_path, layout.page);
+    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
+    var page = try zigimg.Image.fromFilePath(arena, std.testing.io, page_path, &read_buffer);
+    defer page.deinit(arena);
+    try std.testing.expectEqual(@as(usize, layout.page_size.w), page.width);
+    try std.testing.expectEqual(@as(usize, layout.page_size.h), page.height);
+    try std.testing.expect(page.pixels == .grayscale8);
+    const texels = page.pixels.grayscale8;
+
+    // `I` is one upright stroke: its field's centre is inside it (above 128, the edge), and the corner
+    // of its field — the padding, four pixels past the outline — is outside.
+    const stem = layout.find('I').?.ink.?.rect;
+    const centre = texels[(stem.y + stem.h / 2) * page.width + stem.x + stem.w / 2].value;
+    const corner = texels[stem.y * page.width + stem.x].value;
+    try std.testing.expect(centre > 128);
+    try std.testing.expect(corner < 128);
 }

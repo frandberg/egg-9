@@ -57,6 +57,29 @@ test "a texture's rows start aligned in staging, whatever a buffer write before 
     try upload(gpu);
 }
 
+test "a one-byte chain is staged aligned and tight, each level one byte a texel" {
+    // A font's distance page: `r8_unorm`, one byte a texel, so a 3×3 level is nine bytes and every
+    // level after the first starts at an offset no four-byte rule would land on by accident.
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+    const size: @import("math").Size2Du = .{ .width = 7, .height = 3 };
+    const levels = Gpu.Texture.countLevels(size);
+
+    const texture = try gpu.createTexture(.{ .size = size, .format = .r8_unorm, .mip_levels = levels });
+    defer gpu.destroyTexture(texture);
+    const write = try gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = levels } });
+    errdefer gpu.cancelTextureWrite(write);
+
+    for (write.levels.constSlice(), 0..) |level, index| {
+        try std.testing.expectEqual(Gpu.Texture.computeLevelSize(size, @intCast(index)), level.size);
+        try std.testing.expectEqual(@as(usize, level.size.width), level.bytes_per_row);
+        try std.testing.expectEqual(@as(usize, 0), @intFromPtr(level.bytes.ptr) % 4);
+        @memset(level.bytes, @intCast(index * 60));
+    }
+    try gpu.endTextureWrite(write);
+    try upload(gpu);
+}
+
 test "a chain longer than the texture's, or of no levels, is refused by name" {
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();

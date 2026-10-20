@@ -6,8 +6,8 @@
 //! The runtime owns it because *where assets live on disk* is a packaging concern, decided by the
 //! install layout rather than by the application.
 //!
-//! Loading is explicit and counted: `loadTexture`/`loadShader`/`loadAtlas`/`loadScene`/`loadTilemap`
-//! do the work on the first load and take one more reference on every later one, `unload` drops a
+//! Loading is explicit and counted: `loadTexture`/`loadShader`/`loadAtlas`/`loadFont`/`loadScene`/
+//! `loadPrefab`/`loadTilemap` do the work on the first load and take one more reference on every later one, `unload` drops a
 //! reference and frees the asset at zero, and access (`texture`, `shaderCode`, …) never loads — see
 //! `src/core/CLAUDE.md`.
 
@@ -43,6 +43,14 @@ const LoadedAtlas = struct {
     layout: *asset.AtlasLayout,
 };
 
+/// A font owns its page, as an atlas does: one lifetime, one count.
+const LoadedFont = struct {
+    page: LoadedTexture,
+    arena: std.heap.ArenaAllocator,
+    /// Heap-allocated so the pointer `Font` borrows stays valid when the map rehashes.
+    layout: *asset.FontLayout,
+};
+
 /// A loaded asset and the number of loads not yet balanced by an `unload`.
 ///
 /// **Counted, because two owners can hold one asset without knowing about each other.** An editor
@@ -68,6 +76,7 @@ const Loaded = union(asset.Kind) {
     tilemap: LoadedTilemap,
     /// A prefab file as authored — a scene file of one entity — kept as a scene's bytes are.
     prefab: []const u8,
+    font: LoadedFont,
 };
 
 /// A parsed tilemap and the arena its strings and cells live in — per tilemap, like an atlas layout,
@@ -89,7 +98,8 @@ fn samplerFilter(filter: asset.texture.Filter) Gpu.Sampler.Filter {
 
 const max_manifest_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
 const max_shader_bytes: usize = 16 * 1024 * 1024;
-/// Atlas layouts are JSON listing a few hundred frames at most; this is a sanity bound.
+/// Atlas and font layouts are JSON listing a few hundred frames or glyphs at most; this is a sanity
+/// bound.
 const max_atlas_layout_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
 /// A sanity bound, not a budget: a scene is a list of authored entities, a few hundred bytes each,
 /// so 64 MB is hundreds of thousands of them. A file past it is far more likely the wrong file. A
@@ -164,6 +174,11 @@ pub fn Manager(comptime config: Config) type {
                     var arena = loaded_atlas.arena;
                     arena.deinit();
                 },
+                .font => |loaded_font| {
+                    if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_font.page.handle);
+                    var arena = loaded_font.arena;
+                    arena.deinit();
+                },
                 .scene, .prefab => |bytes| self.allocator.free(bytes),
                 .tilemap => |loaded_tilemap| {
                     var arena = loaded_tilemap.arena;
@@ -211,24 +226,29 @@ pub fn Manager(comptime config: Config) type {
                 else => unreachable,
             };
 
-            const loaded_texture = try self.loadImageAsTexture(entry.artifact_path, metadata.color_space, if (metadata.mipmaps) .full else .none);
+            const loaded_texture = try self.loadImageAsTexture(entry.artifact_path, .{ .color = metadata.color_space }, if (metadata.mipmaps) .full else .none);
             errdefer self.gpu.destroyTexture(loaded_texture.handle);
 
             try self.insert(asset_handle, .{ .texture = loaded_texture });
         }
 
-        /// Which mip levels an image is loaded with: none, every level, or as many as an atlas page's
-        /// padding keeps its sprites apart (`asset.AtlasLayout.countMipLevels`).
+        /// Which mip levels an image is loaded with: none, every level, or as many as a page's padding
+        /// keeps what is packed in it apart (`asset.AtlasLayout.countMipLevels`,
+        /// `asset.FontLayout.countMipLevels`).
         const Mips = union(enum) {
             none,
             full,
             atlas: *const asset.AtlasLayout,
+            font: *const asset.FontLayout,
         };
 
         /// Decode an image artifact, make its mip levels, and stage the upload of all of them in one
-        /// write. Shared by `loadTexture` and `loadAtlas` — an atlas page is an ordinary image, it just
-        /// belongs to the atlas rather than to an asset of its own.
-        fn loadImageAsTexture(self: *Self, artifact_path: []const u8, color_space: asset.texture.ColorSpace, mips: Mips) !LoadedTexture {
+        /// write. Shared by `loadTexture`, `loadAtlas` and `loadFont` — a page is an ordinary image, it
+        /// just belongs to the atlas or the font rather than to an asset of its own.
+        ///
+        /// **A distance page is `r8_unorm`**, one byte a texel read as it was written: a distance is
+        /// data, not colour, and decoding it as sRGB would move every edge (`src/runtime/CLAUDE.md`).
+        fn loadImageAsTexture(self: *Self, artifact_path: []const u8, texels: mipmaps.Texels, mips: Mips) !LoadedTexture {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
@@ -236,7 +256,10 @@ pub fn Manager(comptime config: Config) type {
             const path = try self.resolve(artifact_path);
             defer self.allocator.free(path);
 
-            var image = try ImageLoader.loadRgba8(self.allocator, self.io, path);
+            var image = switch (texels) {
+                .color => try ImageLoader.loadRgba8(self.allocator, self.io, path),
+                .distance => try ImageLoader.loadR8(self.allocator, self.io, path),
+            };
             defer image.deinit(self.allocator);
 
             const full = Gpu.Texture.countLevels(image.size());
@@ -244,15 +267,19 @@ pub fn Manager(comptime config: Config) type {
                 .none => 1,
                 .full => full,
                 .atlas => |layout| layout.countMipLevels(full),
+                .font => |layout| layout.countMipLevels(full),
             };
-            const below = try mipmaps.buildLevels(self.allocator, image.rgbaBytes(), image.size(), color_space, levels);
+            const below = try mipmaps.buildLevels(self.allocator, image.bytes(), image.size(), texels, levels);
             defer mipmaps.freeLevels(self.allocator, below);
 
             const gpu_texture = try self.gpu.createTexture(.{
                 .size = image.size(),
-                .format = switch (color_space) {
-                    .srgb => .r8g8b8a8_srgb,
-                    .linear => .r8g8b8a8_unorm,
+                .format = switch (texels) {
+                    .color => |color_space| switch (color_space) {
+                        .srgb => .r8g8b8a8_srgb,
+                        .linear => .r8g8b8a8_unorm,
+                    },
+                    .distance => .r8_unorm,
                 },
                 .mip_levels = levels,
             });
@@ -301,10 +328,10 @@ pub fn Manager(comptime config: Config) type {
             // `meta.image` is relative to the directory holding the layout, which is the rule this family
             // of formats documents — so the page artifact sits beside the layout artifact. The build copies
             // it there using this same function, which is why it is shared rather than written out twice.
-            const page_artifact_path = try asset.atlasPagePath(self.allocator, entry.artifact_path, layout.meta.image);
+            const page_artifact_path = try asset.pagePath(self.allocator, entry.artifact_path, layout.meta.image);
             defer self.allocator.free(page_artifact_path);
 
-            const page = try self.loadImageAsTexture(page_artifact_path, metadata.color_space, if (metadata.mipmaps) .{ .atlas = layout } else .none);
+            const page = try self.loadImageAsTexture(page_artifact_path, .{ .color = metadata.color_space }, if (metadata.mipmaps) .{ .atlas = layout } else .none);
             errdefer self.gpu.destroyTexture(page.handle);
 
             try self.insert(asset_handle, .{ .atlas = .{
@@ -325,6 +352,52 @@ pub fn Manager(comptime config: Config) type {
             if (loaded.atlas.page.upload_ticket > completed) return null;
             const metadata = (self.entryFor(.{ .atlas = handle }) catch return null).metadata.atlas;
             return .{ .page = loaded.atlas.page.handle, .layout = loaded.atlas.layout, .pixels_per_unit = metadata.pixels_per_unit, .filter = samplerFilter(metadata.filter) };
+        }
+
+        /// Reads a font's layout and uploads the distance-field page it names. Counted, like
+        /// `loadTexture`; the page is always mipped, as deep as its glyphs' padding allows.
+        pub fn loadFont(self: *Self, handle: asset.FontHandle) !void {
+            if (comptime !config.hasGpu()) {
+                @compileError("Font assets require gpu to be configured.");
+            }
+            const asset_handle: asset.Handle = .{ .font = handle };
+            if (self.addReference(asset_handle)) return;
+
+            const entry = try self.entryFor(asset_handle);
+            var arena: std.heap.ArenaAllocator = .init(self.allocator);
+            errdefer arena.deinit();
+
+            const layout_path = try self.resolve(entry.artifact_path);
+            defer self.allocator.free(layout_path);
+            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), max_atlas_layout_bytes) catch |err| {
+                std.log.err("font layout '{s}': {t}", .{ layout_path, err });
+                return error.FontLayoutUnreadable;
+            };
+            const layout = try arena.allocator().create(asset.FontLayout);
+            // The baker wrote it through the same format; this catches an artifact edited behind its back.
+            layout.* = asset.FontLayout.parse(arena.allocator(), bytes) catch |err| {
+                std.log.err("font layout '{s}' is malformed: {t}", .{ layout_path, err });
+                return error.FontLayoutInvalid;
+            };
+
+            // Beside the layout, as the build put it (`pagePath`).
+            const page_artifact_path = try asset.pagePath(self.allocator, entry.artifact_path, layout.page);
+            defer self.allocator.free(page_artifact_path);
+            const page = try self.loadImageAsTexture(page_artifact_path, .distance, .{ .font = layout });
+            errdefer self.gpu.destroyTexture(page.handle);
+
+            try self.insert(asset_handle, .{ .font = .{ .page = page, .arena = arena, .layout = layout } });
+        }
+
+        /// The loaded font, or `null` until its page is resident. Never loads and never fails.
+        pub fn font(self: *const Self, handle: asset.FontHandle) ?core.Assets.Font {
+            if (comptime !config.hasGpu()) {
+                @compileError("Font assets require gpu to be configured.");
+            }
+            const loaded = self.resourceFor(.{ .font = handle }) orelse return null;
+            const completed = self.gpu.completedUploads() catch return null;
+            if (loaded.font.page.upload_ticket > completed) return null;
+            return .{ .page = loaded.font.page.handle, .layout = loaded.font.layout };
         }
 
         /// The GPU texture, or `null` while it is not yet resident.
@@ -354,6 +427,7 @@ pub fn Manager(comptime config: Config) type {
             const ticket = switch (loaded) {
                 .texture => |loaded_texture| loaded_texture.upload_ticket,
                 .atlas => |loaded_atlas| loaded_atlas.page.upload_ticket,
+                .font => |loaded_font| loaded_font.page.upload_ticket,
                 // Shaders and scenes are read straight into memory; there is no transfer to wait on.
                 .shader, .scene, .tilemap, .prefab => return,
             };
@@ -369,8 +443,8 @@ pub fn Manager(comptime config: Config) type {
             errdefer self.gpu.cancelTextureWrite(write);
 
             for (write.levels.constSlice(), 0..) |level, index| {
-                const source = if (index == 0) image.rgbaBytes() else below[index - 1].pixels;
-                const source_pitch: usize = @as(usize, level.size.width) * 4;
+                const source = if (index == 0) image.bytes() else below[index - 1].pixels;
+                const source_pitch: usize = @as(usize, level.size.width) * image.texel_bytes;
                 for (0..level.size.height) |row| {
                     @memcpy(level.bytes[row * level.bytes_per_row ..][0..source_pitch], source[row * source_pitch ..][0..source_pitch]);
                 }
@@ -529,7 +603,7 @@ pub fn Manager(comptime config: Config) type {
         /// **The adapter lives here rather than in the runtime**, which used to erase the *runtime* and
         /// reach `runtime.asset_manager` through it. That tied every `Assets` to a whole runtime: a
         /// headless test holding only a manager had no way to hand an engine helper (`AssetSet`) the
-        /// real interface, and would have needed a fake of all twelve entries.
+        /// real interface, and would have needed a fake of every entry.
         pub fn assets(self: *Self) core.Assets {
             return .{ .ctx = self, .vtab = &Adapter.vtab };
         }
@@ -544,6 +618,8 @@ pub fn Manager(comptime config: Config) type {
                 .waitUntilResident = if (config.hasGpu()) &Adapter.waitUntilResident else &NoGpu.waitUntilResident,
                 .loadAtlas = if (config.hasGpu()) &Adapter.loadAtlas else &NoGpu.loadAtlas,
                 .atlas = if (config.hasGpu()) &Adapter.atlas else &NoGpu.atlas,
+                .loadFont = if (config.hasGpu()) &Adapter.loadFont else &NoGpu.loadFont,
+                .font = if (config.hasGpu()) &Adapter.font else &NoGpu.font,
                 .loadShader = &Adapter.loadShader,
                 .shaderCode = &Adapter.shaderCode,
                 .loadScene = &Adapter.loadScene,
@@ -572,6 +648,12 @@ pub fn Manager(comptime config: Config) type {
             }
             fn atlas(ctx: *anyopaque, handle: asset.AtlasHandle) ?core.Assets.Atlas {
                 return from(ctx).atlas(handle);
+            }
+            fn loadFont(ctx: *anyopaque, handle: asset.FontHandle) anyerror!void {
+                return from(ctx).loadFont(handle);
+            }
+            fn font(ctx: *anyopaque, handle: asset.FontHandle) ?core.Assets.Font {
+                return from(ctx).font(handle);
             }
             fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) anyerror!void {
                 return from(ctx).loadShader(handle);
@@ -613,7 +695,7 @@ pub fn Manager(comptime config: Config) type {
             }
             fn waitUntilResident(_: *anyopaque, handle: asset.Handle) anyerror!void {
                 return switch (handle) {
-                    .texture, .atlas => error.NeedsGpu,
+                    .texture, .atlas, .font => error.NeedsGpu,
                     .shader, .scene, .tilemap, .prefab => {},
                 };
             }
@@ -621,6 +703,12 @@ pub fn Manager(comptime config: Config) type {
                 return error.NeedsGpu;
             }
             fn atlas(_: *anyopaque, _: asset.AtlasHandle) ?core.Assets.Atlas {
+                return null;
+            }
+            fn loadFont(_: *anyopaque, _: asset.FontHandle) anyerror!void {
+                return error.NeedsGpu;
+            }
+            fn font(_: *anyopaque, _: asset.FontHandle) ?core.Assets.Font {
                 return null;
             }
         };

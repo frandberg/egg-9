@@ -27,11 +27,13 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   alternative considered was relative-importing `src/utils/uuid.zig` from build scripts, which
   works — but only by moving the "must never gain a named import" constraint onto that file
   forever, where nobody would expect it.
-- `Kind` (texture/shader/atlas/scene/tilemap/prefab); `Uuid` (a kind-less asset id, what the file format stores)
-  and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/`SceneHandle`/`TilemapHandle`/`PrefabHandle`
+- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font); `Uuid` (a kind-less asset id, what the file format stores)
+  and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/`SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle`
   built from it (`Handle.fromUuid`), which exist for type safety at *use* sites rather than in the file format;
   per-kind `MetaData` (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: colour
-  space, pixels per unit, filter and mipmaps; `scene.zig`, `Tilemap.zig` and `prefab.zig`: nothing) — plain data only, the compiler is external, invoked by the build.
+  space, pixels per unit, filter and mipmaps; `font.zig`: bake size, distance range and charset;
+  `scene.zig`, `Tilemap.zig` and `prefab.zig`: nothing) — plain data only; the compiler and the
+  baker are external, invoked by the build.
 - **A prefab is a scene file holding exactly one entity**, registered as a kind of its own
   (`asset-reg -- add --prefab=prefabs/coin.json`), copied as authored to `prefabs/`, and read as bytes
   (`Assets.loadPrefab`/`prefabBytes`). The format is the scene's, so there is nothing here to parse or
@@ -118,6 +120,28 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **`clone` copies a map into an allocator of the caller's**, strings and cells included — how a
     loaded map, which is immutable, is taken to be changed. Its test frees the
     source before writing the copy; a clone sharing the cells or the names reads freed memory.
+- **A font is a TrueType face baked at build time into a distance-field page and its glyphs'
+  metrics** (`asset-reg -- add --font=fonts/Inter-Regular.ttf`). The registry says how to bake it
+  (`font.zig`: `bake_size` pixels per em, `distance_range` pixels, `charset` — `ascii` or `latin1`,
+  named sets so the flags stay reflective); `asset_baker` does it (`src/tools/asset_baker/CLAUDE.md`);
+  what comes out is `FontLayout.zig`'s format.
+  - **`FontLayout.zig` is the baked font**: `{"format":"egg9.font","version":1,"page", "page_size",
+    "bake_size","distance_range","line_height","ascent","descent","glyphs","kerning"}` — each glyph
+    its codepoint, advance and, if it draws, its `ink`: a `plane` (its quad's box from the pen) and a
+    `rect` in the page. **Metrics in em units, y up**, so a text's size is one number whatever it was
+    baked at; page positions in pixels, top-left, as an atlas's. Glyphs and kerning pairs are sorted
+    and validated so (`find`, `kerningOf` are binary searches). The baker writes it through `write`
+    and the loader parses it: one owner of the format, round-trip tested.
+  - **A font owns its page, as an atlas does** — the reason the reference rule below gave in advance.
+    The page is named inside the layout and sits beside it; one registry entry installs both.
+  - **`pages.zig` is what every packed page shares**, an atlas's and a font's: the region and size
+    types, `staysBeside` (a page named relative to its layout does not escape it), `separation` and
+    the mip rule — as deep as half the smallest gap between regions. It was the atlas's alone; a
+    font's page asked the same questions, so they moved down a level rather than being written twice.
+    A font's gap counts its glyphs' padding (`FontLayout.countMipLevels`): a glyph's padding holds its
+    own distances, fading to nothing where its rect ends.
+  - **The artifact is not the source**: `fonts/<stem>.json` and `fonts/<stem>.png`
+    (`artifact_path.zig`, `fontPageName`), where every other kind keeps its source's name.
 - `Registry.zig` — `Registry`/`Registry.Entry`, the one definition of what a registry entry is.
   **There is no separate `JsonEntry` and no hand-written serialization anywhere in this module**:
   `MetaData` is a `union(Kind)`, which `std.json` reflects over in both directions, and `Uuid`
@@ -217,12 +241,12 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     then extend `validate` to check it resolves, is the right kind, and forms no cycle.
 - `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
   and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` /
-  `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` scheme lives in `format/artifact_path.zig`
+  `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `fonts/<stem>.json` scheme lives in `format/artifact_path.zig`
   (`artifactPath`), beside `manifest_file_name` — **the single definition**, called both
   when writing `manifest.json` and when deciding where the build writes artifacts, so the two
   cannot drift. It sits in `format/` rather than here because the build needs it and cannot import
   this file.
-  - `atlasPagePath` is in the same file for the same reason, and because the rule it encodes —
+  - `pagePath` (an atlas's or a font's page) is in the same file for the same reason, and because the rule it encodes —
     the page image sits beside its layout, named by `meta.image` — has three callers that must
     agree: the build copying the page beside the layout artifact, the build resolving the page's
     *source*, and the asset manager deriving the page from `Entry.artifact_path` at load time. It was

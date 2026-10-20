@@ -16,6 +16,7 @@
 
 const std = @import("std");
 const texture = @import("texture.zig");
+const pages = @import("pages.zig");
 
 /// What `registry.json` stores for an atlas entry. The regions live in the layout file the entry's
 /// `source_path` names, not here — a central registry is the wrong home for bulk per-asset data,
@@ -37,8 +38,9 @@ pub const MetaData = struct {
     }
 };
 
-pub const Rect = struct { x: u32, y: u32, w: u32, h: u32 };
-pub const Size = struct { w: u32, h: u32 };
+/// A page's region and size, as every packed page has them (`pages.zig`).
+pub const Rect = pages.Rect;
+pub const Size = pages.Size;
 
 /// One packed sprite.
 pub const Frame = struct {
@@ -84,6 +86,12 @@ pub const Frame = struct {
             .{ .w = self.frame.h, .h = self.frame.w }
         else
             .{ .w = self.frame.w, .h = self.frame.h };
+    }
+
+    /// The region this frame occupies in the page: `frame`'s corner with its footprint.
+    pub fn pageRect(self: Frame) Rect {
+        const footprint = self.pageFootprint();
+        return .{ .x = self.frame.x, .y = self.frame.y, .w = footprint.w, .h = footprint.h };
     }
 };
 
@@ -131,18 +139,9 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Layout {
 
 fn validate(self: Layout) !void {
     if (self.meta.image.len == 0) return error.AtlasMissingImage;
-    // `meta.image` is joined onto the layout's own directory by `artifactPath.atlasPagePath`, and
-    // the result is used as a real path by the build (it copies the page beside the layout) and by
-    // the runtime loader. A `..` component or an absolute path would reach outside the artifact
-    // root, so the escape is rejected here — at parse, beside the emptiness check — rather than at
-    // each join.
-    if (std.fs.path.isAbsolute(self.meta.image)) return error.AtlasPageEscapesLayout;
-    {
-        var parts = std.mem.splitAny(u8, self.meta.image, "/\\");
-        while (parts.next()) |part| {
-            if (std.mem.eql(u8, part, "..")) return error.AtlasPageEscapesLayout;
-        }
-    }
+    // Rejected here — at parse, beside the emptiness check — rather than at each join of the page
+    // onto the layout's directory (`pages.staysBeside`).
+    if (!pages.staysBeside(self.meta.image)) return error.AtlasPageEscapesLayout;
     if (self.meta.size.w == 0 or self.meta.size.h == 0) return error.AtlasEmptyPage;
 
     for (self.frames, 0..) |frame, index| {
@@ -174,40 +173,19 @@ pub fn find(self: Layout, name: []const u8) ?u32 {
     return null;
 }
 
-/// How many mip levels the page may have before its sprites bleed into each other: the deepest
-/// level whose texel — 2^l pixels of the page — still fits in half the smallest gap between two
-/// frames, each frame's half being its own extruded edge. Sampling a frame's edge at that level, with
-/// the filter's neighbour texel, then reads only that frame's pixels. A page whose frames touch gets
-/// level 0 alone; one frame, a full chain. Never more than `full`.
+/// How many mip levels the page may have before its sprites bleed into each other — `pages`' rule
+/// over the smallest gap between two frames, each frame's half of the gap being its own extruded
+/// edge. A page whose frames touch gets level 0 alone; one frame, a full chain.
 ///
 /// It assumes each frame's padding is its own extrusion, split evenly, as packers write it: the page's
 /// layout says where frames are, not what the gutter holds.
 pub fn countMipLevels(self: Layout, full: u32) u32 {
     var gap: ?u32 = null;
     for (self.frames, 0..) |a, i| for (self.frames[i + 1 ..]) |b| {
-        const between = separation(a, b);
+        const between = pages.separation(a.pageRect(), b.pageRect());
         gap = if (gap) |smallest| @min(smallest, between) else between;
     };
-    const smallest = gap orelse return full;
-    const half = smallest / 2;
-    if (half == 0) return 1;
-    return @min(full, std.math.log2_int(u32, half) + 1);
-}
-
-/// The gap between two frames' footprints in the page: along whichever axis separates them, 0 when
-/// they touch or overlap.
-fn separation(a: Frame, b: Frame) u32 {
-    const fa = a.pageFootprint();
-    const fb = b.pageFootprint();
-    const dx = gapBetween(a.frame.x, fa.w, b.frame.x, fb.w);
-    const dy = gapBetween(a.frame.y, fa.h, b.frame.y, fb.h);
-    return @max(dx, dy);
-}
-
-fn gapBetween(a_start: u32, a_len: u32, b_start: u32, b_len: u32) u32 {
-    if (b_start >= a_start + a_len) return b_start - (a_start + a_len);
-    if (a_start >= b_start + b_len) return a_start - (b_start + b_len);
-    return 0;
+    return pages.countMipLevels(gap, full);
 }
 
 /// An abridged but otherwise genuine Aseprite export: array frames, a trimmed frame, and the `meta`

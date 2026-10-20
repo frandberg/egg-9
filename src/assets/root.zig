@@ -27,6 +27,12 @@ pub const Tilemap = format.Tilemap;
 /// One entity's components without a place. Only the empty metadata; a prefab is a scene file of one
 /// entity, read by `engine.scene`.
 pub const prefab = format.prefab;
+/// How a font is baked: its registry metadata.
+pub const font = format.font;
+/// A baked font: glyphs in a distance-field page, with their metrics — format, parser and writer.
+pub const FontLayout = format.FontLayout;
+/// What every packed page shares — an atlas's and a font's.
+pub const pages = format.pages;
 
 pub const manifest_file_name = format.manifest_file_name;
 pub const max_source_bytes = format.max_source_bytes;
@@ -36,9 +42,9 @@ pub const MetaData = format.MetaData;
 pub const nameFromSourcePath = format.nameFromSourcePath;
 
 // `artifactPath` and its per-kind variants are deliberately *not* re-exported: nothing reaches
-// them through `asset`, and the build gets them from `format/` directly. `atlasPagePath` is, because
-// the runtime loader needs it to derive an atlas page from its layout's artifact path.
-pub const atlasPagePath = format.atlasPagePath;
+// them through `asset`, and the build gets them from `format/` directly. `pagePath` is, because the
+// runtime loader needs it to derive an atlas's or a font's page from its layout's artifact path.
+pub const pagePath = format.pagePath;
 
 pub const Handle = handle.Handle;
 pub const TextureHandle = handle.TextureHandle;
@@ -47,6 +53,7 @@ pub const AtlasHandle = handle.AtlasHandle;
 pub const SceneHandle = handle.SceneHandle;
 pub const TilemapHandle = handle.TilemapHandle;
 pub const PrefabHandle = handle.PrefabHandle;
+pub const FontHandle = handle.FontHandle;
 /// An authored entity's identity in a scene file. See `handle.zig`.
 pub const EntityUuid = handle.EntityUuid;
 

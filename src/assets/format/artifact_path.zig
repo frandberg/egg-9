@@ -22,6 +22,7 @@ pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_
         .scene => sceneArtifactPath(allocator, basename),
         .tilemap => tilemapArtifactPath(allocator, basename),
         .prefab => prefabArtifactPath(allocator, basename),
+        .font => fontArtifactPath(allocator, basename),
     };
 }
 
@@ -61,15 +62,35 @@ fn tilemapArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8
     return std.fs.path.join(allocator, &.{ "tilemaps", basename });
 }
 
-/// Where an atlas's page image sits, given the path of the layout that names it.
+/// The *layout* the baker writes, named for the source's stem — the artifact is not the TrueType file
+/// but what was baked from it. The page sits beside it, named by `fontPageName`.
+fn fontArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
+    const name = try std.fmt.allocPrint(allocator, "{s}.json", .{stem(basename)});
+    defer allocator.free(name);
+    return std.fs.path.join(allocator, &.{ "fonts", name });
+}
+
+/// The page image a font's source bakes to, as its layout names it: the source's stem, as a PNG. The
+/// build passes it to the baker, which writes it into the layout, so the layout and the file beside it
+/// agree by construction.
+pub fn fontPageName(allocator: std.mem.Allocator, source_path: []const u8) ![]u8 {
+    return std.fmt.allocPrint(allocator, "{s}.png", .{stem(std.fs.path.basename(source_path))});
+}
+
+fn stem(basename: []const u8) []const u8 {
+    const dot = std.mem.lastIndexOfScalar(u8, basename, '.') orelse basename.len;
+    return basename[0..dot];
+}
+
+/// Where a page image sits — an atlas's or a font's — given the path of the layout that names it.
 ///
-/// `meta.image` is relative to the directory holding the layout — the rule Spine documents and this
-/// family of formats follows — so the page keeps that relationship wherever the layout is. One
-/// definition because the rule has three callers that must agree: the build, which copies the page
-/// beside the layout artifact; the same build resolving the page's *source*; and the runtime
-/// loader, which derives the page from `Manifest.Entry.artifact_path`. It was written out twice
-/// before this existed.
-pub fn atlasPagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []const u8) ![]u8 {
+/// A page is relative to the directory holding its layout — the rule Spine documents and this family
+/// of formats follows — so the page keeps that relationship wherever the layout is. One definition
+/// because the rule has several callers that must agree: the build, which copies an atlas's page
+/// beside its layout artifact and resolves the page's *source*, and puts a baked font's page beside
+/// its layout; and the runtime loader, which derives either page from `Manifest.Entry.artifact_path`.
+/// It was written out twice before this existed, and was the atlas's alone until fonts.
+pub fn pagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []const u8) ![]u8 {
     const dir = std.fs.path.dirname(layout_path) orelse "";
     return std.fs.path.join(allocator, &.{ dir, image });
 }
@@ -101,6 +122,14 @@ test "artifact paths follow the per-kind scheme" {
     defer allocator.free(prefab);
     try std.testing.expectEqualStrings("prefabs/coin.json", prefab);
 
+    // A font's artifact is what was baked from it, named for the source's stem.
+    const font = try artifactPath(allocator, .font, "fonts/Inter-Regular.ttf");
+    defer allocator.free(font);
+    try std.testing.expectEqualStrings("fonts/Inter-Regular.json", font);
+    const font_page = try fontPageName(allocator, "fonts/Inter-Regular.ttf");
+    defer allocator.free(font_page);
+    try std.testing.expectEqualStrings("Inter-Regular.png", font_page);
+
     // Only the basename matters — nested source dirs collapse.
     const nested = try artifactPath(allocator, .texture, "a/b/c/deep.png");
     defer allocator.free(nested);
@@ -115,15 +144,15 @@ test "an already-compiled shader keeps its .spv name rather than gaining a secon
     try std.testing.expectEqualStrings("shaders/prebuilt.spv", path);
 }
 
-test "an atlas page resolves beside its layout" {
+test "a page resolves beside its layout" {
     const allocator = std.testing.allocator;
 
-    const nested = try atlasPagePath(allocator, "atlases/test_atlas.json", "test_atlas.png");
+    const nested = try pagePath(allocator, "atlases/test_atlas.json", "test_atlas.png");
     defer allocator.free(nested);
     try std.testing.expectEqualStrings("atlases/test_atlas.png", nested);
 
     // A layout with no directory component must not produce a leading separator.
-    const flat = try atlasPagePath(allocator, "test_atlas.json", "test_atlas.png");
+    const flat = try pagePath(allocator, "test_atlas.json", "test_atlas.png");
     defer allocator.free(flat);
     try std.testing.expectEqualStrings("test_atlas.png", flat);
 }

@@ -316,6 +316,11 @@ Key pieces:
   size, its `pixels_per_unit` and its `filter` (from its metadata), with `worldSize` — not the bare
   GPU handle it was, which left whatever drew a texture in the world to know its scale and sampling
   from somewhere else. An atlas carries both the same way.
+- `assets/Font.zig` — a loaded font: its distance-field page and its `asset.FontLayout`, with
+  `glyph(codepoint)` resolving a glyph's page pixels to texture coordinates and its plane to a box —
+  the conversion `Atlas` makes for sprites, here for the same reason. `Assets.loadFont`/`font` load
+  and reach it like an atlas: the page uploads on the transfer queue, `font` is `null` until resident,
+  and a GPU-less manager fails the load with `error.NeedsGpu`.
 - `assets/Atlas.zig` — a loaded atlas: the page texture plus its layout resolved into normalised
   rects. **This is where the format's pixels become texture coordinates**, because `src/assets/` is
   pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:

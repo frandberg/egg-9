@@ -6,6 +6,7 @@ const AtlasLayout = @import("AtlasLayout.zig");
 const scene = @import("scene.zig");
 const Tilemap = @import("Tilemap.zig");
 const prefab = @import("prefab.zig");
+const font = @import("font.zig");
 
 pub const Kind = enum {
     texture,
@@ -20,6 +21,9 @@ pub const Kind = enum {
     /// One entity's components without a place, which a scene's entities take theirs from: a scene
     /// file of one entity. Read by the app as bytes; see `prefab.zig`.
     prefab,
+    /// A TrueType face baked at build time into a distance-field page and its glyphs' metrics, in
+    /// `FontLayout.zig`'s format. One asset that owns its page, as an atlas does; see `font.zig`.
+    font,
 
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
@@ -37,4 +41,5 @@ pub const MetaData = union(Kind) {
     scene: scene.MetaData,
     tilemap: Tilemap.MetaData,
     prefab: prefab.MetaData,
+    font: font.MetaData,
 };

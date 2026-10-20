@@ -46,5 +46,17 @@
         "mipmaps": true
       }
     }
+  },
+  {
+    "name": "inter",
+    "uuid": "acdf4690-2b73-4a2d-9b77-de5bce45d1dc",
+    "source_path": "fonts/Inter-Regular.ttf",
+    "metadata": {
+      "font": {
+        "bake_size": 48,
+        "distance_range": 8,
+        "charset": "ascii"
+      }
+    }
   }
 ]

@@ -89,7 +89,7 @@ test "a scene the manifest does not name is not found" {
     try testing.expectEqual(null, manager.sceneBytes(unknown));
 }
 
-test "without a GPU, texture and atlas loads fail by name and nothing is resident" {
+test "without a GPU, texture, atlas and font loads fail by name and nothing is resident" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
@@ -102,11 +102,15 @@ test "without a GPU, texture and atlas loads fail by name and nothing is residen
     // Through the one `Assets` type every config shares: an error at the load, not a compile error.
     const texture: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_000000000011);
     const atlas: asset.AtlasHandle = .fromInt(0x00000000_0000_4000_8000_000000000012);
+    const font: asset.FontHandle = .fromInt(0x00000000_0000_4000_8000_000000000013);
     try testing.expectError(error.NeedsGpu, assets.loadTexture(texture));
     try testing.expectError(error.NeedsGpu, assets.loadAtlas(atlas));
+    try testing.expectError(error.NeedsGpu, assets.loadFont(font));
     try testing.expectError(error.NeedsGpu, assets.waitUntilResident(.{ .atlas = atlas }));
+    try testing.expectError(error.NeedsGpu, assets.waitUntilResident(.{ .font = font }));
     try testing.expectEqual(null, assets.texture(texture));
     try testing.expect(assets.atlas(atlas) == null);
+    try testing.expect(assets.font(font) == null);
     // A kind with no upload has nothing to wait for, with a GPU or without.
     try assets.loadTilemap(ground);
     defer assets.unload(.{ .tilemap = ground });

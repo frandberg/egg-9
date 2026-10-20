@@ -13,7 +13,7 @@ by relative path.
   not compile without them** — completing it anywhere else means handing out a broken module.
   `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
   resolves it by name the way a consumer would. Besides the modules an app links (`engine`,
-  `application`, `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler` and `asset_registry` the asset
+  `application`, `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler`, `asset_registry` and `asset_baker` the asset
   pipeline drives, and every test and benchmark root — they need `createModules`' private imports
   (`registry_ops`, `math`, `runtime_tests`, `asset_pipeline_tests`, `asset_set_tests`, `bench_physics`,
   `gpu_tests`). **Roots are built here; `build.zig` only wires steps to them.** The pipeline's
@@ -134,7 +134,8 @@ second artifact-path scheme.
     one, fails the step, naming the entities. The tool reads only the envelope and the tags
     (`asset.scene.readEntityTags`).
 - `addArtifacts` uses **plain build primitives, one per entry**: a shader is an
-  `addRunArtifact` of the compiler, a texture is an `addCopyFile` of the source. Both are cached
+  `addRunArtifact` of the compiler, a font one of the baker (`asset_baker font`, both its outputs
+  copied to their artifact paths), a texture an `addCopyFile` of the source. Both are cached
   per-artifact by the build system itself, so editing one shader recompiles that shader and
   nothing else. Resist wrapping these in a shared "create one artifact" routine — `Step.make`
   does no caching of its own (it just calls `makeFn`), so a custom step would mean hand-rolling
@@ -223,8 +224,9 @@ compile error: each is an invariant a copied line silently violates.
   and a macOS bundle could have been wrapped around a Linux executable. Both are now read through
   the exe, which also makes `install.zig`'s configure-time platform check and
   `vulkan/device/Loader.zig`'s compile-time `builtin.os.tag` the same value by construction.
-- **Build tools must be host-targeted.** `mr_glsl`, `asset_registry` (with its `clap`) and vulkan-zig's
-  generator are
+- **Build tools must be host-targeted.** `mr_glsl`, `asset_registry` and `asset_baker` (with their
+  `clap`, and the baker's `zigimg` and stb_truetype — shared host instances, `createHostModules`) and
+  vulkan-zig's generator are
   built with `b.graph.host`, not the app's `target`. They *run* during the build, so targeting the app's
   platform makes every cross-compile fail with "unable to execute binaries from the target" before
   any of your own code is compiled. This is easy to reintroduce by copying the surrounding

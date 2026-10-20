@@ -78,6 +78,9 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
     // `registry_ops` separately: a module's tests are not collected by a root that imports it, so
     // `asset_registry`'s step above does not reach the shared registry operations.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.registry_ops })).step);
+    // `asset_baker` for its packer. Host-targeted like the registry tool, and linking the C shim it
+    // bakes through; the bake itself is checked end to end by the pipeline's fixture font below.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_baker.root_module })).step);
     // `math` for `Vector`/`Matrix`/`Transform` — fourteen tests that nothing ran, since `math` was not
     // a root here and `engine` merely imports it. Exactly the trap the paragraph above describes, and it
     // needed the `test {}` block in `math/root.zig` too: a test step alone collected zero.

@@ -2,7 +2,7 @@
 //! or by whatever else runs it.
 //!
 //! Always present: loading files off disk has no platform constraint, so there is no config flag for
-//! it. **Textures and atlases need a GPU, and without one their loads fail with `error.NeedsGpu`** —
+//! it. **Textures, atlases and fonts need a GPU, and without one their loads fail with `error.NeedsGpu`** —
 //! a named error at the load, not a compile error and not a silent no-op:
 //! - Not a compile error any more. It was one, which made this type a function of the app's `Config`
 //!   — and with it everything that holds one: `AtlasSet`, `TilemapSet`, `Scene.loadAsset`,
@@ -49,6 +49,7 @@ const AtlasHandle = asset.AtlasHandle;
 const SceneHandle = asset.SceneHandle;
 const TilemapHandle = asset.TilemapHandle;
 pub const Atlas = @import("Atlas.zig");
+pub const Font = @import("Font.zig");
 pub const Texture = @import("Texture.zig");
 
 const Assets = @This();
@@ -95,6 +96,19 @@ pub fn loadAtlas(self: Assets, handle: AtlasHandle) !void {
 /// comment above.
 pub fn atlas(self: Assets, handle: AtlasHandle) ?Atlas {
     return self.vtab.atlas(self.ctx, handle);
+}
+
+/// Reads a font's layout and uploads its distance-field page. Counted, like `loadTexture`; the page
+/// is subject to the same residency rule, so `font` returns `null` until its copy is done. A font owns
+/// its page, as an atlas does. `error.NeedsGpu` in an app without a GPU.
+pub fn loadFont(self: Assets, handle: asset.FontHandle) !void {
+    return self.vtab.loadFont(self.ctx, handle);
+}
+
+/// The loaded font, or `null` until its page is resident. Never loads, never fails. Borrows the
+/// manager's layout, valid until the font is unloaded — resolve it per use, as an atlas.
+pub fn font(self: Assets, handle: asset.FontHandle) ?Font {
+    return self.vtab.font(self.ctx, handle);
 }
 
 /// Reads a shader's SPIR-V. Counted, like `loadTexture`. Works without a GPU — it touches no GPU.
@@ -180,6 +194,8 @@ pub const VTab = struct {
     waitUntilResident: *const fn (*anyopaque, Handle) anyerror!void,
     loadAtlas: *const fn (*anyopaque, AtlasHandle) anyerror!void,
     atlas: *const fn (*anyopaque, AtlasHandle) ?Atlas,
+    loadFont: *const fn (*anyopaque, asset.FontHandle) anyerror!void,
+    font: *const fn (*anyopaque, asset.FontHandle) ?Font,
     loadShader: *const fn (*anyopaque, ShaderHandle) anyerror!void,
     shaderCode: *const fn (*anyopaque, ShaderHandle) ?Gpu.Pipeline.ShaderCode,
     loadScene: *const fn (*anyopaque, SceneHandle) anyerror!void,

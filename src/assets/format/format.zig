@@ -18,8 +18,8 @@
 //! there with it; the build reaches those through `asset_registry` rather than by importing them.
 //!
 //! Formats only — *producing* artifacts is not here. The build system already has the right
-//! primitives for that (`addRunArtifact` for shaders, `addCopyFile` for textures, atlases, scenes and tilemaps), each cached
-//! per-artifact for free; see `build/assets/assets.zig`.
+//! primitives for that (`addRunArtifact` of a tool for shaders and fonts, `addCopyFile` for textures, atlases, scenes,
+//! tilemaps and prefabs), each cached per-artifact for free; see `build/assets/assets.zig`.
 
 const kind = @import("kind.zig");
 const spec = @import("spec.zig");
@@ -36,6 +36,12 @@ pub const scene = @import("scene.zig");
 pub const prefab = @import("prefab.zig");
 /// A grid of atlas sprites, with a palette and per-tile solidity.
 pub const Tilemap = @import("Tilemap.zig");
+/// How a font is baked: its registry metadata.
+pub const font = @import("font.zig");
+/// A baked font: its glyphs in a distance-field page, their advances and kerning, its vertical metrics.
+pub const FontLayout = @import("FontLayout.zig");
+/// What every packed page shares — an atlas's and a font's.
+pub const pages = @import("pages.zig");
 
 /// The generated manifest's filename, beside the artifacts it names. See `artifact_path.zig`.
 pub const manifest_file_name = artifact_path.manifest_file_name;
@@ -48,10 +54,11 @@ pub const MetaData = kind.MetaData;
 pub const AssetSpec = spec.AssetSpec;
 pub const nameFromSourcePath = spec.nameFromSourcePath;
 
-// Only the dispatcher and the atlas-page rule are exported. The per-kind variants are private to
+// Only the dispatcher and the page rules are exported. The per-kind variants are private to
 // `artifact_path.zig`, so `artifactPath` is literally the single way in.
 pub const artifactPath = artifact_path.artifactPath;
-pub const atlasPagePath = artifact_path.atlasPagePath;
+pub const pagePath = artifact_path.pagePath;
+pub const fontPageName = artifact_path.fontPageName;
 
 // Every file with tests, named. A `pub const` re-export does not make a file's tests collected — see
 // the root `CLAUDE.md` — so relying on `pub const AtlasLayout` would leave `AtlasLayout.zig` covered only by
@@ -66,4 +73,7 @@ test {
     _ = @import("prefab.zig");
     _ = @import("shader.zig");
     _ = @import("texture.zig");
+    _ = @import("font.zig");
+    _ = @import("FontLayout.zig");
+    _ = @import("pages.zig");
 }
