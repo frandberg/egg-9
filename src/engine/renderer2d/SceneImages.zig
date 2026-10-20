@@ -5,6 +5,7 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 
 const SceneImages = @This();
+const mask_format = @import("SpritePass.zig").mask_format;
 
 /// The images a 2D frame is drawn into before it is copied to the output: linear colour and depth,
 /// owned by `Renderer2D` and handed to each pass by value for the frame it draws.
@@ -16,6 +17,10 @@ const SceneImages = @This();
 /// change.
 color: Gpu.OffscreenTarget.Handle,
 depth: ?Gpu.OffscreenTarget.Handle,
+/// Where an unlit quad is on top (`SpritePass.mask_format`), which the post pass leaves out of the
+/// light. One byte a pixel, made with the colour whether or not a frame is lit, so lighting can come
+/// and go without remaking the scene.
+mask: Gpu.OffscreenTarget.Handle,
 size: math.Size2Du,
 
 /// What every pipeline drawing into the scene is built against. Fixed per renderer, so a resize
@@ -52,11 +57,15 @@ pub fn create(gpu: Gpu.Context, size: math.Size2Du, formats: Formats) !SceneImag
         .size = size,
         .format = .{ .depth = format },
     }) else null;
+    errdefer if (depth) |made| gpu.destroyOffscreenTarget(made);
 
-    return .{ .color = color, .depth = depth, .size = size };
+    const mask = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = mask_format }, .sampled = true });
+
+    return .{ .color = color, .depth = depth, .mask = mask, .size = size };
 }
 
 pub fn destroy(self: SceneImages, gpu: Gpu.Context) void {
+    gpu.destroyOffscreenTarget(self.mask);
     if (self.depth) |depth| gpu.destroyOffscreenTarget(depth);
     gpu.destroyOffscreenTarget(self.color);
 }

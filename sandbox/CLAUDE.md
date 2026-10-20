@@ -145,7 +145,8 @@ implements.
     solid tiles, physics' `tilemap_collider`, its cell size moving into the map files) and checked each
     time by a temporary patch that parsed and re-saved it: byte-identical. The scale and split
     migrations were also checked by the sandbox's 120-frame body probe, unchanged.
-    Edit it with the editor from here on.
+    Then once more, through a temporary parse-and-save, when sprites and text gained `unlit` — the
+    level and the prefabs, the one change each the new field. Edit it with the editor from here on.
 - **What the level's entities are for** — JSON has nowhere to say it, and several are fixtures, not
   decoration. All are on the one `platformer` page, so the whole level is one bound texture and one
   draw.

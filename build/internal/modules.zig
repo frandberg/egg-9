@@ -442,6 +442,9 @@ fn attachInternalShaders(
     engine.addAnonymousImport("batch_frag_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/batch.frag"), .fragment, "batch.frag.spv", &engine_includes),
     });
+    engine.addAnonymousImport("batch_lit_frag_shader", .{
+        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/batch_lit.frag"), .fragment, "batch_lit.frag.spv", &engine_includes),
+    });
     engine.addAnonymousImport("fullscreen_vert_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/fullscreen.vert"), .vertex, "fullscreen.vert.spv", &engine_includes),
     });

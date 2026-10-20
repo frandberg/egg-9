@@ -18,6 +18,8 @@ size: f32 = 1,
 /// The text's colour; an editor shows a picker for it, because it is a `Color`.
 color: math.Color = .white,
 alignment: layout.Alignment = .left,
+/// Out of the light: written at its own colour in a lit scene (`Renderer2D.Quad.unlit`).
+unlit: bool = false,
 
 /// Where `text.draw` and `text.buildQuads` should write this text for an entity at `transform`.
 pub fn placement(self: @This(), transform: Transform) Placement {
@@ -26,5 +28,6 @@ pub fn placement(self: @This(), transform: Transform) Placement {
         .size = self.size,
         .color = self.color,
         .alignment = self.alignment,
+        .unlit = self.unlit,
     };
 }

@@ -22,6 +22,7 @@ layout(push_constant) uniform Params {
   // Non-zero when lit: the scene is multiplied by the light image at `light_index`.
   uint lit;
   uint light_index;
+  uint mask_index;
 } params;
 
 // The scene target is linear 16-bit float, so this is where scene-referred values become
@@ -30,7 +31,10 @@ layout(push_constant) uniform Params {
 void main() {
   vec4 color = texture(sampler2D(u_textures[params.source_index], u_samplers[params.sampler_index]), v_texcoord);
   if (params.lit != 0u) {
-    color.rgb *= texture(sampler2D(u_textures[params.light_index], u_samplers[params.sampler_index]), v_texcoord).rgb;
+    // Lit by the light image, except where an unlit quad is on top: there the colour as drawn.
+    vec3 light = texture(sampler2D(u_textures[params.light_index], u_samplers[params.sampler_index]), v_texcoord).rgb;
+    float unlit = texture(sampler2D(u_textures[params.mask_index], u_samplers[params.sampler_index]), v_texcoord).r;
+    color.rgb *= mix(light, vec3(1.0), unlit);
   }
   color.rgb = tonemapped(color.rgb * params.exposure, params.tonemap);
   if (params.encode_srgb != 0u) {

@@ -12,8 +12,8 @@ struct Quad {
   // The transform's linear part as two columns: (axis_x.xy, axis_y.xy).
   vec4 axes;
   vec3 origin;
-  // Bits 0-27: the texture's index in the device's global table. Bit 28: the texel is a distance
-  // (a font's glyph). Bit 29: sample nearest. Bit 30: solid, no texture — the index is 0 and unread.
+  // Bits 0-26: the texture's index in the device's global table. Bit 27: unlit — the light does not
+  // reach it. Bit 28: the texel is a distance (a font's glyph). Bit 29: sample nearest. Bit 30: solid, no texture — the index is 0 and unread.
   // Bit 31: the source rect holds the sprite turned 90° clockwise. One word rather than four keeps the
   // record at 64 bytes.
   uint texture_and_flags;
@@ -50,7 +50,7 @@ const uint corner_of_vertex[6] = uint[](0, 1, 2, 2, 3, 0);
 // vertically mirrored — which a symmetric texture would hide.
 const vec2 corner_texcoords[4] = vec2[](vec2(0, 1), vec2(1, 1), vec2(1, 0), vec2(0, 0));
 
-const uint index_mask = 0x0FFFFFFFu;
+const uint index_mask = 0x07FFFFFFu;
 const uint rotated_bit = 0x80000000u;
 
 void main() {

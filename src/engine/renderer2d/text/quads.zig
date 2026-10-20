@@ -28,6 +28,8 @@ pub const Placement = struct {
     /// Written in the world, through the camera, or on the screen layer in the output's pixels
     /// (`Renderer2D.drawScreen`), where `size` is pixels to the em.
     layer: Layer = .world,
+    /// Out of the light, in a lit scene. The screen layer is never lit, so it means nothing there.
+    unlit: bool = false,
 
     pub const Layer = enum { world, screen };
 };
@@ -55,6 +57,7 @@ pub fn quadFor(page: core.Gpu.Texture.Handle, glyph: layout.Glyph, placement: Pl
         .filter = .linear,
         .sort_order = placement.sort_order,
         .coverage = .distance_field,
+        .unlit = placement.unlit,
     };
 }
 

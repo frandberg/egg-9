@@ -78,6 +78,7 @@ pub const Placement = struct {
     /// offset with it, which `Atlas.Sprite.transform` does because it scales the offset by this sign.
     scale: math.Vec2f = .{ .x = 1, .y = 1 },
     tint: math.Color = .white,
+    unlit: bool = false,
 };
 
 /// The quad that draws `sprite` from `page` at `placement`, at `pixels_per_unit` — its atlas's scale.
@@ -105,6 +106,7 @@ pub fn quadFor(page: core.Gpu.Texture.Handle, pixels_per_unit: f32, sprite: core
         .source = sprite.uv,
         .source_rotated = sprite.rotated,
         .tint = placement.tint,
+        .unlit = placement.unlit,
     };
 }
 

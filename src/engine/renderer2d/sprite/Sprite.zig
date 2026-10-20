@@ -11,6 +11,9 @@ ref: SpriteRef,
 /// Multiplied with the sprite's texels; an editor shows a colour picker for it, because it is a
 /// `Color`.
 tint: math.Color = .white,
+/// Out of the light: drawn at its own colour in a lit scene, as a glow or a lamp is
+/// (`Renderer2D.Quad.unlit`).
+unlit: bool = false,
 
 /// Where `sprite.resolve` should draw this sprite for an entity at `transform`.
 pub fn placement(self: @This(), transform: Transform) Placement {
@@ -19,5 +22,6 @@ pub fn placement(self: @This(), transform: Transform) Placement {
         .rotation = transform.rotation,
         .scale = transform.scale,
         .tint = self.tint,
+        .unlit = self.unlit,
     };
 }

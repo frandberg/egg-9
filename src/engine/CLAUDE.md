@@ -1165,6 +1165,24 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   - Golden-tested on hand-derived probes: a light's centre and edge, beyond its radius the ambient
     alone, the clear lit too, and unlit the scene untouched — a light image not cleared to the
     ambient, no composite, the falloff ignored, a fixed radius, and lights drawn unlit each fail.
+- **An unlit quad keeps its colour in a lit scene** (`Quad.unlit`, and `unlit` on `Sprite` and
+  `Text`): a glow, a lamp, a sign. The sprite pass writes a second attachment into the scene, an r8
+  **unlit mask** (`SceneImages.mask`), under the same alpha blend as the colour — an unlit quad writes
+  1, a lit one 0 — so the mask follows coverage: an unlit quad covers what is beneath it, a lit quad in
+  front uncovers it. The post pass mixes `scene × light` toward `scene` by it.
+  - **A mask and not a second pass for unlit quads after the light**: drawn after, an unlit quad
+    behind a translucent lit one would land on top of it, and its depth would be rejected under the
+    transparent texels of anything nearer, since every texel writes depth.
+  - **Two fragment shaders sharing one body** (`shaders/sprite.glsl`): `batch_lit.frag` writes the
+    colour and the mask, `batch.frag` the colour alone for the screen layer, which has no mask — a
+    shader writing an output with no attachment is not something to rely on. The pipeline is chosen
+    by whether the target has a mask, cached per format set like the rest.
+  - The flag is bit 27 of the texture word, leaving the index 27 bits — still far past any device.
+  - **Debug lines are unlit** (`Lines`): a debug view is read, not seen at dusk.
+  - Adding `unlit` to the components migrated the sandbox's level and prefabs once, by parsing and
+    saving them; the change is the new field and nothing else. Golden-tested in a black ambient: a lit
+    quad black, an unlit one exactly its tint, a lit quad in front of it black again; ignoring the
+    mask, not writing it, not blending it by coverage and not packing the bit each fail.
 
 ## Live entities: `SlotMap`
 

@@ -382,6 +382,33 @@ test "a lit scene is its colour times the ambient plus what each light adds, and
     }
 }
 
+test "an unlit quad keeps its colour in the dark, and a lit quad in front of it does not" {
+    // A black ambient and no lights: everything lit is black, the clear included. A white quad on
+    // columns 0..7 (lit), the tint quad on 8..15 (unlit), and a white quad nearer than it on columns
+    // 12..15, rows 6..9 (lit). By hand: the lit quads and the clear (0, 0, 0); the unlit quad exactly
+    // its tint encoded once, (152, 109, 92); where the lit quad is in front of it, black again — the
+    // mask uncovered.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    renderer.environment = .{ .ambient = .{ .r = 0, .g = 0, .b = 0, .a = 1 } };
+    const tint = engine.math.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
+    try renderer.draw(.{ .transform = quad(-12, 0, 0.5, 8), .texture = null, .tint = .white });
+    try renderer.draw(.{ .transform = quad(-4, 0, 0.5, 8), .texture = null, .tint = tint, .unlit = true });
+    try renderer.draw(.{ .transform = quad(-2, 0, 0.2, 4), .texture = null, .tint = .white });
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 3, .row = 8, .rgba = .{ 0, 0, 0, 255 }, .what = "a lit quad in the dark" },
+        .{ .column = 9, .row = 8, .rgba = .{ 152, 109, 92, 255 }, .what = "the unlit quad, its tint" },
+        .{ .column = 13, .row = 8, .rgba = .{ 0, 0, 0, 255 }, .what = "a lit quad in front of the unlit one" },
+        .{ .column = 9, .row = 5, .rgba = .{ 152, 109, 92, 255 }, .what = "the unlit quad, above the lit one in front" },
+        .{ .column = 24, .row = 8, .rgba = .{ 0, 0, 0, 255 }, .what = "the clear, lit" },
+    });
+}
+
 const text_size = math.Size2Du{ .width = 128, .height = 48 };
 
 test "text is written in a baked font, each glyph where the layout puts it" {

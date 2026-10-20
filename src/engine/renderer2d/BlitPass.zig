@@ -48,6 +48,8 @@ const Params = extern struct {
     /// Non-zero when the scene is lit, and `light_index` the light image it is multiplied by.
     lit: u32,
     light_index: u32,
+    /// The scene's unlit mask: where it is 1 the light is not applied.
+    mask_index: u32,
 };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !BlitPass {
@@ -110,6 +112,7 @@ pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: render
         .tonemap = @backingInt(environment.tonemap),
         .lit = @intFromBool(light != null),
         .light_index = if (light) |image| try cmd_buffer.offscreenTextureIndex(image) else 0,
+        .mask_index = if (light != null) try cmd_buffer.offscreenTextureIndex(source.mask) else 0,
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
 
@@ -126,7 +129,7 @@ fn pipelineFor(self: *BlitPass, format: Gpu.Format.Color) !Gpu.Pipeline.Handle {
 }
 
 fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneImages, output: rendering.RenderTarget, light: ?Gpu.OffscreenTarget.Handle) !void {
-    const sampled_lit = [_]Gpu.OffscreenTarget.Handle{ source.color, light orelse source.color };
+    const sampled_lit = [_]Gpu.OffscreenTarget.Handle{ source.color, light orelse source.color, source.mask };
     try cmd_buffer.beginRenderPass(.{
         .color_attachments = &.{.{
             .target = output,

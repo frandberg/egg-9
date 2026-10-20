@@ -18,6 +18,9 @@ pub const Target = struct {
     color_format: Gpu.Format.Color,
     depth: ?rendering.RenderTarget = null,
     depth_format: ?Gpu.Format.Depth = null,
+    /// The scene's unlit mask (`mask_format`): where an unlit quad is on top, which the post pass
+    /// leaves out of the light. Only the scene has one.
+    mask: ?rendering.RenderTarget = null,
     size: math.Size2Du,
     /// The colour is display-referred and its format does not encode sRGB on write, so the shader
     /// encodes — an output that is not an sRGB format. Blending then happens on encoded values, the
@@ -31,7 +34,12 @@ pub const Target = struct {
 const Formats = struct {
     color: Gpu.Format.Color,
     depth: ?Gpu.Format.Depth,
+    /// A second attachment, the unlit mask, and the shader that writes it (`batch_lit.frag`).
+    mask: bool,
 };
+
+/// The unlit mask's format: one channel, 0 lit and 1 unlit, blended as coverage.
+pub const mask_format: Gpu.Format.Color = .r8_unorm;
 
 pub const Desc = struct {
     /// How many quads one frame may draw. Sizes the quad buffer, and grows on demand rather than
@@ -131,6 +139,10 @@ pub const Quad = struct {
     /// `tilemap.backdrop_sort_order` (−1), so a map is the backdrop to what stands at its depth.
     /// `i16`, as Unity's sorting order is: a handful of named bands, never a second depth.
     sort_order: i16 = 0,
+    /// Out of the light: drawn at its own colour in a lit scene, as a glow or a lamp is, the ambient
+    /// and the lights passing it by. It covers what is beneath it in the unlit mask as its colour
+    /// covers it, so a lit quad in front lights it again.
+    unlit: bool = false,
     /// What the texel says about the quad: its colour (`.texture`), or how far each point is from an
     /// edge (`.distance_field`, a font's glyph). A solid quad samples nothing, so ignores it.
     coverage: Coverage = .texture,
@@ -183,6 +195,7 @@ const QuadData = struct {
     tint: math.Color,
     filter: Gpu.Sampler.Filter = .linear,
     coverage: Quad.Coverage = .texture,
+    unlit: bool = false,
 };
 
 /// One quad as the vertex shader reads it — `Quad` in `batch.vert`, in std430 layout.
@@ -208,7 +221,8 @@ const GpuQuad = extern struct {
     source: [4]f32,
     tint: [4]f32,
 
-    const index_mask: u32 = (1 << 28) - 1;
+    const index_mask: u32 = (1 << 27) - 1;
+    const unlit_bit: u32 = 1 << 27;
     const distance_bit: u32 = 1 << 28;
     const nearest_bit: u32 = 1 << 29;
     const solid_bit: u32 = 1 << 30;
@@ -321,6 +335,7 @@ pub fn draw(self: *SpritePass, quad: Quad) !void {
             .tint = quad.tint,
             .filter = quad.filter,
             .coverage = quad.coverage,
+            .unlit = quad.unlit,
         },
     });
 }
@@ -403,7 +418,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
     if (self.order.items.len > self.max_quads) try self.grow(@intCast(self.order.items.len));
 
     const cmd_buffer = try frame.commandBuffer();
-    const pipeline = try self.findPipeline(.{ .color = target.color_format, .depth = target.depth_format });
+    const pipeline = try self.findPipeline(.{ .color = target.color_format, .depth = target.depth_format, .mask = target.mask != null });
 
     self.beginRenderPass(cmd_buffer, target) catch |err| switch (err) {
         // Drawing onto a surface whose swapchain went out of date mid-resize, as the blit absorbs:
@@ -486,6 +501,7 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32) GpuQuad {
             (if (texture_index == null) GpuQuad.solid_bit else 0) |
             (if (quad_data.filter == .nearest) GpuQuad.nearest_bit else 0) |
             (if (quad_data.coverage == .distance_field) GpuQuad.distance_bit else 0) |
+            (if (quad_data.unlit) GpuQuad.unlit_bit else 0) |
             (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
         .tint = .{ tint.r, tint.g, tint.b, tint.a },
@@ -502,13 +518,14 @@ fn findPipeline(self: *SpritePass, formats: Formats) !Gpu.Pipeline.Handle {
 }
 
 fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target) !void {
-    const color_attachment = rendering.RenderPass.ColorAttachment{
-        .target = target.color,
-        .clear_value = self.clear_color,
+    const attachments = [_]rendering.RenderPass.ColorAttachment{
+        .{ .target = target.color, .clear_value = self.clear_color },
+        // Everything lit until an unlit quad covers it: the background beneath is lit too.
+        .{ .target = target.mask orelse target.color, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } },
     };
 
     const desc = rendering.RenderPass.Desc{
-        .color_attachments = &.{color_attachment},
+        .color_attachments = if (target.mask != null) &attachments else attachments[0..1],
         .depth_stencil_attachment = if (target.depth) |depth| .{
             .target = depth,
         } else null,
@@ -560,7 +577,10 @@ fn createPipeline(
     pipeline_layout: Gpu.PipelineLayout.Handle,
 ) !Gpu.Pipeline.Handle {
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
-    const fragment_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_frag_shader")));
+    const fragment_shader_code: []const u32 = if (formats.mask)
+        @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_lit_frag_shader")))
+    else
+        @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_frag_shader")));
 
     const vertex_shader = Gpu.Pipeline.ShaderCode{
         .code = vertex_shader_code,
@@ -577,9 +597,10 @@ fn createPipeline(
     const color_format = formats.color;
     const depth_format = formats.depth;
 
+    const color_formats = [_]Gpu.Format.Color{ color_format, mask_format };
     const desc = Gpu.Pipeline.GraphicsDesc{
         .layout = pipeline_layout,
-        .color_formats = &.{color_format},
+        .color_formats = if (formats.mask) &color_formats else color_formats[0..1],
         .depth_format = depth_format,
         // `.less_or_equal`, not the `.less` default. Quads are drawn farthest first, so a later
         // quad at the *same* depth is meant to paint over the earlier one — painter's algorithm.
@@ -851,8 +872,16 @@ test "a distance-field quad sets its own bit, apart from the index and every oth
     // With every other flag set too, each reads back alone.
     const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .coverage = .distance_field }, 5);
     try std.testing.expectEqual(@as(u32, 5) | GpuQuad.distance_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, all.texture_and_flags);
-    // The bit is the first above the index, and the index the shaders mask with ends below it.
-    try std.testing.expectEqual(GpuQuad.index_mask + 1, GpuQuad.distance_bit);
+    // The flag bits sit together above the index the shaders mask with, unlit lowest.
+    try std.testing.expectEqual(GpuQuad.index_mask + 1, GpuQuad.unlit_bit);
+    try std.testing.expectEqual(GpuQuad.unlit_bit << 1, GpuQuad.distance_bit);
+}
+
+test "an unlit quad sets its own bit, apart from the index and every other flag" {
+    const unlit = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .unlit = true }, GpuQuad.index_mask);
+    try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.unlit_bit, unlit.texture_and_flags);
+    const lit = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, GpuQuad.index_mask);
+    try std.testing.expectEqual(GpuQuad.index_mask, lit.texture_and_flags);
 }
 
 test "a rotated source sets the top bit of the texture word and leaves the index intact" {

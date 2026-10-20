@@ -75,6 +75,8 @@ fn lineQuad(from: Vec2f, to: Vec2f, style: Style, color: math.Color) Renderer2D.
         },
         .texture = null,
         .tint = color,
+        // A debug view is read, not seen in the scene's light: it stays its colour at dusk.
+        .unlit = true,
     };
 }
 
