@@ -1171,8 +1171,9 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
 - **Golden-tested in a real baked font**: Inter, from the fixture pipeline, written "egg-9" — white
   exactly inside the hyphen's bar, the clear exactly beside and above, and the reference
   (`references/text.png`) for the curves. A glyph centred from its plane's bottom fails the probe.
-- **Not built**: screen-space text (a HUD), which needs a layer apart from the world camera; wrapping
-  to a width; strings longer than a component holds; multi-channel fields for sharp corners at large
+- **Screen-space text is the same text on the screen layer** (`Placement.layer = .screen`, the
+  renderer's section): placed in the output's pixels, so a HUD needs nothing of its own.
+- **Not built**: wrapping to a width; strings longer than a component holds; multi-channel fields for sharp corners at large
   sizes; shaping beyond pair kerning (ligatures, right-to-left, combining marks).
 
 ## Light: `renderer2d/light/`
