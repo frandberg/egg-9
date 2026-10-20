@@ -21,6 +21,8 @@ struct Quad {
   // The source rect in texture space: origin (u, v of its top-left) and size.
   vec4 source;
   vec4 tint;
+  // The normal map's global index, or `no_normal_map` (`quad_flags.glsl`) for a quad lit flat.
+  uint normal_index;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Quads {
@@ -39,14 +41,23 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) out vec2 out_texcoord;
 layout(location = 1) out flat uint out_texture_index;
 layout(location = 2) out vec4 out_color;
-// The flag bits above the index, for the fragment stage (`sprite.glsl`) to read all but `rotated`.
+// The flag bits above the index, for the fragment stage (`sprite.glsl`) to read.
 layout(location = 3) out flat uint out_flags;
+layout(location = 4) out flat uint out_normal_index;
+// The quad's own x and y in the world, unit length — what a normal-mapped texel's normal is turned
+// into the world by, with the quad's turn and any flip in their signs.
+layout(location = 5) out flat vec4 out_axes;
 
 // Where each corner samples within the source rect, as fractions of its size from its top-left. V runs
 // opposite to Y: texel (0,0) is the image's top-left, and with +y up the quad's *top* corners (2, 3)
 // are the ones at +0.5, so they take the rect's top edge. Swap these and every sprite renders
 // vertically mirrored — which a symmetric texture would hide.
 const vec2 corner_texcoords[4] = vec2[](vec2(0, 1), vec2(1, 1), vec2(1, 0), vec2(0, 0));
+
+vec2 normalizeOrZero(vec2 v) {
+  float length_squared = dot(v, v);
+  return length_squared > 0.0 ? v * inversesqrt(length_squared) : vec2(0.0);
+}
 
 void main() {
   uint quad_index = findQuadOfVertex();
@@ -68,6 +79,8 @@ void main() {
   out_texcoord = quad.source.xy + quad.source.zw * corner_texcoords[sample_corner];
   out_texture_index = quad.texture_and_flags & index_mask;
   out_flags = quad.texture_and_flags & ~index_mask;
+  out_normal_index = quad.normal_index;
+  out_axes = vec4(normalizeOrZero(quad.axes.xy), normalizeOrZero(quad.axes.zw));
   out_color = quad.tint;
   gl_Position = push_constants.view_projection * vec4(world, 1.0);
 }

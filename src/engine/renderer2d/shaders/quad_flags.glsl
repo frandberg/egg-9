@@ -12,3 +12,5 @@ const uint nearest_bit = 0x20000000u;
 const uint solid_bit = 0x40000000u;
 // The source rect holds the sprite turned 90° clockwise.
 const uint rotated_bit = 0x80000000u;
+// `GpuQuad.normal_index` for a quad with no normal map, lit flat.
+const uint no_normal_map = 0xFFFFFFFFu;

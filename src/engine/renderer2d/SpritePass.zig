@@ -20,9 +20,8 @@ pub const Target = struct {
     color_format: Gpu.Format.Color,
     depth: ?rendering.RenderTarget = null,
     depth_format: ?Gpu.Format.Depth = null,
-    /// The scene's unlit mask (`mask_format`): where an unlit quad is on top, which the post pass
-    /// leaves out of the light. Only the scene has one.
-    mask: ?rendering.RenderTarget = null,
+    /// What the light is shaded by, which only the scene has. See `Lit`.
+    lit: ?Lit = null,
     size: math.Size2Du,
     /// The colour is display-referred and its format does not encode sRGB on write, so the shader
     /// encodes — an output that is not an sRGB format. Blending then happens on encoded values, the
@@ -31,25 +30,42 @@ pub const Target = struct {
     encode_srgb: bool = false,
 };
 
+/// The scene's attachments beside its colour, written under the same alpha blend so they follow
+/// coverage as the colour does — the top surface wins, a translucent edge mixes.
+pub const Lit = struct {
+    /// The unlit mask (`mask_format`): where an unlit quad is on top, which the post pass leaves out
+    /// of the light.
+    mask: rendering.RenderTarget,
+    /// The normal buffer (`normals_format`): each pixel's surface normal in the world, `rg` its x and
+    /// y as `0..1` for `-1..1`, `b` how much of it is a normal-mapped quad's (1) rather than a flat
+    /// one's (0) — what the light pass shades by (`LightPass`).
+    normals: rendering.RenderTarget,
+};
+
 /// What a pipeline is built for: its attachments' formats. One pipeline per set the pass has drawn
 /// to, made the first time — the scene's, an output's.
 const Formats = struct {
     color: Gpu.Format.Color,
     depth: ?Gpu.Format.Depth,
-    /// A second attachment, the unlit mask, and the shader that writes it (`batch_lit.frag`).
-    mask: bool,
+    /// The mask and the normal buffer beside the colour (`Lit`), and the shader that writes them
+    /// (`batch_lit.frag`).
+    lit: bool,
 };
 
 /// The unlit mask's format: one channel, 0 lit and 1 unlit, blended as coverage.
 pub const mask_format: Gpu.Format.Color = .r8_unorm;
+/// The normal buffer's format: eight bits a channel is ample for a direction a light is shaded by.
+pub const normals_format: Gpu.Format.Color = .r8g8b8a8_unorm;
+/// What the normal buffer is cleared to: no normal at all, weight 0 — what a flat quad writes too.
+const flat_normal: [4]f32 = .{ 0.5, 0.5, 0, 0 };
 
 pub const Desc = struct {
     /// How many quads one frame may draw. Sizes the quad buffer, and grows on demand rather than
     /// capping — see `grow`.
     ///
-    /// A quad costs 64 B (`@sizeOf(GpuQuad)`), and the buffer is *dynamic*, so that multiplies by
-    /// `VulkanConfig.max_frames_in_flight`: 1024 quads is 192 KB at the default depth of 3, 100k quads
-    /// is 19 MB. Growth is amortised doubling, so this is a starting point rather than a limit.
+    /// A quad costs 80 B (`@sizeOf(GpuQuad)`), and the buffer is *dynamic*, so that multiplies by
+    /// `VulkanConfig.max_frames_in_flight`: 1024 quads is 240 KB at the default depth of 3, 100k quads
+    /// is 24 MB. Growth is amortised doubling, so this is a starting point rather than a limit.
     max_quads: u32 = 1024,
     /// What the colour attachment is cleared to, or `null` to keep what an earlier pass drew there —
     /// a background, say. Depth is always cleared: this is the pass that uses it.
@@ -148,6 +164,12 @@ pub const Quad = struct {
     /// What the texel says about the quad: its colour (`.texture`), or how far each point is from an
     /// edge (`.distance_field`, a font's glyph). A solid quad samples nothing, so ignores it.
     coverage: Coverage = .texture,
+    /// The texture's normal map, sampled where the texture is — an atlas's normal page
+    /// (`Assets.Atlas.normal_page`), which `sprite.resolve` copies here — or `null` for a quad lit
+    /// flat, as every quad was before. Its texels are normals in the texture's own frame, x right and
+    /// y up in the image; the pass turns them into the world with the quad, turned, flipped and, for a
+    /// `source_rotated` sprite, turned back with its texcoords.
+    normal_map: ?Gpu.Texture.Handle = null,
 
     pub const Coverage = enum {
         /// The texel is a colour, multiplied by `tint`.
@@ -185,6 +207,8 @@ const Draw = struct {
     /// Resolved to a table slot by `render`, not here: `draw` is a plain append with no device
     /// interaction, which is also what keeps the ordering and culling logic testable without a GPU.
     texture: ?Gpu.Texture.Handle,
+    /// Resolved with `texture`, for the same reason.
+    normal_map: ?Gpu.Texture.Handle,
     quad_data: QuadData,
 };
 
@@ -223,7 +247,13 @@ const GpuQuad = extern struct {
     /// `(u, v, width, height)` of the source rect, top-left origin.
     source: [4]f32,
     tint: [4]f32,
+    /// The normal map's index in the global table, or `no_normal_map` for a quad lit flat. A word
+    /// of its own, since the texture word has none to spare; the record grows to 80 B, five 16-byte
+    /// rows, for it.
+    normal_index: u32,
+    _padding: [3]u32 = .{ 0, 0, 0 },
 
+    const no_normal_map: u32 = std.math.maxInt(u32);
     const index_mask: u32 = (1 << 27) - 1;
     const unlit_bit: u32 = 1 << 27;
     const distance_bit: u32 = 1 << 28;
@@ -234,12 +264,13 @@ const GpuQuad = extern struct {
     comptime {
         // std430 offsets of `Quad` in `batch.vert`. A field reordered on one side only would draw
         // garbage with no error anywhere, so this is checked rather than trusted.
-        std.debug.assert(@sizeOf(GpuQuad) == 64);
+        std.debug.assert(@sizeOf(GpuQuad) == 80);
         std.debug.assert(@offsetOf(GpuQuad, "axes") == 0);
         std.debug.assert(@offsetOf(GpuQuad, "origin") == 16);
         std.debug.assert(@offsetOf(GpuQuad, "texture_and_flags") == 28);
         std.debug.assert(@offsetOf(GpuQuad, "source") == 32);
         std.debug.assert(@offsetOf(GpuQuad, "tint") == 48);
+        std.debug.assert(@offsetOf(GpuQuad, "normal_index") == 64);
     }
 };
 
@@ -330,6 +361,7 @@ pub fn draw(self: *SpritePass, quad: Quad) !void {
         // which is this translation, so every vertex of this quad lands on exactly this z.
         .sort_key = .{ .depth = quad.transform.translation.z, .sort_order = quad.sort_order },
         .texture = quad.texture,
+        .normal_map = quad.normal_map,
         .quad_data = .{
             .transform = quad.transform,
             .source = quad.source,
@@ -420,7 +452,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
     try self.quads.reserve(self.gpu, @intCast(self.order.items.len));
 
     const cmd_buffer = try frame.commandBuffer();
-    const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, .{ .color = target.color_format, .depth = target.depth_format, .mask = target.mask != null }, self.pipeline_layout, createPipeline);
+    const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, .{ .color = target.color_format, .depth = target.depth_format, .lit = target.lit != null }, self.pipeline_layout, createPipeline);
 
     self.beginRenderPass(cmd_buffer, target) catch |err| switch (err) {
         // Drawing onto a surface whose swapchain went out of date mid-resize, as the post pass absorbs:
@@ -452,6 +484,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
         errdefer cmd_buffer.cancelBufferWrite(buffer_write);
 
         const textures = self.draws.items(.texture);
+        const normal_maps = self.draws.items(.normal_map);
 
         // Resolved here rather than in `draw`, so only the quads that survived culling cost a lookup —
         // and so `draw` stays free of device calls.
@@ -459,7 +492,8 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
             const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
             // The flags take the top five bits; a table that large is not a real configuration.
             if ((texture_index orelse 0) > GpuQuad.index_mask) return error.TextureIndexTooLarge;
-            const quad = packQuad(quad_data[draw_index], texture_index);
+            const normal_index: ?u32 = if (normal_maps[draw_index]) |normal_map| try self.gpu.textureIndex(normal_map) else null;
+            const quad = packQuad(quad_data[draw_index], texture_index, normal_index);
             const offset = slot * @sizeOf(GpuQuad);
             @memcpy(buffer_write.bytes[offset .. offset + @sizeOf(GpuQuad)], std.mem.asBytes(&quad));
         }
@@ -484,9 +518,9 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
 }
 
 /// One quad as `batch.vert` reads it. Everything per-vertex — the corners, the V flip, the rotated
-/// corner shift — happens in the shader; this is only the per-quad half. A `null` index is a solid
-/// quad.
-fn packQuad(quad_data: QuadData, texture_index: ?u32) GpuQuad {
+/// corner shift — happens in the shader; this is only the per-quad half. A `null` texture index is a
+/// solid quad; a `null` normal index, a quad lit flat.
+fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQuad {
     // `mat4` rather than re-deriving the linear part here, so this and every other consumer of the
     // transform (the camera's inverse, the culling bound's tests) agree on one definition of it.
     const matrix = quad_data.transform.mat4();
@@ -507,18 +541,22 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32) GpuQuad {
             (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
         .tint = .{ tint.r, tint.g, tint.b, tint.a },
+        .normal_index = normal_index orelse GpuQuad.no_normal_map,
     };
 }
 
 fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target) !void {
+    const lit = target.lit orelse Lit{ .mask = target.color, .normals = target.color };
     const attachments = [_]rendering.RenderPass.ColorAttachment{
         .{ .target = target.color, .clear_value = self.clear_color },
         // Everything lit until an unlit quad covers it: the background beneath is lit too.
-        .{ .target = target.mask orelse target.color, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } },
+        .{ .target = lit.mask, .clear_value = .{ .float = .{ 0, 0, 0, 0 } } },
+        // Flat until a normal-mapped quad covers it: the background beneath is flat too.
+        .{ .target = lit.normals, .clear_value = .{ .float = flat_normal } },
     };
 
     const desc = rendering.RenderPass.Desc{
-        .color_attachments = if (target.mask != null) &attachments else attachments[0..1],
+        .color_attachments = if (target.lit != null) &attachments else attachments[0..1],
         .depth_stencil_attachment = if (target.depth) |depth| .{
             .target = depth,
         } else null,
@@ -536,7 +574,7 @@ fn createPipeline(
     pipeline_layout: Gpu.PipelineLayout.Handle,
 ) !Gpu.Pipeline.Handle {
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
-    const fragment_shader_code: []const u32 = if (formats.mask)
+    const fragment_shader_code: []const u32 = if (formats.lit)
         @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_lit_frag_shader")))
     else
         @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_frag_shader")));
@@ -556,10 +594,10 @@ fn createPipeline(
     const color_format = formats.color;
     const depth_format = formats.depth;
 
-    const color_formats = [_]Gpu.Format.Color{ color_format, mask_format };
+    const color_formats = [_]Gpu.Format.Color{ color_format, mask_format, normals_format };
     const desc = Gpu.Pipeline.GraphicsDesc{
         .layout = pipeline_layout,
-        .color_formats = if (formats.mask) &color_formats else color_formats[0..1],
+        .color_formats = if (formats.lit) &color_formats else color_formats[0..1],
         .depth_format = depth_format,
         // `.less_or_equal`, not the `.less` default. Quads are drawn farthest first, so a later
         // quad at the *same* depth is meant to paint over the earlier one — painter's algorithm.
@@ -787,7 +825,7 @@ test "a packed quad carries the transform's linear part and translation as the s
         .source = null,
         .source_rotated = false,
         .tint = .white,
-    }, 7);
+    }, 7, null);
     // Turned a quarter anticlockwise: the local x axis now points up (scaled by 3), the local y axis
     // left (scaled by 5). `batch.vert` computes `axes.xy * x + axes.zw * y`.
     try std.testing.expectApproxEqAbs(@as(f32, 0), quad.axes[0], 1e-6);
@@ -807,29 +845,29 @@ test "the texture word keeps the index, the nearest, solid and rotated flags apa
         .source_rotated = true,
         .tint = .white,
         .filter = .nearest,
-    }, GpuQuad.index_mask);
+    }, GpuQuad.index_mask, null);
     // Both flags with the largest index: each reads back.
     try std.testing.expectEqual(GpuQuad.index_mask, quad.texture_and_flags & GpuQuad.index_mask);
     try std.testing.expect(quad.texture_and_flags & GpuQuad.nearest_bit != 0);
     try std.testing.expect(quad.texture_and_flags & GpuQuad.rotated_bit != 0);
     // One flag with a small index: it touches neither the index nor the other flag.
-    const nearest = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .filter = .nearest }, 3);
+    const nearest = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .filter = .nearest }, 3, null);
     try std.testing.expectEqual(@as(u32, 3), nearest.texture_and_flags & GpuQuad.index_mask);
     try std.testing.expect(nearest.texture_and_flags & GpuQuad.nearest_bit != 0);
     try std.testing.expectEqual(@as(u32, 0), nearest.texture_and_flags & GpuQuad.rotated_bit);
     // Linear is no flag at all.
-    const linear = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, 3);
+    const linear = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, 3, null);
     try std.testing.expectEqual(@as(u32, 3), linear.texture_and_flags);
     // No texture is the solid flag alone, over index 0, which the shader then never reads.
-    const solid = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest }, null);
+    const solid = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest }, null, null);
     try std.testing.expectEqual(GpuQuad.solid_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, solid.texture_and_flags);
 }
 
 test "a distance-field quad sets its own bit, apart from the index and every other flag" {
-    const field = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .distance_field }, GpuQuad.index_mask);
+    const field = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .distance_field }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.distance_bit, field.texture_and_flags);
     // With every other flag set too, each reads back alone.
-    const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .coverage = .distance_field }, 5);
+    const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .coverage = .distance_field }, 5, null);
     try std.testing.expectEqual(@as(u32, 5) | GpuQuad.distance_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, all.texture_and_flags);
 }
 
@@ -844,6 +882,7 @@ test "the texture word's bits are the ones the shaders read" {
         .{ "nearest_bit", GpuQuad.nearest_bit },
         .{ "solid_bit", GpuQuad.solid_bit },
         .{ "rotated_bit", GpuQuad.rotated_bit },
+        .{ "no_normal_map", GpuQuad.no_normal_map },
     };
     inline for (bits) |bit| {
         const declared = "const uint " ++ bit[0] ++ " = 0x";
@@ -853,10 +892,19 @@ test "the texture word's bits are the ones the shaders read" {
 }
 
 test "an unlit quad sets its own bit, apart from the index and every other flag" {
-    const unlit = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .unlit = true }, GpuQuad.index_mask);
+    const unlit = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .unlit = true }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.unlit_bit, unlit.texture_and_flags);
-    const lit = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, GpuQuad.index_mask);
+    const lit = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask, lit.texture_and_flags);
+}
+
+test "a normal map's index has a word of its own, and none is the sentinel the shaders read" {
+    const mapped = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest }, 5, 9);
+    try std.testing.expectEqual(@as(u32, 9), mapped.normal_index);
+    // The texture word is untouched by it.
+    try std.testing.expectEqual(@as(u32, 5) | GpuQuad.nearest_bit | GpuQuad.rotated_bit, mapped.texture_and_flags);
+    const flat = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, 5, null);
+    try std.testing.expectEqual(GpuQuad.no_normal_map, flat.normal_index);
 }
 
 test "a rotated source sets the top bit of the texture word and leaves the index intact" {
@@ -865,7 +913,7 @@ test "a rotated source sets the top bit of the texture word and leaves the index
         .source = .{ .origin = .{ .x = 0.25, .y = 0.5 }, .size = .{ .width = 0.125, .height = 0.0625 } },
         .source_rotated = true,
         .tint = .{ .r = 0.5, .g = 0.25, .b = 1, .a = 0.75 },
-    }, 4095);
+    }, 4095, null);
     try std.testing.expectEqual(@as(u32, 4095) | GpuQuad.rotated_bit, quad.texture_and_flags);
     try std.testing.expectEqual(@as(u32, 4095), quad.texture_and_flags & ~GpuQuad.rotated_bit);
     try std.testing.expectEqual([4]f32{ 0.25, 0.5, 0.125, 0.0625 }, quad.source);

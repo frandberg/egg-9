@@ -62,8 +62,10 @@ pub fn lookupAnimation(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimatio
 
 fn resolveSprite(atlas: core.Assets.Atlas, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
     var quad = makeQuad(atlas.page, atlas.pixels_per_unit, sprite, placement);
-    // The atlas's own filter (`atlas.MetaData.filter`): every program samples its art alike.
+    // The atlas's own filter (`atlas.MetaData.filter`): every program samples its art alike. Its
+    // normal page too, laid out as the page is, so the sprite is lit by it where its colour is.
     quad.filter = atlas.filter;
+    quad.normal_map = atlas.normal_page;
     return quad;
 }
 

@@ -6,6 +6,8 @@ layout(location = 1) in flat uint v_tex_index;
 layout(location = 2) in vec4 v_color;
 // `GpuQuad`'s flag bits, as `batch.vert` passes them (`quad_flags.glsl`).
 layout(location = 3) in flat uint v_flags;
+layout(location = 4) in flat uint v_normal_index;
+layout(location = 5) in flat vec4 v_axes;
 
 #include "quad_flags.glsl"
 
@@ -24,6 +26,23 @@ vec4 encoded(vec4 color) {
   return color;
 }
 
+uint findSamplerIndex() {
+  return (v_flags & nearest_bit) != 0u ? push_constants.nearest_sampler : push_constants.linear_sampler;
+}
+
+// What the normal buffer is written: the surface's normal in the world, x and y as 0..1 for -1..1, and
+// a weight of 1 — or, for a quad with no normal map, a solid quad or a glyph, a weight of 0, lit flat.
+// The alpha is the colour's coverage, so the normal blends as the colour does.
+vec4 shadeNormal(float coverage) {
+  if (v_normal_index == no_normal_map || (v_flags & (solid_bit | distance_bit)) != 0u) return vec4(0.5, 0.5, 0.0, coverage);
+  vec4 texel = texture(sampler2D(u_textures[nonuniformEXT(v_normal_index)], u_samplers[nonuniformEXT(findSamplerIndex())]), v_tex_coords);
+  vec2 local = texel.xy * 2.0 - 1.0;
+  // A sprite stored turned 90° clockwise has its normals turned with it: turn them back, anticlockwise.
+  if ((v_flags & rotated_bit) != 0u) local = vec2(-local.y, local.x);
+  vec2 world = v_axes.xy * local.x + v_axes.zw * local.y;
+  return vec4(world * 0.5 + 0.5, 1.0, coverage);
+}
+
 vec4 shadeSprite() {
   // A solid quad is its tint. Per primitive, so a 2x2 shading quad never mixes the two branches and
   // the sample below keeps its derivatives.
@@ -35,7 +54,7 @@ vec4 shadeSprite() {
   // invocation group and the wrong texture is sampled for some of them.
   // Which sampler is per quad too, so neighbouring fragments can pick different ones: non-uniform as
   // well.
-  uint sampler_index = (v_flags & nearest_bit) != 0u ? push_constants.nearest_sampler : push_constants.linear_sampler;
+  uint sampler_index = findSamplerIndex();
   vec4 texel = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), v_tex_coords);
   if ((v_flags & distance_bit) != 0u) {
     // A distance field (a font's glyph): red is the distance, 0.5 on the edge and more inside. The

@@ -193,7 +193,7 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         .color_format = self.formats.color,
         .depth = scene.depthTarget(),
         .depth_format = self.formats.depth,
-        .mask = .{ .offscreen = scene.mask },
+        .lit = .{ .mask = .{ .offscreen = scene.mask }, .normals = .{ .offscreen = scene.normals } },
         .size = scene.size,
     });
     // Lit, the scene is multiplied by a light image the post pass samples; unlit, there is none.

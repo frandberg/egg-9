@@ -6,6 +6,7 @@ const rendering = core.rendering;
 
 const SceneImages = @This();
 const mask_format = @import("SpritePass.zig").mask_format;
+const normals_format = @import("SpritePass.zig").normals_format;
 
 /// The images a 2D frame is drawn into before the post pass turns it into the output: linear colour,
 /// depth and the unlit mask, owned by `Renderer2D` and handed to each pass by value for the frame it
@@ -22,6 +23,10 @@ depth: ?Gpu.OffscreenTarget.Handle,
 /// light. One byte a pixel, made with the colour whether or not a frame is lit, so lighting can come
 /// and go without remaking the scene.
 mask: Gpu.OffscreenTarget.Handle,
+/// Each pixel's surface normal and how much of it is a normal-mapped quad's
+/// (`SpritePass.normals_format`, `SpritePass.Lit`), which the light pass shades by. Made with the colour
+/// as the mask is.
+normals: Gpu.OffscreenTarget.Handle,
 size: math.Size2Du,
 
 /// What every pipeline drawing into the scene is built against. Fixed per renderer, so a resize
@@ -44,8 +49,8 @@ pub const Formats = struct {
     depth: ?Gpu.Format.Depth = .d32_sfloat,
 };
 
-/// Colour and the mask always `sampled`: a scene's images exist to be read by the post pass; without
-/// that they would just be the output.
+/// Colour, the mask and the normals always `sampled`: a scene's images exist to be read by the passes
+/// after it; without that they would just be the output.
 pub fn create(gpu: Gpu.Context, size: math.Size2Du, formats: Formats) !SceneImages {
     const color = try gpu.createOffscreenTarget(.{
         .size = size,
@@ -61,11 +66,15 @@ pub fn create(gpu: Gpu.Context, size: math.Size2Du, formats: Formats) !SceneImag
     errdefer if (depth) |made| gpu.destroyOffscreenTarget(made);
 
     const mask = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = mask_format }, .sampled = true });
+    errdefer gpu.destroyOffscreenTarget(mask);
 
-    return .{ .color = color, .depth = depth, .mask = mask, .size = size };
+    const normals = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = normals_format }, .sampled = true });
+
+    return .{ .color = color, .depth = depth, .mask = mask, .normals = normals, .size = size };
 }
 
 pub fn destroy(self: SceneImages, gpu: Gpu.Context) void {
+    gpu.destroyOffscreenTarget(self.normals);
     gpu.destroyOffscreenTarget(self.mask);
     if (self.depth) |depth| gpu.destroyOffscreenTarget(depth);
     gpu.destroyOffscreenTarget(self.color);

@@ -196,7 +196,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   pixel-art atlas and a painted backdrop in one frame are each sampled as they were made. The pass
   owns a linear and a nearest sampler, both clamped, pushes both indices, and a flag in each quad's
   texture word picks one (`nonuniformEXT`, since neighbouring fragments may differ). Two indices
-  pushed and one bit per quad, not a sampler index per quad: the record stays 64 B and
+  pushed and one bit per quad, not a sampler index per quad: the record stays small and
   `max_samplers` is not capped by a bit field. The golden test's `"each quad is filtered as it asks,
   nearest and linear in one frame"` probes either side of a texel boundary on one quad of each, and
   fails with either sampler used for the whole frame.
@@ -229,7 +229,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     through a **GPU address** (`CommandBuffer.gpuAddress`, below), and `getBuffer` rejects a
     descriptor naming a dynamic buffer.
 - **Quads are pulled, not streamed as vertices.** No vertex or index buffer is bound: `render`
-  writes one 64-byte `GpuQuad` per surviving quad into a dynamic `.storage` buffer, pushes that
+  writes one 80-byte `GpuQuad` per surviving quad into a dynamic `.storage` buffer, pushes that
   buffer's address for the recording frame (`CommandBuffer.gpuAddress`) beside the view-projection,
   and draws `6 × n` vertices. `batch.vert` derives the quad from `gl_VertexIndex / 6`, the corner from
   a `{0,1,2,2,3,0}` table, and does the corner placement, the V flip and the rotated-corner shift that
@@ -241,7 +241,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     a value pushed with the draw: nothing is written ahead of the frame, nothing goes stale, and
     `grow` replacing the buffer needs no rebinding because the next frame simply asks again.
     `Features.buffer_device_address` is required for it, as `descriptor_indexing` is for the table.
-  - **What it bought: 64 B per quad instead of 184** (160 B of vertices plus 24 B of indices), and the
+  - **What it bought: 64 B per quad instead of 184** (160 B of vertices plus 24 B of indices; 80 B
+    since normal maps, below), and the
     static index buffer is gone along with its three hazards — the `u16` index type that silently
     capped the renderer at 16383 quads, the heap-allocated staging array the index upload needed, and
     the `flushUploads` every growth had to do before `destroyBuffer` would run. The vertex shader now
@@ -249,8 +250,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere, so it is
     pinned rather than trusted. **The flags ride in the texture word's top five bits** — unlit in bit
-    27, distance in 28, nearest in 29, solid in 30, rotated in 31 — which is what keeps the record at
-    64 B; `render` rejects a texture index that would reach them. 27 bits of index is still far past
+    27, distance in 28, nearest in 29, solid in 30, rotated in 31 — which is what kept the record at
+    64 B until a normal map needed a second index, a word of its own (`normal_index`, the record 80 B,
+    five 16-byte rows); `render` rejects a texture index that would reach them. 27 bits of index is still far past
     any device's table (the M4 Pro's limit is a million, 20 bits). The shaders read the same bits from
     `shaders/quad_flags.glsl`, and `"the texture word's bits are the ones the shaders read"` reads that
     header and compares, so a bit moved on one side alone fails a test rather than drawing the wrong
@@ -282,8 +284,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `render` doubles it when a frame submits more rather than returning `error.TooManyQuads`. `draw`
   already grows its own columns, so the cap was only ever about the GPU buffer. Measured: 100k quads
   renders from the 1024 default via growth, with no validation complaints — re-measured after the
-  move to pulling. Budget it — a quad is 64 B and the buffer is *dynamic*, so 100k quads is 19 MB at
-  a frame depth of 3 (it was 48 MB of vertices before).
+  move to pulling. Budget it — a quad is 80 B and the buffer is *dynamic*, so 100k quads is 24 MB at
+  a frame depth of 3 (it was 48 MB of vertices before, and 19 MB before normal maps).
   - **Seven `destroy*` calls wait for device idle; two do not, and the split is Vulkan's rule.**
     Anything a submitted command still refers to must outlive it, and with no deferred-destruction
     queue the only way to know is to wait: `destroyBuffer`, `destroyTexture`,
@@ -325,7 +327,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - The bound is the quad's transform's own (`math.Transform2D.bounds`, which was the private
     `quadBounds` here before `math` gained one rotation for every site), and ignores `source`: it moves
     texture coordinates, never geometry. It is the **exact** box around the turned quad, and never
-    smaller, which is the only safe direction — keeping an offscreen quad costs one 64-byte write,
+    smaller, which is the only safe direction — keeping an offscreen quad costs one 80-byte write,
     dropping a visible one leaves a hole. `Orthographic.worldBounds`
     makes the same trade and is derived from `world_matrix` rather than `visibleExtent` alone,
     since the camera's own scale lives in the transform. Tests project the bound's corners through
