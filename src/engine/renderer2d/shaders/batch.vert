@@ -49,7 +49,7 @@ const uint corner_of_vertex[6] = uint[](0, 1, 2, 2, 3, 0);
 // vertically mirrored — which a symmetric texture would hide.
 const vec2 corner_texcoords[4] = vec2[](vec2(0, 1), vec2(1, 1), vec2(1, 0), vec2(0, 0));
 
-const uint index_mask = 0x1FFFFFFFu;
+const uint index_mask = 0x0FFFFFFFu;
 const uint rotated_bit = 0x80000000u;
 
 void main() {

@@ -228,11 +228,23 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     does four multiply-adds per vertex that the CPU used to; that is free on any GPU.
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere, so it is
-    pinned rather than trusted. The flags ride in the texture word's top bits — nearest in bit 29,
-    solid in 30, rotated in 31 — which is what keeps the record at 64 B; `render` rejects a texture
-    index that would reach them. `"the texture word keeps the index, the nearest, solid and rotated
-    flags apart"` fails with the nearest bit moved into the index or onto the rotated bit, or the solid
-    bit not packed.
+    pinned rather than trusted. The flags ride in the texture word's top bits — distance in bit 28,
+    nearest in 29, solid in 30, rotated in 31 — which is what keeps the record at 64 B; `render`
+    rejects a texture index that would reach them. 28 bits of index is still far past any device's
+    table (the M4 Pro's limit is a million, 20 bits). `"the texture word keeps the index, the nearest,
+    solid and rotated flags apart"` fails with the nearest bit moved into the index or onto the rotated
+    bit, or the solid bit not packed; the distance bit has a test of its own.
+- **A quad's texel is a colour or a distance (`Quad.coverage`)** — `.distance_field` for a font's
+  glyph: red is the distance, 0.5 on the edge, and the quad is its tint where the distance is past
+  the edge. **The edge is spread over one screen pixel from the field's own gradient**
+  (`smoothstep` across `fwidth`-style derivatives in `batch.frag`), so it is equally sharp at any size
+  and needs no per-quad parameter — the alternative, a screen-pixel range pushed per quad from the
+  font's distance range and the draw's scale, would cost record bytes the 64 have none of. A flag
+  bit, not a second pipeline: the record and the draw are the sprite's, only the fragment's last
+  step differs, and a frame of text and sprites stays one draw in one depth order. Golden-tested on a
+  hand-made disc field (`"a distance-field quad is its tint inside the edge…"`): the tint inside and
+  the clear outside exactly, a pixel on the edge between; ignoring the bit and a hard threshold each
+  fail it.
 - **A quad with no texture is a solid quad of its tint** (`Quad.texture = null`, the solid bit;
   `batch.frag` returns the tint without sampling). Optional rather than defaulted, so a forgotten
   texture is not silently a white square, and no white texture has to be loaded to stand for "none".

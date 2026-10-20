@@ -227,6 +227,56 @@ test "a quad with no texture is its tint, exactly" {
     });
 }
 
+test "a distance-field quad is its tint inside the edge, nothing outside it, and between on it" {
+    // A 16x16 `r8_unorm` field of a disc centred on texel (7.5, 7.5), radius 5: a texel holds
+    // 128 + 32·(5 − r), clamped, r its centre's distance from the disc's — the baker's encoding, the
+    // edge at 128 and four texels of range each side. Drawn 1:1 on columns 0..15, rows 0..15 (the
+    // flat-filter helper's camera), so each pixel samples its texel's centre exactly:
+    // - pixel (7, 7), r = 0.71: 255, far inside, the gradient flat — exactly the tint, the scene's tint
+    //   probe's (0.314, 0.153, 0.107) encoded once, (152, 109, 92);
+    // - pixel (0, 0), r = 10.6: 0, far outside — exactly the clear colour, 0.1, (89, 89, 89);
+    // - pixel (12, 7), r = 5: 128, on the edge; its neighbours one pixel across read 96 and 160, so the
+    //   edge spans that pixel and the tint covers it about half: linear (0.21, 0.13, 0.10), around
+    //   (126, 100, 90) — checked as strictly between, since the exact share depends on how the device
+    //   forms its derivatives.
+    // Sampled as a colour instead, the centre is the red channel alone times the tint (152, 0, 0) and
+    // the corner opaque black: each probe fails.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const side = 16;
+    var bytes: [side * side]u8 = undefined;
+    for (0..side) |y| for (0..side) |x| {
+        const dx = @as(f32, @floatFromInt(x)) + 0.5 - 7.5;
+        const dy = @as(f32, @floatFromInt(y)) + 0.5 - 7.5;
+        const value = 128 + 32 * (5 - @sqrt(dx * dx + dy * dy));
+        bytes[y * side + x] = @intFromFloat(std.math.clamp(@round(value), 0, 255));
+    };
+    try std.testing.expectEqual(@as(u8, 128), bytes[7 * side + 12]);
+    const field = try gpu.createTexture(.{ .size = .{ .width = side, .height = side }, .format = .r8_unorm });
+    defer gpu.destroyTexture(field);
+    try gpu.uploadTextureSlice(field, .{ .width = side, .height = side }, &bytes);
+    try Fixtures.waitForUploads(gpu);
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const tint = engine.math.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
+    try renderer.draw(.{ .transform = quad(-8, 0, 0.5, side), .texture = field, .tint = tint, .coverage = .distance_field });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 7, .row = 7, .rgba = .{ 152, 109, 92, 255 }, .what = "inside the edge, the tint" },
+        .{ .column = 0, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "outside the edge, the clear" },
+    });
+    const edge = pixels[(7 * filter_size.width + 12) * 4 ..][0..4];
+    if (!(edge[0] > 89 + 10 and edge[0] < 152 - 10 and edge[1] > 89 + 3 and edge[1] < 109 - 3)) {
+        std.debug.print("on the edge at (12, 7): got {any}, expected between the clear and the tint\n", .{edge.*});
+        return error.ProbeMismatch;
+    }
+}
+
 /// The filtering tests' output: two 16x16 texel pairs side by side.
 const filter_size = math.Size2Du{ .width = 32, .height = 16 };
 

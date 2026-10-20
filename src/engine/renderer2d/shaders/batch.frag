@@ -10,6 +10,7 @@ layout(location = 2) in vec4 v_color;
 // `GpuQuad`'s flag bits, as `batch.vert` passes them.
 layout(location = 3) in flat uint v_flags;
 
+const uint distance_bit = 0x10000000u;
 const uint nearest_bit = 0x20000000u;
 const uint solid_bit = 0x40000000u;
 
@@ -35,5 +36,18 @@ void main() {
   // Which sampler is per quad too, so neighbouring fragments can pick different ones: non-uniform as
   // well.
   uint sampler_index = (v_flags & nearest_bit) != 0u ? push_constants.nearest_sampler : push_constants.linear_sampler;
-  frag_color = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), v_tex_coords) * v_color;
+  vec4 texel = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), v_tex_coords);
+  if ((v_flags & distance_bit) != 0u) {
+    // A distance field (a font's glyph): red is the distance, 0.5 on the edge and more inside. The
+    // edge is spread over one screen pixel — `width` is half of how far the distance moves across a
+    // pixel, from its screen-space gradient — so it is equally sharp at any size the quad is drawn.
+    // Where the field is flat (far inside or out) the gradient is zero, and a floor keeps
+    // `smoothstep`'s edges apart, which it needs to be defined.
+    float distance = texel.r;
+    float width = max(0.5 * length(vec2(dFdx(distance), dFdy(distance))), 1e-4);
+    float coverage = smoothstep(0.5 - width, 0.5 + width, distance);
+    frag_color = vec4(v_color.rgb, v_color.a * coverage);
+    return;
+  }
+  frag_color = texel * v_color;
 }

@@ -109,6 +109,19 @@ pub const Quad = struct {
     /// `tilemap.backdrop_sort_order` (−1), so a map is the backdrop to what stands at its depth.
     /// `i16`, as Unity's sorting order is: a handful of named bands, never a second depth.
     sort_order: i16 = 0,
+    /// What the texel says about the quad: its colour (`.texture`), or how far each point is from an
+    /// edge (`.distance_field`, a font's glyph). A solid quad samples nothing, so ignores it.
+    coverage: Coverage = .texture,
+
+    pub const Coverage = enum {
+        /// The texel is a colour, multiplied by `tint`.
+        texture,
+        /// The texel's red is a distance, 0.5 on an edge and more inside — a font's page
+        /// (`asset.FontLayout`). The quad is `tint` where the distance is past the edge, edged over one
+        /// screen pixel by how fast the distance changes there, so it stays crisp at any size it is
+        /// drawn at. Sample it `.linear`: the edge is found between texels.
+        distance_field,
+    };
 };
 
 /// What the sort reads, and nothing else: farthest first, then lowest `sort_order`.
@@ -147,6 +160,7 @@ const QuadData = struct {
     source_rotated: bool,
     tint: math.Color,
     filter: Gpu.Sampler.Filter = .linear,
+    coverage: Quad.Coverage = .texture,
 };
 
 /// One quad as the vertex shader reads it — `Quad` in `batch.vert`, in std430 layout.
@@ -162,15 +176,18 @@ const GpuQuad = extern struct {
     /// Columns 0 and 1 of `Transform2D.mat4`, xy only: `(axis_x.x, axis_x.y, axis_y.x, axis_y.y)`.
     axes: [4]f32,
     origin: [3]f32,
-    /// The table index in the low bits (`index_mask`), `nearest_bit` for a quad sampled nearest,
-    /// `solid_bit` for one that samples nothing (index 0, unread), and `rotated_bit` for a source rect
-    /// holding the sprite turned clockwise.
+    /// The table index in the low bits (`index_mask`), `distance_bit` for a texel that is a distance
+    /// (`Quad.Coverage.distance_field`), `nearest_bit` for a quad sampled nearest, `solid_bit` for one
+    /// that samples nothing (index 0, unread), and `rotated_bit` for a source rect holding the sprite
+    /// turned clockwise. 28 bits of index is far beyond any device's table: the M4 Pro's
+    /// update-after-bind limit is a million, 20 bits.
     texture_and_flags: u32,
     /// `(u, v, width, height)` of the source rect, top-left origin.
     source: [4]f32,
     tint: [4]f32,
 
-    const index_mask: u32 = (1 << 29) - 1;
+    const index_mask: u32 = (1 << 28) - 1;
+    const distance_bit: u32 = 1 << 28;
     const nearest_bit: u32 = 1 << 29;
     const solid_bit: u32 = 1 << 30;
     const rotated_bit: u32 = 1 << 31;
@@ -281,6 +298,7 @@ pub fn draw(self: *SpritePass, quad: Quad) !void {
             .source_rotated = quad.source_rotated,
             .tint = quad.tint,
             .filter = quad.filter,
+            .coverage = quad.coverage,
         },
     });
 }
@@ -396,7 +414,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
         // and so `draw` stays free of device calls.
         for (self.order.items, 0..) |draw_index, slot| {
             const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
-            // The flags take the top three bits; a table that large is not a real configuration.
+            // The flags take the top four bits; a table that large is not a real configuration.
             if ((texture_index orelse 0) > GpuQuad.index_mask) return error.TextureIndexTooLarge;
             const quad = packQuad(quad_data[draw_index], texture_index);
             const offset = slot * @sizeOf(GpuQuad);
@@ -440,6 +458,7 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32) GpuQuad {
         .texture_and_flags = (texture_index orelse 0) |
             (if (texture_index == null) GpuQuad.solid_bit else 0) |
             (if (quad_data.filter == .nearest) GpuQuad.nearest_bit else 0) |
+            (if (quad_data.coverage == .distance_field) GpuQuad.distance_bit else 0) |
             (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
         .tint = .{ tint.r, tint.g, tint.b, tint.a },
@@ -788,6 +807,16 @@ test "the texture word keeps the index, the nearest, solid and rotated flags apa
     // No texture is the solid flag alone, over index 0, which the shader then never reads.
     const solid = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest }, null);
     try std.testing.expectEqual(GpuQuad.solid_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, solid.texture_and_flags);
+}
+
+test "a distance-field quad sets its own bit, apart from the index and every other flag" {
+    const field = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .distance_field }, GpuQuad.index_mask);
+    try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.distance_bit, field.texture_and_flags);
+    // With every other flag set too, each reads back alone.
+    const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .coverage = .distance_field }, 5);
+    try std.testing.expectEqual(@as(u32, 5) | GpuQuad.distance_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, all.texture_and_flags);
+    // The bit is the first above the index, and the index the shaders mask with ends below it.
+    try std.testing.expectEqual(GpuQuad.index_mask + 1, GpuQuad.distance_bit);
 }
 
 test "a rotated source sets the top bit of the texture word and leaves the index intact" {
