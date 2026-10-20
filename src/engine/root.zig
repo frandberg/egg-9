@@ -6,7 +6,7 @@
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`;
 //! - **one entry per engine system**, each its directory's namespace or the one type it exists for —
-//!   `AssetSet`, `camera`, `renderer2d`, `scene`, `physics`.
+//!   `AssetSet`, `camera`, `renderer2d`, `entities`, `scene`, `physics`.
 //!
 //! One spelling per thing: a colour is `math.Color`, a frame `rendering.Frame`, a live-entity map
 //! `utils.SlotMap`. The root used to restate those flat beside their namespaces, and carried
@@ -75,10 +75,11 @@ pub const camera = @import("camera/camera.zig");
 /// file would be `renderer2d.zig` beside `Renderer2D.zig`, which a case-insensitive disk takes for the
 /// same file.
 pub const renderer2d = struct {
-    /// The renderer: background layers, then depth-sorted sprites, into scene images it owns, copied
-    /// to whatever output `render` is handed.
+    /// The renderer: background layers, then depth-sorted sprites, into scene images it owns; lit,
+    /// bloomed and tonemapped onto whatever output `render` is handed; a screen layer over that.
     pub const Renderer2D = @import("renderer2d/Renderer2D.zig");
-    /// Sprites: the `Sprite` component, `SpriteRef`, and turning one into a quad.
+    /// Sprites: the `Sprite` component, `SpriteRef`, turning one into a quad, and animation — the
+    /// `SpriteAnimation` component and the `Playback` clock.
     pub const sprite = @import("renderer2d/sprite/sprites.zig");
     /// Tilemaps, drawn: the `Tilemap` component and the quads a map's cells make. What collides is
     /// physics' (`physics.tilemap`).
@@ -89,7 +90,7 @@ pub const renderer2d = struct {
     /// The screen layer's space — pixels of the output, from its bottom-left — and placing against
     /// its corners and edges.
     pub const screen = @import("renderer2d/screen.zig");
-    /// Light: the environment (ambient, exposure, tonemap, bloom).
+    /// Light: the `Light` component and the `Environment` (ambient, exposure, tonemap, bloom).
     pub const light = @import("renderer2d/light/lights.zig");
 };
 /// Authored entities and how they are stored and saved: uuid-keyed components in a JSON format,

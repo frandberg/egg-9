@@ -29,8 +29,8 @@ that runs it.
   em. A page byte read as `r8_unorm` therefore has the edge at 0.5 whatever size it is drawn at.
   Single-channel, so corners round when drawn much larger than baked; a multi-channel field is the
   answer then, and a format change.
-- **Metrics are written in em, y up** (`asset.FontLayout`): stb's offsets are pixels, y down, from the
-  pen, converted once in `bake`.
+- **stb's metrics are converted once, in `bake`**, from pixels, y down, from the pen, into the
+  format's em, y up (`asset.FontLayout`, `src/assets/CLAUDE.md`).
 - **Shelf packing, tallest first, deterministic** — the same face packs the same way every build. The
   page is as wide as the smallest power-of-two square that holds the glyphs and only as tall, to the
   next power of two, as the shelves reach. Glyphs sit one pixel apart beyond their own padding; the

@@ -3,10 +3,8 @@
 //! own is its variant of `kind`. There is one kind so far, the point light: what it adds to the ambient
 //! falls from `intensity` at its centre to nothing at its radius.
 //!
-//! **One component with a kind, not a component per kind**, as Unity's `Light.type`: an entity casts
-//! one light, which the one-of-each rule already says, and a scene or an inspector says which kind it
-//! is in the data — `"kind": { "point": … }` — rather than leaving it to be known that `light` meant a
-//! point. A spot or an area light is a new variant, and `placeAt`'s switch is where it must be drawn.
+//! One component with a kind, not a component per kind — why is in `src/engine/CLAUDE.md`, the light
+//! section. A spot or an area light is a new variant, and `placeAt`'s switch is where it must be drawn.
 
 const std = @import("std");
 const math = @import("math");

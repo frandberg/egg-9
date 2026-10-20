@@ -306,8 +306,8 @@ its registry at run time instead of the build's, and is a listed next step.
     `toScreen`), never the framebuffer scale alone: while a resize settles, the image is the old target
     stretched, and only rectangle-and-size keeps a click on what it hits. Tested with a stretched rect.
   - **The target follows the window once its size has held for six frames** (`Viewport.Resize`). Each
-    recreate stalls the device three times — the target and the renderer's own colour and depth images
-    — so following a splitter drag frame by frame would hitch the whole editor; the old image stretches
+    recreate stalls the device for every image remade — the target, and the renderer's scene images
+    (colour, depth, the unlit mask), its light image and its bloom chain — so following a splitter drag frame by frame would hitch the whole editor; the old image stretches
     meanwhile. The recreate happens in `onUpdate`, between frames, because destroying the old target
     waits only for submitted work.
   - **Overlays draw on the viewport window's draw list**, while the window is current, so they are

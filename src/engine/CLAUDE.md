@@ -72,7 +72,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   it has no top-level fields, which is the root `CLAUDE.md`'s own test for a namespace.
 - **The root namespace mirrors the tree** (root `CLAUDE.md`, Structure): the lower modules an app
   uses — `math` and `utils` forwarded whole, `asset` curated to what an app reads (its handles, kinds
-  and the formats an app parses: `AtlasLayout`, `Tilemap`, shader and texture metadata); `core`'s vocabulary by its own namespaces (`Gpu`,
+  and the formats an app parses: `AtlasLayout`, `FontLayout`, `Tilemap`, shader and texture
+  metadata); `core`'s vocabulary by its own namespaces (`Gpu`,
   `rendering`, `WindowSystem`, `Input`, `InputState`, `Assets`); and one entry per system. **A
   reduction:** it also held `Color`, `Frame`, `CommandBuffer` and `Atlas` flat beside the namespaces
   that hold them, `utils`' `SlotMap`, `SlotHandle`, `BoundedArray` and `BoundedString` loose, and
@@ -207,7 +208,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   output whose format does not encode on write; the sRGB curve is `shaders/color.glsl`, the one the
   post pass includes too.
 - **`Desc.clear_color`.** `null` loads the colour a previous pass drew, which is how `Renderer2D`
-  puts the background underneath; depth is always cleared here, as the one pass that uses it.
+  puts the background underneath; depth, where the target has it, is always cleared here, as the one
+  pass that uses it — the scene's has, the screen layer's output has none.
 - **Textures reach the shader through the device's global table.** Each quad carries its texture's
   global index (`Gpu.Context.textureIndex`) in its `GpuQuad`, and the pass's two samplers travel as
   push constants by their global indices. Nothing is written per frame, per batch or per texture, and
@@ -246,12 +248,15 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     does four multiply-adds per vertex that the CPU used to; that is free on any GPU.
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere, so it is
-    pinned rather than trusted. The flags ride in the texture word's top bits — distance in bit 28,
-    nearest in 29, solid in 30, rotated in 31 — which is what keeps the record at 64 B; `render`
-    rejects a texture index that would reach them. 28 bits of index is still far past any device's
-    table (the M4 Pro's limit is a million, 20 bits). `"the texture word keeps the index, the nearest,
+    pinned rather than trusted. **The flags ride in the texture word's top five bits** — unlit in bit
+    27, distance in 28, nearest in 29, solid in 30, rotated in 31 — which is what keeps the record at
+    64 B; `render` rejects a texture index that would reach them. 27 bits of index is still far past
+    any device's table (the M4 Pro's limit is a million, 20 bits). The shaders read the same bits from
+    `shaders/quad_flags.glsl`, and `"the texture word's bits are the ones the shaders read"` reads that
+    header and compares, so a bit moved on one side alone fails a test rather than drawing the wrong
+    flag; it fails with the bit moved in either file. `"the texture word keeps the index, the nearest,
     solid and rotated flags apart"` fails with the nearest bit moved into the index or onto the rotated
-    bit, or the solid bit not packed; the distance bit has a test of its own.
+    bit, or the solid bit not packed; the distance and unlit bits have tests of their own.
 - **A quad's texel is a colour or a distance (`Quad.coverage`)** — `.distance_field` for a font's
   glyph: red is the distance, 0.5 on the edge, and the quad is its tint where the distance is past
   the edge. **The edge is spread over one screen pixel from the field's own gradient**
@@ -1209,8 +1214,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   (`references/text.png`) for the curves. A glyph centred from its plane's bottom fails the probe.
 - **Screen-space text is the same text on the screen layer** (`Placement.layer = .screen`, the
   renderer's section): placed in the output's pixels, so a HUD needs nothing of its own.
-- **Not built**: wrapping to a width; strings longer than a component holds; multi-channel fields for sharp corners at large
-  sizes; shaping beyond pair kerning (ligatures, right-to-left, combining marks).
+- **Not built**: the root `CLAUDE.md`'s Next lists it, once.
 
 ## Light: `renderer2d/light/`
 
@@ -1261,7 +1265,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     colour and the mask, `batch.frag` the colour alone for the screen layer, which has no mask — a
     shader writing an output with no attachment is not something to rely on. The pipeline is chosen
     by whether the target has a mask, cached per format set like the rest.
-  - The flag is bit 27 of the texture word, leaving the index 27 bits — still far past any device.
+  - The flag is a bit of the texture word (the sprite pass's section has the layout).
   - **Debug lines are unlit** (`Lines`): a debug view is read, not seen at dusk.
   - Adding `unlit` to the components migrated the sandbox's level and prefabs once, by parsing and
     saving them; the change is the new field and nothing else. Golden-tested in a black ambient: a lit

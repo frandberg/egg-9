@@ -45,7 +45,8 @@ else. If something the sandbox needs isn't reachable through
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
     loaded and every rule of what a scene may hold, tags, prefab resolution and its cache; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
-    each frame resolved;
+    each frame resolved; a light placed by its entity, bloom's level count, the screen layer's anchors,
+    and the texture word's bits against the shaders' header;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps and prefabs headless
     from a real artifact root, counted, and mip levels made on the CPU;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
@@ -363,10 +364,11 @@ and nothing else — **read the ones your change touches before you edit anythin
   handed (`Context`), what it may ask (`Request`), how something runs one (`Hosted`), what a program
   says of its windows (`Desc`), and why apps declare their canvases rather than make windows. Read it before changing what an app sees.
 - `src/engine/CLAUDE.md` — `Renderer2D` and its private passes in `renderer2d/` (immediate sprite
-  submission, the depth sort, capacity growth, view culling, background layers, the light, bloom and post passes, the scene
-  images it owns and sizes from its output), the cameras and controllers, scenes, entities, physics,
-  why there is no game interface any more, and what the engine facade exports. The largest of these; read it before touching any
-  render path.
+  submission, the depth sort, capacity growth, view culling, background layers, the light, bloom and
+  post passes, the screen layer, the scene images it owns and sizes from its output), the components
+  it draws (sprites and their animation, tilemaps, text, lights), the cameras and controllers,
+  scenes, entities, physics and its casts, why there is no game interface any more, and what the
+  engine facade exports. The largest of these; read it before touching any render path.
 - `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
   residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
   lifetime.
@@ -376,21 +378,24 @@ and nothing else — **read the ones your change touches before you edit anythin
   loader before it starts.
 - `src/runtime/CLAUDE.md` — the main loop, `init`'s errdefer discipline, the asset loader and the
   colour-space trap. Read it before changing startup, shutdown or asset loading.
-- `src/assets/CLAUDE.md` — the asset vocabulary, the registry/manifest/atlas formats, and the
-  pure-`std` invariant on `format/`. Read it before adding or removing a metadata field.
+- `src/assets/CLAUDE.md` — the asset vocabulary, the registry, manifest, atlas, tilemap, scene, prefab
+  and font formats and the page rules atlases and fonts share, and the pure-`std` invariant on
+  `format/`. Read it before adding or removing a metadata field.
 - `src/tools/asset_baker/CLAUDE.md` — the baker: fonts into distance-field pages, stb_truetype
   behind a shim, packing, and the kerning it reads itself.
 - `src/tools/asset_registry/CLAUDE.md` — the registry tool: reflective flags, the one write path, the
   host-targeted module instances.
-- `build/CLAUDE.md` — the build graph, `App` and `install.zig` packaging, the asset build graph, and
-  the hazards that are not compile errors.
+- `build/CLAUDE.md` — the build graph, `App` and `install.zig` packaging, the asset build graph and
+  its host tools, shader includes, ImGui's and ImGuizmo's C builds, and the hazards that are not
+  compile errors.
 - `sandbox/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
   rather than arbitrary.
 - `editor/CLAUDE.md` — the scene editor app: its parts and what each owns, the game it is built for
   (the `game` module) and playing it on unsaved edits, undo by diffing, tags and prefab instances,
-  saving to the scene source, picking.
+  saving to the scene source, picking, the tile brush, text, animation playing, and the scene lit as
+  its game lights it.
 - `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and
-  texture protocol, the reflected inspector.
+  texture protocol, the reflected inspector, the gizmo, viewports that are canvases, and fonts.
 
 `src/math/`, `src/utils/` and `src/config/` have no file of their own: nothing has been decided
 about them that needed recording. Don't write one to fill the gap — add a file when a decision is
@@ -580,9 +585,8 @@ made, and add a line here with it.
   - **A function returning a type is named for the type it makes**, PascalCase like it:
     `Store(Components)`, `Context(declaration)`, `CanvasName(declaration)`.
 - Avoid scene-graph complexity in the core for now.
-- **An app's step is `application.hertz(60)`, built from nanoseconds**, never `fromSeconds(1 / 60)`:
-  both operands there are comptime integers, so that expression is `0`. It was, for a while, as the
-  runtime's `fixed_time_step` — `onUpdate` saw a zero delta and the loop never limited its rate.
+- **An app's step is `application.hertz(60)`**, never `fromSeconds(1 / 60)`, which is `0` — a trap
+  the runtime fell into once (`src/application/CLAUDE.md`).
 
 Architecture decisions worth preserving across refactors are recorded in the `CLAUDE.md` **beside
 the thing they constrain** — the rationale bullets in each module's own file are that record, and

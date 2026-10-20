@@ -66,7 +66,9 @@ what it replaced: `docs/design/app-is-the-game.md`.
 - **`gpu`, `time_step`, `on_close`.** `gpu = false` is a headless app, which needs no GPU of the
   platform. The step is the app's because its physics is tuned to it — `Desc.fixed_time_step`
   before, the runtime's 60 Hz before that; `application.hertz(60)` builds it from nanoseconds, since
-  `fromSeconds(1 / 60)` is `0` (tested, inverted against exactly that). `on_close = .ask` hands
+  `fromSeconds(1 / 60)` is `0`: both operands are comptime integers. It was, for a while, as the
+  runtime's `fixed_time_step` — `onUpdate` saw a zero delta and the loop never limited its rate
+  (tested, inverted against exactly that). `on_close = .ask` hands
   `window_quit` to `onEvent` and quits only when `onUpdate` returns `.quit` — the editor's
   unsaved-changes guard.
 - **What a canvas becomes is the host's — under the runtime, the program's `Desc.windows`.** A

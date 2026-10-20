@@ -31,7 +31,7 @@ pub const Target = struct {
     encode_srgb: bool = false,
 };
 
-/// What a pipeline is built for: its attachments' formats. One pipeline per pair the pass has drawn
+/// What a pipeline is built for: its attachments' formats. One pipeline per set the pass has drawn
 /// to, made the first time — the scene's, an output's.
 const Formats = struct {
     color: Gpu.Format.Color,
@@ -213,11 +213,12 @@ const GpuQuad = extern struct {
     /// Columns 0 and 1 of `Transform2D.mat4`, xy only: `(axis_x.x, axis_x.y, axis_y.x, axis_y.y)`.
     axes: [4]f32,
     origin: [3]f32,
-    /// The table index in the low bits (`index_mask`), `distance_bit` for a texel that is a distance
+    /// The table index in the low 27 bits (`index_mask`) and five flags above it: `unlit_bit` for a
+    /// quad the light does not reach (`Quad.unlit`), `distance_bit` for a texel that is a distance
     /// (`Quad.Coverage.distance_field`), `nearest_bit` for a quad sampled nearest, `solid_bit` for one
     /// that samples nothing (index 0, unread), and `rotated_bit` for a source rect holding the sprite
-    /// turned clockwise. 28 bits of index is far beyond any device's table: the M4 Pro's
-    /// update-after-bind limit is a million, 20 bits.
+    /// turned clockwise — the shaders' `quad_flags.glsl`, which a test reads. 27 bits of index is far
+    /// beyond any device's table: the M4 Pro's update-after-bind limit is a million, 20 bits.
     texture_and_flags: u32,
     /// `(u, v, width, height)` of the source rect, top-left origin.
     source: [4]f32,
@@ -247,14 +248,15 @@ const PushConstants = extern struct {
     /// `Mat4f` as plain arrays: an `extern struct` cannot hold `@Vector`s, whose in-memory layout
     /// the C ABI does not pin. Same bytes — column-major, four floats per column.
     view_projection: [4][4]f32,
-    /// `CommandBuffer.gpuAddress` of this frame's slot of `quad_buffer`.
+    /// `CommandBuffer.gpuAddress` of this frame's slot of the quad buffer (`quads`).
     quads: u64,
-    /// The two samplers' global indices, read by `batch.frag` at these offsets: one flag per quad
-    /// picks between them. A flag rather than a sampler index packed in the record, so the record stays
-    /// 64 B and the sampler table's size (`VulkanConfig.max_samplers`) is not capped by a field width.
+    /// The two samplers' global indices, read by the fragment stage (`sprite.glsl`) at these offsets:
+    /// one flag per quad picks between them. A flag rather than a sampler index packed in the record,
+    /// so the record stays 64 B and the sampler table's size (`VulkanConfig.max_samplers`) is not
+    /// capped by a field width.
     linear_sampler: u32,
     nearest_sampler: u32,
-    /// `Target.encode_srgb`, for `batch.frag`.
+    /// `Target.encode_srgb`, for the fragment stage.
     encode_srgb: u32,
 
     comptime {
@@ -455,7 +457,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
         // and so `draw` stays free of device calls.
         for (self.order.items, 0..) |draw_index, slot| {
             const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
-            // The flags take the top four bits; a table that large is not a real configuration.
+            // The flags take the top five bits; a table that large is not a real configuration.
             if ((texture_index orelse 0) > GpuQuad.index_mask) return error.TextureIndexTooLarge;
             const quad = packQuad(quad_data[draw_index], texture_index);
             const offset = slot * @sizeOf(GpuQuad);
