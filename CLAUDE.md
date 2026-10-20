@@ -53,7 +53,8 @@ else. If something the sandbox needs isn't reachable through
     mapping, viewports' mapping, drag payloads, the gizmo's matrices;
   - **the editor** (`editor/src/tests.zig`): selection, history, the clipboard, tags, prefab
     overrides, the grid, framing, picking's ranking and the tile caches, tile edits and the overlays
-    that serve them, the play session, carrying an edit across a selection, the registry index.
+    that serve them, the play session, carrying an edit across a selection, the registry index, text's
+    drawing cache.
 
   Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
@@ -608,8 +609,12 @@ the work happened, which read as history and, in places, contradicted the code.
   of textures and samplers, mip chains, readback.
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — tiled parallax background
   layers, then immediate-mode depth-sorted sprites (per-quad filter and `sort_order`, view culling,
-  growing capacity, solid quads, lines), into scene images it owns, blitted to whatever output it is
-  handed. Cameras in `camera/`: `Orthographic`, `PanZoom`, `Follow`.
+  growing capacity, solid quads, lines, distance-field quads), into scene images it owns, blitted to
+  whatever output it is handed. Cameras in `camera/`: `Orthographic`, `PanZoom`, `Follow`.
+- **Text** (`src/engine/CLAUDE.md`, `renderer2d/text/`; `src/tools/asset_baker/CLAUDE.md`): fonts baked
+  at build time from TrueType into a distance-field page with kerning; a pure layout (lines, alignment,
+  a fallback glyph); each glyph a distance-field quad through the sprite pass, sharp at any size; a
+  `Text` component the editor draws, picks and edits.
 - **Entities and scenes** (`src/engine/CLAUDE.md`, `entities/`, `scene/`): authored entities as
   components in a uuid-keyed `entities.Store`, saved as JSON by reflection; a scene holds the engine's
   components only. Tags name entities for code, prefabs share components with whole-component
@@ -626,7 +631,7 @@ the work happened, which read as history and, in places, contradicted the code.
   inspector, ImGuizmo's handles, viewports that are canvases.
 - **The editor** (`editor/CLAUDE.md`): the sandbox's scene in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
-  panel, a tile brush, prefab placement and overrides.
+  panel, a tile brush, prefab placement and overrides, text placed in a font.
 - **The sandbox** (`sandbox/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
@@ -635,14 +640,13 @@ the work happened, which read as history and, in places, contradicted the code.
 
 Roughly in the order they unblock each other:
 
-1. **Text**: an atlas plus glyph metrics plus a layout pass. The atlas half exists.
-2. **Rendering on its own thread.** The upload path is already independent of frames: a loading
+1. **Rendering on its own thread.** The upload path is already independent of frames: a loading
    thread can submit to the transfer queue without touching the render thread. What remains:
    per-thread transfer command pools (pools are externally synchronised, and `TransferContext` has one),
    `upload_lock` a real mutex rather than a `tryLock` spin, and how an app's update and render hand
    off. The render side is localized: `RenderContext.command_pool` is the one place a per-thread pool
    has to appear.
-3. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
+2. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is a startup transient rather than a steady-state signal. Eviction is also what retires the
    stalling `destroy*` calls (`src/engine/CLAUDE.md`, the sprite pass): a deferred-destruction queue
    keyed on frame completion.
@@ -660,6 +664,10 @@ Per subsystem, each when something needs it:
 - **The editor:** one editor binary for any project's scenes (play stays per game); saving a
   selection as a prefab and editing one in place; mixed values shown in a multi-selection; a brush that
   grows a map; detaching the view to the editor's camera during play.
+- **Text:** screen-space text — a HUD — which needs a layer apart from the world camera; wrapping to
+  a width; strings longer than a component's 128 bytes, from an asset; multi-channel fields for sharp
+  corners drawn far larger than baked; shaping past pair kerning (ligatures, right-to-left, combining
+  marks); outlines and glow, which the field's range already allows.
 - **The app contract** (`src/application/CLAUDE.md`): windows made on demand, network endpoints bound
   from a deployment config, fullscreen and title changes on a canvas.
 
