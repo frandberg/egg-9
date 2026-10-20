@@ -7,8 +7,9 @@ const rendering = core.rendering;
 const SceneImages = @This();
 const mask_format = @import("SpritePass.zig").mask_format;
 
-/// The images a 2D frame is drawn into before it is copied to the output: linear colour and depth,
-/// owned by `Renderer2D` and handed to each pass by value for the frame it draws.
+/// The images a 2D frame is drawn into before the post pass turns it into the output: linear colour,
+/// depth and the unlit mask, owned by `Renderer2D` and handed to each pass by value for the frame it
+/// draws.
 ///
 /// **Handed per render, not held by pointer.** The passes used to keep a `*const SceneTarget` so a
 /// resize would be invisible to them, which is what forced the renderer onto the heap. Taking the
@@ -29,8 +30,8 @@ pub const Formats = struct {
     /// **Engine-chosen, not the output's.** Every pipeline that draws into a scene is built against
     /// this format, so inheriting the swapchain's would make each of them depend on whatever the
     /// driver happened to offer — `Swapchain.selectSurfaceFormat` even falls back to `formats[0]`.
-    /// Pinning it here leaves exactly one pipeline, the blit, coping with the output's format, which
-    /// is that pass's job.
+    /// Pinning it here leaves only what draws onto the output coping with the output's format — the
+    /// post pass and the screen layer — which is their job.
     ///
     /// **Linear 16-bit float**, not an 8-bit display format. A scene is *scene-referred*: blending
     /// belongs in linear space, values above 1.0 have to survive for exposure and bloom, and
@@ -43,8 +44,8 @@ pub const Formats = struct {
     depth: ?Gpu.Format.Depth = .d32_sfloat,
 };
 
-/// Colour always `sampled`: a scene's images exist to be read by the blit; without that they would
-/// just be the output.
+/// Colour and the mask always `sampled`: a scene's images exist to be read by the post pass; without
+/// that they would just be the output.
 pub fn create(gpu: Gpu.Context, size: math.Size2Du, formats: Formats) !SceneImages {
     const color = try gpu.createOffscreenTarget(.{
         .size = size,

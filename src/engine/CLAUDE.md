@@ -5,11 +5,13 @@ goes here is the root `CLAUDE.md`'s Structure section**: this directory holds sy
 component lives under the system that consumes it, and the root holds `root.zig` alone.
 
 The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and `Follow`
-controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`,
-`BackgroundPass`, `BlitPass`), its `SceneImages` and its shaders private — and under it `sprite/`,
-the `Sprite` component, `SpriteRef` and turning one into a quad, `tilemap/`, the `Tilemap`
-component and the quads a map makes, and `text/`, the `Text` component, laying a string out and its
-distance-field quads; `entities/`, authored entities — components — stored and saved in
+controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
+`SpritePass`, `LightPass`, `BloomPass`, `PostPass`), its `SceneImages` and its shaders private, and
+beside them `Lines` and the screen layer's space (`screen.zig`) — and under it the components it
+draws, each a directory: `sprite/`, the `Sprite` component, `SpriteRef`, turning one into a quad and
+`SpriteAnimation` with its `Playback` clock; `tilemap/`, the `Tilemap` component and the quads a map
+makes; `text/`, the `Text` component, laying a string out and its distance-field quads; and `light/`,
+the `Light` and `Environment` components; `entities/`, authored entities — components — stored and saved in
 the scene file format, generic over the set;
 `physics/`, 2D physics, with its components — `BodyDesc`, and under `tilemap/` the `TilemapCollider`
 and the merged bodies a map's solid cells make; `scene/`, what a scene holds — the engine's components
@@ -34,10 +36,13 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **`renderer2d/` is the 2D renderer: one public type, its private parts, and the components it
   consumes.** The passes, the scene images and the shaders exist to make one kind of frame, and every
   clear and load among them has to agree; so they are private, and the renderer's own API is
-  `Renderer2D` (with its value types `Quad`, `BackgroundLayer`, `Options`). The components it draws —
-  sprites, tilemaps — belong under it, each in a directory of its own (root `CLAUDE.md`, Structure);
-  `sprite/` is there. The facade groups them as `engine.renderer2d` (`.Renderer2D`, `.sprite`) in
-  `root.zig` itself, not in a namespace file in the directory: that file would be `renderer2d.zig`
+  `Renderer2D` (with its value types `Quad`, `BackgroundLayer`, `PointLight`, `Lines`, `Options`). One
+  layout: the passes are parts, at the directory's root beside the renderer; the components it draws —
+  sprites, tilemaps, text, lights — belong under it, each in a directory of its own (root `CLAUDE.md`,
+  Structure). The light and bloom passes sat in `light/` with the components until a cleanup put
+  them with the other passes: bloom was never light's, and two layouts in one directory leave the next
+  pass with no answer. The facade groups them as `engine.renderer2d` (`.Renderer2D`, `.sprite`,
+  `.tilemap`, `.text`, `.light`, `.screen`) in `root.zig` itself, not in a namespace file in the directory: that file would be `renderer2d.zig`
   beside `Renderer2D.zig`, which a case-insensitive disk takes for one file — writing it overwrote
   the renderer once.
   An app wanting a different frame is a different renderer, written against the same
@@ -191,10 +196,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   fails with either sampler used for the whole frame.
 - **The pass draws onto a `Target` handed each frame**: colour and perhaps depth attachments, their
   formats, and whether the shader encodes sRGB — the scene images for the world, the output for the
-  screen layer. Pipelines are built per pair of formats on first use, as the blit's are per output
-  format; they were one, made at `init` from the scene's formats, while the scene was all it drew to.
-  The encode is a push constant, `encode_srgb`, for an output whose format does not encode on write;
-  the sRGB curve is `shaders/color.glsl`, the one the blit includes too.
+  screen layer. Pipelines are built per set of formats on first use — colour, depth, and whether there
+  is a mask — as the post pass's are per output format; they were one, made at `init` from the scene's
+  formats, while the scene was all it drew to. The encode is a push constant, `encode_srgb`, for an
+  output whose format does not encode on write; the sRGB curve is `shaders/color.glsl`, the one the
+  post pass includes too.
 - **`Desc.clear_color`.** `null` loads the colour a previous pass drew, which is how `Renderer2D`
   puts the background underneath; depth is always cleared here, as the one pass that uses it.
 - **Textures reach the shader through the device's global table.** Each quad carries its texture's
@@ -323,8 +329,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## renderer2d/SceneImages.zig
 
-- **The renderer owns its scene images and hands them to each pass per frame.** Colour and depth,
-  created at the output's size and recreated when it changes; format, size and recreation travel
+- **The renderer owns its scene images and hands them to each pass per frame.** Colour, depth and
+  the unlit mask (the light section, below), created at the output's size and recreated when it changes; format, size and recreation travel
   together, so one place owns all three. There used to be a public `SceneTarget` that renderers
   borrowed by `*const` pointer, sitting *above* them the way URP's `UniversalRenderer` or Unreal's
   `FSceneTextures` do, so several renderers could share one depth buffer. With the passes private to
@@ -333,8 +339,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **The scene format is the engine's choice, never the output's**, and defaults to
     `r16g16b16a16_sfloat` — linear, 16-bit float. Every pipeline that draws into a scene is built
     against it, so inheriting the swapchain's would make all of them depend on whatever the driver
-    offered; `Swapchain.selectSurfaceFormat` even falls back to `formats[0]`. Pinning it leaves
-    exactly one pipeline — the blit — coping with the output's format, which is that pass's job.
+    offered; `Swapchain.selectSurfaceFormat` even falls back to `formats[0]`. Pinning it leaves only
+    what draws onto the output coping with its format — the post pass and the screen layer — which
+    is their job.
   - Linear float rather than an 8-bit display format because a scene is **scene-referred**:
     blending belongs in linear space, values above 1.0 have to survive for exposure and bloom, and
     tonemapping needs something to tonemap *from*. The cost is 8 bytes per pixel instead of 4, which
@@ -344,22 +351,25 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     drawing at the old size; destroying waits for the device, affordable because sizes change on a
     resize, not per frame.
 
-## renderer2d/BlitPass.zig
+## renderer2d/PostPass.zig
 
-- **The blit is not a quad**, which is why it is not the sprite pass drawing one.
+- **The post pass turns the scene into the output**: the scene multiplied by the light image where
+  the unlit mask lets it, bloom added, exposure and the tonemap applied, then the encode — each
+  step the light section below describes. At the environment's defaults it is exactly a copy with an
+  encode. **It was `BlitPass`**, the copy it began as; once it lit, bloomed and tonemapped, the name
+  and six comments said something false, and a cleanup renamed it.
+- **It is not a quad**, which is why it is not the sprite pass drawing one.
   It has no camera, no transform, no batching, no depth and no blending, and the standard
   full-screen *triangle* is generated from `gl_VertexIndex`, so it binds no vertex or index buffer
   at all. Routing it through a quad renderer meant computing aspect → world extent → quad scale →
   view-projection only to arrive back at the identity, and re-deriving that scale on every resize.
-  It is also where post-processing goes: a straight copy is the degenerate case of a pass that
-  tonemaps or grades.
   - **One pipeline per output format, built on first use and cached.** The output is an argument to
     `render`, so one renderer can present to a surface and to an offscreen image; each format needs
     its own pipeline and its own encode decision.
   - **It converts scene-referred to display-referred, which is the reason the scene format can be
     pinned.** The scene is linear fp16; the output is whatever the device gave us. Against an sRGB
     attachment the hardware encodes on write and the shader must *not*, or the curve is applied
-    twice; against any other format the shader must. The blit decides per output format (`Format.Color.isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling and the
+    twice; against any other format the shader must. The pass decides per output format (`Format.Color.isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling and the
     backend maps it by reflection, so an enumerated list would be a second thing to keep in step)
     and passes the answer as a push constant.
     - **`srgb` is matched as a name *segment*, not a suffix.** It was `endsWith(…, "_srgb")`, which
@@ -374,7 +384,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - The encode is the exact sRGB transfer function, not a 2.2 gamma approximation — the linear toe
     below 0.0031308 is what keeps darks from crushing, and it is what the hardware path does, so
     the two agree.
-  - Orientation is an identity copy without a flip, unlike `batch.vert`: `uv.y = 0` maps to
+  - Orientation is the identity, without a flip, unlike `batch.vert`: `uv.y = 0` maps to
     NDC `y = -1`, which is the top in Vulkan, and samples texel row 0, which is also the top. The
     quad path needs its V inversion because `orthographic` negates Y so world +y is up; the
     triangle writes NDC directly and needs none.
@@ -397,9 +407,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 ## renderer2d/Renderer2D.zig
 
 - **`Renderer2D` is the 2D renderer: background layers, then depth-sorted sprites, into scene images
-  it owns, copied to whatever output it is handed.** The chain is correct only with every clear and
-  load agreeing — the background clears, the sprites load colour and clear depth, the blit samples —
-  and that agreement lives here, once.
+  it owns; lit, bloomed and tonemapped onto whatever output it is handed; then the screen layer over
+  that.** The chain is correct only with every clear and load agreeing — the background clears the
+  scene; the sprites load colour, clear depth and the mask; the light pass clears its image to the
+  ambient; bloom reads the lit scene; the post pass samples them all into the output; the screen layer
+  loads the output — and that agreement lives here, once.
   - **The passes are private — a reversal.** They were public, on the argument that an app wanting
     two sprite passes on one depth buffer or a post-process would assemble its own chain from them.
     In practice they exist to make this frame, a public pass is a contract on its internals (the
@@ -418,7 +430,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **An output with no area draws nothing** (a minimised window), and the recorded draws are dropped
     as they would have been after drawing.
   - **The screen layer draws in the output's pixels, over everything** (`drawScreen`): a second
-    `SpritePass` instance, rendered onto the output after the blit, with no depth and a camera of its
+    `SpritePass` instance, rendered onto the output after the post pass, with no depth and a camera of its
     own — one unit a pixel, the origin the output's bottom-left, y up, the world's orientation, so a
     sprite or a text is placed the same way in either (`text.Placement.layer`). Display-referred: it
     skips the scene, so nothing the post pass does to the scene reaches a HUD. A second instance, not a
@@ -437,7 +449,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   the camera's speed; a quad sits at one place in the world. With sprites it would take a quad large
   enough for any zoom, or copies re-placed to keep up with the camera — and a repeating sampler,
   which the sprite pass does not use, since clamping is what keeps sprite edges clean. So each layer
-  is the full-screen triangle (`fullscreen.vert`, shared with the blit), and
+  is the full-screen triangle (`fullscreen.vert`, shared with the post pass and bloom), and
   `background.frag` maps the pixel back to the world and into the layer's tiles.
   - **NDC → world is an affine taken from the camera once per frame** (`Orthographic.ndcToWorld`),
     not an inverse matrix, so zoom and rotation are right for free and the shader does two
@@ -1182,11 +1194,11 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   ambient level (`null` is unlit), exposure, a tonemap (`none`, `reinhard`, `aces` — Narkowicz's fit)
   and bloom. One per scene, found by `scene.findEnvironment` (the first in uuid order), so an editor
   shows a scene as its game does; an app sets `Renderer2D.environment` from it.
-- **Off is exact.** Every default draws as an unlit renderer did — the blit's exposure is a multiply
+- **Off is exact.** Every default draws as an unlit renderer did — the post pass's exposure is a multiply
   by 1 and `none` returns its input — so every golden reference stayed byte-for-byte when this landed,
   which is the regression check. A scene with no environment is unchanged.
-- **Exposure and the tonemap are the blit's**, ahead of the encode: the post pass the blit's own
-  comment said it would become. The curves are `shaders/color.glsl`'s, beside the sRGB one.
+- **Exposure and the tonemap are the post pass's**, ahead of the encode — what the blit's own
+  comment said it would become, and why it was renamed. The curves are `shaders/color.glsl`'s, beside the sRGB one.
   Golden-tested by probes computed from each curve — Reinhard, ACES, exposure 2, and the defaults —
   each inverted.
 - **Lights draw into a light image the scene is multiplied by** (`LightPass`): an fp16 image the

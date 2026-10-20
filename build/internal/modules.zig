@@ -403,7 +403,7 @@ fn createHostModules(b: *std.Build, optimize: std.builtin.OptimizeMode) HostModu
 /// The baker (`src/tools/asset_baker/`): a source into an artifact of another shape — a TrueType
 /// face into a distance-field page and its layout. Host-targeted and installed, as the registry tool
 /// is, and apart from it because it links C: stb_truetype, a plain source package pinned by commit
-/// (public domain), compiled with the shim `truetype_shim.c` the Zig side declares by hand.
+/// (public domain), compiled with the shim `font/truetype_shim.c` the Zig side declares by hand.
 fn createAssetBaker(b: *std.Build, optimize: std.builtin.OptimizeMode, host: HostModules) *std.Build.Step.Compile {
     const stb = b.dependency("stb", .{});
     const root_module = b.createModule(.{
@@ -418,7 +418,7 @@ fn createAssetBaker(b: *std.Build, optimize: std.builtin.OptimizeMode, host: Hos
         },
     });
     root_module.addIncludePath(stb.path(""));
-    root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/truetype_shim.c") });
+    root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/font/truetype_shim.c") });
     return b.addExecutable(.{
         .name = asset_pipeline.artifact_names.asset_baker,
         .root_module = root_module,

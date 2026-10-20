@@ -129,3 +129,10 @@ pub fn bake(allocator: std.mem.Allocator, ttf: []const u8, metadata: asset.font.
 fn glyphId(glyph: TrueType.Glyph) u16 {
     return @intCast(glyph.index);
 }
+
+test {
+    _ = @import("pack.zig");
+    _ = @import("TrueType.zig");
+    _ = @import("gpos.zig");
+    _ = @import("sfnt.zig");
+}

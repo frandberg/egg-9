@@ -10,7 +10,7 @@ const clap = @import("clap");
 const asset = @import("asset");
 const zigimg = @import("zigimg");
 
-const font = @import("font.zig");
+const font = @import("font/font.zig");
 
 const Command = enum { font };
 
@@ -106,9 +106,5 @@ fn fail(comptime fmt: []const u8, fmt_args: anytype) error{BakeFailed} {
 }
 
 test {
-    _ = @import("font.zig");
-    _ = @import("pack.zig");
-    _ = @import("TrueType.zig");
-    _ = @import("gpos.zig");
-    _ = @import("sfnt.zig");
+    _ = @import("font/font.zig");
 }

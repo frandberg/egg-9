@@ -13,9 +13,12 @@ that runs it.
   that one for the registry when this arrived. This one links C (stb_truetype) and turns sources into
   artifacts; that one edits the registry and generates what is read from it. It is also where other
   build-time processing goes when it comes — baked mips, compressed textures.
-- **Files by concern**: `main.zig` parses the command and writes the outputs, `font.zig` bakes,
-  `pack.zig` places glyphs on the page, `TrueType.zig` is the face through `truetype_shim.c`, and
-  `sfnt.zig`/`gpos.zig` read what stb reads too little of.
+- **Files by concern**: `main.zig` parses the command and writes the outputs; `font/` is fonts —
+  `font.zig` bakes, `pack.zig` places glyphs on the page, `TrueType.zig` is the face through
+  `truetype_shim.c`, and `sfnt.zig`/`gpos.zig` read what stb reads too little of. **A directory per
+  kind it bakes, not files at its root**: the baker is to take sounds too (root `CLAUDE.md`, audio), so
+  it is a module of several concerns, not one small concern as `asset_registry` is. The font files sat
+  at its root until a cleanup, when the second kind was already planned.
 - **stb_truetype, behind a shim.** A plain source package pinned by commit (`build.zig.zon`'s `stb`,
   public domain), compiled with `truetype_shim.c`, which keeps `stbtt_fontinfo` on the C side and
   hands Zig plain values; `TrueType.zig` declares the shim's functions by hand. The ImGuizmo pattern

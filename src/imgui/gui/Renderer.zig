@@ -261,7 +261,7 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: re
         .sampled_targets = self.sampled.items,
         .size = size,
     }) catch |err| switch (err) {
-        // A surface out of date mid-resize, as in the blit pass (`renderer2d/BlitPass.zig`): skip the frame, it rebuilds.
+        // A surface out of date mid-resize, as in the post pass (`renderer2d/PostPass.zig`): skip the frame, it rebuilds.
         error.FailedToAcquireAttachment => return,
         else => return err,
     };

@@ -14,7 +14,7 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
-const Orthographic = @import("../../camera/Orthographic.zig");
+const Orthographic = @import("../camera/Orthographic.zig");
 
 const LightPass = @This();
 

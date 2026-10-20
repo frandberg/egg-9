@@ -99,7 +99,7 @@ the runtime hands to an app.
   `texture.MetaData.color_space`. Note the manager must be constructed **after** `runtime.* = …`,
   since `gpuContext()` is a fat pointer into `runtime.gpu`.
   - **Colour textures must declare `color_space: srgb`, not `linear`.** The scene target is linear
-    fp16 and the blit (`BlitPass`) encodes to the display's format exactly once, at the end of the frame
+    fp16 and the post pass (`PostPass`) encodes to the display's format exactly once, at the end of the frame
     — so everything *entering* the scene has to be linear already. A texture declared `linear`
     loads as `r8g8b8a8_unorm`, which means its sRGB-authored bytes are sampled *without* decode,
     land in the scene still gamma-encoded, and are then encoded a second time on the way to the

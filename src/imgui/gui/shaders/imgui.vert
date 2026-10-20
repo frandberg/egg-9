@@ -34,7 +34,7 @@ layout(location = 1) out vec4 out_color;
 layout(location = 2) out flat uint out_texture_index;
 
 vec3 srgbToLinear(vec3 c) {
-  // The exact transfer function, matching the blit's (`BlitPass`) encode, so the two cancel.
+  // The exact transfer function, matching the post pass's (`PostPass`) encode, so the two cancel.
   return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
 }
 

@@ -11,7 +11,7 @@
 const std = @import("std");
 const math = @import("math");
 const Transform = @import("../../entities/entities.zig").Transform;
-const PointLight = @import("LightPass.zig").PointLight;
+const PointLight = @import("../Renderer2D.zig").PointLight;
 
 color: math.Color = .white,
 /// How much light it adds at its centre, in the scene's units: 1 lights a white sprite to white.

@@ -1,10 +1,11 @@
 //! The screen layer's space (`Renderer2D.drawScreen`): pixels of the output, from its bottom-left
 //! corner, y up — the world's orientation, so a sprite or a text is placed the same way in either.
-//! What this adds is placing against the output's corners and edges, so a HUD keeps to them as the
-//! output resizes.
+//! The camera that draws in it, and placing against the output's corners and edges, so a HUD keeps to
+//! them as the output resizes.
 
 const std = @import("std");
 const math = @import("math");
+const Orthographic = @import("../camera/Orthographic.zig");
 
 /// A point of the output a HUD element is placed from.
 pub const Anchor = enum {
@@ -36,6 +37,15 @@ pub fn placeAt(size: math.Size2Du, anchor: Anchor, offset: math.Vec2f) math.Vec2
         .top_left, .top, .top_right => height,
     };
     return .{ .x = x + offset.x, .y = y + offset.y };
+}
+
+/// The screen layer's view of an output of `size`: one unit a pixel, centred on its middle, so its
+/// bottom-left corner is the origin and y is up.
+pub fn makeCamera(size: math.Size2Du) Orthographic {
+    const centre = placeAt(size, .center, .{ .x = 0, .y = 0 });
+    var view = Orthographic.init(.{ .projection = .{ .fixed_scale = 1 } });
+    view.setTransform(.{ .translation = .{ .x = centre.x, .y = centre.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    return view;
 }
 
 test "each anchor is its corner, edge or centre of the output, the offset y up from it" {

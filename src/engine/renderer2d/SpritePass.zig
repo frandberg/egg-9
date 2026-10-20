@@ -12,7 +12,7 @@ const OrthographicCamera = camera.Orthographic;
 const SpritePass = @This();
 
 /// Where a frame's quads are drawn: a colour attachment and perhaps a depth one, one size. The scene
-/// images, for the world; the output itself, for the screen layer drawn after the blit.
+/// images, for the world; the output itself, for the screen layer drawn after the post pass.
 pub const Target = struct {
     color: rendering.RenderTarget,
     color_format: Gpu.Format.Color,
@@ -68,7 +68,7 @@ clear_color: ?rendering.RenderPass.ColorClearValue,
 quad_buffer: Gpu.Buffer.Handle,
 
 pipeline_layout: Gpu.PipelineLayout.Handle,
-/// By the formats drawn to, built on first use, as the blit's are per output format.
+/// By the formats drawn to, built on first use, as the post pass's are per output format.
 pipelines: std.AutoArrayHashMapUnmanaged(Formats, Gpu.Pipeline.Handle) = .empty,
 
 /// One clamped sampler per filter — under linear filtering, repeat would wrap a sprite's edge into
@@ -421,7 +421,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
     const pipeline = try self.findPipeline(.{ .color = target.color_format, .depth = target.depth_format, .mask = target.mask != null });
 
     self.beginRenderPass(cmd_buffer, target) catch |err| switch (err) {
-        // Drawing onto a surface whose swapchain went out of date mid-resize, as the blit absorbs:
+        // Drawing onto a surface whose swapchain went out of date mid-resize, as the post pass absorbs:
         // the frame is skipped and the next one draws. The scene images are offscreen and always
         // resolve, so for them every error reaching here is real.
         error.FailedToAcquireAttachment => return,

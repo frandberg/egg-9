@@ -7,20 +7,24 @@ const rendering = core.rendering;
 const Frame = rendering.Frame;
 const BackgroundPass = @import("BackgroundPass.zig");
 const SpritePass = @import("SpritePass.zig");
-const BlitPass = @import("BlitPass.zig");
+const PostPass = @import("PostPass.zig");
 const SceneImages = @import("SceneImages.zig");
 const Orthographic = @import("../camera/Orthographic.zig");
 const Environment = @import("light/Environment.zig");
-const LightPass = @import("light/LightPass.zig");
-const BloomPass = @import("light/BloomPass.zig");
+const LightPass = @import("LightPass.zig");
+const BloomPass = @import("BloomPass.zig");
+const screen_space = @import("screen.zig");
 
 const Renderer2D = @This();
 
 /// The engine's 2D renderer: a frame drawn as background layers, then depth-sorted sprites, into
-/// scene images it owns, then copied to whatever output it is handed.
+/// scene images it owns; lit, bloomed and tonemapped onto whatever output it is handed; then a screen
+/// layer over that, in the output's pixels.
 ///
 /// **It owns the whole chain, privately.** The background clears the scene and draws first; the
-/// sprites load what it drew and clear depth; the blit samples the result into the output. Each pass
+/// sprites load what it drew, clear depth and write the unlit mask; when the scene is lit, the lights
+/// draw into a light image cleared to the ambient, and bloom reads the lit scene; the post pass
+/// samples all of it into the output; the screen layer loads the output and draws over it. Each pass
 /// is correct only with every clear and load agreeing, which is why none of them is public: they
 /// exist to make this frame, and an app wanting a different frame is a different renderer, built on
 /// the same interface (the device's global tables, `Frame`, `CommandBuffer`).
@@ -45,15 +49,15 @@ environment: Environment = .{},
 light_image: ?LightImage = null,
 background: BackgroundPass,
 sprites: SpritePass,
-blit: BlitPass,
+post: PostPass,
 /// The frame's lights, drawn into `light_image` when the environment has an ambient.
 lights: LightPass,
 /// The environment's bloom, its chain made the first time a frame blooms.
 bloom: BloomPass,
-/// The screen layer: quads placed in the output's pixels, drawn onto it after the blit — a HUD. A
-/// second sprite pass, not a second `render` of the first, since a pass renders once a frame (its
-/// buffer is written from the start each time). Display-referred: it skips the scene, so nothing done
-/// to the scene in the blit reaches it.
+/// The screen layer: quads placed in the output's pixels, drawn onto it after the post pass — a HUD.
+/// A second sprite pass, not a second `render` of the first, since a pass renders once a frame (its
+/// buffer is written from the start each time). Display-referred: it skips the scene, so nothing the
+/// post pass does to the scene reaches it.
 screen: SpritePass,
 
 /// A sprite: what `draw` takes. See `SpritePass.Quad`.
@@ -61,7 +65,7 @@ pub const Quad = SpritePass.Quad;
 /// A tiled, parallax-scrolled background layer: what `drawBackground` takes. See
 /// `BackgroundPass.Layer`.
 pub const BackgroundLayer = BackgroundPass.Layer;
-/// A point light: what `drawLight` takes. See `light/LightPass.zig`.
+/// A point light: what `drawLight` takes. See `LightPass.zig`.
 pub const PointLight = LightPass.PointLight;
 /// Lines, polylines and arrows at one width and depth, drawn as solid quads: what `lines` returns.
 /// See `Lines.zig`.
@@ -90,13 +94,13 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !R
     });
     errdefer sprites.deinit();
 
-    // Over what the blit wrote: it loads the output and has no depth. A HUD is a handful of quads, and
+    // Over what the post pass wrote: it loads the output and has no depth. A HUD is a handful of quads, and
     // the buffer grows if one is not.
     var screen = try SpritePass.init(allocator, gpu, .{ .max_quads = 64, .clear_color = null });
     errdefer screen.deinit();
 
-    var blit = try BlitPass.init(allocator, gpu);
-    errdefer blit.deinit();
+    var post = try PostPass.init(allocator, gpu);
+    errdefer post.deinit();
 
     var lights = try LightPass.init(allocator, gpu);
     errdefer lights.deinit();
@@ -110,7 +114,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !R
         .formats = options.formats,
         .background = background,
         .sprites = sprites,
-        .blit = blit,
+        .post = post,
         .screen = screen,
         .lights = lights,
         .bloom = bloom,
@@ -123,7 +127,7 @@ pub fn deinit(self: *Renderer2D) void {
     self.lights.deinit();
     if (self.light_image) |image| self.gpu.destroyOffscreenTarget(image.target);
     self.screen.deinit();
-    self.blit.deinit();
+    self.post.deinit();
     self.sprites.deinit();
     self.background.deinit();
     if (self.scene) |scene| scene.destroy(self.gpu);
@@ -160,7 +164,8 @@ pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) !void {
     try self.background.draw(layer);
 }
 
-/// Draw this frame's background and sprites through `camera` and copy the result to `output`.
+/// Draw this frame's background, sprites and lights through `camera`, onto `output`, and the screen
+/// layer over it.
 ///
 /// Anything recorded into `frame` after this lands on top — the runtime submits command buffers in
 /// the order they were vended — which is where an overlay (a debug UI, an editor) draws to the same
@@ -180,7 +185,8 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
     const scene = try self.sceneAt(size);
 
     // Each records its own command buffer, and the order is the dependency: the sprites composite
-    // over the background, the blit samples both, and the screen layer lands on what the blit wrote.
+    // over the background, the lights and bloom read the scene, the post pass samples them all, and
+    // the screen layer lands on what it wrote.
     try self.background.render(frame, camera, scene);
     try self.sprites.render(frame, camera, .{
         .color = scene.colorTarget(),
@@ -200,34 +206,22 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         break :unlit null;
     };
     // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.
-    const bloom: ?BlitPass.Bloom = if (self.environment.bloom) |settings| .{
+    const bloom: ?PostPass.Bloom = if (self.environment.bloom) |settings| .{
         .image = try self.bloom.render(frame, scene, light, settings.threshold),
         .intensity = settings.intensity,
     } else null;
-    try self.blit.render(frame, scene, output, self.environment, light, bloom);
+    try self.post.render(frame, scene, output, self.environment, light, bloom);
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,
     };
-    try self.screen.render(frame, makeScreenCamera(size), .{
+    try self.screen.render(frame, screen_space.makeCamera(size), .{
         .color = output,
         .color_format = output_format,
         .size = size,
-        // An sRGB output encodes on write, as the blit relies on; any other must be encoded here.
+        // An sRGB output encodes on write, as the post pass relies on; any other must be encoded here.
         .encode_srgb = !output_format.isSrgb(),
     });
-}
-
-/// The screen layer's view: one unit a pixel, centred on the output's middle, so its bottom-left
-/// corner is the origin and y is up.
-fn makeScreenCamera(size: math.Size2Du) Orthographic {
-    var view = Orthographic.init(.{ .projection = .{ .fixed_scale = 1 } });
-    view.setTransform(.{
-        .translation = .{ .x = @as(f32, @floatFromInt(size.width)) / 2, .y = @as(f32, @floatFromInt(size.height)) / 2, .z = 0 },
-        .scale = .{ .x = 1, .y = 1 },
-        .rotation = 0,
-    });
-    return view;
 }
 
 const LightImage = struct {
@@ -248,7 +242,7 @@ fn lightImageAt(self: *Renderer2D, size: math.Size2Du) !Gpu.OffscreenTarget.Hand
 
 /// The scene images at `size`, recreating them if the output has changed size.
 ///
-/// The replacements are built before the old pair is destroyed, so a failure leaves the renderer
+/// The replacements are built before the old ones are destroyed, so a failure leaves the renderer
 /// able to draw at the old size. Destroying waits for the device (frames in flight still read the
 /// old images), which is affordable because sizes change on a resize, not per frame.
 fn sceneAt(self: *Renderer2D, size: math.Size2Du) !SceneImages {

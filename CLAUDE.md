@@ -284,7 +284,8 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **Recorded exception: a module that is one small concern keeps its files at its root.** `math`,
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
   none a subsystem of the others; `glfw` (a backend and the two parts it owns), `application` (the
-  contract) and `asset_registry` (a tool and its parts) are one concern of a few files. A directory per
+  contract) and `asset_registry` (a tool and its parts) are one concern of a few files — not
+  `asset_baker`, which bakes one kind of asset per directory (`font/`, and sounds to come). A directory per
   file there would say nothing its file name does not. The rule above is for modules of several
   concerns — the engine, the backend, the runtime, the editor — whose root is for everything.
 - **Avoid grab-bags.** A file of unrelated helpers is a set of things that each belong somewhere
@@ -362,7 +363,7 @@ and nothing else — **read the ones your change touches before you edit anythin
   handed (`Context`), what it may ask (`Request`), how something runs one (`Hosted`), what a program
   says of its windows (`Desc`), and why apps declare their canvases rather than make windows. Read it before changing what an app sees.
 - `src/engine/CLAUDE.md` — `Renderer2D` and its private passes in `renderer2d/` (immediate sprite
-  submission, the depth sort, capacity growth, view culling, background layers, the blit, the scene
+  submission, the depth sort, capacity growth, view culling, background layers, the light, bloom and post passes, the scene
   images it owns and sizes from its output), the cameras and controllers, scenes, entities, physics,
   why there is no game interface any more, and what the engine facade exports. The largest of these; read it before touching any
   render path.

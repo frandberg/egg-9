@@ -15,7 +15,7 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
-const SceneImages = @import("../SceneImages.zig");
+const SceneImages = @import("SceneImages.zig");
 const LightPass = @import("LightPass.zig");
 
 const BloomPass = @This();

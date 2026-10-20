@@ -109,12 +109,14 @@ test {
     //
     // Every file under `src/engine/`, whether it has tests today or not: naming only the ones that do
     // is how a later test silently runs nowhere. A directory with a namespace file of its own
-    // (`entities/`, `scene/`, `physics/`, `renderer2d/sprite/`, `renderer2d/tilemap/`, `renderer2d/text/`) names its files
-    // in that file's test block, and is reached through it.
+    // (`entities/`, `scene/`, `physics/`, `renderer2d/sprite/`, `renderer2d/tilemap/`, `renderer2d/text/`,
+    // `renderer2d/light/`) names its files in that file's test block, and is reached through it.
     _ = @import("renderer2d/Renderer2D.zig");
     _ = @import("renderer2d/SpritePass.zig");
     _ = @import("renderer2d/BackgroundPass.zig");
-    _ = @import("renderer2d/BlitPass.zig");
+    _ = @import("renderer2d/PostPass.zig");
+    _ = @import("renderer2d/LightPass.zig");
+    _ = @import("renderer2d/BloomPass.zig");
     _ = @import("renderer2d/SceneImages.zig");
     _ = @import("renderer2d/Lines.zig");
     _ = @import("renderer2d/screen.zig");

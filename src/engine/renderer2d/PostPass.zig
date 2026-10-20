@@ -8,15 +8,16 @@ const CommandBuffer = rendering.CommandBuffer;
 const SceneImages = @import("SceneImages.zig");
 const Environment = @import("light/Environment.zig");
 
-const BlitPass = @This();
+const PostPass = @This();
 
-/// Copies the scene's colour image over the whole of an output, converting scene-referred linear
-/// colour to the output's display encoding.
+/// Turns the scene into the output: the scene's linear colour multiplied by the light image where the
+/// unlit mask lets it, bloom added, exposed and tonemapped, then encoded for the output's format, over
+/// the whole of it. At the environment's defaults — unlit, no bloom, exposure 1, no tonemap — it is
+/// exactly a copy with an encode, which is what it was first: the blit.
 ///
 /// This is not a quad in a world, which is why it is not a sprite pass drawing one: there is no
 /// camera, no transform, no batching, no depth and no blending, and the standard full-screen triangle
-/// needs no vertex or index buffer at all. It is also where post-processing goes: a straight copy is
-/// the degenerate case of a pass that tonemaps, grades or filters.
+/// needs no vertex or index buffer at all.
 ///
 /// **The output is an argument, not a field.** The renderer is handed what to present to each frame
 /// — a window's surface, an editor viewport's offscreen target — so this keeps one pipeline per
@@ -24,8 +25,9 @@ const BlitPass = @This();
 /// to an offscreen image in the same run.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
-/// Clamped and linear: a 1:1 copy samples texel centres, where linear and nearest agree, and clamping
-/// keeps the far edge from wrapping into the boundary row.
+/// Clamped and linear: one texel to one pixel samples texel centres, where linear and nearest agree,
+/// and clamping keeps the far edge from wrapping into the boundary row. Bloom's smaller image is
+/// enlarged through it, smoothly.
 ///
 /// The source itself needs nothing written: a sampled offscreen target has a run in the device's
 /// global texture table from creation, one element per frame slot, and the recorder says which is
@@ -62,7 +64,7 @@ pub const Bloom = struct {
     intensity: f32,
 };
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !BlitPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !PostPass {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
 
@@ -82,16 +84,16 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !BlitPass {
     };
 }
 
-pub fn deinit(self: *BlitPass) void {
+pub fn deinit(self: *PostPass) void {
     for (self.pipelines.values()) |pipeline| self.gpu.destroyPipeline(pipeline);
     self.pipelines.deinit(self.allocator);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.gpu.destroySampler(self.sampler);
 }
 
-/// Copy `source`'s colour image over the whole of `output`, exposed and tonemapped as `environment`
-/// says — exactly a copy at its defaults.
-pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) !void {
+/// `source` over the whole of `output`: lit by `light` if there is one, `bloom` added, exposed and
+/// tonemapped as `environment` says — exactly a copy at its defaults.
+pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) !void {
     const output_format = try outputColorFormat(self.gpu, output);
     const pipeline = try self.pipelineFor(output_format);
 
@@ -133,7 +135,7 @@ pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: render
     try cmd_buffer.draw(3, 1, 0, 0);
 }
 
-fn pipelineFor(self: *BlitPass, format: Gpu.Format.Color) !Gpu.Pipeline.Handle {
+fn pipelineFor(self: *PostPass, format: Gpu.Format.Color) !Gpu.Pipeline.Handle {
     const entry = try self.pipelines.getOrPut(self.allocator, format);
     if (entry.found_existing) return entry.value_ptr.*;
     errdefer self.pipelines.swapRemoveAt(entry.index);
@@ -182,11 +184,11 @@ fn createPipeline(
     return gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
         .color_formats = &.{color_format},
-        // No depth: a copy has nothing to test against and nothing to write.
+        // No depth: a full-screen pass has nothing to test against and nothing to write.
         .depth_format = null,
         .depth_state = null,
-        // No blending either. The source is written through as-is rather than composited against
-        // the clear colour, which is what makes this a copy and not a draw.
+        // No blending either: every pixel of the output is written, never composited against what was
+        // there.
         .blend = null,
         .vertex_shader = .{ .code = vertex_shader_code },
         .fragment_shader = .{ .code = fragment_shader_code },
