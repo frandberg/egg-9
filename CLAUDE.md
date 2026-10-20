@@ -41,7 +41,8 @@ else. If something the sandbox needs isn't reachable through
   - **`engine`**: the sprite pass's draw order, quad packing and view culling, the camera and its
     controllers, collision, dynamics, `moveAndSlide` and randomized invariants, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
-    loaded and every rule of what a scene may hold, tags, prefab resolution and its cache;
+    loaded and every rule of what a scene may hold, tags, prefab resolution and its cache; text laid
+    out — kerning, lines, alignment, the fallback — and its glyphs' quads;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps and prefabs headless
     from a real artifact root, counted, and mip levels made on the CPU;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
@@ -87,7 +88,7 @@ else. If something the sandbox needs isn't reachable through
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
   `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
-  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it; a quad and a background layer at half size sampling
+  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it; text in the fixtures' baked Inter against `references/text.png` and its own probes; a quad and a background layer at half size sampling
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.

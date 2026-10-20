@@ -7,8 +7,9 @@ component lives under the system that consumes it, and the root holds `root.zig`
 The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and `Follow`
 controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`SpritePass`,
 `BackgroundPass`, `BlitPass`), its `SceneImages` and its shaders private — and under it `sprite/`,
-the `Sprite` component, `SpriteRef` and turning one into a quad, and `tilemap/`, the `Tilemap`
-component and the quads a map makes; `entities/`, authored entities — components — stored and saved in
+the `Sprite` component, `SpriteRef` and turning one into a quad, `tilemap/`, the `Tilemap`
+component and the quads a map makes, and `text/`, the `Text` component, laying a string out and its
+distance-field quads; `entities/`, authored entities — components — stored and saved in
 the scene file format, generic over the set;
 `physics/`, 2D physics, with its components — `BodyDesc`, and under `tilemap/` the `TilemapCollider`
 and the merged bodies a map's solid cells make; `scene/`, what a scene holds — the engine's components
@@ -875,7 +876,8 @@ knows only the first:
   before it load unchanged), `entities.Tag` (what code finds the entity by — see `scene/`), `engine.renderer2d.sprite.Sprite` (a
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
   `pixels_per_unit`, the entity's on top of it its `scale`), `physics.BodyDesc` (below),
-  and a tilemap's two — `renderer2d.tilemap.Tilemap` and `physics.tilemap.TilemapCollider` (below).
+  a tilemap's two — `renderer2d.tilemap.Tilemap` and `physics.tilemap.TilemapCollider` (below) —
+  and `renderer2d.text.Text` (below).
   - **Scale was left out until an editor needed somewhere to write it.** The reasons for leaving it
     out — a sprite's size is its art, a collider's its own shape — still hold, and are what an
     atlas's `pixels_per_unit` and a collider's extents are. Scale is the third thing: an authored choice about
@@ -963,7 +965,7 @@ knows only the first:
 ## scene/
 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `prefab`,
-`transform`, `sprite`, `body`, `tilemap`, `tilemap_collider`), and `scene.Scene` is
+`transform`, `sprite`, `body`, `tilemap`, `tilemap_collider`, `text`), and `scene.Scene` is
 `entities.Store` of exactly those. It is what an app uses — `engine.scene.Scene`, its queries — and
 was `engine.authoring` until the rename above. Design and what was weighed: `docs/design/closed-scene-format.md`.
 
@@ -1079,6 +1081,36 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
 - **The split was checked** by the sandbox's 120-frame body probe and its first-frame quads, both
   identical, and by the editor's brush → undo → play probe; `level.json` was migrated by a script and
   re-saved byte-identical through `Scene.save`.
+
+## Text: `renderer2d/text/`
+
+- **A font is an asset baked at build time** (`asset.FontLayout`, `src/tools/asset_baker/`); text is
+  its glyphs drawn as **distance-field quads** through the sprite pass (`Quad.Coverage`, above), so a
+  word is sharp at any size and zoom, sorted, culled and blended with the frame's sprites — no pass of
+  its own.
+- **`layout.zig` is pure**: a loaded font and a string in, each glyph's box out, in em from the text's
+  origin — the first line's baseline at the alignment's anchor, y up — with no device and no
+  allocation. An iterator (`Layout`), each line's width measured as it starts, which per-line
+  alignment needs, so nothing is buffered. Kerning by the font's pairs; `\n` a line's height down,
+  unkerned against the last; `left`/`center`/`right` per line; a codepoint the font lacks drawn as
+  `?`, counted (`missing`) and measured as drawn, so a centred line with one stays centred; bytes
+  that are not UTF-8 refused. Each rule has a test on a font made by hand, inverted.
+- **`quads.zig` places glyphs in the world**: `quadFor` a glyph's quad at a `Placement` — the
+  transform's turn, scale and mirror applied to where the glyph is as well as to its quad, the em's
+  `size` in world units, sampled linearly since the edge is found between texels; `draw` writes a
+  string straight to a renderer, immediate and allocating nothing, returning the missing count;
+  `buildQuads` makes a `Text` component's quads to keep, as a tilemap's are, logging a missing
+  codepoint once rather than every frame; `measureBounds` is the world box `scene.measureDrawnBounds`
+  counts.
+- **`Text` is the component**: a font, a `BoundedString(128)` — inline, as every authored string is;
+  long text belongs in an asset — a `size` (the em's height in world units), a `color` and an
+  `alignment`. Placed by the transform, its position the first baseline.
+- **Golden-tested in a real baked font**: Inter, from the fixture pipeline, written "egg-9" — white
+  exactly inside the hyphen's bar, the clear exactly beside and above, and the reference
+  (`references/text.png`) for the curves. A glyph centred from its plane's bottom fails the probe.
+- **Not built**: screen-space text (a HUD), which needs a layer apart from the world camera; wrapping
+  to a width; strings longer than a component holds; multi-channel fields for sharp corners at large
+  sizes; shaping beyond pair kerning (ligatures, right-to-left, combining marks).
 
 ## Live entities: `SlotMap`
 

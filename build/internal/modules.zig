@@ -265,6 +265,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const fixture_options = b.addOptions();
     fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
     fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool, fixture_registry, fixture_artifacts));
+    // The golden test draws text in the fixtures' baked font, read from their artifacts as the
+    // pipeline test reads them.
+    golden_tests.addImport("fixtures", fixture_options.createModule());
     const asset_pipeline_tests = b.createModule(.{
         .root_source_file = b.path("tests/assets/pipeline.zig"),
         .target = target,

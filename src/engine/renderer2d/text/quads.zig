@@ -1,0 +1,128 @@
+//! Text drawn: each glyph of a laid-out string as a distance-field quad (`Quad.Coverage`), placed in
+//! the world. `draw` writes a string straight to a renderer; `buildQuads` makes a `Text` component's
+//! quads to keep, as a tilemap's are kept.
+
+const std = @import("std");
+const math = @import("math");
+const core = @import("core");
+
+const Renderer2D = @import("../Renderer2D.zig");
+const AssetSet = @import("../../assets/AssetSet.zig");
+const Transform = @import("../../entities/entities.zig").Transform;
+const Text = @import("Text.zig");
+const layout = @import("layout.zig");
+
+const log = std.log.scoped(.text);
+
+/// Where and how a string is written.
+pub const Placement = struct {
+    /// The text's origin — the first line's baseline at the alignment's anchor — and its turn and
+    /// scale; `translation.z` is its depth. A negative scale mirrors it, as it does a sprite.
+    transform: math.Transform2D = .identity,
+    /// The em's height in world units, before `transform`'s scale.
+    size: f32 = 1,
+    color: math.Color = .white,
+    alignment: layout.Alignment = .left,
+    /// As a sprite's: which of two things at one depth is on top.
+    sort_order: i16 = 0,
+};
+
+/// The quad that draws `glyph` from `page` at `placement`. The pure half of `draw`.
+pub fn quadFor(page: core.Gpu.Texture.Handle, glyph: layout.Glyph, placement: Placement) Renderer2D.Quad {
+    const centre: math.Vec2f = .{
+        .x = (glyph.plane.min.x + glyph.plane.max.x) / 2 * placement.size,
+        .y = (glyph.plane.min.y + glyph.plane.max.y) / 2 * placement.size,
+    };
+    const world = placement.transform.apply(centre);
+    return .{
+        .transform = .{
+            .translation = .{ .x = world.x, .y = world.y, .z = placement.transform.translation.z },
+            .rotation = placement.transform.rotation,
+            .scale = .{
+                .x = (glyph.plane.max.x - glyph.plane.min.x) * placement.size * placement.transform.scale.x,
+                .y = (glyph.plane.max.y - glyph.plane.min.y) * placement.size * placement.transform.scale.y,
+            },
+        },
+        .texture = page,
+        .source = glyph.uv,
+        .tint = placement.color,
+        // The edge is found between texels, so a distance field is always sampled linearly.
+        .filter = .linear,
+        .sort_order = placement.sort_order,
+        .coverage = .distance_field,
+    };
+}
+
+/// Writes `string` in `font` at `placement` — immediate, as `Renderer2D.draw` is, with nothing
+/// allocated. Returns how many codepoints the font had no glyph for, drawn as `?`.
+pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, placement: Placement) !usize {
+    var laid = try layout.Layout.init(font, string, placement.alignment);
+    while (laid.next()) |glyph| try renderer.draw(quadFor(font.page, glyph, placement));
+    return laid.missing;
+}
+
+/// The quads that draw `text` for an entity at `transform`, its font loaded into `set` if it was not —
+/// live data, kept and drawn each frame as a tilemap's are. In `allocator`. Codepoints the font lacks
+/// are logged once here, rather than every frame they are drawn.
+pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, transform: Transform) ![]Renderer2D.Quad {
+    const font = try set.loadFont(text.font);
+    const placement = text.placement(transform);
+    var quads: std.ArrayList(Renderer2D.Quad) = .empty;
+    errdefer quads.deinit(allocator);
+    var laid = try layout.Layout.init(font, text.string.text(), placement.alignment);
+    while (laid.next()) |glyph| try quads.append(allocator, quadFor(font.page, glyph, placement));
+    if (laid.missing > 0) log.warn("font {f} has no glyph for {d} of the codepoints in \"{s}\"; drawn as '?'", .{ text.font, laid.missing, text.string.text() });
+    return quads.toOwnedSlice(allocator);
+}
+
+/// The box around what `string` draws at `placement`, in the world — the exact box around each
+/// turned glyph, as the renderer culls with. `empty` when it draws nothing.
+pub fn measureBounds(font: core.Assets.Font, string: []const u8, placement: Placement) !math.AABB2f {
+    var laid = try layout.Layout.init(font, string, placement.alignment);
+    var bounds = math.AABB2f.empty;
+    while (laid.next()) |glyph| {
+        const box = quadFor(font.page, glyph, placement).transform.bounds();
+        bounds = bounds.extend(box.min).extend(box.max);
+    }
+    return bounds;
+}
+
+test "a glyph's quad is its plane, sized by the em and placed, turned and scaled by the transform" {
+    const font = layout.testing.font();
+    var laid = try layout.Layout.init(font, "AA", .left);
+    _ = laid.next().?;
+    // The second A: plane (0.5, 0)..(1.0, 0.7) em.
+    const glyph = laid.next().?;
+    const quad = quadFor(font.page, glyph, .{
+        .transform = .{ .translation = .{ .x = 10, .y = 20, .z = 0.3 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 2 } },
+        .size = 2,
+    });
+    // Centre (0.75, 0.35) em is (1.5, 0.7) at size 2; scaled (1.5, 1.4), turned a quarter
+    // anticlockwise (-1.4, 1.5), moved to (8.6, 21.5).
+    try std.testing.expectApproxEqAbs(@as(f32, 8.6), quad.transform.translation.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 21.5), quad.transform.translation.y, 1e-5);
+    try std.testing.expectEqual(@as(f32, 0.3), quad.transform.translation.z);
+    // 0.5 x 0.7 em, at size 2, scaled 1 x 2.
+    try std.testing.expectApproxEqAbs(@as(f32, 1.0), quad.transform.scale.x, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.8), quad.transform.scale.y, 1e-6);
+    try std.testing.expectEqual(Renderer2D.Quad.Coverage.distance_field, quad.coverage);
+    try std.testing.expectEqual(font.page, quad.texture.?);
+}
+
+test "a mirrored transform mirrors where each glyph goes, not only how it is drawn" {
+    const font = layout.testing.font();
+    var laid = try layout.Layout.init(font, "AA", .left);
+    _ = laid.next().?;
+    const quad = quadFor(font.page, laid.next().?, .{ .transform = .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -1, .y = 1 } } });
+    try std.testing.expectApproxEqAbs(@as(f32, -0.75), quad.transform.translation.x, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, -0.5), quad.transform.scale.x, 1e-6);
+}
+
+test "the world bounds are the placed glyphs' own" {
+    const bounds = try measureBounds(layout.testing.font(), "AV", .{ .transform = .{ .translation = .{ .x = 1, .y = 1, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } }, .size = 2 });
+    // "AV" covers (0, 0)..(0.9, 0.7) em: at size 2 from (1, 1), (1, 1)..(2.8, 2.4).
+    try std.testing.expectApproxEqAbs(@as(f32, 1), bounds.min.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), bounds.min.y, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.8), bounds.max.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.4), bounds.max.y, 1e-5);
+}

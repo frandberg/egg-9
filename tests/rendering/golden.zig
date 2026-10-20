@@ -32,6 +32,8 @@ const std = @import("std");
 const engine = @import("egg-9");
 const vulkan = @import("vulkan_api");
 const reference = @import("reference.zig");
+const pipeline_fixtures = @import("fixtures");
+const zigimg = @import("zigimg");
 
 const math = engine.math;
 const Gpu = engine.Gpu;
@@ -277,13 +279,75 @@ test "a distance-field quad is its tint inside the edge, nothing outside it, and
     }
 }
 
+const text_size = math.Size2Du{ .width = 128, .height = 48 };
+
+test "text is written in a baked font, each glyph where the layout puts it" {
+    // Inter, as the fixture pipeline bakes it (ASCII, 48 pixels per em, 8 of range), written "egg-9" in
+    // white at 40 pixels per em, its origin — the first line's baseline — at (-56, -12): pixel column
+    // `x + 64`, row `24 - y`. Probes, by hand from the layout's own numbers:
+    // - the hyphen's centre: its plane is its ink with even padding round it, so the centre is the
+    //   middle of the bar, about 3.4 pixels thick here — more than a pixel from either edge, where
+    //   the field reads past the edge's half-pixel spread, so exactly white;
+    // - four pixels left of the origin, half an em up, and the top row: nothing drawn, so exactly the
+    //   clear colour, (89, 89, 89).
+    // The reference (`references/text.png`) holds the rest — the curves, the kerning, the descenders.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // `artifactPath`'s font scheme, which the pipeline test checks against the manifest.
+    const layout_path = pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.json";
+    const layout_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, layout_path, arena, .limited(1 << 20));
+    const layout = try engine.asset.FontLayout.parse(arena, layout_bytes);
+    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
+    var page_image = try zigimg.Image.fromFilePath(arena, std.testing.io, pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.png", &read_buffer);
+    defer page_image.deinit(arena);
+    const page_size: math.Size2Du = .{ .width = layout.page_size.w, .height = layout.page_size.h };
+    const page = try gpu.createTexture(.{ .size = page_size, .format = .r8_unorm });
+    defer gpu.destroyTexture(page);
+    try gpu.uploadTextureSlice(page, page_size, std.mem.sliceAsBytes(page_image.pixels.grayscale8));
+    try Fixtures.waitForUploads(gpu);
+    const font: engine.Assets.Font = .{ .page = page, .layout = &layout };
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const placement: engine.renderer2d.text.Placement = .{
+        .transform = .{ .translation = .{ .x = -56, .y = -12, .z = 0.5 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } },
+        .size = 40,
+    };
+    try std.testing.expectEqual(@as(usize, 0), try engine.renderer2d.text.draw(&renderer, font, "egg-9", placement));
+
+    // The hyphen is the fourth glyph drawn.
+    var laid = try engine.renderer2d.text.Layout.init(font, "egg-9", .left);
+    for (0..3) |_| _ = laid.next().?;
+    const hyphen = laid.next().?.plane;
+    const hyphen_x = -56 + (hyphen.min.x + hyphen.max.x) / 2 * 40;
+    const hyphen_y = -12 + (hyphen.min.y + hyphen.max.y) / 2 * 40;
+
+    var pixels: [text_size.width * text_size.height * 4]u8 = undefined;
+    try renderSized(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), text_size, &pixels);
+    try expectProbeSet(&pixels, text_size.width, &.{
+        .{ .column = @intFromFloat(hyphen_x + 64), .row = @intFromFloat(24 - hyphen_y), .rgba = Fixtures.white, .what = "inside the hyphen's bar" },
+        .{ .column = 64 - 56 - 4, .row = 24 + 12 - 20, .rgba = .{ 89, 89, 89, 255 }, .what = "left of the text" },
+        .{ .column = 64, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "above the text" },
+    });
+    try reference.expect(allocator, text_size, &pixels, "tests/rendering/references/text.png", "tests/rendering/references/text.actual.png");
+}
+
 /// The filtering tests' output: two 16x16 texel pairs side by side.
 const filter_size = math.Size2Du{ .width = 32, .height = 16 };
 
 /// One frame of what `renderer` holds, into a `filter_size` output, read back into `pixels`.
 fn renderSmall(backend: anytype, renderer: *engine.renderer2d.Renderer2D, camera: engine.camera.Orthographic, pixels: []u8) !void {
+    return renderSized(backend, renderer, camera, filter_size, pixels);
+}
+
+fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, camera: engine.camera.Orthographic, output_size: math.Size2Du, pixels: []u8) !void {
     const gpu = backend.gpuContext();
-    const output_desc = Gpu.OffscreenTarget.Desc{ .size = filter_size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
+    const output_desc = Gpu.OffscreenTarget.Desc{ .size = output_size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);

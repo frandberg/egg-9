@@ -18,6 +18,7 @@ const asset = @import("asset");
 const entities = @import("../entities/entities.zig");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const tilemaps = @import("../renderer2d/tilemap/tilemaps.zig");
+const texts = @import("../renderer2d/text/texts.zig");
 const physics = @import("../physics/physics.zig");
 
 /// The entity's tag: what code finds it by, as a constant the build generates
@@ -38,3 +39,5 @@ tilemap: tilemaps.Tilemap,
 /// What a tilemap's solid cells collide as. The renderer's component and physics' are two, so a map
 /// can draw without colliding.
 tilemap_collider: physics.tilemap.TilemapCollider,
+/// Words it writes, in a font, placed by the transform: its position is the first line's baseline.
+text: texts.Text,

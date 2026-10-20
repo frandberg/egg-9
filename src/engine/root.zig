@@ -21,7 +21,7 @@ pub const math = @import("math");
 /// `time.seconds` for per-second rates. See `src/utils/`.
 pub const utils = @import("utils");
 /// The asset vocabulary an app uses: handles, kinds and the formats it reads — atlas layouts,
-/// tilemaps, the shader and texture metadata.
+/// tilemaps, font layouts, the shader and texture metadata.
 ///
 /// No `Manager` and no `Config`, deliberately: the loader is a *runtime* service, reached through
 /// `Context.assets`, not something an app constructs. See `src/runtime/asset_manager/`. No `Registry` or
@@ -36,6 +36,7 @@ pub const asset = struct {
     pub const SceneHandle = asset_module.SceneHandle;
     pub const TilemapHandle = asset_module.TilemapHandle;
     pub const PrefabHandle = asset_module.PrefabHandle;
+    pub const FontHandle = asset_module.FontHandle;
     /// An authored entity's identity, in a scene and in what refers to one.
     pub const EntityUuid = asset_module.EntityUuid;
     /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
@@ -43,6 +44,8 @@ pub const asset = struct {
     pub const shader = asset_module.shader;
     pub const texture = asset_module.texture;
     pub const Tilemap = asset_module.Tilemap;
+    /// A baked font: its glyphs in a distance-field page, their advances and kerning, its metrics.
+    pub const FontLayout = asset_module.FontLayout;
     pub const MetaData = asset_module.MetaData;
 };
 
@@ -80,6 +83,9 @@ pub const renderer2d = struct {
     /// Tilemaps, drawn: the `Tilemap` component and the quads a map's cells make. What collides is
     /// physics' (`physics.tilemap`).
     pub const tilemap = @import("renderer2d/tilemap/tilemaps.zig");
+    /// Text: the `Text` component, laying a string out in a font, and drawing it as distance-field
+    /// quads.
+    pub const text = @import("renderer2d/text/texts.zig");
 };
 /// Authored entities and how they are stored and saved: uuid-keyed components in a JSON format,
 /// generic over the component set, with the components every system consumes, `Transform` and `Tag`.
@@ -98,7 +104,7 @@ test {
     //
     // Every file under `src/engine/`, whether it has tests today or not: naming only the ones that do
     // is how a later test silently runs nowhere. A directory with a namespace file of its own
-    // (`entities/`, `scene/`, `physics/`, `renderer2d/sprite/`, `renderer2d/tilemap/`) names its files
+    // (`entities/`, `scene/`, `physics/`, `renderer2d/sprite/`, `renderer2d/tilemap/`, `renderer2d/text/`) names its files
     // in that file's test block, and is reached through it.
     _ = @import("renderer2d/Renderer2D.zig");
     _ = @import("renderer2d/SpritePass.zig");
@@ -108,6 +114,7 @@ test {
     _ = @import("renderer2d/Lines.zig");
     _ = @import("renderer2d/sprite/sprites.zig");
     _ = @import("renderer2d/tilemap/tilemaps.zig");
+    _ = @import("renderer2d/text/texts.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("camera/PanZoom.zig");
