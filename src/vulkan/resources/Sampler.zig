@@ -1,9 +1,9 @@
 const vk = @import("vulkan");
-const engine_core = @import("core");
+const core = @import("core");
 
-const core = @import("../device/device.zig");
+const device = @import("../device/device.zig");
 
-const Gpu = engine_core.Gpu;
+const Gpu = core.Gpu;
 
 handle: vk.Sampler,
 /// Its element in the global sampler table (`GlobalTables`), set by `ResourceManager` once written.
@@ -11,7 +11,7 @@ table_index: u32 = undefined,
 
 const Sampler = @This();
 
-pub fn create(core_handles: *const core.Handles, desc: Gpu.Sampler.Desc) !Sampler {
+pub fn create(core_handles: *const device.Handles, desc: Gpu.Sampler.Desc) !Sampler {
     const create_info = vk.SamplerCreateInfo{
         .mag_filter = filterToVk(desc.mag_filter),
         .min_filter = filterToVk(desc.min_filter),
@@ -38,7 +38,7 @@ pub fn create(core_handles: *const core.Handles, desc: Gpu.Sampler.Desc) !Sample
     return .{ .handle = try core_handles.device.createSampler(&create_info, core_handles.vk_allocator) };
 }
 
-pub fn destroy(self: Sampler, core_handles: *const core.Handles) void {
+pub fn destroy(self: Sampler, core_handles: *const device.Handles) void {
     core_handles.device.destroySampler(self.handle, core_handles.vk_allocator);
 }
 

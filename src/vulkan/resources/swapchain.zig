@@ -3,7 +3,7 @@ const vk = @import("vulkan");
 const math = @import("math");
 const utils = @import("utils");
 
-const core = @import("../device/device.zig");
+const device = @import("../device/device.zig");
 
 const Queue = @import("../device/Queue.zig");
 const vk_format = @import("format.zig");
@@ -46,7 +46,7 @@ pub fn Swapchain(comptime frames: u32) type {
         dirty: bool = false,
 
         pub fn init(
-            core_handles: *const core.Handles,
+            core_handles: *const device.Handles,
             surface: vk.SurfaceKHR,
             desired_size: math.Size2Du,
         ) !Self {
@@ -55,7 +55,7 @@ pub fn Swapchain(comptime frames: u32) type {
             return .create(core_handles, surface, desired_size, null);
         }
 
-        pub fn deinit(self: *const Self, core_handles: *const core.Handles) void {
+        pub fn deinit(self: *const Self, core_handles: *const device.Handles) void {
             log.info("destroying swapchain", .{});
 
             self.destroySwapchainResources(core_handles);
@@ -65,14 +65,14 @@ pub fn Swapchain(comptime frames: u32) type {
 
         pub fn reinit(
             self: *Self,
-            core_handles: *const core.Handles,
+            core_handles: *const device.Handles,
         ) !void {
             const old_swapchain = self.*;
             self.* = try .create(core_handles, self.surface, self.size, old_swapchain);
             (&old_swapchain).destroySwapchainResources(core_handles);
         }
 
-        pub fn getAttachment(self: *Self, core_handles: *const core.Handles) !?*Image {
+        pub fn getAttachment(self: *Self, core_handles: *const device.Handles) !?*Image {
             if (self.dirty) {
                 return null;
             }
@@ -201,7 +201,7 @@ pub fn Swapchain(comptime frames: u32) type {
             return &self.attachments[image_index];
         }
 
-        fn destroySwapchainResources(self: *const Self, core_handles: *const core.Handles) void {
+        fn destroySwapchainResources(self: *const Self, core_handles: *const device.Handles) void {
             for (self.attachments[0..self.image_count]) |image| {
                 core_handles.device.destroyImageView(image.view, core_handles.vk_allocator);
             }
@@ -247,7 +247,7 @@ pub fn Swapchain(comptime frames: u32) type {
         };
 
         fn create(
-            core_handles: *const core.Handles,
+            core_handles: *const device.Handles,
             surface: vk.SurfaceKHR,
             desired_size: math.Size2Du,
             old_swapchain: ?Self,
@@ -403,7 +403,7 @@ pub fn Swapchain(comptime frames: u32) type {
             /// may hand back a different image count) — creating them all up front keeps every index valid
             /// for the swapchain's whole life instead of needing to grow the set mid-flight, which would
             /// reintroduce the destroy-while-pending hazard the carry-over exists to avoid.
-            fn init(device: Device, vk_allocator: ?*const vk.AllocationCallbacks) !Semaphores {
+            fn init(vk_device: Device, vk_allocator: ?*const vk.AllocationCallbacks) !Semaphores {
                 const create_info: vk.SemaphoreCreateInfo = .{};
 
                 var image_available: [frames]vk.Semaphore = undefined;
@@ -411,15 +411,15 @@ pub fn Swapchain(comptime frames: u32) type {
                 var available_created: usize = 0;
                 var finished_created: usize = 0;
                 errdefer {
-                    for (image_available[0..available_created]) |semaphore| device.destroySemaphore(semaphore, vk_allocator);
-                    for (render_finished[0..finished_created]) |semaphore| device.destroySemaphore(semaphore, vk_allocator);
+                    for (image_available[0..available_created]) |semaphore| vk_device.destroySemaphore(semaphore, vk_allocator);
+                    for (render_finished[0..finished_created]) |semaphore| vk_device.destroySemaphore(semaphore, vk_allocator);
                 }
                 for (&image_available) |*semaphore| {
-                    semaphore.* = try device.createSemaphore(&create_info, vk_allocator);
+                    semaphore.* = try vk_device.createSemaphore(&create_info, vk_allocator);
                     available_created += 1;
                 }
                 for (&render_finished) |*semaphore| {
-                    semaphore.* = try device.createSemaphore(&create_info, vk_allocator);
+                    semaphore.* = try vk_device.createSemaphore(&create_info, vk_allocator);
                     finished_created += 1;
                 }
 
@@ -429,12 +429,12 @@ pub fn Swapchain(comptime frames: u32) type {
                 };
             }
 
-            fn deinit(self: Semaphores, device: Device, vk_allocator: ?*const vk.AllocationCallbacks) void {
+            fn deinit(self: Semaphores, vk_device: Device, vk_allocator: ?*const vk.AllocationCallbacks) void {
                 for (&self.image_available) |semaphore| {
-                    device.destroySemaphore(semaphore, vk_allocator);
+                    vk_device.destroySemaphore(semaphore, vk_allocator);
                 }
                 for (&self.render_finished) |semaphore| {
-                    device.destroySemaphore(semaphore, vk_allocator);
+                    vk_device.destroySemaphore(semaphore, vk_allocator);
                 }
             }
         };

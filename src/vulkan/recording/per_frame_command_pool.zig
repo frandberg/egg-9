@@ -1,7 +1,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const core = @import("../device/device.zig");
+const device = @import("../device/device.zig");
 
 /// A command pool per frame in flight, behind one object.
 ///
@@ -26,7 +26,7 @@ pub fn PerFrameCommandPool(comptime frames: u32) type {
 
         const Self = @This();
 
-        pub fn create(core_handles: *const core.Handles, queue_family_index: u32) !Self {
+        pub fn create(core_handles: *const device.Handles, queue_family_index: u32) !Self {
             var pools: [frames]vk.CommandPool = undefined;
             var initialized: usize = 0;
             errdefer for (pools[0..initialized]) |pool| {
@@ -48,7 +48,7 @@ pub fn PerFrameCommandPool(comptime frames: u32) type {
             };
         }
 
-        pub fn destroy(self: *Self, allocator: std.mem.Allocator, core_handles: *const core.Handles) void {
+        pub fn destroy(self: *Self, allocator: std.mem.Allocator, core_handles: *const device.Handles) void {
             for (&self.buffers, self.pools) |*buffers, pool| {
                 for (buffers.items) |buffer| {
                     core_handles.device.freeCommandBuffers(pool, @ptrCast(&buffer.handle));
@@ -63,7 +63,7 @@ pub fn PerFrameCommandPool(comptime frames: u32) type {
         pub fn acquire(
             self: *Self,
             allocator: std.mem.Allocator,
-            core_handles: *const core.Handles,
+            core_handles: *const device.Handles,
             frame_index: usize,
         ) !vk.CommandBufferProxy {
             const buffers = &self.buffers[frame_index];
@@ -85,7 +85,7 @@ pub fn PerFrameCommandPool(comptime frames: u32) type {
             return buffers.items[used];
         }
 
-        pub fn reset(self: *Self, core_handles: *const core.Handles, frame_index: usize) !void {
+        pub fn reset(self: *Self, core_handles: *const device.Handles, frame_index: usize) !void {
             try core_handles.device.resetCommandPool(self.pools[frame_index], .{});
             self.used[frame_index] = 0;
         }

@@ -5,15 +5,12 @@
 //! Its own module, between `core` and the two sides of the contract — the runtime, and the programs
 //! it runs. See `CLAUDE.md` beside this file.
 
-const config = @import("config");
 const interface = @import("interface.zig");
 const checks = @import("check.zig");
 
 /// What a program declares to the runtime: the app it runs, its platform, and its windows. See
 /// `interface.zig`.
 pub const Desc = interface.Desc;
-/// The program's platform: a window system, a GPU backend and its tuning.
-pub const Config = config.Config;
 /// What an app declares about itself: its canvases, the device, its step, what closing means.
 pub const Declaration = interface.Declaration;
 pub const declarationOf = interface.declarationOf;

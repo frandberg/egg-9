@@ -6,12 +6,12 @@ const Loader = @import("Loader.zig");
 
 const Wsi = @import("Wsi.zig");
 const utils = @import("utils");
-const engine_core = @import("core");
+const core = @import("core");
 const config = @import("config");
 const GpuConfig = config.GpuConfig;
 
 const Queue = @import("Queue.zig");
-const Limits = engine_core.Gpu.Limits;
+const Limits = core.Gpu.Limits;
 
 const assert = utils.assert;
 

@@ -2,12 +2,12 @@ const std = @import("std");
 const vk = @import("vulkan");
 
 const utils = @import("utils");
-const engine_core = @import("core");
-const core = @import("../device/device.zig");
+const core = @import("core");
+const device = @import("../device/device.zig");
 const vma = @import("vma");
 const memory_usage = @import("memory_usage.zig");
 
-const Gpu = engine_core.Gpu;
+const Gpu = core.Gpu;
 const Buffer = @This();
 
 const assert = utils.assert;
@@ -98,7 +98,7 @@ pub fn Slots(comptime frames: u32) type {
         pub const Kind = enum { static, dynamic };
 
         pub fn create(
-            core_handles: *const core.Handles,
+            core_handles: *const device.Handles,
             create_info: *const CreateInfo,
             kind: Kind,
         ) !Self {
@@ -119,7 +119,7 @@ pub fn Slots(comptime frames: u32) type {
             }
         }
 
-        pub fn destroy(self: *const Self, core_handles: *const core.Handles) void {
+        pub fn destroy(self: *const Self, core_handles: *const device.Handles) void {
             switch (self.*) {
                 .static => |*buffer| buffer.destroy(core_handles),
                 .dynamic => |*buffers| for (buffers) |*buffer| buffer.destroy(core_handles),
@@ -147,7 +147,7 @@ pub fn Slots(comptime frames: u32) type {
     };
 }
 
-pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo) !Buffer {
+pub fn create(core_handles: *const device.Handles, create_info: *const CreateInfo) !Buffer {
     assert(create_info.usage_set.binding != null or create_info.usage_set.transfer_src or create_info.usage_set.transfer_dst, "No usage selected for buffer", .{});
 
     // Only buffers the transfer queue writes into need sharing; a host-visible buffer the CPU maps
@@ -155,7 +155,7 @@ pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo)
     const sharing = if (create_info.usage_set.transfer_dst)
         core_handles.sharingWithTransfer()
     else
-        core.Sharing{};
+        device.Sharing{};
 
     const vk_create_info = vk.BufferCreateInfo{
         .size = create_info.size,
@@ -196,7 +196,7 @@ pub fn create(core_handles: *const core.Handles, create_info: *const CreateInfo)
     };
 }
 
-pub fn destroy(self: *const Buffer, core_handles: *const core.Handles) void {
+pub fn destroy(self: *const Buffer, core_handles: *const device.Handles) void {
     core_handles.memory_allocator.destroyBuffer(self.handle, self.allocation);
 }
 

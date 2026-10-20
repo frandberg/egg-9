@@ -1,18 +1,18 @@
 const math = @import("math");
 const std = @import("std");
 const vk = @import("vulkan");
-const engine_core = @import("core");
+const core = @import("core");
 const utils = @import("utils");
 
-const core = @import("../device/device.zig");
+const device = @import("../device/device.zig");
 const RenderPass = @import("render_pass.zig").RenderPass;
 const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../resources/resource_manager.zig").ResourceManager;
 const CommandPool = @import("per_frame_command_pool.zig");
 const Queue = @import("../device/Queue.zig");
 
-const Gpu = engine_core.Gpu;
-const rendering = engine_core.rendering;
+const Gpu = core.Gpu;
+const rendering = core.rendering;
 const assert = utils.assert;
 const log = std.log.scoped(.vk_render_context);
 
@@ -23,7 +23,7 @@ pub fn RenderContext(comptime frames: u32) type {
         const Self = @This();
 
         allocator: std.mem.Allocator,
-        core_handles: core.Handles,
+        core_handles: device.Handles,
         frame_ctxs: [frames]FrameContext,
         frame_ctx_idx: ?usize = null,
         recorders: std.ArrayList(*Recorder) = .empty,
@@ -41,7 +41,7 @@ pub fn RenderContext(comptime frames: u32) type {
         /// so sharing costs no capacity and shares one free list instead of fragmenting it per system.
         command_pool: CommandPool.PerFrameCommandPool(frames),
 
-        /// What a `core.rendering.CommandBuffer` fat pointer points at.
+        /// What a `device.rendering.CommandBuffer` fat pointer points at.
         ///
         /// One per vended command buffer, allocated from the frame arena so it stays put for the frame.
         /// Holding `render_pass` here rather than on `Self` is what makes "one render pass at a
@@ -77,7 +77,7 @@ pub fn RenderContext(comptime frames: u32) type {
             }
         };
 
-        pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles) !Self {
+        pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles) !Self {
             var frame_ctxs: [frames]FrameContext = undefined;
             for (&frame_ctxs) |*frame| {
                 frame.* = .init(allocator);

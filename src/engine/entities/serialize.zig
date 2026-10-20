@@ -350,7 +350,7 @@ pub const isBoundedString = utils.isBoundedString;
 fn pointerUnsupported(comptime T: type, comptime path: []const u8) []const u8 {
     return path ++ ": " ++ @typeName(T) ++ " cannot be saved in a scene — for owned data use BoundedString(N) or " ++
         "BoundedArray(T, N); to refer to an entity use EntityUuid, to an asset an asset handle; in-play " ++
-        "state belongs in the game's live entity type";
+        "state belongs in the app's live entity type";
 }
 
 fn unsupported(comptime T: type, comptime path: []const u8, comptime why: []const u8) []const u8 {

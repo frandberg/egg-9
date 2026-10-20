@@ -1,15 +1,15 @@
 const vk = @import("vulkan");
 const math = @import("math");
-const engine_core = @import("core");
+const core = @import("core");
 
-const core = @import("../device/device.zig");
+const device = @import("../device/device.zig");
 const vk_format = @import("format.zig");
 const Image = @import("Image.zig");
 const vma = @import("vma");
 const memory_usage = @import("memory_usage.zig");
 const utils = @import("utils");
 
-const Gpu = engine_core.Gpu;
+const Gpu = core.Gpu;
 const assert = utils.assert;
 
 /// An engine-owned render target: a depth buffer, or colour a later pass samples.
@@ -32,7 +32,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
 
         const Self = @This();
 
-        pub fn create(core_handles: *const core.Handles, desc: Gpu.OffscreenTarget.Desc) !Self {
+        pub fn create(core_handles: *const device.Handles, desc: Gpu.OffscreenTarget.Desc) !Self {
             if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidOffscreenTargetSize;
             // Checked here, at creation, rather than at the copy: a target that can never be read
             // back should not be creatable as one.
@@ -67,7 +67,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
             };
         }
 
-        pub fn destroy(self: *const Self, core_handles: *const core.Handles) void {
+        pub fn destroy(self: *const Self, core_handles: *const device.Handles) void {
             for (self.images, self.allocations) |image, allocation| {
                 core_handles.device.destroyImageView(image.view, core_handles.vk_allocator);
                 core_handles.memory_allocator.destroyImage(image.handle, allocation);
@@ -101,7 +101,7 @@ const CreatedImage = struct {
 };
 
 fn createImage(
-    core_handles: *const core.Handles,
+    core_handles: *const device.Handles,
     desc: Gpu.OffscreenTarget.Desc,
     format: vk.Format,
     aspect_mask: vk.ImageAspectFlags,

@@ -1,10 +1,10 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const engine_core = @import("core");
+const core = @import("core");
 const shaderStages = @import("shader_data.zig").shaderStages;
 
-const Gpu = engine_core.Gpu;
+const Gpu = core.Gpu;
 
 handle: vk.PipelineLayout,
 shader_constants: []const Gpu.ShaderConstants.Range,

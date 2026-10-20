@@ -384,7 +384,7 @@ const Evolving = struct {
     },
 };
 
-test "a file from an older or newer version of the game's components still loads" {
+test "a file from an older or newer version of the components still loads" {
     // `removed` is a field the component no longer has; `gone` a component the app no longer has;
     // `added_with_default` a field the file predates.
     var authored = try loadFromString(Evolving,

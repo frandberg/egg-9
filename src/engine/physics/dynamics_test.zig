@@ -222,7 +222,7 @@ test "a sensor reports its contact and resolves nothing" {
     try std.testing.expectEqual(@as(f32, 0.6), world.get(ball).?.position.y);
 }
 
-test "a contact the game disables between the phases is not resolved" {
+test "a contact the app disables between the phases is not resolved" {
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
     _ = try addFloor(&world);

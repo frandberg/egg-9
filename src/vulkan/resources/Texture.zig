@@ -1,13 +1,13 @@
 const vk = @import("vulkan");
-const engine_core = @import("core");
+const core = @import("core");
 
-const core = @import("../device/device.zig");
+const device = @import("../device/device.zig");
 const vk_format = @import("format.zig");
 const Image = @import("Image.zig");
 const vma = @import("vma");
 const memory_usage = @import("memory_usage.zig");
 
-const Gpu = engine_core.Gpu;
+const Gpu = core.Gpu;
 const Texture = @This();
 
 image: Image,
@@ -16,7 +16,7 @@ format: Gpu.Format.Color,
 /// Its element in the global texture table (`GlobalTables`), set by `ResourceManager` once written.
 table_index: u32 = undefined,
 
-pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Texture {
+pub fn create(core_handles: *const device.Handles, desc: Gpu.Texture.Desc) !Texture {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;
     if (desc.mip_levels == 0 or desc.mip_levels > Gpu.Texture.countLevels(desc.size)) return error.InvalidMipLevels;
 
@@ -85,7 +85,7 @@ pub fn create(core_handles: *const core.Handles, desc: Gpu.Texture.Desc) !Textur
     };
 }
 
-pub fn destroy(self: *const Texture, core_handles: *const core.Handles) void {
+pub fn destroy(self: *const Texture, core_handles: *const device.Handles) void {
     core_handles.device.destroyImageView(self.image.view, core_handles.vk_allocator);
     core_handles.memory_allocator.destroyImage(self.image.handle, self.allocation);
 }

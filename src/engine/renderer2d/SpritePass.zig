@@ -829,9 +829,25 @@ test "a distance-field quad sets its own bit, apart from the index and every oth
     // With every other flag set too, each reads back alone.
     const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .coverage = .distance_field }, 5);
     try std.testing.expectEqual(@as(u32, 5) | GpuQuad.distance_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, all.texture_and_flags);
-    // The flag bits sit together above the index the shaders mask with, unlit lowest.
-    try std.testing.expectEqual(GpuQuad.index_mask + 1, GpuQuad.unlit_bit);
-    try std.testing.expectEqual(GpuQuad.unlit_bit << 1, GpuQuad.distance_bit);
+}
+
+test "the texture word's bits are the ones the shaders read" {
+    // `quad_flags.glsl` is the shaders' half of the agreement; read it, so a bit moved on one side
+    // alone fails here rather than drawing the wrong flag with no error anywhere.
+    const header = @embedFile("shaders/quad_flags.glsl");
+    const bits = .{
+        .{ "index_mask", GpuQuad.index_mask },
+        .{ "unlit_bit", GpuQuad.unlit_bit },
+        .{ "distance_bit", GpuQuad.distance_bit },
+        .{ "nearest_bit", GpuQuad.nearest_bit },
+        .{ "solid_bit", GpuQuad.solid_bit },
+        .{ "rotated_bit", GpuQuad.rotated_bit },
+    };
+    inline for (bits) |bit| {
+        const declared = "const uint " ++ bit[0] ++ " = 0x";
+        const at = std.mem.indexOf(u8, header, declared) orelse return error.TestFlagNotDeclared;
+        try std.testing.expectEqual(bit[1], try std.fmt.parseInt(u32, header[at + declared.len ..][0..8], 16));
+    }
 }
 
 test "an unlit quad sets its own bit, apart from the index and every other flag" {

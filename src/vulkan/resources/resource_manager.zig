@@ -2,9 +2,9 @@ const std = @import("std");
 const vk = @import("vulkan");
 const math = @import("math");
 
-const engine_core = @import("core");
-const Gpu = engine_core.Gpu;
-const core = @import("../device/device.zig");
+const core = @import("core");
+const Gpu = core.Gpu;
+const device = @import("../device/device.zig");
 const Buffer = @import("Buffer.zig");
 const Image = @import("Image.zig");
 const PipelineLayout = @import("PipelineLayout.zig");
@@ -46,7 +46,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         const BufferHandle = Gpu.Buffer.Handle;
 
         allocator: std.mem.Allocator,
-        core_handles: core.Handles,
+        core_handles: device.Handles,
 
         buffers: BufferMap = .empty,
         textures: TextureMap = .empty,
@@ -64,7 +64,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// `GlobalTables`.
         global_tables: GlobalTables,
 
-        pub fn init(allocator: std.mem.Allocator, core_handles: core.Handles, capacity: GlobalTables.Capacity) !Self {
+        pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles, capacity: GlobalTables.Capacity) !Self {
             return .{
                 .allocator = allocator,
                 .core_handles = core_handles,

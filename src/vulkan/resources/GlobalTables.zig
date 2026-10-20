@@ -16,7 +16,7 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const core = @import("../device/device.zig");
+const device = @import("../device/device.zig");
 
 const GlobalTables = @This();
 
@@ -34,7 +34,7 @@ pub const Capacity = struct {
     samplers: u32,
 };
 
-pub fn init(core_handles: *const core.Handles, capacity: Capacity) !GlobalTables {
+pub fn init(core_handles: *const device.Handles, capacity: Capacity) !GlobalTables {
     if (capacity.textures == 0 or capacity.samplers == 0) return error.EmptyGlobalTable;
 
     const bindings = [_]vk.DescriptorSetLayoutBinding{
@@ -102,7 +102,7 @@ pub fn init(core_handles: *const core.Handles, capacity: Capacity) !GlobalTables
     };
 }
 
-pub fn deinit(self: *GlobalTables, allocator: std.mem.Allocator, core_handles: *const core.Handles) void {
+pub fn deinit(self: *GlobalTables, allocator: std.mem.Allocator, core_handles: *const device.Handles) void {
     // The pool owns the set.
     core_handles.device.destroyDescriptorPool(self.pool, core_handles.vk_allocator);
     core_handles.device.destroyDescriptorSetLayout(self.layout, core_handles.vk_allocator);
@@ -111,7 +111,7 @@ pub fn deinit(self: *GlobalTables, allocator: std.mem.Allocator, core_handles: *
 }
 
 /// Point texture elements `first..first + views.len` at `views`.
-pub fn writeTextures(self: *const GlobalTables, core_handles: *const core.Handles, first: u32, views: []const vk.ImageView) void {
+pub fn writeTextures(self: *const GlobalTables, core_handles: *const device.Handles, first: u32, views: []const vk.ImageView) void {
     var infos: [8]vk.DescriptorImageInfo = undefined;
     std.debug.assert(views.len <= infos.len);
     for (views, infos[0..views.len]) |view, *info| info.* = .{
@@ -132,7 +132,7 @@ pub fn writeTextures(self: *const GlobalTables, core_handles: *const core.Handle
     core_handles.device.updateDescriptorSets(&.{write}, &.{});
 }
 
-pub fn writeSampler(self: *const GlobalTables, core_handles: *const core.Handles, index: u32, sampler: vk.Sampler) void {
+pub fn writeSampler(self: *const GlobalTables, core_handles: *const device.Handles, index: u32, sampler: vk.Sampler) void {
     const info = vk.DescriptorImageInfo{
         .sampler = sampler,
         .image_view = .null_handle,

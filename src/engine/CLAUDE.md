@@ -1041,7 +1041,7 @@ knows only the first:
 - **Pointers and slices are rejected for good, and the error says what to use instead:**
   `components.owner: *u32 cannot be saved in a scene — for owned data use BoundedString(N) or
   BoundedArray(T, N); to refer to an entity use EntityUuid, to an asset an asset handle; in-play
-  state belongs in the game's live entity type`.
+  state belongs in the app's live entity type`.
   - **A pointer is an address, meaningless on disk**, and every legitimate reference already has a
     type that serializes: `EntityUuid` for entities, asset handles for assets.
   - **An owned slice was the convenient answer for strings, and the wrong one.** It gives a component

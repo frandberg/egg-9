@@ -1,10 +1,10 @@
 const std = @import("std");
 const vk = @import("vulkan");
 
-const engine_core = @import("core");
+const core = @import("core");
 const vk_format = @import("format.zig");
 
-const Gpu = engine_core.Gpu;
+const Gpu = core.Gpu;
 
 handle: vk.Pipeline,
 layout: Gpu.PipelineLayout.Handle,

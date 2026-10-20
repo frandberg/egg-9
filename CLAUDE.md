@@ -712,10 +712,5 @@ Known gaps with no plan yet: asset hot-reload — the manager reloading its own 
 which needs no app interface; drawing an offscreen target as a sprite — a quad carrying a target
 handle resolved on the recorder, waiting for a user.
 
-**Residue**, for a later pass:
-
-- **"Game" in strings and test names** where any app is meant — the serializer's `live_only` refusal
-  text and two test names; the comments were made neutral, these need a code change.
-- **`Config` has two spellings**: `application.Config` beside `config.Config`.
-- **The Vulkan backend names its device file `core`** (`const core = @import("device/device.zig")`),
-  beside the engine's `core` it also imports as `engine_core`.
+**Residue**, for a later pass: none. The last cleanup (after text, animation, the screen layer,
+lighting and casts) emptied it; what a pass leaves undone goes here, with why.

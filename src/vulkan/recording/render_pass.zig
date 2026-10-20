@@ -1,9 +1,9 @@
 const math = @import("math");
 const vk = @import("vulkan");
-const engine_core = @import("core");
+const core = @import("core");
 
-const Gpu = engine_core.Gpu;
-const rendering = engine_core.rendering;
+const Gpu = core.Gpu;
+const rendering = core.rendering;
 const FrameContext = @import("FrameContext.zig");
 const ResourceManager = @import("../resources/resource_manager.zig").ResourceManager;
 const Image = @import("../resources/Image.zig");

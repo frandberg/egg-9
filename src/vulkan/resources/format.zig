@@ -1,10 +1,10 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const engine_core = @import("core");
+const core = @import("core");
 
 const log = std.log.scoped(.vulkan_format);
-pub const Format = engine_core.Gpu.Format;
-const VertexDataType = engine_core.Gpu.Pipeline.VertexDataType;
+pub const Format = core.Gpu.Format;
+const VertexDataType = core.Gpu.Pipeline.VertexDataType;
 
 comptime {
     @setEvalBranchQuota(100_000);

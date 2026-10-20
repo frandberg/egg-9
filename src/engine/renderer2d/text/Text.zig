@@ -15,7 +15,7 @@ font: asset.FontHandle,
 string: utils.BoundedString(128),
 /// The em's height in world units: how large the text is, whatever its font was baked at.
 size: f32 = 1,
-/// The text's colour; an editor shows a picker for it, because it is a `Color`.
+/// The text's colour, linear, as every tint is (`math.Color`).
 color: math.Color = .white,
 alignment: layout.Alignment = .left,
 /// Out of the light: written at its own colour in a lit scene (`Renderer2D.Quad.unlit`).

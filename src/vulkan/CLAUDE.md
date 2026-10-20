@@ -11,7 +11,9 @@ The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root
 `backend.zig` (`Backend`, the `Gpu.Context` implementation). Its parts:
 
 - **`device/`** — bringing a device up: `DynamicLibrary` and `Loader` (opening the Vulkan library),
-  `device` (instance, device, VMA — it was `core.zig`, which read as the engine's `core`), `Queue`
+  `device` (instance, device, VMA — it was `core.zig`, which read as the engine's `core`; files import
+  it as `device` and the engine's module as `core`, where they once named them `core` and
+  `engine_core`), `Queue`
   (queue families — chosen by `TransferQueuePreference` — queues, timelines and tickets), and `Wsi`
   (what a window system hands the device to present, which sat at the root).
 - **`recording/`** — the frame side: `RenderContext`, `FrameContext`, `RenderPass`, and the per-frame

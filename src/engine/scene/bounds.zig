@@ -5,7 +5,6 @@
 //! its level wrote it by hand (a sprite guessed at a unit square around its position), and the editor
 //! wrote it again through its own drawing.
 
-const std = @import("std");
 const math = @import("math");
 const scene = @import("scene.zig");
 const AssetSet = @import("../assets/AssetSet.zig");

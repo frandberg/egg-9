@@ -2,17 +2,17 @@ const std = @import("std");
 
 const log = std.log.scoped(.vk_shader_data);
 const vk = @import("vulkan");
-const engine_core = @import("core");
+const core = @import("core");
 
-const core = @import("../device/device.zig");
+const device = @import("../device/device.zig");
 
-const Gpu = engine_core.Gpu;
+const Gpu = core.Gpu;
 
 pub const Layout = struct {
     handle: vk.DescriptorSetLayout,
     bindings: []Gpu.ShaderData.Binding,
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const core.Handles, desc: Gpu.ShaderData.LayoutDesc) !Layout {
+    pub fn create(allocator: std.mem.Allocator, core_handles: *const device.Handles, desc: Gpu.ShaderData.LayoutDesc) !Layout {
         const bindings = try allocator.dupe(Gpu.ShaderData.Binding, desc.bindings);
         errdefer allocator.free(bindings);
 
@@ -66,7 +66,7 @@ pub const Layout = struct {
         };
     }
 
-    pub fn destroy(self: Layout, allocator: std.mem.Allocator, core_handles: *const core.Handles) void {
+    pub fn destroy(self: Layout, allocator: std.mem.Allocator, core_handles: *const device.Handles) void {
         core_handles.device.destroyDescriptorSetLayout(self.handle, core_handles.vk_allocator);
         allocator.free(self.bindings);
     }
@@ -95,7 +95,7 @@ pub const SetPool = struct {
     /// offscreen targets moved into bindless tables — see `core/gpu/shader_data.zig`.
     pub fn create(
         allocator: std.mem.Allocator,
-        core_handles: *const core.Handles,
+        core_handles: *const device.Handles,
         capacity: Gpu.ShaderData.SetPoolCapacity,
         bindless: bool,
     ) !SetPool {
@@ -108,18 +108,18 @@ pub const SetPool = struct {
         };
     }
 
-    pub fn destroy(self: SetPool, core_handles: *const core.Handles) void {
+    pub fn destroy(self: SetPool, core_handles: *const device.Handles) void {
         core_handles.device.destroyDescriptorPool(self.pool, core_handles.vk_allocator);
     }
 
-    pub fn allocate(self: *SetPool, core_handles: *const core.Handles, layout: *const Layout, cost: Gpu.ShaderData.SetPoolCapacity) !vk.DescriptorSet {
+    pub fn allocate(self: *SetPool, core_handles: *const device.Handles, layout: *const Layout, cost: Gpu.ShaderData.SetPoolCapacity) !vk.DescriptorSet {
         if (!hasCapacity(self.capacity, self.used, cost)) return error.ShaderDataSetPoolFull;
         const set = try allocateDescriptorSet(core_handles, self.pool, layout.handle);
         self.used.add(cost);
         return set;
     }
 
-    pub fn free(self: *SetPool, core_handles: *const core.Handles, set: vk.DescriptorSet, cost: Gpu.ShaderData.SetPoolCapacity) void {
+    pub fn free(self: *SetPool, core_handles: *const device.Handles, set: vk.DescriptorSet, cost: Gpu.ShaderData.SetPoolCapacity) void {
         const sets = [_]vk.DescriptorSet{set};
         core_handles.device.freeDescriptorSets(self.pool, &sets) catch |err| {
             // A void cleanup path logs rather than swallowing. `used` is left as it is: the set may
@@ -152,7 +152,7 @@ fn hasCapacity(capacity: Gpu.ShaderData.SetPoolCapacity, used: Gpu.ShaderData.Se
     return remaining.contains(cost);
 }
 
-fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const core.Handles, capacity: Gpu.ShaderData.SetPoolCapacity, flags: vk.DescriptorPoolCreateFlags) !vk.DescriptorPool {
+fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const device.Handles, capacity: Gpu.ShaderData.SetPoolCapacity, flags: vk.DescriptorPoolCreateFlags) !vk.DescriptorPool {
     const pool_sizes = try descriptorPoolSizes(allocator, capacity);
     defer allocator.free(pool_sizes);
 
@@ -166,7 +166,7 @@ fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const core.
     return try core_handles.device.createDescriptorPool(&pool_create_info, core_handles.vk_allocator);
 }
 
-fn allocateDescriptorSet(core_handles: *const core.Handles, pool: vk.DescriptorPool, layout: vk.DescriptorSetLayout) !vk.DescriptorSet {
+fn allocateDescriptorSet(core_handles: *const device.Handles, pool: vk.DescriptorPool, layout: vk.DescriptorSetLayout) !vk.DescriptorSet {
     const set_layouts = [_]vk.DescriptorSetLayout{layout};
     const alloc_info = vk.DescriptorSetAllocateInfo{
         .descriptor_pool = pool,
@@ -212,7 +212,7 @@ pub const ResolvedWrite = struct {
 
 pub fn writeSet(
     allocator: std.mem.Allocator,
-    core_handles: *const core.Handles,
+    core_handles: *const device.Handles,
     set: *const Set,
     layout: *const Layout,
     writes: []const ResolvedWrite,

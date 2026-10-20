@@ -2,9 +2,9 @@ const std = @import("std");
 const vk = @import("vulkan");
 const RenderContext = @import("recording/render_context.zig").RenderContext;
 const TransferContext = @import("transfer/TransferContext.zig");
-const core = @import("device/device.zig");
+const device = @import("device/device.zig");
 const ResourceManager = @import("resources/resource_manager.zig").ResourceManager;
-const engine_core = @import("core");
+const core = @import("core");
 const math = @import("math");
 const Queue = @import("device/Queue.zig");
 const utils = @import("utils");
@@ -12,10 +12,10 @@ const Loader = @import("device/Loader.zig");
 
 const assert = utils.assert;
 const log = std.log.scoped(.vulkan_backend);
-const rendering = engine_core.rendering;
+const rendering = core.rendering;
 
 const Wsi = @import("device/Wsi.zig");
-const Gpu = engine_core.Gpu;
+const Gpu = core.Gpu;
 const config = @import("config");
 const GpuConfig = config.GpuConfig;
 
@@ -35,7 +35,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         @compileError("VulkanConfig.max_frames_in_flight must be between 1 and 8.");
     }
     const frames = cfg.max_frames_in_flight;
-    const VulkanCore = core.Core(gpu_config);
+    const VulkanCore = device.Core(gpu_config);
 
     return struct {
         allocator: std.mem.Allocator,
