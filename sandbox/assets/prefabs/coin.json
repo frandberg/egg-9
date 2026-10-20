@@ -17,6 +17,11 @@
             "a": 1
           }
         },
+        "animation": {
+          "name": "coin",
+          "speed": 0.5,
+          "playing": true
+        },
         "body": {
           "collider": {
             "shape": {

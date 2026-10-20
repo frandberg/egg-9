@@ -19,7 +19,7 @@
       "duration": 100
     },
     {
-      "filename": "player_jump",
+      "filename": "player_run_2",
       "frame": { "x": 42, "y": 2, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -28,7 +28,7 @@
       "duration": 100
     },
     {
-      "filename": "ground_top",
+      "filename": "player_jump",
       "frame": { "x": 62, "y": 2, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -37,7 +37,7 @@
       "duration": 100
     },
     {
-      "filename": "ground_fill",
+      "filename": "ground_top",
       "frame": { "x": 82, "y": 2, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -46,7 +46,7 @@
       "duration": 100
     },
     {
-      "filename": "platform",
+      "filename": "ground_fill",
       "frame": { "x": 102, "y": 2, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -55,7 +55,7 @@
       "duration": 100
     },
     {
-      "filename": "crate",
+      "filename": "platform",
       "frame": { "x": 122, "y": 2, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -64,7 +64,7 @@
       "duration": 100
     },
     {
-      "filename": "coin",
+      "filename": "crate",
       "frame": { "x": 142, "y": 2, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -73,7 +73,7 @@
       "duration": 100
     },
     {
-      "filename": "saw",
+      "filename": "coin",
       "frame": { "x": 2, "y": 22, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -82,7 +82,7 @@
       "duration": 100
     },
     {
-      "filename": "bush",
+      "filename": "coin_spin",
       "frame": { "x": 22, "y": 22, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -91,7 +91,7 @@
       "duration": 100
     },
     {
-      "filename": "flower",
+      "filename": "saw",
       "frame": { "x": 42, "y": 22, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -100,7 +100,7 @@
       "duration": 100
     },
     {
-      "filename": "grass_front",
+      "filename": "bush",
       "frame": { "x": 62, "y": 22, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -109,7 +109,7 @@
       "duration": 100
     },
     {
-      "filename": "glow",
+      "filename": "flower",
       "frame": { "x": 82, "y": 22, "w": 16, "h": 16 },
       "rotated": false,
       "trimmed": false,
@@ -118,8 +118,26 @@
       "duration": 100
     },
     {
+      "filename": "grass_front",
+      "frame": { "x": 102, "y": 22, "w": 16, "h": 16 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
+      "sourceSize": { "w": 16, "h": 16 },
+      "duration": 100
+    },
+    {
+      "filename": "glow",
+      "frame": { "x": 122, "y": 22, "w": 16, "h": 16 },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": { "x": 0, "y": 0, "w": 16, "h": 16 },
+      "sourceSize": { "w": 16, "h": 16 },
+      "duration": 100
+    },
+    {
       "filename": "pixel",
-      "frame": { "x": 102, "y": 22, "w": 1, "h": 1 },
+      "frame": { "x": 142, "y": 22, "w": 1, "h": 1 },
       "rotated": false,
       "trimmed": false,
       "spriteSourceSize": { "x": 0, "y": 0, "w": 1, "h": 1 },
@@ -133,6 +151,12 @@
     "image": "platformer.png",
     "format": "RGBA8888",
     "size": { "w": 160, "h": 40 },
-    "scale": "1"
+    "scale": "1",
+    "frameTags": [
+      { "name": "idle", "from": 0, "to": 0, "direction": "forward" },
+      { "name": "run", "from": 1, "to": 2, "direction": "forward" },
+      { "name": "jump", "from": 3, "to": 3, "direction": "forward" },
+      { "name": "coin", "from": 8, "to": 9, "direction": "pingpong" }
+    ]
   }
 }

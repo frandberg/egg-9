@@ -28,6 +28,15 @@ const Sprite = struct {
     spin_speed: f32,
     body: ?engine.physics.BodyHandle,
     role: ?Role,
+    /// An animated sprite's clock and where it is drawn: its quad is re-resolved from the frame
+    /// showing, each frame its own size and trim.
+    animation: ?Animated = null,
+};
+
+const Animated = struct {
+    playback: engine.renderer2d.sprite.Playback,
+    atlas: engine.asset.AtlasHandle,
+    placement: engine.renderer2d.sprite.Placement,
 };
 
 /// What an entity means to the game. The scene says what is there — a sprite, a body; this says what
@@ -74,7 +83,9 @@ const Player = struct {
     facing: f32 = 1,
 };
 
-const Pose = enum(u2) { idle, run, jump };
+/// The player's animations, by the build's names for its atlas's frame tags: renaming a tag breaks
+/// this build.
+const player_animations = asset_names.platformer_animations;
 
 // Movement tuning, in tiles and seconds. A jump of 13 tiles/s against 30 tiles/s² peaks at
 // 13²/(2·30) = 2.8 tiles — onto the floating platforms, not over the crate stack.
@@ -162,8 +173,6 @@ lettering: std.ArrayList(engine.renderer2d.Renderer2D.Quad),
 /// through `moveAndSlide`, crates through `step` — and `syncSprites` copies them back each update.
 physics: Physics,
 player: ?Player,
-/// The atlas rects of the player's three poses, swapped onto its quad by state.
-poses: [3]math.Rectf,
 /// Below this the player has fallen out of the level and respawns.
 kill_y: f32,
 /// F1: the physics world drawn over the game — every collider, those touching, each contact's
@@ -217,6 +226,22 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         const role = roleOf(authored.uuid, extras);
         const spin_speed: f32 = if (authored.uuid.eql(tagged.saw)) saw_spin_speed else 0;
         const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = role });
+        // An animation the scene gives it — every coin, by its prefab — or, for the player, the game's.
+        const atlas = try owned.loadAtlas(authored.sprite.ref.atlas);
+        const playback: ?engine.renderer2d.sprite.Playback = if (extras.animation) |component|
+            engine.renderer2d.sprite.Playback.fromComponent(atlas, component) orelse missing: {
+                std.log.warn("atlas {f} has no animation named '{s}'", .{ authored.sprite.ref.atlas, component.name.text() });
+                break :missing null;
+            }
+        else if (role == .player)
+            .{ .animation = player_animations.idle }
+        else
+            null;
+        if (playback) |clock| world.get(handle).?.animation = .{
+            .playback = clock,
+            .atlas = authored.sprite.ref.atlas,
+            .placement = authored.sprite.placement(transform),
+        };
         const position = transform.xy();
         if (extras.body) |desc| {
             const body = try physics.addFromDesc(desc, position, transform.rotation, transform.scale, handle);
@@ -253,11 +278,6 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         allocator.free(bodies);
     }
 
-    var poses: [3]math.Rectf = undefined;
-    for (&poses, [_][]const u8{ "player_idle", "player_run", "player_jump" }) |*pose, name| {
-        pose.* = (try engine.renderer2d.sprite.lookup(&owned, .{ .atlas = asset_names.platformer, .name = try .fromText(name) })).sprite.uv;
-    }
-
     // Everything the level draws: where the camera may go, and what falling out of it means.
     const level_bounds = engine.scene.measureDrawnBounds(&level, &owned);
     var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = screen_pixels_per_unit } });
@@ -280,7 +300,6 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         .lettering = lettering,
         .physics = physics,
         .player = player,
-        .poses = poses,
         .kill_y = level_bounds.min.y - 4,
         .collected = .empty,
     };
@@ -318,6 +337,7 @@ pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) !a
     const contacts = try self.physics.step(dt);
     self.contacts = contacts;
     try self.handleContacts(contacts);
+    self.animateSprites(dt);
     self.syncSprites();
 
     if (self.player) |player| if (self.physics.get(player.body)) |body| {
@@ -391,6 +411,12 @@ fn spinSprites(self: *Game, dt: f32) void {
     }
 }
 
+/// Every animation's clock moves on.
+fn animateSprites(self: *Game, dt: f32) void {
+    var it = self.world.iterator();
+    while (it.next()) |entry| if (entry.value.animation) |*animated| animated.playback.advance(dt);
+}
+
 /// What touching things means: coins are collected, hazards send the player back to the start. The
 /// physics reports sensors' contacts and resolves nothing for them; this is where they mean something.
 fn handleContacts(self: *Game, contacts: []const Physics.Contact) !void {
@@ -423,8 +449,8 @@ fn handleContacts(self: *Game, contacts: []const Physics.Contact) !void {
     if (hit_hazard) self.respawn();
 }
 
-/// Copy positions back from the physics, which owns them for everything it moves, and dress the
-/// player for its state.
+/// Copy positions back from the physics, which owns them for everything it moves, dress the player
+/// for its state, and draw each animated sprite as its frame shows.
 fn syncSprites(self: *Game) void {
     var it = self.world.iterator();
     while (it.next()) |entry| {
@@ -434,14 +460,24 @@ fn syncSprites(self: *Game) void {
         const quad = if (sprite.quad) |*quad| quad else continue;
         quad.transform.translation.x = body.position.x;
         quad.transform.translation.y = body.position.y;
+        if (sprite.animation) |*animated| {
+            animated.placement.position.x = body.position.x;
+            animated.placement.position.y = body.position.y;
+        }
     }
 
-    const player = self.player orelse return;
-    const sprite = self.world.get(player.entity) orelse return;
-    const quad = if (sprite.quad) |*quad| quad else return;
-    const pose: Pose = if (!player.on_floor) .jump else if (@abs(player.velocity.x) > 0.5) .run else .idle;
-    quad.source = self.poses[@backingInt(pose)];
-    quad.transform.scale.x = @abs(quad.transform.scale.x) * player.facing;
+    if (self.player) |player| if (self.world.get(player.entity)) |sprite| if (sprite.animation) |*animated| {
+        animated.playback.play(if (!player.on_floor) player_animations.jump else if (@abs(player.velocity.x) > 0.5) player_animations.run else player_animations.idle);
+        animated.placement.scale.x = @abs(animated.placement.scale.x) * player.facing;
+    };
+
+    var animating = self.world.iterator();
+    while (animating.next()) |entry| {
+        const animated = if (entry.value.animation) |*animated| animated else continue;
+        const atlas = self.owned.atlas(animated.atlas) orelse continue;
+        const frame = animated.playback.findFrame(atlas) orelse continue;
+        entry.value.quad = engine.renderer2d.sprite.resolveFrame(atlas, frame.index, animated.placement) orelse continue;
+    }
 }
 
 pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {

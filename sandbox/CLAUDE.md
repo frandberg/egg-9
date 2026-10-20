@@ -51,6 +51,12 @@ implements.
     the engine; a tool written for it alone is engine work aimed at the wrong place. The fixtures
     moved to `tests/assets/`, where the asset pipeline's own test builds them, and the art stays as
     the files the tool last wrote.
+  - **The atlas carries its animations as Aseprite frame tags**: `idle`, `run` (`player_run`,
+    `player_run_2`), `jump`, and `coin` (`coin`, `coin_spin`, ping-pong). The two second frames were
+    drawn by the deleted art tool, run once more from the scratchpad (`git show 8967326^:…`) with them
+    added — first checked to reproduce the committed atlas byte for byte, so every other sprite is the
+    same pixels. A tag is a contiguous run of frames, so each new frame sits after its first and the
+    page was relaid; the level names sprites, never indexes them, so nothing else changed.
   - **16 px cells on a 20 px grid, edges extruded 2 px into the gaps.** Nearest filtering at a
     fractional camera position can sample one texel past a quad's edge; without extrusion that is
     the neighbouring sprite, a seam between ground tiles.
@@ -78,7 +84,8 @@ implements.
     tags (`asset_names.level_entities.player`, `saw`, which the game reads as `tagged`), and the saw
     turns at `saw_spin_speed`, a constant in game code.
   - **Kinds by prefab:** the five coins and four crates are instances of `prefabs/coin.json` and
-    `prefabs/crate.json`, their sprite and body there once; a coin is a coin by being an instance of
+    `prefabs/crate.json`, their sprite and body there once — and the coin's `animation`, so every
+    coin spins with no game code; a coin is a coin by being an instance of
     `asset_names.coin`, so one placed in the editor is one. `crate_4`, tinted blue, keeps its own
     sprite: an override.
   - **Reversals, in order:** `src/game/scene_types.zig` held the game's own `role` and `spin`
@@ -193,6 +200,11 @@ implements.
   (logged).** The `body` component carries the physics — collider, kind, sensor, one-way — and the
   game's `Role`, given by name, says what touching a thing does: `player`, `coin` or `hazard`. How a thing moves is
   data; what touching it means is game logic in `handleContacts`.
+  - **The player animates by state**: a `Playback` the game keeps, switched to `jump`, `run` or `idle`
+    each update (`platformer_animations`, so renaming a tag breaks the build), its quad re-resolved
+    from the frame showing (`sprite.resolveFrame`). Every animated sprite is drawn that way; it was
+    three source rects swapped by hand. Checked by a temporary print: each coin alternates its two
+    frames' page positions. The body probe was unchanged.
   - **The player is kinematic and its movement is game code** over one engine call,
     `moveAndSlide`: acceleration on the ground and less in the air, gravity applied by the game,
     **coyote time** and a **jump buffer** (0.1 s each — the grace frames that make jumps feel fair),
