@@ -1,6 +1,7 @@
 const std = @import("std");
 const Vector = @import("vector.zig");
 const Vec2 = Vector.Vec2;
+const rotate = @import("transform.zig").rotate;
 const Vec3 = Vector.Vec3;
 
 const Vec2f = Vec2(f32);
@@ -108,6 +109,17 @@ pub const Rectf = Rect(f32, f32);
 
 pub const Quad2D = [4]Vec2(f32);
 pub const Quad3D = [4]Vec3(f32);
+
+/// A circle as `points.len` points evenly round it, from its rightmost and anticlockwise, written into
+/// `points` and returned: what an outline of a round thing goes through — a collider, a light's reach.
+pub fn outlineCircle(center: Vec2f, radius: f32, points: []Vec2f) []Vec2f {
+    for (points, 0..) |*point, index| {
+        const angle = std.math.tau * @as(f32, @floatFromInt(index)) / @as(f32, @floatFromInt(points.len));
+        const spoke = rotate(.{ .x = radius, .y = 0 }, angle);
+        point.* = .{ .x = center.x + spoke.x, .y = center.y + spoke.y };
+    }
+    return points;
+}
 
 pub fn quad2FromRect(rect: Rect(f32, f32)) Quad2D {
     return .{

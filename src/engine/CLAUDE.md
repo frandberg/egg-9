@@ -548,9 +548,12 @@ keeps one out: it decides something only the app can — which is why there is s
 - **Sprites animate by their atlas's frame tags** (`renderer2d/sprite/`): the `SpriteAnimation`
   component names one — beside a `sprite`, whose atlas it plays from — with a speed and whether it
   plays; `Playback` is the live clock an app keeps per animated sprite (`advance`, `play`, which
-  restarts only a different animation, `findFrame`); `resolveFrame` draws one frame of an atlas, each
-  its own size and trim, and `resolveAnimated` draws a sprite as its animation shows at a time, for a
-  view of a scene with no live state — an editor. **Which frame shows when is the animation's own
+  restarts only a different animation, `findFrame`), started from a component by `lookupAnimation`,
+  which logs a name the atlas lacks as `lookup` logs a sprite's; `resolveFrame` draws one frame of an
+  atlas, each its own size and trim. A sprite drawn as its animation shows at a time with no live
+  state was `resolveAnimated` here, called by the editor alone; it is the editor's now
+  (`SceneDrawing.resolveSprite`), a `Playback` started and advanced by its clock, since drawing an
+  authored scene without its game is editor behaviour. **Which frame shows when is the animation's own
   question** (`Assets.Atlas.Animation.frameAt`, `src/core/CLAUDE.md`), so the clock here is only a
   clock. A drawable animated sprite is still a quad, re-resolved as its frame changes — the "new type
   with a reason to exist" the next bullet anticipated turned out to be the clock alone.

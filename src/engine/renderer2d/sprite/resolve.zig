@@ -1,5 +1,6 @@
 //! Turning a named sprite into something drawable: `lookup` finds it in its atlas, `resolve` builds the
-//! quad that draws it, `quadFor` is the pure half of that.
+//! quad that draws it, `quadFor` is the pure half of that; `lookupAnimation` starts an animation by
+//! name, as `lookup` finds a sprite.
 
 const std = @import("std");
 const math = @import("math");
@@ -9,6 +10,7 @@ const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
 const SpriteRef = @import("SpriteRef.zig");
 const SpriteAnimation = @import("SpriteAnimation.zig");
+const Playback = @import("Playback.zig");
 
 const log = std.log.scoped(.sprite);
 
@@ -47,18 +49,15 @@ pub fn resolveFrame(atlas: core.Assets.Atlas, index: u32, placement: Placement) 
     return resolveSprite(atlas, atlas.sprite(index) orelse return null, placement);
 }
 
-/// The quad that draws `ref`'s sprite as `animation` shows it `seconds` after starting — or, when the
-/// atlas has no such animation, `ref`'s own sprite, with the name logged as `lookup` logs a sprite's.
-/// For what shows a scene at a time rather than keeping a `Playback` per sprite: an editor's view.
-pub fn resolveAnimated(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimation, seconds: f32, placement: Placement) !Renderer2D.Quad {
+/// The `Playback` that starts `animation` — a component naming one of `ref`'s atlas's animations — the
+/// atlas loaded into `set` if it was not. An unknown name is logged, as `lookup` logs a sprite's: the
+/// error alone cannot say which name.
+pub fn lookupAnimation(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimation) !Playback {
     const atlas = try set.loadAtlas(ref.atlas);
-    const index = atlas.findAnimation(animation.name.text()) orelse {
+    return Playback.fromComponent(atlas, animation) orelse {
         log.err("atlas {f} has no animation named '{s}'", .{ ref.atlas, animation.name.text() });
-        return resolve(set, ref, placement);
+        return error.UnknownAtlasAnimation;
     };
-    const at = if (animation.playing) seconds * animation.speed else 0;
-    const frame = atlas.animation(index).?.frameAt(at);
-    return resolveFrame(atlas, frame.index, placement) orelse error.UnknownAtlasSprite;
 }
 
 fn resolveSprite(atlas: core.Assets.Atlas, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {

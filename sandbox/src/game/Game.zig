@@ -237,11 +237,11 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         const spin_speed: f32 = if (authored.uuid.eql(tagged.saw)) saw_spin_speed else 0;
         const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = role });
         // An animation the scene gives it — every coin, by its prefab — or, for the player, the game's.
-        const atlas = try owned.loadAtlas(authored.sprite.ref.atlas);
         const playback: ?engine.renderer2d.sprite.Playback = if (extras.animation) |component|
-            engine.renderer2d.sprite.Playback.fromComponent(atlas, component) orelse missing: {
-                std.log.warn("atlas {f} has no animation named '{s}'", .{ authored.sprite.ref.atlas, component.name.text() });
-                break :missing null;
+            // An animation its atlas lacks is logged by the lookup; the sprite then stands still.
+            engine.renderer2d.sprite.lookupAnimation(&owned, authored.sprite.ref, component) catch |err| switch (err) {
+                error.UnknownAtlasAnimation => null,
+                else => return err,
             }
         else if (role == .player)
             .{ .animation = player_animations.idle }

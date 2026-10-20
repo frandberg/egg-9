@@ -25,7 +25,7 @@ pub const Found = resolution.Found;
 pub const lookup = resolution.lookup;
 pub const resolve = resolution.resolve;
 pub const resolveFrame = resolution.resolveFrame;
-pub const resolveAnimated = resolution.resolveAnimated;
+pub const lookupAnimation = resolution.lookupAnimation;
 pub const Placement = resolution.Placement;
 pub const quadFor = resolution.quadFor;
 

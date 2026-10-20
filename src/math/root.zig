@@ -38,6 +38,8 @@ pub const AABB2f = AABB2(f32);
 pub const AABB3f = AABB3(f32);
 
 pub const Quad2D = Geometry.Quad2D;
+/// A circle as an even polygon of as many points as it is given. See `geometry.zig`.
+pub const outlineCircle = Geometry.outlineCircle;
 pub const Quad3D = Geometry.Quad3D;
 
 const color = @import("color.zig");

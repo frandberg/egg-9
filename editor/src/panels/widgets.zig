@@ -53,8 +53,8 @@ pub const Widgets = struct {
             engine.renderer2d.sprite.SpriteRef => self.spriteRef(value),
             engine.renderer2d.tilemap.Tilemap => self.tilemap(value),
             engine.physics.tilemap.TilemapCollider => self.tilemapCollider(value),
-            engine.asset.PrefabHandle => self.prefabPicker(value),
-            engine.asset.FontHandle => self.fontPicker(value),
+            engine.asset.PrefabHandle => pickAsset(RegistryIndex.Prefab, "Prefab", self.registry_index.prefabs, payload_kinds.prefab, value),
+            engine.asset.FontHandle => pickAsset(RegistryIndex.Font, "Font", self.registry_index.fonts, payload_kinds.font, value),
             engine.renderer2d.sprite.SpriteAnimation => self.spriteAnimation(value),
             else => comptime unreachable,
         };
@@ -132,11 +132,12 @@ pub const Widgets = struct {
         ig.endDisabled();
         if (atlas == null) ig.setItemTooltip("Give the entity a sprite: an animation plays its atlas's frame tags");
         changed = inspector.editOtherFields(engine.renderer2d.sprite.SpriteAnimation, value, &.{"name"}) or changed;
-        if (atlas) |loaded| if (loaded.findAnimation(value.name.text())) |index| {
+        if (atlas) |loaded| if (engine.renderer2d.sprite.Playback.fromComponent(loaded, value.*)) |start| {
             inspector.row("Preview");
-            const seconds: f32 = @floatCast(ig.getTime());
-            const frame = loaded.animation(index).?.frameAt(if (value.playing) seconds * value.speed else 0);
-            self.thumbnail(loaded, frame.index, 4 * ig.getFrameHeight());
+            // Started and advanced by the time the UI has run, as the edit view plays it by its clock.
+            var playback = start;
+            playback.advance(@floatCast(ig.getTime()));
+            self.thumbnail(loaded, playback.findFrame(loaded).?.index, 4 * ig.getFrameHeight());
         };
         return changed;
     }
@@ -172,7 +173,7 @@ pub const Widgets = struct {
     /// The drawn map: which one, and the brush that paints it. A cell's size is the map's own
     /// (`cell_size` in its file), not the component's.
     fn tilemap(self: *Self, value: *engine.renderer2d.tilemap.Tilemap) bool {
-        var changed = self.mapPicker(&value.map);
+        var changed = pickAsset(RegistryIndex.Tilemap, "Map", self.registry_index.tilemaps, payload_kinds.tilemap, &value.map);
         changed = inspector.editOtherFields(engine.renderer2d.tilemap.Tilemap, value, &.{"map"}) or changed;
         self.brushRows(value.map);
         return changed;
@@ -182,87 +183,41 @@ pub const Widgets = struct {
     /// does not have — never negative. The collision layers, and whatever the component gains, are
     /// reflection's.
     fn tilemapCollider(self: *Self, value: *engine.physics.tilemap.TilemapCollider) bool {
-        var changed = self.mapPicker(&value.map);
+        var changed = pickAsset(RegistryIndex.Tilemap, "Map", self.registry_index.tilemaps, payload_kinds.tilemap, &value.map);
         inspector.row("Friction");
         changed = ig.dragFloatEx("##friction", &value.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
         changed = inspector.editOtherFields(engine.physics.tilemap.TilemapCollider, value, &.{ "map", "friction" }) or changed;
         return changed;
     }
 
-    /// The prefab an instance is of, picked from the registry's or dropped from the Assets panel. A
-    /// handle the registry lacks is shown as its uuid.
-    fn prefabPicker(self: *Self, prefab: *engine.asset.PrefabHandle) bool {
+    /// An asset of one kind — a prefab, a font, a map — picked from the registry's entries of it or
+    /// dropped from the Assets panel. A handle the registry lacks is shown as its uuid.
+    fn pickAsset(
+        comptime Entry: type,
+        comptime label: [:0]const u8,
+        entries: []const Entry,
+        comptime payload_kind: [:0]const u8,
+        handle: anytype,
+    ) bool {
+        const Handle = @TypeOf(handle.*);
         var changed = false;
-        inspector.row("Prefab");
+        inspector.row(label);
         var uuid_text: [37]u8 = undefined;
-        const entry = RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, prefab.*);
-        if (ig.beginCombo("##prefab", if (entry) |found| found.name else uuidText(&uuid_text, prefab.*), .{})) {
+        const entry = RegistryIndex.find(Entry, entries, handle.*);
+        if (ig.beginCombo("##" ++ label, if (entry) |found| found.name else uuidText(&uuid_text, handle.*), .{})) {
             defer ig.endCombo();
-            for (self.registry_index.prefabs) |candidate| {
-                const selected = candidate.handle.eql(prefab.*);
+            for (entries) |candidate| {
+                const selected = candidate.handle.eql(handle.*);
                 if (ig.selectableEx(candidate.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                    prefab.* = candidate.handle;
+                    handle.* = candidate.handle;
                     changed = true;
                 }
             }
         }
         if (ig.beginDragDropTarget()) {
             defer ig.endDragDropTarget();
-            if (imgui.payload.accept(engine.asset.PrefabHandle, payload_kinds.prefab)) |dropped| {
-                prefab.* = dropped;
-                changed = true;
-            }
-        }
-        return changed;
-    }
-
-    /// A font, picked from the registry's or dropped from the Assets panel. A handle the registry lacks
-    /// is shown as its uuid.
-    fn fontPicker(self: *Self, font: *engine.asset.FontHandle) bool {
-        var changed = false;
-        inspector.row("Font");
-        var uuid_text: [37]u8 = undefined;
-        const entry = RegistryIndex.find(RegistryIndex.Font, self.registry_index.fonts, font.*);
-        if (ig.beginCombo("##font", if (entry) |found| found.name else uuidText(&uuid_text, font.*), .{})) {
-            defer ig.endCombo();
-            for (self.registry_index.fonts) |candidate| {
-                const selected = candidate.handle.eql(font.*);
-                if (ig.selectableEx(candidate.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                    font.* = candidate.handle;
-                    changed = true;
-                }
-            }
-        }
-        if (ig.beginDragDropTarget()) {
-            defer ig.endDragDropTarget();
-            if (imgui.payload.accept(engine.asset.FontHandle, payload_kinds.font)) |dropped| {
-                font.* = dropped;
-                changed = true;
-            }
-        }
-        return changed;
-    }
-
-    /// A tilemap asset, picked from the registry's or dropped from the Assets panel.
-    fn mapPicker(self: *Self, map: *engine.asset.TilemapHandle) bool {
-        var changed = false;
-        inspector.row("Map");
-        var uuid_text: [37]u8 = undefined;
-        const map_entry = RegistryIndex.find(RegistryIndex.Tilemap, self.registry_index.tilemaps, map.*);
-        if (ig.beginCombo("##map", if (map_entry) |entry| entry.name else uuidText(&uuid_text, map.*), .{})) {
-            defer ig.endCombo();
-            for (self.registry_index.tilemaps) |entry| {
-                const selected = entry.handle.eql(map.*);
-                if (ig.selectableEx(entry.name, selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                    map.* = entry.handle;
-                    changed = true;
-                }
-            }
-        }
-        if (ig.beginDragDropTarget()) {
-            defer ig.endDragDropTarget();
-            if (imgui.payload.accept(engine.asset.TilemapHandle, payload_kinds.tilemap)) |dropped| {
-                map.* = dropped;
+            if (imgui.payload.accept(Handle, payload_kind)) |dropped| {
+                handle.* = dropped;
                 changed = true;
             }
         }

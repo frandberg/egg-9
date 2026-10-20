@@ -139,7 +139,7 @@ pub const Walk = struct {
 };
 
 /// Submit everything `of` draws to `renderer`, in `walk`'s order. An entity that cannot be
-/// resolved — a sprite name its atlas lacks — is skipped; `sprite` and `failure` say why.
+/// resolved — a sprite name its atlas lacks — is skipped; `resolveSprite` and `findFailure` say why.
 pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: *Renderer2D) !void {
     try self.prune(of);
     var walking = walk(of);
@@ -148,7 +148,7 @@ pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: 
             const tiles = try self.resolveTiles(of, assets, item.uuid);
             for (tiles.quads) |quad| try renderer.draw(quad);
         },
-        .sprite => try renderer.draw(self.sprite(of, assets, item.uuid) catch continue),
+        .sprite => try renderer.draw(self.resolveSprite(of, assets, item.uuid) catch continue),
         .text => {
             const writing = try self.resolveWriting(of, assets, item.uuid);
             for (writing.quads) |quad| try renderer.draw(quad);
@@ -183,15 +183,24 @@ fn prune(self: *SceneDrawing, of: *const Scene) !void {
     for (gone.items) |uuid| self.allocator.free(self.writing.fetchRemove(uuid).?.value.quads);
 }
 
-/// The quad an entity's sprite draws — as its animation shows at `clock`, if it has one. It must have
-/// a transform and a sprite.
-pub fn sprite(self: *const SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
+/// The quad an entity's sprite draws — as its animation shows at `clock`, if it has one, with no live
+/// state kept: a playback started and advanced by the clock each time. An animation its atlas lacks is
+/// logged, and the sprite drawn standing. It must have a transform and a sprite.
+pub fn resolveSprite(self: *const SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
+    const sprites = engine.renderer2d.sprite;
     const entity = of.entity(uuid) orelse return error.UnknownEntity;
     const transform = entity.transform orelse return error.NoTransform;
     const authored = entity.sprite orelse return error.NoSprite;
     const placement = authored.placement(transform);
-    if (entity.animation) |animation| return engine.renderer2d.sprite.resolveAnimated(assets, authored.ref, animation, self.clock, placement);
-    return engine.renderer2d.sprite.resolve(assets, authored.ref, placement);
+    const animation = entity.animation orelse return sprites.resolve(assets, authored.ref, placement);
+    var playback = sprites.lookupAnimation(assets, authored.ref, animation) catch |err| switch (err) {
+        error.UnknownAtlasAnimation => return sprites.resolve(assets, authored.ref, placement),
+        else => return err,
+    };
+    playback.advance(self.clock);
+    const atlas = try assets.loadAtlas(authored.ref.atlas);
+    const frame = playback.findFrame(atlas) orelse return error.UnknownAtlasAnimation;
+    return sprites.resolveFrame(atlas, frame.index, placement) orelse error.UnknownAtlasSprite;
 }
 
 /// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
@@ -288,7 +297,7 @@ pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?any
 /// if it draws nothing that resolves.
 pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
     if (of.has(uuid, .sprite)) {
-        if (self.sprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
+        if (self.resolveSprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
     }
     if (of.has(uuid, .tilemap)) {
         const tiles = self.resolveTiles(of, assets, uuid) catch return null;
@@ -298,11 +307,14 @@ pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, u
         const writing = self.resolveWriting(of, assets, uuid) catch return null;
         if (writing.bounds) |covered| return covered;
     }
-    if (placeLight(of, uuid)) |light| return .{
-        .translation = .{ .x = light.position.x, .y = light.position.y, .z = of.entity(uuid).?.transform.?.position.z },
-        .rotation = 0,
-        .scale = .{ .x = 2 * light.radius, .y = 2 * light.radius },
-    };
+    if (placeLight(of, uuid)) |light| {
+        const reach = light.measureBounds();
+        return .{
+            .translation = .{ .x = light.position.x, .y = light.position.y, .z = of.entity(uuid).?.transform.?.position.z },
+            .rotation = 0,
+            .scale = .{ .x = reach.max.x - reach.min.x, .y = reach.max.y - reach.min.y },
+        };
+    }
     return null;
 }
 
@@ -316,7 +328,7 @@ pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: mat
     while (walking.next()) |item| {
         switch (item.kind) {
             .sprite => {
-                const quad = self.sprite(of, assets, item.uuid) catch continue;
+                const quad = self.resolveSprite(of, assets, item.uuid) catch continue;
                 topmost.consider(item.uuid, quad.transform, quad.sort_order, point);
             },
             .tilemap => {

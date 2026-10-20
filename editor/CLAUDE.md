@@ -394,8 +394,10 @@ its registry at run time instead of the build's, and is a listed next step.
     from git afterwards.
 - **Animated sprites play in the edit view**, on the view's own clock (`SceneDrawing.clock`, advanced
   each frame): a sprite with an `animation` is drawn as it shows at that time
-  (`renderer2d.sprite.resolveAnimated`), so a scene being edited moves as it will in play, its coins
-  turning. No live state is kept: the time is all a frame needs. The inspector's `animation` panel
+  (`SceneDrawing.resolveSprite`: a `Playback` started by `renderer2d.sprite.lookupAnimation` and
+  advanced by the clock), so a scene being edited moves as it will in play, its coins turning. No live
+  state is kept: the time is all a frame needs. It was the engine's `resolveAnimated`, which nothing
+  but the editor called. The inspector's `animation` panel
   picks a frame tag of the entity's sprite atlas — `Widgets.sprite_atlas`, the drawn sprite's, so an
   instance's is its prefab's — and previews it playing at its speed. Checked by a probe: a coin
   instance's frame alternating as the clock ran, and a byte-stable save.

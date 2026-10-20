@@ -175,12 +175,7 @@ pub const Placed = union(enum) {
             },
             .circle => |circle| {
                 std.debug.assert(points.len >= 3);
-                for (points, 0..) |*point, index| {
-                    const angle = std.math.tau * @as(f32, @floatFromInt(index)) / @as(f32, @floatFromInt(points.len));
-                    const spoke = math.rotate(.{ .x = circle.radius, .y = 0 }, angle);
-                    point.* = .{ .x = circle.center.x + spoke.x, .y = circle.center.y + spoke.y };
-                }
-                return points;
+                return math.outlineCircle(circle.center, circle.radius, points);
             },
         }
     }

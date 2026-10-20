@@ -150,7 +150,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // as the sprite vanishing from the viewport.
     // As drawn: an instance's sprite may be its prefab's.
     if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
-        if (view.drawing.sprite(&document.resolved, owned, primary)) |_| {} else |err| {
+        if (view.drawing.resolveSprite(&document.resolved, owned, primary)) |_| {} else |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
         }
     }

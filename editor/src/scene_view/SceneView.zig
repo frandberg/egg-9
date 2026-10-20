@@ -351,11 +351,7 @@ fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, 
 fn drawLightOverlay(self: *SceneView, draw_list: *ig.DrawList, document: *const Document, uuid: EntityUuid, selected: bool) void {
     const light = Drawing.placeLight(&document.resolved, uuid) orelse return;
     var points: [max_outline_points]math.Vec2f = undefined;
-    for (&points, 0..) |*point, index| {
-        const angle = std.math.tau * @as(f32, @floatFromInt(index)) / max_outline_points;
-        point.* = .{ .x = light.position.x + light.radius * @cos(angle), .y = light.position.y + light.radius * @sin(angle) };
-    }
-    self.outline(draw_list, &points, if (selected) theme.selection else theme.light, if (selected) outlineWidth(document, uuid) else 1);
+    self.outline(draw_list, math.outlineCircle(light.position, light.radius, &points), if (selected) theme.selection else theme.light, if (selected) outlineWidth(document, uuid) else 1);
     const centre = self.toScreen(light.position);
     const fill = ig.colorConvertFloat4ToU32(.{ .x = math.linearToSrgb(light.color.r), .y = math.linearToSrgb(light.color.g), .z = math.linearToSrgb(light.color.b), .w = 1 });
     draw_list.addCircleFilled(centre, light_handle_pixels / 2, fill, 0);
