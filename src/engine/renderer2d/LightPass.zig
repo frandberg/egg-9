@@ -1,5 +1,6 @@
 //! Draws a frame's lights into the light image: cleared to the ambient, each light a quad over its
-//! radius added on top. The post pass (`PostPass`) multiplies the scene by it.
+//! radius added on top, shaded by the scene's normal buffer where a normal-mapped quad is. The post
+//! pass (`PostPass`) multiplies the scene by it.
 //!
 //! **A light image, not lights evaluated per sprite.** Each light touches only the pixels it reaches,
 //! once, however many sprites are under it, and the sprite pass stays as it was — no light list per
@@ -30,6 +31,10 @@ pub const PointLight = struct {
     radius: f32,
     /// `(1 - d / radius) ^ falloff`.
     falloff: f32 = 2,
+    /// How far above the scene's plane it is, in world units: the direction it reaches a
+    /// normal-mapped surface from — low, it grazes and every bump casts its side dark; high, it shines
+    /// down and the bumps flatten out. A flat surface is lit the same at any height.
+    height: f32 = 1,
 
     /// The box it lights: what it is culled by against the camera, and what a view of it frames.
     pub fn measureBounds(self: PointLight) math.AABB2f {
@@ -47,9 +52,12 @@ const GpuLight = extern struct {
     intensity: f32,
     color: [3]f32,
     falloff: f32,
+    height: f32,
+    _padding: [3]f32 = .{ 0, 0, 0 },
 
     comptime {
-        std.debug.assert(@sizeOf(GpuLight) == 32);
+        std.debug.assert(@sizeOf(GpuLight) == 48);
+        std.debug.assert(@offsetOf(GpuLight, "height") == 32);
         std.debug.assert(@offsetOf(GpuLight, "radius") == 8);
         std.debug.assert(@offsetOf(GpuLight, "color") == 16);
         std.debug.assert(@offsetOf(GpuLight, "falloff") == 28);
@@ -59,6 +67,14 @@ const GpuLight = extern struct {
 const PushConstants = extern struct {
     view_projection: [4][4]f32,
     lights: u64,
+    /// The scene's normal buffer this frame, and a sampler to fetch it through, for `light.frag`.
+    normals_index: u32,
+    sampler_index: u32,
+
+    comptime {
+        // `light.frag` reads from here on.
+        std.debug.assert(@offsetOf(PushConstants, "normals_index") == 72);
+    }
 };
 
 allocator: std.mem.Allocator,
@@ -71,6 +87,9 @@ visible: std.ArrayList(GpuLight) = .empty,
 records: RecordBuffer(GpuLight),
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipeline: Gpu.Pipeline.Handle,
+/// What the normal buffer is fetched through: a fetch reads one texel by its coordinates, so the
+/// filter never applies, but a texture is only read through a sampler.
+sampler: Gpu.Sampler.Handle,
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !LightPass {
     const records = try RecordBuffer(GpuLight).init(gpu, 64);
@@ -78,9 +97,11 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !LightPass {
     const pipeline_layout = try gpu.createPipelineLayout(.{ .shader_constants = &.{.{
         .offset = 0,
         .size = @sizeOf(PushConstants),
-        .visibility = .{ .vertex = true },
+        .visibility = .{ .vertex = true, .fragment = true },
     }} });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
+    const sampler = try gpu.createSampler(.{ .min_filter = .nearest, .mag_filter = .nearest, .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
+    errdefer gpu.destroySampler(sampler);
     const vertex_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("light_vert_shader")));
     const fragment_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("light_frag_shader")));
     const pipeline = try gpu.createGraphicsPipeline(.{
@@ -98,6 +119,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !LightPass {
         .allocator = allocator,
         .gpu = gpu,
         .records = records,
+        .sampler = sampler,
         .pipeline_layout = pipeline_layout,
         .pipeline = pipeline,
     };
@@ -106,6 +128,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !LightPass {
 pub fn deinit(self: *LightPass) void {
     self.lights.deinit(self.allocator);
     self.visible.deinit(self.allocator);
+    self.gpu.destroySampler(self.sampler);
     self.gpu.destroyPipeline(self.pipeline);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.records.deinit(self.gpu);
@@ -120,8 +143,9 @@ pub fn discard(self: *LightPass) void {
     self.lights.clearRetainingCapacity();
 }
 
-/// Clear `image` to `ambient` and add every light the camera sees, then forget them.
-pub fn render(self: *LightPass, frame: Frame, camera: Orthographic, image: Gpu.OffscreenTarget.Handle, size: math.Size2Du, ambient: math.Color) !void {
+/// Clear `image` to `ambient` and add every light the camera sees, shaded by `normals` — the scene's
+/// normal buffer (`SpritePass.Lit.normals`) — then forget them.
+pub fn render(self: *LightPass, frame: Frame, camera: Orthographic, image: Gpu.OffscreenTarget.Handle, normals: Gpu.OffscreenTarget.Handle, size: math.Size2Du, ambient: math.Color) !void {
     defer self.discard();
     self.visible.clearRetainingCapacity();
     const view = camera.worldBounds(size);
@@ -133,6 +157,7 @@ pub fn render(self: *LightPass, frame: Frame, camera: Orthographic, image: Gpu.O
             .intensity = light.intensity,
             .color = .{ light.color.r, light.color.g, light.color.b },
             .falloff = light.falloff,
+            .height = light.height,
         });
     }
     try self.records.reserve(self.gpu, @intCast(self.visible.items.len));
@@ -144,6 +169,8 @@ pub fn render(self: *LightPass, frame: Frame, camera: Orthographic, image: Gpu.O
             .clear_value = .{ .float = .{ ambient.r, ambient.g, ambient.b, 1 } },
         }},
         .depth_stencil_attachment = null,
+        // Read per light fragment, so moved to `shader_read` before the pass opens.
+        .sampled_targets = &.{normals},
         .size = size,
     });
     defer cmd_buffer.endRenderPass();
@@ -160,6 +187,8 @@ pub fn render(self: *LightPass, frame: Frame, camera: Orthographic, image: Gpu.O
     const constants: PushConstants = .{
         .view_projection = @bitCast(camera.viewProjectionMatrix(size)),
         .lights = try cmd_buffer.gpuAddress(self.records.handle),
+        .normals_index = try cmd_buffer.offscreenTextureIndex(normals),
+        .sampler_index = try self.gpu.samplerIndex(self.sampler),
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
     try cmd_buffer.draw(@intCast(count * 6), 1, 0, 0);

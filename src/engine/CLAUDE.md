@@ -1236,8 +1236,8 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   `(1 - d / radius) ^ falloff` times its colour and intensity — and the post pass multiplies the scene
   by it before exposure. The image exists only once a frame is lit; an unlit frame drops its lights.
   - **A light image rather than lights evaluated per sprite**: each light touches the pixels it
-    reaches, once, however many sprites are under it, and the sprite pass is untouched. Shading by a
-    sprite's normal would need per-sprite evaluation, and is a later round.
+    reaches, once, however many sprites are under it. Normal maps kept that shape (below): the
+    sprite pass writes what the light needs to know of each pixel, and the light pass reads it.
   - **The `Light` component** is a light at its entity: a colour and an intensity every kind has,
     and a `kind` union holding what one kind has of its own — `point`, its radius and falloff, the only
     kind so far. Placed by `placeAt`, a point light's radius scaled by the larger axis of the entity's
@@ -1273,6 +1273,35 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     saving them; the change is the new field and nothing else. Golden-tested in a black ambient: a lit
     quad black, an unlit one exactly its tint, a lit quad in front of it black again; ignoring the
     mask, not writing it, not blending it by coverage and not packing the bit each fail.
+- **A normal-mapped sprite is lit by how squarely each pixel faces the light.** A quad may carry a
+  normal map (`Quad.normal_map`), which sprite resolution takes from its atlas's normal page
+  (`Assets.Atlas.normal_page`, `src/assets/CLAUDE.md`), so every sprite and tile of the atlas has its
+  normals with no per-sprite data.
+  - **A normal buffer, written like the mask**: the scene's third image (`SceneImages.normals`,
+    `rgba8_unorm`), the lit sprite pipeline's third attachment under the colour's alpha blend — `rg`
+    the pixel's normal in the world, `b` a weight, 1 for a normal-mapped quad and 0 for one lit flat,
+    `a` the coverage that drives the blend. The top surface wins and a translucent edge mixes, as for
+    the mask; a flat quad in front covers a normal-mapped one with weight 0. Text, solid quads, lines
+    and the background are flat.
+  - **The light pass shades by it**: each light fragment fetches its pixel's normal and scales its
+    falloff by `mix(1, max(N·L, 0), weight)`, `L` toward the light at its `height` above the plane
+    (`Light.Point.height`, world units, scaled by the entity as the radius is). **Weight 0 is the light
+    as it was, exactly**: every golden reference, the lit ones included, stayed byte-for-byte when this
+    landed, and a sprite with no normal map looks as it always did. The alternative — every sprite
+    facing the viewer, `(0, 0, 1)` — would have shaded every lit sprite by its light's height, a
+    different look for everything that did not ask for one.
+  - **Into the world with the quad**: the page's normals are in its own frame, x right and y up in
+    the image; a `source_rotated` sprite's are turned back anticlockwise with its texcoords, then
+    mapped by the quad's two axes, unit length, so a turned or flipped sprite is lit from the right side.
+    A non-uniform stretch is not applied to the normals — a stretched bump keeps its slope.
+  - **A word of its own in the record**: the texture word has no bit to spare, so `GpuQuad` grew to
+    80 B with `normal_index` (no map is `no_normal_map`, which a test reads from `quad_flags.glsl`).
+  - Golden-tested in the dark with one light (`"a normal-mapped quad is lit by how squarely it faces
+    each light, turned and flipped with it"`): facing the light and facing away, a flat quad beside it
+    and one in front of it, the quad turned 180°, flipped, and rotated in its page — each value derived
+    by hand from `N·L` through the buffer's eight bits. Inverted: the quad's axes ignored, the page
+    rotation ignored, the weight ignored (which fails the existing lit test too) and the normal never
+    written each fail a probe.
 - **Bloom is a dual-filter chain** (`BloomPass`): the lit scene downsampled into up to six half-size
   fp16 levels — the first keeping only what is above the threshold, read through the same lit formula
   the post pass uses (`color.glsl`'s `lit`, one statement for both) — then each level, enlarged and

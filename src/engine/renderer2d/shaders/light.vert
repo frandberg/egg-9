@@ -12,6 +12,7 @@ struct Light {
   float intensity;
   vec3 color;
   float falloff;
+  float height;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Lights {
@@ -27,6 +28,10 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) out vec2 out_local;
 layout(location = 1) out flat vec3 out_color;
 layout(location = 2) out flat float out_falloff;
+// The fragment's offset from the light's centre in world units, and the light's height above the
+// plane: the direction the light reaches it from.
+layout(location = 3) out vec2 out_offset;
+layout(location = 4) out flat float out_height;
 
 void main() {
   Light light = push_constants.lights.lights[findQuadOfVertex()];
@@ -35,5 +40,7 @@ void main() {
   out_local = local;
   out_color = light.color * light.intensity;
   out_falloff = light.falloff;
+  out_offset = local * light.radius;
+  out_height = light.height;
   gl_Position = push_constants.view_projection * vec4(light.center + local * light.radius, 0.0, 1.0);
 }

@@ -199,7 +199,7 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
     // Lit, the scene is multiplied by a light image the post pass samples; unlit, there is none.
     const light: ?Gpu.OffscreenTarget.Handle = if (self.environment.ambient) |ambient| lit: {
         const image = try self.fitLightImage(size);
-        try self.lights.render(frame, camera, image, size, ambient);
+        try self.lights.render(frame, camera, image, scene.normals, size, ambient);
         break :lit image;
     } else unlit: {
         self.lights.discard();

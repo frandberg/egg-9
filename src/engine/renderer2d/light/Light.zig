@@ -27,26 +27,34 @@ pub const Point = struct {
     radius: f32 = 3,
     /// How it fades with distance: 1 linearly, 2 quadratically — softer the higher.
     falloff: f32 = 2,
+    /// How far above the scene's plane it is, in world units before the entity's scale: the angle it
+    /// reaches a normal-mapped surface at. A flat surface is lit the same at any height.
+    height: f32 = 1,
 };
 
 /// The light this component casts for an entity at `transform`: at its position, a point light's
-/// radius scaled by the larger of its scale's axes — a point light is round.
+/// radius and height scaled by the larger of its scale's axes — a point light is round.
 pub fn placeAt(self: @This(), transform: Transform) PointLight {
     return switch (self.kind) {
-        .point => |point| .{
-            .position = transform.xy(),
-            .color = self.color,
-            .intensity = self.intensity,
-            .radius = point.radius * @max(@abs(transform.scale.x), @abs(transform.scale.y)),
-            .falloff = point.falloff,
+        .point => |point| point: {
+            const scale = @max(@abs(transform.scale.x), @abs(transform.scale.y));
+            break :point .{
+                .position = transform.xy(),
+                .color = self.color,
+                .intensity = self.intensity,
+                .radius = point.radius * scale,
+                .falloff = point.falloff,
+                .height = point.height * scale,
+            };
         },
     };
 }
 
 test "a point light is placed at its entity and scaled by its larger axis" {
-    const light: @This() = .{ .kind = .{ .point = .{ .radius = 2, .falloff = 1 } } };
+    const light: @This() = .{ .kind = .{ .point = .{ .radius = 2, .falloff = 1, .height = 0.5 } } };
     const placed = light.placeAt(.{ .position = .{ .x = 3, .y = 4, .z = 0.5 }, .scale = .{ .x = -1, .y = 3 } });
     try std.testing.expectEqual(math.Vec2f{ .x = 3, .y = 4 }, placed.position);
     try std.testing.expectEqual(@as(f32, 6), placed.radius);
     try std.testing.expectEqual(@as(f32, 1), placed.falloff);
+    try std.testing.expectEqual(@as(f32, 1.5), placed.height);
 }

@@ -409,6 +409,90 @@ test "an unlit quad keeps its colour in the dark, and a lit quad in front of it 
     });
 }
 
+test "a normal-mapped quad is lit by how squarely it faces each light, turned and flipped with it" {
+    // A white 16x16 quad on the left half whose normal map leans every texel 45° toward −x —
+    // (37, 128, 218), so (−0.710, 0.004, 0.704) — in the dark, one white light radius 32, falling
+    // linearly, height 4; one world unit a pixel. By hand, from `(1 - d / 32) · max(N·L, 0)` with
+    // L = normalize(light − pixel, height), the normal through the buffer's eight bits, then encoded:
+    // - light on the left, at (−16, 0): pixel (7, 7) faces it, 0.765 × 0.956 = 0.731 → 222; a quad lit
+    //   flat on the right half, pixel (23, 7), the falloff alone, 0.265 → 141;
+    // - light at the quad's right edge, (0, 0): pixel (7, 7) faces away, black; a flat quad in front on
+    //   columns 0..3, pixel (1, 7), the falloff alone, 0.547 → 195 — the normal buffer covered;
+    // - turned 180° and lit from the right, it faces the light: 0.734 × 0.941 → 217; flipped by
+    //   `scale.x = −1` alike → 217 (its y, 0.004, is not flipped, a hair apart);
+    // - a `source_rotated` quad whose page leans its normal toward +y in the page, (128, 218, 218),
+    //   turned back anticlockwise to lean toward −x, lit from the left: 222 again. Read without the
+    //   turn it would lean up, and come out 129.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const white = try Fixtures.textureOf(gpu, .r8g8b8a8_srgb, 1, 1, struct {
+        fn at(_: usize, _: usize) [4]u8 {
+            return .{ 255, 255, 255, 255 };
+        }
+    }.at);
+    defer gpu.destroyTexture(white);
+    const leaning_left = try Fixtures.textureOf(gpu, .r8g8b8a8_unorm, 1, 1, struct {
+        fn at(_: usize, _: usize) [4]u8 {
+            return .{ 37, 128, 218, 255 };
+        }
+    }.at);
+    defer gpu.destroyTexture(leaning_left);
+    const leaning_up = try Fixtures.textureOf(gpu, .r8g8b8a8_unorm, 1, 1, struct {
+        fn at(_: usize, _: usize) [4]u8 {
+            return .{ 128, 218, 218, 255 };
+        }
+    }.at);
+    defer gpu.destroyTexture(leaning_up);
+    try Fixtures.waitForUploads(gpu);
+
+    const Case = struct {
+        what: []const u8,
+        light_x: f32,
+        transform: math.Transform2D,
+        normal_map: Gpu.Texture.Handle,
+        source_rotated: bool = false,
+        flat_in_front: bool = false,
+        probes: []const Probe,
+    };
+    const flipped = math.Transform2D{ .translation = .{ .x = -8, .y = 0, .z = 0.5 }, .scale = .{ .x = -16, .y = 16 }, .rotation = 0 };
+    const turned = math.Transform2D{ .translation = .{ .x = -8, .y = 0, .z = 0.5 }, .scale = .{ .x = 16, .y = 16 }, .rotation = std.math.pi };
+    const cases = [_]Case{
+        .{ .what = "lit from the left", .light_x = -16, .transform = quad(-8, 0, 0.5, 16), .normal_map = leaning_left, .probes = &.{
+            .{ .column = 7, .row = 7, .rgba = .{ 222, 222, 222, 255 }, .what = "facing the light" },
+            .{ .column = 23, .row = 7, .rgba = .{ 141, 141, 141, 255 }, .what = "a quad lit flat" },
+        } },
+        .{ .what = "lit from the right", .light_x = 0, .transform = quad(-8, 0, 0.5, 16), .normal_map = leaning_left, .flat_in_front = true, .probes = &.{
+            .{ .column = 7, .row = 7, .rgba = .{ 0, 0, 0, 255 }, .what = "facing away" },
+            .{ .column = 1, .row = 7, .rgba = .{ 195, 195, 195, 255 }, .what = "a flat quad in front" },
+        } },
+        .{ .what = "turned", .light_x = 0, .transform = turned, .normal_map = leaning_left, .probes = &.{
+            .{ .column = 7, .row = 7, .rgba = .{ 217, 217, 217, 255 }, .what = "turned toward the light" },
+        } },
+        .{ .what = "flipped", .light_x = 0, .transform = flipped, .normal_map = leaning_left, .probes = &.{
+            .{ .column = 7, .row = 7, .rgba = .{ 217, 217, 217, 255 }, .what = "flipped toward the light" },
+        } },
+        .{ .what = "rotated in its page", .light_x = -16, .transform = quad(-8, 0, 0.5, 16), .normal_map = leaning_up, .source_rotated = true, .probes = &.{
+            .{ .column = 7, .row = 7, .rgba = .{ 222, 222, 222, 255 }, .what = "turned back to face the light" },
+        } },
+    };
+    for (cases) |case| {
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+        defer renderer.deinit();
+        renderer.environment = .{ .ambient = .{ .r = 0, .g = 0, .b = 0, .a = 1 } };
+        try renderer.draw(.{ .transform = case.transform, .texture = white, .normal_map = case.normal_map, .source_rotated = case.source_rotated });
+        try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = null, .tint = .white });
+        if (case.flat_in_front) try renderer.draw(.{ .transform = quad(-14, 0, 0.2, 4), .texture = null, .tint = .white });
+        try renderer.drawLight(.{ .position = .{ .x = case.light_x, .y = 0 }, .radius = 32, .falloff = 1, .height = 4 });
+        var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+        try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+        expectProbeSet(&pixels, filter_size.width, case.probes) catch |err| {
+            std.debug.print("{s}\n", .{case.what});
+            return err;
+        };
+    }
+}
+
 test "bloom spills a bright quad's light into its neighbours, less the farther, and off it spills none" {
     // A 2x2 quad eight times white on columns 3..4, rows 7..8, over the 0.1 clear (89). Bloomed above a
     // threshold of 1 at full intensity, the light above 1 spreads: the pixel two to its right is lifted
@@ -757,11 +841,16 @@ const Fixtures = struct {
     }
 
     fn texture(gpu: Gpu.Context, comptime width: u32, comptime height: u32, comptime at: fn (usize, usize) [4]u8) !Gpu.Texture.Handle {
+        return textureOf(gpu, .r8g8b8a8_srgb, width, height, at);
+    }
+
+    /// `texture` in `format`: `.r8g8b8a8_unorm` for data that is not colour — a normal map.
+    fn textureOf(gpu: Gpu.Context, format: Gpu.Format.Color, comptime width: u32, comptime height: u32, comptime at: fn (usize, usize) [4]u8) !Gpu.Texture.Handle {
         var bytes: [width * height * 4]u8 = undefined;
         for (0..height) |y| for (0..width) |x| {
             bytes[(y * width + x) * 4 ..][0..4].* = at(x, y);
         };
-        const handle = try gpu.createTexture(.{ .size = .{ .width = width, .height = height }, .format = .r8g8b8a8_srgb });
+        const handle = try gpu.createTexture(.{ .size = .{ .width = width, .height = height }, .format = format });
         errdefer gpu.destroyTexture(handle);
         try gpu.uploadTextureSlice(handle, .{ .width = width, .height = height }, &bytes);
         return handle;
