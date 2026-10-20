@@ -6,6 +6,7 @@ const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const SceneImages = @import("SceneImages.zig");
+const Environment = @import("light/Environment.zig");
 
 const BlitPass = @This();
 
@@ -41,6 +42,9 @@ const Params = extern struct {
     /// Which global table element to sample — the source's run plus the recording frame's slot.
     source_index: u32,
     sampler_index: u32,
+    exposure: f32,
+    /// `Environment.Tonemap`'s tag, as `color.glsl` numbers it.
+    tonemap: u32,
 };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !BlitPass {
@@ -70,8 +74,9 @@ pub fn deinit(self: *BlitPass) void {
     self.gpu.destroySampler(self.sampler);
 }
 
-/// Copy `source`'s colour image over the whole of `output`.
-pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget) !void {
+/// Copy `source`'s colour image over the whole of `output`, exposed and tonemapped as `environment`
+/// says — exactly a copy at its defaults.
+pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, environment: Environment) !void {
     const output_format = try outputColorFormat(self.gpu, output);
     const pipeline = try self.pipelineFor(output_format);
 
@@ -98,6 +103,8 @@ pub fn render(self: *BlitPass, frame: Frame, source: SceneImages, output: render
         // nothing here: the new images got a run of their own when they were created.
         .source_index = try cmd_buffer.offscreenTextureIndex(source.color),
         .sampler_index = try self.gpu.samplerIndex(self.sampler),
+        .exposure = environment.exposure,
+        .tonemap = @backingInt(environment.tonemap),
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
 

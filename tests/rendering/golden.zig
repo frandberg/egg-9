@@ -312,6 +312,39 @@ test "a screen quad lands on the output's pixels whatever the camera does, encod
     }
 }
 
+test "the environment's exposure and tonemap shape what reaches the output, and their defaults nothing" {
+    // A white quad over the 0.1 clear, through each setting. By hand, then encoded:
+    // - Reinhard, x / (1 + x): the quad 0.5 → 188, the clear 0.1 / 1.1 = 0.0909 → 85;
+    // - exposure 2, no tonemap: the quad 2, clipped by the output → 255, the clear 0.2 → 124;
+    // - ACES (Narkowicz): the quad 2.54 / 3.16 = 0.804 → 232, the clear 0.0281 / 0.2233 = 0.126 → 99.
+    // At the defaults the clear is the 89 every other probe reads.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const Environment = engine.renderer2d.light.Environment;
+    const cases = [_]struct { environment: Environment, quad: u8, clear: u8, what: []const u8 }{
+        .{ .environment = .{}, .quad = 255, .clear = 89, .what = "defaults" },
+        .{ .environment = .{ .tonemap = .reinhard }, .quad = 188, .clear = 85, .what = "reinhard" },
+        .{ .environment = .{ .exposure = 2 }, .quad = 255, .clear = 124, .what = "exposure 2" },
+        .{ .environment = .{ .tonemap = .aces }, .quad = 232, .clear = 99, .what = "aces" },
+    };
+    for (cases) |case| {
+        var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+        defer renderer.deinit();
+        renderer.environment = case.environment;
+        try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = .white });
+        var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+        try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+        expectProbeSet(&pixels, filter_size.width, &.{
+            .{ .column = 4, .row = 8, .rgba = .{ case.quad, case.quad, case.quad, 255 }, .what = "the white quad" },
+            .{ .column = 24, .row = 8, .rgba = .{ case.clear, case.clear, case.clear, 255 }, .what = "the clear" },
+        }) catch |err| {
+            std.debug.print("with the environment's {s}\n", .{case.what});
+            return err;
+        };
+    }
+}
+
 const text_size = math.Size2Du{ .width = 128, .height = 48 };
 
 test "text is written in a baked font, each glyph where the layout puts it" {

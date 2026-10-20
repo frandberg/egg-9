@@ -8,3 +8,17 @@ vec3 linearToSrgb(vec3 linear) {
   vec3 high = 1.055 * pow(max(linear, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
   return mix(low, high, cutoff);
 }
+
+// Tonemaps: scene-referred colour, any brightness, to 0..1. The numbers are `Environment.Tonemap`'s.
+const uint tonemap_none = 0u;
+const uint tonemap_reinhard = 1u;
+const uint tonemap_aces = 2u;
+
+vec3 tonemapped(vec3 color, uint tonemap) {
+  if (tonemap == tonemap_reinhard) return color / (1.0 + color);
+  if (tonemap == tonemap_aces) {
+    // Narkowicz's fit of the ACES filmic curve.
+    return clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
+  }
+  return color;
+}

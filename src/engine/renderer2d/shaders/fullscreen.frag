@@ -16,13 +16,17 @@ layout(push_constant) uniform Params {
   // indexed without `nonuniformEXT`.
   uint source_index;
   uint sampler_index;
+  // `Environment.exposure` and `.tonemap`: 1 and none leave the colour exactly as it was.
+  float exposure;
+  uint tonemap;
 } params;
 
 // The scene target is linear 16-bit float, so this is where scene-referred values become
-// display-referred. Blending is off on this pipeline, so alpha is written through rather than
-// composited. Tonemapping and colour grading belong here too, ahead of the encode.
+// display-referred: exposed, tonemapped, then encoded. Blending is off on this pipeline, so alpha is
+// written through rather than composited.
 void main() {
   vec4 color = texture(sampler2D(u_textures[params.source_index], u_samplers[params.sampler_index]), v_texcoord);
+  color.rgb = tonemapped(color.rgb * params.exposure, params.tonemap);
   if (params.encode_srgb != 0u) {
     color.rgb = linearToSrgb(color.rgb);
   }

@@ -19,6 +19,7 @@ const entities = @import("../entities/entities.zig");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const tilemaps = @import("../renderer2d/tilemap/tilemaps.zig");
 const texts = @import("../renderer2d/text/texts.zig");
+const lights = @import("../renderer2d/light/lights.zig");
 const physics = @import("../physics/physics.zig");
 
 /// The entity's tag: what code finds it by, as a constant the build generates
@@ -43,3 +44,5 @@ tilemap: tilemaps.Tilemap,
 tilemap_collider: physics.tilemap.TilemapCollider,
 /// Words it writes, in a font, placed by the transform: its position is the first line's baseline.
 text: texts.Text,
+/// How the scene is lit and its light reaches the screen. One per scene: the first is used.
+environment: lights.Environment,

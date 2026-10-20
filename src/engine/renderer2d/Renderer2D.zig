@@ -10,6 +10,7 @@ const SpritePass = @import("SpritePass.zig");
 const BlitPass = @import("BlitPass.zig");
 const SceneImages = @import("SceneImages.zig");
 const Orthographic = @import("../camera/Orthographic.zig");
+const Environment = @import("light/Environment.zig");
 
 const Renderer2D = @This();
 
@@ -34,6 +35,9 @@ gpu: Gpu.Context,
 formats: SceneImages.Formats,
 /// Created at the first `render`, at the output's size, and recreated when that changes.
 scene: ?SceneImages = null,
+/// How the scene is lit and tonemapped — an app's to set, usually from its scene
+/// (`scene.findEnvironment`). Every default draws exactly as an unlit renderer.
+environment: Environment = .{},
 background: BackgroundPass,
 sprites: SpritePass,
 blit: BlitPass,
@@ -156,7 +160,7 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         .depth_format = self.formats.depth,
         .size = scene.size,
     });
-    try self.blit.render(frame, scene, output);
+    try self.blit.render(frame, scene, output, self.environment);
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,

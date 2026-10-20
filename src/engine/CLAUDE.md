@@ -990,7 +990,7 @@ knows only the first:
 ## scene/
 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `prefab`,
-`transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`), and `scene.Scene` is
+`transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`, `environment`), and `scene.Scene` is
 `entities.Store` of exactly those. It is what an app uses — `engine.scene.Scene`, its queries — and
 was `engine.authoring` until the rename above. Design and what was weighed: `docs/design/closed-scene-format.md`.
 
@@ -1137,6 +1137,20 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
 - **Not built**: screen-space text (a HUD), which needs a layer apart from the world camera; wrapping
   to a width; strings longer than a component holds; multi-channel fields for sharp corners at large
   sizes; shaping beyond pair kerning (ligatures, right-to-left, combining marks).
+
+## Light: `renderer2d/light/`
+
+- **The `Environment` component says how a scene is lit and how its light reaches the screen**: an
+  ambient level (`null` is unlit), exposure, a tonemap (`none`, `reinhard`, `aces` — Narkowicz's fit)
+  and bloom. One per scene, found by `scene.findEnvironment` (the first in uuid order), so an editor
+  shows a scene as its game does; an app sets `Renderer2D.environment` from it.
+- **Off is exact.** Every default draws as an unlit renderer did — the blit's exposure is a multiply
+  by 1 and `none` returns its input — so every golden reference stayed byte-for-byte when this landed,
+  which is the regression check. A scene with no environment is unchanged.
+- **Exposure and the tonemap are the blit's**, ahead of the encode: the post pass the blit's own
+  comment said it would become. The curves are `shaders/color.glsl`'s, beside the sRGB one.
+  Golden-tested by probes computed from each curve — Reinhard, ACES, exposure 2, and the defaults —
+  each inverted.
 
 ## Live entities: `SlotMap`
 

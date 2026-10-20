@@ -89,6 +89,8 @@ pub const renderer2d = struct {
     /// The screen layer's space — pixels of the output, from its bottom-left — and placing against
     /// its corners and edges.
     pub const screen = @import("renderer2d/screen.zig");
+    /// Light: the environment (ambient, exposure, tonemap, bloom).
+    pub const light = @import("renderer2d/light/lights.zig");
 };
 /// Authored entities and how they are stored and saved: uuid-keyed components in a JSON format,
 /// generic over the component set, with the components every system consumes, `Transform` and `Tag`.
@@ -116,6 +118,7 @@ test {
     _ = @import("renderer2d/SceneImages.zig");
     _ = @import("renderer2d/Lines.zig");
     _ = @import("renderer2d/screen.zig");
+    _ = @import("renderer2d/light/lights.zig");
     _ = @import("renderer2d/sprite/sprites.zig");
     _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("renderer2d/text/texts.zig");

@@ -34,6 +34,8 @@ pub const Instances = prefab.Instances;
 
 /// The box around what a scene draws. See `bounds.zig`.
 pub const measureDrawnBounds = @import("bounds.zig").measureDrawnBounds;
+/// How a scene is lit and tonemapped. See `environment.zig`.
+pub const findEnvironment = @import("environment.zig").findEnvironment;
 
 test {
     _ = @import("Components.zig");
@@ -42,4 +44,5 @@ test {
     _ = @import("Prefabs.zig");
     _ = @import("load.zig");
     _ = @import("bounds.zig");
+    _ = @import("environment.zig");
 }
