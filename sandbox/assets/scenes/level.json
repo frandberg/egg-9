@@ -146,7 +146,7 @@
             "b": 1,
             "a": 0.75
           },
-          "unlit": false
+          "unlit": true
         }
       }
     },
@@ -177,7 +177,7 @@
             "b": 1,
             "a": 0.75
           },
-          "unlit": false
+          "unlit": true
         }
       }
     },
@@ -208,7 +208,7 @@
             "b": 1,
             "a": 0.75
           },
-          "unlit": false
+          "unlit": true
         }
       }
     },
@@ -301,6 +301,37 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
+        },
+        "light": {
+          "color": {
+            "r": 1,
+            "g": 0.9,
+            "b": 0.75,
+            "a": 1
+          },
+          "intensity": 0.9,
+          "radius": 3.5,
+          "falloff": 2
+        }
+      }
+    },
+    {
+      "uuid": "93e84873-a6b6-4563-96db-6168ab397c94",
+      "components": {
+        "tag": "environment",
+        "environment": {
+          "ambient": {
+            "r": 0.3,
+            "g": 0.32,
+            "b": 0.48,
+            "a": 1
+          },
+          "exposure": 1,
+          "tonemap": "aces",
+          "bloom": {
+            "threshold": 0.9,
+            "intensity": 0.4
+          }
         }
       }
     },
@@ -358,6 +389,17 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
+        },
+        "light": {
+          "color": {
+            "r": 1,
+            "g": 0.25,
+            "b": 0.2,
+            "a": 1
+          },
+          "intensity": 1.2,
+          "radius": 2,
+          "falloff": 2
         }
       }
     },
@@ -388,7 +430,7 @@
             "a": 1
           },
           "alignment": "center",
-          "unlit": false
+          "unlit": true
         }
       }
     },

@@ -78,6 +78,15 @@ implements.
     `TEMPORARY` constant that was 0. A benchmark is not a feature test, and the numbers it produced
     are recorded in `src/engine/CLAUDE.md`; re-measuring means writing a benchmark, not reviving a
     switch in the sample app.
+- **The level is at dusk** — the engine's lighting exercised through data, as its other features are:
+  an `environment` entity (a blueish ambient of 0.3/0.32/0.48, ACES, bloom above 0.9 at 0.4), a warm
+  `light` on every coin through its prefab, a lantern on the player and a red light on the saw, the
+  three glows and the sign `unlit`. The game hands the renderer the scene's environment
+  (`scene.findEnvironment`) and draws each entity's light, following it as it moves; the coin counter
+  is on the screen layer, past the light. Written through the scene API in a temporary test, so the
+  files are in `Scene.save`'s shape; checked by a temporary print (seven lights a frame, the
+  environment read) and the body probe, unchanged. **How it looks is for a person to judge**: no
+  screenshot is taken here.
 - **The level holds the engine's components only; what an entity means is the game's.** A scene
   holds `engine.scene.Components` and nothing a game defines (`src/engine/CLAUDE.md`, `scene/`).
   - **One-offs by tag:** the player and the saw are the constants the build generates from their

@@ -31,6 +31,8 @@ const Sprite = struct {
     /// An animated sprite's clock and where it is drawn: its quad is re-resolved from the frame
     /// showing, each frame its own size and trim.
     animation: ?Animated = null,
+    /// The light it carries, following it as it moves.
+    light: ?engine.renderer2d.Renderer2D.PointLight = null,
 };
 
 const Animated = struct {
@@ -198,6 +200,8 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
 
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu(), .{ .clear_color = .{ .float = sky_colour.toArray() } });
     errdefer renderer.deinit();
+    // How the level is lit and tonemapped: its environment entity's — dusk — or none, unlit.
+    renderer.environment = engine.scene.findEnvironment(&level) orelse .{};
 
     var owned: engine.AssetSet = .init(allocator, ctx.assets);
     errdefer owned.deinit();
@@ -242,6 +246,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
             .{ .animation = player_animations.idle }
         else
             null;
+        if (extras.light) |light| world.get(handle).?.light = light.placeAt(transform);
         if (playback) |clock| world.get(handle).?.animation = .{
             .playback = clock,
             .atlas = authored.sprite.ref.atlas,
@@ -471,6 +476,7 @@ fn syncSprites(self: *Game) void {
             animated.placement.position.x = body.position.x;
             animated.placement.position.y = body.position.y;
         }
+        if (sprite.light) |*light| light.position = body.position;
     }
 
     if (self.player) |player| if (self.world.get(player.entity)) |sprite| if (sprite.animation) |*animated| {
@@ -504,7 +510,10 @@ pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
     for (self.tiles.items) |tile| try self.renderer.draw(tile);
     for (self.lettering.items) |glyph| try self.renderer.draw(glyph);
     var it = self.world.constIterator();
-    while (it.next()) |entry| if (entry.value.quad) |quad| try self.renderer.draw(quad);
+    while (it.next()) |entry| {
+        if (entry.value.quad) |quad| try self.renderer.draw(quad);
+        if (entry.value.light) |light| try self.renderer.drawLight(light);
+    }
     if (self.debug) try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
     try self.drawCounter();
     try self.renderer.render(frame, self.camera, try self.ctx.canvas(.main).target());

@@ -45,6 +45,17 @@
           "mask": 4294967295,
           "gravity_scale": 1,
           "linear_damping": 0
+        },
+        "light": {
+          "color": {
+            "r": 1,
+            "g": 0.8,
+            "b": 0.35,
+            "a": 1
+          },
+          "intensity": 0.8,
+          "radius": 1.5,
+          "falloff": 2
         }
       }
     }
