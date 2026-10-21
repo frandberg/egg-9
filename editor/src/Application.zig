@@ -6,6 +6,7 @@
 //! - `SceneView` — the viewport window and the scene seen through it: drawing, overlays, grid, gizmo,
 //!   camera, picking, the brush;
 //! - `PlaySession` — the game playing the scene, paused or stepped;
+//! - `Project` — the project: its game built, run and exported, new projects made;
 //! - `panels/` — the Hierarchy, Inspector and Log panels;
 //! - `ui/menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog: the one
 //!   part that reaches every other, so the one that takes the application.
@@ -39,6 +40,8 @@ const Palette = @import("ui/Palette.zig");
 const panels = @import("ui/panels.zig");
 const Settings = @import("ui/Settings.zig");
 const Naming = @import("ui/Naming.zig");
+const ProjectDialog = @import("ui/ProjectDialog.zig");
+const Project = @import("project/Project.zig");
 const registering = @import("assets/registering.zig");
 const Hierarchy = @import("panels/Hierarchy.zig");
 const Inspector = @import("panels/Inspector.zig");
@@ -118,13 +121,18 @@ log_panel: Log = .{},
 commands: Commands = .{},
 palette: Palette = .{},
 naming: Naming = .{},
+project_dialog: ProjectDialog = .{},
+/// The project this editor is built for: building, running and exporting its game, and making new
+/// projects, each `zig build` as a program of its own.
+project: Project = .{ .paths = .built },
 
-/// What waits on the answer to "Unsaved changes": closing, reverting, or opening the scene at a path,
-/// which it owns.
+/// What waits on the user's answer: closing, reverting, or opening the scene at a path, which it owns,
+/// with unsaved edits; or leaving for a new project's editor.
 pub const Confirm = union(enum) {
     quit,
     revert,
     open: [:0]u8,
+    leave,
 };
 
 pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
@@ -304,12 +312,14 @@ pub fn clearConfirm(self: *Application) void {
     const pending = self.confirm orelse return;
     switch (pending) {
         .open => |path| self.ctx.allocator.free(path),
-        .quit, .revert => {},
+        .quit, .revert, .leave => {},
     }
     self.confirm = null;
 }
 
 pub fn onDeinit(self: *Application) void {
+    // A build and the game run as programs of their own: interrupted, and waited for.
+    self.project.deinit(self.ctx.allocator);
     // The game first: it renders into the viewport's target.
     self.play.stop();
     self.view.deinit();
@@ -332,6 +342,12 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     if (self.quit) return .quit;
     self.dt = engine.utils.time.seconds(time_step);
     self.watchRegistry();
+    if (try self.project.poll(self.ctx.allocator, self.ctx.io, &self.status)) |event| switch (event) {
+        // In this stage an editor is its project's: offer to close this one.
+        .project_opened => if (self.confirm == null) {
+            self.confirm = .leave;
+        },
+    };
     // Here, between frames, because recreating the target waits for the device: see `applyResize`.
     self.view.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     self.play.applyResizes();
@@ -417,6 +433,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     try menus.confirmDialog(self);
     try self.palette.show(self);
     try self.naming.show(self);
+    try self.project_dialog.show(self);
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     self.play.showPanels(self.gui);
     try self.commands.runAsked(self);

@@ -34,10 +34,11 @@ The root `CLAUDE.md` holds the commands (`new-project`, `test-project`); `build/
   half; the CRC-32 of the package name in the high half, which Zig checks against `.name`. Zig's own
   check lives in the compiler (`Package.Fingerprint`), which no module imports, so the test restates
   it and asks it of 64 fingerprints.
-- **egg-9 by path, relative where that says something.** Relative, so a project beside egg-9 and
-  egg-9 can move together (`../egg-9`); absolute when the two share nothing but the filesystem's
-  root, where `../../../../Users/…` says less. `/` between parts on every platform. Escaped as a Zig
-  string, since a path may hold a quote.
+- **egg-9 by a relative path, always.** Zig refuses an absolute one ("expected path relative to
+  build root"), so a project far from egg-9 climbs to the filesystem's root and down again. An
+  absolute path where the two share nothing but the root was tried, and the project could not build —
+  found by the editor's New project making one in a temporary directory. `/` between parts on every
+  platform. Escaped as a Zig string, since a path may hold a quote.
 - **Only into a new or empty directory.** Writing over a directory's files would lose whatever was
   there. A refusal is printed and exits with status 1 — it is the answer to what was typed, not a
   fault, so no error trace.

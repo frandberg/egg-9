@@ -40,6 +40,9 @@ test {
     _ = @import("ui/Palette.zig");
     _ = @import("ui/payload_kinds.zig");
     _ = @import("ui/theme.zig");
+    _ = @import("project/Project.zig");
+    _ = @import("project/Process.zig");
+    _ = @import("ui/ProjectDialog.zig");
     _ = @import("Application.zig");
     _ = @import("root.zig");
 }

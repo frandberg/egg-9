@@ -68,6 +68,10 @@ pub const Id = enum {
     save_as_prefab,
     reset_layout,
     imgui_demo,
+    build_game,
+    run_game,
+    export_game,
+    new_project,
 };
 
 /// A key and the modifiers held with it. `ctrl` is Cmd on a Mac, as ImGui maps it there.
@@ -145,6 +149,10 @@ pub fn spec(id: Id) Spec {
         .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .tooltip = "Make the selected entity's components a prefab, registered, the entity its first instance" },
         .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
         .imgui_demo => .{ .label = "ImGui demo" },
+        .build_game => .{ .label = "Build", .icon = icons.build, .chords = &.{.{ .key = .b, .ctrl = true }}, .tooltip = "Build the game and its assets, as its install step does" },
+        .run_game => .{ .label = "Run", .icon = icons.run, .chords = &.{.{ .key = .r, .ctrl = true }}, .tooltip = "Build the game, then run it as its own program" },
+        .export_game => .{ .label = "Export...", .icon = icons.export_game, .tooltip = "Package the game to ship, into a folder" },
+        .new_project => .{ .label = "New project...", .icon = icons.new_project, .tooltip = "Make a project and open it in an editor of its own" },
     };
 }
 
@@ -195,6 +203,7 @@ pub fn menuItem(self: *Commands, id: Id) void {
 fn iconOf(id: Id, state: State) [:0]const u8 {
     return switch (id) {
         .play => if (state.checked orelse false) icons.stop else icons.play,
+        .run_game => if (state.checked orelse false) icons.stop else icons.run,
         else => spec(id).icon,
     };
 }
@@ -320,6 +329,13 @@ fn find(app: *Application, id: Id) State {
         .lighting => .{ .enabled = true, .label = label, .checked = app.view.show_lighting },
         .brush => .{ .enabled = true, .label = label, .checked = app.view.brush.painting },
         .imgui_demo => .{ .enabled = true, .label = label, .checked = app.show_demo },
+        // One build at a time; a running game can always be stopped.
+        .build_game, .export_game, .new_project => .{ .enabled = !app.project.isBuilding(), .label = label },
+        .run_game => .{
+            .enabled = app.project.isGameRunning() or !app.project.isBuilding(),
+            .label = if (app.project.isGameRunning()) "Stop game" else label,
+            .checked = app.project.isGameRunning(),
+        },
         .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .reset_layout => .{ .enabled = true, .label = label },
     };
 }
@@ -372,6 +388,10 @@ fn run(app: *Application, id: Id) !void {
         },
         .reset_layout => app.reset_layout = true,
         .imgui_demo => app.show_demo = !app.show_demo,
+        .build_game => app.project.buildGame(app.ctx.allocator, app.ctx.io, &app.status),
+        .run_game => app.project.runGame(app.ctx.allocator, app.ctx.io, &app.status),
+        .export_game => app.project_dialog.begin(.export_game, app.project.paths),
+        .new_project => app.project_dialog.begin(.new_project, app.project.paths),
     }
 }
 

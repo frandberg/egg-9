@@ -164,7 +164,8 @@ pub fn add(b: *std.Build, options: Options) Added {
         .game_module = game,
         .registry_path = registry,
         .scene_path = projectPath(b, options.root, description.first_scene),
-        .project_root = if (options.root.len == 0) "." else options.root,
+        .game_install_step = b.fmt("install-{s}", .{description.name}),
+        .game_executable = b.pathJoin(&.{ "bin", app.exe.out_filename }),
         .tools = tools,
     });
     return .{ .game = game, .app = app, .editor_tests = editor_tests };

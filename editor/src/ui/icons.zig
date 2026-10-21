@@ -54,6 +54,11 @@ pub const lighting = "\u{e178}";
 pub const brush = "\u{e2e7}";
 pub const palette = "\u{e09a}";
 pub const layout = "\u{e529}";
+pub const build = "\u{e0ec}";
+pub const run = "\u{e485}";
+pub const export_game = "\u{e2cc}";
+pub const new_project = "\u{e0d9}";
+pub const busy = "\u{e10a}";
 
 // Panels and the rest.
 pub const hierarchy = "\u{e408}";

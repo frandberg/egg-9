@@ -20,6 +20,8 @@ integration's rules.
     drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings;
   - `play/PlaySession(Game, host)` — the game playing the scene, paused or stepped, with what it is
     lent: its canvases and the scene served to it (`ServedScene`), held together as one `Playing`;
+  - `project/Project` — the project: its game built, run as its own program and exported, and new
+    projects made, each a `zig build` it watches (below);
   - `panels/` — the `Hierarchy` tree, `Inspector` with its widgets, `Log`, and the Assets panel
     (`AssetBrowser`), each owning its own state (which rows are closed and a rename under way; the
     sprite filter; the log's lines and its debug toggle);
@@ -35,7 +37,7 @@ integration's rules.
     `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `parenting`,
     `TileEdits`),
     `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `gizmo` — the grid snap and
-    carrying a selection, which ImGuizmo's handles hand back), `play/` (`PlaySession`, `ServedScene`),
+    carrying a selection, which ImGuizmo's handles hand back), `play/` (`PlaySession`, `ServedScene`), `project/` (`Project`, `Process`),
     `panels/` (with `log_sink`, the `logFn` and its ring the Log panel shows). What every part shares
     has a directory by concern: `assets/` — the `RegistryIndex` and `assets_overlay` (the one way the
     editor serves an `Assets` over another, for `TileEdits` and `ServedScene` alike) — and `ui/` —
@@ -56,7 +58,8 @@ integration's rules.
     only, one undo step, undone with the scene clean), a save of the unchanged scene (byte-identical),
     painting then Play (the game's tiles 82 → 83), and Play, pause, step and stop.
 - **`editor/build.zig` owns `Project`, what the editor is built for** — the game's name and bundle
-  identifier, its module, its registry, the scene to open, the project's root — and `egg9.project.add`
+  identifier, its module, its registry, the scene to open, the game's install step and executable —
+  and `egg9.project.add`
   (`build/project/project.zig`) fills it from a project's `project.zon`, for the sandbox here and any
   project downstream. **It is built through the engine's builder** — the editor's sources, fonts and
   the engine's modules reached through the builder that ran egg-9's `build()`, never the caller's
@@ -70,6 +73,41 @@ integration's rules.
     identifier for every game's editor — knowledge of no game, which is the same mistake as knowing one.
     The executable stays `Editor`. Nothing in the editor's code names a game: its comments described
     what the sandbox draws and makes, and say what any game does now.
+- **The project (`project/`)**: the editor builds, runs and exports the game it is built for, and
+  makes new projects — the Project menu, Ctrl+B and Ctrl+R, and the toolbar's hammer and screen. Each
+  is `zig build` in the build root as a program of its own (`project/Process.zig`), watched on a
+  thread that logs each line of its stderr as it comes — under `build` or `game`, at the level it was
+  written at, so a compiler's error is an error in the Log — and keeps how it ended for the next
+  `onUpdate` (`Project.poll`), which says so in the status line and does what follows.
+  - **Where everything is comes from the build** (`editor_options`): the build root, the game's
+    install step and executable, egg-9's root and the `zig` that built the editor. Not the install
+    prefix, which a build script cannot know in Zig 0.17: the editor's builds install into the build
+    root's own `zig-out`, and Run starts the game from there.
+  - **Build is the game's install step alone** (`install-<name>`), not `install`, which would also
+    rebuild the editor running it. **Run** is that build, then the game's executable started
+    directly — never `zig build run`, so Stop's interrupt reaches the game, which shuts down as it does
+    under a terminal's Ctrl+C. Each program is its own process group, and an interrupt goes to the
+    group: a build's compilers stop with it. **Export** asks for a folder and, on macOS, a kind
+    (`dist` with MoltenVK, or `portable`), then `zig build export --prefix <folder>`.
+  - **One build at a time**: Build, Run, Export and New project are off while one runs; a running
+    game can always be stopped. Closing the editor interrupts both and waits.
+  - **New project** asks for a name and the folder to make it in (beside this project, at first),
+    then three builds, each waiting on the one before: the generator (`zig build new-project` in
+    egg-9's root, `src/tools/project_init/`), the new project's editor (`install-Editor`, in its
+    directory), and that editor started as a program of its own, outliving this one. Then it offers
+    to close this editor — an editor is its project's in this stage — asking about unsaved edits as
+    closing always does. **The editor's build is watched, not launched**: `zig build editor` started
+    and left alone failed where nobody could see — a project with egg-9 by an absolute path, which Zig
+    refuses — and the offer to close came anyway.
+  - **A folder is typed** (`ui/ProjectDialog.zig`): ImGui has no file dialog, and a native one is a
+    platform integration of its own.
+  - Checked by probes on the installed editor: Build, Run (the game's lines in the Log under `game`),
+    Stop four seconds later (the game ended, its device destroyed), Export to a scratch folder (a
+    `Sandbox.app`), a second build refused while one ran; a compile error put in the sandbox's game
+    failed Build with the compiler's line at error level and "the build failed" in the status line;
+    New project made a project in a scratch folder, built its editor (75 s cold), started it, and
+    offered to close this one; the new editor stopped on an interrupt. The dialogs read back from the
+    GPU. The commands each build is are unit-tested, and a line's level.
 - **It edits the scene *source* file and saves back to it.** Loading the built artifact through
   `Assets` would edit a copy in the build cache; the next `zig build` turns the saved source into the
   artifact the game loads.
@@ -714,5 +752,4 @@ its registry at run time instead of the build's, and is a listed next step.
   `Scene.save` byte for byte the same way, after each format change): an unmodified save is byte-identical to the file (the scene writer is
   deterministic and the file was normalised to its output), and changing one tint then saving diffs
   exactly that one line. Both were checked with a temporary patch that saved at startup.
-- Not yet: a "Run standalone" button launching the game as its own program, and playing a scene the
-  game does not load itself.
+- Not yet: playing a scene the game does not load itself.

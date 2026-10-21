@@ -62,18 +62,11 @@ pub fn makeFingerprint(random: std.Random, package: []const u8) u64 {
     return checksum << 32 | id;
 }
 
-/// egg-9's root as the project's `build.zig.zon` names it, both given absolute: relative, so the two
-/// can move together — unless they share nothing but the filesystem's root, where a path climbing all
-/// the way up says less than the absolute one. `/` between parts on every platform, which Zig reads
-/// everywhere.
+/// egg-9's root as the project's `build.zig.zon` names it, both given absolute: relative, as Zig
+/// requires of a path dependency ("expected path relative to build root"), even when the two share
+/// nothing but the filesystem's root. `/` between parts on every platform, which Zig reads everywhere.
 pub fn makeEnginePath(arena: std.mem.Allocator, project_root: []const u8, engine_root: []const u8) std.mem.Allocator.Error![]const u8 {
-    var project_parts = std.fs.path.componentIterator(project_root);
-    var engine_parts = std.fs.path.componentIterator(engine_root);
-    const share_a_part = if (project_parts.next()) |a| if (engine_parts.next()) |b| std.mem.eql(u8, a.name, b.name) else false else false;
-    const path = if (share_a_part)
-        try std.fs.path.relativeAlloc(arena, project_root, null, project_root, engine_root)
-    else
-        try arena.dupe(u8, engine_root);
+    const path = try std.fs.path.relativeAlloc(arena, project_root, null, project_root, engine_root);
     std.mem.replaceScalar(u8, path, '\\', '/');
     return if (path.len == 0) "." else path;
 }
@@ -204,14 +197,14 @@ test "a fingerprint is what Zig checks for its package's name" {
     }
 }
 
-test "egg-9 is named from the project relatively, unless they share only the root" {
+test "egg-9 is named from the project relatively, as Zig requires" {
     if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
     try std.testing.expectEqualStrings("../egg-9", try makeEnginePath(a, "/home/me/dev/game", "/home/me/dev/egg-9"));
     try std.testing.expectEqualStrings("../..", try makeEnginePath(a, "/home/me/dev/egg-9/sandbox/x", "/home/me/dev/egg-9"));
-    try std.testing.expectEqualStrings("/home/me/egg-9", try makeEnginePath(a, "/tmp/game", "/home/me/egg-9"));
+    try std.testing.expectEqualStrings("../../home/me/egg-9", try makeEnginePath(a, "/tmp/game", "/home/me/egg-9"));
 }
 
 test "every placeholder is filled, and one with no value is refused" {

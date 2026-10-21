@@ -49,6 +49,12 @@ pub fn menuBar(self: *Application) !void {
         defer ig.endMenu();
         inline for (.{ .play, .pause, .step }) |id| commands.menuItem(id);
     }
+    if (ig.beginMenu("Project")) {
+        defer ig.endMenu();
+        inline for (.{ .build_game, .run_game, .export_game }) |id| commands.menuItem(id);
+        ig.separator();
+        commands.menuItem(.new_project);
+    }
 }
 
 /// File → Open scene, every scene the registry lists, and File → Recent, the ones opened last. Off
@@ -119,6 +125,11 @@ pub fn toolbar(self: *Application) void {
         commands.iconButton(id);
         ig.sameLine();
     }
+    separator();
+    inline for (.{ .build_game, .run_game }) |id| {
+        commands.iconButton(id);
+        ig.sameLine();
+    }
     commands.iconButton(.command_palette);
 }
 
@@ -131,7 +142,8 @@ fn separator() void {
 /// asked as a modal until the user gives one.
 pub fn confirmDialog(self: *Application) !void {
     const action = self.confirm orelse return;
-    const title = "Unsaved changes";
+    // One id, `###confirm`, whatever the title says.
+    const title = if (action == .leave) "New project###confirm" else "Unsaved changes###confirm";
     if (!ig.isPopupOpen(title, .{})) ig.openPopup(title, .{});
     if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;
     defer ig.endPopup();
@@ -160,6 +172,16 @@ pub fn confirmDialog(self: *Application) !void {
             if (ig.button("Revert")) {
                 try self.document.revert();
                 closeConfirm(self);
+            }
+        },
+        .leave => {
+            ig.text("The new project's editor is starting. Close this one?");
+            ig.separator();
+            if (ig.button("Close this editor")) {
+                // Unsaved edits are asked about as closing always asks.
+                closeConfirm(self);
+                if (self.document.history.dirty()) self.confirm = .quit else self.quit = true;
+                return;
             }
         },
         .open => |path| {
@@ -195,6 +217,7 @@ pub fn statusBar(self: *Application) void {
     if (!ig.internal.beginViewportSideBar("##status", ig.getMainViewport().?, .down, ig.getFrameHeight(), .{ .no_scrollbar = true, .no_saved_settings = true, .menu_bar = true })) return;
     if (!ig.beginMenuBar()) return;
     defer ig.endMenuBar();
+    ig.textDisabled("%s", self.project.paths.name.ptr);
     const modified: [*:0]const u8 = if (self.document.history.dirty()) " *" else "";
     var name_buffer: [128]u8 = undefined;
     const scene_name: [:0]const u8 = std.fmt.bufPrintSentinel(&name_buffer, "{s}", .{std.fs.path.basename(self.document.scene_path)}, 0) catch "scene";
@@ -204,6 +227,8 @@ pub fn statusBar(self: *Application) void {
         const state: [*:0]const u8 = if (self.play.paused) icons.pause ++ "  paused" else icons.play ++ "  playing";
         ig.textColored(theme.playing, "%s", state);
     }
+    if (self.project.isBuilding()) ig.textColored(theme.playing, icons.busy ++ "  building");
+    if (self.project.isGameRunning()) ig.textColored(theme.playing, icons.run ++ "  game running");
     var text: [161]u8 = undefined;
     @memcpy(text[0..self.status.message.text().len], self.status.message.text());
     text[self.status.message.text().len] = 0;

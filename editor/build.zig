@@ -30,8 +30,10 @@ pub const Project = struct {
     /// The scene source file opened the first time. The editor saves back to it, so it is the
     /// committed source, not the built artifact.
     scene_path: []const u8,
-    /// The project's directory: where its `build.zig` is, which the editor builds, runs and exports.
-    project_root: []const u8,
+    /// The step installing the game alone (`install-<name>`), which the editor's Build and Run run.
+    game_install_step: []const u8,
+    /// The game's executable as installed by that step, from the install prefix (`bin/<name>`).
+    game_executable: []const u8,
     tools: asset_pipeline.Tools,
 };
 
@@ -51,7 +53,15 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Bui
     const editor_options = b.addOptions();
     editor_options.addOption([:0]const u8, "editor_name", b.allocator.dupeSentinel(u8, editor_name, 0) catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "project_name", b.allocator.dupeSentinel(u8, project.name, 0) catch @panic("OOM"));
-    editor_options.addOption([:0]const u8, "project_root", absolutePath(b, project.project_root));
+    // What the editor's Project menu runs (`project/Project.zig`): `zig build` in this build's root,
+    // with the `zig` that built it — the build a terminal there would run. egg-9's root for its
+    // generator. Not the install prefix, which a build script cannot know in Zig 0.17 (`--prefix` is
+    // the make phase's): the editor's builds install into the root's own `zig-out`.
+    editor_options.addOption([:0]const u8, "build_root", b.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "game_install_step", b.allocator.dupeSentinel(u8, project.game_install_step, 0) catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "game_executable", b.allocator.dupeSentinel(u8, project.game_executable, 0) catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "engine_root", engine_builder.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "zig_exe", b.allocator.dupeSentinel(u8, b.graph.zig_exe, 0) catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "scene_path", absolutePath(b, project.scene_path));
     // The registry's *source*, for asset names: the manifest a build installs knows uuids and files only.
     editor_options.addOption([:0]const u8, "registry_path", absolutePath(b, project.registry_path));

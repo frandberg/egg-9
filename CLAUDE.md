@@ -72,7 +72,7 @@ surface.
     the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles and the tile caches, tile edits and the overlays
     that serve them, the play session, carrying an edit across a selection, the registry index, text's
-    drawing cache.
+    drawing cache, the commands the Project menu runs and the level of a build's line.
 
   Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
@@ -696,7 +696,8 @@ the work happened, which read as history and, in places, contradicted the code.
   defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a
   filter, drag-to-reparent and retagging in place; scenes opened, made and remembered; a selection
   saved as a prefab; unregistered files registered from the Assets panel; scenes and prefabs served
-  from their source files, so what the editor makes needs no build.
+  from their source files, so what the editor makes needs no build; its project built, run as its own
+  program, exported, and new projects made and opened, each build's lines in the Log.
 - **Projects** (`build/CLAUDE.md`, `src/tools/project_init/CLAUDE.md`): a game is a directory on
   egg-9 by path — `project.zon` and one `egg9.project.add` call, which builds its game, export,
   editor and `asset-reg`; `zig build new-project` makes one; the sandbox is one.
