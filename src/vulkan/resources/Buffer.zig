@@ -71,26 +71,17 @@ const State = struct {
 /// A buffer handle's storage: one `Buffer` for a static buffer, one *per frame slot* for a dynamic
 /// one.
 ///
-/// A union rather than an array plus a live count, so "a static buffer keeps a single allocation" is
-/// a property of the type instead of a runtime slot-count check, and `forFrame`'s error falls out of
-/// the tag. `frames` comes from `VulkanConfig.max_frames_in_flight`, which `ResourceManager` passes
-/// straight through.
+/// A union, so "a static buffer keeps a single allocation" is a property of the type and `forFrame`'s
+/// error falls out of the tag (`src/vulkan/CLAUDE.md`). `frames` is
+/// `VulkanConfig.max_frames_in_flight`, passed straight through by `ResourceManager`.
 pub fn Slots(comptime frames: u32) type {
     return union(enum) {
-        /// Nothing rewrites a static buffer per frame, so there is no race to fix and no reason to
-        /// pay for copies of it.
+        /// One allocation every frame shares: nothing rewrites a static buffer per frame.
         static: Buffer,
-        /// A dynamic buffer is rewritten every frame through a mapping the CPU holds, so a single
-        /// allocation would have frame N overwriting bytes that frames N-1 and N-2 are still
-        /// reading. One buffer per slot is the same multiplication `PerFrameCommandPool` and
-        /// `Target.OffscreenTarget` do, for the same reason, and it keeps the multiplication
-        /// backend-internal — the app still never learns how many frames are in flight.
-        ///
-        /// Unlike those two, a slot here is **not** handle-sized: it is the whole buffer, so a
-        /// dynamic buffer's GPU memory multiplies by `frames` (the sprite pass's quad buffer:
-        /// 64 KB becomes 192 KB at the default depth of 3). That is inherent to fixing the race
-        /// rather than incidental, and it is the reason sizing one for a worst-case batch is not
-        /// free. This is the per-frame resource whose count *and* per-slot size both matter.
+        /// A whole buffer per frame slot. The CPU rewrites a dynamic buffer every frame through its
+        /// mapping, so one allocation would have frame N overwriting bytes earlier frames are still
+        /// reading. Its GPU memory therefore multiplies by `frames`, unlike the handle-sized slots
+        /// of `PerFrameCommandPool` and `OffscreenTarget`.
         dynamic: [frames]Buffer,
 
         const Self = @This();
@@ -128,16 +119,15 @@ pub fn Slots(comptime frames: u32) type {
 
         /// The buffer a given frame uses.
         ///
-        /// `frame_index` is ignored for a static buffer, where every frame shares the single
-        /// allocation, and required for a dynamic one. A null index against a per-frame buffer is
-        /// the error rather than a silent slot 0, because writing slot 0 from outside a frame is
-        /// exactly the race this type exists to prevent.
+        /// `frame_index` is ignored for a static buffer and required for a dynamic one: a null index
+        /// against a dynamic buffer is `error.DynamicBufferNeedsFrameScopedWrite` rather than a silent
+        /// slot 0, because writing slot 0 from outside a frame is the race this type prevents.
         pub fn forFrame(self: *Self, frame_index: ?usize) !*Buffer {
             switch (self.*) {
                 .static => |*buffer| return buffer,
                 .dynamic => |*buffers| {
-                    // Already reduced to `0..frames` by `RenderContext`; see `Target.imageForFrame`,
-                    // which takes the same contract.
+                    // Already reduced to `0..frames` by `RenderContext`, as for
+                    // `OffscreenTarget.imageForFrame`.
                     const index = frame_index orelse return error.DynamicBufferNeedsFrameScopedWrite;
                     assert(index < frames, "frame slot {} out of range for a depth of {}", .{ index, frames });
                     return &buffers[index];
@@ -219,15 +209,17 @@ pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: U
     self.current_usage = new_usage;
 }
 
+/// Whether the last recorded use of this buffer is as a copy's destination — when a further copy
+/// into it needs `barrierBetweenTransfers` rather than `transition`.
+pub fn currentUsageIsTransferDst(self: *const Buffer) bool {
+    return self.current_usage == .transfer_dst;
+}
+
 /// Order a copy into this buffer after a previous copy into it.
 ///
 /// `transition` cannot do this: it no-ops when the usage is unchanged, and consecutive copies in one
 /// command buffer have no implicit memory dependency. Both sides are transfer stages, so this is
 /// legal on a transfer-only queue — unlike naming the buffer's binding usage.
-pub fn currentUsageIsTransferDst(self: *const Buffer) bool {
-    return self.current_usage == .transfer_dst;
-}
-
 pub fn barrierBetweenTransfers(self: *const Buffer, cmd_buffer: vk.CommandBufferProxy) void {
     const pipeline_barrier = self.pipelineBarrier(0, self.size, State.transfer_dst);
 

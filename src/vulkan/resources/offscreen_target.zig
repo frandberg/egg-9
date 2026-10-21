@@ -16,8 +16,8 @@ const assert = utils.assert;
 ///
 /// One target is `frames` images, one per frame in flight, so two frames never write the same image.
 /// The caller sees a single handle and never indexes this; `RenderPass.begin` picks the image for the
-/// frame recording into it. A slot is a 32-byte `Image` plus its allocation, and every one is real —
-/// the arrays are exactly `VulkanConfig.max_frames_in_flight` long, not a ceiling.
+/// frame recording into it. A slot is an `Image` plus its allocation, and the arrays are exactly
+/// `VulkanConfig.max_frames_in_flight` long.
 pub fn OffscreenTarget(comptime frames: u32) type {
     return struct {
         images: [frames]Image,

@@ -10,8 +10,8 @@ const bare_lib_filename = switch (builtin.os.tag) {
     else => @compileError("unsupported Vulkan platform"),
 };
 
-// macOS only, because macOS is the only platform where the SDK is where the library comes from.
-// Matches `build/app/install.zig`'s own `$VULKAN_SDK/lib/libvulkan.1.dylib` resolution.
+// macOS only: the one platform whose library comes from the SDK. Matches `build/app/install.zig`'s
+// own `$VULKAN_SDK/lib/libvulkan.1.dylib`.
 const sdk_subdir = "lib";
 
 const moltenvk_filename = "libMoltenVK.dylib";
@@ -20,12 +20,12 @@ const Loader = @This();
 
 lib: DynamicLibrary,
 getInstanceProcAddr: vk.PfnGetInstanceProcAddr,
-/// Whether a Khronos loader sits between us and the driver, rather than us having opened an ICD
+/// Whether a Khronos loader sits between this backend and the driver, rather than an ICD opened
 /// directly.
 ///
-/// Load-bearing, not informational: layers and `VK_KHR_portability_enumeration` are *loader*
-/// features, so requesting either against a bare ICD fails instance creation outright. A dist
-/// build on macOS bundles only MoltenVK, so it is exactly that case — see `openVulkanLibrary`.
+/// Instance creation reads it: layers and `VK_KHR_portability_enumeration` are *loader* features,
+/// so requesting either against a bare ICD fails instance creation outright. A dist build on macOS
+/// bundles only MoltenVK, so it is exactly that case — see `openVulkanLibrary`.
 has_loader: bool,
 
 pub const InstallMode = struct {
@@ -53,8 +53,7 @@ const OpenedLibrary = struct {
 
 fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !OpenedLibrary {
     if (builtin.os.tag == .macos) {
-        // The only platform with no system Vulkan at all, so the library has to come from the SDK
-        // or out of the bundle.
+        // No system Vulkan here: the library comes from the SDK or out of the bundle.
         if (!mode.portable) {
             const root = sdk_root orelse return error.VulkanSdkNotSet;
             const path = try std.fs.path.join(allocator, &.{ root, sdk_subdir, bare_lib_filename });
@@ -62,10 +61,9 @@ fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: 
             return .{ .lib = try DynamicLibrary.open(allocator, path), .has_loader = true };
         }
 
-        // install.zig always bundles libvulkan.1.dylib and libMoltenVK.dylib
-        // together for non-dist portable builds, and only libMoltenVK.dylib
-        // for dist builds - pick the one that's actually there directly
-        // instead of probing.
+        // `install.zig` bundles `libvulkan.1.dylib` and `libMoltenVK.dylib` together for a portable
+        // build and only `libMoltenVK.dylib` for a dist one, so the mode says which is there; no
+        // probing.
         if (mode.dist) {
             // MoltenVK is an ICD, not a loader: no layers, no portability enumeration.
             return .{ .lib = try DynamicLibrary.open(allocator, "@rpath/" ++ moltenvk_filename), .has_loader = false };
@@ -73,15 +71,9 @@ fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: 
         return .{ .lib = try DynamicLibrary.open(allocator, "@rpath/" ++ bare_lib_filename), .has_loader = true };
     }
 
-    // Windows and Linux: the loader is a *system* component — `vulkan-1.dll` in System32 from the
-    // driver's Vulkan Runtime, `libvulkan.so.1` from the distro's vulkan-loader package. The SDK
-    // ships neither (on Windows it has only the `vulkan-1.lib` import library), so there is no SDK
-    // path to point at and `VULKAN_SDK` is deliberately ignored here.
-    //
-    // Opening by bare name is also what lets the OS search order work for you: `LD_LIBRARY_PATH`
-    // (which the SDK's setup-env.sh sets), or a DLL dropped beside the executable. Layers are
-    // unaffected — the loader finds those through the registry or `*_layer.d`, not through which
-    // loader binary was opened. Matches `installPortableAppWindowsLinux`, which bundles no library.
+    // Windows and Linux: the loader is a system component, opened by bare name so the OS search
+    // order applies. `VULKAN_SDK` is ignored on purpose — the SDK ships no loader here
+    // (`src/vulkan/CLAUDE.md`, loader resolution).
     return .{ .lib = try DynamicLibrary.open(allocator, bare_lib_filename), .has_loader = true };
 }
 

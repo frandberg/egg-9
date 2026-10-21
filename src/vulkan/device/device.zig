@@ -31,13 +31,9 @@ pub const Handles = struct {
     /// one `vkAllocateMemory` each, which is what `maxMemoryAllocationCount` would otherwise cap.
     memory_allocator: vma.Allocator,
 
-    /// How a resource written on the transfer queue and read on the graphics queue must be shared.
-    ///
-    /// Concurrent rather than a queue-family ownership transfer: ownership needs a release barrier
-    /// on the transfer queue and a matching *acquire* recorded into a graphics command buffer, which
-    /// would couple uploads back into the render frame they were deliberately separated from. The
-    /// cost is possibly losing image compression on some hardware. `Swapchain` already makes the
-    /// same trade for graphics/present.
+    /// How a resource written on the transfer queue and read on the graphics queue must be shared:
+    /// concurrently across both families, not by a queue-family ownership transfer, whose acquire
+    /// would have to be recorded into a graphics command buffer (`src/vulkan/CLAUDE.md`, uploads).
     ///
     /// Where transfers share the graphics family there is nothing to share, so this stays exclusive.
     pub fn sharingWithTransfer(self: *const Handles) Sharing {
@@ -79,11 +75,10 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
     return struct {
         gpa: std.mem.Allocator,
         vk_allocator: ?*const vk.AllocationCallbacks,
-        /// Heap-allocated, not inline, because `instance`/`device` are proxies that hold a pointer
-        /// to their dispatch table. This struct is returned by value and copied again into
-        /// `VulkanBackend` and then `Runtime.gpu`, so an inline table would leave those
-        /// proxies pointing at a dead stack slot — which Debug survives on stale memory and
-        /// Release does not. The heap address is stable across every one of those moves.
+        /// Heap-allocated, not inline: `instance`/`device` are proxies holding a pointer to their
+        /// dispatch table, and this struct is returned by value and copied into `VulkanBackend` and
+        /// on into whatever holds that. An inline table would leave the proxies pointing at a dead
+        /// stack slot — which Debug survives on stale memory and Release does not.
         vki: *vk.InstanceWrapper,
         vkd: *vk.DeviceWrapper,
         instance: Instance,
@@ -92,8 +87,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
         device: Device,
         memory_allocator: vma.Allocator,
         queues: Queue.Queues(queueConfig(gpu_config)),
-        /// Queried once. It was re-derived on every `limits()` call, with a fresh
-        /// `getPhysicalDeviceProperties` round trip each time, for a value that cannot change.
+        /// Queried once, in `init`: the device's limits cannot change.
         device_limits: Limits,
 
         const VulkanCore = @This();
@@ -110,12 +104,10 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             // Scratch for device enumeration and creation, all released when this returns. Nothing
             // allocated from it escapes — `PhysicalDeviceInfo` is value types only.
             //
-            // Deliberately not a fixed buffer. `vk.ExtensionProperties` is 260 bytes and a real
-            // driver reports 200+ device extensions, so a single device's list runs to ~50 KB, and
-            // `scorePhysicalDevice` builds one per candidate device. A `FixedBufferAllocator` also
-            // only reclaims its most recent allocation, so the per-device lists accumulate rather
-            // than being freed between iterations. MoltenVK's much shorter list is the only reason
-            // a fixed 40 KB buffer survived on macOS while failing on Windows.
+            // Not a fixed buffer: `vk.ExtensionProperties` is 260 bytes and a real driver reports
+            // 200+ device extensions, so one device's list runs to ~50 KB, and `scorePhysicalDevice`
+            // builds one per candidate. A `FixedBufferAllocator` reclaims only its latest allocation,
+            // so those lists would accumulate. MoltenVK's much shorter list hides this on macOS.
             var arena_state = std.heap.ArenaAllocator.init(gpa);
             defer arena_state.deinit();
             const allocator = arena_state.allocator();
@@ -664,17 +656,14 @@ pub const Features = struct {
     /// the table is capped by `maxPerStageDescriptorSampledImages` — 256 on an M4 Pro — rather than
     /// by `maxPerStageDescriptorUpdateAfterBindSampledImages`, which is 1,000,000 there.
     ///
-    /// Required, not optional: a device without them is simply not selected. There is no
-    /// non-bindless drawing path to fall back to, and one would never run on a machine that offers
-    /// these, so it would rot.
+    /// Required whenever rendering is: a device without them is not selected (`src/vulkan/CLAUDE.md`).
     descriptor_indexing: bool = true,
     /// `bufferDeviceAddress`, which is how per-frame data reaches a shader: a storage buffer's
     /// address pushed as a constant, read through `GL_EXT_buffer_reference`. Core in Vulkan 1.2 and
-    /// offered by MoltenVK, so requiring it rules out nothing that runs the rest of the engine.
+    /// offered by MoltenVK.
     ///
-    /// Required, like `descriptor_indexing`, and for the same reason: `Renderer2D` pulls its quads
-    /// through an address and has no vertex-buffer path to fall back to. Required even headless,
-    /// because addresses are a property of buffers, not of drawing — compute will want them too.
+    /// Required always, headless included: a device without it is not selected
+    /// (`src/vulkan/CLAUDE.md`).
     buffer_device_address: bool = true,
 
     fn getSupported(instance: Instance, physical_device: vk.PhysicalDevice) !Features {

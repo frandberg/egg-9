@@ -15,9 +15,8 @@ pub const testing = if (@import("builtin").is_test) @import("tests/harness.zig")
 
 test {
     // Zig collects tests only from files the root pulls in for analysis — without this the
-    // `test-gpu` binary builds, reports success and runs nothing. Every file under `src/vulkan/`,
-    // whether it has tests today or not, following `src/engine/root.zig`: naming only the ones that
-    // do is how a later test silently runs nowhere.
+    // `test-gpu` binary builds, reports success and runs nothing. Every file under `src/vulkan/` is
+    // named, tests or not, so a test written later runs the day it is written.
     _ = @import("backend.zig");
     _ = @import("device/Wsi.zig");
     _ = @import("device/Loader.zig");
@@ -41,9 +40,8 @@ test {
     _ = @import("resources/swapchain.zig");
     _ = @import("resources/offscreen_target.zig");
     _ = @import("resources/Texture.zig");
-    // The device tests. Their own files rather than beside the code: they reach nothing private, they
-    // each exercise several of the files above, and in place they made up a quarter of
-    // `render_context.zig`.
+    // The device tests, in files of their own: they reach nothing private and each exercises several
+    // of the files above (root `CLAUDE.md`, `### Testing`).
     _ = @import("tests/harness.zig");
     _ = @import("tests/bindless.zig");
     _ = @import("tests/buffer_address.zig");

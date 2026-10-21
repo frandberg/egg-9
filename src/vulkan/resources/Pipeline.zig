@@ -119,9 +119,8 @@ pub fn createGraphics(
 
     const color_blend_attachments = try allocator.alloc(vk.PipelineColorBlendAttachmentState, desc.color_formats.len);
     defer allocator.free(color_blend_attachments);
-    // One blend state covers every colour attachment. Vulkan allows per-attachment blending, but
-    // nothing renders to multiple colour targets yet, and a slice would have to be kept in step with
-    // `color_formats` for no benefit today.
+    // One blend state covers every colour attachment: Vulkan allows one per attachment, but
+    // `GraphicsDesc` carries a single `blend`.
     for (color_blend_attachments) |*attachment| {
         attachment.* = if (desc.blend) |blend| .{
             .blend_enable = .true,

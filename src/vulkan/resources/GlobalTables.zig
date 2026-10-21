@@ -1,12 +1,9 @@
 //! The device's bindless tables: one sampler array and one texture array, in one descriptor set that
 //! lives as long as the device and sits at set 0 of every pipeline layout that asks for it.
 //!
-//! **One table for the device, not one per render system.** Every system that drew with textures used
-//! to build its own set — layout, pool, sampler, slot map — and keep its own index space, so the same
-//! texture had a different number in each. Here a texture gets one index when it is created and keeps
-//! it until it is destroyed, and anything may sample it by that number. Nothing above the backend sees
-//! a layout, a pool or a set: the interface is "a texture has an index" (`Gpu.Context.textureIndex`),
-//! which maps onto Vulkan descriptor indexing, Metal argument buffers and D3D12 descriptor heaps alike.
+//! A texture gets one index when it is created and keeps it until it is destroyed, and anything may
+//! sample it by that number; a sampler likewise. Nothing above the backend sees the layout, the pool
+//! or the set: what it sees is an index (`Gpu.Context.textureIndex`; `src/vulkan/CLAUDE.md`).
 //!
 //! Both bindings are partially bound, update-after-bind and update-unused-while-pending: most of the
 //! array is unwritten, elements are filled while the set is bound by frames in flight, and an element

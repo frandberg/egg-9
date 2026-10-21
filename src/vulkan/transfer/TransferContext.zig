@@ -1,3 +1,7 @@
+//! The upload side, apart from frames: writes into buffers and textures staged through host-visible
+//! pages, recorded into a batch and submitted to the transfer queue on its own timeline
+//! (`src/vulkan/CLAUDE.md`, uploads).
+
 const std = @import("std");
 const vk = @import("vulkan");
 const math = @import("math");
@@ -12,6 +16,8 @@ const core = @import("core");
 const Gpu = core.Gpu;
 const log = std.log.scoped(.vulkan);
 
+/// Batches open or submitted and not yet retired; past this a write is
+/// `error.NoAvailableTransferBatchSlot`.
 const max_batches_in_flight = 4;
 
 allocator: std.mem.Allocator,
@@ -25,8 +31,11 @@ current_batch_slot_index: ?usize = null,
 const Self = @This();
 
 pub const Config = struct {
+    /// A staging page's size; a larger write gets a page of the next power-of-two multiple of it.
     default_page_size: usize = 16 * 1024 * 1024,
+    /// Pages kept even when idle.
     min_resident_pages: usize = 1,
+    /// Every page's bytes together. A single write larger than this is `error.UploadTooLarge`.
     max_resident_bytes: usize = 256 * 1024 * 1024,
 };
 
@@ -129,12 +138,11 @@ pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: St
 
     // No transition back to the binding usage. A buffer has no layout, so the only thing such a
     // barrier could do is make the write available — which the timeline signal on this submission
-    // already does, and which the frame's wait makes visible. Naming the binding stage here was an
-    // artifact of copies and draws sharing one submission: `index_input`/`vertex_attribute_input`
-    // do not exist on a transfer-only queue at all.
+    // already does, and which the frame's wait makes visible. Nor could it name the binding stage:
+    // `index_input`/`vertex_attribute_input` do not exist on a transfer-only queue.
     //
-    // `current_usage` deliberately stays `.transfer_dst`, which keeps the *source* side of any
-    // later transfer-queue barrier legal too.
+    // `current_usage` stays `.transfer_dst` on purpose, which keeps the *source* side of any later
+    // transfer-queue barrier legal too.
     try self.commitStaging(slot_index, allocation);
     slot.has_commands = true;
 }

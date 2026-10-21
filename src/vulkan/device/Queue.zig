@@ -20,6 +20,9 @@ pub const env_transfer_queue = "EGG9_TRANSFER_QUEUE";
 /// `graphics` forces uploads onto the graphics family. That is what happens anyway where no
 /// dedicated family exists, so forcing it *on hardware that has one* is how the shared-family path
 /// gets exercised somewhere other than a machine with no choice.
+///
+/// Read from `EGG9_TRANSFER_QUEUE`, `dedicated` when it is unset; any other value is
+/// `error.InvalidTransferQueuePreference`.
 pub fn readTransferQueuePreference(environ: *std.process.Environ.Map) !TransferQueuePreference {
     const raw = environ.get(env_transfer_queue) orelse return .dedicated;
     const trimmed = std.mem.trim(u8, raw, " \t");
@@ -109,9 +112,8 @@ pub const Ref = struct {
 
 /// One submission, composed by whichever system owns the work.
 ///
-/// Deliberately a plain description rather than a builder: the systems that submit — render frames,
-/// upload batches — use their queues differently enough that a shared accumulator only obscured
-/// what each was doing. Each composes this itself and gets a ticket back.
+/// A plain description, not a builder: the systems that submit — render frames, upload batches —
+/// each compose their own and get a ticket back (`src/vulkan/CLAUDE.md`).
 pub const SubmitDesc = struct {
     command_buffers: []const vk.CommandBuffer,
     wait_binary: []const BinaryWait = &.{},
@@ -501,10 +503,10 @@ fn calculateQueueFamilyScore(capabilities: Roles, transfer_preference: TransferQ
     if (capabilities.transfer) {
         score.transfer += 1;
         // A family that transfers but does not render is the dedicated DMA engine: it copies in
-        // parallel with rendering instead of contending for it. Withholding this bonus is all it
-        // takes to prefer the graphics family instead — a transfer-only family then scores below one
-        // that also renders. Where no dedicated family exists at all (MoltenVK, many integrated
-        // GPUs) both settings land on graphics anyway.
+        // parallel with rendering instead of contending for it. Without this bonus every
+        // transfer-capable family ties and the first listed wins — the graphics family, where drivers
+        // list it first. Where no dedicated family exists at all (MoltenVK, many integrated GPUs)
+        // both settings land on graphics anyway.
         if (!capabilities.graphics and transfer_preference == .dedicated) {
             score.transfer += 2;
         }

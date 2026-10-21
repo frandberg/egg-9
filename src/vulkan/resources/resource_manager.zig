@@ -26,8 +26,7 @@ const log = std.log.scoped(.vulkan);
 ///
 /// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) only because three of its maps hold
 /// per-frame types: buffers, swapchains and offscreen targets each carry one entry per frame slot.
-/// Nothing else here depends on the pacing depth — `shader_data_set_pools` once did, back when it
-/// held a transient per-frame pool, and does not now.
+/// Nothing else here depends on the pacing depth.
 pub fn ResourceManager(comptime frames: u32) type {
     return struct {
         const Self = @This();
@@ -175,8 +174,8 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         /// The bytes a readback buffer holds, valid until the next copy into it.
         ///
-        /// **Waits for device idle**, like the four stalling `destroy*` calls and for the same reason:
-        /// there is no per-copy ticket to wait on instead, and a readback is not a per-frame operation.
+        /// **Waits for device idle**, like the stalling `destroy*` calls and for the same reason: there
+        /// is no per-copy ticket to wait on instead, and a readback is not a per-frame operation.
         /// So a copy recorded in a frame that has been submitted is always visible here; one recorded
         /// in the frame still being recorded is not, and nothing can detect that.
         pub fn readbackBytes(self: *Self, buffer_handle: BufferHandle) ![]const u8 {
@@ -278,7 +277,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             // A dynamic buffer is one allocation per frame slot, and up to `frames` submissions may
             // still be reading them. There is no deferred-destruction queue, so this is the same blunt
             // instrument `destroyOffscreenTarget` and `destroySurface` use, for the same reason: buffers
-            // are destroyed on teardown and on `SpritePass.grow`, never per frame.
+            // are destroyed on teardown and when a renderer outgrows one, never per frame.
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying buffer: {}", .{err});
             };
@@ -438,14 +437,10 @@ pub fn ResourceManager(comptime frames: u32) type {
             // The same blunt instrument `destroyBuffer`, `destroyOffscreenTarget` and `destroySurface`
             // use, and for the same reason: there is no deferred-destruction queue, and a texture may be
             // named by an in-flight frame's bindless descriptor or be the destination of a copy that has
-            // been submitted but not finished. The assert above covers only an *open* write and
-            // `hasPendingBatch` only an *unsubmitted* batch; neither covers either of those.
-            //
-            // Affordable because every caller is teardown, a load error path, or `unload` — never a
-            // frame. **Eviction is what breaks that**: a streaming engine unloads constantly, and a
-            // device stall per eviction is pathological. That is the point at which this has to become a
-            // deferred-destruction queue keyed on frame completion rather than a wait, for every
-            // `destroy*` that currently stalls.
+            // been submitted but not finished. The refusal above covers only an *open* write and the
+            // backend's `hasPendingBatch` only an *unsubmitted* batch; neither covers either of those.
+            // Affordable because every caller is teardown, a load error path or `unload` — never a
+            // frame. Eviction is what breaks that (`src/vulkan/CLAUDE.md`).
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying texture: {}", .{err});
             };
@@ -616,10 +611,11 @@ pub fn ResourceManager(comptime frames: u32) type {
             return self.shader_data_sets.getPtr(set_handle);
         }
 
-        /// Frame-independent, and it cannot name an offscreen target: one of those is an image *per*
-        /// frame slot, so a single descriptor cannot stand for it and `resolveTextureSourceView`
-        /// rejects it with `error.OffscreenTargetNeedsBindlessBinding`. `writeOffscreenTarget` is the
-        /// one that fans a target out over every slot.
+        /// Frame-independent: a write names textures, samplers and static buffers, never an offscreen
+        /// target or a dynamic buffer. Each of those is one resource per frame slot, which a single
+        /// descriptor cannot stand for; a shader reaches a target through its global table run
+        /// (`offscreenTextureIndex`) and a dynamic buffer through its address (`gpuAddress`). A
+        /// dynamic buffer named here is `error.DynamicBufferNeedsFrameScopedWrite`.
         pub fn writeShaderData(
             self: *Self,
             set_handle: Gpu.ShaderData.SetHandle,
@@ -672,9 +668,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             return switch (value) {
                 .uniform_buffer => |range| blk: {
                     // A *dynamic* buffer is one allocation per frame slot, so a descriptor naming one
-                    // would have to name a slot — which descriptor writes no longer do. `getBuffer`
-                    // with a null frame rejects it, and that is deliberate: supporting it means a
-                    // bindless *buffer* table, the same shape `writeOffscreenTarget` is for images.
+                    // would have to name a slot, which a descriptor write does not. `getBuffer` with a
+                    // null frame rejects it on purpose: a shader reaches one through its address.
                     const buffer = (try self.getBuffer(range.buffer, null)) orelse return error.BufferNotFound;
                     break :blk .{ .uniform_buffer = .{
                         .buffer = buffer.handle,
@@ -956,14 +951,11 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            // **This waits, and it once did not.** The reasoning was that nothing reads through a
-            // pipeline after the command buffer that bound it is recorded — true of a *layout*, false of
-            // the pipeline itself: Vulkan requires every submitted command that refers to it to have
-            // completed (`VUID-vkDestroyPipeline-pipeline-00765`), and on MoltenVK destroying one under a
-            // pending frame loses the device ("Invalid Resource"). The golden test hit it the first time
-            // a render system was torn down straight after a submit with nothing stalling in between.
-            // The same blunt instrument as `destroyTexture`, for the same reason: there is no deferred
-            // destruction queue yet.
+            // **This waits.** Nothing reads through a *layout* after recording, but a pipeline is
+            // different: Vulkan requires every submitted command that refers to it to have completed
+            // (`VUID-vkDestroyPipeline-pipeline-00765`), and on MoltenVK destroying one under a pending
+            // frame loses the device ("Invalid Resource"). The same blunt instrument as
+            // `destroyTexture`, for the same reason: there is no deferred-destruction queue.
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying pipeline: {}", .{err});
             };
@@ -992,7 +984,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         };
 
         /// The one generational container (`utils.SlotMap`), under the handle type `core` names for a
-        /// write. It was a slot map of its own, written out again by hand.
+        /// write.
         const ActiveWriteStore = utils.SlotMap(.gpu_write, ActiveWrite);
 
         fn hasOpenBufferWrite(self: *const Self, buffer_handle: Gpu.Buffer.Handle) bool {

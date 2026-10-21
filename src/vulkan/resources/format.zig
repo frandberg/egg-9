@@ -97,8 +97,8 @@ fn attachmentFromVulkanMaybe(format: vk.Format) ?Format {
 
 /// Which aspects an image of `format` has — colour, depth, stencil, or depth and stencil — for its
 /// views, its barriers and the attachment slots it fills. **The one place a format's aspects are
-/// answered**: the render pass kept its own list of which depth formats carry stencil, and images
-/// their own wrapper over this file's. A format this backend has no name for is colour.
+/// answered**: the render pass and images both ask here. A format this backend has no name for is
+/// colour.
 pub fn aspectMask(format: vk.Format) vk.ImageAspectFlags {
     const known = attachmentFromVulkanMaybe(format) orelse return .{ .color = true };
     return attachmentAspectMask(known);

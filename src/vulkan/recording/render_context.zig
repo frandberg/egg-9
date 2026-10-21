@@ -28,26 +28,17 @@ pub fn RenderContext(comptime frames: u32) type {
         frame_ctx_idx: ?usize = null,
         recorders: std.ArrayList(*Recorder) = .empty,
         frame_index: usize = 0,
-        /// The pool every command buffer this frame is vended from.
-        ///
-        /// Owned here rather than by the systems that record — a command pool has no configuration to
-        /// differ by (one queue family, one set of flags), so there is nothing for a caller to own. What it
-        /// does have is a frame slot, which only this type knows, and eventually a recording *thread*:
-        /// Vulkan command pools are externally synchronised, so the granularity that matters is one pool per
-        /// (thread × frame slot), never one per render system. Per-system pools cost a `vkResetCommandPool`
-        /// each per frame and still would not make concurrent recording safe.
-        ///
-        /// One pool vends as many buffers as a frame asks for — `acquire` grows lazily and `reset` rewinds —
-        /// so sharing costs no capacity and shares one free list instead of fragmenting it per system.
+        /// The pool every command buffer this frame is vended from, one `VkCommandPool` per frame slot.
+        /// Owned here because only this type knows the slot (`src/vulkan/CLAUDE.md`). It vends as many
+        /// buffers as a frame asks for — `acquire` grows lazily and `reset` rewinds.
         command_pool: CommandPool.PerFrameCommandPool(frames),
 
-        /// What a `device.rendering.CommandBuffer` fat pointer points at.
+        /// What a `rendering.CommandBuffer` fat pointer points at.
         ///
         /// One per vended command buffer, allocated from the frame arena so it stays put for the frame.
-        /// Holding `render_pass` here rather than on `Self` is what makes "one render pass at a
-        /// time" a property of each command buffer instead of the whole frame. `frame_index` is what
-        /// lets a dynamic buffer's write and `offscreenTextureIndex` find the recording slot without
-        /// asking whether a frame is active.
+        /// `render_pass` is held here, not on `Self`, so "one render pass at a time" holds per command
+        /// buffer rather than per frame. `frame_index` is what lets a dynamic buffer's write and
+        /// `offscreenTextureIndex` find the recording slot without asking whether a frame is active.
         pub const Recorder = struct {
             cmd_buffer: vk.CommandBufferProxy,
             resource_manager: *ResourceManager(frames),
@@ -112,8 +103,8 @@ pub fn RenderContext(comptime frames: u32) type {
             self.command_pool.destroy(self.allocator, &self.core_handles);
         }
 
-        /// Takes no `ResourceManager`: its only use here was resetting transient descriptor pools,
-        /// and there are none any more.
+        /// Open the next frame on its slot: wait for that slot's previous submission, then reset its
+        /// command pool and arena. `error.FrameAlreadyActive` while a frame is open.
         pub fn begin(self: *Self) !void {
             if (self.frame_ctx_idx != null) return error.FrameAlreadyActive;
 
@@ -189,7 +180,7 @@ pub fn RenderContext(comptime frames: u32) type {
         }
 
         /// The command buffers recorded this frame, in the order they were vended. Valid until the frame
-        /// ends; the caller composes them into a submission rather than this pushing into a shared builder.
+        /// ends; the caller composes them into its own submission.
         pub fn commandBuffers(self: *Self, out: *std.ArrayList(vk.CommandBuffer), allocator: std.mem.Allocator) !void {
             for (self.recorders.items) |recorder| {
                 try out.append(allocator, recorder.cmd_buffer.handle);

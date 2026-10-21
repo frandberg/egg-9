@@ -15,7 +15,7 @@ const log = std.log.scoped(.vulkan);
 
 /// How much the backend logs unless a program says otherwise: warnings and errors. Below them is a
 /// running commentary — the loader's layer callstack a line at a time, every device and swapchain made
-/// and destroyed — that drowned a program's own log. Every line the backend logs, the driver's
+/// and destroyed — that would drown a program's own log. Every line the backend logs, the driver's
 /// included, is under the `vulkan` scope, so a program's root shows more with
 /// `.log_scope_levels = &.{.{ .scope = .vulkan, .level = .info }}` in its `std_options`.
 pub const default_log_scope_level: std.log.ScopeLevel = .{ .scope = .vulkan, .level = .warn };
@@ -33,11 +33,9 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         @compileError("Vulkan presentation requires rendering to be enabled. Set config.gpu.rendering = true.");
     }
     const cfg = gpu_config.backend.vulkan;
-    // The depth is a real resource multiplier now that per-frame arrays are sized exactly to it —
-    // `n` command pools, `n` images per offscreen target, `n` whole allocations per dynamic buffer —
-    // so the old runtime range check becomes a compile error. The upper bound is not about array
-    // waste any more (there is none); it is about a typo costing real GPU memory, and about depths
-    // above 4 already being pathological for input latency.
+    // The depth multiplies real resources — `n` command pools, `n` images per offscreen target, `n`
+    // whole allocations per dynamic buffer — so the bound stops a typo costing GPU memory. Depths
+    // above 4 are already pathological for input latency.
     if (cfg.max_frames_in_flight < 1 or cfg.max_frames_in_flight > 8) {
         @compileError("VulkanConfig.max_frames_in_flight must be between 1 and 8.");
     }
@@ -151,9 +149,8 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
             if (!gpu_config.rendering) return;
 
-            // Composed here rather than accumulated by a shared builder: the frame submission has a
-            // fixed shape — the command buffers recorded this frame, one wait/signal pair per
-            // swapchain being presented, and the upload dependency below.
+            // The frame submission has a fixed shape: the command buffers recorded this frame, one
+            // wait/signal pair per swapchain being presented, and the upload dependency below.
             const arena = self.renderContext().frameAllocator() orelse return error.NoActiveFrame;
 
             var command_buffers: std.ArrayList(vk.CommandBuffer) = .empty;
@@ -174,7 +171,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             //
             // It costs nothing: that value is signalled before the wait is even submitted, so the
             // wait is satisfied immediately. This is the correctness half of the residency gate,
-            // not a scheduling dependency.
+            // not a scheduling dependency — do not remove it.
             const transfer_queue = self.core.transferQueue();
             const completed = try transfer_queue.completedValue(self.core.device);
             var wait_timeline: [1]Queue.TimelineWait = undefined;

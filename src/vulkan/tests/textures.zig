@@ -58,7 +58,7 @@ test "a texture's rows start aligned in staging, whatever a buffer write before 
 }
 
 test "a one-byte chain is staged aligned and tight, each level one byte a texel" {
-    // A font's distance page: `r8_unorm`, one byte a texel, so a 3×3 level is nine bytes and every
+    // A font's distance page: `r8_unorm`, one byte a texel, so the 7×3 level is 21 bytes and every
     // level after the first starts at an offset no four-byte rule would land on by accident.
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();

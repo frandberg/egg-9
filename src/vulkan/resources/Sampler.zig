@@ -28,8 +28,8 @@ pub fn create(core_handles: *const device.Handles, desc: Gpu.Sampler.Desc) !Samp
         .compare_enable = .false,
         .compare_op = .always,
         .min_lod = 0,
-        // Every level the texture has: one of a single level clamps itself to it, so this changes
-        // nothing for a texture without mipmaps. It was 0, which would have hidden every level.
+        // Every level the texture has; a texture of one level clamps itself to it. Not 0, which
+        // samples the base level only.
         .max_lod = vk.LOD_CLAMP_NONE,
         .border_color = .int_opaque_black,
         .unnormalized_coordinates = .false,

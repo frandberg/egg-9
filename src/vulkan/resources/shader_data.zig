@@ -91,8 +91,9 @@ pub const SetPool = struct {
     capacity: Gpu.ShaderData.SetPoolCapacity,
     used: Gpu.ShaderData.SetPoolCapacity = .{ .sets = 0 },
 
-    /// The only kind of descriptor pool there is. Transient, per-frame pools were deleted when
-    /// offscreen targets moved into bindless tables — see `core/gpu/shader_data.zig`.
+    /// The only kind of descriptor pool there is: sets live until freed, and nothing is reset per
+    /// frame. `bindless` makes it an update-after-bind pool, which a layout with a bindless binding
+    /// needs.
     pub fn create(
         allocator: std.mem.Allocator,
         core_handles: *const device.Handles,

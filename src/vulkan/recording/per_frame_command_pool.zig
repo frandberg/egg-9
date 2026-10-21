@@ -10,11 +10,7 @@ const device = @import("../device/device.zig");
 /// it, which is safe only because `RenderContext.begin` has already waited on that slot's
 /// `Queue.SubmissionTicket`.
 ///
-/// `RenderContext` is the sole owner and there is no handle for one. It used to be an engine-visible
-/// resource that each render system created, which bought nothing — a pool has no configuration to
-/// differ by — and cost a `vkResetCommandPool` per system per frame. See `core/rendering/Frame.zig`.
-/// A second instance is warranted only per recording *thread*, since pools are externally
-/// synchronised.
+/// `RenderContext` is the sole owner, and there is no handle for one (`src/vulkan/CLAUDE.md`).
 ///
 /// Command buffers are allocated lazily and kept across frames — `used[i]` rewinds on reset rather
 /// than freeing, so a steady-state frame allocates nothing.

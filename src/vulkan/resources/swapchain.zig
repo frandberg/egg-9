@@ -22,9 +22,9 @@ const assert = utils.assert;
 /// A surface's swapchain, its images, and the sync objects pacing presentation.
 ///
 /// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) because the *pacing* arrays are one
-/// entry per frame slot. `max_swapchain_images` is a different thing and deliberately stays a
-/// ceiling: the driver chooses the image count, so `attachments` and `Semaphores.render_finished`
-/// are per *image* with a live `image_count` behind them.
+/// entry per frame slot. `max_swapchain_images` is a different thing and a ceiling on purpose: the
+/// driver chooses the image count, so `attachments` and `Semaphores.render_finished` are per *image*
+/// with a live `image_count` behind them.
 pub fn Swapchain(comptime frames: u32) type {
     return struct {
         const Self = @This();
@@ -91,8 +91,8 @@ pub fn Swapchain(comptime frames: u32) type {
                 self.semaphores.image_available[self.frame_slot],
                 .null_handle,
             ) catch |err| switch (err) {
-                // The resize signal again, and expected. Anything else is not, so it gets logged rather than
-                // being swallowed along with it — a lost device presented as a silently skipped frame.
+                // The resize signal, and expected. Anything else is not, so it is logged rather than
+                // swallowed with it — a lost device would otherwise look like a silently skipped frame.
                 error.OutOfDateKHR => {
                     self.dirty = true;
                     return null;
@@ -334,8 +334,8 @@ pub fn Swapchain(comptime frames: u32) type {
             const result = try core_handles.device.getSwapchainImagesKHR(swapchain, &actual_image_count, &images);
             // `.incomplete` means the driver has more images than `max_swapchain_images` holds, so the
             // ones past the end would never get a view, a `render_finished` semaphore, or a layout
-            // transition. An error rather than an assert: the assert compiled out in ReleaseFast and
-            // left the truncated set in use.
+            // transition. An error, not an assert: ReleaseFast compiles an assert out and would leave
+            // the truncated set in use.
             if (result != .success) return error.TooManySwapchainImages;
 
             var attachments: [max_swapchain_images]Image = undefined;
@@ -401,8 +401,8 @@ pub fn Swapchain(comptime frames: u32) type {
             /// Both arrays are filled to their ceiling rather than to the live counts. Semaphores are
             /// trivial objects, and a swapchain carries its semaphores across recreation (where the driver
             /// may hand back a different image count) — creating them all up front keeps every index valid
-            /// for the swapchain's whole life instead of needing to grow the set mid-flight, which would
-            /// reintroduce the destroy-while-pending hazard the carry-over exists to avoid.
+            /// for the swapchain's whole life. Growing the set mid-flight would risk replacing a semaphore
+            /// a pending present still waits on, the hazard the carry-over exists to avoid.
             fn init(vk_device: Device, vk_allocator: ?*const vk.AllocationCallbacks) !Semaphores {
                 const create_info: vk.SemaphoreCreateInfo = .{};
 
