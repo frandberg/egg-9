@@ -3,20 +3,22 @@
 
 const std = @import("std");
 const imgui = @import("imgui_integration");
-const options = @import("editor_options");
 const Application = @import("../Application.zig");
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const panels = @import("panels.zig");
 const icons = @import("icons.zig");
 const theme = @import("theme.zig");
 
 const ig = imgui.ig;
 
-pub fn menuBar(self: *Application) void {
+pub fn menuBar(self: *Application) !void {
     if (!ig.beginMainMenuBar()) return;
     defer ig.endMainMenuBar();
     const commands = &self.commands;
     if (ig.beginMenu("File")) {
         defer ig.endMenu();
+        try sceneMenus(self);
+        ig.separator();
         inline for (.{ .save, .revert }) |id| commands.menuItem(id);
     }
     if (ig.beginMenu("Edit")) {
@@ -45,6 +47,40 @@ pub fn menuBar(self: *Application) void {
     if (ig.beginMenu("Play")) {
         defer ig.endMenu();
         inline for (.{ .play, .pause, .step }) |id| commands.menuItem(id);
+    }
+}
+
+/// File → Open scene, every scene the registry lists, and File → Recent, the ones opened last. Off
+/// while the game plays.
+fn sceneMenus(self: *Application) !void {
+    const playing = self.play.playing();
+    if (ig.beginMenuEx(icons.scene ++ "  Open scene", !playing)) {
+        defer ig.endMenu();
+        if (self.registry_index.scenes.len == 0) ig.textDisabled("The registry lists no scenes.");
+        for (self.registry_index.scenes) |entry| {
+            const current = self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, &.{entry}, self.document.scene_path) catch null;
+            if (ig.menuItemEx(entry.name, entry.source_path.ptr, current != null, true)) {
+                const path = try self.registry_index.sourcePath(self.ctx.allocator, entry.source_path);
+                defer self.ctx.allocator.free(path);
+                try self.openScene(path, false);
+            }
+        }
+    }
+    if (ig.beginMenuEx("Recent", !playing and self.settings.recent_scenes.items.len > 1)) {
+        defer ig.endMenu();
+        // The first is the one open.
+        for (self.settings.recent_scenes.items[1..]) |path| {
+            var label: [128]u8 = undefined;
+            const name = std.fmt.bufPrintSentinel(&label, "{s}", .{std.fs.path.basename(path)}, 0) catch continue;
+            if (ig.menuItemEx(name, null, false, true)) {
+                // Copied: opening reorders the list the label points into.
+                const chosen = try self.ctx.allocator.dupe(u8, path);
+                defer self.ctx.allocator.free(chosen);
+                try self.openScene(chosen, false);
+                break;
+            }
+            ig.setItemTooltip("%s", path.ptr);
+        }
     }
 }
 
@@ -98,7 +134,9 @@ pub fn confirmDialog(self: *Application) !void {
     if (!ig.isPopupOpen(title, .{})) ig.openPopup(title, .{});
     if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;
     defer ig.endPopup();
-    const scene_name = std.fs.path.basename(options.scene_path).ptr;
+    var name_buffer: [128]u8 = undefined;
+    const named: [:0]const u8 = std.fmt.bufPrintSentinel(&name_buffer, "{s}", .{std.fs.path.basename(self.document.scene_path)}, 0) catch "the scene";
+    const scene_name = named.ptr;
     switch (action) {
         .quit => {
             ig.text("Save the changes to %s before closing?", scene_name);
@@ -123,14 +161,32 @@ pub fn confirmDialog(self: *Application) !void {
                 closeConfirm(self);
             }
         },
+        .open => |path| {
+            ig.text("Save the changes to %s before opening another scene?", scene_name);
+            ig.separator();
+            if (ig.button("Save")) {
+                try self.document.save();
+                if (!self.document.history.dirty()) try openConfirmed(self, path);
+            }
+            ig.sameLine();
+            if (ig.button("Don't save")) try openConfirmed(self, path);
+        },
     }
     ig.sameLine();
     if (ig.button("Cancel")) closeConfirm(self);
 }
 
 fn closeConfirm(self: *Application) void {
-    self.confirm = null;
+    self.clearConfirm();
     ig.closeCurrentPopup();
+}
+
+/// The scene the confirm dialog was holding, opened now that its answer is in.
+fn openConfirmed(self: *Application, path: [:0]u8) !void {
+    // The answer is given — saved, or let go — so it opens without asking again. The edits are dropped
+    // only if it opens: one that cannot be read leaves them, still unsaved.
+    try self.openScene(path, true);
+    closeConfirm(self);
 }
 
 pub fn statusBar(self: *Application) void {
@@ -139,7 +195,9 @@ pub fn statusBar(self: *Application) void {
     if (!ig.beginMenuBar()) return;
     defer ig.endMenuBar();
     const modified: [*:0]const u8 = if (self.document.history.dirty()) " *" else "";
-    ig.text(icons.scene ++ "  %s%s", std.fs.path.basename(options.scene_path).ptr, modified);
+    var name_buffer: [128]u8 = undefined;
+    const scene_name: [:0]const u8 = std.fmt.bufPrintSentinel(&name_buffer, "{s}", .{std.fs.path.basename(self.document.scene_path)}, 0) catch "scene";
+    ig.text(icons.scene ++ "  %s%s", scene_name.ptr, modified);
     ig.textDisabled("%d entities", @as(c_int, @intCast(self.document.scene.count())));
     if (self.play.playing()) {
         const state: [*:0]const u8 = if (self.play.paused) icons.pause ++ "  paused" else icons.play ++ "  playing";

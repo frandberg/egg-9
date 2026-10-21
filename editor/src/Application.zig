@@ -77,7 +77,7 @@ bring_front: u2 = 0,
 /// Which panels are open, remembered between runs.
 settings: Settings,
 /// An action that would lose unsaved edits, waiting on the user's answer.
-confirm: ?enum { quit, revert } = null,
+confirm: ?Confirm = null,
 /// The editor is done: the next `onUpdate` asks the runtime to end it.
 quit: bool = false,
 /// The last update's step, for ImGui's frame timing and the camera's controls.
@@ -105,6 +105,14 @@ log_panel: Log = .{},
 /// Every action the editor offers, its state this frame and what was asked of it.
 commands: Commands = .{},
 palette: Palette = .{},
+
+/// What waits on the answer to "Unsaved changes": closing, reverting, or opening the scene at a path,
+/// which it owns.
+pub const Confirm = union(enum) {
+    quit,
+    revert,
+    open: [:0]u8,
+};
 
 pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     const ini_path = layout.findLayoutFile(ctx);
@@ -149,14 +157,56 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     };
     // The parts point into `self` — the registry index, the status line, the tile edits — which is where it
     // lives (`application`'s in-place init).
-    try self.document.init(ctx.allocator, ctx.io, ctx.clipboard(), ctx.assets, &self.registry_index, &self.status);
+    try self.document.init(ctx.allocator, ctx.io, ctx.clipboard(), ctx.assets, &self.registry_index, &self.status, self.findFirstScene());
     errdefer self.document.deinit();
     try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.status);
     errdefer self.view.deinit();
     // Through the tile edits, as the game it plays will be: the maps being painted are served as
     // painted.
     self.owned = .init(ctx.allocator, self.document.tile_edits.assets());
-    self.status.set("opened {s}", .{options.scene_path});
+    self.status.set("opened {s}", .{self.document.scene_path});
+    self.settings.rememberScene(ctx.allocator, self.document.scene_path) catch {};
+    self.settings.save(ctx.allocator, ctx.io);
+}
+
+/// The scene to start on: the last one opened, while its file is there, or the one the editor was
+/// built for (`-DEditorScene`).
+fn findFirstScene(self: *Application) []const u8 {
+    for (self.settings.recent_scenes.items) |scene| {
+        std.Io.Dir.cwd().access(self.ctx.io, scene, .{}) catch continue;
+        return scene;
+    }
+    return options.scene_path;
+}
+
+/// Edit the scene at `path` — asking first while there are unsaved edits, unless that was `asked` —
+/// framed afresh and remembered. Not while the game plays, which may be playing this scene.
+pub fn openScene(self: *Application, path: []const u8, asked: bool) !void {
+    if (self.play.playing()) {
+        self.status.set("stop the game to open another scene", .{});
+        return;
+    }
+    if (self.document.history.dirty() and !asked) {
+        self.clearConfirm();
+        self.confirm = .{ .open = try self.ctx.allocator.dupeSentinel(u8, path, 0) };
+        return;
+    }
+    try self.document.open(path);
+    // Opened only if the document now edits it: one that cannot be read leaves the old.
+    if (!std.mem.eql(u8, self.document.scene_path, path)) return;
+    self.view.framed = false;
+    try self.settings.rememberScene(self.ctx.allocator, self.document.scene_path);
+    self.settings.save(self.ctx.allocator, self.ctx.io);
+}
+
+/// Drop what was waiting on an answer, and what it owned.
+pub fn clearConfirm(self: *Application) void {
+    const pending = self.confirm orelse return;
+    switch (pending) {
+        .open => |path| self.ctx.allocator.free(path),
+        .quit, .revert => {},
+    }
+    self.confirm = null;
 }
 
 pub fn onDeinit(self: *Application) void {
@@ -168,6 +218,7 @@ pub fn onDeinit(self: *Application) void {
     self.owned.deinit();
     self.document.deinit();
     self.registry_index.deinit();
+    self.clearConfirm();
     self.settings.deinit(self.ctx.allocator);
     // ImGui writes the layout file as it goes, so the path outlives the context.
     self.gui.destroy();
@@ -228,7 +279,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     // whatever the menus and panels ask once they are drawn.
     self.commands.refresh(self);
     self.commands.readKeys(self);
-    menus.menuBar(self);
+    try menus.menuBar(self);
     // The bars before the dockspace, which fills what they leave of the window.
     menus.toolbar(self);
     menus.statusBar(self);
@@ -288,7 +339,11 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
     switch (id) {
         .hierarchy => try self.hierarchy_panel.show(&self.document, &self.commands, &self.registry_index, open),
         .inspector => self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned, open),
-        .assets => self.asset_browser.show(&self.registry_index, &self.owned, self.gui, open),
+        .assets => if (self.asset_browser.show(&self.registry_index, &self.owned, self.gui, open)) |scene| {
+            const path = try self.registry_index.sourcePath(self.ctx.allocator, scene.source_path);
+            defer self.ctx.allocator.free(path);
+            try self.openScene(path, false);
+        },
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => try self.view.window(self.gui, &self.document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
     }
@@ -309,11 +364,12 @@ fn startPlay(self: *Application) void {
 /// `null`, with a warning, when the registry has no entry for its file: the game then plays what was
 /// built.
 fn editedScene(self: *Application) ?engine.asset.SceneHandle {
-    const entry = self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, self.registry_index.scenes, options.scene_path) catch |err| {
-        log.warn("finding {s} in the registry: {t}", .{ options.scene_path, err });
+    const path = self.document.scene_path;
+    const entry = self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, self.registry_index.scenes, path) catch |err| {
+        log.warn("finding {s} in the registry: {t}", .{ path, err });
         return null;
     } orelse {
-        log.warn("{s} is not in the registry; the game plays its scenes as built", .{options.scene_path});
+        log.warn("{s} is not in the registry; the game plays its scenes as built", .{path});
         return null;
     };
     return entry.handle;

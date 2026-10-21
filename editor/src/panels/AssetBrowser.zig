@@ -13,6 +13,7 @@ const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const panels = @import("../ui/panels.zig");
+const icons = @import("../ui/icons.zig");
 
 const ig = imgui.ig;
 
@@ -27,17 +28,31 @@ filter: [32:0]u8 = @splat(0),
 /// A sprite tile's side, in points.
 tile_size: f32 = 56,
 
-pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) void {
+/// The panel, and the scene a double-click asked to open, if one did: opening is the application's,
+/// which asks first about unsaved edits.
+pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) ?RegistryIndex.Scene {
     defer ig.end();
-    if (!ig.begin(panels.title(.assets), open, .{})) return;
-    if (registry_index.atlases.len == 0 and registry_index.tilemaps.len == 0 and registry_index.prefabs.len == 0 and registry_index.fonts.len == 0) {
-        ig.textDisabled("The registry lists no atlases, tilemaps, prefabs or fonts.");
-        return;
+    if (!ig.begin(panels.title(.assets), open, .{})) return null;
+    if (registry_index.atlases.len == 0 and registry_index.tilemaps.len == 0 and registry_index.prefabs.len == 0 and registry_index.fonts.len == 0 and registry_index.scenes.len == 0) {
+        ig.textDisabled("The registry lists no scenes, atlases, tilemaps, prefabs or fonts.");
+        return null;
     }
+    var chosen: ?RegistryIndex.Scene = null;
 
     // What there is, on the left; the chosen atlas's sprites fill the rest.
     if (ig.beginChild("##kinds", .{ .x = 10 * ig.getFontSize(), .y = 0 }, .{ .resize_x = true }, .{})) {
         // Each section under an ID of its own, so the rows' indices cannot collide across them.
+        ig.separatorText("Scenes");
+        ig.pushID("scenes");
+        for (registry_index.scenes, 0..) |entry, index| {
+            ig.pushIDInt(@intCast(index));
+            defer ig.popID();
+            var label: [80]u8 = undefined;
+            const text = std.fmt.bufPrintSentinel(&label, icons.scene ++ "  {s}", .{entry.name}, 0) catch entry.name;
+            if (ig.selectableEx(text, false, .{ .allow_double_click = true }, .{ .x = 0, .y = 0 }) and ig.isMouseDoubleClicked(.left)) chosen = entry;
+            ig.setItemTooltip("Double-click to open %s", entry.source_path.ptr);
+        }
+        ig.popID();
         ig.separatorText("Atlases");
         ig.pushID("atlases");
         for (registry_index.atlases, 0..) |entry, index| {
@@ -95,6 +110,7 @@ pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *e
         if (self.atlas < registry_index.atlases.len) self.sprites(registry_index.atlases[self.atlas], owned, gui);
     }
     ig.endChild();
+    return chosen;
 }
 
 /// One atlas's sprites as a grid of thumbnails, each a drag source.

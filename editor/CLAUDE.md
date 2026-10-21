@@ -66,12 +66,24 @@ integration's rules.
     identifier for every game's editor — knowledge of no game, which is the same mistake as knowing one.
     The executable stays `Editor`. Nothing in the editor's code names a game: its comments described
     what the sandbox draws and makes, and say what any game does now.
-- **It edits the scene *source* file and saves back to it.** The path is baked in at build time
-  (`-DEditorScene=…`, default `sandbox/assets/scenes/level.json`, made absolute so the binary finds it
-  from wherever it runs — from the build root when relative, as given when absolute; an absolute path
-  used to be joined onto the root too, and the editor could not start on it). Loading the built
-  artifact through `Assets` would edit a copy in the build cache; the next `zig build` turns the saved
-  source into the artifact the game loads.
+- **It edits the scene *source* file and saves back to it.** Loading the built artifact through
+  `Assets` would edit a copy in the build cache; the next `zig build` turns the saved source into the
+  artifact the game loads.
+  - **Which scene is the document's (`Document.scene_path`), not the build's — a reversal.** It was
+    `editor_options.scene_path`, baked in at build time and read in eight places. Now the editor starts
+    on the scene opened last, while its file is there, or the one it was built for (`-DEditorScene=…`,
+    default `sandbox/assets/scenes/level.json`, made absolute so the binary finds it from wherever it
+    runs), and opens any other: File → Open scene lists the registry's scenes, File → Recent the last
+    eight opened (`ui/Settings.zig`, beside the layout), and a scene double-clicked in the Assets panel
+    opens. Opening asks first while there are unsaved edits — the confirm dialog holds the path —
+    resets the history and the selection, which were about the old scene, keeps the painted maps,
+    which are the maps', and frames the view afresh. A file that cannot be read leaves everything as
+    it was, the reason in the status line, and the edits still unsaved. Not while the game plays.
+  - **Play still plays the scene the game loads**: the one being edited when the game loads it (found
+    in the registry by its source file), otherwise the game's own as built — the existing limit.
+  - Checked by a probe: another scene opened (1 entity, the view to be framed again), an edit, then
+    opening the level asked first; "Don't save" opened it, 22 entities and clean; a missing file was
+    refused with the level kept; Recent held both; a save byte-identical.
   - **Saves are atomic** (`Document.writeAtomically`): the scene and every painted map are written to a
     temporary file beside the source, synced, and renamed over it. `writeFile` truncated the source and
     wrote into it, so a crash or a full disk mid-save left the level half written — the one file the
@@ -647,5 +659,5 @@ its registry at run time instead of the build's, and is a listed next step.
   `Scene.save` byte for byte the same way, after each format change): an unmodified save is byte-identical to the file (the scene writer is
   deterministic and the file was normalised to its output), and changing one tint then saving diffs
   exactly that one line. Both were checked with a temporary patch that saved at startup.
-- Not yet: multiple scenes, and a "Run standalone" button
-  launching the game as its own program.
+- Not yet: a "Run standalone" button launching the game as its own program, and playing a scene the
+  game does not load itself.

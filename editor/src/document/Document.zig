@@ -8,7 +8,6 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
-const options = @import("editor_options");
 const tags = @import("tags.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig");
@@ -36,6 +35,10 @@ system_clipboard: engine.WindowSystem.Clipboard,
 /// Where each tilemap's source is: the game's registry.
 registry_index: *const RegistryIndex,
 status: *Status,
+/// The scene's source file: what was opened, what Save writes and Revert reads. Owned. The editor
+/// starts on the one it was built for (`-DEditorScene`) or the last one opened, and opens any other
+/// (`open`).
+scene_path: [:0]u8,
 /// The scene being edited — the single source of truth, each prefab instance as authored: its prefab,
 /// its place, its overrides. What is saved, diffed for undo and copied. Every frame redraws from it, so
 /// an edit in the inspector is on screen the same frame with nothing to keep in step.
@@ -64,8 +67,8 @@ prng: std.Random.DefaultPrng,
 /// is seen rather than hidden exactly on top.
 pub const copy_offset = math.Vec2f{ .x = 0.5, .y = -0.5 };
 
-/// Read the scene source and start editing it. `assets` is what the tile edits serve their maps over:
-/// the runtime's.
+/// Read the scene source at `scene_path` and start editing it. `assets` is what the tile edits serve
+/// their maps over: the runtime's.
 pub fn init(
     self: *Document,
     allocator: std.mem.Allocator,
@@ -74,8 +77,12 @@ pub fn init(
     assets: engine.Assets,
     registry_index: *const RegistryIndex,
     status: *Status,
+    scene_path: []const u8,
 ) !void {
-    const scene = try readScene(allocator, io);
+    const path = try allocator.dupeSentinel(u8, scene_path, 0);
+    errdefer allocator.free(path);
+    var scene = try readScene(allocator, io, path);
+    errdefer scene.deinit();
     var seed: [8]u8 = undefined;
     io.random(&seed);
     self.* = .{
@@ -84,6 +91,7 @@ pub fn init(
         .system_clipboard = system_clipboard,
         .registry_index = registry_index,
         .status = status,
+        .scene_path = path,
         .scene = scene,
         .resolved = .init(allocator),
         .hierarchy = .init(allocator),
@@ -115,6 +123,7 @@ pub fn deinit(self: *Document) void {
     self.resolved.deinit();
     self.prefabs.deinit();
     self.scene.deinit();
+    self.allocator.free(self.scene_path);
 }
 
 /// A new entity, selected, tagged after what it came from — `label`, numbered past any entity already
@@ -276,7 +285,7 @@ pub fn save(self: *Document) !void {
         self.status.set("save failed: {t} {f}", .{ err, diagnostics });
         return;
     };
-    writeAtomically(self.io, options.scene_path, out.written()) catch |err| {
+    writeAtomically(self.io, self.scene_path, out.written()) catch |err| {
         self.status.set("save failed: {t}", .{err});
         return;
     };
@@ -334,7 +343,7 @@ pub fn writeAtomically(io: std.Io, path: []const u8, data: []const u8) !void {
 }
 
 pub fn revert(self: *Document) !void {
-    const reloaded = readScene(self.allocator, self.io) catch |err| {
+    const reloaded = readScene(self.allocator, self.io, self.scene_path) catch |err| {
         self.status.set("revert failed: {t}", .{err});
         return;
     };
@@ -347,7 +356,29 @@ pub fn revert(self: *Document) !void {
     // A scene reloaded from disk starts a history of its own: undoing into the discarded edits would
     // apply them to a scene they were not made against.
     self.history.reset();
-    self.status.set("reverted to {s}", .{options.scene_path});
+    self.status.set("reverted to {s}", .{self.scene_path});
+}
+
+/// Edit the scene at `path` instead: what was being edited is dropped, unsaved or not — asking first
+/// is the caller's — with its history and selection, which were about it. The painted maps stay, being
+/// the maps' and not the scene's. A file that cannot be read or parsed leaves everything as it was,
+/// the reason in the status line.
+pub fn open(self: *Document, path: []const u8) !void {
+    var opened = readScene(self.allocator, self.io, path) catch |err| {
+        self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err });
+        return;
+    };
+    errdefer opened.deinit();
+    const owned = try self.allocator.dupeSentinel(u8, path, 0);
+    try self.endStroke();
+    self.scene.deinit();
+    self.scene = opened;
+    self.allocator.free(self.scene_path);
+    self.scene_path = owned;
+    self.selection.clear();
+    self.history.reset();
+    try self.refreshView();
+    self.status.set("opened {s}", .{self.scene_path});
 }
 
 /// Read each tilemap's source the first time the scene names it: what is shown, painted, played and
@@ -410,12 +441,12 @@ pub fn endStroke(self: *Document) !void {
 
 /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
 /// `zig build` turns it into the artifact the game loads.
-pub fn readScene(allocator: std.mem.Allocator, io: std.Io) !Scene {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, options.scene_path, allocator, .limited(16 << 20));
+pub fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Scene {
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
     defer allocator.free(bytes);
     var diagnostics: engine.entities.Diagnostics = .{};
     return Scene.parse(allocator, bytes, &diagnostics) catch |err| {
-        log.err("{s}: {t} {f}", .{ options.scene_path, err, diagnostics });
+        log.warn("{s}: {t} {f}", .{ path, err, diagnostics });
         return err;
     };
 }

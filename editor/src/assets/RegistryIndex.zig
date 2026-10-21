@@ -24,7 +24,8 @@ pub fn Named(comptime Handle: type) type {
         name: [:0]const u8,
         handle: Handle,
         /// Relative to the registry's directory, as the registry stores it.
-        source_path: []const u8,
+        /// Zero-terminated, so it can be shown as it is.
+        source_path: [:0]const u8,
     };
 }
 
@@ -82,7 +83,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     for (registry.entries.items) |entry| {
         // Copied, both: a parsed string may point into `registry_bytes`, which the caller frees.
         const name = try arena.dupeSentinel(u8, entry.name, 0);
-        const source_path = try arena.dupe(u8, entry.source_path);
+        const source_path = try arena.dupeSentinel(u8, entry.source_path, 0);
         switch (entry.handle()) {
             .atlas => |handle| try atlases.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .tilemap => |handle| try tilemaps.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
