@@ -73,12 +73,20 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// pipelines. `onUpdate` is between frames — the last submitted, the next not begun.
         pending: ?enum { play, stop } = null,
         /// Why the game's last call failed, by the error's name: the game's own numbering is not the
-        /// editor's, so a game's error crosses as its name (`application.library`). In the game's
-        /// memory, valid while it is loaded.
-        failure: ?[*:0]const u8 = null,
+        /// editor's, so an error crosses as its name (`application.library`). Copied out of the game's
+        /// library when it arrives, so it outlives the library.
+        failure: ?Failure = null,
+
+        /// An error's name, cut at the capacity: names are identifiers, so the cut is a byte boundary.
+        pub const Failure = engine.utils.BoundedString(128);
 
         pub fn playing(self: *const Self) bool {
             return self.current != null;
+        }
+
+        fn recordFailure(self: *Self, name: [*:0]const u8) void {
+            const text = std.mem.span(name);
+            self.failure = Failure.fromText(text[0..@min(text.len, Failure.capacity)]) catch unreachable;
         }
 
         /// Start the game behind `api`, lent the host's own memory, device and clipboard (`ctx`) and
@@ -142,7 +150,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
                 .canvases = current.canvases.items,
             };
             if (api.start(memory.ptr, &lent)) |failure| {
-                self.failure = failure;
+                self.recordFailure(failure);
                 return error.GameFailed;
             }
             self.paused = false;
@@ -240,7 +248,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             self.stepping = false;
             var request: application.Request = .none;
             if (current.api.tick(current.memory.ptr, time_step, &request)) |failure| {
-                self.failure = failure;
+                self.recordFailure(failure);
                 return error.GameFailed;
             }
             return request;
@@ -251,7 +259,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             const current = if (self.current) |*current| current else return;
             for (0..current.api.canvases.len) |index| if (viewport(current, index).target == null) return;
             if (current.api.render(current.memory.ptr, frame)) |failure| {
-                self.failure = failure;
+                self.recordFailure(failure);
                 return error.GameFailed;
             }
         }
@@ -359,4 +367,15 @@ test "a game stepped at another rate than its host is refused" {
     var session: TestSession = .{};
     var diagnostics: engine.entities.Diagnostics = .{};
     try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), application.library.Library(Slow).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
+}
+
+test "a game's failure is the session's own copy, whatever happens to the library's string after" {
+    var session: TestSession = .{};
+    var name = "LevelMissing".*;
+    session.recordFailure(&name);
+    name[0] = 'X';
+    try std.testing.expectEqualStrings("LevelMissing", session.failure.?.text());
+    var long: [200:0]u8 = @splat('e');
+    session.recordFailure(&long);
+    try std.testing.expectEqual(TestSession.Failure.capacity, session.failure.?.text().len);
 }

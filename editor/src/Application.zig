@@ -601,7 +601,7 @@ fn editedScene(self: *Application) ?engine.asset.SceneHandle {
 
 /// Why play failed: the game's own error by name, when the game failed, or the editor's.
 fn failureOf(self: *Application, err: anyerror) []const u8 {
-    if (err == error.GameFailed) if (self.play.failure) |failure| return std.mem.span(failure);
+    if (err == error.GameFailed) if (self.play.failure) |*failure| return failure.text();
     return @errorName(err);
 }
 
