@@ -420,8 +420,9 @@ and nothing else — **read the ones your change touches before you edit anythin
   compile errors.
 - `sandbox/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
   rather than arbitrary.
-- `editor/CLAUDE.md` — the scene editor app: its parts and what each owns, the game it is built for
-  (the `game` module) and playing it on unsaved edits, undo by diffing, tags and prefab instances,
+- `editor/CLAUDE.md` — the scene editor app: its parts and what each owns, its project — built, run,
+  exported, opened — the game played from its library and reloaded when rebuilt, playing it on unsaved
+  edits, undo by diffing, tags and prefab instances,
   saving to the scene source, picking, the tile brush, text, animation playing, and the scene lit as
   its game lights it.
 - `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and

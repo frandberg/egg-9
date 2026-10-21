@@ -31,8 +31,9 @@ integration's rules.
     A panel never takes the application: it is handed `*Commands` and asks.
   Each part takes what it reads of the others on each call — a panel that edits the scene takes a
   `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits`, the
-  `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game is `Game`, imported
-  where play needs it; the scene is `engine.scene.Scene`.
+  `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game is its library,
+  loaded by `play/GameLibrary.zig` and played through its `GameApi`; the scene is
+  `engine.scene.Scene`.
   - **Each part in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
     `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `parenting`,
     `TileEdits`),
@@ -262,9 +263,9 @@ integration's rules.
   whether to load by what it holds, not by whether the asset is loaded. Loads are counted
   (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads it, so
   "already loaded" was never the editor's to rely on. The game's registry is the editor's too, so the
-editor draws with the game's own atlases at the game's own scale. An editor that opens any
-project's scenes without rebuilding is possible now that the format is the engine's; it would need
-its registry at run time instead of the build's, and is a listed next step.
+editor draws with the game's own atlases at the game's own scale. One installed editor serving any
+project would need its registry and assets at run time instead of the build's — a listed next step
+(the departure from "one editor binary", above).
 - **The scene is the single source of truth, redrawn every frame.** The inspector writes straight
   into `Scene`'s entities and the viewport resolves each one afresh, so an edit is on screen the frame
   it is made and there is no second copy to keep in step. Resolution failures (a sprite name typed
