@@ -296,7 +296,7 @@ fn refuseTagConflicts(self: *Document) !bool {
 /// then renamed over it. `writeFile` truncated the source and wrote into it, so a crash, a full disk or
 /// a failed write mid-save left a level half written — the one file the editor exists to keep. A
 /// rename within a directory is atomic, so the old file is whole until the new one is.
-fn writeAtomically(io: std.Io, path: []const u8, data: []const u8) !void {
+pub fn writeAtomically(io: std.Io, path: []const u8, data: []const u8) !void {
     var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
     defer atomic.deinit(io);
     try atomic.file.writeStreamingAll(io, data);

@@ -3,7 +3,7 @@
 const std = @import("std");
 const imgui = @import("imgui_integration");
 const program_log = @import("log_sink.zig");
-const layout = @import("../ui/layout.zig");
+const panels = @import("../ui/panels.zig");
 const theme = @import("../ui/theme.zig");
 
 const ig = imgui.ig;
@@ -16,9 +16,9 @@ show_debug: bool = false,
 
 /// The program's log — the editor's own messages and the engine's — newest at the bottom, following it
 /// while scrolled to the bottom.
-pub fn show(self: *Log, io: std.Io) void {
+pub fn show(self: *Log, io: std.Io, open: *bool) void {
     defer ig.end();
-    if (!ig.begin(layout.log, null, .{})) return;
+    if (!ig.begin(panels.title(.log), open, .{})) return;
     if (ig.button("Clear")) program_log.buffer.clear(io);
     ig.sameLine();
     _ = ig.checkbox("Debug", &self.show_debug);

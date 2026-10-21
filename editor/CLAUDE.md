@@ -326,18 +326,29 @@ its registry at run time instead of the build's, and is a listed next step.
   along the bottom (the scene and whether it is saved, the entity count, play state, the last
   message). Built with ImGui's DockBuilder (`ig.internal`) **only when no saved layout exists**: the
   user's own arrangement wins, and View → Reset layout rebuilds the default.
-  - **The Assets tab is brought in front by focusing it once, the frame after the layout is built**
-    (`front_assets`). Docking order does not decide which tab of a node shows — the Log came out in
-    front whichever was docked first — and a window's tab id is a hash only ImGui computes, so naming
-    the tab on the node would be reaching into internals. Found by a probe whose drag from the Assets
+  - **The panels are declared once (`ui/panels.zig`)**: each one's title — also its window's id —
+    where the default layout docks it, whether it can be closed and whether it comes in front in its
+    slot. The layout's docking, the View menu's Panels, the close buttons and the layout file's
+    version are read from there, and `Application.showPanel` is the one place each is called with what
+    it takes. A new panel — a 3D view, a timeline, a mixer — is its file, an entry and an arm. It was
+    a name constant in `layout.zig`, a line in `build`, a call in `onRender` and a version bumped by
+    hand, and no panel could be closed or brought back.
+  - **Which panels are closed is remembered** (`ui/Settings.zig`, `editor-settings.json` beside the
+    layout file), by title, so a panel added later opens the first time. Written when one is closed
+    or shown again. The viewport is the scene and cannot be closed. Checked by a probe: closing the Log
+    wrote it to the file, and the file read back with the Log closed and the Inspector open.
+  - **The front panels are brought in front by focusing them once, the frame after the layout is
+    built** (`bring_front`; the Assets, in front of the Log). Docking order does not decide which tab
+    of a node shows — the Log came out in front whichever was docked first — and a window's tab id is
+    a hash only ImGui computes, so naming the tab on the node would be reaching into internals. Found by a probe whose drag from the Assets
     panel landed on the Log instead: the panel had drawn on the first frame and never again.
   - **The layout is remembered in the user's settings directory** (`application.Context.userConfigDir` —
     Application Support, `%APPDATA%`, XDG), never beside the binary: a signed macOS bundle must not
     write into itself, and an install directory is a build product. No directory, no memory — with a
     warning, rather than a file in whatever the working directory happens to be.
-  - **The file's name carries `layout.version`.** A layout saved by an older editor knows nothing of a
-    window added since, which would then float wherever ImGui put it; a new version starts from the
-    default. Bump it when the default gains or loses a window.
+  - **The file's name carries `panels.layout_version`**, a hash of every panel's title and slot. A
+    layout saved by an older editor knows nothing of a window added since, which would then float
+    wherever ImGui put it; a new version starts from the default. It was a number bumped by hand.
 - **The Log panel shows what the program logged** — the editor's messages, the engine's, the game's
   while it plays — coloured by level, debug lines on request, following the newest while scrolled to the
   bottom. The editor installs a `logFn` through its root's `std_options` (forwarded by the runtime), which

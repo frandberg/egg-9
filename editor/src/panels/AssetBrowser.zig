@@ -12,7 +12,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
-const layout = @import("../ui/layout.zig");
+const panels = @import("../ui/panels.zig");
 
 const ig = imgui.ig;
 
@@ -27,9 +27,9 @@ filter: [32:0]u8 = @splat(0),
 /// A sprite tile's side, in points.
 tile_size: f32 = 56,
 
-pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui) void {
+pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) void {
     defer ig.end();
-    if (!ig.begin(layout.assets, null, .{})) return;
+    if (!ig.begin(panels.title(.assets), open, .{})) return;
     if (registry_index.atlases.len == 0 and registry_index.tilemaps.len == 0 and registry_index.prefabs.len == 0 and registry_index.fonts.len == 0) {
         ig.textDisabled("The registry lists no atlases, tilemaps, prefabs or fonts.");
         return;

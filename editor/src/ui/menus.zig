@@ -5,6 +5,7 @@ const std = @import("std");
 const imgui = @import("imgui_integration");
 const options = @import("editor_options");
 const Application = @import("../Application.zig");
+const panels = @import("panels.zig");
 
 const ig = imgui.ig;
 
@@ -30,6 +31,11 @@ pub fn menuBar(self: *Application) void {
     }
     if (ig.beginMenu("View")) {
         defer ig.endMenu();
+        if (ig.beginMenu("Panels")) {
+            defer ig.endMenu();
+            if (panels.menu(&self.settings.open)) self.settings.save(self.ctx.allocator, self.ctx.io);
+        }
+        ig.separator();
         inline for (.{ .colliders, .lighting, .grid, .snap, .imgui_demo }) |id| commands.menuItem(id);
         ig.separator();
         commands.menuItem(.reset_layout);

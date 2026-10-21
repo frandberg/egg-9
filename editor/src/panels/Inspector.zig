@@ -10,7 +10,7 @@ const Document = @import("../document/Document.zig");
 const SceneView = @import("../scene_view/SceneView.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const Widgets = @import("widgets.zig").Widgets;
-const layout = @import("../ui/layout.zig");
+const panels = @import("../ui/panels.zig");
 
 const ig = imgui.ig;
 
@@ -24,9 +24,9 @@ sprite_filter: [32:0]u8 = @splat(0),
 
 /// The selection's components, an edit to the primary carried to the rest. `view` is asked why an
 /// entity draws nothing, `owned` holds what the pickers load.
-pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *SceneView, registry_index: *const RegistryIndex, owned: *engine.AssetSet) void {
+pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *SceneView, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) void {
     defer ig.end();
-    if (!ig.begin(layout.inspector, null, .{})) return;
+    if (!ig.begin(panels.title(.inspector), open, .{})) return;
     const primary = document.selection.primary orelse {
         ig.textDisabled("Nothing selected. Click a sprite, or pick one in the Hierarchy.");
         return;
@@ -66,11 +66,11 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             defer ig.popID();
             var keep = true;
             // Every entity of a scene has a tag, so its header has no close button.
-            const open = if (component == .tag)
+            const expanded = if (component == .tag)
                 ig.collapsingHeader(comptime imgui.inspector.title(name), .{ .default_open = true })
             else
                 ig.collapsingHeaderBoolPtr(comptime imgui.inspector.title(name), &keep, .{ .default_open = true });
-            if (open) {
+            if (expanded) {
                 if (component == .transform and document.scene.has(primary, .parent)) ig.textDisabled("Relative to its parent");
                 const before = value.*;
                 // A tag is one entity's — what the game's code finds it by — so it is the primary's

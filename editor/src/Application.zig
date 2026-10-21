@@ -34,6 +34,8 @@ const layout = @import("ui/layout.zig");
 const menus = @import("ui/menus.zig");
 const Commands = @import("ui/Commands.zig");
 const Palette = @import("ui/Palette.zig");
+const panels = @import("ui/panels.zig");
+const Settings = @import("ui/Settings.zig");
 const hierarchy = @import("panels/hierarchy.zig");
 const Inspector = @import("panels/Inspector.zig");
 const Log = @import("panels/Log.zig");
@@ -62,13 +64,17 @@ comptime {
 ctx: application.Context(declaration),
 gui: *imgui.Gui,
 /// Where ImGui keeps the window layout between runs — the user's settings directory, versioned by
-/// `layout.version` — or `null` when there is no such directory, and the layout is not remembered.
+/// `panels.layout_version` — or `null` when there is no such directory, and the layout is not remembered.
 ini_path: ?[:0]u8,
 /// "Reset layout" was chosen: rebuild the default before the dockspace is next submitted.
 reset_layout: bool = false,
-/// Frames until the Assets window is focused, bringing its tab in front of the Log's: set when the
-/// default layout is built, acted on the frame after, once both windows are in their dock node.
-front_assets: u2 = 0,
+/// Frames until each panel declared `front` is focused, bringing its tab in front of the others in its
+/// slot: set when the default layout is built, acted on the frame after, once the windows are in their
+/// dock nodes. Docking order does not decide which tab shows — the log came out in front of the assets
+/// whichever was docked first — and a tab's id is a hash only ImGui computes.
+bring_front: u2 = 0,
+/// Which panels are open, remembered between runs.
+settings: Settings,
 /// An action that would lose unsaved edits, waiting on the user's answer.
 confirm: ?enum { quit, revert } = null,
 /// The editor is done: the next `onUpdate` asks the runtime to end it.
@@ -99,8 +105,10 @@ commands: Commands = .{},
 palette: Palette = .{},
 
 pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
-    const ini_path = layout.findSettingsFile(ctx);
+    const ini_path = layout.findLayoutFile(ctx);
     errdefer if (ini_path) |path| ctx.allocator.free(path);
+    var settings = Settings.load(ctx.allocator, ctx.io, layout.findSettingsPath(ctx, "editor-settings.json"));
+    errdefer settings.deinit(ctx.allocator);
 
     // The only thing drawing to the canvas, so it clears it; the scene is an image in a window.
     const gui = try imgui.Gui.create(ctx.allocator, .{
@@ -128,6 +136,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
         .gui = gui,
         .ini_path = ini_path,
         .registry_index = registry_index,
+        .settings = settings,
         .owned = undefined,
         .document = undefined,
         .view = undefined,
@@ -152,6 +161,7 @@ pub fn onDeinit(self: *Application) void {
     self.owned.deinit();
     self.document.deinit();
     self.registry_index.deinit();
+    self.settings.deinit(self.ctx.allocator);
     // ImGui writes the layout file as it goes, so the path outlives the context.
     self.gui.destroy();
     if (self.ini_path) |path| self.ctx.allocator.free(path);
@@ -220,30 +230,32 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     if (self.reset_layout) {
         layout.build(dockspace, main_viewport.work_size);
         self.reset_layout = false;
-        self.front_assets = 2;
-    } else if (layout.ensure(dockspace, main_viewport.work_size)) self.front_assets = 2;
+        self.bring_front = 2;
+    } else if (layout.ensure(dockspace, main_viewport.work_size)) self.bring_front = 2;
     _ = ig.dockSpaceOverViewportEx(dockspace, main_viewport, .{}, null);
 
     // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
     // (`InputState.forwards`), and choosing Play from the menu leaves the focus on whatever had it.
-    if (self.play.pending) |transition| if (transition == .play) ig.setWindowFocusStr(layout.viewport);
+    if (self.play.pending) |transition| if (transition == .play) ig.setWindowFocusStr(panels.title(.viewport));
     // The scene as drawn, rebuilt before any panel reads it, and whatever the viewport does: while
     // playing, or with its tab hidden, it was left a frame stale or more. After the menus, whose
     // shortcuts edit; an edit a panel makes below shows the next frame.
     try self.document.refreshView();
     self.document.seedTilemaps();
-    try hierarchy.show(&self.document, &self.commands);
-    self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned);
-    self.log_panel.show(self.ctx.io);
-    if (self.front_assets > 0) {
-        self.front_assets -= 1;
-        if (self.front_assets == 0) ig.setNextWindowFocus();
+    // The frame after the default layout is built, the panels declared `front` are focused.
+    const bringing_front = self.bring_front == 1;
+    if (self.bring_front > 0) self.bring_front -= 1;
+    for (std.enums.values(panels.Id)) |id| {
+        const open = self.settings.open.getPtr(id);
+        if (!open.*) continue;
+        if (bringing_front and panels.panel(id).front) ig.setNextWindowFocus();
+        try self.showPanel(id, open);
+        // Closed by its own button: remembered.
+        if (!open.*) self.settings.save(self.ctx.allocator, self.ctx.io);
     }
-    self.asset_browser.show(&self.registry_index, &self.owned, self.gui);
     try menus.confirmDialog(self);
     try self.palette.show(self);
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
-    try self.view.window(self.gui, &self.document, &self.owned, &self.registry_index, self.dt, self.play.playing());
     self.play.showPanels(self.gui);
     try self.commands.runAsked(self);
 
@@ -261,6 +273,18 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
         };
     } else try self.view.render(frame);
     try self.gui.render(frame);
+}
+
+/// Draw the panel `id`: the one place each panel is called, with what it takes. A new panel is its file,
+/// its entry in `panels` and an arm here.
+fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
+    switch (id) {
+        .hierarchy => try hierarchy.show(&self.document, &self.commands, open),
+        .inspector => self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned, open),
+        .assets => self.asset_browser.show(&self.registry_index, &self.owned, self.gui, open),
+        .log => self.log_panel.show(self.ctx.io, open),
+        .viewport => try self.view.window(self.gui, &self.document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
+    }
 }
 
 /// Start the game with the scene as it is now served as its asset, unsaved edits included

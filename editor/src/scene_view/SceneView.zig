@@ -11,7 +11,7 @@ const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Document = @import("../document/Document.zig");
 const payload_kinds = @import("../ui/payload_kinds.zig");
-const layout = @import("../ui/layout.zig");
+const panels = @import("../ui/panels.zig");
 const Status = @import("../ui/Status.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("../document/TileEdits.zig");
@@ -113,7 +113,7 @@ pub fn deinit(self: *SceneView) void {
 pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, dt: f32, playing: bool) !void {
     ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
     ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
-    const open = ig.begin(layout.viewport, null, Viewport.window_flags);
+    const open = ig.begin(panels.title(.viewport), null, Viewport.window_flags);
     ig.popStyleVar();
     defer ig.end();
     if (!open) return;

@@ -3,14 +3,14 @@
 const std = @import("std");
 const imgui = @import("imgui_integration");
 const Document = @import("../document/Document.zig");
-const layout = @import("../ui/layout.zig");
+const panels = @import("../ui/panels.zig");
 const Commands = @import("../ui/Commands.zig");
 
 const ig = imgui.ig;
 
-pub fn show(document: *Document, commands: *Commands) !void {
+pub fn show(document: *Document, commands: *Commands, open: *bool) !void {
     defer ig.end();
-    if (!ig.begin(layout.hierarchy, null, .{})) return;
+    if (!ig.begin(panels.title(.hierarchy), open, .{})) return;
 
     const allocator = document.allocator;
     inline for (.{ .new_entity, .duplicate, .delete }) |id| {
