@@ -31,6 +31,10 @@ renderer: Renderer,
 base_style: ig.Style,
 /// The display's scale the UI is drawn at — what a `Viewport` reports as its canvas's.
 content_scale: math.Vec2f = .{ .x = 1, .y = 1 },
+/// The codepoints a merged font gives (`Desc.Merged`), as ImGui reads them: a zero-terminated list of
+/// first and last. ImGui keeps the pointer and reads it whenever it rasterizes a glyph, so it lives
+/// here, as long as the context.
+merged_ranges: [3]ig.Wchar = @splat(0),
 
 pub const Desc = struct {
     /// Where the UI is drawn and its events come from — normally the app's canvas, drawn after the
@@ -64,6 +68,21 @@ pub const Desc = struct {
         /// Size in points at a content scale of 1. Glyphs are rasterized at the display's density
         /// (`applyScale`), so text stays sharp at any scale.
         size: f32,
+        /// Glyphs it lacks, from another font merged into it: an icon font's, so an icon is a
+        /// character in any label (`"\u{e0f6} Sprite"`), with nothing drawn by hand.
+        merged: ?Merged = null,
+    };
+
+    pub const Merged = struct {
+        /// Its TrueType or OpenType bytes, copied as `Font.ttf`'s are.
+        ttf: []const u8,
+        /// The codepoints taken from it, first to last — an icon font's private-use range — so it can
+        /// never replace a glyph the text font has.
+        first: u21,
+        last: u21,
+        /// Moved down by this fraction of the size: an icon font's em box seldom sits on the text's
+        /// baseline as its letters do.
+        drop: f32 = 0,
     };
 };
 
@@ -81,8 +100,6 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
     io.config_flags.nav_enable_keyboard = true;
     io.config_flags.docking_enable = desc.docking;
 
-    if (desc.font) |font| try loadFont(font);
-
     const format = switch (try (try desc.canvas.target()).getFormat(desc.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,
@@ -94,6 +111,8 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
         .renderer = try .init(allocator, desc.gpu, format, .{ .image_filter = desc.image_filter, .clear_color = desc.clear_color }),
         .base_style = baseStyle(desc.style),
     };
+    errdefer self.renderer.deinit();
+    if (desc.font) |font| try self.loadFont(font);
     self.applyScale(try desc.canvas.contentScale());
     self.platform.installClipboard();
     return self;
@@ -243,14 +262,41 @@ fn scaledStyle(base: ig.Style, factor: f32) ig.Style {
     return style;
 }
 
-fn loadFont(font: Desc.Font) !void {
-    const data = ig.memAlloc(font.ttf.len) orelse return error.OutOfMemory;
-    @memcpy(@as([*]u8, @ptrCast(data))[0..font.ttf.len], font.ttf);
+fn loadFont(self: *Gui, font: Desc.Font) !void {
+    try addFont(font.ttf, font.size, null);
+    const merged = font.merged orelse return;
+    self.merged_ranges = .{ merged.first, merged.last, 0 };
+    var config = defaultFontConfig();
+    config.merge_mode = true;
+    config.glyph_ranges = &self.merged_ranges;
+    config.glyph_offset = .{ .x = 0, .y = merged.drop * font.size };
+    // Every icon as wide as the line is high, so a column of them lines up.
+    config.glyph_min_advance_x = font.size;
+    try addFont(merged.ttf, font.size, &config);
+}
+
+/// `ttf` added to ImGui's atlas, copied into ImGui's own allocation, which the atlas owns: these bytes
+/// usually live in the executable, and ImGui frees what it is given.
+fn addFont(ttf: []const u8, size: f32, config: ?*const ig.FontConfig) !void {
+    const data = ig.memAlloc(ttf.len) orelse return error.OutOfMemory;
+    @memcpy(@as([*]u8, @ptrCast(data))[0..ttf.len], ttf);
     const atlas: *ig.FontAtlas = ig.getIO().?.fonts;
-    if (atlas.addFontFromMemoryTTF(data, @intCast(font.ttf.len), font.size, null, null) == null) {
+    if (atlas.addFontFromMemoryTTF(data, @intCast(ttf.len), size, config, null) == null) {
         ig.memFree(data);
         return error.ImGuiFontLoadFailed;
     }
+}
+
+/// `ImFontConfig` as its C++ constructor makes it, which the bindings cannot call: zeroed, the data
+/// owned by the atlas, oversampling left to ImGui, no limit on a glyph's advance, the rasterizer at
+/// its plain multiply and density. Checked against `imgui.h`'s constructor for 1.92.
+fn defaultFontConfig() ig.FontConfig {
+    var config = std.mem.zeroes(ig.FontConfig);
+    config.font_data_owned_by_atlas = true;
+    config.glyph_max_advance_x = std.math.floatMax(f32);
+    config.rasterizer_multiply = 1;
+    config.rasterizer_density = 1;
+    return config;
 }
 
 test "a theme set by the style hook survives a change of display scale" {

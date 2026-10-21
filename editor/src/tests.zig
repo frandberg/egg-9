@@ -29,6 +29,7 @@ test {
     _ = @import("ui/Status.zig");
     _ = @import("ui/layout.zig");
     _ = @import("ui/menus.zig");
+    _ = @import("ui/icons.zig");
     _ = @import("ui/panels.zig");
     _ = @import("ui/Settings.zig");
     _ = @import("ui/Commands.zig");

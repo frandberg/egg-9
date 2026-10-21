@@ -66,8 +66,17 @@ first user; any app may import it.
   theme, rescales, and finds its colour — and fails if the base is kept before the hook.
 - **A font is `Gui.Desc.font`: TTF bytes and a size in points**, rasterized at the display's density
   so it stays sharp at any scale. The bytes are copied into ImGui's own allocation, which the font
-  atlas owns: the bindings have no `ImFontConfig` constructor to say "not owned", and without one
-  ImGui frees the data it is given — bytes that, from an `@embedFile`, live in the executable.
+  atlas owns, since ImGui frees the data it is given — bytes that, from an `@embedFile`, live in the
+  executable.
+  - **Another font can be merged into it (`Font.merged`)** for the glyphs it lacks — an icon font's,
+    so an icon is a character in any label, drawn and clipped as text is, with nothing drawn by hand.
+    Only the codepoints named (`first`…`last`, a private-use range) are taken, so it can never replace
+    one of the text's letters, and `drop` moves its glyphs onto the text's line. The range lives on
+    the `Gui`, since ImGui keeps the pointer and reads it whenever it rasterizes a glyph.
+  - **`ImFontConfig` is built by hand (`defaultFontConfig`)**: the bindings expose its fields but not
+    its constructor, so the constructor's values — zeroed, owned by the atlas, no limit on an advance,
+    the rasterizer's multiply and density at 1 — are written out, checked against `imgui_draw.cpp`
+    for 1.92.
 - **Vertices and indices are pulled through a GPU address**, as `Renderer2D`'s sprites are: one
   dynamic storage buffer per frame holds both, and `imgui.vert` reads them as 32-bit words —
   `ImDrawVert` is 20 bytes (not an std430 stride) and `ImDrawIdx` is 16-bit, and unpacking words

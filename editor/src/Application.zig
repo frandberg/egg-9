@@ -30,6 +30,7 @@ const Status = @import("ui/Status.zig");
 const RegistryIndex = @import("assets/RegistryIndex.zig");
 const AssetBrowser = @import("panels/AssetBrowser.zig");
 const theme = @import("ui/theme.zig");
+const icons = @import("ui/icons.zig");
 const layout = @import("ui/layout.zig");
 const menus = @import("ui/menus.zig");
 const Commands = @import("ui/Commands.zig");
@@ -118,7 +119,11 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
         .ini_path = ini_path,
         .clear_color = .{ .float = theme.background },
         .style = &theme.apply,
-        .font = .{ .ttf = @embedFile("inter_ttf"), .size = theme.font_size },
+        .font = .{
+            .ttf = @embedFile("inter_ttf"),
+            .size = theme.font_size,
+            .merged = .{ .ttf = @embedFile("lucide_ttf"), .first = icons.first, .last = icons.last, .drop = theme.icon_drop },
+        },
         // The editor's own images — the viewport's, drawn 1:1, and sprite thumbnails — kept hard-edged:
         // a thumbnail shrinks or grows art of any kind, and blurring pixel art there hides what it is.
         .image_filter = .nearest,

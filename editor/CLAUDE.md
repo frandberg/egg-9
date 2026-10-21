@@ -320,6 +320,10 @@ its registry at run time instead of the build's, and is a listed next step.
   another display would restore ImGui's stock colours (`src/imgui/CLAUDE.md`). The font is Inter
   (`editor/fonts/`, OFL — the licence sits beside it), embedded through an anonymous import because
   `@embedFile` cannot leave a module's directory, and rasterized at the display's density.
+  - **Icons are Lucide's glyphs merged into it** (`editor/fonts/Lucide.ttf`, ISC, its licence beside
+    it; lucide-static 1.49.0), so an icon is a character in a label. `ui/icons.zig` names each for what
+    it means in the editor — `sprite`, not `image` — and a test checks every one is in the range the
+    font is merged for.
 - **The default layout is three columns** (`ui/layout.zig`): the Hierarchy on the left, the Viewport in
   the middle with the Assets and the Log tabbed under it, the Inspector on the right, with a toolbar
   under the menu (play controls, the gizmo's handles, grid and snapping, colliders) and a status bar

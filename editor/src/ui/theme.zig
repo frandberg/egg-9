@@ -120,3 +120,6 @@ pub const log_debug = ig.Vec4{ .x = 0.55, .y = 0.55, .z = 0.55, .w = 1 };
 
 /// The UI font's size in points.
 pub const font_size: f32 = 15;
+/// How far down the icons sit, as a fraction of the font's size: Lucide's em box is a line's height
+/// with its picture centred, where Inter's letters rest on a baseline.
+pub const icon_drop = 0.12;

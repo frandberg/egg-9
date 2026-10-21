@@ -73,9 +73,11 @@ pub fn add(
         .imports = &imports,
     });
     editor_module.addOptions("editor_options", editor_options);
-    // The UI font, embedded. An anonymous import because `@embedFile` cannot reach outside a module's
-    // own directory, and the font sits beside its licence in `editor/fonts/`, not among the sources.
+    // The UI font and the icons merged into it (`ui/icons.zig`), embedded. Anonymous imports because
+    // `@embedFile` cannot reach outside a module's own directory, and each font sits beside its licence
+    // in `editor/fonts/`, not among the sources.
     editor_module.addAnonymousImport("inter_ttf", .{ .root_source_file = b.path("editor/fonts/Inter-Regular.ttf") });
+    editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = b.path("editor/fonts/Lucide.ttf") });
 
     // The editor's own logic that needs no window or device — viewport mappings, input routing,
     // selection, history. Its own root: `root.zig` is a whole app, which a test binary cannot be.
