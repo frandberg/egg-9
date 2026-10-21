@@ -669,8 +669,8 @@ var test_frame_ctx: u8 = 0;
 
 const test_frame_vtab = rendering.Frame.VTab{
     .commandBuffer = &struct {
-        fn commandBuffer(_: *anyopaque) anyerror!CommandBuffer {
-            return error.TestFrameHasNoCommandBuffer;
+        fn commandBuffer(_: *anyopaque) Frame.Error!CommandBuffer {
+            return error.NoActiveFrame;
         }
     }.commandBuffer,
 };
@@ -812,7 +812,7 @@ test "draws do not survive a frame that failed" {
     // left it green. Verified by doing exactly that: all 68 tests passed.
     const camera_for_test = OrthographicCamera.init(.{ .projection = .{ .fixed_scale = 1.0 } });
     try std.testing.expectError(
-        error.TestFrameHasNoCommandBuffer,
+        error.NoActiveFrame,
         renderer.render(testFrame(), camera_for_test, test_target),
     );
 

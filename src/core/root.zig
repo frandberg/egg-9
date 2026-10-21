@@ -8,6 +8,9 @@ pub const InputState = @import("input/InputState.zig");
 /// The asset service, and what it hands back: a loaded atlas is `Assets.Atlas`, a texture
 /// `Assets.Texture`, a font `Assets.Font` — one spelling each.
 pub const Assets = @import("assets/Assets.zig");
+/// Errors across a binary boundary: each interface's error set, narrowed where it is implemented and
+/// translated by name where it is received.
+pub const boundary = @import("boundary/boundary.zig");
 
 test {
     // Zig only collects tests from files the root actually pulls in. Without this the `core` test
@@ -46,4 +49,5 @@ test {
     _ = @import("window_system/cursor.zig");
     _ = @import("window_system/event.zig");
     _ = @import("window_system/window.zig");
+    _ = @import("boundary/boundary.zig");
 }

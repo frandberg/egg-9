@@ -215,6 +215,31 @@ Key pieces:
     (`DistinctInt.next()` is monotonic), so a stale handle misses rather than aliasing a different
     resource. There is no generation, so holding one past the last unload is the caller's problem —
     another reason to hold the asset handle instead.
+- `boundary/` — **errors across a binary boundary.** Zig numbers the global error set per
+  compilation, so an error a host's backend returns is, read in a game loaded as a library, a number
+  naming some other error — or none, and `@errorName` reads past the library's table. So each
+  interface a game calls declares **one explicit error set** — `Gpu.Context.Error`,
+  `CommandBuffer.Error` (the device's and the recorder's), `Frame.Error`, `Assets.Error` (the device's,
+  reading and decoding a file, and the asset's own), `Canvas.Error` — and every vtable entry returns it.
+  - **The implementing side narrows** (`narrow`): an error outside the set becomes `error.Unexpected`,
+    its name logged where it happened, since it is otherwise lost. **`implement(VTab, .{…})` builds a
+    table from implementations that keep their own error sets** — `anyerror`, inferred — wrapping each
+    in a narrowing thunk, so the backend, the asset manager and both canvases changed only their tables;
+    the editor's overlays narrow their answers the same way (`narrowing`). Vulkan's extension results
+    (`…KHR`, `…EXT`, `…NV`) are left out of the device's set on purpose: they say nothing to a caller.
+  - **The receiving side translates** (`receive`): each wrapper hands an error it gets to it, which,
+    in a library its host loaded, asks the host's name for the value (`host_error_name`, the host's
+    `errorName`, set by the library's entry) and returns the set's member of that name, or
+    `error.Unexpected`. Elsewhere it is the error it was handed.
+  - **A null check on the error path, not a build option — a departure from the plan.** The plan
+    compiled translation only into a library; that would have needed a second instance of every module
+    built for the library. A loaded library is the one place `host_error_name` is set, so the check is
+    one branch, taken only when a call failed.
+  - The sets were enumerated by the compiler, not by hand: each implementation's functions made to
+    infer their sets and a temporary `@compileLog` over the vtable printing them.
+  - Tested in-file: another binary's numbering translated by name (inverted: by value fails it), a
+    name the set lacks received as `Unexpected` (inverted), an implementation's wider error narrowed
+    (inverted: narrowing dropping every error fails the asset manager's tests too).
 - `rendering/` — the frame-scoped recording API (a move: it was `renderer/`, which said nothing of
   recording and read as a renderer). `rendering.zig` is the namespace; `Renderer` is
   **gone**, replaced by two types:

@@ -63,6 +63,9 @@ pub const rendering = Core.rendering;
 /// one over its own — the editor serves the tilemaps it is painting and the scene it is editing this
 /// way. A loaded atlas is `Assets.Atlas`, a texture `Assets.Texture`.
 pub const Assets = Core.Assets;
+/// Each interface's one error set, across a binary boundary: what an implementation narrows onto
+/// (`implement`, `narrowing`) — a host serving what it runs its own `Assets`, its own canvas.
+pub const boundary = Core.boundary;
 
 /// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
 /// `assets/AssetSet.zig`.

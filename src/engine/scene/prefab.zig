@@ -197,7 +197,7 @@ const TestPrefabAssets = struct {
     fn from(ctx: *anyopaque) *TestPrefabAssets {
         return @ptrCast(@alignCast(ctx));
     }
-    fn loadPrefab(ctx: *anyopaque, handle: asset.PrefabHandle) anyerror!void {
+    fn loadPrefab(ctx: *anyopaque, handle: asset.PrefabHandle) core.Assets.Error!void {
         from(ctx).loads += 1;
         if (!handle.eql(coin)) return error.AssetNotFound;
         from(ctx).loaded += 1;

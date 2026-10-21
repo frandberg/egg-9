@@ -1,6 +1,11 @@
 pub const CommandBuffer = @import("CommandBuffer.zig");
 
+const boundary = @import("../boundary/boundary.zig");
+
 const Frame = @This();
+
+/// What vending a command buffer can fail with: the recorder's set (`CommandBuffer.Error`).
+pub const Error = CommandBuffer.Error;
 
 ctx: *anyopaque,
 vtab: *const VTab,
@@ -21,9 +26,9 @@ vtab: *const VTab,
 /// If a compute or transfer family ever needs its own, that arrives as an explicit overload beside
 /// this one rather than by giving the default back a parameter.
 pub fn commandBuffer(self: Frame) !CommandBuffer {
-    return try self.vtab.commandBuffer(self.ctx);
+    return self.vtab.commandBuffer(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
 pub const VTab = struct {
-    commandBuffer: *const fn (*anyopaque) anyerror!CommandBuffer,
+    commandBuffer: *const fn (*anyopaque) Error!CommandBuffer,
 };

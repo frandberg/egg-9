@@ -812,7 +812,7 @@ pub fn Manager(comptime config: Config) type {
         }
 
         const Adapter = struct {
-            const vtab = core.Assets.VTab{
+            const vtab = core.boundary.implement(core.Assets.VTab, .{
                 // Without a GPU the manager's own texture and atlas operations are compile errors, so
                 // the interface's entries are `NoGpu`'s instead: the interface is one type for every
                 // config, and what a GPU-less app gets for those kinds is a named error at the load.
@@ -833,7 +833,7 @@ pub fn Manager(comptime config: Config) type {
                 .prefabBytes = &Adapter.prefabBytes,
                 .unload = &Adapter.unload,
                 .revision = &Adapter.revision,
-            };
+            });
 
             fn from(ctx: *anyopaque) *Self {
                 return @ptrCast(@alignCast(ctx));

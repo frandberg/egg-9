@@ -24,14 +24,14 @@ pub fn canvas(self: *CanvasWindow) WindowSystem.Canvas {
     return .{ .id = self.window, .ctx = self, .vtab = &vtab };
 }
 
-const vtab = WindowSystem.Canvas.VTab{
+const vtab = core.boundary.implement(WindowSystem.Canvas.VTab, .{
     .target = &target,
     .framebuffer_size = &framebufferSize,
     .window_size = &windowSize,
     .content_scale = &contentScale,
     .set_cursor_mode = &setCursorMode,
     .set_cursor_shape = &setCursorShape,
-};
+});
 
 fn from(ctx: *anyopaque) *CanvasWindow {
     return @ptrCast(@alignCast(ctx));

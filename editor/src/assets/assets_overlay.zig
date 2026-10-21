@@ -14,7 +14,7 @@ const Assets = engine.Assets;
 pub fn vtable(comptime Self: type, comptime inner: []const u8, comptime Answers: type) Assets.VTab {
     var table: Assets.VTab = undefined;
     for (@typeInfo(Assets.VTab).@"struct".field_names) |name| {
-        @field(table, name) = if (@hasDecl(Answers, name)) &@field(Answers, name) else forward(Self, inner, name);
+        @field(table, name) = if (@hasDecl(Answers, name)) answer(name, Answers) else forward(Self, inner, name);
     }
     return table;
 }
@@ -24,9 +24,17 @@ pub fn vtable(comptime Self: type, comptime inner: []const u8, comptime Answers:
 pub fn fake(comptime Answers: type) Assets.VTab {
     var table: Assets.VTab = undefined;
     for (@typeInfo(Assets.VTab).@"struct".field_names) |name| {
-        @field(table, name) = if (@hasDecl(Answers, name)) &@field(Answers, name) else unexpected(name);
+        @field(table, name) = if (@hasDecl(Answers, name)) answer(name, Answers) else unexpected(name);
     }
     return table;
+}
+
+/// `Answers`' function for the entry `name`, its errors narrowed onto `Assets.Error` where it returns
+/// more (`core.boundary`): an answer keeps the error sets of what it calls.
+fn answer(comptime name: []const u8, comptime Answers: type) @FieldType(Assets.VTab, name) {
+    const Want = @FieldType(Assets.VTab, name);
+    const have = &@field(Answers, name);
+    return if (@TypeOf(have) == Want) have else engine.boundary.narrowing(Want, have);
 }
 
 fn unexpected(comptime name: []const u8) @FieldType(Assets.VTab, name) {

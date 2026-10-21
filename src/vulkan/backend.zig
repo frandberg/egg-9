@@ -516,7 +516,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         //##########################################################################################################
 
-        const ctx_vtab = Gpu.Context.VTab{
+        const ctx_vtab = core.boundary.implement(Gpu.Context.VTab, .{
             .limits = &limits,
             .surfaceSize = &surfaceSize,
             .surfaceFormat = &surfaceFormat,
@@ -556,10 +556,10 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             .flushUploads = &flushUploadsFn,
             .pendingUploadTicket = &pendingUploadTicket,
             .completedUploads = &completedUploads,
-        };
+        });
 
-        const frame_vtab = rendering.Frame.VTab{
+        const frame_vtab = core.boundary.implement(rendering.Frame.VTab, .{
             .commandBuffer = &frameCommandBuffer,
-        };
+        });
     };
 }

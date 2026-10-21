@@ -14,6 +14,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const core = @import("core");
 const Gui = @import("../Gui.zig");
 const Platform = @import("../gui/Platform.zig");
 
@@ -132,14 +133,14 @@ pub fn mapEvent(self: *const Viewport, event: WindowSystem.Event) WindowSystem.E
     return mapped;
 }
 
-const canvas_vtab = WindowSystem.Canvas.VTab{
+const canvas_vtab = core.boundary.implement(WindowSystem.Canvas.VTab, .{
     .target = &canvasTarget,
     .framebuffer_size = &canvasFramebufferSize,
     .window_size = &canvasWindowSize,
     .content_scale = &canvasContentScale,
     .set_cursor_mode = &canvasSetCursorMode,
     .set_cursor_shape = &canvasSetCursorShape,
-};
+});
 
 fn viewportOf(ctx: *anyopaque) *Viewport {
     return @ptrCast(@alignCast(ctx));

@@ -307,7 +307,7 @@ pub fn RenderContext(comptime frames: u32) type {
             (try activeRenderPass(ctx)).drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
         }
 
-        const command_buffer_vtab = rendering.CommandBuffer.VTab{
+        const command_buffer_vtab = core.boundary.implement(rendering.CommandBuffer.VTab, .{
             .beginRenderPass = &beginRenderPass,
             .endRenderPass = &endRenderPass,
             .bindPipeline = &bindPipeline,
@@ -324,6 +324,6 @@ pub fn RenderContext(comptime frames: u32) type {
             .setShaderConstants = &setShaderConstants,
             .draw = &draw,
             .drawIndexed = &drawIndexed,
-        };
+        });
     };
 }

@@ -12,7 +12,77 @@ const Limits = @import("Limits.zig");
 const fmt = @import("format.zig");
 const Format = fmt.Format;
 
+const boundary = @import("../boundary/boundary.zig");
+
 const Context = @This();
+
+/// What the device's calls can fail with: one set for the interface, so an error crosses a binary
+/// boundary by name (`core.boundary`). A backend's own errors past these — Vulkan's extension results —
+/// arrive as `error.Unexpected`, their names logged where they happened.
+pub const Error = error{
+    OutOfMemory,
+    OutOfHostMemory,
+    OutOfDeviceMemory,
+    DeviceLost,
+    MemoryMapFailed,
+    BufferAlreadyExists,
+    BufferNotAddressable,
+    BufferNotFound,
+    BufferNotReadable,
+    DynamicBufferNeedsFrameScopedWrite,
+    CapacityExceeded,
+    EmptyUpload,
+    UploadOutOfBounds,
+    UploadTooLarge,
+    StagingBufferNotMapped,
+    StagingMemoryBudgetExceeded,
+    NoAvailableTransferBatchSlot,
+    InvalidWriteKind,
+    StaleHandle,
+    InvalidHandle,
+    TextureAlreadyExists,
+    TextureNotFound,
+    TextureTableFull,
+    InvalidMipLevels,
+    InvalidTextureRowPitch,
+    InvalidTextureSize,
+    InvalidTextureUploadSize,
+    UnsupportedTextureUploadFormat,
+    UnsupportedFormat,
+    FormatNotSupported,
+    UsageNotSupported,
+    SamplerAlreadyExists,
+    SamplerNotFound,
+    SamplerTableFull,
+    ShaderDataLayoutAlreadyExists,
+    ShaderDataLayoutNotFound,
+    ShaderDataSetPoolAlreadyExists,
+    ShaderDataSetPoolFull,
+    ShaderDataSetPoolNotFound,
+    ShaderDataSetAlreadyExists,
+    ShaderDataSetNotFound,
+    ShaderDataArrayElementOutOfBounds,
+    ShaderDataBindingKindMismatch,
+    ShaderDataBindingNotFound,
+    EmptyShaderDataBinding,
+    EmptyShaderDataVisibility,
+    EmptyShaderConstantsRange,
+    EmptyShaderConstantsVisibility,
+    PipelineLayoutAlreadyExists,
+    PipelineLayoutNotFound,
+    PipelineAlreadyExists,
+    GraphicsPipelineIncomplete,
+    MissingColorFormat,
+    MissingFragmentShaderCode,
+    MissingVertexShaderCode,
+    InvalidVertexStride,
+    OffscreenTargetAlreadyExists,
+    OffscreenTargetNotFound,
+    InvalidOffscreenTargetSize,
+    ReadbackFormatUnsupported,
+    MissingSurface,
+    Unexpected,
+};
 
 ctx: *anyopaque,
 vtab: *const VTab,
@@ -53,19 +123,19 @@ pub fn limits(self: Context) Limits {
 }
 
 pub fn surfaceSize(self: Context, surface_handle: Surface.Handle) !math.Size2Du {
-    return try self.vtab.surfaceSize(self.ctx, surface_handle);
+    return self.vtab.surfaceSize(self.ctx, surface_handle) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn surfaceFormat(self: Context, surface_handle: Surface.Handle) !Format.Color {
-    return try self.vtab.surfaceFormat(self.ctx, surface_handle);
+    return self.vtab.surfaceFormat(self.ctx, surface_handle) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn createStaticBuffer(self: Context, binding: Buffer.Binding, size: usize) !Buffer.Handle {
-    return try self.vtab.createStaticBuffer(self.ctx, binding, size);
+    return self.vtab.createStaticBuffer(self.ctx, binding, size) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn createDynamicBuffer(self: Context, binding: Buffer.Binding, size: usize) !Buffer.Handle {
-    return try self.vtab.createDynamicBuffer(self.ctx, binding, size);
+    return self.vtab.createDynamicBuffer(self.ctx, binding, size) catch |err| return boundary.receive(Error, err);
 }
 
 /// A static storage buffer's address, for a shader to read through a pointer
@@ -75,15 +145,15 @@ pub fn createDynamicBuffer(self: Context, binding: Buffer.Binding, size: usize) 
 /// is `error.DynamicBufferNeedsFrameScopedWrite`, for the reason `beginBufferWrite` gives it — use
 /// `CommandBuffer.gpuAddress`. Any binding but `.storage` is `error.BufferNotAddressable`.
 pub fn gpuAddress(self: Context, buffer_handle: Buffer.Handle) !u64 {
-    return try self.vtab.gpuAddress(self.ctx, buffer_handle);
+    return self.vtab.gpuAddress(self.ctx, buffer_handle) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn beginBufferWrite(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize) !Buffer.WriteDesc {
-    return try self.vtab.beginBufferWrite(self.ctx, buffer_handle, offset, size);
+    return self.vtab.beginBufferWrite(self.ctx, buffer_handle, offset, size) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn endBufferWrite(self: Context, write: Buffer.WriteDesc) !void {
-    try self.vtab.endBufferWrite(self.ctx, write);
+    self.vtab.endBufferWrite(self.ctx, write) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn cancelBufferWrite(self: Context, write: Buffer.WriteDesc) void {
@@ -110,7 +180,7 @@ pub fn uploadBufferSlice(self: Context, comptime T: type, buffer_handle: Buffer.
 /// A buffer `CommandBuffer.copyOffscreenTargetToBuffer` copies into, for the CPU to read with
 /// `readbackBytes`. Size it with `OffscreenTarget.readbackSize`. Destroyed with `destroyBuffer`.
 pub fn createReadbackBuffer(self: Context, size: usize) !Buffer.Handle {
-    return try self.vtab.createReadbackBuffer(self.ctx, size);
+    return self.vtab.createReadbackBuffer(self.ctx, size) catch |err| return boundary.receive(Error, err);
 }
 
 /// What the last copy into a readback buffer wrote, valid until the next one.
@@ -120,7 +190,7 @@ pub fn createReadbackBuffer(self: Context, size: usize) !Buffer.Handle {
 /// The copy must be in a frame that has already been submitted — one recorded into the frame still
 /// recording has not run yet, and this cannot tell.
 pub fn readbackBytes(self: Context, buffer_handle: Buffer.Handle) ![]const u8 {
-    return try self.vtab.readbackBytes(self.ctx, buffer_handle);
+    return self.vtab.readbackBytes(self.ctx, buffer_handle) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn destroyBuffer(self: Context, buffer_handle: Buffer.Handle) void {
@@ -128,15 +198,15 @@ pub fn destroyBuffer(self: Context, buffer_handle: Buffer.Handle) void {
 }
 
 pub fn createTexture(self: Context, desc: Texture.Desc) !Texture.Handle {
-    return try self.vtab.createTexture(self.ctx, desc);
+    return self.vtab.createTexture(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn beginTextureWrite(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc) !Texture.WriteDesc {
-    return try self.vtab.beginTextureWrite(self.ctx, texture_handle, desc);
+    return self.vtab.beginTextureWrite(self.ctx, texture_handle, desc) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn endTextureWrite(self: Context, write: Texture.WriteDesc) !void {
-    try self.vtab.endTextureWrite(self.ctx, write);
+    self.vtab.endTextureWrite(self.ctx, write) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn cancelTextureWrite(self: Context, write: Texture.WriteDesc) void {
@@ -158,7 +228,7 @@ pub fn uploadTextureSlice(self: Context, texture_handle: Texture.Handle, size: m
 /// `destroyTexture`, and the same for every pipeline — there is one table per device, not one per
 /// render system. Push it as a shader constant or store it in per-draw data.
 pub fn textureIndex(self: Context, texture_handle: Texture.Handle) !u32 {
-    return try self.vtab.textureIndex(self.ctx, texture_handle);
+    return self.vtab.textureIndex(self.ctx, texture_handle) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn destroyTexture(self: Context, texture_handle: Texture.Handle) void {
@@ -166,12 +236,12 @@ pub fn destroyTexture(self: Context, texture_handle: Texture.Handle) void {
 }
 
 pub fn createSampler(self: Context, desc: Sampler.Desc) !Sampler.Handle {
-    return try self.vtab.createSampler(self.ctx, desc);
+    return self.vtab.createSampler(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
 /// The sampler's element in the device's global sampler table, `u_samplers[]`. As `textureIndex`.
 pub fn samplerIndex(self: Context, sampler_handle: Sampler.Handle) !u32 {
-    return try self.vtab.samplerIndex(self.ctx, sampler_handle);
+    return self.vtab.samplerIndex(self.ctx, sampler_handle) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn destroySampler(self: Context, sampler_handle: Sampler.Handle) void {
@@ -179,7 +249,7 @@ pub fn destroySampler(self: Context, sampler_handle: Sampler.Handle) void {
 }
 
 pub fn createShaderDataLayout(self: Context, desc: ShaderData.LayoutDesc) !ShaderData.LayoutHandle {
-    return try self.vtab.createShaderDataLayout(self.ctx, desc);
+    return self.vtab.createShaderDataLayout(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn destroyShaderDataLayout(self: Context, layout_handle: ShaderData.LayoutHandle) void {
@@ -187,7 +257,7 @@ pub fn destroyShaderDataLayout(self: Context, layout_handle: ShaderData.LayoutHa
 }
 
 pub fn createShaderDataSetPool(self: Context, desc: ShaderData.SetPoolDesc) !ShaderData.SetPoolHandle {
-    return try self.vtab.createShaderDataSetPool(self.ctx, desc);
+    return self.vtab.createShaderDataSetPool(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn destroyShaderDataSetPool(self: Context, pool_handle: ShaderData.SetPoolHandle) void {
@@ -198,11 +268,11 @@ pub fn destroyShaderDataSetPool(self: Context, pool_handle: ShaderData.SetPoolHa
 /// than reporting it as an absence: every caller wanted an error, and an optional only moved the
 /// conversion out to them.
 pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandle, layout_handle: ShaderData.LayoutHandle) !ShaderData.SetHandle {
-    return try self.vtab.allocateShaderDataSet(self.ctx, pool_handle, layout_handle);
+    return self.vtab.allocateShaderDataSet(self.ctx, pool_handle, layout_handle) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: []const ShaderData.Write) !void {
-    try self.vtab.writeShaderData(self.ctx, set_handle, writes);
+    self.vtab.writeShaderData(self.ctx, set_handle, writes) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
@@ -210,7 +280,7 @@ pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
 }
 
 pub fn createPipelineLayout(self: Context, desc: PipelineLayout.Desc) !PipelineLayout.Handle {
-    return try self.vtab.createPipelineLayout(self.ctx, desc);
+    return self.vtab.createPipelineLayout(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn destroyPipelineLayout(self: Context, layout_handle: PipelineLayout.Handle) void {
@@ -218,7 +288,7 @@ pub fn destroyPipelineLayout(self: Context, layout_handle: PipelineLayout.Handle
 }
 
 pub fn createGraphicsPipeline(self: Context, desc: Pipeline.GraphicsDesc) !Pipeline.Handle {
-    return try self.vtab.createGraphicsPipeline(self.ctx, desc);
+    return self.vtab.createGraphicsPipeline(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
@@ -226,7 +296,7 @@ pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
 }
 
 pub fn createOffscreenTarget(self: Context, desc: OffscreenTarget.Desc) !OffscreenTarget.Handle {
-    return try self.vtab.createOffscreenTarget(self.ctx, desc);
+    return self.vtab.createOffscreenTarget(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
 /// Submit everything staged so far to the transfer queue.
@@ -235,7 +305,7 @@ pub fn createOffscreenTarget(self: Context, desc: OffscreenTarget.Desc) !Offscre
 /// a group of loads is done. The runtime also calls it once per frame as a backstop so a staged
 /// upload can never sit unsubmitted indefinitely — that is a deadline, not a dependency.
 pub fn flushUploads(self: Context) !void {
-    try self.vtab.flushUploads(self.ctx);
+    self.vtab.flushUploads(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
 /// The upload ticket covering everything staged up to now, including work not yet submitted.
@@ -260,7 +330,7 @@ pub fn waitForUploads(self: Context, ticket: u64) !void {
 /// The highest upload ticket the GPU has finished. A resource whose ticket is at or below this is
 /// resident and safe to use.
 pub fn completedUploads(self: Context) !u64 {
-    return try self.vtab.completedUploads(self.ctx);
+    return self.vtab.completedUploads(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn destroyOffscreenTarget(self: Context, target_handle: OffscreenTarget.Handle) void {
@@ -268,51 +338,51 @@ pub fn destroyOffscreenTarget(self: Context, target_handle: OffscreenTarget.Hand
 }
 
 pub fn offscreenTargetSize(self: Context, target_handle: OffscreenTarget.Handle) !math.Size2Du {
-    return try self.vtab.offscreenTargetSize(self.ctx, target_handle);
+    return self.vtab.offscreenTargetSize(self.ctx, target_handle) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn offscreenTargetFormat(self: Context, target_handle: OffscreenTarget.Handle) !Format {
-    return try self.vtab.offscreenTargetFormat(self.ctx, target_handle);
+    return self.vtab.offscreenTargetFormat(self.ctx, target_handle) catch |err| return boundary.receive(Error, err);
 }
 
 pub const VTab = struct {
     limits: *const fn (*anyopaque) Limits,
-    surfaceSize: *const fn (*anyopaque, Surface.Handle) anyerror!math.Size2Du,
-    surfaceFormat: *const fn (*anyopaque, Surface.Handle) anyerror!Format.Color,
-    createStaticBuffer: *const fn (*anyopaque, Buffer.Binding, usize) anyerror!Buffer.Handle,
-    createDynamicBuffer: *const fn (*anyopaque, Buffer.Binding, usize) anyerror!Buffer.Handle,
-    gpuAddress: *const fn (*anyopaque, Buffer.Handle) anyerror!u64,
-    beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
-    endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
+    surfaceSize: *const fn (*anyopaque, Surface.Handle) Error!math.Size2Du,
+    surfaceFormat: *const fn (*anyopaque, Surface.Handle) Error!Format.Color,
+    createStaticBuffer: *const fn (*anyopaque, Buffer.Binding, usize) Error!Buffer.Handle,
+    createDynamicBuffer: *const fn (*anyopaque, Buffer.Binding, usize) Error!Buffer.Handle,
+    gpuAddress: *const fn (*anyopaque, Buffer.Handle) Error!u64,
+    beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) Error!Buffer.WriteDesc,
+    endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) Error!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
     destroyBuffer: *const fn (*anyopaque, Buffer.Handle) void,
-    createReadbackBuffer: *const fn (*anyopaque, usize) anyerror!Buffer.Handle,
-    readbackBytes: *const fn (*anyopaque, Buffer.Handle) anyerror![]const u8,
-    createTexture: *const fn (*anyopaque, Texture.Desc) anyerror!Texture.Handle,
-    beginTextureWrite: *const fn (*anyopaque, Texture.Handle, Texture.UploadDesc) anyerror!Texture.WriteDesc,
-    endTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) anyerror!void,
+    createReadbackBuffer: *const fn (*anyopaque, usize) Error!Buffer.Handle,
+    readbackBytes: *const fn (*anyopaque, Buffer.Handle) Error![]const u8,
+    createTexture: *const fn (*anyopaque, Texture.Desc) Error!Texture.Handle,
+    beginTextureWrite: *const fn (*anyopaque, Texture.Handle, Texture.UploadDesc) Error!Texture.WriteDesc,
+    endTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) Error!void,
     cancelTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) void,
-    textureIndex: *const fn (*anyopaque, Texture.Handle) anyerror!u32,
+    textureIndex: *const fn (*anyopaque, Texture.Handle) Error!u32,
     destroyTexture: *const fn (*anyopaque, Texture.Handle) void,
-    createSampler: *const fn (*anyopaque, Sampler.Desc) anyerror!Sampler.Handle,
-    samplerIndex: *const fn (*anyopaque, Sampler.Handle) anyerror!u32,
+    createSampler: *const fn (*anyopaque, Sampler.Desc) Error!Sampler.Handle,
+    samplerIndex: *const fn (*anyopaque, Sampler.Handle) Error!u32,
     destroySampler: *const fn (*anyopaque, Sampler.Handle) void,
-    createShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutDesc) anyerror!ShaderData.LayoutHandle,
+    createShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutDesc) Error!ShaderData.LayoutHandle,
     destroyShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutHandle) void,
-    createShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolDesc) anyerror!ShaderData.SetPoolHandle,
+    createShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolDesc) Error!ShaderData.SetPoolHandle,
     destroyShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle) void,
-    allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!ShaderData.SetHandle,
-    writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
+    allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) Error!ShaderData.SetHandle,
+    writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) Error!void,
     freeShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle) void,
-    createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Desc) anyerror!PipelineLayout.Handle,
+    createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Desc) Error!PipelineLayout.Handle,
     destroyPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle) void,
-    createGraphicsPipeline: *const fn (*anyopaque, Pipeline.GraphicsDesc) anyerror!Pipeline.Handle,
+    createGraphicsPipeline: *const fn (*anyopaque, Pipeline.GraphicsDesc) Error!Pipeline.Handle,
     destroyPipeline: *const fn (*anyopaque, Pipeline.Handle) void,
-    createOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Desc) anyerror!OffscreenTarget.Handle,
+    createOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Desc) Error!OffscreenTarget.Handle,
     destroyOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Handle) void,
-    offscreenTargetSize: *const fn (*anyopaque, OffscreenTarget.Handle) anyerror!math.Size2Du,
-    offscreenTargetFormat: *const fn (*anyopaque, OffscreenTarget.Handle) anyerror!Format,
-    flushUploads: *const fn (*anyopaque) anyerror!void,
+    offscreenTargetSize: *const fn (*anyopaque, OffscreenTarget.Handle) Error!math.Size2Du,
+    offscreenTargetFormat: *const fn (*anyopaque, OffscreenTarget.Handle) Error!Format,
+    flushUploads: *const fn (*anyopaque) Error!void,
     pendingUploadTicket: *const fn (*anyopaque) u64,
-    completedUploads: *const fn (*anyopaque) anyerror!u64,
+    completedUploads: *const fn (*anyopaque) Error!u64,
 };

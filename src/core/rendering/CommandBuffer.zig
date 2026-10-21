@@ -7,13 +7,38 @@ const PipelineLayout = Gpu.PipelineLayout;
 const ShaderData = Gpu.ShaderData;
 const RenderPass = @import("render_pass.zig");
 
+const boundary = @import("../boundary/boundary.zig");
+
 const CommandBuffer = @This();
+
+/// What recording can fail with: the device's errors, and the recorder's own. One set, so an error
+/// crosses a binary boundary by name (`core.boundary`).
+pub const Error = Gpu.Context.Error || error{
+    FailedToAcquireAttachment,
+    FrameAlreadyActive,
+    NoActiveFrame,
+    InvalidRenderPassSize,
+    InvalidScissor,
+    NoActiveRenderPass,
+    RenderPassAlreadyActive,
+    RenderPassStillActive,
+    NotAColorAttachment,
+    NotADepthStencilAttachment,
+    TargetIsBothAttachmentAndSampled,
+    OffscreenTargetNeverRendered,
+    OffscreenTargetNotReadable,
+    OffscreenTargetNotSampled,
+    ReadbackBufferTooSmall,
+    ShaderConstantsRangeNotFound,
+    BufferIsNotHostVisible,
+    PipelineNotFound,
+};
 
 ctx: *anyopaque,
 vtab: *const VTab,
 
 pub fn beginRenderPass(self: CommandBuffer, desc: RenderPass.Desc) !void {
-    try self.vtab.beginRenderPass(self.ctx, desc);
+    self.vtab.beginRenderPass(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn endRenderPass(self: CommandBuffer) void {
@@ -21,15 +46,15 @@ pub fn endRenderPass(self: CommandBuffer) void {
 }
 
 pub fn bindPipeline(self: CommandBuffer, pipeline: Pipeline.Handle) !void {
-    try self.vtab.bindPipeline(self.ctx, pipeline);
+    self.vtab.bindPipeline(self.ctx, pipeline) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn bindVertexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64) !void {
-    try self.vtab.bindVertexBuffer(self.ctx, buffer, offset);
+    self.vtab.bindVertexBuffer(self.ctx, buffer, offset) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn bindIndexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, index_type: IndexType) !void {
-    try self.vtab.bindIndexBuffer(self.ctx, buffer, offset, index_type);
+    self.vtab.bindIndexBuffer(self.ctx, buffer, offset, index_type) catch |err| return boundary.receive(Error, err);
 }
 
 /// Bind one of the pipeline layout's own sets. `slot` is its set number: 1 for the first of
@@ -37,7 +62,7 @@ pub fn bindIndexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, 
 /// comes with the pipeline.
 pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: u32, set: ShaderData.SetHandle) !void {
     if (slot == 0) return error.SetZeroIsTheGlobalTables;
-    try self.vtab.bindShaderData(self.ctx, layout, slot, set);
+    self.vtab.bindShaderData(self.ctx, layout, slot, set) catch |err| return boundary.receive(Error, err);
 }
 
 /// The bindless table element naming `target`'s image for the frame being recorded.
@@ -51,7 +76,7 @@ pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: 
 /// `beginBufferWrite` does. The addition is done in the backend, so the caller never sees a slot
 /// number and the frame depth stays invisible.
 pub fn offscreenTextureIndex(self: CommandBuffer, target: Gpu.OffscreenTarget.Handle) !u32 {
-    return try self.vtab.offscreenTextureIndex(self.ctx, target);
+    return self.vtab.offscreenTextureIndex(self.ctx, target) catch |err| return boundary.receive(Error, err);
 }
 
 /// The address of `buffer`'s allocation for the frame being recorded, for a shader to read through a
@@ -66,7 +91,7 @@ pub fn offscreenTextureIndex(self: CommandBuffer, target: Gpu.OffscreenTarget.Ha
 ///
 /// Only `.storage` buffers are addressable (`error.BufferNotAddressable`).
 pub fn gpuAddress(self: CommandBuffer, buffer: Buffer.Handle) !u64 {
-    return try self.vtab.gpuAddress(self.ctx, buffer);
+    return self.vtab.gpuAddress(self.ctx, buffer) catch |err| return boundary.receive(Error, err);
 }
 
 /// Lives here rather than on `Context` for the same reason `offscreenTextureIndex` does: a dynamic
@@ -78,11 +103,11 @@ pub fn gpuAddress(self: CommandBuffer, buffer: Buffer.Handle) !u64 {
 /// Static buffers go the other way: they are written through `Context.uploadBufferSlice`, on the
 /// transfer queue, deliberately not tied to a frame at all.
 pub fn beginBufferWrite(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, size: usize) !Buffer.WriteDesc {
-    return try self.vtab.beginBufferWrite(self.ctx, buffer, offset, size);
+    return self.vtab.beginBufferWrite(self.ctx, buffer, offset, size) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn endBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) !void {
-    try self.vtab.endBufferWrite(self.ctx, write);
+    self.vtab.endBufferWrite(self.ctx, write) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn cancelBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) void {
@@ -98,7 +123,7 @@ pub fn cancelBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) void {
 /// Here rather than on `Context` for the reason `offscreenTextureIndex` is: a target is one image per
 /// frame slot, and only the recorder knows which one this frame drew into.
 pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTarget.Handle, buffer: Buffer.Handle) !void {
-    try self.vtab.copyOffscreenTargetToBuffer(self.ctx, target, buffer);
+    self.vtab.copyOffscreenTargetToBuffer(self.ctx, target, buffer) catch |err| return boundary.receive(Error, err);
 }
 
 /// Restrict the draws that follow to `rect`, in pixels from the attachment's top-left, until the next
@@ -109,38 +134,38 @@ pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTar
 /// `error.InvalidScissor` rather than clamped — a caller computing one has a bug worth seeing — but
 /// a rect extending past the attachment is legal and simply clips there.
 pub fn setScissor(self: CommandBuffer, rect: math.Recti) !void {
-    try self.vtab.setScissor(self.ctx, rect);
+    self.vtab.setScissor(self.ctx, rect) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn setShaderConstants(self: CommandBuffer, layout: PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
-    try self.vtab.setShaderConstants(self.ctx, layout, offset, bytes);
+    self.vtab.setShaderConstants(self.ctx, layout, offset, bytes) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn draw(self: CommandBuffer, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) !void {
-    try self.vtab.draw(self.ctx, vertex_count, instance_count, first_vertex, first_instance);
+    self.vtab.draw(self.ctx, vertex_count, instance_count, first_vertex, first_instance) catch |err| return boundary.receive(Error, err);
 }
 
 pub fn drawIndexed(self: CommandBuffer, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) !void {
-    try self.vtab.drawIndexed(self.ctx, index_count, instance_count, first_index, vertex_offset, first_instance);
+    self.vtab.drawIndexed(self.ctx, index_count, instance_count, first_index, vertex_offset, first_instance) catch |err| return boundary.receive(Error, err);
 }
 
 pub const VTab = struct {
-    beginRenderPass: *const fn (*anyopaque, RenderPass.Desc) anyerror!void,
+    beginRenderPass: *const fn (*anyopaque, RenderPass.Desc) Error!void,
     endRenderPass: *const fn (*anyopaque) void,
-    bindPipeline: *const fn (*anyopaque, Pipeline.Handle) anyerror!void,
-    bindVertexBuffer: *const fn (*anyopaque, Buffer.Handle, u64) anyerror!void,
-    bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) anyerror!void,
-    bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) anyerror!void,
-    offscreenTextureIndex: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle) anyerror!u32,
-    gpuAddress: *const fn (*anyopaque, Buffer.Handle) anyerror!u64,
-    beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
-    endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
+    bindPipeline: *const fn (*anyopaque, Pipeline.Handle) Error!void,
+    bindVertexBuffer: *const fn (*anyopaque, Buffer.Handle, u64) Error!void,
+    bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) Error!void,
+    bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) Error!void,
+    offscreenTextureIndex: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle) Error!u32,
+    gpuAddress: *const fn (*anyopaque, Buffer.Handle) Error!u64,
+    beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) Error!Buffer.WriteDesc,
+    endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) Error!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
-    copyOffscreenTargetToBuffer: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle, Buffer.Handle) anyerror!void,
-    setScissor: *const fn (*anyopaque, math.Recti) anyerror!void,
-    setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) anyerror!void,
-    draw: *const fn (*anyopaque, u32, u32, u32, u32) anyerror!void,
-    drawIndexed: *const fn (*anyopaque, u32, u32, u32, i32, u32) anyerror!void,
+    copyOffscreenTargetToBuffer: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle, Buffer.Handle) Error!void,
+    setScissor: *const fn (*anyopaque, math.Recti) Error!void,
+    setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) Error!void,
+    draw: *const fn (*anyopaque, u32, u32, u32, u32) Error!void,
+    drawIndexed: *const fn (*anyopaque, u32, u32, u32, i32, u32) Error!void,
 };
 
 pub const IndexType = enum {

@@ -44,7 +44,8 @@ surface.
   - **`math`, `utils`**: vectors, matrices, transforms and their composition, the one rotation, the
     grid, boxes, colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
-    sizes and mip chain sizes, the
+    sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
+    interface's set, the
     input fold's edges and focus rules; an app initialised where it lives, its declaration checked,
     each platform's settings directory;
   - **`engine`**: the sprite pass's draw order, quad packing and view culling, the camera and its
