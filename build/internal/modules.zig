@@ -61,6 +61,8 @@ pub const TestRoots = struct {
     /// `tests/assets/asset_set.zig`: the engine's `AssetSet` and scene format against the runtime's
     /// real asset manager — tests that cross modules, so neither module's own test root holds them.
     asset_set: *std.Build.Module,
+    /// `tests/windows/debug_info.zig`: `utils.pe` on a DLL cross-compiled for Windows here.
+    windows_debug_info: *std.Build.Module,
     /// `bench/physics.zig`, the physics benchmark's root.
     bench_physics: *std.Build.Module,
     /// Roots for the device-backed test steps. None links GLFW: the Vulkan backend names no window
@@ -306,6 +308,25 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .imports = &.{ asset_import, zigimg_import, .{ .name = "fixtures", .module = fixture_options.createModule() } },
         });
 
+        // A tiny Windows DLL, cross-compiled whatever the host is, so `utils.pe` is tested on what
+        // Zig's own linker writes. Debug, so it carries a CodeView record and a `.pdb`.
+        const windows_dll = b.addLibrary(.{
+            .name = "fixture",
+            .linkage = .dynamic,
+            .root_module = b.createModule(.{
+                .root_source_file = b.addWriteFiles().add("fixture.zig", "export fn add(a: i32, b: i32) i32 {\n    return a + b;\n}\n"),
+                .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows }),
+                .optimize = .Debug,
+            }),
+        });
+        const windows_debug_info_tests = b.createModule(.{
+            .root_source_file = b.path("tests/windows/debug_info.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{utils_import},
+        });
+        windows_debug_info_tests.addAnonymousImport("windows_dll_fixture", .{ .root_source_file = windows_dll.getEmittedBin() });
+
         const bench_physics = b.createModule(.{
             .root_source_file = b.path("bench/physics.zig"),
             .target = target,
@@ -323,6 +344,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .runtime = runtime_tests,
             .asset_pipeline = asset_pipeline_tests,
             .asset_set = asset_set_tests,
+            .windows_debug_info = windows_debug_info_tests,
             .bench_physics = bench_physics,
             .gpu = .{
                 .vulkan = vulkan_api,

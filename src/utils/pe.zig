@@ -1,0 +1,152 @@
+//! What a Windows image (a `.dll` or `.exe`, the PE format) says about its debug information: the
+//! `.pdb` file its CodeView record names. A debugger looks for that file by the recorded path first,
+//! then by its file name beside the image — so an image copied somewhere with its `.pdb` beside it
+//! finds the copy, provided the record names a bare file rather than a path back to the original.
+
+const std = @import("std");
+
+pub const Error = error{
+    /// Too short, or not starting with the `MZ` and `PE\0\0` signatures.
+    NotAnImage,
+    /// A header or the debug record points outside the file.
+    ImageTruncated,
+};
+
+/// The `.pdb` file name `image`'s CodeView record names, with the record changed in place to name that
+/// file alone when it held a path: a bare name, which a debugger finds beside the image. `null` when
+/// the image has no CodeView record. The returned name is in `image`.
+pub fn stripDebugInfoPath(image: []u8) Error!?[]const u8 {
+    const record = try findCodeViewRecord(image) orelse return null;
+    // `RSDS`, a 16-byte GUID, a 4-byte age, then the path, zero-terminated within the record.
+    if (record.len < 24 or !std.mem.eql(u8, record[0..4], "RSDS")) return null;
+    const field = record[24..];
+    const path = field[0 .. std.mem.indexOfScalar(u8, field, 0) orelse return Error.ImageTruncated];
+    const start = if (std.mem.lastIndexOfAny(u8, path, "\\/")) |separator| separator + 1 else 0;
+    if (start == 0) return path;
+    const name_len = path.len - start;
+    // Moved to the field's start and zero-padded: never longer than what it replaces.
+    std.mem.copyForwards(u8, field[0..name_len], path[start..]);
+    @memset(field[name_len..path.len], 0);
+    return field[0..name_len];
+}
+
+/// The bytes of `image`'s CodeView debug record, or `null` when it has none.
+fn findCodeViewRecord(image: []u8) Error!?[]u8 {
+    if (image.len < 0x40 or !std.mem.eql(u8, image[0..2], "MZ")) return Error.NotAnImage;
+    const pe = read(u32, image, 0x3c) catch return Error.NotAnImage;
+    if (pe + 24 > image.len or !std.mem.eql(u8, image[pe..][0..4], "PE\x00\x00")) return Error.NotAnImage;
+    const section_count = try read(u16, image, pe + 6);
+    const optional_size = try read(u16, image, pe + 20);
+    const optional = pe + 24;
+    // PE32+ (64-bit) and PE32 put the data directories at different offsets.
+    const directories: usize = switch (try read(u16, image, optional)) {
+        0x20b => optional + 112,
+        0x10b => optional + 96,
+        else => return Error.NotAnImage,
+    };
+    const debug_directory = 6;
+    const debug_rva = try read(u32, image, directories + debug_directory * 8);
+    const debug_size = try read(u32, image, directories + debug_directory * 8 + 4);
+    if (debug_rva == 0 or debug_size == 0) return null;
+    const sections = optional + optional_size;
+    const debug_offset = try findFileOffset(image, sections, section_count, debug_rva) orelse return Error.ImageTruncated;
+
+    const entry_size = 28;
+    const codeview = 2;
+    var entry: usize = 0;
+    while (entry < debug_size / entry_size) : (entry += 1) {
+        const at = debug_offset + entry * entry_size;
+        if (try read(u32, image, at + 12) != codeview) continue;
+        const size = try read(u32, image, at + 16);
+        const offset = try read(u32, image, at + 24);
+        if (@as(usize, offset) + size > image.len) return Error.ImageTruncated;
+        return image[offset..][0..size];
+    }
+    return null;
+}
+
+/// Where in the file the section holding `rva` has it.
+fn findFileOffset(image: []const u8, sections: usize, count: u16, rva: u32) Error!?usize {
+    for (0..count) |index| {
+        const header = sections + index * 40;
+        const virtual_size = try read(u32, image, header + 8);
+        const virtual_address = try read(u32, image, header + 12);
+        const raw_size = try read(u32, image, header + 16);
+        const raw_offset = try read(u32, image, header + 20);
+        if (rva >= virtual_address and rva < virtual_address + @max(virtual_size, raw_size)) {
+            return @as(usize, raw_offset) + (rva - virtual_address);
+        }
+    }
+    return null;
+}
+
+fn read(comptime T: type, image: []const u8, offset: usize) Error!T {
+    if (offset + @sizeOf(T) > image.len) return Error.ImageTruncated;
+    return std.mem.readInt(T, image[offset..][0..@sizeOf(T)], .little);
+}
+
+/// A minimal PE32+ image: the headers, one section, a debug directory of one CodeView entry naming
+/// `path` in a field of `field_len` bytes. What Zig's own DLLs carry, made by hand so a test can choose
+/// the path.
+fn testImage(comptime field_len: usize, path: []const u8) [0x400]u8 {
+    var image: [0x400]u8 = @splat(0);
+    image[0] = 'M';
+    image[1] = 'Z';
+    const pe = 0x80;
+    std.mem.writeInt(u32, image[0x3c..][0..4], pe, .little);
+    @memcpy(image[pe..][0..4], "PE\x00\x00");
+    std.mem.writeInt(u16, image[pe + 6 ..][0..2], 1, .little); // one section
+    const optional_size = 240;
+    std.mem.writeInt(u16, image[pe + 20 ..][0..2], optional_size, .little);
+    const optional = pe + 24;
+    std.mem.writeInt(u16, image[optional..][0..2], 0x20b, .little);
+    // The debug directory: RVA 0x1000, one entry.
+    std.mem.writeInt(u32, image[optional + 112 + 6 * 8 ..][0..4], 0x1000, .little);
+    std.mem.writeInt(u32, image[optional + 112 + 6 * 8 + 4 ..][0..4], 28, .little);
+    // The section: RVA 0x1000 at file offset 0x200.
+    const section = optional + optional_size;
+    std.mem.writeInt(u32, image[section + 8 ..][0..4], 0x100, .little);
+    std.mem.writeInt(u32, image[section + 12 ..][0..4], 0x1000, .little);
+    std.mem.writeInt(u32, image[section + 16 ..][0..4], 0x100, .little);
+    std.mem.writeInt(u32, image[section + 20 ..][0..4], 0x200, .little);
+    // The entry: CodeView, its record at file offset 0x300.
+    const entry = 0x200;
+    std.mem.writeInt(u32, image[entry + 12 ..][0..4], 2, .little);
+    std.mem.writeInt(u32, image[entry + 16 ..][0..4], 24 + field_len, .little);
+    std.mem.writeInt(u32, image[entry + 24 ..][0..4], 0x300, .little);
+    @memcpy(image[0x300..][0..4], "RSDS");
+    @memset(image[0x304..][0..16], 0xab); // the GUID
+    std.mem.writeInt(u32, image[0x314..][0..4], 7, .little); // the age
+    @memcpy(image[0x318..][0..path.len], path);
+    return image;
+}
+
+test "a recorded path is cut to its file name, in place, the GUID and age untouched" {
+    var image = testImage(64, "C:\\build\\zig-out\\bin\\Game.pdb");
+    const before = image;
+    const name = (try stripDebugInfoPath(&image)).?;
+    try std.testing.expectEqualStrings("Game.pdb", name);
+    // The record now names the bare file, zero-padded to the old path's end.
+    try std.testing.expectEqualStrings("Game.pdb", std.mem.sliceTo(image[0x318..], 0));
+    try std.testing.expect(std.mem.allEqual(u8, image[0x318 + 8 .. 0x318 + 64], 0));
+    // Every other byte is as it was: the signature, the GUID, the age, the headers.
+    try std.testing.expectEqualSlices(u8, before[0..0x318], image[0..0x318]);
+    try std.testing.expectEqualSlices(u8, before[0x318 + 64 ..], image[0x318 + 64 ..]);
+}
+
+test "a bare file name is left as it is, and either separator counts" {
+    var bare = testImage(16, "Game.pdb");
+    const before = bare;
+    try std.testing.expectEqualStrings("Game.pdb", (try stripDebugInfoPath(&bare)).?);
+    try std.testing.expectEqualSlices(u8, &before, &bare);
+    var forward = testImage(32, "/out/bin/Game.pdb");
+    try std.testing.expectEqualStrings("Game.pdb", (try stripDebugInfoPath(&forward)).?);
+}
+
+test "what is not an image is refused, and an image without debug info names nothing" {
+    var text: [0x100]u8 = @splat(0x78);
+    try std.testing.expectError(Error.NotAnImage, stripDebugInfoPath(&text));
+    var image = testImage(16, "Game.pdb");
+    @memset(image[0x80 + 24 + 112 + 6 * 8 ..][0..8], 0);
+    try std.testing.expectEqual(null, try stripDebugInfoPath(&image));
+}

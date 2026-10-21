@@ -30,6 +30,8 @@ pub const DynamicLibrary = @import("DynamicLibrary.zig");
 /// An allocator over another that remembers what it handed out, so its owner can count what is left
 /// and free it all at once — memory lent to code whose life the owner ends.
 pub const TrackingAllocator = @import("TrackingAllocator.zig");
+/// What a Windows image says about its debug information: the `.pdb` its CodeView record names.
+pub const pe = @import("pe.zig");
 /// A time step as fractional seconds, for per-second rates. See `time.zig`.
 pub const time = @import("time.zig");
 
@@ -43,4 +45,5 @@ test {
     _ = @import("distinct_int.zig");
     _ = @import("DynamicLibrary.zig");
     _ = @import("TrackingAllocator.zig");
+    _ = @import("pe.zig");
 }

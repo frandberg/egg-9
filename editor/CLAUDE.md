@@ -138,9 +138,16 @@ The editor plays its game from the project's `game-library` (`application.librar
 `build/CLAUDE.md`), installed beside it, so a change to the game's code needs no new editor.
 `GameLibrary` loads it:
 
-- **from a copy under a fresh name** (in `.loaded/` beside it), since macOS hands back the library it
-  already has open for a path, however the file changed; the copy is deleted on unload, and stale ones
-  from a crashed editor at start;
+- **from a copy in a directory of its own** (`.loaded/<n>/` beside it, the file's own name), since
+  macOS and Linux hand back the library they already have open for a path, however the file changed,
+  and Windows locks a loaded DLL against the next build. The directory is deleted on unload, and stale
+  ones from a crashed editor at start;
+- **with its debug info beside it, on Windows**: the `.pdb` the DLL names is copied into the same
+  directory, and the copy's record of it cut to the bare file name (`utils.pe.stripDebugInfoPath`), so
+  a debugger finds the copy beside the DLL and never holds the built `.pdb` open against the next
+  build. Not a unique `.pdb` name per load: Zig records the bare name in a field exactly its size, so a
+  longer name would not fit, and a directory per load needs no new name. Checked on the bytes of a DLL
+  Zig cross-compiles for Windows (`tests/windows/`); a debugger attaching on Windows is not yet tried;
 - **refused unless its fingerprint is the editor's** — the same compiler, target, mode and engine
   sources — with both named in the log and the reason in the status line; within one fingerprint,
   Zig's layouts are trusted to match;

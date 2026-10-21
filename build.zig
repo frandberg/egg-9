@@ -165,6 +165,8 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     // The engine's `AssetSet` and scene format against the runtime's real asset manager: tests that
     // cross modules, under `tests/` (root `CLAUDE.md`, Testing).
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.asset_set })).step);
+    // `utils.pe` on a DLL cross-compiled for Windows: what a game library built there carries.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.windows_debug_info })).step);
 
     // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.

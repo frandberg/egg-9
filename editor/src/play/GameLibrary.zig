@@ -2,9 +2,13 @@
 //! Play plays, and what the editor reloads when the game's code is rebuilt — so the editor stays open
 //! while the game is edited.
 //!
-//! **Loaded from a copy under a fresh name.** macOS hands back the library it already has open for a
-//! path, however the file under it changed, so each load copies the built library to a name of its own
-//! in `.loaded/` beside it, and the copy is deleted when it is unloaded.
+//! **Loaded from a copy in a directory of its own.** macOS and Linux hand back the library they already
+//! have open for a path, however the file under it changed, and Windows locks a loaded DLL against the
+//! next build: so each load copies the built library into a fresh directory, `.loaded/<n>/`, beside it,
+//! under its own name, and the directory is deleted when it is unloaded. On Windows the `.pdb` the DLL
+//! names goes into the same directory, and the DLL's record of it is cut to the bare file name
+//! (`utils.pe`), so a debugger finds the copy beside the DLL and never holds the built `.pdb` open
+//! against the next build.
 //!
 //! **Refused unless built as the editor was** — the same compiler, target, mode and engine sources, by
 //! the fingerprint each carries (`build/CLAUDE.md`). Within one fingerprint, Zig's layouts are trusted
@@ -15,6 +19,7 @@
 //! error names, its `GameApi` — live in the library: no pointer into it may outlive play.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const engine = @import("egg-9");
 const application = @import("application");
 
@@ -26,20 +31,22 @@ const GameLibrary = @This();
 
 library: engine.utils.DynamicLibrary,
 api: *const GameApi,
-/// The copy loaded, deleted when unloaded. Owned.
-copy: []u8,
+/// The directory holding the copy loaded, deleted when unloaded. Owned.
+directory: []u8,
 
 /// The library built at `path`, loaded from a fresh copy beside it, checked and installed.
 pub fn load(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !GameLibrary {
     const cwd = std.Io.Dir.cwd();
     cwd.access(io, path, .{}) catch return error.LibraryNotBuilt;
-    const directory = try std.fs.path.join(allocator, &.{ std.fs.path.dirname(path) orelse ".", ".loaded" });
-    defer allocator.free(directory);
+    const built_directory = std.fs.path.dirname(path) orelse ".";
+    const directory = try std.fmt.allocPrint(allocator, "{s}/.loaded/{d}", .{ built_directory, std.Io.Clock.real.now(io).nanoseconds });
+    errdefer allocator.free(directory);
     try cwd.createDirPath(io, directory);
-    const copy = try std.fmt.allocPrint(allocator, "{s}/{d}-{s}", .{ directory, std.Io.Clock.real.now(io).nanoseconds, std.fs.path.basename(path) });
-    errdefer allocator.free(copy);
+    errdefer cwd.deleteTree(io, directory) catch {};
+    const copy = try std.fs.path.join(allocator, &.{ directory, std.fs.path.basename(path) });
+    defer allocator.free(copy);
     try cwd.copyFile(path, cwd, copy, io, .{});
-    errdefer cwd.deleteFile(io, copy) catch {};
+    if (builtin.os.tag == .windows) copyDebugInfo(allocator, io, built_directory, directory, copy);
 
     var library = try engine.utils.DynamicLibrary.open(allocator, copy);
     errdefer library.close();
@@ -50,14 +57,34 @@ pub fn load(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !GameLib
         return error.FingerprintMismatch;
     }
     api.install(&host);
-    return .{ .library = library, .api = api, .copy = copy };
+    return .{ .library = library, .api = api, .directory = directory };
 }
 
-/// Close the library and delete its copy. Only once the game has stopped: its code is gone after.
+/// The `.pdb` the copied DLL at `copy` names, copied from beside the built DLL into `directory`, and
+/// the copy's record of it cut to the bare name. Without it the game still loads and runs; a debugger
+/// then has no symbols for it, so a failure is a warning.
+fn copyDebugInfo(allocator: std.mem.Allocator, io: std.Io, built_directory: []const u8, directory: []const u8, copy: []const u8) void {
+    const cwd = std.Io.Dir.cwd();
+    const image = cwd.readFileAlloc(io, copy, allocator, .limited(1 << 30)) catch |err| return log.warn("cannot read {s} for its debug info: {t}", .{ copy, err });
+    defer allocator.free(image);
+    const original = allocator.dupe(u8, image) catch return;
+    defer allocator.free(original);
+    const name = (engine.utils.pe.stripDebugInfoPath(image) catch |err| return log.warn("{s}: {t}; its debug info is not copied", .{ copy, err })) orelse return;
+    if (!std.mem.eql(u8, original, image)) {
+        cwd.writeFile(io, .{ .sub_path = copy, .data = image }) catch |err| return log.warn("cannot rewrite {s}: {t}", .{ copy, err });
+    }
+    const from = std.fs.path.join(allocator, &.{ built_directory, name }) catch return;
+    defer allocator.free(from);
+    const to = std.fs.path.join(allocator, &.{ directory, name }) catch return;
+    defer allocator.free(to);
+    cwd.copyFile(from, cwd, to, io, .{}) catch |err| log.warn("cannot copy {s} beside the loaded game: {t}; no symbols for it", .{ from, err });
+}
+
+/// Close the library and delete its directory. Only once the game has stopped: its code is gone after.
 pub fn unload(self: *GameLibrary, allocator: std.mem.Allocator, io: std.Io) void {
     self.library.close();
-    std.Io.Dir.cwd().deleteFile(io, self.copy) catch |err| log.warn("cannot delete {s}: {t}", .{ self.copy, err });
-    allocator.free(self.copy);
+    std.Io.Dir.cwd().deleteTree(io, self.directory) catch |err| log.warn("cannot delete {s}: {t}", .{ self.directory, err });
+    allocator.free(self.directory);
     self.* = undefined;
 }
 
