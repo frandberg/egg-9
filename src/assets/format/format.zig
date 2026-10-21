@@ -25,6 +25,8 @@ pub const font = @import("font.zig");
 pub const FontLayout = @import("FontLayout.zig");
 /// What every packed page shares — an atlas's and a font's.
 pub const pages = @import("pages.zig");
+/// A project's description, its `project.zon`, and where its build installs its game.
+pub const Project = @import("Project.zig");
 
 /// The generated manifest's filename, beside the artifacts it names. See `artifact_path.zig`.
 pub const manifest_file_name = artifact_path.manifest_file_name;
@@ -56,4 +58,5 @@ test {
     _ = @import("font.zig");
     _ = @import("FontLayout.zig");
     _ = @import("pages.zig");
+    _ = @import("Project.zig");
 }

@@ -30,21 +30,9 @@ const App = @import("../app/App.zig");
 const asset_pipeline = @import("../assets/assets.zig");
 const editor_build = @import("../../editor/build.zig");
 
-/// What a project is: its `project.zon`. Paths are relative to the project's root.
-pub const Description = struct {
-    /// The game's name: its executable, its macOS bundle, and its editor's ("<name> Editor").
-    name: []const u8,
-    /// Reverse-DNS, unique to the game: the macOS bundle's, and its editor's with `.editor` after.
-    bundle_identifier: []const u8,
-    /// The registry, whose directory every asset path is relative to.
-    registry: []const u8 = "assets/registry.json",
-    /// The scene the editor opens the first time.
-    first_scene: []const u8 = "assets/scenes/main.json",
-    /// The game's module: exports `Game`, an app (`src/application/CLAUDE.md`).
-    game: []const u8 = "src/game/root.zig",
-    /// The program: the game on its platform, `app_desc` for the runtime.
-    program: []const u8 = "src/root.zig",
-};
+/// What a project is: its `project.zon` (`src/assets/format/Project.zig`, which the editor reads too).
+/// Paths are relative to the project's root.
+pub const Description = @import("../../src/assets/format/Project.zig");
 
 /// The engine a project is built on: whose builder holds its modules, and its build tools.
 pub const Engine = struct {

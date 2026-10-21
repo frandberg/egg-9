@@ -205,6 +205,16 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     from TexturePacker's own example, where a rotated frame's `frame` matches its
     `spriteSourceSize` rather than being transposed. Both halves are pinned by tests.
 
+## Projects
+
+- **A project's `project.zon` has one type, `format/Project.zig`**, which the build reads as
+  `@import("project.zon")` (`build/project/project.zig`'s `Description`) and the editor parses at run
+  time (`Project.parse`, through `std.zon`). It is a format, pure `std` like the rest of `format/`, so
+  the build script can import it by path. **Where the build installs a project's game is answered here
+  too** (`findInstalled`: the install step, the executable and the game library, per platform), since
+  a tool running the project's build must find what `egg9.project.add` put where, and two statements
+  of it would drift.
+
 ## The registry
 
 - `Registry.zig` — `Registry`/`Registry.Entry`, the one definition of what a registry entry is.

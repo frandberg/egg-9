@@ -27,6 +27,8 @@ pub const font = format.font;
 pub const FontLayout = format.FontLayout;
 /// What every packed page shares — an atlas's and a font's.
 pub const pages = format.pages;
+/// A project's description, its `project.zon`, read by the build and by the editor.
+pub const Project = format.Project;
 
 pub const manifest_file_name = format.manifest_file_name;
 pub const max_source_bytes = format.max_source_bytes;
