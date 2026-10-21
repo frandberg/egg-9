@@ -76,8 +76,8 @@ pub const Desc = struct {
     pub const Merged = struct {
         /// Its TrueType or OpenType bytes, copied as `Font.ttf`'s are.
         ttf: []const u8,
-        /// The codepoints taken from it, first to last — an icon font's private-use range — so it can
-        /// never replace a glyph the text font has.
+        /// The codepoints taken from it, first to last — an icon font's private-use range. The text
+        /// font's own glyphs there are left out, since the font added first wins where both have one.
         first: u21,
         last: u21,
         /// Moved down by this fraction of the size: an icon font's em box seldom sits on the text's
@@ -263,9 +263,14 @@ fn scaledStyle(base: ig.Style, factor: f32) ig.Style {
 }
 
 fn loadFont(self: *Gui, font: Desc.Font) !void {
-    try addFont(font.ttf, font.size, null);
-    const merged = font.merged orelse return;
+    const merged = font.merged orelse return addFont(font.ttf, font.size, null);
     self.merged_ranges = .{ merged.first, merged.last, 0 };
+    // The text font's own glyphs in the range are left out, so the merged font's are the ones drawn:
+    // where both have one, the font added first wins, and Inter keeps hundreds of stylistic alternates
+    // in the private-use area an icon font uses — a plus drew as an alternate of some letter.
+    var text = defaultFontConfig();
+    text.glyph_exclude_ranges = &self.merged_ranges;
+    try addFont(font.ttf, font.size, &text);
     var config = defaultFontConfig();
     config.merge_mode = true;
     config.glyph_ranges = &self.merged_ranges;

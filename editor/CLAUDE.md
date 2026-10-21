@@ -20,9 +20,9 @@ integration's rules.
     drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings;
   - `play/PlaySession(Game, host)` — the game playing the scene, paused or stepped, with what it is
     lent: its canvases and the scene served to it (`ServedScene`), held together as one `Playing`;
-  - `panels/` — `hierarchy.show(*Document)`, `Inspector` with its widgets, `Log`, and the Assets panel
-    (`AssetBrowser`), each owning its own state (the sprite filter; the log's lines and its debug
-    toggle);
+  - `panels/` — the `Hierarchy` tree, `Inspector` with its widgets, `Log`, and the Assets panel
+    (`AssetBrowser`), each owning its own state (which rows are closed and a rename under way; the
+    sprite filter; the log's lines and its debug toggle);
   - `ui/` — the UI over every part, and so the only code that takes `*Application`: `Commands`, every
     action the editor offers with its state each frame (below); `Palette`, the command palette;
     `menus.zig`, the menu, the toolbar, the status bar and the confirm dialog, drawn from the commands.
@@ -207,6 +207,32 @@ its registry at run time instead of the build's, and is a listed next step.
   so every way the editor adds one gives it a free tag — "New" too, which made an untagged entity
   once. "Duplicate" copies every selected entity and "Delete" takes every selected entity, each with
   its descendants (below). A save refuses an untagged entity, and a parent naming nothing or a cycle.
+- **The Hierarchy is a tree (`panels/Hierarchy.zig`)**: each entity under its parent, with tree
+  lines, siblings in natural tag order (`crate_2` before `crate_10`, any case) — a list position
+  means nothing to the game, where depth decides what draws over what, so nothing is stored for it
+  and dragging only reparents. It was a flat list in uuid order, untagged entities shown by uuid.
+  - **Each row says what the entity is** by an icon — as drawn, so an instance's is its prefab's —
+    and a prefab's instances are blue. Rows are open unless closed; the closed ones are the panel's.
+    A primary picked elsewhere — the viewport, the palette — opens its ancestors and scrolls to it.
+  - **The filter** shows each entity whose tag holds the text, any case, with its ancestors dimmed.
+  - **Selecting is a list's**: click, Ctrl (Cmd) to toggle, Shift for the range over the rows as
+    shown; a click below the rows clears the selection.
+  - **A drag reparents**: rows dropped on a row become its children, on the space below the rows,
+    roots, each kept where it is on screen (`Document.reparent`); a selected row carries the whole
+    selection. An asset dropped on a row becomes a new child of it (`Document.addAsset`, the one way
+    an entity is made from a dropped asset, which the viewport uses too; `payload_kinds.acceptAsset`
+    the one reading of the drop).
+  - **Renaming retags** (double-click, F2, or the menu): the tag is the entity's name. Enter or a
+    click away commits; Escape cancels; an empty tag is refused and a taken one numbered past what is
+    taken, saying so.
+  - **Its right-click menu is the commands'** — New child, Rename, Duplicate, Delete, Move to the top,
+    Copy, Paste, Frame selection — enabled exactly as the menus are; right-clicking a row makes it the
+    selection unless it was in it.
+  - Checked by probes on the installed editor that read the UI back from the GPU (an offscreen copy of
+    the frame, since a screenshot needs a permission this machine lacks): the tree with the glows under
+    their coins, the filter, the menu. And by driven input: glow_1 dragged onto crate_1 went under it,
+    still at x = −5.5 in the world, one undo back; retagged to glow_2, which glow_2 has, it became
+    glow_4 with a message, one undo back. The natural order's test is inverted.
 - **Parents (`document/parenting.zig`)**: a child's transform is relative to its parent
   (`src/engine/CLAUDE.md`), so the editor works in two spaces. What is drawn, picked, outlined,
   framed, painted and dragged is in the world, through `Document.hierarchy` — the engine's
@@ -308,7 +334,7 @@ its registry at run time instead of the build's, and is a listed next step.
   - The 256 oldest steps are kept; checked by a scripted edit, delete and two undos whose scene saved
     byte-identical to the file on disk.
 - **Several entities can be selected (`document/Selection.zig`)**: an ordered set plus a *primary* — the last
-  picked — which the inspector shows and outlines more heavily. In the hierarchy a click selects one,
+  picked — which the inspector shows and outlines more heavily. In the Hierarchy a click selects one,
   Ctrl (Cmd) toggles one and Shift selects the range from the anchor, which stays put so the range can
   be extended again; in the viewport Shift adds and Ctrl/Cmd toggles, and a left drag past ImGui's
   threshold draws a box selecting every entity whose drawn centre it holds (any modifier adds to what
@@ -326,9 +352,11 @@ its registry at run time instead of the build's, and is a listed next step.
     font is merged for.
 - **The default layout is three columns** (`ui/layout.zig`): the Hierarchy on the left, the Viewport in
   the middle with the Assets and the Log tabbed under it, the Inspector on the right, with a toolbar
-  under the menu (play controls, the gizmo's handles, grid and snapping, colliders) and a status bar
-  along the bottom (the scene and whether it is saved, the entity count, play state, the last
-  message). Built with ImGui's DockBuilder (`ig.internal`) **only when no saved layout exists**: the
+  under the menu and a status bar along the bottom (the scene and whether it is saved, the entity
+  count, play state, the last message). The toolbar is commands' glyphs (`Commands.iconButton`) —
+  play, pause and step, the gizmo's handles and Local, grid and snap with the grid's step, colliders
+  and lighting, undo and redo, the palette — each named, with its key and purpose, on hover, and
+  pressed while it is on; Play shows Stop while the game plays. Menu items carry the same glyphs. Built with ImGui's DockBuilder (`ig.internal`) **only when no saved layout exists**: the
   user's own arrangement wins, and View → Reset layout rebuilds the default.
   - **The panels are declared once (`ui/panels.zig`)**: each one's title — also its window's id —
     where the default layout docks it, whether it can be closed and whether it comes in front in its

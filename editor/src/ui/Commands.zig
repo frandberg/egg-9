@@ -24,6 +24,7 @@ const builtin = @import("builtin");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
+const icons = @import("icons.zig");
 
 const ig = imgui.ig;
 
@@ -47,6 +48,8 @@ pub const Id = enum {
     select_all,
     frame_selection,
     new_entity,
+    new_child,
+    rename,
     unparent,
     play,
     pause,
@@ -92,6 +95,8 @@ pub const Chord = struct {
 /// What a command is, apart from the frame: its label, its keys, and the two rules (above).
 pub const Spec = struct {
     label: [:0]const u8,
+    /// Its glyph (`icons`), before its label in a menu and alone on a toolbar button.
+    icon: [:0]const u8 = "",
     /// Shown in menus; the first of `chords`.
     chords: []const Chord = &.{},
     /// Changes the scene, so it is off while the game plays.
@@ -106,33 +111,35 @@ pub const Spec = struct {
 
 pub fn spec(id: Id) Spec {
     return switch (id) {
-        .save => .{ .label = "Save", .chords = &.{.{ .key = .s, .ctrl = true }}, .keys_in_play = true, .keys_in_text = true },
-        .revert => .{ .label = "Revert", .edits = true, .tooltip = "Throw away the changes and reload the scene" },
-        .undo => .{ .label = "Undo", .chords = &.{.{ .key = .z, .ctrl = true }}, .edits = true },
-        .redo => .{ .label = "Redo", .chords = &.{ .{ .key = .z, .ctrl = true, .shift = true }, .{ .key = .y, .ctrl = true } }, .edits = true },
-        .cut => .{ .label = "Cut", .chords = &.{.{ .key = .x, .ctrl = true }}, .edits = true },
-        .copy => .{ .label = "Copy", .chords = &.{.{ .key = .c, .ctrl = true }} },
-        .paste => .{ .label = "Paste", .chords = &.{.{ .key = .v, .ctrl = true }}, .edits = true },
-        .duplicate => .{ .label = "Duplicate", .chords = &.{.{ .key = .d, .ctrl = true }}, .edits = true },
-        .delete => .{ .label = "Delete", .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true },
+        .save => .{ .label = "Save", .icon = icons.save, .chords = &.{.{ .key = .s, .ctrl = true }}, .keys_in_play = true, .keys_in_text = true },
+        .revert => .{ .label = "Revert", .icon = icons.revert, .edits = true, .tooltip = "Throw away the changes and reload the scene" },
+        .undo => .{ .label = "Undo", .icon = icons.undo, .chords = &.{.{ .key = .z, .ctrl = true }}, .edits = true },
+        .redo => .{ .label = "Redo", .icon = icons.redo, .chords = &.{ .{ .key = .z, .ctrl = true, .shift = true }, .{ .key = .y, .ctrl = true } }, .edits = true },
+        .cut => .{ .label = "Cut", .icon = icons.cut, .chords = &.{.{ .key = .x, .ctrl = true }}, .edits = true },
+        .copy => .{ .label = "Copy", .icon = icons.copy, .chords = &.{.{ .key = .c, .ctrl = true }} },
+        .paste => .{ .label = "Paste", .icon = icons.paste, .chords = &.{.{ .key = .v, .ctrl = true }}, .edits = true },
+        .duplicate => .{ .label = "Duplicate", .icon = icons.duplicate, .chords = &.{.{ .key = .d, .ctrl = true }}, .edits = true },
+        .delete => .{ .label = "Delete", .icon = icons.delete, .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true, .tooltip = "Delete the selection and everything under it" },
         .select_all => .{ .label = "Select all", .chords = &.{.{ .key = .a, .ctrl = true }} },
-        .frame_selection => .{ .label = "Frame selection", .chords = &.{.{ .key = .f }}, .tooltip = "Centre the view on the selection, zooming out until it fits" },
-        .new_entity => .{ .label = "New entity", .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true },
-        .unparent => .{ .label = "Move to the top", .edits = true, .tooltip = "Take the selection out of its parents, keeping it where it is" },
-        .play => .{ .label = "Play", .chords = &.{.{ .key = .f5 }}, .keys_in_play = true, .keys_in_text = true },
-        .pause => .{ .label = "Pause", .chords = &.{.{ .key = .f6 }}, .keys_in_play = true, .keys_in_text = true },
-        .step => .{ .label = "Step", .chords = &.{.{ .key = .f10 }}, .keys_in_play = true, .keys_in_text = true, .tooltip = "One update of the paused game" },
-        .move_tool => .{ .label = "Move", .chords = &.{.{ .key = .w }} },
-        .rotate_tool => .{ .label = "Rotate", .chords = &.{.{ .key = .e }} },
-        .scale_tool => .{ .label = "Scale", .chords = &.{.{ .key = .r }} },
-        .local_axes => .{ .label = "Local", .tooltip = "Move and turn along the entity's own axes rather than the world's" },
-        .grid => .{ .label = "Grid", .chords = &.{.{ .key = .g }} },
-        .snap => .{ .label = "Snap", .tooltip = "Moves land on the grid, turns on 15 degrees, stretches on 0.25. Hold Ctrl or Cmd to do the opposite." },
-        .colliders => .{ .label = "Colliders" },
-        .lighting => .{ .label = "Lighting", .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
-        .brush => .{ .label = "Tile brush", .chords = &.{.{ .key = .b }}, .tooltip = "Paint the selected tilemap" },
-        .command_palette => .{ .label = "Command palette", .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
-        .reset_layout => .{ .label = "Reset layout" },
+        .frame_selection => .{ .label = "Frame selection", .icon = icons.frame, .chords = &.{.{ .key = .f }}, .tooltip = "Centre the view on the selection, zooming out until it fits" },
+        .new_entity => .{ .label = "New entity", .icon = icons.add, .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true },
+        .new_child => .{ .label = "New child", .icon = icons.add, .edits = true, .tooltip = "A new entity under the selected one" },
+        .rename => .{ .label = "Rename", .icon = icons.tag, .chords = &.{.{ .key = .f2 }}, .edits = true, .tooltip = "Retag the selected entity: the name code finds it by" },
+        .unparent => .{ .label = "Move to the top", .icon = icons.unparent, .edits = true, .tooltip = "Take the selection out of its parents, keeping it where it is" },
+        .play => .{ .label = "Play", .icon = icons.play, .chords = &.{.{ .key = .f5 }}, .keys_in_play = true, .keys_in_text = true },
+        .pause => .{ .label = "Pause", .icon = icons.pause, .chords = &.{.{ .key = .f6 }}, .keys_in_play = true, .keys_in_text = true },
+        .step => .{ .label = "Step", .icon = icons.step, .chords = &.{.{ .key = .f10 }}, .keys_in_play = true, .keys_in_text = true, .tooltip = "One update of the paused game" },
+        .move_tool => .{ .label = "Move", .icon = icons.move, .chords = &.{.{ .key = .w }} },
+        .rotate_tool => .{ .label = "Rotate", .icon = icons.rotate, .chords = &.{.{ .key = .e }} },
+        .scale_tool => .{ .label = "Scale", .icon = icons.scale, .chords = &.{.{ .key = .r }} },
+        .local_axes => .{ .label = "Local", .icon = icons.local, .tooltip = "Move and turn along the entity's own axes rather than the world's" },
+        .grid => .{ .label = "Grid", .icon = icons.grid, .chords = &.{.{ .key = .g }} },
+        .snap => .{ .label = "Snap", .icon = icons.snap, .tooltip = "Moves land on the grid, turns on 15 degrees, stretches on 0.25. Hold Ctrl or Cmd to do the opposite." },
+        .colliders => .{ .label = "Colliders", .icon = icons.colliders },
+        .lighting => .{ .label = "Lighting", .icon = icons.lighting, .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
+        .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .tooltip = "Paint the selected tilemap" },
+        .command_palette => .{ .label = "Command palette", .icon = icons.palette, .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
+        .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
         .imgui_demo => .{ .label = "ImGui demo" },
     };
 }
@@ -174,8 +181,43 @@ pub fn menuItem(self: *Commands, id: Id) void {
     const state = self.states.get(id);
     var keys: [32]u8 = undefined;
     const shortcut: ?[*:0]const u8 = if (spec(id).chords.len > 0) spec(id).chords[0].format(&keys).ptr else null;
-    if (ig.menuItemEx(state.label, shortcut, state.checked orelse false, state.enabled)) self.ask(id);
+    var label: [64]u8 = undefined;
+    const text = std.fmt.bufPrintSentinel(&label, "{s}  {s}", .{ iconOf(id, state), state.label }, 0) catch state.label;
+    if (ig.menuItemEx(text, shortcut, state.checked orelse false, state.enabled)) self.ask(id);
     if (spec(id).tooltip) |tooltip| ig.setItemTooltip("%s", tooltip.ptr);
+}
+
+/// Its glyph now: Play's is Stop's while the game plays.
+fn iconOf(id: Id, state: State) [:0]const u8 {
+    return switch (id) {
+        .play => if (state.checked orelse false) icons.stop else icons.play,
+        else => spec(id).icon,
+    };
+}
+
+/// A toolbar button showing only `id`'s glyph, its label, key and tooltip on hover; drawn pressed while
+/// it is checked. Pressed, it is asked.
+pub fn iconButton(self: *Commands, id: Id) void {
+    const state = self.states.get(id);
+    const on = state.checked orelse false;
+    if (on) ig.pushStyleColorImVec4(.button, ig.getStyle().?.colors[@backingInt(ig.Col.button_active)]);
+    ig.beginDisabled(!state.enabled);
+    var label: [48]u8 = undefined;
+    const text = std.fmt.bufPrintSentinel(&label, "{s}##{t}", .{ iconOf(id, state), id }, 0) catch state.label;
+    if (ig.button(text)) self.ask(id);
+    ig.endDisabled();
+    if (on) ig.popStyleColor();
+    var tooltip: [160]u8 = undefined;
+    var keys: [32]u8 = undefined;
+    const command = spec(id);
+    const chord: []const u8 = if (command.chords.len > 0) command.chords[0].format(&keys) else "";
+    const shown = (if (chord.len > 0)
+        std.fmt.bufPrintSentinel(&tooltip, "{s} ({s})", .{ state.label, chord }, 0)
+    else
+        std.fmt.bufPrintSentinel(&tooltip, "{s}", .{state.label}, 0)) catch state.label;
+    if (command.tooltip) |explained| {
+        ig.setItemTooltip("%s\n%s", shown.ptr, explained.ptr);
+    } else ig.setItemTooltip("%s", shown.ptr);
 }
 
 /// A button for `id`, drawn pressed while it is checked, its tooltip and key on hover. Pressed, it is
@@ -257,6 +299,7 @@ fn find(app: *Application, id: Id) State {
         .undo => .{ .enabled = document.history.canUndo(), .label = label },
         .redo => .{ .enabled = document.history.canRedo(), .label = label },
         .cut, .copy, .duplicate, .delete, .frame_selection => .{ .enabled = selected, .label = label },
+        .new_child, .rename => .{ .enabled = document.selection.count() == 1, .label = label },
         .unparent => .{ .enabled = hasParented(app), .label = label },
         .play => .{ .enabled = true, .label = if (playing) "Stop" else "Play", .checked = playing },
         .pause => .{ .enabled = playing, .label = if (app.play.paused) "Resume" else "Pause", .checked = app.play.paused },
@@ -296,6 +339,8 @@ fn run(app: *Application, id: Id) !void {
         .select_all => try document.selectAll(),
         .frame_selection => app.view.frameSelection(document, &app.owned),
         .new_entity => try document.add(.{}, "entity"),
+        .new_child => try document.add(.{ .parent = document.selection.primary.? }, "entity"),
+        .rename => app.hierarchy_panel.beginRename(document.selection.primary.?, document),
         .unparent => try document.reparent(document.selection.uuids(), null),
         .play => app.togglePlay(),
         .pause => app.play.togglePause(),
@@ -322,13 +367,13 @@ fn keyName(key: ig.Key) []const u8 {
         .f5 => "F5",
         .f6 => "F6",
         .f10 => "F10",
+        .f2 => "F2",
         else => blk: {
             const name = @tagName(key);
-            // Letters: `.a` … `.z`, shown capitalised.
-            if (name.len == 1) break :blk switch (name[0]) {
-                inline 'a'...'z' => |c| &[_]u8{std.ascii.toUpper(c)},
-                else => name,
-            };
+            // Letters: `.a` … `.z`, shown capitalised — a slice of a constant, never of a temporary,
+            // which the caller would read after it was gone.
+            const capitals = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+            if (name.len == 1 and std.ascii.isLower(name[0])) break :blk capitals[name[0] - 'a' ..][0..1];
             break :blk name;
         },
     };
@@ -343,10 +388,22 @@ test "every command's keys are told apart: no chord runs two commands" {
     };
 }
 
+/// `chord` formatted after the stack under it has been used for something else, as it is in a frame.
+fn formatAfterClobber(chord: Chord, buffer: []u8) []const u8 {
+    const name = keyName(chord.key);
+    var noise: [64]u8 = @splat('#');
+    std.mem.doNotOptimizeAway(&noise);
+    _ = name;
+    return chord.format(buffer);
+}
+
 test "a key shows as a menu writes it" {
     var buffer: [32]u8 = undefined;
     const ctrl = if (builtin.os.tag == .macos) "Cmd+" else "Ctrl+";
     try std.testing.expectEqualStrings(ctrl ++ "Shift+Z", (Chord{ .key = .z, .ctrl = true, .shift = true }).format(&buffer));
+    // Every letter, through a buffer written over between the name and its use.
+    try std.testing.expectEqualStrings(ctrl ++ "S", formatAfterClobber(.{ .key = .s, .ctrl = true }, &buffer));
+    try std.testing.expectEqualStrings("W", formatAfterClobber(.{ .key = .w }, &buffer));
     try std.testing.expectEqualStrings("F5", (Chord{ .key = .f5 }).format(&buffer));
     try std.testing.expectEqualStrings("Del", (Chord{ .key = .delete }).format(&buffer));
 }

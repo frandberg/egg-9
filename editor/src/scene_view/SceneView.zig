@@ -122,16 +122,7 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
     // An asset dragged from the Assets panel becomes an entity where it is dropped.
     if (ig.beginDragDropTarget()) {
         defer ig.endDragDropTarget();
-        if (imgui.payload.accept(engine.renderer2d.sprite.SpriteRef, payload_kinds.sprite)) |ref| try self.place(document, ref.name.text(), .{ .sprite = ref });
-        if (imgui.payload.accept(engine.asset.TilemapHandle, payload_kinds.tilemap)) |map| {
-            const entry = RegistryIndex.find(RegistryIndex.Tilemap, registry_index.tilemaps, map);
-            try self.place(document, if (entry) |found| found.name else "tilemap", .{ .tilemap = map });
-        }
-        if (imgui.payload.accept(engine.asset.PrefabHandle, payload_kinds.prefab)) |prefab| {
-            const entry = RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab);
-            try self.place(document, if (entry) |found| found.name else "prefab", .{ .prefab = prefab });
-        }
-        if (imgui.payload.accept(engine.asset.FontHandle, payload_kinds.font)) |font| try self.place(document, "text", .{ .font = font });
+        if (payload_kinds.acceptAsset()) |dropped| try self.place(document, &dropped, payload_kinds.findLabel(&dropped, registry_index));
     }
 
     // The scene, redrawn from the authored data every frame. Recorded here, while the window is current,
@@ -167,25 +158,11 @@ pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
 /// named after it (`Document.add` numbers the name if it is taken), and selected. Depth 0, the nearest a camera sees, so whatever is dropped is in front
 /// of what is there and seen.
-fn place(self: *SceneView, document: *Document, label: []const u8, what: union(enum) { sprite: engine.renderer2d.sprite.SpriteRef, tilemap: engine.asset.TilemapHandle, prefab: engine.asset.PrefabHandle, font: engine.asset.FontHandle }) !void {
+fn place(self: *SceneView, document: *Document, asset: *const Document.Asset, label: []const u8) !void {
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
     if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };
-    var entity: engine.scene.Scene.Entity = .{ .transform = .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } } };
-    switch (what) {
-        .sprite => |ref| entity.sprite = .{ .ref = ref },
-        // And what it collides as, naming the same map: a map is usually both, and taking the collider
-        // off scenery is one click.
-        .tilemap => |map| {
-            entity.tilemap = .{ .map = map };
-            entity.tilemap_collider = .{ .map = map };
-        },
-        // An instance: its place, and everything else its prefab's until overridden.
-        .prefab => |prefab| entity.prefab = prefab,
-        // Words to edit, a unit to the em: a placeholder the inspector replaces.
-        .font => |font| entity.text = .{ .font = font, .string = try .fromText("Text") },
-    }
-    try document.add(entity, label);
+    try document.addAsset(asset.*, label, .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } }, null);
 }
 
 /// Whether a move or a drop snaps: the toolbar's toggle, inverted while Ctrl or Cmd is held.

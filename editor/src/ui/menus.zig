@@ -6,6 +6,8 @@ const imgui = @import("imgui_integration");
 const options = @import("editor_options");
 const Application = @import("../Application.zig");
 const panels = @import("panels.zig");
+const icons = @import("icons.zig");
+const theme = @import("theme.zig");
 
 const ig = imgui.ig;
 
@@ -46,35 +48,41 @@ pub fn menuBar(self: *Application) void {
     }
 }
 
-/// Under the menu: play controls, the gizmo's handles, and what the viewport shows.
+/// Under the menu: play controls, the gizmo's handles, and what the viewport shows — each a command's
+/// glyph, its name, key and purpose on hover, pressed while it is on.
 pub fn toolbar(self: *Application) void {
     defer ig.end();
     if (!ig.internal.beginViewportSideBar("##toolbar", ig.getMainViewport().?, .up, ig.getFrameHeight() + 8, .{ .no_scrollbar = true, .no_saved_settings = true })) return;
     const commands = &self.commands;
     inline for (.{ .play, .pause, .step }) |id| {
-        commands.button(id);
+        commands.iconButton(id);
         ig.sameLine();
     }
     separator();
-    inline for (.{ .move_tool, .rotate_tool, .scale_tool }) |id| {
-        commands.button(id);
+    inline for (.{ .move_tool, .rotate_tool, .scale_tool, .local_axes }) |id| {
+        commands.iconButton(id);
         ig.sameLine();
     }
-    commands.checkbox(.local_axes);
-    ig.sameLine();
     separator();
-    commands.checkbox(.grid);
-    ig.sameLine();
-    commands.checkbox(.snap);
-    ig.sameLine();
+    inline for (.{ .grid, .snap }) |id| {
+        commands.iconButton(id);
+        ig.sameLine();
+    }
     ig.setNextItemWidth(4 * ig.getFrameHeight());
     _ = ig.dragFloatEx("##step", &self.view.grid_step, 0.05, 0.05, 64, "step %.2f", .{ .clamp_on_input = true });
     ig.setItemTooltip("The grid's step in world units");
     ig.sameLine();
     separator();
-    commands.checkbox(.colliders);
-    ig.sameLine();
-    commands.checkbox(.lighting);
+    inline for (.{ .colliders, .lighting }) |id| {
+        commands.iconButton(id);
+        ig.sameLine();
+    }
+    separator();
+    inline for (.{ .undo, .redo }) |id| {
+        commands.iconButton(id);
+        ig.sameLine();
+    }
+    commands.iconButton(.command_palette);
 }
 
 fn separator() void {
@@ -131,10 +139,11 @@ pub fn statusBar(self: *Application) void {
     if (!ig.beginMenuBar()) return;
     defer ig.endMenuBar();
     const modified: [*:0]const u8 = if (self.document.history.dirty()) " *" else "";
-    ig.text("%s%s", std.fs.path.basename(options.scene_path).ptr, modified);
+    ig.text(icons.scene ++ "  %s%s", std.fs.path.basename(options.scene_path).ptr, modified);
     ig.textDisabled("%d entities", @as(c_int, @intCast(self.document.scene.count())));
     if (self.play.playing()) {
-        ig.textColored(.{ .x = 0.93, .y = 0.33, .z = 0.33, .w = 1 }, "%s", @as([*:0]const u8, if (self.play.paused) "paused" else "playing"));
+        const state: [*:0]const u8 = if (self.play.paused) icons.pause ++ "  paused" else icons.play ++ "  playing";
+        ig.textColored(theme.playing, "%s", state);
     }
     var text: [161]u8 = undefined;
     @memcpy(text[0..self.status.message.text().len], self.status.message.text());

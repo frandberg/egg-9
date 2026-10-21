@@ -118,6 +118,13 @@ pub const log_warning = ig.Vec4{ .x = 0.95, .y = 0.75, .z = 0.35, .w = 1 };
 pub const log_info = ig.Vec4{ .x = 0.85, .y = 0.85, .z = 0.85, .w = 1 };
 pub const log_debug = ig.Vec4{ .x = 0.55, .y = 0.55, .z = 0.55, .w = 1 };
 
+/// A prefab instance's name in the Hierarchy: a cool blue, apart from the grays of the rest and the red
+/// of what is selected, so the instances of a level read at a glance.
+pub const prefab_instance = ig.Vec4{ .x = 0.55, .y = 0.75, .z = 0.95, .w = 1 };
+
+/// The status bar's word for a game playing: the accent red, as the toolbar's pressed Play is.
+pub const playing = red_bright;
+
 /// The UI font's size in points.
 pub const font_size: f32 = 15;
 /// How far down the icons sit, as a fraction of the font's size: Lucide's em box is a line's height

@@ -70,8 +70,11 @@ first user; any app may import it.
   executable.
   - **Another font can be merged into it (`Font.merged`)** for the glyphs it lacks — an icon font's,
     so an icon is a character in any label, drawn and clipped as text is, with nothing drawn by hand.
-    Only the codepoints named (`first`…`last`, a private-use range) are taken, so it can never replace
-    one of the text's letters, and `drop` moves its glyphs onto the text's line. The range lives on
+    Only the codepoints named (`first`…`last`, a private-use range) are taken, and the text font's own
+    glyphs in that range are excluded (`glyph_exclude_ranges`): where both fonts have a glyph the first
+    added wins, and Inter keeps 746 stylistic alternates in the private-use area, so Lucide's plus drew
+    as one of them — found by reading the UI back from the GPU. `drop` moves the icons onto the text's
+    line. The range lives on
     the `Gui`, since ImGui keeps the pointer and reads it whenever it rasterizes a glyph.
   - **`ImFontConfig` is built by hand (`defaultFontConfig`)**: the bindings expose its fields but not
     its constructor, so the constructor's values — zeroed, owned by the atlas, no limit on an advance,

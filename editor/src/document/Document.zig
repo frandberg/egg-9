@@ -133,6 +133,33 @@ fn selectWithDescendants(self: *Document) ![]EntityUuid {
     return parenting.collectWithDescendants(self.allocator, &self.scene, self.selection.uuids());
 }
 
+/// An asset an entity is made from: what is dropped from the Assets panel.
+pub const Asset = union(enum) {
+    sprite: engine.renderer2d.sprite.SpriteRef,
+    tilemap: TilemapHandle,
+    prefab: engine.asset.PrefabHandle,
+    font: engine.asset.FontHandle,
+};
+
+/// A new entity made from `asset`, placed by `transform` — relative to `parent`, when it has one —
+/// tagged after `label` and selected (`add`). A tilemap gets both its components, naming the one map:
+/// a map is usually drawn and collided, and taking the collider off scenery is one click. A prefab
+/// makes an instance, its place its own and everything else the prefab's until overridden; a font,
+/// words to edit.
+pub fn addAsset(self: *Document, asset: Asset, label: []const u8, transform: engine.entities.Transform, parent: ?EntityUuid) !void {
+    var entity: Entity = .{ .transform = transform, .parent = parent };
+    switch (asset) {
+        .sprite => |ref| entity.sprite = .{ .ref = ref },
+        .tilemap => |map| {
+            entity.tilemap = .{ .map = map };
+            entity.tilemap_collider = .{ .map = map };
+        },
+        .prefab => |prefab| entity.prefab = prefab,
+        .font => |font| entity.text = .{ .font = font, .string = try .fromText("Text") },
+    }
+    try self.add(entity, label);
+}
+
 pub fn copySelection(self: *Document) !void {
     if (self.selection.count() == 0) return;
     const copied = try self.selectWithDescendants();

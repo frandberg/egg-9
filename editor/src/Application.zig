@@ -37,7 +37,7 @@ const Commands = @import("ui/Commands.zig");
 const Palette = @import("ui/Palette.zig");
 const panels = @import("ui/panels.zig");
 const Settings = @import("ui/Settings.zig");
-const hierarchy = @import("panels/hierarchy.zig");
+const Hierarchy = @import("panels/Hierarchy.zig");
 const Inspector = @import("panels/Inspector.zig");
 const Log = @import("panels/Log.zig");
 
@@ -99,6 +99,7 @@ view: SceneView,
 /// image is hovered (`engine.InputState.forwards`), with the cursor mapped into its view, so keys
 /// typed into the inspector never reach it.
 play: PlaySession(Game, declaration) = .{},
+hierarchy_panel: Hierarchy = .{},
 inspector: Inspector = .{},
 log_panel: Log = .{},
 /// Every action the editor offers, its state this frame and what was asked of it.
@@ -162,6 +163,7 @@ pub fn onDeinit(self: *Application) void {
     // The game first: it renders into the viewport's target.
     self.play.stop();
     self.view.deinit();
+    self.hierarchy_panel.deinit(self.ctx.allocator);
     // The references before the edits they are served through.
     self.owned.deinit();
     self.document.deinit();
@@ -284,7 +286,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
 /// its entry in `panels` and an arm here.
 fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
     switch (id) {
-        .hierarchy => try hierarchy.show(&self.document, &self.commands, open),
+        .hierarchy => try self.hierarchy_panel.show(&self.document, &self.commands, &self.registry_index, open),
         .inspector => self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned, open),
         .assets => self.asset_browser.show(&self.registry_index, &self.owned, self.gui, open),
         .log => self.log_panel.show(self.ctx.io, open),

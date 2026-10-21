@@ -23,7 +23,7 @@ test {
     _ = @import("document/Document.zig");
     _ = @import("panels/AssetBrowser.zig");
     _ = @import("panels/Log.zig");
-    _ = @import("panels/hierarchy.zig");
+    _ = @import("panels/Hierarchy.zig");
     _ = @import("panels/log_sink.zig");
     _ = @import("scene_view/SceneView.zig");
     _ = @import("ui/Status.zig");
