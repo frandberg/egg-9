@@ -14,7 +14,9 @@ pub const std_options: std.Options = options: {
 };
 
 pub fn main(init: std.process.Init) !void {
-    const runtime = try Runtime(app.app_desc).init(init.gpa, init.io, init.environ_map);
+    // The process's arena holds them for its whole life; the app reads what follows the executable.
+    const args = try init.minimal.args.toSlice(init.arena.allocator());
+    const runtime = try Runtime(app.app_desc).init(init.gpa, init.io, init.environ_map, if (args.len > 0) args[1..] else args);
     defer runtime.deinit();
 
     try runtime.run();

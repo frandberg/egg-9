@@ -41,6 +41,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
         allocator: std.mem.Allocator,
         io: std.Io,
         environ: *const std.process.Environ.Map,
+        /// The command line after the executable's name, as the program was started; the caller's.
+        args: []const [:0]const u8,
 
         /// The app, as the runtime runs it: with the input it reads. `null` outside `initApplication` …
         /// `deinitApplication`. On the heap, since the app is initialised where it lives.
@@ -73,7 +75,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
         /// Start the program: the GPU library, the window system, the GPU backend, the asset manager,
         /// a window and surface per declared canvas, then the app. A failure unwinds what was made.
-        pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map) !*Self {
+        pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map, args: []const [:0]const u8) !*Self {
             // Every subsystem is built straight into `runtime`, and every `errdefer` names
             // `runtime.<field>`, never a local: the backends hold their maps by value, so a local stops
             // sharing state with `runtime` once copied, and unwinding through it leaks
@@ -90,6 +92,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 .allocator = allocator,
                 .io = io,
                 .environ = environ,
+                .args = args,
                 .frame_arena = undefined,
                 .window_system = undefined,
                 .gpu = undefined,
@@ -325,6 +328,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 .io = self.io,
                 .assets = self.asset_manager.assets(),
                 .environ = self.environ,
+                .args = self.args,
                 .device = if (comptime declaration.gpu) self.gpu.gpuContext() else null,
                 // The first canvas's window: some platforms tie the clipboard to one, and any will do.
                 .system_clipboard = if (comptime has_canvases) .{

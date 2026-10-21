@@ -91,6 +91,7 @@ pub const Lent = struct {
     allocator: std.mem.Allocator,
     assets: core.Assets,
     environ: *const std.process.Environ.Map,
+    args: []const [:0]const u8,
     device: ?core.Gpu.Context,
     clipboard: ?core.WindowSystem.Clipboard,
     canvases: []const NamedCanvas,
@@ -183,6 +184,7 @@ pub fn Library(comptime Game: type) type {
                 .io = instance.threaded.io(),
                 .assets = lent.assets,
                 .environ = lent.environ,
+                .args = lent.args,
                 .device = lent.device,
                 .system_clipboard = lent.clipboard,
                 .canvases = canvases,
@@ -265,6 +267,7 @@ test "a game behind its api: started in the host's memory, stepped, its requests
         .allocator = std.testing.allocator,
         .assets = .{ .ctx = &empty, .vtab = undefined },
         .environ = &environ,
+        .args = &.{},
         .device = null,
         .clipboard = null,
         .canvases = &.{},
@@ -298,7 +301,7 @@ test "a game whose host lends no canvas it declared does not start, and says whi
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var empty: u8 = 0;
-    const lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .device = null, .clipboard = null, .canvases = &.{} };
+    const lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .clipboard = null, .canvases = &.{} };
     try std.testing.expectEqualStrings("MissingCanvas", std.mem.span(api.start(memory.ptr, &lent).?));
 }
 
@@ -357,7 +360,7 @@ test "a game's state goes on under rebuilt code of the same layout, which reload
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var empty: u8 = 0;
-    const lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .device = null, .clipboard = null, .canvases = &.{} };
+    const lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .args = &.{}, .device = null, .clipboard = null, .canvases = &.{} };
     try std.testing.expectEqual(null, before.start(memory.ptr, &lent));
     var request: interface.Request = .none;
     _ = before.tick(memory.ptr, before.time_step, &request);

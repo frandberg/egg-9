@@ -140,6 +140,9 @@ pub fn Context(comptime declaration: Declaration) type {
         assets: Assets,
         /// The process environment, which `userConfigDir` reads.
         environ: *const std.process.Environ.Map,
+        /// The command line the program was started with, after the executable's own name: what its
+        /// host was started with. Empty where there was none.
+        args: []const [:0]const u8,
         /// What the host provides of what was declared, read through `gpu`, `clipboard` and `canvas`.
         /// The device when the app declared it.
         device: ?Gpu.Context,

@@ -112,6 +112,9 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   lookup that can fail, a name not declared is a compile error, a switch over canvases is exhaustive.
   `findCanvas` maps an event to its canvas by the canvas's `id`, which the runtime's events already
   carry and the editor rewrites into (`imgui.Viewport.mapEvent`).
+- **`args` is the command line after the executable's name** — the runtime's from the process, and a
+  host lending a hosted app its own (the editor lends the game what it was started with). What an
+  argument means is the app's: the editor reads a project's directory from it.
 - **`userConfigDir` is where an app keeps a user's settings**, computed by `paths.zig` from the
   environment the context carries; what the runtime decides from the environment
   (`EGG9_TRANSFER_QUEUE`, the Vulkan SDK) stays the runtime's. `paths.zig` is this module's, not
