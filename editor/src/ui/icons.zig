@@ -58,6 +58,7 @@ pub const build = "\u{e0ec}";
 pub const run = "\u{e485}";
 pub const export_game = "\u{e2cc}";
 pub const new_project = "\u{e0d9}";
+pub const open_project = "\u{e247}";
 pub const busy = "\u{e10a}";
 
 // Panels and the rest.

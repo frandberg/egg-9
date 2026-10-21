@@ -24,6 +24,7 @@ const application = @import("application");
 const imgui = @import("imgui_integration");
 const options = @import("editor_options");
 const GameLibrary = @import("play/GameLibrary.zig");
+const RecentProjects = @import("project/RecentProjects.zig");
 const Document = @import("document/Document.zig");
 const SceneView = @import("scene_view/SceneView.zig");
 const PlaySession = @import("play/play_session.zig").PlaySession;
@@ -133,13 +134,16 @@ project_dialog: ProjectDialog = .{},
 /// The project this editor is built for: building, running and exporting its game, and making new
 /// projects, each `zig build` as a program of its own.
 project: Project,
+/// The projects opened last, shared by every project's editor.
+recent_projects: RecentProjects,
 
-/// What waits on the user's answer: closing, reverting, or opening the scene at a path, which it owns,
-/// with unsaved edits; or leaving for a new project's editor.
+/// What waits on the user's answer: closing, reverting, or opening the scene or the project at a path,
+/// which it owns, with unsaved edits; or leaving for a new project's editor.
 pub const Confirm = union(enum) {
     quit,
     revert,
     open: [:0]u8,
+    open_project: [:0]u8,
     leave,
 };
 
@@ -185,8 +189,12 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
         .document = undefined,
         .view = undefined,
         .project = .init(ctx.allocator, ctx.io),
+        .recent_projects = .load(ctx.allocator, ctx.io, layout.findSharedSettingsPath(ctx, "projects.json")),
     };
     errdefer self.project.deinit(ctx.allocator);
+    errdefer self.recent_projects.deinit(ctx.allocator);
+    // This project, first among the recent ones — when it is one an editor can be opened on.
+    if (RecentProjects.isProject(ctx.io, self.project.paths.build_root)) self.recent_projects.remember(ctx.allocator, ctx.io, self.project.paths.build_root);
     // The parts point into `self` — the registry index, the status line, the tile edits — which is where it
     // lives (`application`'s in-place init).
     self.sources = .init(ctx.allocator, ctx.io, ctx.assets, &self.registry_index);
@@ -369,11 +377,25 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) !void {
     self.settings.save(self.ctx.allocator, self.ctx.io);
 }
 
+/// Edit the project in `directory` instead: its editor built and started, and this one closed —
+/// asking first while there are unsaved edits, unless that was `asked`. Not while the game plays.
+pub fn openProject(self: *Application, directory: []const u8, asked: bool) !void {
+    if (self.play.playing()) return self.status.set("stop the game to open another project", .{});
+    if (!RecentProjects.isProject(self.ctx.io, directory)) return self.status.set("{s} is not a project: it needs a build.zig and a project.zon", .{directory});
+    if (self.document.history.dirty() and !asked) {
+        self.clearConfirm();
+        self.confirm = .{ .open_project = try self.ctx.allocator.dupeSentinel(u8, directory, 0) };
+        return;
+    }
+    self.recent_projects.remember(self.ctx.allocator, self.ctx.io, directory);
+    try self.project.openProject(self.ctx.allocator, self.ctx.io, &self.status, directory);
+}
+
 /// Drop what was waiting on an answer, and what it owned.
 pub fn clearConfirm(self: *Application) void {
     const pending = self.confirm orelse return;
     switch (pending) {
-        .open => |path| self.ctx.allocator.free(path),
+        .open, .open_project => |path| self.ctx.allocator.free(path),
         .quit, .revert, .leave => {},
     }
     self.confirm = null;
@@ -387,6 +409,7 @@ pub fn onDeinit(self: *Application) void {
     self.play.stop(self.ctx.allocator);
     if (self.game) |*game| game.unload(self.ctx.allocator, self.ctx.io);
     self.ctx.allocator.free(self.game_path);
+    self.recent_projects.deinit(self.ctx.allocator);
     self.view.deinit();
     self.hierarchy_panel.deinit(self.ctx.allocator);
     self.asset_browser.deinit();
@@ -410,10 +433,12 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     self.watchAssets();
     self.watchGame();
     if (try self.project.poll(self.ctx.allocator, self.ctx.io, &self.status)) |event| switch (event) {
-        // In this stage an editor is its project's: offer to close this one.
-        .project_opened => if (self.confirm == null) {
+        // A new project's editor beside this one: offer to close this one.
+        .project_made => if (self.confirm == null) {
             self.confirm = .leave;
         },
+        // The project opened in this one's place, unsaved edits already asked about.
+        .project_opened => self.quit = true,
     };
     // Here, between frames, because recreating the target waits for the device: see `applyResize`.
     self.view.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});

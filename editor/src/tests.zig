@@ -41,6 +41,9 @@ test {
     _ = @import("ui/payload_kinds.zig");
     _ = @import("ui/theme.zig");
     _ = @import("project/Project.zig");
+    _ = @import("project/RecentProjects.zig");
+    _ = @import("play/GameLibrary.zig");
+    _ = @import("ui/recent.zig");
     _ = @import("project/Process.zig");
     _ = @import("ui/ProjectDialog.zig");
     _ = @import("Application.zig");

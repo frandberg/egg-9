@@ -29,8 +29,11 @@ build: Process = .{ .source = .build },
 game: Process = .{ .source = .game },
 /// What follows the build running now, if it succeeds.
 then: Then = .nothing,
-/// The project made last, opened in an editor of its own: its directory, owned.
+/// The project made or opened last, in an editor of its own: its directory, owned.
 opened: ?[]u8 = null,
+/// Whether the editor being started is this one's replacement — a project opened — rather than a new
+/// project's beside it.
+replacing: bool = false,
 /// `paths.install_prefix`, when it was found rather than built in.
 owned_prefix: ?[]u8 = null,
 
@@ -112,6 +115,8 @@ pub const ExportKind = enum { portable, dist };
 /// Something the application acts on, from `poll`.
 pub const Event = enum {
     /// A new project's editor was started (`opened`); offer to close this one.
+    project_made,
+    /// The editor of the project opened was started (`opened`): this one closes.
     project_opened,
 };
 
@@ -189,7 +194,19 @@ pub fn createProject(self: *Project, allocator: std.mem.Allocator, io: std.Io, s
         allocator.free(owned);
         return status.set("the name is too long", .{});
     };
+    self.replacing = false;
     self.startBuild(allocator, io, status, command, self.paths.engine_root, .{ .build_project_editor = owned }, "making the project");
+}
+
+/// Build the editor of the project in `folder` and start it in this one's place: what File → Open
+/// project does, once unsaved edits have been asked about. The same two steps as a new project's last.
+pub fn openProject(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8) !void {
+    var argv: [8][]const u8 = undefined;
+    const prefix = try std.fs.path.join(allocator, &.{ folder, "zig-out" });
+    defer allocator.free(prefix);
+    const owned = try allocator.dupe(u8, folder);
+    self.replacing = true;
+    self.startBuild(allocator, io, status, projectEditorCommand(self.paths, &argv, prefix), folder, .{ .open_project = owned }, "building the project's editor");
 }
 
 /// Once an update: a build or a game that ended said so, and what follows a build done.
@@ -234,7 +251,7 @@ pub fn poll(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *S
             if (self.opened) |previous| allocator.free(previous);
             self.opened = folder;
             then = .nothing;
-            return .project_opened;
+            return if (self.replacing) .project_opened else .project_made;
         },
     }
     return null;

@@ -72,6 +72,7 @@ pub const Id = enum {
     run_game,
     export_game,
     new_project,
+    open_project,
 };
 
 /// A key and the modifiers held with it. `ctrl` is Cmd on a Mac, as ImGui maps it there.
@@ -153,6 +154,7 @@ pub fn spec(id: Id) Spec {
         .run_game => .{ .label = "Run", .icon = icons.run, .chords = &.{.{ .key = .r, .ctrl = true }}, .tooltip = "Build the game, then run it as its own program" },
         .export_game => .{ .label = "Export...", .icon = icons.export_game, .tooltip = "Package the game to ship, into a folder" },
         .new_project => .{ .label = "New project...", .icon = icons.new_project, .tooltip = "Make a project and open it in an editor of its own" },
+        .open_project => .{ .label = "Open project...", .icon = icons.open_project, .tooltip = "Edit another project: its editor is built and opened in this one's place" },
     };
 }
 
@@ -330,7 +332,7 @@ fn find(app: *Application, id: Id) State {
         .brush => .{ .enabled = true, .label = label, .checked = app.view.brush.painting },
         .imgui_demo => .{ .enabled = true, .label = label, .checked = app.show_demo },
         // One build at a time; a running game can always be stopped.
-        .build_game, .export_game, .new_project => .{ .enabled = !app.project.isBuilding(), .label = label },
+        .build_game, .export_game, .new_project, .open_project => .{ .enabled = !app.project.isBuilding(), .label = label },
         .run_game => .{
             .enabled = app.project.isGameRunning() or !app.project.isBuilding(),
             .label = if (app.project.isGameRunning()) "Stop game" else label,
@@ -392,6 +394,7 @@ fn run(app: *Application, id: Id) !void {
         .run_game => app.project.runGame(app.ctx.allocator, app.ctx.io, &app.status),
         .export_game => app.project_dialog.begin(.export_game, app.project.paths),
         .new_project => app.project_dialog.begin(.new_project, app.project.paths),
+        .open_project => app.project_dialog.begin(.open_project, app.project.paths),
     }
 }
 

@@ -9,6 +9,7 @@
 const std = @import("std");
 const panels = @import("panels.zig");
 const Document = @import("../document/Document.zig");
+const recent = @import("recent.zig");
 
 const log = std.log.scoped(.editor);
 
@@ -78,15 +79,7 @@ fn parse(self: *Settings, allocator: std.mem.Allocator, bytes: []const u8) !void
 
 /// `scene` opened: first among the recent ones, once, the oldest dropped past `recent_kept`.
 pub fn rememberScene(self: *Settings, allocator: std.mem.Allocator, scene: []const u8) !void {
-    for (self.recent_scenes.items, 0..) |known, index| if (std.mem.eql(u8, known, scene)) {
-        const moved = self.recent_scenes.orderedRemove(index);
-        try self.recent_scenes.insert(allocator, 0, moved);
-        return;
-    };
-    const owned = try allocator.dupeSentinel(u8, scene, 0);
-    errdefer allocator.free(owned);
-    try self.recent_scenes.insert(allocator, 0, owned);
-    if (self.recent_scenes.items.len > recent_kept) allocator.free(self.recent_scenes.pop().?);
+    try recent.remember(allocator, &self.recent_scenes, scene, recent_kept);
 }
 
 /// Write it back, all or nothing; a failure is logged and forgotten — the editor works on.

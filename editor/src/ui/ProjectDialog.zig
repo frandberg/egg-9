@@ -22,7 +22,7 @@ folder: [512:0]u8 = @splat(0),
 name: [64:0]u8 = @splat(0),
 kind: Project.ExportKind = default_kind,
 
-pub const Purpose = enum { export_game, new_project };
+pub const Purpose = enum { export_game, new_project, open_project };
 
 /// `dist` where it differs — macOS, MoltenVK in the bundle — and `portable` elsewhere, where the two
 /// are the same.
@@ -33,6 +33,7 @@ fn title(purpose: Purpose) [:0]const u8 {
     return switch (purpose) {
         .export_game => "Export###project_dialog",
         .new_project => "New project###project_dialog",
+        .open_project => "Open project###project_dialog",
     };
 }
 
@@ -47,6 +48,7 @@ pub fn begin(self: *ProjectDialog, purpose: Purpose, paths: Project.Paths) void 
             fill(&self.folder, &.{std.fs.path.dirname(paths.build_root) orelse paths.build_root});
             fill(&self.name, &.{"NewGame"});
         },
+        .open_project => fill(&self.folder, &.{std.fs.path.dirname(paths.build_root) orelse paths.build_root}),
     }
 }
 
@@ -82,6 +84,13 @@ pub fn show(self: *ProjectDialog, app: *Application) !void {
                 ig.setItemTooltip("dist bundles MoltenVK; portable needs a Vulkan SDK where it runs");
             }
         },
+        .open_project => {
+            ig.text(icons.open_project ++ "  Another project, edited in this editor's place");
+            if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
+            ig.setNextItemWidth(width);
+            _ = ig.inputText("Folder", &self.folder[0], self.folder.len + 1, .{});
+            ig.setItemTooltip("The project's folder: where its build.zig and project.zon are");
+        },
         .new_project => {
             ig.text(icons.new_project ++ "  A new project, opened in an editor of its own");
             if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
@@ -105,6 +114,7 @@ pub fn show(self: *ProjectDialog, app: *Application) !void {
     const allocator = app.ctx.allocator;
     switch (purpose) {
         .export_game => try app.project.exportGame(allocator, app.ctx.io, &app.status, folder, self.kind),
+        .open_project => try app.openProject(folder, false),
         .new_project => {
             const name = std.mem.sliceTo(&self.name, 0);
             if (name.len == 0) return app.status.set("a project needs a name", .{});

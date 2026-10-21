@@ -110,6 +110,23 @@ integration's rules.
     refuses — and the offer to close came anyway.
   - **A folder is typed** (`ui/ProjectDialog.zig`): ImGui has no file dialog, and a native one is a
     platform integration of its own.
+  - **File → Open project edits another project in this editor's place**: a folder with a `build.zig`
+    and a `project.zon` (`RecentProjects.isProject`), unsaved edits asked about first, then the same
+    last two steps as New project — its editor built, watched, and started — and this editor closes.
+    **File → Recent projects** lists the projects opened last, kept in a settings directory every
+    project's editor shares (`project/RecentProjects.zig`, `layout.findSharedSettingsPath`), since each
+    project's own is named for its game; a project is remembered when an editor opens on it. The
+    recent list's rule — first, once, the oldest dropped — is written once (`ui/recent.zig`), for recent
+    scenes too. The sandbox, built from this repository's own `build.zig`, is no project an editor can
+    be opened on. Checked by a probe: a scratch project opened with an unsaved edit asked first; the
+    answer built its editor (62 s cold), started it, and closed this one; the project was remembered.
+  - **Each project builds its own editor — a departure from the plan's "one editor binary".** The
+    editor's code is the same for every project now — the game is a library, nothing of it compiled
+    in — but each project's build installs it with that project's facts (where to build, what to
+    run) and its assets' manifest, made from the project's registry. One installed binary serving any
+    project would read those at run time (the runtime's artifact root from `EGG9_ASSET_ROOT`, the
+    project from its `project.zon`), for the gain of not building the editor once per project; what
+    the plan wanted it for — Open project — works without it.
   - Checked by probes on the installed editor: Build, Run (the game's lines in the Log under `game`),
     Stop four seconds later (the game ended, its device destroyed), Export to a scratch folder (a
     `Sandbox.app`), a second build refused while one ran; a compile error put in the sandbox's game

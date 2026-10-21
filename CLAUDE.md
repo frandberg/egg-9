@@ -704,10 +704,15 @@ the work happened, which read as history and, in places, contradicted the code.
   filter, drag-to-reparent and retagging in place; scenes opened, made and remembered; a selection
   saved as a prefab; unregistered files registered from the Assets panel; scenes and prefabs served
   from their source files, so what the editor makes needs no build; its project built, run as its own
-  program, exported, and new projects made and opened, each build's lines in the Log.
+  program, exported, and new projects made and opened, each build's lines in the Log; the game played
+  from its library and reloaded when it is rebuilt, the editor and its unsaved edits left open.
 - **Projects** (`build/CLAUDE.md`, `src/tools/project_init/CLAUDE.md`): a game is a directory on
   egg-9 by path — `project.zon` and one `egg9.project.add` call, which builds its game, export,
-  editor and `asset-reg`; `zig build new-project` makes one; the sandbox is one.
+  editor, `asset-reg` and its game as a library; `zig build new-project` makes one; the sandbox is one.
+- **The game as a library** (`src/application/CLAUDE.md`, `src/core/CLAUDE.md`): `application.library`
+  exports a game behind a `GameApi`; each interface it calls has one error set, translated by name
+  across the boundary (`core.boundary`); handles are minted by the backend; a fingerprint of the
+  compiler, target, mode and engine sources guards the layouts both binaries share.
 - **The sandbox** (`sandbox/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
@@ -716,21 +721,13 @@ the work happened, which read as history and, in places, contradicted the code.
 
 Roughly in the order they unblock each other:
 
-1. **The game as a library in the editor, reloaded as its code changes** — so the editor stays open
-   while the game is edited. Underway, in this order: handles minted by the backend that implements an
-   interface rather than in the caller's binary; core's vtables returning explicit error sets,
-   translated by name across a library boundary; `application.exportGame(Game)`, a C-ABI entry
-   handing the editor the game's calls; a fingerprint of the compiler, target, mode and engine
-   sources that a library must match; a project's `game-library` step; and one editor binary that
-   loads, plays and reloads it, with File → Open project. A standalone or exported game still compiles
-   the game into the runtime.
-2. **Rendering on its own thread.** The upload path is already independent of frames: a loading
+1. **Rendering on its own thread.** The upload path is already independent of frames: a loading
    thread can submit to the transfer queue without touching the render thread. What remains:
    per-thread transfer command pools (pools are externally synchronised, and `TransferContext` has one),
    `upload_lock` a real mutex rather than a `tryLock` spin, and how an app's update and render hand
    off. The render side is localized: `RenderContext.command_pool` is the one place a per-thread pool
    has to appear.
-3. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
+2. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
    `null` is a startup transient rather than a steady-state signal. Eviction is also what retires the
    stalling `destroy*` calls (`src/engine/CLAUDE.md`, the sprite pass): a deferred-destruction queue
    keyed on frame completion.
@@ -746,6 +743,8 @@ Per subsystem, each when something needs it:
   broad phase once a world is large enough for the brute-force walk to show (`bench-physics`),
   interpolating rendered positions between fixed steps, crush reporting once a moving platform exists.
 - **The editor:** a native folder picker for Export and New project (typed today: ImGui has none);
+  one installed editor serving any project at run time (`EGG9_ASSET_ROOT`; each project builds its
+  own today, `editor/CLAUDE.md`); keeping a game's state across a code reload;
   editing a prefab in place, its instances following, and prefabs of several entities (a subtree); mixed values shown
   in a multi-selection; a brush that grows a map; detaching the view to the editor's camera during
   play; playing a scene the game does not load itself.

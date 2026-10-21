@@ -20,6 +20,9 @@ pub fn menuBar(self: *Application) !void {
         commands.menuItem(.new_scene);
         try sceneMenus(self);
         ig.separator();
+        commands.menuItem(.open_project);
+        try projectMenu(self);
+        ig.separator();
         inline for (.{ .save, .revert }) |id| commands.menuItem(id);
     }
     if (ig.beginMenu("Edit")) {
@@ -88,6 +91,26 @@ fn sceneMenus(self: *Application) !void {
             }
             ig.setItemTooltip("%s", path.ptr);
         }
+    }
+}
+
+/// File → Recent projects: the projects opened last but this one. Off while the game plays.
+fn projectMenu(self: *Application) !void {
+    const others = for (self.recent_projects.projects.items) |project| {
+        if (!std.mem.eql(u8, project, self.project.paths.build_root)) break true;
+    } else false;
+    if (!ig.beginMenuEx("Recent projects", !self.play.playing() and others)) return;
+    defer ig.endMenu();
+    for (self.recent_projects.projects.items) |project| {
+        if (std.mem.eql(u8, project, self.project.paths.build_root)) continue;
+        if (ig.menuItemEx(std.fs.path.basename(project).ptr, null, false, true)) {
+            // Copied: opening reorders the list the label points into.
+            const chosen = try self.ctx.allocator.dupe(u8, project);
+            defer self.ctx.allocator.free(chosen);
+            try self.openProject(chosen, false);
+            break;
+        }
+        ig.setItemTooltip("%s", project.ptr);
     }
 }
 
@@ -184,6 +207,16 @@ pub fn confirmDialog(self: *Application) !void {
                 return;
             }
         },
+        .open_project => |path| {
+            ig.text("Save the changes to %s before opening another project?", scene_name);
+            ig.separator();
+            if (ig.button("Save")) {
+                try self.document.save();
+                if (!self.document.history.dirty()) try openProjectConfirmed(self, path);
+            }
+            ig.sameLine();
+            if (ig.button("Don't save")) try openProjectConfirmed(self, path);
+        },
         .open => |path| {
             ig.text("Save the changes to %s before opening another scene?", scene_name);
             ig.separator();
@@ -202,6 +235,12 @@ pub fn confirmDialog(self: *Application) !void {
 fn closeConfirm(self: *Application) void {
     self.clearConfirm();
     ig.closeCurrentPopup();
+}
+
+/// The project the confirm dialog was holding, opened now that its answer is in.
+fn openProjectConfirmed(self: *Application, path: [:0]u8) !void {
+    try self.openProject(path, true);
+    closeConfirm(self);
 }
 
 /// The scene the confirm dialog was holding, opened now that its answer is in.

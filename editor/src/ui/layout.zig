@@ -31,7 +31,17 @@ pub fn findLayoutFile(ctx: application.Context(Application.declaration)) ?[:0]u8
 /// somewhere arbitrary, like its working directory. Caller owns the path.
 pub fn findSettingsPath(ctx: application.Context(Application.declaration), file_name: []const u8) ?[:0]u8 {
     // The editor's own, per game: one shared by every game's editor mixed their layouts.
-    const dir = ctx.userConfigDir(ctx.allocator, options.editor_name) catch |err| {
+    return findPathIn(ctx, options.editor_name, file_name);
+}
+
+/// `file_name` in the settings directory every project's editor shares — what is not one project's,
+/// as the projects opened last. As `findSettingsPath`.
+pub fn findSharedSettingsPath(ctx: application.Context(Application.declaration), file_name: []const u8) ?[:0]u8 {
+    return findPathIn(ctx, "egg-9", file_name);
+}
+
+fn findPathIn(ctx: application.Context(Application.declaration), app: []const u8, file_name: []const u8) ?[:0]u8 {
+    const dir = ctx.userConfigDir(ctx.allocator, app) catch |err| {
         log.warn("no settings directory ({t}); nothing will be remembered between runs", .{err});
         return null;
     };
