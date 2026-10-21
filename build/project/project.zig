@@ -168,17 +168,22 @@ pub fn add(b: *std.Build, options: Options) Added {
             },
         }),
     });
-    b.step("game-library", b.fmt("Build {s} as a library for its editor to load", .{description.name})).dependOn(&b.addInstallArtifact(library, .{}).step);
+    const library_install = b.addInstallArtifact(library, .{});
+    b.step("game-library", b.fmt("Build {s} as a library for its editor to load", .{description.name})).dependOn(&library_install.step);
 
-    editor_build.add(b, engine.builder, .{
-        .name = description.name,
-        .bundle_identifier = description.bundle_identifier,
-        .game_library = library,
-        .registry_path = registry,
-        .scene_path = description.first_scene,
-        .game_install_step = b.fmt("install-{s}", .{description.name}),
-        .game_executable = b.pathJoin(&.{ "bin", app.exe.out_filename }),
-        .tools = tools,
-    });
+    // The editor, the same for every project, run on this one: its game and its library installed first,
+    // where the editor reads them (`asset.Project.findInstalled`).
+    const editor = editor_build.add(b, engine.builder, registry, tools);
+    const editor_install = editor.install();
+    b.getInstallStep().dependOn(editor_install);
+    b.getInstallStep().dependOn(&library_install.step);
+    const run_editor = b.addRunArtifact(editor.exe);
+    run_editor.step.dependOn(editor_install);
+    run_editor.step.dependOn(install_step);
+    run_editor.step.dependOn(&library_install.step);
+    run_editor.addArg(b.root.joinString(b.allocator, "") catch @panic("OOM"));
+    run_editor.addPassthruArgs();
+    b.step("editor", b.fmt("Run the editor on {s}", .{description.name})).dependOn(&run_editor.step);
+
     return .{ .game = game, .app = app, .library = library };
 }

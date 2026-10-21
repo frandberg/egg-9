@@ -58,6 +58,10 @@ zig build run        # the game: an empty window
 zig build editor     # its editor
 ```
 
+Or from the editor: `zig build editor` in egg-9 opens on a welcome when no project has been opened
+yet, and **New project** there makes one, builds it and opens it. The editor is one program for every
+project; **Open project** switches in place.
+
 A project depends on its egg-9 checkout by path, so keep the checkout where it is. What it holds:
 
 ```
@@ -103,14 +107,15 @@ zig build editor
 
 ## Working on egg-9
 
-The root build is the engine's: its tools and tests, no game. Work on the engine and the editor from
-an example, whose editor is built from your checkout.
+The root build is the engine's: its tools, its tests and the editor, no game. The editor is one
+program for every project: it opens, makes and switches projects itself.
 
 | Command | |
 |---|---|
 | `zig build test` | every test that needs no GPU |
 | `zig build test-gpu` | the Vulkan backend against a real headless device |
 | `zig build test-golden` | rendering compared against reference images |
+| `zig build editor -- examples/platformer` | the editor, built from your checkout, on a project |
 | `zig build test-project` | a generated project and every example, built against this checkout |
 | `zig build bench-physics --release=fast` | the physics benchmark |
 
@@ -130,8 +135,7 @@ Then, per area, as a game needs them:
 - **Scenes**: prefabs of several entities, nested prefabs, per-field overrides.
 - **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,
   interpolated rendering between fixed steps, crush reporting.
-- **The editor**: a native folder picker; one installed editor serving any project; editing a prefab
-  in place; mixed values in a multi-selection; a brush
+- **The editor**: a native folder picker; editing a prefab in place; mixed values in a multi-selection; a brush
   that grows a map; a free camera during play.
 - **Light**: shadows; spot and area lights.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
@@ -144,7 +148,6 @@ Then, per area, as a game needs them:
 - Only run on macOS so far.
 - No audio yet.
 - Folders in the editor's Export and New project dialogs are typed in; there is no file picker.
-- Each project builds its own copy of the editor.
 - Reloading the game's code keeps a playing game's state only while the state's layout is unchanged;
   a field added or retyped starts play again.
 

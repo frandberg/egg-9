@@ -1,20 +1,22 @@
-//! The project this editor was built for, and what the editor does with it: builds its game, runs the
-//! game as its own program, exports it, and makes a new project. Each is `zig build` in the project's
-//! build root as a child process (`Process`), so the editor stays responsive and the build's lines reach
+//! The project the editor has open, and what the editor does with it: builds its game, runs the game
+//! as its own program, exports it, and makes and opens projects. Each is `zig build` in the project's
+//! directory as a child process (`Process`), so the editor stays responsive and the build's lines reach
 //! the Log as they come.
 //!
 //! **One build at a time, and the game apart from it.** A build is refused while one runs. A build is
-//! the game's own steps — its `install-<name>`, its library and the editor's assets (`buildCommand`) —
-//! never `install`, which would rebuild the editor running it. Run is that build, then the game's
-//! executable started directly, never through `zig build run`, so Stop's interrupt reaches the game
-//! rather than a build runner (root `CLAUDE.md`, smoke tests).
+//! the game's own steps — its `install-<name>` and its library (`buildCommand`) — into the project's own
+//! `zig-out`. Run is that build, then the game's executable started directly, never through
+//! `zig build run`, so Stop's interrupt reaches the game rather than a build runner (root `CLAUDE.md`,
+//! smoke tests).
 //!
-//! **Where everything is comes from the build** (`editor/build.zig`): the build root, the game's
-//! install step and executable, egg-9's root and the `zig` that built the editor — so a build from the
-//! editor is the one a terminal in the project would run.
+//! **The project is chosen at run time** (`read`): its directory, its `project.zon` (`asset.Project`),
+//! and where its build installs the game, by the build's own convention (`asset.Project.findInstalled`).
+//! The editor's own are egg-9's root, where `new-project` runs, and the `zig` that built the editor, so a
+//! build from the editor is the one a terminal in the project would run with that compiler.
 
 const std = @import("std");
 const builtin = @import("builtin");
+const asset = @import("asset");
 const options = @import("editor_options");
 const Status = @import("../ui/Status.zig");
 const Process = @import("Process.zig");
@@ -23,85 +25,97 @@ const log = std.log.scoped(.editor);
 
 const Project = @This();
 
-paths: Paths,
+/// egg-9's root, where `zig build new-project` runs.
+engine_root: [:0]const u8 = options.engine_root,
+/// The `zig` that built the editor: every build of a project runs it, so the game library it builds
+/// carries the editor's fingerprint.
+zig: [:0]const u8 = options.zig_exe,
+/// The project open, or `null` before one is.
+open: ?Opened = null,
 /// The build running now, if any.
 build: Process = .{ .source = .build },
 /// The game, run as its own program, while it runs.
 game: Process = .{ .source = .game },
 /// What follows the build running now, if it succeeds.
 then: Then = .nothing,
-/// The project made or opened last, in an editor of its own: its directory, owned.
-opened: ?[]u8 = null,
-/// Whether the editor being started is this one's replacement — a project opened — rather than a new
-/// project's beside it.
-replacing: bool = false,
-/// `paths.install_prefix`, when it was found rather than built in.
-owned_prefix: ?[]u8 = null,
 
-/// The project as this editor was built for it, building into the prefix the editor was installed into.
-pub fn init(allocator: std.mem.Allocator, io: std.Io) Project {
-    const fallback = options.build_root ++ "/zig-out";
-    if (!options.installed_by_default) return .{ .paths = .built(fallback) };
-    // `<prefix>/bin/<editor>`, as a default install lays it out.
-    const prefix = findPrefix(allocator, io) catch |err| {
-        log.warn("cannot find where the editor is installed ({t}); building into {s}", .{ err, fallback });
-        return .{ .paths = .built(fallback) };
-    };
-    return .{ .paths = .built(prefix), .owned_prefix = prefix };
-}
+/// A project read: where everything of it is, in its own arena.
+pub const Opened = struct {
+    arena: std.heap.ArenaAllocator,
+    paths: Paths,
 
-fn findPrefix(allocator: std.mem.Allocator, io: std.Io) ![]u8 {
-    const bin = try std.process.executableDirPathAlloc(io, allocator);
-    defer allocator.free(bin);
-    return allocator.dupe(u8, std.fs.path.dirname(bin) orelse return error.FileNotFound);
-}
+    pub fn deinit(self: *Opened) void {
+        self.arena.deinit();
+        self.* = undefined;
+    }
+};
 
-/// Where the project and its tools are, absolute.
+/// Where a project and what its build installs are, absolute unless said otherwise.
 pub const Paths = struct {
-    /// The game's name: its executable's and its editor's.
+    /// The game's name: its executable's and its library's.
     name: [:0]const u8,
-    /// Where `zig build` runs: the project's own directory.
+    /// The project's directory: where `zig build` runs.
     build_root: [:0]const u8,
-    /// Where the editor's builds install: where the editor itself was installed, found from its own
-    /// executable — a build script cannot know the prefix in Zig 0.17 — or, for an editor installed
-    /// packaged, the build root's own `zig-out`.
-    install_prefix: []const u8,
+    /// Where the editor's builds of the project install: its own `zig-out`.
+    install_prefix: [:0]const u8,
     /// The step installing the game alone, with its assets.
     game_install_step: [:0]const u8,
-    /// The step installing the editor's own assets alone, for a default install: run with every build,
-    /// so the editor reloads what the build changed (`Declaration.reload_assets`). `null` for a
-    /// packaged editor, whose assets are inside it.
-    editor_assets_step: ?[:0]const u8,
     /// The game's executable, from the install prefix.
     game_executable: [:0]const u8,
     /// The game as a library, from the install prefix: what Play loads, and reloads when it changes.
     game_library: [:0]const u8,
-    /// egg-9's root, where `zig build new-project` runs.
-    engine_root: [:0]const u8,
-    /// The `zig` that built the editor.
-    zig: [:0]const u8,
-    /// The project's registry, absolute: where its assets are named and their sources found.
+    /// The game's installed assets — its manifest and the artifacts it names — which the editor serves
+    /// (`Assets.openRoot`).
+    assets_root: [:0]const u8,
+    /// The project's registry: where its assets are named and their sources found.
     registry_path: [:0]const u8,
-    /// The scene the editor opens the first time, absolute: `project.zon`'s.
+    /// The scene the editor opens the first time: `project.zon`'s.
     first_scene: [:0]const u8,
-
-    /// What this build of the editor was told, installed into `install_prefix`.
-    fn built(install_prefix: []const u8) Paths {
-        return .{
-            .name = options.project_name,
-            .build_root = options.build_root,
-            .install_prefix = install_prefix,
-            .game_install_step = options.game_install_step,
-            .editor_assets_step = if (options.installed_by_default) "install-Editor-assets" else null,
-            .game_executable = options.game_executable,
-            .game_library = options.game_library,
-            .engine_root = options.engine_root,
-            .zig = options.zig_exe,
-            .registry_path = options.registry_path,
-            .first_scene = options.scene_path,
-        };
-    }
 };
+
+/// The project in `directory`: its `project.zon` read, and where its build puts the game worked out.
+/// `error.NotAProject` when there is none there; `error.InvalidProjectFile` when it does not parse, the
+/// reason logged.
+pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) !Opened {
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    errdefer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const cwd = std.Io.Dir.cwd();
+    const root = cwd.realPathFileAlloc(io, directory, arena) catch return error.NotAProject;
+    const file = try std.fs.path.join(arena, &.{ root, asset.Project.file_name });
+    const source = cwd.readFileAllocOptions(io, file, arena, .limited(1 << 20), .of(u8), 0) catch return error.NotAProject;
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
+    const description = asset.Project.parse(allocator, arena, source, &diagnostics) catch |err| {
+        if (err == error.InvalidProjectFile) for (diagnostics.errors) |problem| log.err("{s}: {s}", .{ file, problem.msg });
+        return err;
+    };
+    const installed = try asset.Project.findInstalled(arena, description.name, builtin.os.tag);
+    const prefix = try std.fs.path.join(arena, &.{ root, "zig-out" });
+    return .{ .arena = arena_state, .paths = .{
+        .name = try arena.dupeSentinel(u8, description.name, 0),
+        .build_root = try arena.dupeSentinel(u8, root, 0),
+        .install_prefix = try arena.dupeSentinel(u8, prefix, 0),
+        .game_install_step = try arena.dupeSentinel(u8, installed.install_step, 0),
+        .game_executable = try arena.dupeSentinel(u8, installed.executable, 0),
+        .game_library = try arena.dupeSentinel(u8, installed.library, 0),
+        .assets_root = try std.fs.path.joinZ(arena, &.{ prefix, installed.assets }),
+        .registry_path = try std.fs.path.joinZ(arena, &.{ root, description.registry }),
+        .first_scene = try std.fs.path.joinZ(arena, &.{ root, description.first_scene }),
+    } };
+}
+
+/// Whether `paths`' game has been built and installed where the editor reads it: its library and its
+/// assets' manifest.
+pub fn isInstalled(io: std.Io, paths: Paths, allocator: std.mem.Allocator) bool {
+    const cwd = std.Io.Dir.cwd();
+    const library = std.fs.path.join(allocator, &.{ paths.install_prefix, paths.game_library }) catch return false;
+    defer allocator.free(library);
+    const manifest = std.fs.path.join(allocator, &.{ paths.assets_root, asset.manifest_file_name }) catch return false;
+    defer allocator.free(manifest);
+    cwd.access(io, library, .{}) catch return false;
+    cwd.access(io, manifest, .{}) catch return false;
+    return true;
+}
 
 /// What a build is for: what to do once it succeeds.
 pub const Then = union(enum) {
@@ -110,38 +124,37 @@ pub const Then = union(enum) {
     run,
     /// Say where the export went: the folder, owned.
     exported: []u8,
-    /// Build the editor of the project it made: its directory, owned.
-    build_project_editor: []u8,
-    /// Start the editor it built, of the project in this directory, owned.
-    open_project: []u8,
+    /// Build the project it made, in this directory, owned, then open it.
+    build_made: []u8,
+    /// Open the project it built: handed to the application by `poll`.
+    open: Opened,
 };
 
 /// How an exported game is packaged: portable, or on macOS `dist`, with MoltenVK in the bundle.
 pub const ExportKind = enum { portable, dist };
 
 /// Something the application acts on, from `poll`.
-pub const Event = enum {
-    /// A new project's editor was started (`opened`); offer to close this one.
-    project_made,
-    /// The editor of the project opened was started (`opened`): this one closes.
-    project_opened,
+pub const Event = union(enum) {
+    /// A project built and ready to open, in the editor's place: the application's from here.
+    open: Opened,
 };
 
-/// Stop what runs, waiting for it: a build, the game.
+/// Stop what runs, waiting for it — a build, the game — and forget the project.
 pub fn deinit(self: *Project, allocator: std.mem.Allocator) void {
     self.build.stop();
     self.game.stop();
-    freeThen(allocator, self.then);
-    self.then = .nothing;
-    if (self.opened) |folder| allocator.free(folder);
-    if (self.owned_prefix) |prefix| allocator.free(prefix);
+    freeThen(allocator, &self.then);
+    if (self.open) |*opened| opened.deinit();
+    self.open = null;
 }
 
-fn freeThen(allocator: std.mem.Allocator, then: Then) void {
-    switch (then) {
-        .exported, .build_project_editor, .open_project => |owned| allocator.free(owned),
+fn freeThen(allocator: std.mem.Allocator, then: *Then) void {
+    switch (then.*) {
+        .exported, .build_made => |owned| allocator.free(owned),
+        .open => |*opened| opened.deinit(),
         .nothing, .run => {},
     }
+    then.* = .nothing;
 }
 
 pub fn isBuilding(self: *const Project) bool {
@@ -152,68 +165,69 @@ pub fn isGameRunning(self: *const Project) bool {
     return self.game.isRunning();
 }
 
-/// Start a build, then do `then` (owned from here) if it succeeds.
+/// Start a build in `cwd`, then do `then` (owned from here) if it succeeds.
 fn startBuild(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, argv: []const []const u8, cwd: []const u8, then: Then, what: []const u8) void {
+    var owned = then;
     if (self.isBuilding()) {
-        freeThen(allocator, then);
+        freeThen(allocator, &owned);
         return status.set("a build is already running", .{});
     }
     self.build.start(io, argv, cwd) catch |err| {
-        freeThen(allocator, then);
+        freeThen(allocator, &owned);
         return status.set("cannot start {s}: {t}", .{ what, err });
     };
-    self.then = then;
+    self.then = owned;
     status.set("{s}…", .{what});
 }
 
-/// Build the game: its install step, with its assets.
+/// Build the open project's game: its install step, with its assets, and its library.
 pub fn buildGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status) void {
+    const paths = (self.open orelse return).paths;
     var argv: [8][]const u8 = undefined;
-    self.startBuild(allocator, io, status, buildCommand(self.paths, &argv), self.paths.build_root, .nothing, "building");
+    self.startBuild(allocator, io, status, buildCommand(self.zig, paths, &argv), paths.build_root, .nothing, "building");
 }
 
-/// Run the game as its own program, built first; stop it while it runs.
+/// Run the open project's game as its own program, built first; stop it while it runs.
 pub fn runGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status) void {
     if (self.isGameRunning()) {
         self.game.interrupt();
         status.set("stopping the game", .{});
         return;
     }
+    const paths = (self.open orelse return).paths;
     var argv: [8][]const u8 = undefined;
-    self.startBuild(allocator, io, status, buildCommand(self.paths, &argv), self.paths.build_root, .run, "building to run");
+    self.startBuild(allocator, io, status, buildCommand(self.zig, paths, &argv), paths.build_root, .run, "building to run");
 }
 
-/// Package the game to ship into `folder`.
+/// Package the open project's game to ship into `folder`.
 pub fn exportGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8, kind: ExportKind) !void {
+    const paths = (self.open orelse return).paths;
     var argv: [8][]const u8 = undefined;
     var kind_flag: [32]u8 = undefined;
     const owned = try allocator.dupe(u8, folder);
-    self.startBuild(allocator, io, status, exportCommand(self.paths, &argv, folder, kind, &kind_flag), self.paths.build_root, .{ .exported = owned }, "exporting");
+    self.startBuild(allocator, io, status, exportCommand(self.zig, &argv, folder, kind, &kind_flag), paths.build_root, .{ .exported = owned }, "exporting");
 }
 
-/// Make a project named `name` in `folder`, build its editor, and start it: three steps, each waiting
-/// on the one before, so a failure at any of them is in the Log rather than in a program nobody sees.
+/// Make a project named `name` in `folder`, build it, and open it in the editor's place: three steps,
+/// each waiting on the one before, so a failure at any of them is in the Log.
 pub fn createProject(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8, name: []const u8) !void {
     var argv: [8][]const u8 = undefined;
     var name_flag: [96]u8 = undefined;
     const owned = try allocator.dupe(u8, folder);
-    const command = newProjectCommand(self.paths, &argv, folder, name, &name_flag) catch {
+    const command = newProjectCommand(self.zig, &argv, folder, name, &name_flag) catch {
         allocator.free(owned);
         return status.set("the name is too long", .{});
     };
-    self.replacing = false;
-    self.startBuild(allocator, io, status, command, self.paths.engine_root, .{ .build_project_editor = owned }, "making the project");
+    self.startBuild(allocator, io, status, command, self.engine_root, .{ .build_made = owned }, "making the project");
 }
 
-/// Build the editor of the project in `folder` and start it in this one's place: what File → Open
-/// project does, once unsaved edits have been asked about. The same two steps as a new project's last.
-pub fn openProject(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8) !void {
+/// The project `opened` (owned from here), built so the editor can open it: its game, its library and
+/// its assets, into its own `zig-out`. `poll` hands it back once the build succeeds.
+pub fn buildToOpen(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, opened: Opened) void {
     var argv: [8][]const u8 = undefined;
-    const prefix = try std.fs.path.join(allocator, &.{ folder, "zig-out" });
-    defer allocator.free(prefix);
-    const owned = try allocator.dupe(u8, folder);
-    self.replacing = true;
-    self.startBuild(allocator, io, status, projectEditorCommand(self.paths, &argv, prefix), folder, .{ .open_project = owned }, "building the project's editor");
+    var message: [128]u8 = undefined;
+    const what = std.fmt.bufPrint(&message, "building {s} to open it", .{opened.paths.name}) catch "building the project to open it";
+    self.startBuild(allocator, io, status, buildCommand(self.zig, opened.paths, &argv), opened.paths.build_root, .{ .open = opened }, what);
 }
 
 /// Once an update: a build or a game that ended said so, and what follows a build done.
@@ -222,43 +236,35 @@ pub fn poll(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *S
     const end = self.build.collect() orelse return null;
     var then = self.then;
     self.then = .nothing;
-    defer freeThen(allocator, then);
+    defer freeThen(allocator, &then);
     if (!end.succeeded()) {
         reportFailedBuild(status, end);
         return null;
     }
     switch (then) {
-        .nothing => status.set("built {s}", .{self.paths.name}),
+        .nothing => if (self.open) |opened| status.set("built {s}", .{opened.paths.name}),
         .run => {
-            const executable = try std.fs.path.join(allocator, &.{ self.paths.install_prefix, self.paths.game_executable });
+            const paths = (self.open orelse return null).paths;
+            const executable = try std.fs.path.join(allocator, &.{ paths.install_prefix, paths.game_executable });
             defer allocator.free(executable);
-            self.game.start(io, &.{executable}, self.paths.build_root) catch |err| {
+            self.game.start(io, &.{executable}, paths.build_root) catch |err| {
                 status.set("cannot run {s}: {t}", .{ executable, err });
                 return null;
             };
-            status.set("running {s}", .{self.paths.name});
+            status.set("running {s}", .{paths.name});
         },
-        .exported => |folder| status.set("exported {s} to {s}", .{ self.paths.name, folder }),
-        .build_project_editor => |folder| {
-            var argv: [8][]const u8 = undefined;
-            const prefix = try std.fs.path.join(allocator, &.{ folder, "zig-out" });
-            defer allocator.free(prefix);
-            // Handed on: freed when that build ends.
-            then = .nothing;
-            self.startBuild(allocator, io, status, projectEditorCommand(self.paths, &argv, prefix), folder, .{ .open_project = folder }, "made the project; building its editor");
-        },
-        .open_project => |folder| {
-            const executable = try std.fs.path.join(allocator, &.{ folder, "zig-out", "bin", editor_executable });
-            defer allocator.free(executable);
-            launch(io, executable, folder) catch |err| {
-                status.set("built the project's editor, but cannot start it: {t}", .{err});
+        .exported => |folder| if (self.open) |opened| status.set("exported {s} to {s}", .{ opened.paths.name, folder }),
+        .build_made => |folder| {
+            const opened = read(allocator, io, folder) catch |err| {
+                status.set("made the project, but cannot read it: {t}", .{err});
                 return null;
             };
-            status.set("the editor of {s} is starting", .{folder});
-            if (self.opened) |previous| allocator.free(previous);
-            self.opened = folder;
+            self.buildToOpen(allocator, io, status, opened);
+        },
+        .open => |opened| {
+            // Handed on: the application's from here.
             then = .nothing;
-            return if (self.replacing) .project_opened else .project_made;
+            return .{ .open = opened };
         },
     }
     return null;
@@ -286,51 +292,24 @@ fn reportGame(status: *Status, end: Process.End) void {
     }
 }
 
-/// What a project's editor is installed as (`editor/build.zig`).
-const editor_executable = if (builtin.os.tag == .windows) "Editor.exe" else "Editor";
-
-/// `executable` started in `cwd` and left running on its own: another editor is its own program,
-/// which outlives this one — its own process group, so this one's interrupt is not its.
-fn launch(io: std.Io, executable: []const u8, cwd: []const u8) !void {
-    _ = try std.process.spawn(io, .{
-        .argv = &.{executable},
-        .cwd = .{ .path = cwd },
-        .stdin = .ignore,
-        .pgid = if (builtin.os.tag == .windows) null else 0,
-    });
-}
-
-/// `zig build install-Editor --prefix <prefix>`: a project's editor alone, in the project.
-fn projectEditorCommand(paths: Paths, argv: *[8][]const u8, prefix: []const u8) []const []const u8 {
-    argv[0..5].* = .{ paths.zig, "build", "install-Editor", "--prefix", prefix };
-    return argv[0..5];
-}
-
-/// `zig build install-<name> game-library install-Editor-assets --prefix <prefix>`: the game and its
-/// assets, the game as the library Play loads, and the editor's own assets, where the editor was
-/// installed.
-fn buildCommand(paths: Paths, argv: *[8][]const u8) []const []const u8 {
-    argv[0..4].* = .{ paths.zig, "build", paths.game_install_step, "game-library" };
-    var count: usize = 4;
-    if (paths.editor_assets_step) |step| {
-        argv[count] = step;
-        count += 1;
-    }
-    argv[count..][0..2].* = .{ "--prefix", paths.install_prefix };
-    return argv[0 .. count + 2];
+/// `zig build install-<name> game-library --prefix <prefix>`: the game and its assets, and the game as
+/// the library Play loads, into the project's own `zig-out`.
+fn buildCommand(zig: []const u8, paths: Paths, argv: *[8][]const u8) []const []const u8 {
+    argv[0..6].* = .{ zig, "build", paths.game_install_step, "game-library", "--prefix", paths.install_prefix };
+    return argv[0..6];
 }
 
 /// `zig build export --prefix <folder> -Dexport-kind=<kind>`.
-fn exportCommand(paths: Paths, argv: *[8][]const u8, folder: []const u8, kind: ExportKind, flag: *[32]u8) []const []const u8 {
+fn exportCommand(zig: []const u8, argv: *[8][]const u8, folder: []const u8, kind: ExportKind, flag: *[32]u8) []const []const u8 {
     const kind_flag = std.fmt.bufPrint(flag, "-Dexport-kind={t}", .{kind}) catch unreachable;
-    argv[0..6].* = .{ paths.zig, "build", "export", "--prefix", folder, kind_flag };
+    argv[0..6].* = .{ zig, "build", "export", "--prefix", folder, kind_flag };
     return argv[0..6];
 }
 
 /// `zig build new-project -- <folder> --name=<name>`, run in egg-9's root.
-fn newProjectCommand(paths: Paths, argv: *[8][]const u8, folder: []const u8, name: []const u8, flag: *[96]u8) ![]const []const u8 {
+fn newProjectCommand(zig: []const u8, argv: *[8][]const u8, folder: []const u8, name: []const u8, flag: *[96]u8) ![]const []const u8 {
     const name_flag = try std.fmt.bufPrint(flag, "--name={s}", .{name});
-    argv[0..6].* = .{ paths.zig, "build", "new-project", "--", folder, name_flag };
+    argv[0..6].* = .{ zig, "build", "new-project", "--", folder, name_flag };
     return argv[0..6];
 }
 
@@ -340,10 +319,8 @@ const test_paths: Paths = .{
     .install_prefix = "/p/zig-out",
     .game_install_step = "install-Game",
     .game_library = "lib/libGame.dylib",
-    .editor_assets_step = "install-Editor-assets",
     .game_executable = "bin/Game",
-    .engine_root = "/e",
-    .zig = "/z/zig",
+    .assets_root = "/p/zig-out/Resources/Game/Assets",
     .registry_path = "/p/assets/registry.json",
     .first_scene = "/p/assets/scenes/main.json",
 };
@@ -353,27 +330,39 @@ fn expectArgv(expected: []const []const u8, actual: []const []const u8) !void {
     for (expected, actual) |a, b| try std.testing.expectEqualStrings(a, b);
 }
 
-test "a build is the game's install step and the editor's assets, into the editor's prefix" {
+test "a build is the game's install step and its library, into the project's own zig-out" {
     var argv: [8][]const u8 = undefined;
-    try expectArgv(&.{ "/z/zig", "build", "install-Game", "game-library", "install-Editor-assets", "--prefix", "/p/zig-out" }, buildCommand(test_paths, &argv));
-    var packaged = test_paths;
-    packaged.editor_assets_step = null;
-    try expectArgv(&.{ "/z/zig", "build", "install-Game", "game-library", "--prefix", "/p/zig-out" }, buildCommand(packaged, &argv));
+    try expectArgv(&.{ "/z/zig", "build", "install-Game", "game-library", "--prefix", "/p/zig-out" }, buildCommand("/z/zig", test_paths, &argv));
 }
 
 test "an export names its folder and its kind" {
     var argv: [8][]const u8 = undefined;
     var flag: [32]u8 = undefined;
-    try expectArgv(&.{ "/z/zig", "build", "export", "--prefix", "/out", "-Dexport-kind=dist" }, exportCommand(test_paths, &argv, "/out", .dist, &flag));
+    try expectArgv(&.{ "/z/zig", "build", "export", "--prefix", "/out", "-Dexport-kind=dist" }, exportCommand("/z/zig", &argv, "/out", .dist, &flag));
 }
 
 test "a new project is made by the generator's step, its folder and name after the separator" {
     var argv: [8][]const u8 = undefined;
     var flag: [96]u8 = undefined;
-    try expectArgv(&.{ "/z/zig", "build", "new-project", "--", "/games/Next", "--name=Next" }, try newProjectCommand(test_paths, &argv, "/games/Next", "Next", &flag));
+    try expectArgv(&.{ "/z/zig", "build", "new-project", "--", "/games/Next", "--name=Next" }, try newProjectCommand("/z/zig", &argv, "/games/Next", "Next", &flag));
 }
 
-test "a new project's editor is its install step alone, into the project's own zig-out" {
-    var argv: [8][]const u8 = undefined;
-    try expectArgv(&.{ "/z/zig", "build", "install-Editor", "--prefix", "/games/Next/zig-out" }, projectEditorCommand(test_paths, &argv, "/games/Next/zig-out"));
+test "a project is read from its directory: its name, and where its build puts the game, absolute" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "project.zon", .data =
+        \\.{ .name = "Game", .bundle_identifier = "dev.example.game", .first_scene = "assets/scenes/level.json" }
+    });
+    const directory = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(directory);
+    var opened = try read(std.testing.allocator, std.testing.io, directory);
+    defer opened.deinit();
+    const paths = opened.paths;
+    try std.testing.expectEqualStrings("Game", paths.name);
+    try std.testing.expect(std.fs.path.isAbsolute(paths.build_root));
+    try std.testing.expect(std.mem.endsWith(u8, paths.first_scene, "/assets/scenes/level.json"));
+    try std.testing.expect(std.mem.endsWith(u8, paths.registry_path, "/assets/registry.json"));
+    try std.testing.expect(std.mem.endsWith(u8, paths.assets_root, "/zig-out/Resources/Game/Assets"));
+    try std.testing.expectEqualStrings("install-Game", paths.game_install_step);
+    try std.testing.expectError(error.NotAProject, read(std.testing.allocator, std.testing.io, "/nowhere/at/all"));
 }

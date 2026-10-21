@@ -7,7 +7,8 @@ project (`examples/platformer/project.zon` for the platformer).
   .description = @import("project.zon") })` makes the game module and its `asset_names`, the program,
   the app (`run`, `install`, `-Dkind`), the export (`export`, a second app of the same program under
   `-Dexport-kind`, its install step `export-<name>` since `install-<name>` is the game's — `App`'s
-  `install_step_name`), the project's editor (`editor/build.zig`) and `asset-reg`. Every example under
+  `install_step_name`), `editor` — egg-9's one editor (`editor/build.zig`), built in the project and run
+  on it — and `asset-reg`. Every example under
   `examples/` is built through it exactly as any project is, by `Engine.fromDependency` on this
   checkout by path. The engine's target and mode are read off its modules, which a consumer chose when
   it asked for the dependency.
@@ -32,13 +33,15 @@ project (`examples/platformer/project.zon` for the platformer).
   consumer's configure. The root builds no game at all: the examples are projects of their own.
 - **A default install has `install-<app>-assets` too** (`install.zig`'s `installDefaultApp`): the
   manifest alone, which `install-<app>` depends on. It is for an app running while its assets are
-  rebuilt (`Declaration.reload_assets`) — the editor's Build runs `install-<game> game-library
-  install-Editor-assets` — since reinstalling its executable then would write over a running program
+  rebuilt (`Declaration.reload_assets`) — the editor's Build runs `install-<game> game-library`, and
+  the editor reads the game's reinstalled manifest — since reinstalling an executable would write over a running program
   for nothing. Packaged kinds have none: their assets are inside them, and a packaged install never
   reloads.
-- **The editor's unit tests are the root's** (`editor/build.zig`'s `addTests`), with fixed values for
-  the options a project's editor is built with: the tests need them to compile and read none, so
-  running them needs no project.
+- **The editor is built once and is the root's too** (`editor/build.zig`'s `add`): `zig build editor` at
+  egg-9's root builds it and runs it on the project named after `--`, else the one opened last. A
+  project builds the same editor in its own graph for its `editor` step, which installs the game and
+  its library first and passes the project's directory. **Its unit tests are the root's** (`addTests`),
+  with fixed values for its two options: the tests need them to compile and read neither.
 - **`new-project` and `test-project` are the root's** (`build.zig`'s `addProjectSteps`); `test-project`
   also builds each example (`build.zig`'s `examples`). Both hand the generator (`Modules.project_init`,
   host-targeted, not installed) egg-9's root as a *string* (`--engine=`): a directory argument would

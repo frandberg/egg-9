@@ -38,18 +38,21 @@ fn title(purpose: Purpose) [:0]const u8 {
     };
 }
 
-/// Ask where for `purpose`, filled in from where the project is.
-pub fn begin(self: *ProjectDialog, purpose: Purpose, paths: Project.Paths) void {
+/// Ask where for `purpose`, filled in from where the open project is — or, with none open, beside
+/// egg-9's own directory.
+pub fn begin(self: *ProjectDialog, purpose: Purpose, app: *const Application) void {
     self.purpose = purpose;
     @memset(&self.folder, 0);
     @memset(&self.name, 0);
+    const here: []const u8 = if (app.project.open) |open| open.paths.build_root else app.project.engine_root;
+    const beside = std.fs.path.dirname(here) orelse here;
     switch (purpose) {
-        .export_game => fill(&self.folder, &.{ paths.build_root, "export" }),
+        .export_game => fill(&self.folder, &.{ here, "export" }),
         .new_project => {
-            fill(&self.folder, &.{std.fs.path.dirname(paths.build_root) orelse paths.build_root});
+            fill(&self.folder, &.{beside});
             fill(&self.name, &.{"NewGame"});
         },
-        .open_project => fill(&self.folder, &.{std.fs.path.dirname(paths.build_root) orelse paths.build_root}),
+        .open_project => fill(&self.folder, &.{beside}),
     }
 }
 
@@ -86,14 +89,14 @@ pub fn show(self: *ProjectDialog, app: *Application) !void {
             }
         },
         .open_project => {
-            ig.text(icons.open_project ++ "  Another project, edited in this editor's place");
+            ig.text(icons.open_project ++ "  A project, edited in this editor, built first if it never was");
             if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
             ig.setNextItemWidth(width);
             _ = ig.inputText("Folder", &self.folder[0], self.folder.len + 1, .{});
             ig.setItemTooltip("The project's folder: where its build.zig and project.zon are");
         },
         .new_project => {
-            ig.text(icons.new_project ++ "  A new project, opened in an editor of its own");
+            ig.text(icons.new_project ++ "  A new project, made, built and opened in this editor");
             if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
             ig.setNextItemWidth(width);
             _ = ig.inputText("Name", &self.name[0], self.name.len + 1, .{ .auto_select_all = true });

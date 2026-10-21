@@ -23,7 +23,6 @@ const std = @import("std");
 const engine = @import("egg-9");
 const application = @import("application");
 const imgui = @import("imgui_integration");
-const options = @import("editor_options");
 const GameLibrary = @import("play/GameLibrary.zig");
 const RecentProjects = @import("project/RecentProjects.zig");
 const Document = @import("document/Document.zig");
@@ -43,6 +42,7 @@ const panels = @import("ui/panels.zig");
 const Settings = @import("ui/Settings.zig");
 const Naming = @import("ui/Naming.zig");
 const ProjectDialog = @import("ui/ProjectDialog.zig");
+const welcome = @import("ui/welcome.zig");
 const Project = @import("project/Project.zig");
 const registering = @import("assets/registering.zig");
 const Hierarchy = @import("panels/Hierarchy.zig");
@@ -137,20 +137,25 @@ commands: Commands = .{},
 palette: Palette = .{},
 naming: Naming = .{},
 project_dialog: ProjectDialog = .{},
-/// The project this editor is built for: building, running and exporting its game, and making new
-/// projects, each `zig build` as a program of its own.
-project: Project,
-/// The projects opened last, shared by every project's editor.
+/// The project open, if one is, and building, running and exporting its game, and making and opening
+/// projects, each `zig build` as a program of its own. While none is open, the editor shows only its
+/// welcome (`ui/welcome.zig`), and every part of a project's — `registry_index` aside, which is empty —
+/// is undefined.
+project: Project = .{},
+/// The projects opened last, shared by every run of the editor.
 recent_projects: RecentProjects,
+/// A project built to be opened while the one open had unsaved edits, waiting on the user's answer
+/// (`Confirm.switch_project`).
+built_to_open: ?Project.Opened = null,
 
 /// What waits on the user's answer: closing, reverting, or opening the scene or the project at a path,
-/// which it owns, with unsaved edits; or leaving for a new project's editor.
+/// which it owns, with unsaved edits; or switching to a project built to be opened (`built_to_open`).
 pub const Confirm = union(enum) {
     quit,
     revert,
     open: [:0]u8,
     open_project: [:0]u8,
-    leave,
+    switch_project,
 };
 
 pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
@@ -181,55 +186,147 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     ig.getIO().?.config_windows_move_from_title_bar_only = true;
     const format = gui.canvasFormat();
 
-    var project: Project = .init(ctx.allocator, ctx.io);
-    errdefer project.deinit(ctx.allocator);
-    var registry_index = RegistryIndex.read(ctx.allocator, ctx.io, project.paths.registry_path);
-    errdefer registry_index.deinit();
-
     self.* = .{
         .ctx = ctx,
         .gui = gui,
         .ini_path = ini_path,
-        .registry_index = registry_index,
+        .registry_index = .empty(ctx.allocator),
         .settings = settings,
         .sources = undefined,
         .owned = undefined,
         .document = undefined,
         .view = undefined,
-        .project = project,
         .recent_projects = .load(ctx.allocator, ctx.io, layout.findSharedSettingsPath(ctx, "projects.json")),
     };
     errdefer self.recent_projects.deinit(ctx.allocator);
-    // This project, first among the recent ones — when it is one an editor can be opened on.
-    if (RecentProjects.isProject(ctx.io, self.project.paths.build_root)) self.recent_projects.remember(ctx.allocator, ctx.io, self.project.paths.build_root);
-    // The parts point into `self` — the registry index, the status line, the tile edits — which is where it
-    // lives (`application`'s in-place init).
-    self.sources = .init(ctx.allocator, ctx.io, ctx.assets, &self.registry_index);
-    errdefer self.sources.deinit();
-    self.registry_changed = self.findRegistryChange();
-    try self.document.init(ctx.allocator, ctx.io, ctx.clipboard(), self.sources.assets(), &self.registry_index, &self.status, self.findFirstScene());
-    errdefer self.document.deinit();
+    // The view is the editor's, whatever is open: it reads the document's tile edits only while a
+    // project is (`self` is where the document will live, `application`'s in-place init).
     try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.status);
     errdefer self.view.deinit();
-    // Through the tile edits, as the game it plays will be: the maps being painted are served as
-    // painted.
-    self.owned = .init(ctx.allocator, self.document.tile_edits.assets());
-    self.game_path = try std.fs.path.join(ctx.allocator, &.{ self.project.paths.install_prefix, self.project.paths.game_library });
-    GameLibrary.deleteStaleCopies(ctx.allocator, ctx.io, self.game_path);
-    self.loadGame();
-    self.status.set("opened {s}", .{self.document.scene_path});
-    self.settings.rememberScene(ctx.allocator, self.document.scene_path) catch {};
-    self.settings.save(ctx.allocator, ctx.io);
+    if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
 }
 
-/// The scene to start on: the last one opened, while its file is there, or the one the editor was
-/// built for (`project.zon`'s first scene).
-fn findFirstScene(self: *Application) []const u8 {
+/// The project to start on: the directory named on the command line, else the one opened last while
+/// it is still a project. `null` opens on the welcome.
+fn findProjectToOpen(self: *Application) ?[]const u8 {
+    if (self.ctx.args.len > 0) return self.ctx.args[0];
+    for (self.recent_projects.projects.items) |directory| {
+        if (RecentProjects.isProject(self.ctx.io, directory)) return directory;
+    }
+    return null;
+}
+
+/// Whether a project is open: everything of a project's is defined only while one is.
+pub fn isOpen(self: *const Application) bool {
+    return self.project.open != null;
+}
+
+/// Open the project in `directory` in the editor's place — built first, the open one staying as it is
+/// meanwhile, when it has never been built (`Project.buildToOpen`).
+fn beginOpen(self: *Application, directory: []const u8) void {
+    var opened = Project.read(self.ctx.allocator, self.ctx.io, directory) catch |err| switch (err) {
+        error.NotAProject => return self.status.set("{s} is not a project: it needs a project.zon", .{directory}),
+        else => return self.status.set("cannot read the project in {s}: {t}", .{ directory, err }),
+    };
+    if (self.project.open) |open| if (std.mem.eql(u8, open.paths.build_root, opened.paths.build_root)) {
+        opened.deinit();
+        return self.status.set("{s} is already open", .{open.paths.name});
+    };
+    if (Project.isInstalled(self.ctx.io, opened.paths, self.ctx.allocator)) {
+        self.switchTo(opened);
+    } else self.project.buildToOpen(self.ctx.allocator, self.ctx.io, &self.status, opened);
+}
+
+/// Close the project open, if one is, and open `opened` (owned from here) in its place.
+fn switchTo(self: *Application, opened: Project.Opened) void {
+    self.closeProject();
+    const name = opened.paths.name;
+    self.openProjectNow(opened) catch |err| {
+        log.err("opening {s}: {t}", .{ name, err });
+        self.status.set("cannot open {s}: {t}; the Log has why", .{ name, err });
+    };
+}
+
+/// Open `opened` (owned from here): its assets served, its registry read, its last or first scene
+/// opened, its game loaded. With none open before. On failure nothing of it stays open.
+fn openProjectNow(self: *Application, opened: Project.Opened) !void {
+    var owned_opened = opened;
+    errdefer owned_opened.deinit();
+    const opened_paths = owned_opened.paths;
+    const allocator = self.ctx.allocator;
+    try self.ctx.assets.openRoot(opened_paths.assets_root);
+    // The revision moved with the root: nothing of the old root is drawn, so nothing to rebuild.
+    self.assets_revision = self.ctx.assets.revision();
+    self.registry_index.deinit();
+    self.registry_index = RegistryIndex.read(allocator, self.ctx.io, opened_paths.registry_path);
+    self.registry_changed = self.findRegistryChange(opened_paths.registry_path);
+    self.sources = .init(allocator, self.ctx.io, self.ctx.assets, &self.registry_index);
+    errdefer self.sources.deinit();
+    try self.document.init(allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, &self.status, self.findFirstScene(opened_paths));
+    errdefer self.document.deinit();
+    // Through the tile edits, as the game it plays will be: the maps being painted are served as
+    // painted.
+    self.owned = .init(allocator, self.document.tile_edits.assets());
+    errdefer self.owned.deinit();
+    self.game_path = try std.fs.path.join(allocator, &.{ opened_paths.install_prefix, opened_paths.game_library });
+    self.view.framed = false;
+    self.project.open = owned_opened;
+    GameLibrary.deleteStaleCopies(allocator, self.ctx.io, self.game_path);
+    self.loadGame();
+    self.recent_projects.remember(allocator, self.ctx.io, opened_paths.build_root);
+    self.status.set("opened {s}: {s}", .{ opened_paths.name, self.document.scene_path });
+    self.settings.rememberScene(allocator, self.document.scene_path) catch {};
+    self.settings.save(allocator, self.ctx.io);
+}
+
+/// Close the project open, if one is: its game stopped and its library closed, everything that holds
+/// one of its assets released — so another root can be served (`Assets.openRoot`) — and its parts gone.
+fn closeProject(self: *Application) void {
+    if (!self.isOpen()) return;
+    const allocator = self.ctx.allocator;
+    self.play.stop(allocator);
+    self.releaseRetired();
+    if (self.game) |*game| game.unload(allocator, self.ctx.io);
+    self.game = null;
+    self.game_built = null;
+    allocator.free(self.game_path);
+    self.game_path = &.{};
+    self.clearConfirm();
+    self.view.drawing.forgetBuilt();
+    self.hierarchy_panel.deinit(allocator);
+    self.hierarchy_panel = .{};
+    self.asset_browser.deinit();
+    self.asset_browser = .{};
+    // The references before the edits they are served through.
+    self.owned.deinit();
+    self.document.deinit();
+    self.sources.deinit();
+    self.registry_index.deinit();
+    self.registry_index = .empty(allocator);
+    self.project.open.?.deinit();
+    self.project.open = null;
+}
+
+/// The scene to start a project on: the last one opened in it, while its file is there, or the
+/// project's first scene (`project.zon`'s).
+fn findFirstScene(self: *Application, project: Project.Paths) []const u8 {
     for (self.settings.recent_scenes.items) |scene| {
+        if (!isInside(scene, project.build_root)) continue;
         std.Io.Dir.cwd().access(self.ctx.io, scene, .{}) catch continue;
         return scene;
     }
-    return self.project.paths.first_scene;
+    return project.first_scene;
+}
+
+/// Whether `path` is in `directory` or below it.
+fn isInside(path: []const u8, directory: []const u8) bool {
+    if (!std.mem.startsWith(u8, path, directory)) return false;
+    return path.len > directory.len and std.fs.path.isSep(path[directory.len]);
+}
+
+/// The open project's paths. Only while one is open.
+pub fn paths(self: *const Application) Project.Paths {
+    return self.project.open.?.paths;
 }
 
 /// A new, empty scene named `name`: written beside the registry's others (`scenes/<name>.json`),
@@ -243,13 +340,13 @@ pub fn createScene(self: *Application, name: []const u8) !void {
     const source = try std.fmt.bufPrint(&path_buffer, "scenes/{s}.json", .{stem});
     var empty: engine.scene.Scene = .init(self.ctx.allocator);
     defer empty.deinit();
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, self.project.paths.registry_path, source, &empty) catch |err| switch (err) {
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, self.paths().registry_path, source, &empty) catch |err| switch (err) {
         error.PathAlreadyExists => return self.status.set("{s} is already there; open it instead", .{source}),
         else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
     };
-    _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.project.paths.registry_path, stem, source, .{ .scene = .{} }) orelse return;
+    _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, stem, source, .{ .scene = .{} }) orelse return;
     self.reloadRegistry();
-    const path = try std.fs.path.join(self.ctx.allocator, &.{ registering.directory(self.project.paths.registry_path), source });
+    const path = try std.fs.path.join(self.ctx.allocator, &.{ registering.directory(self.paths().registry_path), source });
     defer self.ctx.allocator.free(path);
     try self.openScene(path, false);
 }
@@ -276,11 +373,11 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     var file: engine.scene.Scene = .init(self.ctx.allocator);
     defer file.deinit();
     _ = try file.create(document.prng.random(), prefab);
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, self.project.paths.registry_path, source, &file) catch |err| switch (err) {
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, self.paths().registry_path, source, &file) catch |err| switch (err) {
         error.PathAlreadyExists => return self.status.set("{s} is already there; pick another name", .{source}),
         else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
     };
-    const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.project.paths.registry_path, stem, source, .{ .prefab = .{} }) orelse return;
+    const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, stem, source, .{ .prefab = .{} }) orelse return;
     self.reloadRegistry();
     // The instance: its own tag, parent and place, and everything else the prefab's.
     try document.scene.replace(uuid, .{ .tag = entity.tag, .parent = entity.parent, .transform = entity.transform, .prefab = handle.prefab });
@@ -292,10 +389,10 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
 /// so what was added, renamed or removed is listed now. The scenes and prefabs served from source are
 /// found through it at their next load.
 pub fn reloadRegistry(self: *Application) void {
-    const fresh = RegistryIndex.read(self.ctx.allocator, self.ctx.io, self.project.paths.registry_path);
+    const fresh = RegistryIndex.read(self.ctx.allocator, self.ctx.io, self.paths().registry_path);
     self.registry_index.deinit();
     self.registry_index = fresh;
-    self.registry_changed = self.findRegistryChange();
+    self.registry_changed = self.findRegistryChange(self.paths().registry_path);
 }
 
 /// Once a second: the registry reread when its file changed — written by `asset-reg`, by hand, or by
@@ -304,7 +401,7 @@ fn watchRegistry(self: *Application) void {
     self.registry_watch += 1;
     if (self.registry_watch < 60) return;
     self.registry_watch = 0;
-    const changed = self.findRegistryChange() orelse return;
+    const changed = self.findRegistryChange(self.paths().registry_path) orelse return;
     if (self.registry_changed) |seen| if (seen.nanoseconds == changed.nanoseconds) return;
     self.reloadRegistry();
     self.status.set("the registry changed; reread", .{});
@@ -402,8 +499,8 @@ fn releaseRetired(self: *Application) void {
     self.retired.clearRetainingCapacity();
 }
 
-fn findRegistryChange(self: *Application) ?std.Io.Timestamp {
-    const stat = std.Io.Dir.cwd().statFile(self.ctx.io, self.project.paths.registry_path, .{}) catch return null;
+fn findRegistryChange(self: *Application, registry_path: []const u8) ?std.Io.Timestamp {
+    const stat = std.Io.Dir.cwd().statFile(self.ctx.io, registry_path, .{}) catch return null;
     return stat.mtime;
 }
 
@@ -427,18 +524,37 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) !void {
     self.settings.save(self.ctx.allocator, self.ctx.io);
 }
 
-/// Edit the project in `directory` instead: its editor built and started, and this one closed —
-/// asking first while there are unsaved edits, unless that was `asked`. Not while the game plays.
+/// Edit the project in `directory` instead, in this editor — built first if it never was — asking
+/// first while there are unsaved edits, unless that was `asked`. Not while the game plays.
 pub fn openProject(self: *Application, directory: []const u8, asked: bool) !void {
-    if (self.play.playing()) return self.status.set("stop the game to open another project", .{});
+    if (self.isOpen() and self.play.playing()) return self.status.set("stop the game to open another project", .{});
     if (!RecentProjects.isProject(self.ctx.io, directory)) return self.status.set("{s} is not a project: it needs a build.zig and a project.zon", .{directory});
-    if (self.document.history.dirty() and !asked) {
+    if (self.isOpen() and self.document.history.dirty() and !asked) {
         self.clearConfirm();
         self.confirm = .{ .open_project = try self.ctx.allocator.dupeSentinel(u8, directory, 0) };
         return;
     }
-    self.recent_projects.remember(self.ctx.allocator, self.ctx.io, directory);
-    try self.project.openProject(self.ctx.allocator, self.ctx.io, &self.status, directory);
+    self.beginOpen(directory);
+}
+
+/// A project built to be opened: opened now, unless the one open has unsaved edits made since the
+/// build began — then asked about first (`Confirm.switch_project`).
+fn arrive(self: *Application, opened: Project.Opened) void {
+    if (self.isOpen() and self.document.history.dirty()) {
+        if (self.built_to_open) |*waiting| waiting.deinit();
+        self.built_to_open = opened;
+        self.clearConfirm();
+        self.confirm = .switch_project;
+        return;
+    }
+    self.switchTo(opened);
+}
+
+/// Open the project waiting on the user's answer (`built_to_open`).
+pub fn switchToBuilt(self: *Application) void {
+    const opened = self.built_to_open orelse return;
+    self.built_to_open = null;
+    self.switchTo(opened);
 }
 
 /// Drop what was waiting on an answer, and what it owned.
@@ -446,31 +562,29 @@ pub fn clearConfirm(self: *Application) void {
     const pending = self.confirm orelse return;
     switch (pending) {
         .open, .open_project => |path| self.ctx.allocator.free(path),
-        .quit, .revert, .leave => {},
+        .switch_project => if (self.built_to_open) |*waiting| {
+            waiting.deinit();
+            self.built_to_open = null;
+        },
+        .quit, .revert => {},
     }
     self.confirm = null;
 }
 
 pub fn onDeinit(self: *Application) void {
-    // A build and the game run as programs of their own: interrupted, and waited for.
-    self.project.deinit(self.ctx.allocator);
-    // The game first: it renders into the viewport's target. And before its library goes: no pointer
-    // into the library may outlive play.
-    self.play.stop(self.ctx.allocator);
-    self.releaseRetired();
+    // The project's parts first — the game, which renders into the viewport's target and whose library
+    // no pointer may outlive — then the builds and the game run as programs of their own: interrupted,
+    // and waited for.
+    self.closeProject();
     self.retired.deinit(self.ctx.allocator);
-    if (self.game) |*game| game.unload(self.ctx.allocator, self.ctx.io);
-    self.ctx.allocator.free(self.game_path);
+    self.project.deinit(self.ctx.allocator);
+    self.clearConfirm();
+    if (self.built_to_open) |*waiting| waiting.deinit();
     self.recent_projects.deinit(self.ctx.allocator);
     self.view.deinit();
     self.hierarchy_panel.deinit(self.ctx.allocator);
     self.asset_browser.deinit();
-    // The references before the edits they are served through.
-    self.owned.deinit();
-    self.document.deinit();
-    self.sources.deinit();
     self.registry_index.deinit();
-    self.clearConfirm();
     self.settings.deinit(self.ctx.allocator);
     // ImGui writes the layout file as it goes, so the path outlives the context.
     self.gui.destroy();
@@ -481,17 +595,14 @@ pub fn onDeinit(self: *Application) void {
 pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration) !application.Request {
     if (self.quit) return .quit;
     self.dt = engine.utils.time.seconds(time_step);
+    // Between frames: opening a project replaces what the frame being built would draw.
+    if (try self.project.poll(self.ctx.allocator, self.ctx.io, &self.status)) |event| switch (event) {
+        .open => |opened| self.arrive(opened),
+    };
+    if (!self.isOpen()) return .none;
     self.watchRegistry();
     self.watchAssets();
     self.watchGame();
-    if (try self.project.poll(self.ctx.allocator, self.ctx.io, &self.status)) |event| switch (event) {
-        // A new project's editor beside this one: offer to close this one.
-        .project_made => if (self.confirm == null) {
-            self.confirm = .leave;
-        },
-        // The project opened in this one's place, unsaved edits already asked about.
-        .project_opened => self.quit = true,
-    };
     // Here, between frames, because recreating the target waits for the device: see `applyResize`.
     self.view.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     self.play.applyResizes();
@@ -521,6 +632,10 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
 
 pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     self.gui.handleEvent(event);
+    if (!self.isOpen()) {
+        if (event == .window_quit) self.quit = true;
+        return;
+    }
     // Not `Gui.captures`: with the scene in a window of the UI, ImGui wants the keyboard whenever that
     // window is focused, and would keep every key from the game. The game has the keyboard while one of
     // its viewports is focused and the pointer while one is hovered — last frame's, since events arrive
@@ -540,6 +655,11 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
 
 pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     try self.gui.newFrame(self.dt);
+    if (!self.isOpen()) {
+        try welcome.show(self);
+        try self.project_dialog.show(self);
+        return self.gui.render(frame);
+    }
     imgui.gizmo.beginFrame();
     // Every edit this frame — and on until no widget is held — is one session of the history.
     try self.document.history.begin(&self.document.scene);
@@ -610,14 +730,14 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
     switch (id) {
         .hierarchy => try self.hierarchy_panel.show(&self.document, &self.commands, &self.registry_index, open),
         .inspector => self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned, open),
-        .assets => if (self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.project.paths.registry_path, &self.registry_index, &self.owned, self.gui, open)) |request| switch (request) {
+        .assets => if (self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.owned, self.gui, open)) |request| switch (request) {
             .open_scene => |scene| {
                 const path = try self.registry_index.sourcePath(self.ctx.allocator, scene.source_path);
                 defer self.ctx.allocator.free(path);
                 try self.openScene(path, false);
             },
             .register => |file| {
-                _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.project.paths.registry_path, file.name, file.source_path, file.metadata) orelse return;
+                _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, file.name, file.source_path, file.metadata) orelse return;
                 self.reloadRegistry();
                 self.asset_browser.rescan();
             },

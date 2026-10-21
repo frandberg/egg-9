@@ -42,6 +42,20 @@ pub fn build(b: *std.Build) void {
     // The editor's own logic, needing no project (`editor/build.zig`).
     test_step.dependOn(editor_build.addTests(b));
 
+    // The editor, for no project: it opens the one named on its command line, else the one opened
+    // last, else its welcome. Its own manifest is empty (`editor/assets/registry.json`).
+    const editor = editor_build.add(b, b, "editor/assets/registry.json", .{
+        .shader_compiler = engine_modules.shader_compiler,
+        .asset_registry = engine_modules.asset_registry,
+        .asset_baker = engine_modules.asset_baker,
+    });
+    const editor_install = editor.install();
+    b.getInstallStep().dependOn(editor_install);
+    const run_editor = b.addRunArtifact(editor.exe);
+    run_editor.step.dependOn(editor_install);
+    run_editor.addPassthruArgs();
+    b.step("editor", "Run the editor: on the project given after --, else the one opened last").dependOn(&run_editor.step);
+
     addProjectSteps(b, engine_modules.project_init);
     addDocs(b, engine_modules);
 }

@@ -12,7 +12,6 @@
 const std = @import("std");
 const application = @import("application");
 const imgui = @import("imgui_integration");
-const options = @import("editor_options");
 const Application = @import("../Application.zig");
 const panels = @import("panels.zig");
 const ig = imgui.ig;
@@ -30,9 +29,11 @@ pub fn findLayoutFile(ctx: application.Context(Application.declaration)) ?[:0]u8
 /// there is no such directory: the editor then remembers nothing between runs rather than writing
 /// somewhere arbitrary, like its working directory. Caller owns the path.
 pub fn findSettingsPath(ctx: application.Context(Application.declaration), file_name: []const u8) ?[:0]u8 {
-    // The editor's own, per game, so two games' editors keep their layouts apart.
-    return findPathIn(ctx, options.editor_name, file_name);
+    return findPathIn(ctx, editor_name, file_name);
 }
+
+/// The editor's name: its window's title and its settings directory, whatever project it has open.
+pub const editor_name = "egg-9 Editor";
 
 /// `file_name` in the settings directory every project's editor shares — what is not one project's,
 /// as the projects opened last. As `findSettingsPath`.

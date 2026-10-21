@@ -5,9 +5,11 @@ project's scenes, builds, runs and exports its game, and plays the scene being e
 own code. The root `CLAUDE.md` holds the build and smoke-test commands; `src/imgui/CLAUDE.md` holds
 the ImGui integration's rules.
 
-- **It is worked on from a project**: `cd examples/platformer && zig build editor` builds and runs the
-  platformer's editor; `zig build install` there installs it as `zig-out/bin/Editor`. Smoke-test the
-  installed binary with the same interrupt-within-seconds rule as any app.
+- **One editor for every project.** `zig build editor` at egg-9's root builds it and opens the project
+  named after `--`, else the one opened last; a project's own `zig build editor` builds the same editor
+  and opens that project. `zig build install` installs it as `zig-out/bin/Editor`, which takes a
+  project's directory as its argument. Smoke-test the installed binary with the same
+  interrupt-within-seconds rule as any app.
 - **Its tests are egg-9's** (`editor/src/tests.zig`, run by the root's `zig build test`): every file of
   the editor, through a root of its own, since `root.zig` is a whole app, which a test binary cannot
   be.
@@ -16,7 +18,7 @@ the ImGui integration's rules.
 
 - **The editor is an app like any other** (`application`, `src/application/CLAUDE.md`). It declares
   one canvas, `.main`, which its UI draws to, `on_close = .ask` and `reload_assets`; its program
-  (`root.zig`) makes that canvas a 1280×800 window named for its game, and the runtime makes the
+  (`root.zig`) makes that canvas a 1280×800 window, "egg-9 Editor", and the runtime makes the
   window and its surface. It plays its game the way the runtime runs one — as an app it hosts
   (`play/`, below). It owns one `Renderer2D` of its own, which draws the edit view into the viewport's
   target.
@@ -60,73 +62,70 @@ the ImGui integration's rules.
   `Application` and the test root.
   - **`log_sink` is not `panels/log.zig`**, because a case-insensitive disk takes that for `Log.zig`.
 
-## Built per project (`editor/build.zig`)
+## Built once (`editor/build.zig`)
 
-- **`editor/build.zig` owns `Project`, what the editor is built for** — the game's name and bundle
-  identifier, its library, its registry, the scene to open first, the game's install step and
-  executable — and `egg9.project.add` (`build/project/project.zig`) fills it from a project's
-  `project.zon`. **It is built through the engine's builder** — the editor's sources, fonts and the
-  engine's modules reached through the builder that ran egg-9's `build()`, never the caller's `b` — so
-  the same call builds an editor in any project depending on egg-9.
-- **What the build tells the editor** (`editor_options`): the build root, the game's install step,
-  executable and library, egg-9's root, the `zig` that built the editor, the first scene and the
-  registry (both made absolute, so the binary finds them from wherever it runs), and whether it was
-  installed by default. Not the install prefix, which a build script cannot know in Zig 0.17: a
-  default-installed editor finds it from its own executable (`<prefix>/bin/Editor`) and builds into it,
-  so Run starts the game beside it; a packaged one builds into the build root's `zig-out`.
-- **The editor is named for its game: "<name> Editor"** — its window, its macOS bundle (the game's
-  identifier plus `.editor`) and its settings directory — so two games' editors keep their layouts and
-  identities apart. One name for every game's editor would be knowledge of no game, which is the same
-  mistake as knowing one. The executable stays `Editor`. Nothing in the editor's code names a game.
+- **One editor, built for no project; it opens one at run time** (`project/Project.zig`). egg-9's root
+  builds it for `zig build editor` there, and `egg9.project.add` builds the same in a project, its
+  `editor` step running it on that project's directory. **It is built through the engine's builder** —
+  the editor's sources, fonts and the engine's modules reached through the builder that ran egg-9's
+  `build()`, never the caller's `b` — so the same call builds it anywhere.
+- **What the build tells the editor** (`editor_options`) is the editor's own alone: egg-9's root, where
+  New project runs the generator, and the `zig` that built it, which every build of a project runs,
+  so the game library it builds carries the editor's fingerprint. Nothing of a project.
+- **Its own manifest is whatever registry it is built beside** — egg-9's empty one at the root
+  (`editor/assets/registry.json`), a project's own in a project — and is only read at startup: the
+  editor serves the manifest of the project it opens (`Assets.openRoot`) from then on. Every app has a
+  manifest; the editor's needs only to exist.
+- **"egg-9 Editor"**: its window, its settings directory (the layout, the panels, the recent scenes) and
+  its bundle, whatever it has open. The executable is `Editor`.
 - **It imports three modules the engine facade does not re-export**: `asset`, for the registry the
-  index reads; `utils`, for the leaf tests that carry an edit across a selection; and `registry_ops`,
-  the registry's one write path.
-- **Each project builds its own editor**, not one installed editor for every project. The editor's
-  code is the same for every project — the game is a library, nothing of it compiled in — but each
-  project's build installs it with that project's facts (where to build, what to run) and its assets'
-  manifest, made from the project's registry. One binary serving any project would read those at run
-  time (the runtime's artifact root from `EGG9_ASSET_ROOT`, the project from its `project.zon`), for
-  the gain of not building the editor once per project; Open project works without it. It is listed
-  under the root's Next.
+  index reads and a project's `project.zon`; `utils`, for the leaf tests that carry an edit across a
+  selection; and `registry_ops`, the registry's one write path.
 
 ## The project (`project/`)
 
-The editor builds, runs and exports the game it is built for, makes new projects and opens others —
-the Project menu, Ctrl+B and Ctrl+R, the toolbar's hammer and screen, and File → Open project.
+**The editor opens a project at run time**: the directory on its command line (`Context.args`), else
+the one opened last while it is still a project (`RecentProjects`), else its welcome
+(`ui/welcome.zig`): New project, Open project and the projects opened last, nothing else drawn. A
+project is read from its directory — its `project.zon` (`asset.Project`), and where its build installs
+the game by the build's own convention (`asset.Project.findInstalled`) — into `Project.Paths`, absolute.
 
-- **Each is `zig build` as a program of its own** (`project/Process.zig`), in the build root, watched on
-  a thread that logs each line of its stderr as it comes — under `build` or `game`, at the level it
-  was written at, so a compiler's error is an error in the Log — and keeps how it ended for the next
-  `onUpdate` (`Project.poll`), which says so in the status line and does what follows. Each program is
-  its own process group, and an interrupt goes to the group: a build's compilers stop with it, and a
-  Ctrl+C in the editor's terminal reaches the editor alone.
-- **Build is the game's own steps** — `install-<name>`, `game-library` and, for a default install, the
-  editor's assets (`install-Editor-assets`) — never `install`, which would also rebuild the editor
-  running it. **Run** is that build, then the game's executable started directly — never `zig build
-  run`, so Stop's interrupt reaches the game, which shuts down as it does under a terminal's Ctrl+C.
-  **Export** asks for a folder and, on macOS, a kind (`dist` with MoltenVK, or `portable`), then runs
-  `zig build export --prefix <folder>`.
+- **What is a project's is opened and closed together** (`Application.openProjectNow`,
+  `closeProject`): its game's assets served (`Assets.openRoot` on the game's installed assets — the
+  editor reads the manifest the game's own build installed), its registry read, its scenes and prefabs
+  served from source, its last scene in it or its first opened, its game's library loaded. Closing
+  stops play, closes the library, and releases everything that holds one of its assets — the editor's
+  `AssetSet`, the document's maps and prefabs, the drawing's caches — so the next root can be served:
+  `openRoot` refuses while anything is loaded, which is what catches a holder forgotten here. While no
+  project is open, every part of one is undefined and every callback draws or does the welcome alone.
+- **Opening a project is in place**, from File → Open project, File → Recent projects or the welcome:
+  unsaved edits asked about first, play stopped. One never built is built first (`Project.buildToOpen`
+  — its game and its library, into its own `zig-out`), the open project staying as it is meanwhile;
+  edits made during that build are asked about again before the switch (`Confirm.switch_project`).
+- **New project** asks for a name and the folder to make it in, then three steps, each waiting on the
+  one before: the generator (`zig build new-project` in egg-9's root, `src/tools/project_init/`), the
+  new project built, and opened in place.
+- **Build, Run and Export are `zig build` as a program of its own** (`project/Process.zig`), in the
+  project's directory, watched on a thread that logs each line of its stderr as it comes — under
+  `build` or `game`, at the level it was written at, so a compiler's error is an error in the Log — and
+  keeps how it ended for the next `onUpdate` (`Project.poll`), which says so in the status line and
+  does what follows. Each program is its own process group, and an interrupt goes to the group: a
+  build's compilers stop with it, and a Ctrl+C in the editor's terminal reaches the editor alone.
+- **Build is the game's own steps** — `install-<name>` and `game-library`, into the project's own
+  `zig-out` — never `install`, which would also build an editor. **Run** is that build, then the game's
+  executable started directly — never `zig build run`, so Stop's interrupt reaches the game, which
+  shuts down as it does under a terminal's Ctrl+C. **Export** asks for a folder and, on macOS, a kind
+  (`dist` with MoltenVK, or `portable`), then runs `zig build export --prefix <folder>`.
 - **A build reloads what it changed.** The editor declares `reload_assets`, so its runtime reads the
-  assets a build reinstalled while it runs. `Application.watchAssets` sees the revision move and drops
-  what was built from assets — the drawing's map and text quads and map bodies
+  game's assets again when a build reinstalls them. `Application.watchAssets` sees the revision move and
+  drops what was built from assets — the drawing's map and text quads and map bodies
   (`SceneDrawing.forgetBuilt`), the parsed prefabs (`Prefabs.forgetAll`) — and, if the game plays,
   stops and starts it, since a game builds its quads when it starts.
 - **One build at a time**: Build, Run, Export, New project and Open project are off while one runs; a
   running game can always be stopped. Closing the editor interrupts both and waits.
-- **New project** asks for a name and the folder to make it in (beside this project, at first), then
-  three steps, each waiting on the one before: the generator (`zig build new-project` in egg-9's root,
-  `src/tools/project_init/`), the new project's editor (`install-Editor`, in its directory), and that
-  editor started as a program of its own, outliving this one. Then it offers to close this editor —
-  an editor is its project's — asking about unsaved edits as closing always does. **The editor's
-  build is watched, not launched**: `zig build editor` started and left alone fails where nobody can
-  see — a project with egg-9 by an absolute path, which Zig refuses — and the offer to close would
-  come anyway.
-- **File → Open project edits another project in this editor's place**: a folder with a `build.zig`
-  and a `project.zon` (`RecentProjects.isProject`), unsaved edits asked about first, then the same last
-  two steps as New project — its editor built, watched and started — and this editor closes.
-- **File → Recent projects** lists the projects opened last, kept in a settings directory every
-  project's editor shares (`project/RecentProjects.zig`, `layout.findSharedSettingsPath`), since each
-  project's own is named for its game. A project is remembered when an editor opens on it. The recent
+- **The projects opened last** are kept in `egg-9/projects.json` in the user's settings directory
+  (`project/RecentProjects.zig`, `layout.findSharedSettingsPath`); a project is remembered when it is
+  opened. The scene a project reopens on is the newest recent scene inside its directory. The recent
   list's rule — first, once, the oldest dropped — is written once (`ui/recent.zig`), for recent scenes
   too.
 - **A folder is typed** (`ui/ProjectDialog.zig`): ImGui has no file dialog, and a native one is a
@@ -134,8 +133,9 @@ the Project menu, Ctrl+B and Ctrl+R, the toolbar's hammer and screen, and File �
 
 ## The game, from its library (`play/GameLibrary.zig`)
 
-The editor plays its game from the project's `game-library` (`application.library`,
-`build/CLAUDE.md`), installed beside it, so a change to the game's code needs no new editor.
+The editor plays the open project's game from its `game-library` (`application.library`,
+`build/CLAUDE.md`), installed in the project's `zig-out`, so a change to the game's code needs no new
+editor.
 `GameLibrary` loads it:
 
 - **from a copy in a directory of its own** (`.loaded/<n>/` beside it, the file's own name), since
@@ -400,8 +400,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
 
 ## Assets
 
-- **Names come from the registry (`assets/RegistryIndex.zig`)**, read from the source registry
-  (`editor_options.registry_path`) at startup, after the editor registers something, and whenever the
+- **Names come from the registry (`assets/RegistryIndex.zig`)**, read from the open project's source
+  registry (`Project.Paths.registry_path`) when it opens, after the editor registers something, and whenever the
   file changes — its modification time looked at once a second (`Application.watchRegistry`), so an
   asset added with `asset-reg` while the editor runs is listed at once. Reread in place: everything
   holds a pointer to the one field. The manifest a build installs maps uuids to files and knows no
@@ -741,4 +741,3 @@ middle button still pans. Painting is inside the map: it does not grow.
 - Detaching the view to the editor's camera during play; a captured cursor locked rather than hidden.
 - Playing a scene the game does not load itself.
 - A native folder picker for Export, New project and Open project.
-- One installed editor serving any project at run time (above).

@@ -97,12 +97,12 @@ fn sceneMenus(self: *Application) !void {
 /// File → Recent projects: the projects opened last but this one. Off while the game plays.
 fn projectMenu(self: *Application) !void {
     const others = for (self.recent_projects.projects.items) |project| {
-        if (!std.mem.eql(u8, project, self.project.paths.build_root)) break true;
+        if (!std.mem.eql(u8, project, self.paths().build_root)) break true;
     } else false;
     if (!ig.beginMenuEx("Recent projects", !self.play.playing() and others)) return;
     defer ig.endMenu();
     for (self.recent_projects.projects.items) |project| {
-        if (std.mem.eql(u8, project, self.project.paths.build_root)) continue;
+        if (std.mem.eql(u8, project, self.paths().build_root)) continue;
         if (ig.menuItemEx(std.fs.path.basename(project).ptr, null, false, true)) {
             // Copied: opening reorders the list the label points into.
             const chosen = try self.ctx.allocator.dupe(u8, project);
@@ -168,7 +168,7 @@ fn separator() void {
 pub fn confirmDialog(self: *Application) !void {
     const action = self.confirm orelse return;
     // One id, `###confirm`, whatever the title says.
-    const title = if (action == .leave) "New project###confirm" else "Unsaved changes###confirm";
+    const title = "Unsaved changes###confirm";
     if (!ig.isPopupOpen(title, .{})) ig.openPopup(title, .{});
     if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;
     defer ig.endPopup();
@@ -199,13 +199,25 @@ pub fn confirmDialog(self: *Application) !void {
                 closeConfirm(self);
             }
         },
-        .leave => {
-            ig.text("The new project's editor is starting. Close this one?");
+        .switch_project => {
+            const name: [*:0]const u8 = if (self.built_to_open) |waiting| waiting.paths.name.ptr else "the project";
+            ig.text("%s is built. Save the changes to %s before opening it?", name, scene_name);
             ig.separator();
-            if (ig.button("Close this editor")) {
-                // Unsaved edits are asked about as closing always asks.
-                closeConfirm(self);
-                if (self.document.history.dirty()) self.confirm = .quit else self.quit = true;
+            if (ig.button("Save")) {
+                try self.document.save();
+                if (!self.document.history.dirty()) {
+                    // Answered: the confirm goes without dropping what it was about.
+                    self.confirm = null;
+                    ig.closeCurrentPopup();
+                    self.switchToBuilt();
+                    return;
+                }
+            }
+            ig.sameLine();
+            if (ig.button("Don't save")) {
+                self.confirm = null;
+                ig.closeCurrentPopup();
+                self.switchToBuilt();
                 return;
             }
         },
@@ -258,7 +270,7 @@ pub fn statusBar(self: *Application) void {
     if (!ig.internal.beginViewportSideBar("##status", ig.getMainViewport().?, .down, ig.getFrameHeight(), .{ .no_scrollbar = true, .no_saved_settings = true, .menu_bar = true })) return;
     if (!ig.beginMenuBar()) return;
     defer ig.endMenuBar();
-    ig.textDisabled("%s", self.project.paths.name.ptr);
+    ig.textDisabled("%s", self.paths().name.ptr);
     const modified: [*:0]const u8 = if (self.document.history.dirty()) " *" else "";
     var name_buffer: [128]u8 = undefined;
     const scene_name: [:0]const u8 = std.fmt.bufPrintSentinel(&name_buffer, "{s}", .{std.fs.path.basename(self.document.scene_path)}, 0) catch "scene";

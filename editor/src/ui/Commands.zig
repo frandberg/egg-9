@@ -391,9 +391,9 @@ fn run(app: *Application, id: Id) !void {
         .imgui_demo => app.show_demo = !app.show_demo,
         .build_game => app.project.buildGame(app.ctx.allocator, app.ctx.io, &app.status),
         .run_game => app.project.runGame(app.ctx.allocator, app.ctx.io, &app.status),
-        .export_game => app.project_dialog.begin(.export_game, app.project.paths),
-        .new_project => app.project_dialog.begin(.new_project, app.project.paths),
-        .open_project => app.project_dialog.begin(.open_project, app.project.paths),
+        .export_game => app.project_dialog.begin(.export_game, app),
+        .new_project => app.project_dialog.begin(.new_project, app),
+        .open_project => app.project_dialog.begin(.open_project, app),
     }
 }
 

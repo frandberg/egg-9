@@ -46,6 +46,8 @@ pub const Installed = struct {
     executable: []const u8,
     /// The game as a dynamic library (`game-library`).
     library: []const u8,
+    /// The directory holding the game's `manifest.json` and its artifacts, for a default install.
+    assets: []const u8,
 };
 
 /// Where the game named `name` is installed for `os`, the paths in `arena`.
@@ -56,18 +58,27 @@ pub fn findInstalled(arena: std.mem.Allocator, name: []const u8, os: std.Target.
             .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
             .executable = try std.fmt.allocPrint(arena, "bin/{s}.exe", .{name}),
             .library = try std.fmt.allocPrint(arena, "bin/{s}.dll", .{name}),
+            .assets = try assetsOf(arena, name),
         },
         .macos, .ios => .{
             .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
             .executable = try std.fmt.allocPrint(arena, "bin/{s}", .{name}),
             .library = try std.fmt.allocPrint(arena, "lib/lib{s}.dylib", .{name}),
+            .assets = try assetsOf(arena, name),
         },
         else => .{
             .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
             .executable = try std.fmt.allocPrint(arena, "bin/{s}", .{name}),
             .library = try std.fmt.allocPrint(arena, "lib/lib{s}.so", .{name}),
+            .assets = try assetsOf(arena, name),
         },
     };
+}
+
+/// A default install's assets, per app so two apps in one prefix keep their own manifest
+/// (`build/app/install.zig`).
+fn assetsOf(arena: std.mem.Allocator, name: []const u8) error{OutOfMemory}![]const u8 {
+    return std.fmt.allocPrint(arena, "Resources/{s}/Assets", .{name});
 }
 
 test "a project file is parsed, its paths defaulted where it leaves them out" {
@@ -103,6 +114,7 @@ test "a game is installed where the build puts it on each platform" {
     try std.testing.expectEqualStrings("install-Game", mac.install_step);
     try std.testing.expectEqualStrings("bin/Game", mac.executable);
     try std.testing.expectEqualStrings("lib/libGame.dylib", mac.library);
+    try std.testing.expectEqualStrings("Resources/Game/Assets", mac.assets);
     const windows = try findInstalled(arena, "Game", .windows);
     try std.testing.expectEqualStrings("bin/Game.exe", windows.executable);
     try std.testing.expectEqualStrings("bin/Game.dll", windows.library);

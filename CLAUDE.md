@@ -19,10 +19,11 @@ tests — no game. A game is a **project**: a directory of its own that declares
 from it, so a URL dependency would be inconsistent. When egg-9 is a dependency, its `build()`
 configures the engine alone — no tests.
 
-**The examples are projects like any other**, depending on this checkout by `../..`. Working on the
-engine or the editor means working from one: `cd examples/platformer && zig build editor` builds the
-editor from this checkout and opens the platformer's scenes. If something an example needs isn't
-reachable through `build.zig`'s `pub` declarations, that's a gap in the public surface.
+**The examples are projects like any other**, depending on this checkout by `../..`. If something an
+example needs isn't reachable through `build.zig`'s `pub` declarations, that's a gap in the public
+surface. **The editor is one program for every project**: `zig build editor` at the root builds it and
+opens the project named after `--` (`zig build editor -- examples/platformer`), else the one opened
+last, else its welcome; a project's own `zig build editor` builds the same editor and opens that project.
 
 At the root:
 
@@ -103,6 +104,8 @@ At the root:
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+- `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
+  one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).
 - `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
   (`--bundle-identifier=` too, or `com.example.<name>`): a `build.zig` on egg-9 by path, a game with
   empty callbacks, a registry and a first scene, ready for `zig build run` and `zig build editor`
@@ -128,9 +131,9 @@ In a project (an example, or one `new-project` made):
 - `-Dkind=portable|dist` — how the game is installed. The two differ **only on macOS**, where `dist`
   bundles MoltenVK and `portable` links against a local Vulkan SDK install; on Windows and Linux they
   produce identical output. `-Deditor-kind=` is the same choice for the editor.
-- `zig build editor` — build and run the project's scene editor (`editor/`), which edits its scenes in
-  place: the one opened last, or the project's first scene (`project.zon`), and any other from File →
-  Open scene; it builds, runs and exports the project and plays its game from `game-library`.
+- `zig build editor` — the editor (`editor/`), opened on this project: the scene opened last in it, or
+  its first scene (`project.zon`), and any other from File → Open scene; it builds, runs and exports
+  the project and plays its game from `game-library`.
 - `zig build export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
   `portable` elsewhere), compiled into the runtime.
 - `zig build game-library` — the game as a dynamic library, which its editor loads and reloads.
@@ -706,9 +709,11 @@ live`).
   defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a
   filter, drag-to-reparent and retagging in place; scenes opened, made and remembered; a selection
   saved as a prefab; unregistered files registered from the Assets panel; scenes and prefabs served
-  from their source files, so what the editor makes needs no build; its project built, run as its own
-  program, exported, and new projects made and opened, each build's lines in the Log; the game played
-  from its library and reloaded when it is rebuilt, the editor and its unsaved edits left open.
+  from their source files, so what the editor makes needs no build; one editor for every project,
+  opening, making and switching projects in place, each project built, run as its own program and
+  exported, each build's lines in the Log; the game played from its library and its code swapped
+  under it when it is rebuilt, its state kept while its layout is the same, the editor and its unsaved
+  edits left open.
 - **Projects** (`build/CLAUDE.md`, `src/tools/project_init/CLAUDE.md`): a game is a directory on
   egg-9 by path — `project.zon` and one `egg9.project.add` call, which builds its game, export,
   editor, `asset-reg` and its game as a library; `zig build new-project` makes one; `examples/` holds
