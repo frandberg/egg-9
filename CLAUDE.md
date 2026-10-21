@@ -645,19 +645,42 @@ made, and add a line here with it.
     **Raising the global `log_level` alone does not**: a scope's entry beats it, so the scope must be
     named. Both checked on the installed platformer.
 
-Architecture decisions worth preserving across refactors are recorded in the `CLAUDE.md` **beside
-the thing they constrain** — the rationale bullets in each module's own file are that record, and
-`### Where the rules live` above says which file is which. Read them before changing
-renderer/GPU boundaries, resource ownership, or the app loop/threading model, and add to them
-when a decision is made rather than leaving the reasoning in a commit message. A decision about one
-module goes in that module's file, not here: this file holds only what is true repo-wide, plus the
-root `build.zig`'s own rules, because there is nowhere lower to put those. A new module file means a
-new line in the index above.
+### Comments and documentation
 
-The pattern those bullets follow, and the reason they are worth the words: state what the code does,
-then what the obvious alternative was and why it loses. A rule without its rationale gets
-"simplified" away by the next person who cannot see what it was protecting against — which is how
-`BatchRenderer`'s caller-owned depth target survived as long as it did.
+Two readers, two places. **The code's comments are for whoever uses or changes that code, and they
+read as API documentation; a module's `CLAUDE.md` holds why the module is shaped the way it is.**
+Each piece of knowledge is in exactly one of them.
+
+- **The present tense, everywhere.** A comment or a `CLAUDE.md` says what is, never how it came to
+  be: no "it was", "used to", "a reversal", "a move", "a rename", "a merge", "found when", "checked by
+  a temporary patch", "measured on", "before this". That is the commit message's, and `git log` keeps
+  it. A name or a design that no longer exists is not mentioned at all.
+- **`//!` and `///` on what a module exposes are its API documentation**, read in autodoc (`zig build
+  docs`) by someone writing a game: what it is or does, how to call it, units and coordinate spaces,
+  who owns what and for how long, what each error means, what it does not support. Written for that
+  reader — not about the editor, a test or another module's internals, unless the caller needs it.
+- **Design reasoning lives in the module's `CLAUDE.md` only** — why this shape, why not the obvious
+  alternative, what a boundary protects — and never also in the code. The code's comment may point
+  there (`src/engine/CLAUDE.md`, the sprite pass) when a reader would otherwise "simplify" it. A
+  rejected alternative is recorded only where someone would plausibly try it again, as "not X,
+  because Y".
+- **A short `//` note stays beside the line it protects** when the reason is that line's alone and
+  would be undone by someone who never opens the `CLAUDE.md`: sample before discard, since the
+  derivatives need every pixel of the quad; a destroy that waits for the device. One or two lines.
+- **A test's comment says what failure it catches**, in the present tense, and a golden test's
+  hand-derived values keep their derivation beside them — those are what make the test worth anything.
+  How the test was checked (by inversion, by a probe) is the commit message's.
+- **A `CLAUDE.md` points into the code rather than restating it.** It holds what spans files: the
+  module's layout, its boundaries, its decisions and the hazards that are not compile errors. A
+  sentence that only repeats a doc comment is deleted from one of them — from the `CLAUDE.md` when it
+  describes one declaration, from the code when it argues a design.
+
+A decision about one module goes in that module's file, not here: this file holds only what is true
+repo-wide, plus the root `build.zig`'s own rules, because there is nowhere lower to put those. A new
+module file means a new line in `### Where the rules live`. Read the files a change touches before
+changing renderer/GPU boundaries, resource ownership, or the app loop/threading model, and add to them
+when a decision is made rather than leaving the reasoning in a commit message: a rule without its
+reason gets "simplified" away by the next person who cannot see what it was protecting against.
 
 ## What exists
 
