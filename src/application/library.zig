@@ -216,8 +216,9 @@ fn findCanvas(lent: []const NamedCanvas, name: []const u8) ?core.WindowSystem.Ca
     return null;
 }
 
-/// What built this binary, which a library's is compared with. Empty until the build hands one in.
-const fingerprint: []const u8 = "";
+/// What built this binary — the compiler, the target, the mode and the engine's sources, hashed by the
+/// build (`src/tools/fingerprint`) — which a host compares with a library's `GameApi.fingerprint`.
+pub const fingerprint: []const u8 = @import("fingerprint").fingerprint;
 
 /// A fake game counting its updates and failing on request — the subject is what crosses, so faking
 /// the game is fine; nothing here needs a device.

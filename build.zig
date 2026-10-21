@@ -67,13 +67,13 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile) void {
     b.step("new-project", "Make a new project: zig build new-project -- <dir> --name=<Name>").dependOn(&new_project.step);
 
     // A project generated into the cache, then built as its author would build it — its game, its
-    // editor (`install`) and its export — on this checkout by path. What being a dependency of a real
+    // editor (`install`), its export and its game as a library — on this checkout by path. What being a dependency of a real
     // project means, checked end to end; never part of `test`, since it builds two apps and an editor.
     const generate = b.addRunArtifact(project_init);
     const project_root = generate.addOutputDirectoryArg("project");
     generate.addArgs(&.{ "--name=TestProject", "--bundle-identifier=dev.egg9.test-project" });
     generate.addArg(engine_flag);
-    const build_project = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install", "export", "--prefix" });
+    const build_project = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install", "export", "game-library", "--prefix" });
     _ = build_project.addOutputDirectoryArg("zig-out");
     build_project.setCwd(project_root);
     // Its inputs are the engine's sources, which this step cannot list: always run, and let the

@@ -149,6 +149,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ core_import, config_import },
     });
     const application_import = std.Build.Module.Import{ .name = "application", .module = application };
+    // What built these modules, which a game library and the editor loading it must share
+    // (`application.library`): the compiler, the target, the mode and the engine's sources, hashed.
+    application.addAnonymousImport("fingerprint", .{ .root_source_file = makeFingerprint(b, target, optimize) });
 
     // The one GLSL compiler: the engine's internal shaders below, and an app's registry assets via
     // `Modules.shader_compiler`.
@@ -457,6 +460,29 @@ fn createAssetBaker(b: *std.Build, optimize: std.builtin.OptimizeMode, host: Hos
         .name = asset_pipeline.artifact_names.asset_baker,
         .root_module = root_module,
     });
+}
+
+/// The engine's fingerprint (`src/tools/fingerprint/`), as a Zig file: a hash of the compiler, the
+/// target, the mode and every file under `src/`. **Run on every build**, since its inputs are a source
+/// tree no step can list — a directory argument hashes only its path — and cheap: a hash of a few
+/// megabytes. Its output is the same bytes while nothing changed, so what imports it is not rebuilt.
+fn makeFingerprint(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) std.Build.LazyPath {
+    const tool = b.addExecutable(.{
+        .name = "fingerprint",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tools/fingerprint/main.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+        }),
+    });
+    const run = b.addRunArtifact(tool);
+    run.has_side_effects = true;
+    run.addArg(b.fmt("--zig={s}", .{@import("builtin").zig_version_string}));
+    run.addArg(b.fmt("--target={s}", .{target.result.zigTriple(b.allocator) catch @panic("OOM")}));
+    run.addArg(b.fmt("--optimize={t}", .{optimize}));
+    const output = run.addPrefixedOutputFileArg("--output=", "fingerprint.zig");
+    run.addArg(b.root.joinString(b.allocator, "src") catch @panic("OOM"));
+    return output;
 }
 
 /// The project generator (`src/tools/project_init/`): writes a new project's files and runs nothing

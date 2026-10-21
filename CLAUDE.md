@@ -147,14 +147,16 @@ surface.
   and neither installs sources. `-Deditor-kind=` is the same choice for the editor.
 - `zig build export --prefix <dir>` — the sandbox packaged to ship (`-Dexport-kind`, `dist` on macOS,
   `portable` elsewhere), the game compiled into the runtime. Every project has the same steps — `run`
-  (here `sandbox`), `install`, `export`, `editor`, `asset-reg` — from `egg9.project.add`
+  (here `sandbox`), `install`, `export`, `editor`, `asset-reg`, `game-library` (the game as a dynamic
+  library, for its editor to load and reload) — from `egg9.project.add`
   (`build/project/project.zig`), the sandbox being a project like any other (`sandbox/project.zon`).
 - `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
   (`--bundle-identifier=` too, or `com.example.<name>`): a `build.zig` on egg-9 by path, a game with
   empty callbacks, a registry and a first scene, ready for `zig build run` and `zig build editor`
   there (`src/tools/project_init/`). Root-only.
-- `zig build test-project` — a project generated into the cache, then `zig build install export` run
-  in it: the game, its editor and its export built on this checkout by path. About a minute from cold;
+- `zig build test-project` — a project generated into the cache, then `zig build install export
+  game-library` run in it: the game, its editor, its export and its game as a library built on this
+  checkout by path. About a minute from cold;
   never part of `test`.
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
 

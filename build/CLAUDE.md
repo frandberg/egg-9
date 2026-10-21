@@ -11,6 +11,20 @@ project (`sandbox/project.zon` for the sandbox).
   built through it as a project depending on egg-9 would be; only its `Engine` differs (the builder
   and tools at hand, where a project uses `Engine.fromDependency`). The engine's target and mode are
   read off its modules, which a consumer chose when it asked for the dependency.
+- **`game-library`: the game as a dynamic library** (`project.add`), its root generated — `std_options`
+  from `application.library`, and `exportGame(@import("game").Game)` — so a game is written the same
+  whichever way it is built. Installed to `lib/`. Only the editor loads it; `run`, `install` and
+  `export` compile the game into the runtime, as ever.
+- **The fingerprint (`internal/modules.zig`'s `makeFingerprint`, `src/tools/fingerprint/`)**: a hash of
+  the Zig version, the target, the mode and every file under egg-9's `src/`, as a Zig file the
+  `application` module imports — so the editor and every game library carry it, and the editor refuses
+  a library whose fingerprint differs from its own (`src/application/CLAUDE.md`). Within one
+  fingerprint, Zig's layouts and calling convention are trusted to match across the two binaries.
+  **Run on every build** (`has_side_effects`): its inputs are a source tree, which no step can list —
+  a directory argument hashes only its path — and hashing a few megabytes costs ~40 ms. Its output is
+  the same bytes while nothing changed, so nothing that imports it is rebuilt: a no-change `zig build`
+  leaves the sandbox and the editor cached. `src/` and not the editor's sources: what the two binaries
+  share is the engine's types.
 - **A dependency configures the engine and nothing else.** egg-9's `build()` runs for every project
   depending on it; when it is not the root build (`b.dep_prefix` is not empty) it stops after the
   engine's modules and tools. The test and benchmark roots (`TestRoots`, `Modules.tests`) read
