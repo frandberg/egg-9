@@ -19,7 +19,6 @@ test {
     // do is how a later test silently runs nowhere.
     _ = @import("backend.zig");
     _ = @import("device/Wsi.zig");
-    _ = @import("device/DynamicLibrary.zig");
     _ = @import("device/Loader.zig");
     _ = @import("device/device.zig");
     _ = @import("device/Queue.zig");

@@ -10,7 +10,8 @@ the window-system side.
 The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root.zig` and
 `backend.zig` (`Backend`, the `Gpu.Context` implementation). Its parts:
 
-- **`device/`** — bringing a device up: `DynamicLibrary` and `Loader` (opening the Vulkan library),
+- **`device/`** — bringing a device up: `Loader` (opening the Vulkan library, through
+  `utils.DynamicLibrary`, which moved down when the editor came to load game libraries too),
   `device` (instance, device, VMA — it was `core.zig`, which read as the engine's `core`; files import
   it as `device` and the engine's module as `core`, where they once named them `core` and
   `engine_core`), `Queue`
@@ -186,7 +187,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   name and `VULKAN_SDK` is deliberately ignored. The SDK ships no loader on Windows (only the
   `vulkan-1.lib` import library), so there is nothing to point at. Layers are unaffected: the
   loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowsLinux`,
-  which bundles no Vulkan library at all. `device/DynamicLibrary.zig` exists because Zig 0.16 dropped
+  which bundles no Vulkan library at all. `utils.DynamicLibrary` exists because Zig 0.16 dropped
   Windows from `std.DynLib`; it delegates to std everywhere else.
 - **The backend is tested against a real device, headless — `zig build test-gpu`.** The root
   `CLAUDE.md`'s `### Testing` holds the tiers; these are the facts that make this module's half work,

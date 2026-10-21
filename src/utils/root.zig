@@ -26,6 +26,9 @@ pub const SlotHandle = @import("slot_map.zig").SlotHandle;
 
 /// The newest lines a program logged, in a locked ring a `logFn` can feed. See `log_buffer.zig`.
 pub const LogBuffer = @import("log_buffer.zig").LogBuffer;
+/// A dynamic library opened by path, its symbols looked up: the Vulkan loader's, and a game library the
+/// editor loads. `std.DynLib` everywhere but Windows, which Zig 0.16 dropped from it.
+pub const DynamicLibrary = @import("DynamicLibrary.zig");
 /// A time step as fractional seconds, for per-second rates. See `time.zig`.
 pub const time = @import("time.zig");
 
@@ -37,4 +40,5 @@ test {
     _ = @import("time.zig");
     _ = @import("asserts.zig");
     _ = @import("distinct_int.zig");
+    _ = @import("DynamicLibrary.zig");
 }

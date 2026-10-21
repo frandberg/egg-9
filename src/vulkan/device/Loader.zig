@@ -1,7 +1,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const vk = @import("vulkan");
-const DynamicLibrary = @import("DynamicLibrary.zig");
+const DynamicLibrary = @import("utils").DynamicLibrary;
 
 const bare_lib_filename = switch (builtin.os.tag) {
     .macos => "libvulkan.1.dylib",
