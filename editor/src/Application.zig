@@ -23,7 +23,8 @@ const engine = @import("egg-9");
 const application = @import("application");
 const imgui = @import("imgui_integration");
 const options = @import("editor_options");
-const Game = @import("game").Game;
+/// The game this editor plays: compiled in, behind the same api a loaded game library has.
+const game_api = application.library.Library(@import("game").Game).entry();
 const Document = @import("document/Document.zig");
 const SceneView = @import("scene_view/SceneView.zig");
 const PlaySession = @import("play/play_session.zig").PlaySession;
@@ -63,13 +64,6 @@ pub const declaration: application.Declaration = .{
     // the revision moves (`watchAssets`).
     .reload_assets = true,
 };
-
-comptime {
-    // The game steps when the editor does: one step of each per update.
-    if (Game.declaration.time_step.toNanoseconds() != declaration.time_step.toNanoseconds()) {
-        @compileError("the editor plays its game one step per update of its own, so the game's time step must be the editor's");
-    }
-}
 
 ctx: application.Context(declaration),
 gui: *imgui.Gui,
@@ -118,7 +112,7 @@ view: SceneView,
 /// as to a consumer with the keyboard while the viewport window is focused and the pointer while its
 /// image is hovered (`engine.InputState.forwards`), with the cursor mapped into its view, so keys
 /// typed into the inspector never reach it.
-play: PlaySession(Game, declaration) = .{},
+play: PlaySession(declaration) = .{},
 hierarchy_panel: Hierarchy = .{},
 inspector: Inspector = .{},
 log_panel: Log = .{},
@@ -343,7 +337,7 @@ pub fn onDeinit(self: *Application) void {
     // A build and the game run as programs of their own: interrupted, and waited for.
     self.project.deinit(self.ctx.allocator);
     // The game first: it renders into the viewport's target.
-    self.play.stop();
+    self.play.stop(self.ctx.allocator);
     self.view.deinit();
     self.hierarchy_panel.deinit(self.ctx.allocator);
     self.asset_browser.deinit();
@@ -384,8 +378,9 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
 
     if (self.play.playing()) {
         const request = self.play.tick(time_step) catch |err| {
-            log.err("game update failed: {t}", .{err});
-            self.stopPlay("stopped: the game's update failed ({t})", .{err});
+            const why = self.failureOf(err);
+            log.err("game update failed: {s}", .{why});
+            self.stopPlay("stopped: the game's update failed ({s})", .{why});
             return .none;
         };
         if (request == .quit) self.stopPlay("stopped by the game", .{});
@@ -469,8 +464,9 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
         // The game draws itself, through its own camera, into its canvases — the viewport and any panels.
         // The authored scene and its overlays wait until play stops.
         self.play.render(frame) catch |err| {
-            log.err("game render failed: {t}", .{err});
-            self.status.set("stopping: the game's render failed ({t})", .{err});
+            const why = self.failureOf(err);
+            log.err("game render failed: {s}", .{why});
+            self.status.set("stopping: the game's render failed ({s})", .{why});
             self.play.pending = .stop;
         };
     } else try self.view.render(frame);
@@ -504,8 +500,8 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
 /// (`PlaySession.start`), and the maps being painted served as painted.
 fn startPlay(self: *Application) void {
     var diagnostics: engine.entities.Diagnostics = .{};
-    self.play.start(self.ctx, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), &self.document.scene, self.editedScene(), &diagnostics) catch |err| {
-        self.status.set("cannot play: {t} {f}", .{ err, diagnostics });
+    self.play.start(self.ctx, game_api, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), &self.document.scene, self.editedScene(), &diagnostics) catch |err| {
+        self.status.set("cannot play: {s} {f}", .{ self.failureOf(err), diagnostics });
         return;
     };
     self.status.set("playing", .{});
@@ -526,9 +522,15 @@ fn editedScene(self: *Application) ?engine.asset.SceneHandle {
     return entry.handle;
 }
 
+/// Why play failed: the game's own error by name, when the game failed, or the editor's.
+fn failureOf(self: *Application, err: anyerror) []const u8 {
+    if (err == error.GameFailed) if (self.play.failure) |failure| return std.mem.span(failure);
+    return @errorName(err);
+}
+
 fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void {
     if (!self.play.playing()) return;
-    self.play.stop();
+    self.play.stop(self.ctx.allocator);
     self.status.set(format, args);
 }
 

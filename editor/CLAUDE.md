@@ -18,7 +18,7 @@ integration's rules.
     redo, save, revert, reading tile sources;
   - `scene_view/SceneView` — the viewport and the scene seen through it: the edit view's renderer and
     drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings;
-  - `play/PlaySession(Game, host)` — the game playing the scene, paused or stepped, with what it is
+  - `play/PlaySession(host)` — the game playing the scene, through its `GameApi`, paused or stepped, with what it is
     lent: its canvases and the scene served to it (`ServedScene`), held together as one `Playing`;
   - `project/Project` — the project: its game built, run as its own program and exported, and new
     projects made, each a `zig build` it watches (below);
@@ -680,9 +680,15 @@ its registry at run time instead of the build's, and is a listed next step.
   it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
   `docs/design/app-is-the-game.md` (and `game-shell.md` before it); it replaced an earlier plan for a
   physics-only preview with no game logic at all.
-  - **`play/play_session.zig` is the session**: the game as an `application.Hosted`, paused or
-    stepping, a start or stop waiting for the next `onUpdate`, and what the game is lent. Generic over
-    the game type, so its tests host a fake one; a real one makes a renderer, which needs a device.
+  - **`play/play_session.zig` is the session**: the game behind its `GameApi`
+    (`application.library`), paused or stepping, a start or stop waiting for the next `onUpdate`, and
+    what the game is lent. **Run-time, not generic over the game — a reversal**: it was
+    `PlaySession(Game, host)`, the game's canvases an enum and its checks compile errors. A game loaded
+    as a library is known only at run time, so its canvases are names (panels titled "Game: <name>"),
+    and what it declares is checked when play starts: its step must be the editor's
+    (`error.TimeStepMismatch`, a compile error once), its device and canvases the host's to lend. A
+    game's failure crosses as its error's name (`failure`, shown in the status line). Its tests play
+    fake games through the same api with no library (`Library(Fake).entry()`), each check inverted.
     **One `?Playing` holds the game and everything lent to it** — the served scene, the primary
     viewport, the extra panels — since they come and go together. They were four fields tied by an
     unwritten rule (`served = undefined` while not playing).
@@ -690,9 +696,8 @@ its registry at run time instead of the build's, and is a listed next step.
     `application.Context` — its memory, I/O, device and clipboard — plus its assets, with the maps
     being painted and the scene being edited served as they are, and its canvases as viewports of the
     editor's UI; the game's context is built through `Context.init`, which checks the game was given
-    what it declared. Generic over the host's declaration too, so a host lacking what the game
-    declares is a compile error. It took a `Lent` once, a struct restating the context's fields as
-    optionals.
+    what it declared — in the game's library, from the `application.library.Lent` the session builds,
+    its canvases by name.
   - **The game loads its own scene; the editor serves it the edits (`play/ServedScene.zig`).** A scene
     is an asset, so the game loads its level as it does under the runtime, and the editor's assets
     answer the scene being edited — found in the registry by its source file
