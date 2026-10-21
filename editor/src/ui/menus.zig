@@ -50,7 +50,7 @@ pub fn menuBar(self: *Application) !void {
     }
     if (ig.beginMenu("Play")) {
         defer ig.endMenu();
-        inline for (.{ .play, .pause, .step }) |id| commands.menuItem(id);
+        inline for (.{ .play, .pause, .step, .restart_play }) |id| commands.menuItem(id);
     }
     if (ig.beginMenu("Project")) {
         defer ig.endMenu();

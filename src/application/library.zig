@@ -46,8 +46,7 @@ pub const GameApi = struct {
     /// What the host allocates for the game, before `start`.
     size: usize,
     alignment: std.mem.Alignment,
-    /// The layout of the game's state — everything its memory reaches that the game's code declares
-    /// (`state_layout.hashLayout`). A host that swaps a running game's code for a rebuilt library's keeps
+    /// The layout of the game's state — every type its memory reaches (`state_layout.hashLayout`). A host that swaps a running game's code for a rebuilt library's keeps
     /// the game's memory only when the two are equal.
     state_layout: u64,
     /// Once, when the host loads the library, before anything else.
@@ -146,7 +145,7 @@ pub fn Library(comptime Game: type) type {
             .reload_assets = declaration.reload_assets,
             .size = @sizeOf(Instance),
             .alignment = .of(Instance),
-            .state_layout = state_layout.hashLayout(Instance, &.{ moduleOf(Game), "asset_names" }),
+            .state_layout = state_layout.hashLayout(Instance),
             .install = &install,
             .start = &start,
             .stop = &stop,
@@ -224,12 +223,6 @@ pub fn Library(comptime Game: type) type {
             return null;
         }
     };
-}
-
-/// The module a type is declared in, as its name begins: `game` for `game.Game`.
-fn moduleOf(comptime T: type) []const u8 {
-    const name = @typeName(T);
-    return name[0 .. std.mem.indexOfScalar(u8, name, '.') orelse name.len];
 }
 
 fn findCanvas(lent: []const NamedCanvas, name: []const u8) ?core.WindowSystem.Canvas {

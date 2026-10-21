@@ -105,6 +105,11 @@ assets_revision: u64 = 0,
 /// The game, loaded from the library its project builds: what Play plays, reloaded when it is built
 /// again (`watchGame`). `null` until one is built, or while one cannot be loaded.
 game: ?GameLibrary = null,
+/// Why play is about to start again, for the status line once it has: set with a pending play.
+play_again: ?[]const u8 = null,
+/// Libraries a play ran on before its code was swapped for a rebuilt one's (`watchGame`), kept loaded
+/// until it stops: the game's state may point into any of them — a vtable, a literal, a function.
+retired: std.ArrayList(GameLibrary) = .empty,
 /// Where the game's library is installed: absolute, owned.
 game_path: []u8 = &.{},
 /// Updates since the game's library was last looked at.
@@ -321,36 +326,79 @@ fn watchAssets(self: *Application) void {
 
 /// Load the game's library, if it is built; why not, in the status line, if it is and cannot be.
 fn loadGame(self: *Application) void {
+    self.game = self.loadBuilt();
+}
+
+/// The game's library as built now, loaded; `null`, with why in the status line, when it cannot be.
+fn loadBuilt(self: *Application) ?GameLibrary {
     self.game_built = GameLibrary.findBuild(self.ctx.io, self.game_path);
-    self.game = GameLibrary.load(self.ctx.allocator, self.ctx.io, self.game_path) catch |err| {
+    const loaded = GameLibrary.load(self.ctx.allocator, self.ctx.io, self.game_path) catch |err| {
         if (err == error.LibraryNotBuilt) {
             log.info("{s} is not built yet: Build (Ctrl+B) makes it", .{self.game_path});
         } else self.status.set("cannot load the game ({t}): {s}", .{ err, self.game_path });
-        return;
+        return null;
     };
     log.info("loaded the game from {s}", .{self.game_path});
+    return loaded;
 }
 
 /// Once a second: the game's library loaded again when it was built again — by Build, or a build in a
-/// terminal — so the game's new code plays with the editor still open. Play stops for it and starts
-/// again, the edits, the history and the selection untouched; the game's own state starts afresh.
+/// terminal — so the game's new code plays with the editor still open. The rebuilt library is loaded
+/// before the running one goes, so one that cannot be loaded leaves the game as it was. While the game
+/// plays, its code is swapped under its state when the state's layout and the declaration are the same
+/// (`PlaySession.swap`), the old library kept until play stops; otherwise play starts again on the new
+/// code, saying why. The edits, the history and the selection are never touched.
 fn watchGame(self: *Application) void {
     self.game_watch += 1;
     if (self.game_watch < 60) return;
     self.game_watch = 0;
     const built = GameLibrary.findBuild(self.ctx.io, self.game_path) orelse return;
     if (self.game_built) |tried| if (tried.nanoseconds == built.nanoseconds) return;
-    const was_playing = self.play.playing();
-    if (self.game) |*game| {
-        self.stopPlay("the game was rebuilt; reloading", .{});
-        game.unload(self.ctx.allocator, self.ctx.io);
-        self.game = null;
-    }
-    self.loadGame();
-    if (self.game != null) {
+    const fresh = self.loadBuilt() orelse return;
+    var old = self.game;
+    self.game = fresh;
+    if (!self.play.playing()) {
+        if (old) |*library| library.unload(self.ctx.allocator, self.ctx.io);
         self.status.set("the game was rebuilt; reloaded", .{});
-        if (was_playing) self.play.pending = .play;
+        return;
     }
+    if (self.play.swap(fresh.api)) |_| {
+        if (old) |library| self.retired.append(self.ctx.allocator, library) catch {
+            // Nowhere to keep it: the game's state may point into it, so play stops before it goes.
+            self.stopPlay("the game was rebuilt; playing again", .{});
+            var unkept = library;
+            unkept.unload(self.ctx.allocator, self.ctx.io);
+            self.play.pending = .play;
+            return;
+        };
+        self.status.set("the game was rebuilt; its new code plays on", .{});
+        return;
+    } else |err| {
+        switch (err) {
+            error.LayoutChanged => {
+                self.stopPlay("the game was rebuilt and its state's layout changed", .{});
+                self.play_again = "the rebuilt game's state is laid out differently";
+            },
+            error.DeclarationChanged => {
+                self.stopPlay("the game was rebuilt and declares other canvases, step or device", .{});
+                self.play_again = "the rebuilt game declares other canvases, step or device";
+            },
+            else => {
+                const why = self.failureOf(err);
+                log.err("the rebuilt game's reload failed: {s}", .{why});
+                self.stopPlay("stopped: the rebuilt game's reload failed ({s})", .{why});
+            },
+        }
+        if (old) |*library| library.unload(self.ctx.allocator, self.ctx.io);
+        if (err != error.GameFailed) self.play.pending = .play;
+    }
+}
+
+/// Close every library a stopped play ran on before the one it ended on. After the game has stopped:
+/// its state may have pointed into them.
+fn releaseRetired(self: *Application) void {
+    for (self.retired.items) |*library| library.unload(self.ctx.allocator, self.ctx.io);
+    self.retired.clearRetainingCapacity();
 }
 
 fn findRegistryChange(self: *Application) ?std.Io.Timestamp {
@@ -408,6 +456,8 @@ pub fn onDeinit(self: *Application) void {
     // The game first: it renders into the viewport's target. And before its library goes: no pointer
     // into the library may outlive play.
     self.play.stop(self.ctx.allocator);
+    self.releaseRetired();
+    self.retired.deinit(self.ctx.allocator);
     if (self.game) |*game| game.unload(self.ctx.allocator, self.ctx.io);
     self.ctx.allocator.free(self.game_path);
     self.recent_projects.deinit(self.ctx.allocator);
@@ -449,6 +499,10 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
         switch (transition) {
             .play => self.startPlay(),
             .stop => self.stopPlay("stopped", .{}),
+            .restart => {
+                self.stopPlay("playing again", .{});
+                self.startPlay();
+            },
         }
     }
 
@@ -581,7 +635,10 @@ fn startPlay(self: *Application) void {
         self.status.set("cannot play: {s} {f}", .{ self.failureOf(err), diagnostics });
         return;
     };
-    self.status.set("playing", .{});
+    if (self.play_again) |why| {
+        self.status.set("playing again from the start: {s}", .{why});
+        self.play_again = null;
+    } else self.status.set("playing", .{});
 }
 
 /// The scene being edited as the registry names it, so the game playing it loads the edits — or
@@ -608,10 +665,17 @@ fn failureOf(self: *Application, err: anyerror) []const u8 {
 fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void {
     if (!self.play.playing()) return;
     self.play.stop(self.ctx.allocator);
+    self.releaseRetired();
     self.status.set(format, args);
 }
 
 /// Play or stop, at the next `onUpdate` (`PlaySession.pending`).
 pub fn togglePlay(self: *Application) void {
     self.play.pending = if (self.play.playing()) .stop else .play;
+}
+
+/// Stop and play again at the next `onUpdate`: the game's state from its start, on its current code —
+/// for when a code reload kept a state the new code no longer means the same way.
+pub fn restartPlay(self: *Application) void {
+    if (self.play.playing()) self.play.pending = .restart;
 }

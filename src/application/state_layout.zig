@@ -2,12 +2,13 @@
 //! it: a host keeping a game's state across a reload of the game's code (`library.GameApi.state_layout`)
 //! keeps it only when the hash is the same.
 //!
-//! **Only what the game's code declares can change.** Within one fingerprint (`library.fingerprint`) the
-//! engine's and std's sources are the same in both builds, so their types are too; a type is walked only
-//! when its name mentions one of the game's modules (`prefixes`), as a game's own types do and as a
-//! generic instantiated over one does (`std.ArrayList(game.Enemy)`). Anything else is hashed by its name.
+//! **Every type is walked, the engine's and std's too.** Within one fingerprint (`library.fingerprint`)
+//! those are the same in both builds, so they hash the same; walking them anyway costs about a second
+//! on the platformer example's game library, and buys a check that cannot be fooled. Telling the game's
+//! types apart by name does not work: a file's struct is named for its file alone (`Game`, `Game.Live`),
+//! with no module in the name.
 //!
-//! **A walked type is hashed by its shape, not its name**: its kind, size, alignment, and per field its
+//! **A type is hashed by its shape, not its name**: its kind, size, alignment, and per field its
 //! name, offset and type, recursively — so a field added, removed, reordered, renamed or retyped
 //! anywhere the state reaches changes the hash, and a type renamed with the same fields does not. The
 //! walk follows pointers, slices, optionals, arrays and error unions, and the element types of the std
@@ -17,18 +18,17 @@
 
 const std = @import("std");
 
-/// The layout hash of `T`, walking every type whose name mentions one of `prefixes` followed by a dot.
-pub fn hashLayout(comptime T: type, comptime prefixes: []const []const u8) u64 {
+/// The layout hash of `T` and every type it reaches.
+pub fn hashLayout(comptime T: type) u64 {
     return comptime blk: {
-        @setEvalBranchQuota(1_000_000);
-        var walk: Walk = .{ .prefixes = prefixes };
+        @setEvalBranchQuota(100_000_000);
+        var walk: Walk = .{};
         walk.visit(T);
         break :blk walk.hasher.final();
     };
 }
 
 const Walk = struct {
-    prefixes: []const []const u8,
     hasher: std.hash.Wyhash = .init(0),
     seen: []const type = &.{},
 
@@ -45,7 +45,6 @@ const Walk = struct {
         for (self.seen, 0..) |seen, index| if (seen == T) return self.add(std.fmt.comptimePrint("seen {d}", .{index}));
         self.seen = self.seen ++ [_]type{T};
 
-        if (!self.isGames(T)) return self.add("fixed " ++ @typeName(T));
         const info = @typeInfo(T);
         self.add(@tagName(info));
         switch (info) {
@@ -116,26 +115,7 @@ const Walk = struct {
             self.visit(@typeInfo(@TypeOf(T.get)).@"fn".return_type.?);
         }
     }
-
-    fn isGames(comptime self: *const Walk, comptime T: type) bool {
-        const name = @typeName(T);
-        for (self.prefixes) |prefix| {
-            var at: usize = 0;
-            while (std.mem.indexOfPos(u8, name, at, prefix)) |found| : (at = found + 1) {
-                const starts = found == 0 or !isNamePart(name[found - 1]);
-                const followed = found + prefix.len < name.len and name[found + prefix.len] == '.';
-                if (starts and followed) return true;
-            }
-        }
-        return false;
-    }
-
-    fn isNamePart(byte: u8) bool {
-        return std.ascii.isAlphanumeric(byte) or byte == '_';
-    }
 };
-
-const test_prefixes: []const []const u8 = &.{"state_layout"};
 
 const Enemy = struct { x: f32, y: f32, health: u32 };
 const EnemyWider = struct { x: f32, y: f32, health: u64 };
@@ -145,46 +125,49 @@ const EnemyRenamed = struct { x: f32, y: f32, hp: u32 };
 const Foe = struct { x: f32, y: f32, health: u32 };
 
 test "the same layout hashes the same, whatever the type is called" {
-    try std.testing.expectEqual(hashLayout(Enemy, test_prefixes), hashLayout(Enemy, test_prefixes));
-    try std.testing.expectEqual(hashLayout(Enemy, test_prefixes), hashLayout(Foe, test_prefixes));
+    try std.testing.expectEqual(hashLayout(Enemy), hashLayout(Enemy));
+    try std.testing.expectEqual(hashLayout(Enemy), hashLayout(Foe));
 }
 
 test "a field added, retyped, reordered or renamed changes the hash" {
-    const base = hashLayout(Enemy, test_prefixes);
-    try std.testing.expect(base != hashLayout(EnemyMore, test_prefixes));
-    try std.testing.expect(base != hashLayout(EnemyWider, test_prefixes));
-    try std.testing.expect(base != hashLayout(EnemyReordered, test_prefixes));
-    try std.testing.expect(base != hashLayout(EnemyRenamed, test_prefixes));
+    const base = hashLayout(Enemy);
+    try std.testing.expect(base != hashLayout(EnemyMore));
+    try std.testing.expect(base != hashLayout(EnemyWider));
+    try std.testing.expect(base != hashLayout(EnemyReordered));
+    try std.testing.expect(base != hashLayout(EnemyRenamed));
 }
 
 test "a change is seen through slices, pointers, optionals and arrays" {
     const State = struct { enemies: []Enemy, boss: ?*Enemy, squad: [3]Enemy };
     const Changed = struct { enemies: []EnemyMore, boss: ?*Enemy, squad: [3]Enemy };
     const ChangedPointer = struct { enemies: []Enemy, boss: ?*EnemyWider, squad: [3]Enemy };
-    try std.testing.expect(hashLayout(State, test_prefixes) != hashLayout(Changed, test_prefixes));
-    try std.testing.expect(hashLayout(State, test_prefixes) != hashLayout(ChangedPointer, test_prefixes));
+    try std.testing.expect(hashLayout(State) != hashLayout(Changed));
+    try std.testing.expect(hashLayout(State) != hashLayout(ChangedPointer));
 }
 
 test "a change is seen inside the containers that keep elements as bytes" {
     const InMap = struct { map: std.AutoHashMapUnmanaged(u32, Enemy) };
     const InMapChanged = struct { map: std.AutoHashMapUnmanaged(u32, EnemyMore) };
-    try std.testing.expect(hashLayout(InMap, test_prefixes) != hashLayout(InMapChanged, test_prefixes));
+    try std.testing.expect(hashLayout(InMap) != hashLayout(InMapChanged));
     const InArrayMap = struct { map: std.AutoArrayHashMapUnmanaged(u32, Enemy) };
     const InArrayMapChanged = struct { map: std.AutoArrayHashMapUnmanaged(u32, EnemyMore) };
-    try std.testing.expect(hashLayout(InArrayMap, test_prefixes) != hashLayout(InArrayMapChanged, test_prefixes));
+    try std.testing.expect(hashLayout(InArrayMap) != hashLayout(InArrayMapChanged));
     const InColumns = struct { list: std.MultiArrayList(Enemy) };
     const InColumnsChanged = struct { list: std.MultiArrayList(EnemyMore) };
-    try std.testing.expect(hashLayout(InColumns, test_prefixes) != hashLayout(InColumnsChanged, test_prefixes));
+    try std.testing.expect(hashLayout(InColumns) != hashLayout(InColumnsChanged));
     const InList = struct { list: std.ArrayList(Enemy) };
     const InListChanged = struct { list: std.ArrayList(EnemyReordered) };
-    try std.testing.expect(hashLayout(InList, test_prefixes) != hashLayout(InListChanged, test_prefixes));
+    try std.testing.expect(hashLayout(InList) != hashLayout(InListChanged));
 }
 
-test "a type that points at itself ends, and a type of no game module is its name" {
+test "a type that points at itself ends" {
     const Node = struct { value: u32, next: ?*@This() };
-    try std.testing.expectEqual(hashLayout(Node, test_prefixes), hashLayout(Node, test_prefixes));
-    // `std.Io.Threaded` mentions no prefix: hashed by name, never walked, so its size is no part of it.
-    const Fixed = struct { io: std.Io.Threaded };
-    try std.testing.expectEqual(hashLayout(Fixed, test_prefixes), hashLayout(Fixed, test_prefixes));
-    try std.testing.expect(hashLayout(Fixed, test_prefixes) != hashLayout(struct { io: std.Io.Threaded, more: u8 }, test_prefixes));
+    try std.testing.expectEqual(hashLayout(Node), hashLayout(Node));
+}
+
+test "a file's own struct is walked like any other, though its name names no module" {
+    // `Game` and `Game.Live` are what a game's file struct and a type in it are called.
+    const Game = struct { io: std.Io.Threaded, count: u32 };
+    const GameGrown = struct { io: std.Io.Threaded, count: u32, lives: u32 };
+    try std.testing.expect(hashLayout(Game) != hashLayout(GameGrown));
 }

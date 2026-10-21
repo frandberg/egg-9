@@ -80,7 +80,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// being recorded and before it is submitted, and stopping destroys the game's renderer:
         /// `destroy*` waits only for work already submitted, so this frame would run against destroyed
         /// pipelines. `onUpdate` is between frames — the last submitted, the next not begun.
-        pending: ?enum { play, stop } = null,
+        pending: ?enum { play, stop, restart } = null,
         /// Why the game's last call failed, by the error's name: the game's own numbering is not the
         /// editor's, so an error crosses as its name (`application.library`). Copied out of the game's
         /// library when it arrives, so it outlives the library.
@@ -165,6 +165,30 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             }
             self.paused = false;
             self.stepping = false;
+        }
+
+        /// Run the playing game on `api`'s code from now on — a rebuilt library of the same game — its
+        /// memory, heap, canvases and input kept: the game's `onReload` runs once. Refused, the game
+        /// untouched, as `error.LayoutChanged` when the rebuilt code lays its state out differently
+        /// (`GameApi.state_layout`), and as `error.DeclarationChanged` when it declares other canvases,
+        /// another step or the device differently from what play lent it. A reload the game fails is
+        /// `error.GameFailed`, its error's name in `failure`, the game then on `api`'s code.
+        pub fn swap(self: *Self, api: *const GameApi) !void {
+            const current = if (self.current) |*current| current else return;
+            if (api.state_layout != current.api.state_layout) return error.LayoutChanged;
+            if (!declaresTheSame(api, current.api)) return error.DeclarationChanged;
+            current.api = api;
+            if (api.reload(current.memory.ptr)) |failure| {
+                self.recordFailure(failure);
+                return error.GameFailed;
+            }
+        }
+
+        fn declaresTheSame(a: *const GameApi, b: *const GameApi) bool {
+            if (a.gpu != b.gpu or a.time_step.toNanoseconds() != b.time_step.toNanoseconds()) return false;
+            if (a.canvases.len != b.canvases.len) return false;
+            for (a.canvases, b.canvases) |x, y| if (!std.mem.eql(u8, x, y)) return false;
+            return true;
         }
 
         /// Drop the game and everything it built. Ownership is explicit, so there is nothing to reset by
@@ -418,4 +442,101 @@ test "what a game leaves allocated is counted when it stops, and freed with its 
     // The testing allocator fails the test if the two allocations outlive the play.
     try std.testing.expectEqual(@as(usize, 2), session.leaked.allocations);
     try std.testing.expectEqual(@as(usize, 48), session.leaked.bytes);
+}
+
+/// What a swapped game last counted, and how often it was reloaded: test-only globals, read after each
+/// step, since the session sees the game only through its api. The count itself is the game's state.
+var swap_seen: u32 = 0;
+var swap_reloads: u32 = 0;
+
+/// One game as two builds: the same state, different code.
+const SwapBefore = struct {
+    pub const declaration = test_host;
+    count: u32,
+    pub fn onInit(self: *@This(), _: application.Context(declaration)) !void {
+        self.* = .{ .count = 0 };
+        swap_reloads = 0;
+    }
+    pub fn onDeinit(_: *@This()) void {}
+    pub fn onUpdate(self: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+        self.count += 1;
+        swap_seen = self.count;
+        return .none;
+    }
+};
+const SwapAfter = struct {
+    pub const declaration = test_host;
+    count: u32,
+    pub fn onInit(self: *@This(), _: application.Context(declaration)) !void {
+        self.* = .{ .count = 0 };
+    }
+    pub fn onDeinit(_: *@This()) void {}
+    pub fn onUpdate(self: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+        self.count += 10;
+        swap_seen = self.count;
+        return .none;
+    }
+    pub fn onReload(_: *@This()) !void {
+        swap_reloads += 1;
+    }
+};
+const SwapGrown = struct {
+    pub const declaration = test_host;
+    count: u32,
+    lives: u32,
+    pub fn onInit(self: *@This(), _: application.Context(declaration)) !void {
+        self.* = .{ .count = 0, .lives = 3 };
+    }
+    pub fn onDeinit(_: *@This()) void {}
+    pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+        return .none;
+    }
+};
+const SwapDrawing = struct {
+    pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
+    count: u32,
+    pub fn onInit(self: *@This(), _: application.Context(declaration)) !void {
+        self.* = .{ .count = 0 };
+    }
+    pub fn onDeinit(_: *@This()) void {}
+    pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+        return .none;
+    }
+};
+
+test "a rebuilt game of the same layout plays on from where it was, reloaded once" {
+    var authored = TestSession.Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var session: TestSession = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
+    try session.start(testHostContext(&environ), application.library.Library(SwapBefore).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
+    defer session.stop(std.testing.allocator);
+    _ = try session.tick(step_time);
+    _ = try session.tick(step_time);
+    try std.testing.expectEqual(@as(u32, 2), swap_seen);
+
+    try session.swap(application.library.Library(SwapAfter).entry());
+    try std.testing.expectEqual(@as(u32, 1), swap_reloads);
+    _ = try session.tick(step_time);
+    // The new code's step, on the old state.
+    try std.testing.expectEqual(@as(u32, 12), swap_seen);
+}
+
+test "a rebuilt game whose state or declaration changed is refused, and plays on as it was" {
+    var authored = TestSession.Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var session: TestSession = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
+    try session.start(testHostContext(&environ), application.library.Library(SwapBefore).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
+    defer session.stop(std.testing.allocator);
+    _ = try session.tick(step_time);
+    try std.testing.expectError(error.LayoutChanged, session.swap(application.library.Library(SwapGrown).entry()));
+    try std.testing.expectError(error.DeclarationChanged, session.swap(application.library.Library(SwapDrawing).entry()));
+    _ = try session.tick(step_time);
+    try std.testing.expectEqual(@as(u32, 2), swap_seen);
+    try std.testing.expectEqual(@as(u32, 0), swap_reloads);
 }

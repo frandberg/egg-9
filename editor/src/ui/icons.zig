@@ -43,6 +43,7 @@ pub const play = "\u{e13c}";
 pub const stop = "\u{e167}";
 pub const pause = "\u{e12e}";
 pub const step = "\u{e3ea}";
+pub const restart = "\u{e148}";
 pub const move = "\u{e121}";
 pub const rotate = "\u{e149}";
 pub const scale = "\u{e2ec}";
