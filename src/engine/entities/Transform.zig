@@ -1,5 +1,7 @@
-//! Where an entity is, which way it turns and how large it is: the engine's standard placement
-//! component. `z` is depth — farther is larger, and `Renderer2D` draws farthest first.
+//! Where an entity is, which way it turns and how large it is, relative to its parent — or to the
+//! world when it has none: the engine's standard placement component. `z` is depth — farther is
+//! larger, and `Renderer2D` draws farthest first. What a system places a component by is the world
+//! placement computed from it (`WorldTransform`), never this.
 //!
 //! Applied scale, then rotation, then position, as any transform is.
 //!
@@ -31,10 +33,4 @@ pub fn xy(self: Transform) math.Vec2f {
 /// type: a grid's placement, a quad's.
 pub fn transform2D(self: Transform) math.Transform2D {
     return .{ .translation = self.position, .rotation = self.rotation, .scale = self.scale };
-}
-
-/// The grid this transform places: cell (0, 0)'s centre at its position, a cell `pitch` of its own
-/// units, turned and stretched with it — a tilemap's, with its map's `cell_size`.
-pub fn grid(self: Transform, pitch: f32) math.Grid {
-    return .{ .placement = self.transform2D(), .pitch = pitch };
 }

@@ -988,6 +988,20 @@ knows only the first:
     one entity, which a scale handle has to land in. It flips with sign: a sprite mirrors, its trim
     offset with it (`Atlas.Sprite.transform` scales the offset by the base's signed scale), and a
     tilemap mirrors its grid.
+- **Components are placed by `entities.WorldTransform`, never by the authored `Transform`.** A
+  `Transform` is relative to the entity's parent, or to the world when it has none. Where it is in the
+  world is computed from it and never stored, as `WorldTransform` (marked `live_only`, so a component
+  holding one is a compile error). Every component's `placeAt` takes one: `Sprite`, `Text`, `Light`,
+  and a tilemap's grid (`WorldTransform.grid`, which was `Transform.grid`). So an authored transform
+  handed to a placement is a compile error, not a child drawn at its offset from the world's origin.
+  - **A type, not a flag on `Transform`.** Whether a transform is relative to a parent is what the
+    entity's parent says. A `local`/`world` flag beside it would be a second statement of that, able
+    to disagree with the first: a "local" transform on an entity with no parent.
+  - **Physics keeps its own vocabulary.** `BodyDesc.placeAt` and `World.addFromDesc` take a position,
+    a turn and a scale, because a body is placed anywhere: a merged rectangle of tiles, a projectile.
+    Physics knows nothing of entities. Whoever adds an entity's body reads them from its
+    `WorldTransform`.
+  - `WorldTransform.fromRoot` is the world placement of an entity without a parent.
 - **A scene reaches the app as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
   turned into components with `scene.Scene.parse(gpa, assets.sceneBytes(handle).?, &diag)` —

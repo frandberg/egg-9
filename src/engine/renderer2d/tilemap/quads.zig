@@ -21,7 +21,7 @@ pub const backdrop_sort_order: i16 = -1;
 /// through `assets` — loading its atlas if needed, and logging an unknown name once rather than once
 /// per cell. Caller owns the slice; it is live data to keep and `draw` each frame.
 ///
-/// `cells` is where the map lies: `entities.Transform.grid(map.cell_size)` for an entity's.
+/// `cells` is where the map lies: `entities.WorldTransform.grid(map.cell_size)` for an entity's.
 pub fn buildQuads(
     allocator: std.mem.Allocator,
     assets: *AssetSet,

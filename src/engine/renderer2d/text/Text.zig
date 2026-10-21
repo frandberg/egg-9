@@ -1,11 +1,11 @@
 //! The engine's text component: what an authored entity writes, in which font, how large. Where it is
-//! written, turned and scaled comes from the entity's `entities.Transform`, whose position is the first
+//! written, turned and scaled comes from the entity's world placement (`entities.WorldTransform`), whose position is the first
 //! line's baseline at the alignment's anchor.
 
 const math = @import("math");
 const asset = @import("asset");
 const utils = @import("utils");
-const Transform = @import("../../entities/entities.zig").Transform;
+const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const layout = @import("layout.zig");
 const Placement = @import("quads.zig").Placement;
 
@@ -21,10 +21,10 @@ alignment: layout.Alignment = .left,
 /// Out of the light: written at its own colour in a lit scene (`Renderer2D.Quad.unlit`).
 unlit: bool = false,
 
-/// Where `text.draw` and `text.buildQuads` should write this text for an entity at `transform`.
-pub fn placeAt(self: @This(), transform: Transform) Placement {
+/// Where `text.draw` and `text.buildQuads` should write this text for an entity placed at `world`.
+pub fn placeAt(self: @This(), world: WorldTransform) Placement {
     return .{
-        .transform = .{ .translation = transform.position, .rotation = transform.rotation, .scale = transform.scale },
+        .transform = world.transform2D(),
         .size = self.size,
         .color = self.color,
         .alignment = self.alignment,

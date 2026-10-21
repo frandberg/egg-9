@@ -1,6 +1,7 @@
 //! The engine's standard tilemap component, as drawn: which `tilemap` asset an authored entity shows,
-//! placed by the entity's `entities.Transform` — which puts the centre of the top-left cell, and gives the
-//! map its depth and rotation. A cell's size is the map's own (`cell_size` in the asset).
+//! placed by the entity's world placement (`entities.WorldTransform`) — which puts the centre of the
+//! top-left cell, and gives the map its depth and rotation. A cell's size is the map's own
+//! (`cell_size` in the asset).
 //!
 //! A ground of many tiles is **one entity** with this component, not an entity per tile: one thing to
 //! select, move and delete, and one place the tiles live (the asset, which an editor's tile brush

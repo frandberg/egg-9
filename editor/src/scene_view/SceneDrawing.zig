@@ -162,7 +162,7 @@ pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: 
 pub fn placeLight(of: *const Scene, uuid: EntityUuid) ?PointLight {
     const entity = of.entity(uuid) orelse return null;
     const light = entity.light orelse return null;
-    return light.placeAt(entity.transform orelse return null);
+    return light.placeAt(.fromRoot(entity.transform orelse return null));
 }
 
 /// Drop every cached tilemap, collider and text whose entity no longer has it — deleted, undone, its
@@ -191,7 +191,7 @@ pub fn resolveSprite(self: *const SceneDrawing, of: *const Scene, assets: *Asset
     const entity = of.entity(uuid) orelse return error.UnknownEntity;
     const transform = entity.transform orelse return error.NoTransform;
     const authored = entity.sprite orelse return error.NoSprite;
-    const placement = authored.placeAt(transform);
+    const placement = authored.placeAt(.fromRoot(transform));
     const animation = entity.animation orelse return sprites.resolve(assets, authored.ref, placement);
     var playback = sprites.lookupAnimation(assets, authored.ref, animation) catch |err| switch (err) {
         error.UnknownAtlasAnimation => return sprites.resolve(assets, authored.ref, placement),
@@ -224,7 +224,7 @@ pub fn resolveTiles(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uu
 
 fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) !void {
     const map = try assets.loadTilemap(tiles.component.map);
-    const cells = tiles.transform.grid(map.cell_size);
+    const cells = entities.WorldTransform.fromRoot(tiles.transform).grid(map.cell_size);
     tiles.quads = try tilemaps.buildQuads(self.allocator, assets, map, cells);
     tiles.bounds = cells.bounds(map.width, map.height);
 }
@@ -250,9 +250,9 @@ pub fn resolveWriting(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, 
 
 fn buildWriting(self: *SceneDrawing, writing: *Writing, assets: *AssetSet) !void {
     const font = try assets.loadFont(writing.component.font);
-    const placement = writing.component.placeAt(writing.transform);
+    const placement = writing.component.placeAt(.fromRoot(writing.transform));
     writing.bounds = try texts.measureBounds(font, writing.component.string.text(), placement);
-    writing.quads = try texts.buildQuads(self.allocator, assets, writing.component, writing.transform);
+    writing.quads = try texts.buildQuads(self.allocator, assets, writing.component, .fromRoot(writing.transform));
 }
 
 /// A colliding tilemap's bodies, placed, cached as `resolveTiles` caches what one draws.
@@ -276,7 +276,7 @@ fn resolveTileBodies(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, u
 
 fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet) !void {
     const map = try assets.loadTilemap(tile_bodies.component.map);
-    const bodies = try physics.tilemap.bodies(self.allocator, map, tile_bodies.component, tile_bodies.transform.grid(map.cell_size));
+    const bodies = try physics.tilemap.bodies(self.allocator, map, tile_bodies.component, entities.WorldTransform.fromRoot(tile_bodies.transform).grid(map.cell_size));
     defer self.allocator.free(bodies);
     tile_bodies.bodies = try self.allocator.alloc(physics.Placed, bodies.len);
     for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placeAt(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);

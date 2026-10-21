@@ -453,7 +453,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
     const map = document.tile_edits.get(target.tilemap.map) orelse return false;
     const io = ig.getIO().?;
     const world = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
-    const cells = target.transform.grid(map.current().cell_size);
+    const cells = engine.entities.WorldTransform.fromRoot(target.transform).grid(map.current().cell_size);
     const cell = cells.cellAt(world, map.current().width, map.current().height);
     const erasing = ig.isMouseDown(.right) or io.key_shift;
 

@@ -7,6 +7,7 @@
 
 const math = @import("math");
 const scene = @import("scene.zig");
+const WorldTransform = @import("../entities/entities.zig").WorldTransform;
 const AssetSet = @import("../assets/AssetSet.zig");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const texts = @import("../renderer2d/text/texts.zig");
@@ -21,18 +22,18 @@ pub fn measureDrawnBounds(authored: *const scene.Scene, assets: *AssetSet) math.
     var bounds = math.AABB2f.empty;
     var drawn = authored.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |entity| {
-        const quad = sprites.resolve(assets, entity.sprite.ref, entity.sprite.placeAt(entity.transform.*)) catch continue;
+        const quad = sprites.resolve(assets, entity.sprite.ref, entity.sprite.placeAt(WorldTransform.fromRoot(entity.transform.*))) catch continue;
         bounds = include(bounds, quad.transform.bounds());
     }
     var maps = authored.constQuery(&.{ .transform, .tilemap });
     while (maps.next()) |entity| {
         const map = assets.loadTilemap(entity.tilemap.map) catch continue;
-        bounds = include(bounds, entity.transform.grid(map.cell_size).bounds(map.width, map.height).bounds());
+        bounds = include(bounds, WorldTransform.fromRoot(entity.transform.*).grid(map.cell_size).bounds(map.width, map.height).bounds());
     }
     var written = authored.constQuery(&.{ .transform, .text });
     while (written.next()) |entity| {
         const font = assets.loadFont(entity.text.font) catch continue;
-        const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placeAt(entity.transform.*)) catch continue;
+        const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placeAt(WorldTransform.fromRoot(entity.transform.*))) catch continue;
         if (covered) |rectangle| bounds = include(bounds, rectangle.bounds());
     }
     return bounds;

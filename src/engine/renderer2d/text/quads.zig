@@ -8,7 +8,7 @@ const core = @import("core");
 
 const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
-const Transform = @import("../../entities/entities.zig").Transform;
+const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const Text = @import("Text.zig");
 const layout = @import("layout.zig");
 
@@ -72,12 +72,12 @@ pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, p
     return laid.missing;
 }
 
-/// The quads that draw `text` for an entity at `transform`, its font loaded into `set` if it was not —
+/// The quads that draw `text` for an entity placed at `world`, its font loaded into `set` if it was not —
 /// live data, kept and drawn each frame as a tilemap's are. In `allocator`. Codepoints the font lacks
 /// are logged once here, rather than every frame they are drawn.
-pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, transform: Transform) ![]Renderer2D.Quad {
+pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, world: WorldTransform) ![]Renderer2D.Quad {
     const font = try set.loadFont(text.font);
-    const placement = text.placeAt(transform);
+    const placement = text.placeAt(world);
     var quads: std.ArrayList(Renderer2D.Quad) = .empty;
     errdefer quads.deinit(allocator);
     var laid = try layout.Layout.init(font, text.string.text(), placement.alignment);

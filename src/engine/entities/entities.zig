@@ -34,8 +34,11 @@
 //! `engine.scene.loadAsset` is the one-call path, which also resolves prefab instances, and `parse`
 //! here the primitive under it. Bytes because `core.Assets` cannot see this module.
 
-/// Where an entity is, which way it turns and how large it is. See `Transform.zig`.
+/// Where an entity is, which way it turns and how large it is, relative to its parent. See `Transform.zig`.
 pub const Transform = @import("Transform.zig");
+/// Where an entity is in the world: computed from authored transforms, never stored, and what every
+/// system places a component by. See `WorldTransform.zig`.
+pub const WorldTransform = @import("WorldTransform.zig");
 /// What code finds an entity by. See `tag.zig`.
 pub const Tag = @import("tag.zig").Tag;
 /// Authored entities of a component set, keyed by uuid. See `store.zig`.
@@ -54,6 +57,7 @@ pub const defaultValue = @import("values.zig").defaultValue;
 
 test {
     _ = @import("Transform.zig");
+    _ = @import("WorldTransform.zig");
     _ = @import("tag.zig");
     _ = @import("store.zig");
     _ = @import("serialize.zig");

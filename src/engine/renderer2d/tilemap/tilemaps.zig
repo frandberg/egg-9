@@ -9,7 +9,7 @@
 //! (`backdrop_sort_order`).
 //!
 //! Cell `(x, y)` is column `x` of row `y`, row 0 at the top — the file's order — placed by the map's
-//! grid (`math.Grid`): an entity's is `entities.Transform.grid(map.cell_size)`, whose scale stretches the
+//! grid (`math.Grid`): an entity's is `entities.WorldTransform.grid(map.cell_size)`, whose scale stretches the
 //! grid and its tiles alike, and a negative one mirrors the map.
 
 /// The component: which map an entity draws.

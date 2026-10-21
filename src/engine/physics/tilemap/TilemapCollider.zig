@@ -1,6 +1,6 @@
 //! The engine's standard tilemap collision component: which `tilemap` asset's solid cells an authored
-//! entity collides as, and how. Placed by the entity's `entities.Transform`, as the drawn map is; which
-//! cells are solid, one-way or inset is the map's own (its palette).
+//! entity collides as, and how. Placed by the entity's world placement (`entities.WorldTransform`), as
+//! the drawn map is; which cells are solid, one-way or inset is the map's own (its palette).
 //!
 //! **Physics' half of a tilemap**, beside the renderer's `renderer2d.tilemap.Tilemap` on the same
 //! entity — a component two systems consume is two components (root `CLAUDE.md`, Structure). The two

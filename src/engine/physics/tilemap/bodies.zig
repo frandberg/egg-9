@@ -82,7 +82,7 @@ pub const TileBody = struct {
 /// where a plank's collider is (a debug outline, a query before the world exists). Caller owns the
 /// slice.
 ///
-/// `cells` is where the map lies: `entities.Transform.grid(map.cell_size)` for an entity's.
+/// `cells` is where the map lies: `entities.WorldTransform.grid(map.cell_size)` for an entity's.
 pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: TilemapCollider, cells: math.Grid) ![]TileBody {
     const rects = try solidRects(allocator, map);
     defer allocator.free(rects);

@@ -8,7 +8,7 @@
 
 const std = @import("std");
 const math = @import("math");
-const Transform = @import("../../entities/entities.zig").Transform;
+const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const PointLight = @import("../Renderer2D.zig").PointLight;
 
 color: math.Color = .white,
@@ -32,14 +32,14 @@ pub const Point = struct {
     height: f32 = 1,
 };
 
-/// The light this component casts for an entity at `transform`: at its position, a point light's
+/// The light this component casts for an entity placed at `world`: at its position, a point light's
 /// radius and height scaled by the larger of its scale's axes — a point light is round.
-pub fn placeAt(self: @This(), transform: Transform) PointLight {
+pub fn placeAt(self: @This(), world: WorldTransform) PointLight {
     return switch (self.kind) {
         .point => |point| point: {
-            const scale = @max(@abs(transform.scale.x), @abs(transform.scale.y));
+            const scale = @max(@abs(world.scale.x), @abs(world.scale.y));
             break :point .{
-                .position = transform.xy(),
+                .position = world.xy(),
                 .color = self.color,
                 .intensity = self.intensity,
                 .radius = point.radius * scale,
@@ -52,7 +52,7 @@ pub fn placeAt(self: @This(), transform: Transform) PointLight {
 
 test "a point light is placed at its entity and scaled by its larger axis" {
     const light: @This() = .{ .kind = .{ .point = .{ .radius = 2, .falloff = 1, .height = 0.5 } } };
-    const placed = light.placeAt(.{ .position = .{ .x = 3, .y = 4, .z = 0.5 }, .scale = .{ .x = -1, .y = 3 } });
+    const placed = light.placeAt(.{ .position = .{ .x = 3, .y = 4, .z = 0.5 }, .rotation = 0, .scale = .{ .x = -1, .y = 3 } });
     try std.testing.expectEqual(math.Vec2f{ .x = 3, .y = 4 }, placed.position);
     try std.testing.expectEqual(@as(f32, 6), placed.radius);
     try std.testing.expectEqual(@as(f32, 1), placed.falloff);

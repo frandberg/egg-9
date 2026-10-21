@@ -1,10 +1,10 @@
 //! The engine's standard sprite component: which sprite an authored entity draws, and its tint.
-//! Where it is drawn, turned and scaled comes from the entity's `entities.Transform`; how large the art is
+//! Where it is drawn, turned and scaled comes from the entity's world placement (`entities.WorldTransform`); how large the art is
 //! from its atlas's `pixels_per_unit`, which belongs to the art and so is not per-entity data.
 
 const math = @import("math");
 const SpriteRef = @import("SpriteRef.zig");
-const Transform = @import("../../entities/entities.zig").Transform;
+const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const Placement = @import("resolve.zig").Placement;
 
 ref: SpriteRef,
@@ -15,12 +15,12 @@ tint: math.Color = .white,
 /// (`Renderer2D.Quad.unlit`).
 unlit: bool = false,
 
-/// Where `sprite.resolve` should draw this sprite for an entity at `transform`.
-pub fn placeAt(self: @This(), transform: Transform) Placement {
+/// Where `sprite.resolve` should draw this sprite for an entity placed at `world`.
+pub fn placeAt(self: @This(), world: WorldTransform) Placement {
     return .{
-        .position = transform.position,
-        .rotation = transform.rotation,
-        .scale = transform.scale,
+        .position = world.position,
+        .rotation = world.rotation,
+        .scale = world.scale,
         .tint = self.tint,
         .unlit = self.unlit,
     };
