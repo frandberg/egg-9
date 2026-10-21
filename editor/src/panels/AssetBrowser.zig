@@ -7,11 +7,19 @@
 //! What is listed comes from the registry (`RegistryIndex`); an atlas's sprites are read from the atlas
 //! itself, loaded the first time it is opened, through the editor's own `AssetSet` — so the editor
 //! holds a reference to every atlas it has shown, as it does for every atlas it draws.
+//!
+//! **Unregistered** lists the files under the registry's directory no entry names
+//! (`assets/unregistered.zig`), and one chosen is registered from a form of its kind's metadata
+//! (`MetaDataForm`) — what `zig build asset-reg -- add` does, through the same write path. Scanned when
+//! the panel opens, on request, and after a registration, never each frame.
 
 const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
+const asset = @import("asset");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
+const unregistered = @import("../assets/unregistered.zig");
+const MetaDataForm = @import("MetaDataForm.zig");
 const panels = @import("../ui/panels.zig");
 const icons = @import("../ui/icons.zig");
 
@@ -27,17 +35,43 @@ atlas: usize = 0,
 filter: [32:0]u8 = @splat(0),
 /// A sprite tile's side, in points.
 tile_size: f32 = 56,
+/// The files no entry names, as last scanned; `null` until the first scan.
+found: ?unregistered.Found = null,
+/// Scan before the next draw.
+scan_due: bool = true,
+/// The unregistered file being registered, an index into `found`, and its form.
+registering: ?usize = null,
+form: MetaDataForm = .{},
+
+/// What the panel asks of the application: a scene opened, a file registered — each the
+/// application's to do, since opening asks about unsaved edits and registering rereads the registry.
+pub const Request = union(enum) {
+    open_scene: RegistryIndex.Scene,
+    /// The metadata's strings point into the panel's form, valid until the next draw.
+    register: struct { source_path: []const u8, name: ?[]const u8, metadata: asset.MetaData },
+};
+
+pub fn deinit(self: *AssetBrowser) void {
+    if (self.found) |*found| found.deinit();
+}
+
+/// Scan again before the next draw, and drop the form: what it was for may be registered now.
+pub fn rescan(self: *AssetBrowser) void {
+    self.scan_due = true;
+    self.registering = null;
+}
 
 /// The panel, and the scene a double-click asked to open, if one did: opening is the application's,
 /// which asks first about unsaved edits.
-pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) ?RegistryIndex.Scene {
+pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) ?Request {
     defer ig.end();
     if (!ig.begin(panels.title(.assets), open, .{})) return null;
-    if (registry_index.atlases.len == 0 and registry_index.tilemaps.len == 0 and registry_index.prefabs.len == 0 and registry_index.fonts.len == 0 and registry_index.scenes.len == 0) {
-        ig.textDisabled("The registry lists no scenes, atlases, tilemaps, prefabs or fonts.");
-        return null;
+    if (self.scan_due) {
+        self.scan_due = false;
+        if (self.found) |*found| found.deinit();
+        self.found = unregistered.find(allocator, io, registry_path) catch null;
     }
-    var chosen: ?RegistryIndex.Scene = null;
+    var request: ?Request = null;
 
     // What there is, on the left; the chosen atlas's sprites fill the rest.
     if (ig.beginChild("##kinds", .{ .x = 10 * ig.getFontSize(), .y = 0 }, .{ .resize_x = true }, .{})) {
@@ -49,7 +83,7 @@ pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *e
             defer ig.popID();
             var label: [80]u8 = undefined;
             const text = std.fmt.bufPrintSentinel(&label, icons.scene ++ "  {s}", .{entry.name}, 0) catch entry.name;
-            if (ig.selectableEx(text, false, .{ .allow_double_click = true }, .{ .x = 0, .y = 0 }) and ig.isMouseDoubleClicked(.left)) chosen = entry;
+            if (ig.selectableEx(text, false, .{ .allow_double_click = true }, .{ .x = 0, .y = 0 }) and ig.isMouseDoubleClicked(.left)) request = .{ .open_scene = entry };
             ig.setItemTooltip("Double-click to open %s", entry.source_path.ptr);
         }
         ig.popID();
@@ -103,14 +137,63 @@ pub fn show(self: *AssetBrowser, registry_index: *const RegistryIndex, owned: *e
             ig.setItemTooltip("Drag into the viewport to write text in it, or onto a text's Font");
         }
         ig.popID();
+        self.listUnregistered();
     }
     ig.endChild();
     ig.sameLine();
     if (ig.beginChild("##sprites", .{ .x = 0, .y = 0 }, .{}, .{})) {
-        if (self.atlas < registry_index.atlases.len) self.sprites(registry_index.atlases[self.atlas], owned, gui);
+        if (self.registering) |index| {
+            if (self.registrationForm(index)) |asked| request = asked;
+        } else if (self.atlas < registry_index.atlases.len) self.sprites(registry_index.atlases[self.atlas], owned, gui);
     }
     ig.endChild();
-    return chosen;
+    return request;
+}
+
+/// The files no entry names, each chosen to be registered; a button to look again.
+fn listUnregistered(self: *AssetBrowser) void {
+    ig.separatorText("Unregistered");
+    if (ig.smallButton(icons.revert ++ "  Look again")) self.rescan();
+    const found = self.found orelse return ig.textDisabled("The asset directory cannot be read.");
+    if (found.candidates.len == 0) return ig.textDisabled("Every asset file is registered.");
+    ig.pushID("unregistered");
+    defer ig.popID();
+    for (found.candidates, 0..) |candidate, index| {
+        ig.pushIDInt(@intCast(index));
+        defer ig.popID();
+        const chosen = if (self.registering) |at| at == index else false;
+        if (ig.selectableEx(candidate.source_path, chosen, .{}, .{ .x = 0, .y = 0 })) {
+            self.registering = index;
+            self.form.reset(candidate.kind);
+        }
+        ig.setItemTooltip("Register it");
+    }
+}
+
+/// The form for registering `index`: its kind, its name and its metadata, and the button that asks.
+fn registrationForm(self: *AssetBrowser, index: usize) ?Request {
+    const found = self.found orelse return null;
+    if (index >= found.candidates.len) return null;
+    const candidate = found.candidates[index];
+    ig.text(icons.file ++ "  %s", candidate.source_path.ptr);
+    ig.sameLine();
+    if (ig.smallButton("Close")) self.registering = null;
+    ig.separator();
+    const kind = std.meta.activeTag(self.form.value);
+    if (ig.beginCombo("Kind", @tagName(kind), .{})) {
+        defer ig.endCombo();
+        inline for (@typeInfo(asset.Kind).@"enum".field_names) |name| {
+            const other = @field(asset.Kind, name);
+            if (ig.selectableEx(name, other == kind, .{}, .{ .x = 0, .y = 0 })) self.form.reset(other);
+        }
+    }
+    _ = self.form.show();
+    switch (kind) {
+        .scene, .prefab, .tilemap => ig.textDisabled("Used at once: the editor reads it from its file."),
+        .texture, .atlas, .font, .shader => ig.textWrapped("Built by the next `zig build`: drawn after it, and a restart of the editor."),
+    }
+    if (!ig.button(icons.add ++ "  Register")) return null;
+    return .{ .register = .{ .source_path = candidate.source_path, .name = self.form.chosenName(), .metadata = self.form.value } };
 }
 
 /// One atlas's sprites as a grid of thumbnails, each a drag source.

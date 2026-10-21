@@ -222,6 +222,18 @@ its registry at run time instead of the build's, and is a listed next step.
     is a sentence in the status line, never the end of the editor.
   - **File → New scene** writes an empty `scenes/<name>.json` beside the registry's others,
     registers it and opens it (asking first over unsaved edits); a file already there is refused.
+  - **Import: the Assets panel's Unregistered** lists the files under the registry's directory that no
+    entry names (`assets/unregistered.zig`) — not an atlas's page or its normal map, which the atlas
+    reaches, nor a file no kind fits (a licence, a note) — each with the kind its extension and, for
+    JSON, its directory suggest. One chosen opens a form (`panels/MetaDataForm.zig`): its kind, a name
+    (empty takes the one derived from the file) and the kind's metadata, each field by its type, as
+    `asset-reg -- add` takes them as flags — enums, bools, numbers, strings and optional strings, a
+    compile error for any other type, so a new field cannot be left out. Not the inspector's
+    reflection, which refuses the slices metadata holds strings in. Register goes through the one
+    write path; scenes, prefabs and tilemaps are used at once, and textures, atlases, fonts and
+    shaders after the next build, which the form says. Scanned when the panel opens, on request and
+    after a registration, never each frame. Checked by a probe: a prefab file dropped into the tree
+    was listed as a prefab and registered (2 prefabs → 3); the probe's file and entry were removed.
   - Checked by a probe: the flower saved as `probe_flower` became an instance with no sprite of its
     own and drew the prefab's, served from source with no build; one undo gave it its sprite back,
     clean; the same name again was refused; a new scene registered (two listed) and opened empty;

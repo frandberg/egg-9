@@ -1,0 +1,141 @@
+//! The files under the registry's directory that no entry names: what the Assets panel offers to
+//! register, each with the kind its name and place suggest. A file an entry reaches without naming it —
+//! an atlas's page and its normal map, which its layout and metadata name — is not a candidate, and
+//! nor is one no kind fits (a font's licence, a note): only an asset can be registered.
+//!
+//! **Found when asked, never each frame**: walking a project's asset tree is a disk read, so the
+//! panel scans when it is opened, when it is told to, and after something is registered.
+
+const std = @import("std");
+const asset = @import("asset");
+
+const log = std.log.scoped(.editor);
+
+/// A file no entry names, and what it looks like it is.
+pub const Candidate = struct {
+    /// Relative to the registry's directory, as an entry would store it.
+    source_path: [:0]const u8,
+    kind: asset.Kind,
+};
+
+pub const Found = struct {
+    arena: std.heap.ArenaAllocator,
+    /// In path order.
+    candidates: []const Candidate,
+
+    pub fn deinit(self: *Found) void {
+        self.arena.deinit();
+    }
+};
+
+/// Every file under the directory of the registry at `registry_path` that its entries do not name.
+/// A registry that cannot be read names nothing, so every file is a candidate.
+pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) !Found {
+    var found: Found = .{ .arena = .init(allocator), .candidates = &.{} };
+    errdefer found.deinit();
+    const arena = found.arena.allocator();
+    const directory = std.fs.path.dirname(registry_path) orelse ".";
+
+    var named: std.StringHashMapUnmanaged(void) = .empty;
+    try named.put(arena, std.fs.path.basename(registry_path), {});
+    if (std.Io.Dir.cwd().readFileAlloc(io, registry_path, arena, .limited(asset.max_source_bytes))) |bytes| {
+        if (asset.Registry.parse(arena, bytes)) |registry| {
+            for (registry.entries.items) |entry| try nameWhatItReaches(arena, io, directory, entry, &named);
+        } else |err| log.warn("{s}: {t}; every file is shown as unregistered", .{ registry_path, err });
+    } else |err| log.warn("{s}: {t}; every file is shown as unregistered", .{ registry_path, err });
+
+    var root = try std.Io.Dir.cwd().openDir(io, directory, .{ .iterate = true });
+    defer root.close(io);
+    var walker = try root.walk(allocator);
+    defer walker.deinit();
+    var candidates: std.ArrayList(Candidate) = .empty;
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file or entry.basename[0] == '.') continue;
+        if (named.contains(entry.path)) continue;
+        const kind = guessKind(entry.path) orelse continue;
+        try candidates.append(arena, .{ .source_path = try arena.dupeSentinel(u8, entry.path, 0), .kind = kind });
+    }
+    std.mem.sort(Candidate, candidates.items, {}, struct {
+        fn lessThan(_: void, a: Candidate, b: Candidate) bool {
+            return std.mem.lessThan(u8, a.source_path, b.source_path);
+        }
+    }.lessThan);
+    found.candidates = candidates.items;
+    return found;
+}
+
+/// The files `entry` names: its source, and for an atlas its page and its normal map, which its layout
+/// and its metadata name relative to the layout.
+fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8, entry: asset.Registry.Entry, named: *std.StringHashMapUnmanaged(void)) !void {
+    try named.put(arena, entry.source_path, {});
+    switch (entry.metadata) {
+        .atlas => |metadata| {
+            const beside = std.fs.path.dirname(entry.source_path) orelse "";
+            if (metadata.normal_map) |normal_map| try named.put(arena, try std.fs.path.join(arena, &.{ beside, normal_map }), {});
+            const layout_path = try std.fs.path.join(arena, &.{ directory, entry.source_path });
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, layout_path, arena, .limited(asset.max_source_bytes)) catch return;
+            const layout = asset.AtlasLayout.parse(arena, bytes) catch return;
+            try named.put(arena, try std.fs.path.join(arena, &.{ beside, layout.meta.image }), {});
+        },
+        else => {},
+    }
+}
+
+/// What a file looks like it is, by its extension and, for JSON, the directory each kind keeps to.
+pub fn guessKind(source_path: []const u8) ?asset.Kind {
+    const extension = std.fs.path.extension(source_path);
+    const first = if (std.mem.indexOfScalar(u8, source_path, std.fs.path.sep)) |end| source_path[0..end] else "";
+    const is = struct {
+        fn any(text: []const u8, options: []const []const u8) bool {
+            for (options) |option| if (std.ascii.eqlIgnoreCase(text, option)) return true;
+            return false;
+        }
+    }.any;
+    if (is(extension, &.{ ".png", ".jpg", ".jpeg" })) return .texture;
+    if (is(extension, &.{ ".vert", ".frag", ".comp" })) return .shader;
+    if (is(extension, &.{ ".ttf", ".otf" })) return .font;
+    if (!is(extension, &.{".json"})) return null;
+    if (std.mem.eql(u8, first, "scenes")) return .scene;
+    if (std.mem.eql(u8, first, "prefabs")) return .prefab;
+    if (std.mem.eql(u8, first, "tilemaps")) return .tilemap;
+    if (std.mem.eql(u8, first, "atlases")) return .atlas;
+    return null;
+}
+
+test "a file's kind is guessed from its extension and, for JSON, its directory" {
+    try std.testing.expectEqual(@as(?asset.Kind, .texture), guessKind("textures/hero.PNG"));
+    try std.testing.expectEqual(@as(?asset.Kind, .shader), guessKind("shaders/post.frag"));
+    try std.testing.expectEqual(@as(?asset.Kind, .font), guessKind("fonts/Inter.ttf"));
+    try std.testing.expectEqual(@as(?asset.Kind, .scene), guessKind("scenes/level_2.json"));
+    try std.testing.expectEqual(@as(?asset.Kind, .prefab), guessKind("prefabs/coin.json"));
+    try std.testing.expectEqual(@as(?asset.Kind, .tilemap), guessKind("tilemaps/ground.json"));
+    try std.testing.expectEqual(@as(?asset.Kind, .atlas), guessKind("atlases/hero.json"));
+    try std.testing.expectEqual(@as(?asset.Kind, null), guessKind("notes/todo.json"));
+    try std.testing.expectEqual(@as(?asset.Kind, null), guessKind("README.md"));
+}
+
+test "a file an entry names, or reaches, is not a candidate" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    try tmp.dir.createDirPath(io, "atlases");
+    try tmp.dir.createDirPath(io, "scenes");
+    try tmp.dir.writeFile(io, .{ .sub_path = "registry.json", .data =
+        \\[
+        \\  { "name": "hero", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/hero.json", "metadata": { "atlas": { "normal_map": "hero_n.png" } } }
+        \\]
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "atlases/hero.json", .data =
+        \\{ "frames": [], "meta": { "image": "hero.png", "size": { "w": 1, "h": 1 } } }
+    });
+    for ([_][]const u8{ "atlases/hero.png", "atlases/hero_n.png", "scenes/level.json", ".DS_Store", "atlases/LICENSE.txt" }) |name| {
+        try tmp.dir.writeFile(io, .{ .sub_path = name, .data = "x" });
+    }
+    const registry_path = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "registry.json" });
+    defer std.testing.allocator.free(registry_path);
+    var found = try find(std.testing.allocator, io, registry_path);
+    defer found.deinit();
+    try std.testing.expectEqual(@as(usize, 1), found.candidates.len);
+    try std.testing.expectEqualStrings("scenes/level.json", found.candidates[0].source_path);
+    try std.testing.expectEqual(asset.Kind.scene, found.candidates[0].kind);
+}

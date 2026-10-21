@@ -22,8 +22,10 @@ test {
     _ = @import("assets/assets_overlay.zig");
     _ = @import("assets/SourceAssets.zig");
     _ = @import("assets/registering.zig");
+    _ = @import("assets/unregistered.zig");
     _ = @import("document/Document.zig");
     _ = @import("panels/AssetBrowser.zig");
+    _ = @import("panels/MetaDataForm.zig");
     _ = @import("panels/Log.zig");
     _ = @import("panels/Hierarchy.zig");
     _ = @import("panels/log_sink.zig");

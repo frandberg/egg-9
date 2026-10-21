@@ -314,6 +314,7 @@ pub fn onDeinit(self: *Application) void {
     self.play.stop();
     self.view.deinit();
     self.hierarchy_panel.deinit(self.ctx.allocator);
+    self.asset_browser.deinit();
     // The references before the edits they are served through.
     self.owned.deinit();
     self.document.deinit();
@@ -442,10 +443,17 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
     switch (id) {
         .hierarchy => try self.hierarchy_panel.show(&self.document, &self.commands, &self.registry_index, open),
         .inspector => self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned, open),
-        .assets => if (self.asset_browser.show(&self.registry_index, &self.owned, self.gui, open)) |scene| {
-            const path = try self.registry_index.sourcePath(self.ctx.allocator, scene.source_path);
-            defer self.ctx.allocator.free(path);
-            try self.openScene(path, false);
+        .assets => if (self.asset_browser.show(self.ctx.allocator, self.ctx.io, options.registry_path, &self.registry_index, &self.owned, self.gui, open)) |request| switch (request) {
+            .open_scene => |scene| {
+                const path = try self.registry_index.sourcePath(self.ctx.allocator, scene.source_path);
+                defer self.ctx.allocator.free(path);
+                try self.openScene(path, false);
+            },
+            .register => |file| {
+                _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, file.name, file.source_path, file.metadata) orelse return;
+                self.reloadRegistry();
+                self.asset_browser.rescan();
+            },
         },
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => try self.view.window(self.gui, &self.document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
