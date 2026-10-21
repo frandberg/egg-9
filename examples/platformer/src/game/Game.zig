@@ -1,8 +1,18 @@
 //! The platformer example's game: a small platformer over a scene of the engine's components.
 //!
 //! An app (`application`): it declares the one canvas it draws to and is handed it, its input and the
-//! device, and never makes a window. The runtime runs it alone (`src/root.zig`); the editor
-//! runs the same type to play the scene it is editing.
+//! device, and never makes a window. The runtime runs it alone (`src/root.zig`); the editor runs the
+//! same type to play the scene it is editing.
+//!
+//! What each callback does, and the engine API it does it with:
+//! - `onInit` loads the level (`engine.scene.loadAsset`), places every entity in the world
+//!   (`engine.scene.Hierarchy`) and builds this game's live world from it: quads resolved through an
+//!   `engine.AssetSet`, bodies in a `physics.World`, each tilemap's quads and merged colliders, each
+//!   text's glyphs, lights and animations.
+//! - `onUpdate` moves the player over `moveAndSlide`, steps the physics, decides what its contacts
+//!   mean, advances the animations and has the camera follow the player (`camera.Follow`).
+//! - `onRender` hands a `Renderer2D` the background layers, every quad and light, the physics view
+//!   when it is on and the coin counter on the screen layer, then renders to the canvas's target.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -20,10 +30,10 @@ const tagged = asset_names.level_entities;
 const EntityHandle = engine.utils.SlotHandle(.entity);
 const Physics = engine.physics.World(EntityHandle);
 
-/// A **live** entity: what the frame works on. The engine never sees this type — `render` hands the
-/// renderer a copy of `quad`.
+/// A **live** entity: what the frame works on, in whatever shape this game likes. The engine never
+/// sees this type — `onRender` hands the renderer a copy of `quad`.
 const Sprite = struct {
-    /// `null` for a tilemap, whose quads are in `tiles`.
+    /// `null` for a tilemap collider's entity, which draws nothing: the map's quads are in `tiles`.
     quad: ?engine.renderer2d.Renderer2D.Quad,
     spin_speed: f32,
     body: ?engine.physics.BodyHandle,
@@ -34,10 +44,12 @@ const Sprite = struct {
     /// The light it carries, following it as it moves.
     light: ?engine.renderer2d.Renderer2D.PointLight = null,
     /// The drawn entity it is placed under in the scene, which it goes with: a coin's glow is taken
-    /// with the coin. Placed at load, where its parent was; nothing that has children moves.
+    /// with the coin. Placed once, at load: nothing in the level that has children moves.
     parent: ?EntityHandle = null,
 };
 
+/// A sprite's animation: its clock (`sprite.Playback`), the atlas its frames are in, and where they
+/// are drawn.
 const Animated = struct {
     playback: engine.renderer2d.sprite.Playback,
     atlas: engine.asset.AtlasHandle,
@@ -64,8 +76,8 @@ fn roleOf(uuid: EntityUuid, entity: Level.Entity) ?Role {
     return null;
 }
 
-/// Radians per second the saw turns, anticlockwise — sprite and body. A tuning of this game's, so in
-/// its code beside what it turns.
+/// Radians per second the saw turns, anticlockwise, sprite and body together. A scene holds the
+/// engine's components only, so how fast the saw spins is this game's constant.
 const saw_spin_speed: f32 = 3;
 
 /// The player's movement state. Game code, not engine: how a character feels is the game's call, and
@@ -115,9 +127,10 @@ const screen_pixels_per_unit: f32 = 48;
 /// What shows above the sky layer: its own top colour, so the sky has no edge to find.
 const sky_colour = math.Color.fromSrgb8(74, 128, 214, 255);
 
-/// The background, back to front. The sky barely moves and stops at the horizon; the hills are bands
-/// scrolling at a quarter and half the camera's speed — the parallax as the camera follows the player is the check. Each
-/// tile is its texture at the texture's own scale (`worldSize`), the sprites' density: 16 px to a world unit.
+/// The background layers, back to front. The sky barely moves and stops at the horizon (`repeat_y`);
+/// the hills are bands scrolling at a quarter and half the camera's speed. `texture` and `tile_size`
+/// are filled in each frame from the resident texture (`onRender`): each tile is its texture at the
+/// texture's own scale (`worldSize`), 16 px to a world unit as the sprites are.
 const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engine.renderer2d.Renderer2D.BackgroundLayer }{
     .{ .texture = asset_names.bg_sky, .layer = .{
         .texture = undefined,
@@ -162,16 +175,18 @@ renderer: engine.renderer2d.Renderer2D,
 camera: engine.camera.Orthographic,
 /// The scroll wheel zooms; the camera otherwise follows the player.
 zoom: engine.camera.PanZoom,
+/// Moves the camera when the player leaves a box around its centre, and keeps the view inside the
+/// level's bounds.
 follow: engine.camera.Follow,
-/// Everything this game loaded — the scene's atlases and tilemaps, the background layers — one
+/// Everything this game loaded — the scene's atlases, tilemaps and font, the background layers — one
 /// reference each, given back together in `onDeinit`.
 owned: engine.AssetSet,
 /// The live world: one `Sprite` per entity in the scene, built in `onInit`. `Renderer2D` keeps
-/// nothing between frames, so this is the single source of truth and `render` walks it.
+/// nothing between frames, so this is the single source of truth and `onRender` walks it.
 world: engine.utils.SlotMap(.entity, Sprite),
 /// Every tilemap's quads, one per non-empty cell, built once in `onInit` and drawn every frame.
-/// Tiles never move, so they need no live entity each; the tilemap's one entity is what its bodies
-/// name in contacts.
+/// Tiles never move, so they need no live entity each; a colliding tilemap's one live entity is what
+/// its bodies name in contacts.
 tiles: std.ArrayList(engine.renderer2d.Renderer2D.Quad),
 /// Every text's glyphs, built once in `onInit` and drawn every frame, as tiles are: a sign does not
 /// move.
@@ -308,13 +323,13 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
 
     // Everything the level draws: where the camera may go, and what falling out of it means.
     const level_bounds = engine.scene.measureDrawnBounds(&level, &placed, &owned);
+    // `fixed_scale`, so a larger output reveals more of the level rather than rescaling it.
     var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = screen_pixels_per_unit } });
     if (player) |p| camera.setTransform(.{ .translation = .{ .x = p.spawn.x, .y = p.spawn.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 
     self.* = .{
         .ctx = ctx,
         .renderer = renderer,
-        // `fixed_scale`, so a larger output reveals more of the level rather than rescaling it.
         .camera = camera,
         .zoom = .{ .zoom_range = .{ screen_pixels_per_unit / 4, screen_pixels_per_unit * 4 } },
         // Open sky above the level, so the camera may rise with a jump; nothing below the ground.
@@ -423,10 +438,9 @@ fn respawn(self: *Game) void {
     player.* = .{ .entity = player.entity, .body = player.body, .spawn = player.spawn };
 }
 
-/// Spinning sprites turn, and a spinning body turns with its sprite. Only the rotation: translation
-/// and scale came from the atlas sprite's untrimmed bounds. The bytes reaching the GPU differ every
-/// frame because of this, which is what keeps a per-frame-slot write race visible rather than masked
-/// by identical data.
+/// Spinning sprites turn, and a spinning body turns with its sprite. Only the rotation changes: the
+/// translation and scale stay as `sprite.resolve` placed them, from the atlas sprite's untrimmed
+/// bounds.
 fn spinSprites(self: *Game, dt: f32) void {
     var it = self.world.iterator();
     while (it.next()) |entry| {
@@ -597,6 +611,7 @@ fn drawCounter(self: *Game) !void {
     }
 }
 
+/// How many of the live world's entities are coins.
 fn countCoins(world: *const engine.utils.SlotMap(.entity, Sprite)) u32 {
     var count: u32 = 0;
     var it = world.constIterator();
@@ -606,8 +621,10 @@ fn countCoins(world: *const engine.utils.SlotMap(.entity, Sprite)) u32 {
     return count;
 }
 
+/// The keys that jump.
 const jump_keys = [_]engine.Input.Key{ .space, .up, .w };
 
+/// `value` moved toward `target` by at most `max_change`.
 fn approach(value: f32, target: f32, max_change: f32) f32 {
     return value + std.math.clamp(target - value, -max_change, max_change);
 }
