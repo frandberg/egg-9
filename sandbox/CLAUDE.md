@@ -152,8 +152,12 @@ implements.
     runtime knows when a load finishes — see the root `CLAUDE.md`.
   - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
     re-exported in another order.
-  - **One spawn pass**, because no sprite refers to another. The two-pass recipe in
-    `src/engine/entities/store_test.zig` is what to copy the day one does.
+  - **One spawn pass, then a link.** Each drawn entity is placed where the level's hierarchy puts it
+    (`engine.scene.Hierarchy`) and gets its live handle; a second walk then gives each one whose
+    parent is drawn its parent's handle, since a glow's uuid sorts before its coin's. Taking a coin
+    destroys what is placed under it (`destroyWithChildren`). Nothing with children moves, so nothing
+    follows a parent each frame; `"a live world follows a moving parent: the recipe"` in
+    `src/engine/scene/hierarchy.zig` is what to copy the day something does.
   - **`level.json` is in exactly the shape `Scene.save` produces** — every field present, components
     in declaration order, sorted by uuid, no trailing newline — so an editor's first save is a no-op
     diff. It was written by a throwaway script each time the format changed (first written; then
@@ -164,7 +168,8 @@ implements.
     time by a temporary patch that parsed and re-saved it: byte-identical. The scale and split
     migrations were also checked by the sandbox's 120-frame body probe, unchanged.
     Then once more, through a temporary parse-and-save, when sprites and text gained `unlit` — the
-    level and the prefabs, the one change each the new field. Edit it with the editor from here on.
+    level and the prefabs, the one change each the new field. Then the three glows given their coins
+    as parents, by hand, and an editor save byte-identical. Edit it with the editor from here on.
 - **What the level's entities are for** — JSON has nowhere to say it, and several are fixtures, not
   decoration. All are on the one `platformer` page, so the whole level is one bound texture and one
   draw.
@@ -192,8 +197,8 @@ implements.
     The tie-break is creation order, which is the scene's **uuid order** — the right bush's uuid was
     chosen to sort after the left's, so the right bush must be in front. Give either a new uuid and
     check the pair still overlaps the same way.
-  - **`glow` behind each of the first three coins** (`z = 0.45` against the coin's `0.4`, tint alpha
-    0.75): blending. The glow is a soft alpha falloff, so the background shows through it and the
+  - **`glow` behind each of the first three coins**, each the coin's child at its centre and `0.05`
+    farther (`z = 0.45` in the world against the coin's `0.4`, tint alpha 0.75): blending. The glow is a soft alpha falloff, so the background shows through it and the
     coin composites over it; a hard-edged square there would mean blending never reached the
     pipeline, and a glow *over* the coin would mean the depth sort did not.
   - **The tinted `crate` at x = 9**: the multiply against the sampled texel, visible against its
@@ -249,8 +254,9 @@ implements.
     draws it to the ground with the surface's normal, red at full length over a drop. Checked by a
     temporary print: standing at the start, the ray meets the ground's top half a unit below the
     player's centre, normal straight up.
-  - Coins' glows stay when the coin is taken; they are separate entities, and tying them together
-    is a parent reference the scene format does not have yet.
+  - A coin's glow goes with it when it is taken: the glow is the coin's child. Checked by a temporary
+    patch taking a coin on the second update: three entities placed under a parent, the world 19 → 17
+    entities, nothing left under the taken coin.
   - Checked by a temporary run with no input: the player stands on the floor at exactly its
     authored height, the crates rest one slop deep, and the stacked crate holds two slops up.
   - **The rotating-box contact was verified on the earlier scene's spinning bolt**: depth matching

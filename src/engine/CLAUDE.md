@@ -1139,7 +1139,9 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     fails on a bad file rather than placing it wrongly.
   - **Bodies: a body is placed at its entity's world placement when it is added.** A dynamic body is
     physics' from then on; only a kinematic or a static body follows a moving parent, moved by the
-    app. Following is the app's, as building its live world is.
+    app. Following is the app's, as building its live world is: `"a live world follows a moving
+    parent: the recipe"` in `scene/hierarchy.zig` keeps each child's own transform and its parent's
+    handle, and places the children again, parent first, after whatever moves the parents.
   - **A prefab holds no parent** (`error.ParentedPrefab`), and `resolve` never takes one: where an
     instance is placed is the instance's own, as its tag is.
 - **App data that differs per entity is app code keyed by tag** — the saw's spin speed in the

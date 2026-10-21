@@ -33,6 +33,9 @@ const Sprite = struct {
     animation: ?Animated = null,
     /// The light it carries, following it as it moves.
     light: ?engine.renderer2d.Renderer2D.PointLight = null,
+    /// The drawn entity it is placed under in the scene, which it goes with: a coin's glow is taken
+    /// with the coin. Placed at load, where its parent was; nothing that has children moves.
+    parent: ?EntityHandle = null,
 };
 
 const Animated = struct {
@@ -226,11 +229,13 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     errdefer lettering.deinit(allocator);
 
     // Building the live world is game code: what an authored entity becomes is this game's
-    // decision. One pass, because no sprite refers to another — the two-pass recipe in
-    // `src/engine/entities/store_test.zig` is what to copy the day one does.
+    // decision. Each is placed where the hierarchy puts it; which is whose is linked after, once
+    // every drawn entity has its live handle — a glow's uuid sorts before its coin's.
     //
     // Every drawn entity is a transform and a sprite, and may have a body. What it is to the game —
     // a role, a spin — is decided here, by its tag or its prefab.
+    var handles: std.AutoHashMapUnmanaged(EntityUuid, EntityHandle) = .empty;
+    defer handles.deinit(allocator);
     var drawn = level.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |authored| {
         const transform = placed.world(authored.uuid);
@@ -239,6 +244,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         const role = roleOf(authored.uuid, extras);
         const spin_speed: f32 = if (authored.uuid.eql(tagged.saw)) saw_spin_speed else 0;
         const handle = try world.create(.{ .quad = quad, .spin_speed = spin_speed, .body = null, .role = role });
+        try handles.put(allocator, authored.uuid, handle);
         // An animation the scene gives it — every coin, by its prefab — or, for the player, the game's.
         const playback: ?engine.renderer2d.sprite.Playback = if (extras.animation) |component|
             // An animation its atlas lacks is logged by the lookup; the sprite then stands still.
@@ -262,6 +268,12 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
             world.get(handle).?.body = body;
             if (role == .player and player == null) player = .{ .entity = handle, .body = body, .spawn = position };
         }
+    }
+    // Who goes with whom: a drawn entity's parent, when that is drawn too.
+    var linked = handles.iterator();
+    while (linked.next()) |entry| {
+        const parent = placed.parent(entry.key_ptr.*) orelse continue;
+        world.get(entry.value_ptr.*).?.parent = handles.get(parent) orelse continue;
     }
 
     // The tilemaps — the ground, the platforms, the grass. What one draws joins `tiles`.
@@ -457,12 +469,24 @@ fn handleContacts(self: *Game, contacts: []const Physics.Contact) !void {
 
     // After the loop: removing a body mid-loop would leave later contacts naming it.
     for (self.collected.items) |coin| {
-        const sprite = self.world.get(coin) orelse continue;
-        if (sprite.body) |body| self.physics.remove(body);
-        self.world.destroy(coin);
+        if (self.world.get(coin) == null) continue;
+        try self.destroyWithChildren(coin);
         self.coins_taken += 1;
     }
     if (hit_hazard) self.respawn();
+}
+
+/// Take `handle` out of the world, its body with it, and everything placed under it — a coin's glow.
+fn destroyWithChildren(self: *Game, handle: EntityHandle) !void {
+    var children: std.ArrayList(EntityHandle) = .empty;
+    defer children.deinit(self.ctx.allocator);
+    var it = self.world.iterator();
+    while (it.next()) |entry| if (entry.value.parent) |parent| {
+        if (parent.eql(handle)) try children.append(self.ctx.allocator, entry.handle);
+    };
+    for (children.items) |child| try self.destroyWithChildren(child);
+    if (self.world.get(handle).?.body) |body| self.physics.remove(body);
+    self.world.destroy(handle);
 }
 
 /// Copy positions back from the physics, which owns them for everything it moves, dress the player
