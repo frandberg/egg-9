@@ -26,13 +26,15 @@ else. If something the sandbox needs isn't reachable through
 
 - `zig build` — build the engine, the sandbox app and the editor.
 - `zig build sandbox` — build and run the sandbox app.
-- `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's
-  `assets/scenes/level.json` in place; `-DEditorScene=<path>` picks another scene source.
+- `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's scenes
+  in place: the one opened last, or `assets/scenes/level.json` (`-DEditorScene=<path>` picks another
+  to start on), and any other from File → Open scene.
 - `zig build test` — every test that needs no device, by module:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
     tilemap and font-layout formats round-tripped, the page rules both pages share, the scene envelope
     and tag rule, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
-    flags and their optionals, an atlas's normal map named and left out, the generated entity constants;
+    flags and their optionals, an atlas's normal map named and left out, the generated entity constants,
+    the registry's operations failing with an error and a sentence and writing nothing;
     the baker's packer and its GPOS kerning reader;
   - **`math`, `utils`**: vectors, matrices, transforms and their composition, the one rotation, the
     grid, boxes, colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
@@ -61,7 +63,9 @@ else. If something the sandbox needs isn't reachable through
     mapping, viewports' mapping, drag payloads, the gizmo's matrices;
   - **the editor** (`editor/src/tests.zig`): selection, history, the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
-    written back relative to a parent, the grid, framing, picking's ranking, lights' handles and the tile caches, tile edits and the overlays
+    written back relative to a parent, the commands' two rules and their keys, the palette's matching,
+    the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
+    prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles and the tile caches, tile edits and the overlays
     that serve them, the play session, carrying an edit across a selection, the registry index, text's
     drawing cache.
 
@@ -665,11 +669,15 @@ the work happened, which read as history and, in places, contradicted the code.
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
   inspector, ImGuizmo's handles, viewports that are canvases.
-- **The editor** (`editor/CLAUDE.md`): the sandbox's scene in a dockable viewport, played unsaved;
+- **The editor** (`editor/CLAUDE.md`): the sandbox's scenes in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
   panel, a tile brush, prefab placement and overrides, text placed in a font, animations playing, the
   scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
-  the world and reparented in place, copied and deleted with their parents.
+  the world and reparented in place, copied and deleted with their parents. Every action a command,
+  defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a
+  filter, drag-to-reparent and retagging in place; scenes opened, made and remembered; a selection
+  saved as a prefab; unregistered files registered from the Assets panel; scenes and prefabs served
+  from their source files, so what the editor makes needs no build.
 - **The sandbox** (`sandbox/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
@@ -699,9 +707,10 @@ Per subsystem, each when something needs it:
 - **Physics:** rotation (contact points, inertia, warm starting), casts and queries through the
   broad phase once a world is large enough for the brute-force walk to show (`bench-physics`),
   interpolating rendered positions between fixed steps, crush reporting once a moving platform exists.
-- **The editor:** one editor binary for any project's scenes (play stays per game); saving a
-  selection as a prefab and editing one in place; mixed values shown in a multi-selection; a brush that
-  grows a map; detaching the view to the editor's camera during play.
+- **The editor:** one editor binary for any project's scenes (play stays per game); editing a prefab
+  in place, its instances following, and prefabs of several entities (a subtree); mixed values shown
+  in a multi-selection; a brush that grows a map; detaching the view to the editor's camera during
+  play; playing a scene the game does not load itself.
 - **Light:** 2D shadows cast by occluders; light shapes past the point (spot, area); a normal map's
   slope kept under a non-uniform stretch; mip levels of a normal page averaged as directions rather
   than as colours.
@@ -730,7 +739,8 @@ takes, by part:
   an audio component the editor can place.
 
 Known gaps with no plan yet: asset hot-reload — the manager reloading its own files when they change,
-which needs no app interface; drawing an offscreen target as a sprite — a quad carrying a target
+which needs no app interface (the editor reads scenes and prefabs from source already, and a new
+texture, atlas or font still needs a build and a restart); drawing an offscreen target as a sprite — a quad carrying a target
 handle resolved on the recorder, waiting for a user.
 
 **Residue**, for a later pass: none. The last cleanup (after text, animation, the screen layer,
