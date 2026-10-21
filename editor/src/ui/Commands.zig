@@ -1,0 +1,373 @@
+//! Every action the editor offers, defined once: its label, its keys, when it can be done and what it
+//! does. The menu bar, the toolbar, the shortcuts, the panels' context menus and the command palette all
+//! draw from here, so an action is enabled the same wherever it is offered and a new one is one entry.
+//!
+//! **A reversal.** Each action was written out where it was offered — a menu item, a toolbar button, a
+//! line in `shortcuts`, a panel's button — each with its own idea of when it applied. They had drifted:
+//! Copy was off during play as a key and on in the menu, Revert could be chosen while the game played,
+//! the Hierarchy's buttons ignored play altogether, and its New made an entity without a tag.
+//!
+//! **Panels ask; the application acts.** A panel never takes the application (root `CLAUDE.md`, the
+//! parts): it is handed this, which holds each command's state for the frame — whether it is enabled,
+//! checked, what it is called — and a queue a panel adds to. The application runs what was asked once
+//! the panels are drawn (`runAsked`), inside the frame's history session, so an action from a context
+//! menu is one undo step like any other edit.
+//!
+//! **Two rules decide when, and nothing else.** An action that edits the scene (`Spec.edits`) is off
+//! while the game plays, wherever it is offered: an edit mid-play would be recorded against a scene the
+//! player cannot see. And while the game plays, or a text field has the keyboard, a key reaches an
+//! action only if it says so (`Spec.keys_in_play`, `Spec.keys_in_text`): those keys are the game's,
+//! or the field's own undo, clipboard and letters.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const engine = @import("egg-9");
+const imgui = @import("imgui_integration");
+const Application = @import("../Application.zig");
+
+const ig = imgui.ig;
+
+const Commands = @This();
+
+/// Each command's state this frame, as `refresh` found it.
+states: std.EnumArray(Id, State) = .initFill(.{}),
+/// What was asked this frame — by a key, a menu, a button — run after the panels (`runAsked`).
+asked: engine.utils.BoundedArray(Id, 16) = .{},
+
+pub const Id = enum {
+    save,
+    revert,
+    undo,
+    redo,
+    cut,
+    copy,
+    paste,
+    duplicate,
+    delete,
+    select_all,
+    frame_selection,
+    new_entity,
+    unparent,
+    play,
+    pause,
+    step,
+    move_tool,
+    rotate_tool,
+    scale_tool,
+    local_axes,
+    grid,
+    snap,
+    colliders,
+    lighting,
+    brush,
+    command_palette,
+    reset_layout,
+    imgui_demo,
+};
+
+/// A key and the modifiers held with it. `ctrl` is Cmd on a Mac, as ImGui maps it there.
+pub const Chord = struct {
+    key: ig.Key,
+    ctrl: bool = false,
+    shift: bool = false,
+
+    fn imguiChord(self: Chord) ig.KeyChord {
+        var chord: ig.KeyChord = @backingInt(self.key);
+        if (self.ctrl) chord |= @backingInt(ig.Key.mod_ctrl);
+        if (self.shift) chord |= @backingInt(ig.Key.mod_shift);
+        return chord;
+    }
+
+    /// As a menu shows it: "Ctrl+Shift+Z", or "Cmd+Shift+Z" on a Mac.
+    fn format(self: Chord, buffer: []u8) [:0]const u8 {
+        const ctrl = if (builtin.os.tag == .macos) "Cmd+" else "Ctrl+";
+        return std.fmt.bufPrintSentinel(buffer, "{s}{s}{s}", .{
+            if (self.ctrl) ctrl else "",
+            if (self.shift) "Shift+" else "",
+            keyName(self.key),
+        }, 0) catch "";
+    }
+};
+
+/// What a command is, apart from the frame: its label, its keys, and the two rules (above).
+pub const Spec = struct {
+    label: [:0]const u8,
+    /// Shown in menus; the first of `chords`.
+    chords: []const Chord = &.{},
+    /// Changes the scene, so it is off while the game plays.
+    edits: bool = false,
+    /// Its keys work while the game plays: the play keys, and Save.
+    keys_in_play: bool = false,
+    /// Its keys work while a text field has the keyboard — only keys no field uses.
+    keys_in_text: bool = false,
+    /// What a hover over it explains, where a label alone does not.
+    tooltip: ?[:0]const u8 = null,
+};
+
+pub fn spec(id: Id) Spec {
+    return switch (id) {
+        .save => .{ .label = "Save", .chords = &.{.{ .key = .s, .ctrl = true }}, .keys_in_play = true, .keys_in_text = true },
+        .revert => .{ .label = "Revert", .edits = true, .tooltip = "Throw away the changes and reload the scene" },
+        .undo => .{ .label = "Undo", .chords = &.{.{ .key = .z, .ctrl = true }}, .edits = true },
+        .redo => .{ .label = "Redo", .chords = &.{ .{ .key = .z, .ctrl = true, .shift = true }, .{ .key = .y, .ctrl = true } }, .edits = true },
+        .cut => .{ .label = "Cut", .chords = &.{.{ .key = .x, .ctrl = true }}, .edits = true },
+        .copy => .{ .label = "Copy", .chords = &.{.{ .key = .c, .ctrl = true }} },
+        .paste => .{ .label = "Paste", .chords = &.{.{ .key = .v, .ctrl = true }}, .edits = true },
+        .duplicate => .{ .label = "Duplicate", .chords = &.{.{ .key = .d, .ctrl = true }}, .edits = true },
+        .delete => .{ .label = "Delete", .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true },
+        .select_all => .{ .label = "Select all", .chords = &.{.{ .key = .a, .ctrl = true }} },
+        .frame_selection => .{ .label = "Frame selection", .chords = &.{.{ .key = .f }}, .tooltip = "Centre the view on the selection, zooming out until it fits" },
+        .new_entity => .{ .label = "New entity", .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true },
+        .unparent => .{ .label = "Move to the top", .edits = true, .tooltip = "Take the selection out of its parents, keeping it where it is" },
+        .play => .{ .label = "Play", .chords = &.{.{ .key = .f5 }}, .keys_in_play = true, .keys_in_text = true },
+        .pause => .{ .label = "Pause", .chords = &.{.{ .key = .f6 }}, .keys_in_play = true, .keys_in_text = true },
+        .step => .{ .label = "Step", .chords = &.{.{ .key = .f10 }}, .keys_in_play = true, .keys_in_text = true, .tooltip = "One update of the paused game" },
+        .move_tool => .{ .label = "Move", .chords = &.{.{ .key = .w }} },
+        .rotate_tool => .{ .label = "Rotate", .chords = &.{.{ .key = .e }} },
+        .scale_tool => .{ .label = "Scale", .chords = &.{.{ .key = .r }} },
+        .local_axes => .{ .label = "Local", .tooltip = "Move and turn along the entity's own axes rather than the world's" },
+        .grid => .{ .label = "Grid", .chords = &.{.{ .key = .g }} },
+        .snap => .{ .label = "Snap", .tooltip = "Moves land on the grid, turns on 15 degrees, stretches on 0.25. Hold Ctrl or Cmd to do the opposite." },
+        .colliders => .{ .label = "Colliders" },
+        .lighting => .{ .label = "Lighting", .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
+        .brush => .{ .label = "Tile brush", .chords = &.{.{ .key = .b }}, .tooltip = "Paint the selected tilemap" },
+        .command_palette => .{ .label = "Command palette", .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
+        .reset_layout => .{ .label = "Reset layout" },
+        .imgui_demo => .{ .label = "ImGui demo" },
+    };
+}
+
+/// A command as this frame has it.
+pub const State = struct {
+    enabled: bool = false,
+    /// A toggle's or a mode's: whether it is on. `null` for an action.
+    checked: ?bool = null,
+    /// Its label now — Play is Stop while the game plays.
+    label: [:0]const u8 = "",
+};
+
+/// Each command's state, found once at the start of the frame, so everything drawn from it agrees.
+/// Asks from the frame before are dropped: what was asked then was run then.
+pub fn refresh(self: *Commands, app: *Application) void {
+    self.asked.len = 0;
+    for (std.enums.values(Id)) |id| {
+        var state = find(app, id);
+        state.enabled = isOffered(spec(id), state.enabled, app.play.playing());
+        self.states.set(id, state);
+    }
+}
+
+/// Ask for `id` to be run once the panels are drawn, if it is enabled. More than the queue holds in
+/// one frame is dropped: one gesture asks for one or two.
+pub fn ask(self: *Commands, id: Id) void {
+    if (!self.states.get(id).enabled) return;
+    self.asked.append(id) catch {};
+}
+
+pub fn isEnabled(self: *const Commands, id: Id) bool {
+    return self.states.get(id).enabled;
+}
+
+/// A menu item for `id`: its label, its first key, a check mark for a toggle, greyed when it cannot be
+/// done. Chosen, it is asked.
+pub fn menuItem(self: *Commands, id: Id) void {
+    const state = self.states.get(id);
+    var keys: [32]u8 = undefined;
+    const shortcut: ?[*:0]const u8 = if (spec(id).chords.len > 0) spec(id).chords[0].format(&keys).ptr else null;
+    if (ig.menuItemEx(state.label, shortcut, state.checked orelse false, state.enabled)) self.ask(id);
+    if (spec(id).tooltip) |tooltip| ig.setItemTooltip("%s", tooltip.ptr);
+}
+
+/// A button for `id`, drawn pressed while it is checked, its tooltip and key on hover. Pressed, it is
+/// asked.
+pub fn button(self: *Commands, id: Id) void {
+    const state = self.states.get(id);
+    const on = state.checked orelse false;
+    if (on) ig.pushStyleColorImVec4(.button, ig.getStyle().?.colors[@backingInt(ig.Col.button_active)]);
+    ig.beginDisabled(!state.enabled);
+    if (ig.button(state.label)) self.ask(id);
+    ig.endDisabled();
+    if (on) ig.popStyleColor();
+    self.hint(id);
+}
+
+/// A checkbox for a toggle `id`. Clicked, it is asked.
+pub fn checkbox(self: *Commands, id: Id) void {
+    const state = self.states.get(id);
+    var on = state.checked orelse false;
+    ig.beginDisabled(!state.enabled);
+    if (ig.checkbox(state.label, &on)) self.ask(id);
+    ig.endDisabled();
+    self.hint(id);
+}
+
+/// Its tooltip and key, under the last item while it is hovered.
+fn hint(self: *const Commands, id: Id) void {
+    _ = self;
+    const command = spec(id);
+    var keys: [32]u8 = undefined;
+    if (command.chords.len > 0) {
+        const chord = command.chords[0].format(&keys);
+        if (command.tooltip) |tooltip| ig.setItemTooltip("%s (%s)", tooltip.ptr, chord.ptr) else ig.setItemTooltip("%s", chord.ptr);
+    } else if (command.tooltip) |tooltip| ig.setItemTooltip("%s", tooltip.ptr);
+}
+
+/// Ask for every command whose key was pressed, under the two rules (above). Routed globally, so a key
+/// works whichever panel has the focus.
+pub fn readKeys(self: *Commands, app: *Application) void {
+    const playing = app.play.playing();
+    const typing = ig.getIO().?.want_text_input;
+    for (std.enums.values(Id)) |id| {
+        const command = spec(id);
+        if (!isKeyLive(command, playing, typing)) continue;
+        for (command.chords) |chord| {
+            if (ig.shortcut(chord.imguiChord(), .{ .route_global = true })) self.ask(id);
+        }
+    }
+}
+
+/// Whether a command is offered: what the editor's state allows, and never an edit while the game
+/// plays.
+fn isOffered(command: Spec, allowed: bool, playing: bool) bool {
+    return allowed and !(command.edits and playing);
+}
+
+/// Whether a command's keys reach it: while the game plays they are the game's, and while a text field
+/// has the keyboard they are the field's, unless the command says otherwise.
+fn isKeyLive(command: Spec, playing: bool, typing: bool) bool {
+    if (playing and !command.keys_in_play) return false;
+    if (typing and !command.keys_in_text) return false;
+    return true;
+}
+
+/// Run what was asked this frame, in the order asked.
+pub fn runAsked(self: *Commands, app: *Application) !void {
+    for (self.asked.constSlice()) |id| try run(app, id);
+    self.asked.len = 0;
+}
+
+/// The state of `id` in the editor as it is: the one place each command's condition is written.
+fn find(app: *Application, id: Id) State {
+    const document = &app.document;
+    const selected = document.selection.count() > 0;
+    const playing = app.play.playing();
+    const label = spec(id).label;
+    return switch (id) {
+        .revert => .{ .enabled = document.history.dirty(), .label = label },
+        .undo => .{ .enabled = document.history.canUndo(), .label = label },
+        .redo => .{ .enabled = document.history.canRedo(), .label = label },
+        .cut, .copy, .duplicate, .delete, .frame_selection => .{ .enabled = selected, .label = label },
+        .unparent => .{ .enabled = hasParented(app), .label = label },
+        .play => .{ .enabled = true, .label = if (playing) "Stop" else "Play", .checked = playing },
+        .pause => .{ .enabled = playing, .label = if (app.play.paused) "Resume" else "Pause", .checked = app.play.paused },
+        .step => .{ .enabled = app.play.paused, .label = label },
+        .move_tool => .{ .enabled = true, .label = label, .checked = app.view.gizmo_operation == .translate },
+        .rotate_tool => .{ .enabled = true, .label = label, .checked = app.view.gizmo_operation == .rotate },
+        .scale_tool => .{ .enabled = true, .label = label, .checked = app.view.gizmo_operation == .scale },
+        .local_axes => .{ .enabled = true, .label = label, .checked = app.view.gizmo_local },
+        .grid => .{ .enabled = true, .label = label, .checked = app.view.show_grid },
+        .snap => .{ .enabled = true, .label = label, .checked = app.view.snap },
+        .colliders => .{ .enabled = true, .label = label, .checked = app.view.show_colliders },
+        .lighting => .{ .enabled = true, .label = label, .checked = app.view.show_lighting },
+        .brush => .{ .enabled = true, .label = label, .checked = app.view.brush.painting },
+        .imgui_demo => .{ .enabled = true, .label = label, .checked = app.show_demo },
+        .save, .paste, .select_all, .new_entity, .command_palette, .reset_layout => .{ .enabled = true, .label = label },
+    };
+}
+
+fn hasParented(app: *Application) bool {
+    for (app.document.selection.uuids()) |uuid| if (app.document.scene.has(uuid, .parent)) return true;
+    return false;
+}
+
+/// What `id` does: the one place each command's effect is written.
+fn run(app: *Application, id: Id) !void {
+    const document = &app.document;
+    switch (id) {
+        .save => try document.save(),
+        .revert => app.confirm = .revert,
+        .undo => try document.undo(),
+        .redo => try document.redo(),
+        .cut => try document.cutSelection(),
+        .copy => try document.copySelection(),
+        .paste => try document.pasteClipboard(),
+        .duplicate => try document.duplicateSelection(),
+        .delete => try document.deleteSelection(),
+        .select_all => try document.selectAll(),
+        .frame_selection => app.view.frameSelection(document, &app.owned),
+        .new_entity => try document.add(.{}, "entity"),
+        .unparent => try document.reparent(document.selection.uuids(), null),
+        .play => app.togglePlay(),
+        .pause => app.play.togglePause(),
+        .step => app.play.step(),
+        .move_tool => app.view.gizmo_operation = .translate,
+        .rotate_tool => app.view.gizmo_operation = .rotate,
+        .scale_tool => app.view.gizmo_operation = .scale,
+        .local_axes => app.view.gizmo_local = !app.view.gizmo_local,
+        .grid => app.view.show_grid = !app.view.show_grid,
+        .snap => app.view.snap = !app.view.snap,
+        .colliders => app.view.show_colliders = !app.view.show_colliders,
+        .lighting => app.view.show_lighting = !app.view.show_lighting,
+        .brush => app.view.brush.painting = !app.view.brush.painting,
+        .command_palette => app.palette.open = true,
+        .reset_layout => app.reset_layout = true,
+        .imgui_demo => app.show_demo = !app.show_demo,
+    }
+}
+
+fn keyName(key: ig.Key) []const u8 {
+    return switch (key) {
+        .delete => "Del",
+        .backspace => "Backspace",
+        .f5 => "F5",
+        .f6 => "F6",
+        .f10 => "F10",
+        else => blk: {
+            const name = @tagName(key);
+            // Letters: `.a` … `.z`, shown capitalised.
+            if (name.len == 1) break :blk switch (name[0]) {
+                inline 'a'...'z' => |c| &[_]u8{std.ascii.toUpper(c)},
+                else => name,
+            };
+            break :blk name;
+        },
+    };
+}
+
+test "every command's keys are told apart: no chord runs two commands" {
+    const values = std.enums.values(Id);
+    for (values, 0..) |a, i| for (values[i + 1 ..]) |b| {
+        for (spec(a).chords) |x| for (spec(b).chords) |y| {
+            try std.testing.expect(!(x.key == y.key and x.ctrl == y.ctrl and x.shift == y.shift));
+        };
+    };
+}
+
+test "a key shows as a menu writes it" {
+    var buffer: [32]u8 = undefined;
+    const ctrl = if (builtin.os.tag == .macos) "Cmd+" else "Ctrl+";
+    try std.testing.expectEqualStrings(ctrl ++ "Shift+Z", (Chord{ .key = .z, .ctrl = true, .shift = true }).format(&buffer));
+    try std.testing.expectEqualStrings("F5", (Chord{ .key = .f5 }).format(&buffer));
+    try std.testing.expectEqualStrings("Del", (Chord{ .key = .delete }).format(&buffer));
+}
+
+test "an edit is never offered while the game plays, and other commands are as the editor allows" {
+    try std.testing.expect(!isOffered(spec(.undo), true, true));
+    try std.testing.expect(!isOffered(spec(.revert), true, true));
+    try std.testing.expect(isOffered(spec(.undo), true, false));
+    // Copying changes nothing, so the menu offers it during play.
+    try std.testing.expect(isOffered(spec(.copy), true, true));
+    try std.testing.expect(!isOffered(spec(.copy), false, false));
+}
+
+test "keys are the game's while it plays and a text field's while it types, but Save and play's are the editor's" {
+    try std.testing.expect(!isKeyLive(spec(.copy), true, false));
+    try std.testing.expect(isKeyLive(spec(.save), true, false));
+    try std.testing.expect(isKeyLive(spec(.play), true, false));
+    // A field's own Delete, undo and letters.
+    try std.testing.expect(!isKeyLive(spec(.delete), false, true));
+    try std.testing.expect(!isKeyLive(spec(.undo), false, true));
+    try std.testing.expect(!isKeyLive(spec(.move_tool), false, true));
+    try std.testing.expect(isKeyLive(spec(.step), false, true));
+    try std.testing.expect(isKeyLive(spec(.delete), false, false));
+}

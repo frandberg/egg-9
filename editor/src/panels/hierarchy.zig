@@ -4,23 +4,20 @@ const std = @import("std");
 const imgui = @import("imgui_integration");
 const Document = @import("../document/Document.zig");
 const layout = @import("../ui/layout.zig");
+const Commands = @import("../ui/Commands.zig");
 
 const ig = imgui.ig;
 
-pub fn show(document: *Document) !void {
+pub fn show(document: *Document, commands: *Commands) !void {
     defer ig.end();
     if (!ig.begin(layout.hierarchy, null, .{})) return;
 
     const allocator = document.allocator;
-    if (ig.button("New")) try document.add(.{}, "entity");
-    ig.sameLine();
-    ig.beginDisabled(document.selection.count() == 0);
-    if (ig.button("Duplicate")) try document.duplicateSelection();
-    ig.endDisabled();
-    ig.sameLine();
-    ig.beginDisabled(document.selection.count() == 0);
-    if (ig.button("Delete")) try document.deleteSelection();
-    ig.endDisabled();
+    inline for (.{ .new_entity, .duplicate, .delete }) |id| {
+        commands.button(id);
+        ig.sameLine();
+    }
+    ig.newLine();
     ig.separator();
 
     const io = ig.getIO().?;

@@ -23,20 +23,23 @@ integration's rules.
   - `panels/` — `hierarchy.show(*Document)`, `Inspector` with its widgets, `Log`, and the Assets panel
     (`AssetBrowser`), each owning its own state (the sprite filter; the log's lines and its debug
     toggle);
-  - `ui/menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog, the
-    one part that reaches every other, and so the only one that takes `*Application`.
+  - `ui/` — the UI over every part, and so the only code that takes `*Application`: `Commands`, every
+    action the editor offers with its state each frame (below); `Palette`, the command palette;
+    `menus.zig`, the menu, the toolbar, the status bar and the confirm dialog, drawn from the commands.
+    A panel never takes the application: it is handed `*Commands` and asks.
   Each part takes what it reads of the others on each call — a panel that edits the scene takes a
   `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits`, the
   `*Status`), which in-place init makes safe (`src/application/CLAUDE.md`). The game is `Game`, imported
   where play needs it; the scene is `engine.scene.Scene`.
   - **Each part in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
-    `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `TileEdits`),
+    `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `parenting`,
+    `TileEdits`),
     `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `gizmo` — the grid snap and
     carrying a selection, which ImGuizmo's handles hand back), `play/` (`PlaySession`, `ServedScene`),
     `panels/` (with `log_sink`, the `logFn` and its ring the Log panel shows). What every part shares
     has a directory by concern: `assets/` — the `RegistryIndex` and `assets_overlay` (the one way the
     editor serves an `Assets` over another, for `TileEdits` and `ServedScene` alike) — and `ui/` —
-    `menus`, `layout`, `theme`, the `Status` line and `payload_kinds`, the drag kinds the Assets panel
+    `Commands`, `Palette`, `menus`, `layout`, `theme`, the `Status` line and `payload_kinds`, the drag kinds the Assets panel
     offers and the viewport and the inspector accept. The root holds the program alone: `root`,
     `Application` and the test root. **Two moves:** after the parts came to own their state, they and
     their helpers still sat flat in `src/`, twenty files at one level; three functions sat in the file
@@ -248,15 +251,34 @@ its registry at run time instead of the build's, and is a listed next step.
     duplicated two of the level's 20 entities and undid it: 22, then 20 and the scene clean. The system
     clipboard was left out of that probe on purpose — it is the user's; the unit tests cover the round
     trip.
-- **Shortcuts** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut,
-  paste, duplicate; A select all; Delete or Backspace delete; F frames the selection — centres the
-  view on it and zooms out until it fits, never in; W, E, R move, rotate, scale handles; G the grid; B the tile brush. All are routed globally (`ImGuiInputFlags_RouteGlobal`),
-  so they work wherever the mouse is.
-  - **None of them while a field takes text** (`io.want_text_input`): those keys are the field's own —
-    its undo, its clipboard, its letters. ImGui's routing already ranks a focused field above a global
-    route, but only for a field that asked first; checking the flag does not depend on the order.
-  - **Only F5, F6, F10 and Ctrl+S while playing.** Every other key belongs to the game, and an edit
-    made mid-play would be one the history records against a scene the player cannot see.
+- **Every action is a command, defined once (`ui/Commands.zig`)**: its label, its keys, when it can
+  be done (`find`) and what it does (`run`), one switch each. The menu bar, the toolbar, the
+  Hierarchy's buttons and the palette draw from it, so an action is enabled the same wherever it is
+  offered, and its key is shown wherever it is ("Cmd+S" on a Mac).
+  - **A reversal.** Each action was written out where it was offered, and they had drifted: Copy was
+    off during play as a key and on in the menu, Revert could be chosen while the game played, the
+    Hierarchy's buttons ignored play, and its New made an entity without a tag.
+  - **Panels ask; the application acts.** `refresh` finds every command's state once, as the
+    frame's UI starts; a menu, a button, a key or the palette `ask`s; the application runs what was
+    asked once the panels are drawn (`runAsked`), inside the frame's history session, so each is one
+    undo step like any other edit. A panel is handed `*Commands`, never the application.
+  - **Two rules, and nothing else** (`isOffered`, `isKeyLive`, each tested and inverted): an action
+    that edits the scene is off while the game plays, wherever it is offered — an edit mid-play would
+    be recorded against a scene the player cannot see; and a key reaches its command during play, or
+    while a text field has the keyboard (`io.want_text_input`), only if the command says so — Save
+    and the play keys do; the rest are the game's, or the field's own undo, clipboard and letters.
+  - **The keys** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut,
+    paste, duplicate; A select all; Shift+N a new entity; Shift+P the palette; Delete or Backspace
+    delete; F frames the selection — centres the view on it and zooms out until it fits, never in; W,
+    E, R the move, rotate and scale handles; G the grid; L lighting; B the tile brush; F5, F6, F10
+    play, pause, step. Routed globally (`ImGuiInputFlags_RouteGlobal`), so they work wherever the
+    mouse is; a test checks no chord runs two commands.
+- **The command palette (`ui/Palette.zig`, Ctrl+Shift+P)**: every enabled command by name and, once
+  something is typed, every entity by tag, matched by its letters in order and ranked by how little
+  the match skips. A command chosen is asked like a menu item; an entity is selected and framed.
+  - Checked by a probe: a duplicate asked of the commands made one entity and an undo asked of them
+    took it back, the scene clean; Step off while the game was stopped; the palette drawn open; a save
+    byte-identical.
 - **Every change can be undone (`document/History.zig`)** — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y
   (Cmd on a Mac).
   - **Changes are found by diffing the scene, not reported by whoever made them.** A session snapshots

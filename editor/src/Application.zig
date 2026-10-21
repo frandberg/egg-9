@@ -32,6 +32,8 @@ const AssetBrowser = @import("panels/AssetBrowser.zig");
 const theme = @import("ui/theme.zig");
 const layout = @import("ui/layout.zig");
 const menus = @import("ui/menus.zig");
+const Commands = @import("ui/Commands.zig");
+const Palette = @import("ui/Palette.zig");
 const hierarchy = @import("panels/hierarchy.zig");
 const Inspector = @import("panels/Inspector.zig");
 const Log = @import("panels/Log.zig");
@@ -92,6 +94,9 @@ view: SceneView,
 play: PlaySession(Game, declaration) = .{},
 inspector: Inspector = .{},
 log_panel: Log = .{},
+/// Every action the editor offers, its state this frame and what was asked of it.
+commands: Commands = .{},
+palette: Palette = .{},
 
 pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     const ini_path = layout.findSettingsFile(ctx);
@@ -202,7 +207,11 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     imgui.gizmo.beginFrame();
     // Every edit this frame — and on until no widget is held — is one session of the history.
     try self.document.history.begin(&self.document.scene);
-    try menus.menuBar(self);
+    // What each command can do this frame, found once, then the keys pressed: asked, and run with
+    // whatever the menus and panels ask once they are drawn.
+    self.commands.refresh(self);
+    self.commands.readKeys(self);
+    menus.menuBar(self);
     // The bars before the dockspace, which fills what they leave of the window.
     menus.toolbar(self);
     menus.statusBar(self);
@@ -223,7 +232,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     // shortcuts edit; an edit a panel makes below shows the next frame.
     try self.document.refreshView();
     self.document.seedTilemaps();
-    try hierarchy.show(&self.document);
+    try hierarchy.show(&self.document, &self.commands);
     self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned);
     self.log_panel.show(self.ctx.io);
     if (self.front_assets > 0) {
@@ -232,9 +241,11 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     }
     self.asset_browser.show(&self.registry_index, &self.owned, self.gui);
     try menus.confirmDialog(self);
+    try self.palette.show(self);
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     try self.view.window(self.gui, &self.document, &self.owned, &self.registry_index, self.dt, self.play.playing());
     self.play.showPanels(self.gui);
+    try self.commands.runAsked(self);
 
     // A gesture ends when nothing is held — no widget, no handle: a drag is one step back, not one per
     // frame. ImGuizmo is not an ImGui item, so its drag is asked about separately.
