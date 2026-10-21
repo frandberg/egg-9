@@ -241,3 +241,38 @@ test "a manifest that cannot be read leaves everything loaded as it was" {
     try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
     try testing.expectEqual(0, manager.revision);
 }
+
+test "another root is served once nothing is loaded, and one that cannot be read leaves the old" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var first_tmp = testing.tmpDir(.{});
+    defer first_tmp.cleanup();
+    var second_tmp = testing.tmpDir(.{});
+    defer second_tmp.cleanup();
+    const first = try makeArtifactRoot(arena, &first_tmp);
+    const second = try makeArtifactRoot(arena, &second_tmp);
+    // The same scene, another project's bytes for it.
+    const other_scene = "{\"format\":\"egg9.scene\",\"version\":2,\"entities\":[]}";
+    try second_tmp.dir.writeFile(testing.io, .{ .sub_path = "scenes/demo.json", .data = other_scene });
+
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, first);
+    defer manager.deinit();
+    try manager.loadScene(demo);
+    try testing.expectError(error.AssetsStillLoaded, manager.openRoot(second));
+    try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
+    manager.unload(.{ .scene = demo });
+
+    const before = manager.revision;
+    try manager.openRoot(second);
+    try testing.expect(manager.revision != before);
+    try manager.loadScene(demo);
+    try testing.expectEqualStrings(other_scene, manager.sceneBytes(demo).?);
+    manager.unload(.{ .scene = demo });
+
+    // No manifest there: refused, and the second root is still what is served.
+    try testing.expectError(error.AssetManifestUnreadable, manager.openRoot(try std.fs.path.join(arena, &.{ second, "scenes" })));
+    try manager.loadScene(demo);
+    defer manager.unload(.{ .scene = demo });
+    try testing.expectEqualStrings(other_scene, manager.sceneBytes(demo).?);
+}

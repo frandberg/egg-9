@@ -45,6 +45,11 @@ pub const Error = Gpu.Context.Error || error{
     AssetNotFound,
     AssetNotLoaded,
     NeedsGpu,
+    /// `openRoot` while an asset is loaded.
+    AssetsStillLoaded,
+    /// `openRoot` on a root whose manifest cannot be read, or is not a manifest.
+    AssetManifestUnreadable,
+    AssetManifestInvalid,
     InvalidShaderArtifact,
     AtlasLayoutInvalid,
     AtlasLayoutUnreadable,
@@ -202,6 +207,16 @@ pub fn revision(self: Assets) u64 {
     return self.vtab.revision(self.ctx);
 }
 
+/// Serve the artifacts under `artifact_root` — the directory holding a `manifest.json` and what it
+/// names — from now on, instead of the ones this was serving: for an app that hosts another program's
+/// assets and changes program, as an editor opening another project does, or a launcher choosing a
+/// game. Every asset must be unloaded first (`error.AssetsStillLoaded`), so nothing handed out outlives
+/// the root it came from; a manifest that cannot be read leaves the old root served. The revision
+/// moves.
+pub fn openRoot(self: Assets, artifact_root: []const u8) !void {
+    return self.vtab.openRoot(self.ctx, artifact_root) catch |err| return boundary.receive(Error, err);
+}
+
 /// Drops one reference to `handle`, and releases what it loaded when that was the last. A no-op
 /// if it is not loaded.
 ///
@@ -231,4 +246,5 @@ pub const VTab = struct {
     prefabBytes: *const fn (*anyopaque, asset.PrefabHandle) ?[]const u8,
     unload: *const fn (*anyopaque, Handle) void,
     revision: *const fn (*anyopaque) u64,
+    openRoot: *const fn (*anyopaque, []const u8) Error!void,
 };

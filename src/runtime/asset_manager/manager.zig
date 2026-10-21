@@ -646,6 +646,32 @@ pub fn Manager(comptime config: Config) type {
             self.release(removed.value.resource);
         }
 
+        /// Serve the artifacts under `artifact_root` from now on (`core.Assets.openRoot`): its manifest
+        /// read before the old one goes, so one that cannot be read leaves this root served. Refused
+        /// while anything is loaded (`error.AssetsStillLoaded`). The revision moves.
+        pub fn openRoot(self: *Self, artifact_root: []const u8) !void {
+            if (self.loaded.count() > 0) return error.AssetsStillLoaded;
+            var arena: std.heap.ArenaAllocator = .init(self.allocator);
+            errdefer arena.deinit();
+            const owned_root = try arena.allocator().dupe(u8, artifact_root);
+            const manifest_path = try std.fs.path.join(arena.allocator(), &.{ owned_root, asset.manifest_file_name });
+            var manifest_arena: std.heap.ArenaAllocator = .init(self.allocator);
+            errdefer manifest_arena.deinit();
+            const manifest = readManifest(self.io, manifest_arena.allocator(), manifest_path) catch |err| {
+                log.warn("asset manifest '{s}': {t}; the assets served are as they were", .{ manifest_path, err });
+                return err;
+            };
+            self.manifest_arena.deinit();
+            self.arena.deinit();
+            self.arena = arena;
+            self.manifest_arena = manifest_arena;
+            self.manifest = manifest;
+            self.artifact_root = owned_root;
+            self.manifest_path = manifest_path;
+            self.manifest_changed = findChange(self.io, manifest_path);
+            self.revision += 1;
+        }
+
         /// For an app that declared `reload_assets`, about once a second: when the manifest's file has
         /// changed since it was read — a build installed it again — reload what changed
         /// (`reloadChanged`). Whether anything was. A manifest that cannot be read is logged and waited
@@ -825,6 +851,7 @@ pub fn Manager(comptime config: Config) type {
                 .prefabBytes = &Adapter.prefabBytes,
                 .unload = &Adapter.unload,
                 .revision = &Adapter.revision,
+                .openRoot = &Adapter.openRoot,
             });
 
             fn from(ctx: *anyopaque) *Self {
@@ -880,6 +907,9 @@ pub fn Manager(comptime config: Config) type {
             }
             fn revision(ctx: *anyopaque) u64 {
                 return from(ctx).revision;
+            }
+            fn openRoot(ctx: *anyopaque, artifact_root: []const u8) anyerror!void {
+                return from(ctx).openRoot(artifact_root);
             }
         };
 

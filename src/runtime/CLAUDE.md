@@ -168,6 +168,10 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     directory named for its contents (`createArtifacts`' `WriteFile`), so one changed artifact moves
     every path, and the old files, still in the cache, are compared with the new byte for byte. A
     packaged install's paths never move, so it never reloads — reloading is a development loop.
+- **`openRoot` serves another artifact root** (`core.Assets.openRoot`): refused while anything is
+  loaded, the new manifest read before the old is dropped. Tested headless on two roots — refused with
+  an asset loaded, then the other root's scene read, then a root with no manifest refused and the
+  second still served.
 - **The runtime asks once a second, and only for an app declaring `reload_assets`**
   (`Runtime.watchAssets`, before the update that may see the revision move): a stat of the manifest,
   then a reload when its time changed (`Manager.reloadIfChanged`). **Polled, not watched**: a stat a

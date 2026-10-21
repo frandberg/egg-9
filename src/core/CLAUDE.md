@@ -172,6 +172,13 @@ Key pieces:
     whatever it built from an asset (quads, parsed prefabs) must be built again, and a callback would
     fire from inside the runtime's loop in the middle of nothing the app controls. The editor's
     overlays forward it like any entry taking no handle (`assets_overlay`).
+  - **`openRoot` changes which artifacts are served** — another program's, for a host of other
+    programs' assets: the editor opening another project, a launcher choosing a game. **Only once
+    nothing is loaded** (`error.AssetsStillLoaded`), not by releasing what is: a counted asset belongs
+    to its owners, and freeing one under an owner that still holds it is the use-after-free that
+    counting exists to prevent. The host releases its owners first, then opens. The manifest is read
+    before the old one goes, so a root that cannot be read leaves the old one served; `revision`
+    moves, since every view of an asset is now of another root's.
   - **A loaded asset is immutable; a host decides what its app sees.** Not a mutation entry that
     swaps a loaded map's cells in place: a shared, counted asset would change under every holder, and
     each accessor's validity would have to say "until replaced". A host serving edited content hands
