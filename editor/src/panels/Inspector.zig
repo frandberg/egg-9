@@ -76,9 +76,9 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             ig.pushID(name);
             defer ig.popID();
             var keep = true;
-            // Every entity of a scene has a tag, so its header has no close button.
+            // Every entity of a scene has a tag and a transform, so neither header has a close button.
             const header = comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name);
-            const expanded = if (component == .tag)
+            const expanded = if (component == .tag or component == .transform)
                 ig.collapsingHeader(header, .{ .default_open = true })
             else
                 ig.collapsingHeaderBoolPtr(header, &keep, .{ .default_open = true });
@@ -151,8 +151,9 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
             // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
-            // placing a prefab; nor `parent`, which is the picker's.
-            if (component != .prefab and component != .parent and selectionHas(document, component) != .all and !allFromPrefab(document, component) and
+            // placing a prefab; nor `parent`, which is the picker's; nor a tag or a transform, which
+            // every entity has.
+            if (component != .prefab and component != .parent and component != .tag and component != .transform and selectionHas(document, component) != .all and !allFromPrefab(document, component) and
                 (filter.len == 0 or std.ascii.findIgnoreCase(comptime imgui.inspector.title(name), filter) != null) and
                 ig.selectable(comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name)))
             {
@@ -218,7 +219,8 @@ fn headerMenu(self: *Inspector, comptime T: type, comptime component: Scene.Comp
         };
     }
     ig.separator();
-    if (ig.menuItemEx("Remove", null, false, shared)) keep.* = false;
+    // Every entity has a tag and a transform: neither is removed.
+    if (ig.menuItemEx("Remove", null, false, component != .tag and component != .transform)) keep.* = false;
 }
 
 /// A component's glyph in its header and in "Add component".

@@ -28,6 +28,15 @@ pub const BrokenParent = enum {
     as_root,
 };
 
+/// The first entity of `authored`, in uuid order, with no transform: every entity of a scene is
+/// somewhere, so each has one, as each has a tag. `null` when none lacks one. A prefab's entity has
+/// none — an instance is where its own transform says — and is never asked about. A load refuses a
+/// scene holding one (`loadAsset`); a tool checks before saving.
+pub fn findUntransformed(authored: *const Scene) ?EntityUuid {
+    for (authored.uuids()) |uuid| if (!authored.has(uuid, .transform)) return uuid;
+    return null;
+}
+
 pub const Hierarchy = struct {
     allocator: std.mem.Allocator,
     /// Every entity, each after its parent and its parent's earlier children with all theirs: roots in
@@ -57,9 +66,10 @@ pub const Hierarchy = struct {
         return .{ .allocator = allocator, .order = &.{}, .nodes = .empty, .broken = &.{}, .children_buffer = &.{} };
     }
 
-    /// The hierarchy of `authored`. An entity with no `transform` is placed where its parent is, or
-    /// at the world's origin. A parent that names nothing, or a cycle of parents, is `broken`'s to
-    /// decide.
+    /// The hierarchy of `authored`. Every entity of a scene has a transform (`findUntransformed`); one
+    /// that does not — a scene not yet checked, an editor's mid-edit — is placed at its parent's origin,
+    /// or the world's, rather than failing what is drawn. A parent that names nothing, or a cycle of
+    /// parents, is `broken`'s to decide.
     pub fn build(allocator: std.mem.Allocator, authored: *const Scene, broken: BrokenParent) BuildError!Hierarchy {
         const uuids = authored.uuids();
         var self: Hierarchy = .init(allocator);
@@ -278,6 +288,16 @@ test "children are listed in uuid order, each followed by its own" {
     try expectUuids(&.{ 5, 9 }, placed.children(testUuid(1)));
     try expectUuids(&.{ 1, 5, 7, 9 }, placed.order);
     try expectUuids(&.{7}, placed.descendants(testUuid(5)));
+}
+
+test "an entity with no transform is found, the first in uuid order" {
+    var authored: Scene = .init(std.testing.allocator);
+    defer authored.deinit();
+    try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
+    try std.testing.expectEqual(@as(?EntityUuid, null), findUntransformed(&authored));
+    try authored.put(testUuid(5), .{});
+    try authored.put(testUuid(3), .{ .tag = try .fromText("sky") });
+    try std.testing.expect(findUntransformed(&authored).?.eql(testUuid(3)));
 }
 
 test "an entity with no transform is placed where its parent is, or at the origin" {

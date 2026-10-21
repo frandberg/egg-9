@@ -654,8 +654,8 @@ the work happened, which read as history and, in places, contradicted the code.
   `Text` component the editor draws, picks and edits.
 - **Entities and scenes** (`src/engine/CLAUDE.md`, `entities/`, `scene/`): authored entities as
   components in a uuid-keyed `entities.Store`, saved as JSON by reflection; a scene holds the engine's
-  components only. Every entity has a tag, which names it for code and in the editor; prefabs share
-  components with whole-component overrides, resolved at load. An entity may have a parent, its
+  components only. Every entity has a tag, which names it for code and in the editor, and a transform;
+  prefabs share components with whole-component overrides, resolved at load. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
   is what components are placed by. Live entities are the app's (`utils.SlotMap`).
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'

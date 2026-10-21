@@ -312,7 +312,11 @@ its registry at run time instead of the build's, and is a listed next step.
     Editing the uuid as a field would have left the child jumping to its offset from the new parent,
     so `parent` is not a component header and not in "Add component". The transform's header says
     "Relative to its parent" when it is.
-  - **The tag's header has no close button**: every entity has one.
+  - **The tag's and the transform's headers have no close button, and neither is in "Add
+    component"**: every entity has both. A save refuses an entity without a transform, as the engine's
+    load would. New entity is placed at the centre of the view, so it is seen; New child at its
+    parent's origin. Checked by a probe: a new entity at the view's centre, (0, −2), one undo back to a
+    clean scene, and the level — its environment given an identity transform — saved byte-identical.
   - Checked by a probe on the installed editor: crate_3 put under crate_2 stayed at (−9, −3) in the
     world with a local (1, −1), and one undo left the scene clean; deleting crate_2 took crate_3
     (22 → 20) and one undo brought both back, still parented; duplicating crate_2 made two copies, the

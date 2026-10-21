@@ -1116,6 +1116,12 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     entity fails the build (`asset.scene.readEntityTags`, `error.UntaggedEntity`) and `loadAsset`, and
     `findUntagged` is what a tool checks before saving. A prefab's entity has none; its instances
     have their own.
+- **Every entity of a scene has a transform**, as it has a tag: every entity is somewhere, and an
+  entity without one drew nothing while a sprite or a light on it said only `NoTransform`.
+  `findUntransformed` is the rule; `loadAsset` refuses a scene breaking it
+  (`error.UntransformedEntity`) and a tool checks before saving. A prefab's entity has none — each
+  instance supplies its place — and `Hierarchy` still places a transformless entity at its parent's
+  origin rather than failing, for a scene not yet checked.
 - **An entity may have a parent (`parent`, an `EntityUuid`), and its `transform` is then relative to
   the parent's world placement** — position, turn, scale and depth, so a child keeps its depth
   relative to its parent. Without one, the transform is relative to the world.

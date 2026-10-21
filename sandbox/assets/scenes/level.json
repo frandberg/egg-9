@@ -327,6 +327,18 @@
       "uuid": "93e84873-a6b6-4563-96db-6168ab397c94",
       "components": {
         "tag": "environment",
+        "transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "rotation": 0,
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        },
         "environment": {
           "ambient": {
             "r": 0.3,

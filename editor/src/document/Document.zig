@@ -270,6 +270,10 @@ pub fn save(self: *Document) !void {
         self.status.set("save refused: entity {f} has no tag", .{uuid});
         return;
     }
+    if (engine.scene.findUntransformed(&self.scene)) |uuid| {
+        self.status.set("save refused: entity {f} has no transform", .{uuid});
+        return;
+    }
     var placed = Hierarchy.build(self.allocator, &self.scene, .fail) catch |err| switch (err) {
         error.OutOfMemory => return err,
         error.UnknownParent, error.ParentCycle => {

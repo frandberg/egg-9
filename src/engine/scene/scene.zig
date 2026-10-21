@@ -27,6 +27,7 @@ pub const findUntagged = tags.findUntagged;
 /// Which entities are whose, and where each is in the world. See `hierarchy.zig`.
 pub const Hierarchy = @import("hierarchy.zig").Hierarchy;
 pub const BrokenParent = @import("hierarchy.zig").BrokenParent;
+pub const findUntransformed = @import("hierarchy.zig").findUntransformed;
 
 /// Prefab instances made whole. See `prefab.zig`.
 pub const Prefabs = @import("Prefabs.zig");
