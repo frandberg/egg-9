@@ -1,9 +1,8 @@
 #version 450
 // Vertex pulling: no vertex or index buffer is bound. Each quad is one `Quad` record in a storage
 // buffer that the sprite pass rewrites every frame, reached through its GPU address pushed as a
-// constant — so the per-frame-slot buffer needs no descriptor, which would have to be rewritten per
-// frame. `Features.buffer_device_address` in `vulkan/core.zig` is what guarantees the device honours
-// this.
+// constant — so the per-frame-slot buffer needs no descriptor. The device's
+// `buffer_device_address` feature (`src/vulkan/device/device.zig`) is what makes this legal.
 #extension GL_EXT_buffer_reference : require
 #extension GL_ARB_shading_language_include : require
 #include "quad.glsl"
@@ -15,8 +14,7 @@ struct Quad {
   // The transform's linear part as two columns: (axis_x.xy, axis_y.xy).
   vec4 axes;
   vec3 origin;
-  // The texture's index and the flags above it (`quad_flags.glsl`). One word rather than six keeps the
-  // record at 64 bytes.
+  // The texture's index and the flags above it (`quad_flags.glsl`), one word.
   uint texture_and_flags;
   // The source rect in texture space: origin (u, v of its top-left) and size.
   vec4 source;

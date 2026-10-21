@@ -12,9 +12,10 @@ const Scene = scene.Scene;
 const Entity = scene.Scene.Entity;
 const Prefabs = @import("Prefabs.zig");
 
-/// A prefab file's one entity: a scene file holding exactly one, which names no prefab itself —
-/// nesting is not built, and is refused rather than half-resolved — and no parent, which is where an
-/// instance is placed and so the instance's own. What `Prefabs` keeps.
+/// A prefab file's one entity: a scene file holding exactly one (else `error.PrefabNotOneEntity`),
+/// which names no prefab itself (`error.NestedPrefab`: nested prefabs are not supported, and are
+/// refused rather than half-resolved) and no parent (`error.ParentedPrefab`: where an instance is
+/// placed is the instance's own). What `Prefabs` keeps.
 pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*entities.Diagnostics) !Entity {
     var file = try Scene.parse(allocator, bytes, diagnostics);
     defer file.deinit();
@@ -30,8 +31,7 @@ pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics:
 /// `resolveInstances` applies.
 ///
 /// **It completes authored data and spawns nothing**: the result is an `Entity`, what a scene file
-/// could have held written out. It is not `instantiate`, which reads as the engine making live
-/// entities; that stays the app's.
+/// could have held written out. What it becomes live is the app's.
 ///
 /// `tag`, `prefab` and `parent` are never the prefab's: a tag is one entity's, an instance names its
 /// prefab itself, and where it is placed is its own.
@@ -80,6 +80,7 @@ pub fn findInstances(of: *const Scene, prefab: asset.PrefabHandle) Instances {
     return .{ .walk = of.constQuery(&.{.prefab}), .prefab = prefab };
 }
 
+/// The uuids of one prefab's instances, in uuid order.
 pub const Instances = struct {
     walk: Scene.ConstQuery(&.{.prefab}),
     prefab: asset.PrefabHandle,

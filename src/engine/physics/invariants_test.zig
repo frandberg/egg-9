@@ -14,7 +14,7 @@
 //! And per seed: the run replayed gives a bit-identical final state.
 //!
 //! A failure prints the seed and the frame. Everything is seeded, so `runScenario(seed)` replays it
-//! exactly; it takes nothing but the seed, which is the shape a fuzzer's input can drive later.
+//! exactly; the seed is its only input, which is the shape a fuzzer's input can drive.
 
 const std = @import("std");
 const math = @import("math");
@@ -147,8 +147,8 @@ fn checkFrame(world: *TestWorld, seed: u64, frame: usize, settled: bool) !void {
             printPair(contact, a.*, b.*);
             return error.DeepOverlap;
         }
-        // Settled: about resting depth. The bound loosens at one sub-step, the knob's coarse end,
-        // where a stack is known to compress (see "more substeps hold a tall stack better").
+        // Settled: about resting depth. The bound loosens below four sub-steps, the knob's coarse end,
+        // where a stack compresses (see "more substeps hold a tall stack better").
         const resting: f32 = if (world.substeps >= 4) 4 * world.slop else 0.1;
         if (settled and contact.depth > resting) {
             std.debug.print("settled overlap deeper than {d:.4}\n", .{resting});

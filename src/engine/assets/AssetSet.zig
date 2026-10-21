@@ -1,22 +1,17 @@
-//! The assets one owner has loaded — one reference each, of any kind, however often it is loaded
-//! through the set, given back together in `deinit`. Ownership and nothing else: it also turned sprite
-//! names into quads once, which made the set import the renderer; that is `engine.renderer2d.sprite`'s now
-//! (`renderer2d/sprite/sprites.zig`), built on this.
+//! The assets one owner has loaded — any kind, one reference each however often it is loaded through
+//! the set, all given back in `deinit`.
 //!
-//! **Ownership is the point.** `Assets` counts loads (`src/core/CLAUDE.md`), so every load must be
-//! balanced by exactly one unload — an extra one frees an asset another owner is still using, since the
-//! count cannot tell owners apart. An owner that loads what a scene names would otherwise keep that
-//! list by hand, with a load-once check in front of every load; this is the list.
+//! `Assets` counts loads, so every load must be balanced by exactly one unload, and an extra unload
+//! frees an asset another owner is still using — the count cannot tell owners apart. A set keeps that
+//! balance for its owner, which can then load whatever a scene names without a load-once check of its
+//! own:
+//! - **A reference is recorded only once its load succeeded**, so a failed load leaves nothing to give
+//!   back, and a later call tries again.
+//! - **The getters (`texture`, `atlas`, `font`, `tilemap`) answer for what this set holds, never for
+//!   what is loaded.** What another owner loaded can be unloaded under you; `null` means this set has
+//!   not loaded it.
 //!
-//! **One set for every kind.** It was `AtlasSet` for atlases and `TilemapSet` for tilemaps — the same
-//! list twice — while an owner of background textures counted them by hand, a third copy with its own
-//! errdefer. The rules are the kind-independent ones the count imposes, so they are written once:
-//! - **A reference is recorded only once its load succeeded**, and given back on a later failure only
-//!   then. Unloading after a failed load would give back *another owner's* reference — the editor's,
-//!   while it hosts a game — and free an asset still in use.
-//! - **The getters answer for what this set holds, never for what is loaded.** A map a hosted game
-//!   loaded is gone when the game unloads it, so "is it loaded?" says nothing about whether this owner
-//!   may rely on it; the editor's own check once made exactly that mistake.
+//! Turning a sprite's name into a quad through a set is `renderer2d.sprite`'s.
 
 const std = @import("std");
 const core = @import("core");
@@ -45,8 +40,11 @@ pub fn holds(self: *const AssetSet, handle: asset.Handle) bool {
 }
 
 /// The texture, loading it and waiting until it is resident if this set has not. Blocking, which is
-/// right for startup and a level load; something loading *while* it renders would call
-/// `Assets.loadTexture` itself and poll.
+/// right for startup and a level load; something loading *while* it renders calls
+/// `Assets.loadTexture` itself and polls.
+///
+/// Fails with the load's own error, recording nothing, or `error.AssetNotLoaded` if the asset is
+/// still not there after the wait. The other `load*` calls fail alike.
 pub fn loadTexture(self: *AssetSet, handle: asset.TextureHandle) !core.Assets.Texture {
     try self.take(.{ .texture = handle });
     return self.assets.texture(handle) orelse error.AssetNotLoaded;

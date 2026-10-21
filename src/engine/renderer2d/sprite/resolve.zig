@@ -22,8 +22,8 @@ pub const LoadedSprite = struct {
 
 /// `ref`'s sprite, its atlas loaded into `set` if it was not — for what needs the sprite's rects
 /// without a quad: an animation swapping the source rect of a quad it already has, a UI thumbnail.
-/// An unknown name is logged, since the error alone cannot say *which* name, and a typo in a scene
-/// file is the usual cause.
+/// `error.UnknownAtlasSprite` for a name the atlas lacks, logged with the name, since the error alone
+/// cannot say which; the atlas's load errors otherwise.
 pub fn lookup(set: *AssetSet, ref: SpriteRef) !LoadedSprite {
     const atlas = try set.loadAtlas(ref.atlas);
     const index = atlas.find(ref.name.text()) orelse {
@@ -33,11 +33,12 @@ pub fn lookup(set: *AssetSet, ref: SpriteRef) !LoadedSprite {
     return .{ .atlas = atlas, .sprite = atlas.sprite(index) orelse return error.UnknownAtlasSprite };
 }
 
-/// The quad that draws `ref`'s sprite at `placement`, its atlas loaded into `set` if it was not.
+/// The quad that draws `ref`'s sprite at `placement`, its atlas loaded into `set` if it was not:
+/// sized by the atlas's `pixels_per_unit`, sampled by its `filter`, lit by its normal page if it has
+/// one. Errors as `lookup`.
 ///
-/// The quad holds the page's *resource* handle, resolved here once. That is the right trade for a
-/// sprite that lives as long as its atlas does; one that must survive an unload should keep the
-/// `SpriteRef` and resolve per frame instead.
+/// The quad holds the page's texture handle, valid while the atlas stays loaded; a sprite that must
+/// survive an unload keeps its `SpriteRef` and resolves again.
 pub fn resolve(set: *AssetSet, ref: SpriteRef, placement: Placement) !Renderer2D.Quad {
     const found = try lookup(set, ref);
     return resolveSprite(found.atlas, found.sprite, placement);
@@ -50,8 +51,8 @@ pub fn resolveFrame(atlas: core.Assets.Atlas, index: u32, placement: Placement) 
 }
 
 /// The `Playback` that starts `animation` — a component naming one of `ref`'s atlas's animations — the
-/// atlas loaded into `set` if it was not. An unknown name is logged, as `lookup` logs a sprite's: the
-/// error alone cannot say which name.
+/// atlas loaded into `set` if it was not. `error.UnknownAtlasAnimation` for a name the atlas lacks,
+/// logged with the name as `lookup` logs a sprite's.
 pub fn lookupAnimation(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimation) !Playback {
     const atlas = try set.loadAtlas(ref.atlas);
     return Playback.fromComponent(atlas, animation) orelse {
@@ -62,36 +63,33 @@ pub fn lookupAnimation(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimatio
 
 fn resolveSprite(atlas: core.Assets.Atlas, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
     var quad = makeQuad(atlas.page, atlas.pixels_per_unit, sprite, placement);
-    // The atlas's own filter (`atlas.MetaData.filter`): every program samples its art alike. Its
-    // normal page too, laid out as the page is, so the sprite is lit by it where its colour is.
+    // The atlas's own filter (`atlas.MetaData.filter`), and its normal page, laid out as the page
+    // is, so the sprite is lit by it where its colour is.
     quad.filter = atlas.filter;
     quad.normal_map = atlas.normal_page;
     return quad;
 }
 
-/// Where and how large to draw a resolved sprite.
+/// Where and how large to draw a resolved sprite — `Sprite.placeAt` makes one from an entity.
 pub const Placement = struct {
-    /// The centre of the sprite's *untrimmed* bounds. `z` is depth: farther is larger.
+    /// The centre of the sprite's *untrimmed* bounds, in world units. `z` is depth: farther is larger.
     position: math.Vec3f,
-    /// Radians, counter-clockwise.
+    /// Radians, anticlockwise.
     rotation: f32 = 0,
-    /// The entity's own scale on top of the art's, per axis; negative flips — and flips the trim
-    /// offset with it, which `Atlas.Sprite.transform` does because it scales the offset by this sign.
+    /// The entity's own scale on top of the art's, per axis; negative flips, the trim offset mirrored
+    /// with it.
     scale: math.Vec2f = .{ .x = 1, .y = 1 },
     tint: math.Color = .white,
     unlit: bool = false,
 };
 
-/// The quad that draws `sprite` from `page` at `placement`, at `pixels_per_unit` — its atlas's scale.
-///
-/// **The scale is the atlas's** (`atlas.MetaData.pixels_per_unit`), so every program draws a sprite
-/// at one size with nothing to restate. It was a `world_per_pixel` every caller passed, declared by the
-/// game (`game.Art`, since removed) and copied by the editor to draw the scene as the game did.
+/// The quad that draws `sprite` from `page` at `placement`, at `pixels_per_unit` — its atlas's
+/// `atlas.MetaData.pixels_per_unit`. The pure half of `resolve`, which also sets the atlas's filter
+/// and normal map.
 ///
 /// Sized from the sprite's **untrimmed** pixel size, then moved through `Atlas.Sprite.transform`,
-/// which applies the trim offset and the flip between image y-down and world y-up. Sizing from the
-/// trimmed rect instead would stretch trimmed content to fill bounds it no longer spans, and doing
-/// the offset by hand is where the flip gets lost.
+/// which applies the trim offset and the flip between image y-down and world y-up.
+// Sizing from the trimmed rect would stretch trimmed content over bounds it no longer spans.
 pub fn makeQuad(page: core.Gpu.Texture.Handle, pixels_per_unit: f32, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
     const bounds = math.Transform2D{
         .translation = placement.position,

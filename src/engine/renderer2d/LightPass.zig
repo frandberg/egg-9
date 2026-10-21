@@ -1,11 +1,6 @@
 //! Draws a frame's lights into the light image: cleared to the ambient, each light a quad over its
 //! radius added on top, shaded by the scene's normal buffer where a normal-mapped quad is. The post
-//! pass (`PostPass`) multiplies the scene by it.
-//!
-//! **A light image, not lights evaluated per sprite.** Each light touches only the pixels it reaches,
-//! once, however many sprites are under it, and the sprite pass stays as it was — no light list per
-//! quad, no second sprite shader. What it gives up is per-sprite shading by normal (a later round);
-//! a 2D light that only brightens what is around it is exactly this.
+//! pass (`PostPass`) multiplies the scene by it (`src/engine/CLAUDE.md`, light).
 
 const std = @import("std");
 const math = @import("math");
@@ -22,14 +17,19 @@ const LightPass = @This();
 /// The light image's format: linear and float, as the scene's colour is, since light adds up past 1.
 pub const image_format: Gpu.Format.Color = .r16g16b16a16_sfloat;
 
-/// One light for a frame: what `Renderer2D.drawLight` takes.
+/// One point light for a frame: what `Renderer2D.drawLight` takes. It adds
+/// `color × intensity × (1 - d / radius) ^ falloff` to the light at distance `d` from `position`,
+/// nothing past `radius`.
 pub const PointLight = struct {
+    /// Its centre in the world, in world units.
     position: math.Vec2f,
+    /// Linear colour; with `intensity`, may take the light past 1, which exposure and the tonemap
+    /// bring back.
     color: math.Color = .white,
     intensity: f32 = 1,
-    /// In world units.
+    /// How far it reaches, in world units.
     radius: f32,
-    /// `(1 - d / radius) ^ falloff`.
+    /// The curve from full at the centre to nothing at `radius`: 1 is linear, higher falls off faster.
     falloff: f32 = 2,
     /// How far above the scene's plane it is, in world units: the direction it reaches a
     /// normal-mapped surface from — low, it grazes and every bump casts its side dark; high, it shines

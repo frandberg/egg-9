@@ -1,9 +1,8 @@
 //! Which bodies a query or a cast may find: every one of `World`'s questions about what is where
-//! (`castRay`, `castShape`, `castBody`, `queryPoint`, `queryAabb`) takes one.
+//! (`castRay`, `castRayAll`, `castShape`, `castBody`, `queryPoint`, `queryAabb`) takes one.
 //!
-//! **One filter for every query**, so "what is under the cursor" and "what is below the player" are
-//! asked the same way. The defaults find every solid body: sensors are left out, since a query is
-//! nearly always asking what is in the way — a coin is not ground — as Godot's queries do by default.
+//! The defaults, `.{}`, find every solid body: sensors are left out, since a query nearly always asks
+//! what is in the way, and a coin is not ground.
 
 const Layers = @import("Layers.zig");
 const BodyHandle = @import("world.zig").BodyHandle;

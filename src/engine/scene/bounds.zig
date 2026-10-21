@@ -1,9 +1,6 @@
 //! What a scene draws over, as one box: what a camera that frames a level, or keeps to it, needs.
-//!
-//! **The scene's, above the systems**: it reads the renderer's components — `Sprite`, `Tilemap` and
-//! `Text` — as `Components` names them, and asks each system how its own is drawn. An app framing
-//! its level wrote it by hand (a sprite guessed at a unit square around its position), and the editor
-//! wrote it again through its own drawing.
+//! It reads the renderer's components — `Sprite`, `Tilemap` and `Text` — and asks each how it is
+//! drawn, so the box is what the renderer draws, not a guess around each position.
 
 const math = @import("math");
 const scene = @import("scene.zig");

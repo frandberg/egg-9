@@ -19,18 +19,20 @@ const tag_component = asset.scene.tag_component;
 
 pub const SaveError = serialize.WriteError || std.mem.Allocator.Error || error{EmptyTag};
 
-/// An app's authored entities: an entity set keyed by uuid, and one sparse map per component type.
+/// Authored entities: a set of uuids, and one sparse map per component type keyed by uuid.
 ///
 /// `Components` is a struct type whose fields are the components: the field name is the key on disk
-/// and in every call here (`get(id, .transform)`), the field type the component. A struct rather than
-/// a list of types so the on-disk names are chosen, not derived from type names that a rename would
-/// change.
+/// and in every call here (`get(id, .transform)`), the field type the component. A component type
+/// that could never be saved is a compile error here, naming the field's path.
 ///
-/// **One map per component, each an `ArrayHashMap` keyed by uuid**: a hash lookup for an editor or a
-/// query, and dense slices for walking one component type (`all`). The entity set exists apart from
-/// the maps because an entity with no components is still an entity — an editor creates one empty and
-/// then adds to it. Every order here is insertion order and means nothing to the file — `save` writes
-/// by uuid — but removal is ordered, so walking a freshly loaded scene follows the file.
+/// An entity may have no components and is still an entity. A lookup is a hash; walking one
+/// component type (`all`) is a dense slice. **Every walk is in uuid order** — `uuids`, `all`,
+/// `query`, the order `save` writes — however entities and components were added, so an app building
+/// its live world in walk order builds it in the same order from a scene in memory as from its file.
+///
+/// Errors: `error.UnknownEntity` for a uuid the store does not hold, `error.DuplicateEntityUuid` for
+/// one it already does, `error.ComponentExists` for a second component of one type, and out of
+/// memory.
 pub fn Store(comptime Components: type) type {
     const component_info = switch (@typeInfo(Components)) {
         .@"struct" => |info| info,
@@ -132,8 +134,7 @@ pub fn Store(comptime Components: type) type {
 
         /// Restore uuid order after an insertion. A key larger than every other — a file loading, which
         /// is sorted already — costs one comparison; anything else re-sorts the map, which authored
-        /// scenes are small enough to afford on every edit. See "A scene is kept in uuid order" in
-        /// `src/engine/CLAUDE.md`.
+        /// scenes are small enough to afford on every edit (`src/engine/CLAUDE.md`, entities).
         fn keepSorted(sorted: anytype) void {
             const keys = sorted.keys();
             if (keys.len < 2 or keys[keys.len - 2].value < keys[keys.len - 1].value) return;
@@ -148,7 +149,7 @@ pub fn Store(comptime Components: type) type {
         };
 
         /// Make an existing entity exactly `entity_value`: components it holds are set, the others
-        /// removed. What undo applies.
+        /// removed — restoring a snapshot taken with `entity`.
         pub fn replace(self: *Self, uuid: EntityUuid, entity_value: Entity) !void {
             if (!self.contains(uuid)) return error.UnknownEntity;
             inline for (names) |name| {
@@ -193,12 +194,15 @@ pub fn Store(comptime Components: type) type {
             keepSorted(self.map(component));
         }
 
+        /// Give an entity `component`, replacing the one it has.
         pub fn set(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) !void {
             if (!self.contains(uuid)) return error.UnknownEntity;
             try self.map(component).put(self.allocator, uuid, value);
             keepSorted(self.map(component));
         }
 
+        /// A pointer to the entity's `component`, or `null`. Valid until the next call that adds an
+        /// entity or a component of that type.
         pub fn get(self: *Self, uuid: EntityUuid, comptime component: Component) ?*Type(component) {
             return self.map(component).getPtr(uuid);
         }
@@ -239,15 +243,16 @@ pub fn Store(comptime Components: type) type {
         /// Every entity that has all of `wanted`, as a uuid and a pointer to each wanted component —
         /// `query(&.{ .transform, .sprite })` yields `.{ .uuid, .transform, .sprite }`.
         ///
-        /// Walks the first wanted component's map and looks the rest up, in that map's order. Put the
-        /// rarest first if it matters; for authored data, walked once at load and by an editor per
-        /// frame, it does not.
+        /// Walks the first wanted component's map, in uuid order, and looks the rest up. Put the rarest
+        /// first if it matters; for authored data, walked once at load, it seldom does. Adding to the
+        /// store during the walk invalidates the pointers it handed out.
         pub fn query(self: *Self, comptime wanted: []const Component) Query(wanted) {
             return .{ .scene = self };
         }
 
         /// `query` through a `*const Store`, yielding `*const` components: the same walk for a reader
-        /// that may not edit — an app building its live world from a scene its host lent it.
+        /// that may not edit — an app building its live world from a scene it keeps nothing pointing
+        /// into.
         pub fn constQuery(self: *const Self, comptime wanted: []const Component) ConstQuery(wanted) {
             return .{ .scene = self };
         }
@@ -260,8 +265,7 @@ pub fn Store(comptime Components: type) type {
             return QueryThrough(*const Self, wanted);
         }
 
-        /// One implementation for both, differing only in the pointer they hold and hand out, so the
-        /// query tests cover the const form too.
+        /// One implementation for both, differing only in the pointer they hold and hand out.
         fn QueryThrough(comptime ScenePointer: type, comptime wanted: []const Component) type {
             if (wanted.len == 0) @compileError("query: name at least one component");
             const is_const = ScenePointer == *const Self;
@@ -398,12 +402,16 @@ pub fn Store(comptime Components: type) type {
             return load(allocator, &reader, diagnostics);
         }
 
-        /// Read a scene file into a new `Store`. A failed load returns the error and nothing else.
+        /// Read a scene file into a new `Store`. A failed load returns the error and nothing else;
+        /// `diagnostics`, if given, says which entity and field.
         ///
-        /// One pass: references are uuids and are read as themselves, so there is nothing to resolve
-        /// against the rest of the file. A component key `Components` does not have is ignored, by the
-        /// same rule as an unknown field: removing a component type from an app must not turn every
-        /// level into a migration.
+        /// References are uuids and are read as themselves; nothing checks that they name an entity.
+        /// A component key `Components` does not have is ignored, as an unknown field is, so removing a
+        /// component type does not turn every file into a migration.
+        ///
+        /// Errors: the envelope's (`error.NotASceneFile`, `error.UnsupportedSceneVersion`),
+        /// `error.SceneMalformed`, `error.MissingField`, `error.InvalidEntityUuid`,
+        /// `error.DuplicateEntityUuid`, `error.EmptyTag`, and a value's own parse errors.
         pub fn load(allocator: std.mem.Allocator, reader: *std.Io.Reader, diagnostics: ?*Diagnostics) !Self {
             var arena_state = std.heap.ArenaAllocator.init(allocator);
             defer arena_state.deinit();

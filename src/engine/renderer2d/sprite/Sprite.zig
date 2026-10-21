@@ -1,6 +1,6 @@
 //! The engine's standard sprite component: which sprite an authored entity draws, and its tint.
-//! Where it is drawn, turned and scaled comes from the entity's world placement (`entities.WorldTransform`); how large the art is
-//! from its atlas's `pixels_per_unit`, which belongs to the art and so is not per-entity data.
+//! Where it is drawn, turned and scaled comes from the entity's world placement
+//! (`entities.WorldTransform`); how large the art is, from its atlas's `pixels_per_unit`.
 
 const math = @import("math");
 const SpriteRef = @import("SpriteRef.zig");
@@ -8,8 +8,7 @@ const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const Placement = @import("resolve.zig").Placement;
 
 ref: SpriteRef,
-/// Multiplied with the sprite's texels; an editor shows a colour picker for it, because it is a
-/// `Color`.
+/// Multiplied with the sprite's texels, in linear colour; alpha fades the whole sprite.
 tint: math.Color = .white,
 /// Out of the light: drawn at its own colour in a lit scene, as a glow or a lamp is
 /// (`Renderer2D.Quad.unlit`).

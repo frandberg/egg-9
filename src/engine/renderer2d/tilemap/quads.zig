@@ -17,11 +17,13 @@ const Map = asset.Tilemap;
 /// depth orders it lower still.
 pub const backdrop_sort_order: i16 = -1;
 
-/// One quad per non-empty cell, drawn at its atlas's scale (`pixels_per_unit`). Each palette entry is resolved once
-/// through `assets` — loading its atlas if needed, and logging an unknown name once rather than once
-/// per cell. Caller owns the slice; it is live data to keep and `draw` each frame.
+/// One quad per non-empty cell, drawn at its atlas's scale (`pixels_per_unit`). Each palette entry is
+/// resolved once through `assets` — loading its atlas if needed, and logging an unknown name once
+/// rather than once per cell. The caller owns the slice; it is live data to keep and `draw` each frame.
 ///
 /// `cells` is where the map lies: `entities.WorldTransform.grid(map.cell_size)` for an entity's.
+/// Errors: a malformed atlas uuid in the map, a sprite name longer than a `SpriteRef` holds, and
+/// `sprite.resolve`'s.
 pub fn buildQuads(
     allocator: std.mem.Allocator,
     assets: *AssetSet,

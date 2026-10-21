@@ -26,9 +26,14 @@ const log = std.log.scoped(.engine);
 /// `findUntransformed`), a parent naming nothing (`error.UnknownParent`) or a cycle of parents
 /// (`error.ParentCycle`). Where each is placed is the app's to ask, of a `Hierarchy`.
 ///
+/// A prefab that cannot be loaded or parsed fails the load too (`parsePrefab`'s errors, or the
+/// loader's), as do the loader's and `Scene.parse`'s own errors, and `error.AssetNotLoaded` for bytes
+/// missing after the load.
+///
 /// A failure is logged with what it is about — the field and entity for a scene, the prefab and where
 /// in it for a prefab (`Prefabs`) — since a bare `error.MissingField` is useless in a real file. Every
-/// file is unloaded on every path: the scene keeps nothing pointing into them.
+/// file is unloaded on every path: the scene keeps nothing pointing into them. An app that wants the
+/// bytes kept calls `Scene.parse` itself.
 pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !Scene {
     try assets.loadScene(handle);
     defer assets.unload(.{ .scene = handle });

@@ -1,6 +1,6 @@
 // `GpuQuad.texture_and_flags` in `SpritePass.zig`: the texture's index in the device's global table in
 // the low 27 bits, the flags above it. The Zig constants of the same names are the other half of this
-// agreement; the golden tests probe each flag.
+// agreement, and a test in `SpritePass.zig` reads this file to compare them.
 const uint index_mask = 0x07FFFFFFu;
 // The light does not reach it (`Quad.unlit`).
 const uint unlit_bit = 0x08000000u;

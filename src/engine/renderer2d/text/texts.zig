@@ -1,11 +1,13 @@
 //! Text: the component an authored entity writes with (`Text`), laying a string out in a font, and
-//! drawing it — each glyph a distance-field quad, sharp at any size (`Quad.Coverage.distance_field`).
+//! drawing it — each glyph a distance-field quad through the sprite pass, sharp at any size
+//! (`Quad.Coverage.distance_field`). Fonts are assets baked at build time (`asset.FontLayout`).
 //!
-//! **The renderer's, under it** (root `CLAUDE.md`, Structure), as sprites and tilemaps are. Fonts are
-//! assets, baked at build time (`asset.FontLayout`, `src/tools/asset_baker/`).
-//!
-//! `texts.zig`, not `text.zig`, beside `Text.zig`, because the disk this was written on does not tell
-//! the two apart — as `sprite/sprites.zig` beside `Sprite.zig`.
+//! `draw` writes a string for one frame; `buildQuads` makes a `Text` component's quads to keep. On
+//! the screen layer (`Placement.layer = .screen`) a text is placed in the output's pixels — a HUD.
+//! Not supported: wrapping to a width, and shaping past pair kerning (ligatures, right-to-left,
+//! combining marks).
+
+// `texts.zig`, not `text.zig`: a case-insensitive disk takes that for `Text.zig`.
 
 /// The standard text component: what an entity writes, in which font, how large.
 pub const Text = @import("Text.zig");

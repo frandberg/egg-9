@@ -1,12 +1,7 @@
 //! A set of collision layers, as bits: the layers a body is on (`layer`) and the layers it collides
 //! with (`mask`). Two bodies collide only when each one's mask overlaps the other's layer.
 //!
-//! **Its own type, not a `u32`**, so a tool knows a bit set when it sees one — the inspector shows it
-//! in hex, where its bits can be read off (as a decimal, a mask of everything is 4294967295) — by its
-//! type, as it knows a colour by `math.Color`, never by what a field is called. It was a `u32`, which
-//! left the editor drawing every layer and mask field by hand.
-//!
-//! **Saved as the number it holds**, so a scene file reads as it did when these were plain integers.
+//! Saved in a scene file as the number it holds, `"mask": 6`.
 
 const std = @import("std");
 

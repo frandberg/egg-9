@@ -61,8 +61,9 @@ pub fn makeQuad(font: core.Assets.Font, glyph: layout.Glyph, placement: Placemen
     };
 }
 
-/// Writes `string` in `font` at `placement` — immediate, as `Renderer2D.draw` is, with nothing
-/// allocated. Returns how many codepoints the font had no glyph for, drawn as `?`.
+/// Writes `string` in `font` at `placement` for the next `Renderer2D.render` — immediate, as
+/// `Renderer2D.draw` is, with nothing allocated by the layout. Returns how many codepoints the font
+/// had no glyph for, drawn as `?`. `error.InvalidUtf8` for bytes that are not text.
 pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, placement: Placement) !usize {
     var laid = try layout.Layout.init(font, string, placement.alignment);
     while (laid.next()) |glyph| switch (placement.layer) {
@@ -72,9 +73,9 @@ pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, p
     return laid.missing;
 }
 
-/// The quads that draw `text` for an entity placed at `world`, its font loaded into `set` if it was not —
-/// live data, kept and drawn each frame as a tilemap's are. In `allocator`. Codepoints the font lacks
-/// are logged once here, rather than every frame they are drawn.
+/// The quads that draw `text` for an entity placed at `world`, its font loaded into `set` if it was
+/// not — live data, owned by the caller in `allocator`, kept and drawn each frame as a tilemap's are.
+/// Codepoints the font lacks are logged once here, rather than every frame they are drawn.
 pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, world: WorldTransform) ![]Renderer2D.Quad {
     const font = try set.loadFont(text.font);
     const placement = text.placeAt(world);

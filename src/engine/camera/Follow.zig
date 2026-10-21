@@ -1,3 +1,11 @@
+//! A camera controller that follows a point — a platformer's player — with a dead zone, smoothing
+//! and optional level bounds. Call `update` once a frame with the point to follow; it moves the
+//! camera's translation and leaves its rotation, scale and projection alone. Every field has a
+//! default, so `.{}` is a working controller.
+//!
+//! Smoothing closes `1 - exp(-rate·dt)` of the gap per update, so the camera follows at the same
+//! speed at any frame rate.
+
 const std = @import("std");
 const math = @import("math");
 
@@ -5,22 +13,7 @@ const Orthographic = @import("Orthographic.zig");
 
 const Follow = @This();
 
-/// A camera controller that follows a point — a platformer's player — with a dead zone, smoothing and
-/// optional level bounds.
-///
-/// **A controller beside the camera, like `PanZoom`, not a camera mode.** How a camera moves is a
-/// gameplay decision; this is the one nearly every side-on game writes, and the parts that are easy to
-/// get wrong are the same every time: smoothing that depends on the frame rate, and bounds that let
-/// the view show past the level's edge.
-///
-/// **Smoothing is `1 - exp(-rate·dt)` per update, never `rate·dt`.** The exponential form closes the
-/// same fraction of the gap per second at any frame rate; the linear form follows faster at a lower
-/// frame rate and overshoots once `rate·dt` passes 1. `"smoothing is the same at 60 and 120 Hz"` pins
-/// it.
-///
-/// Every field has a default, so `.{}` is a working controller.
-///
-/// `dead_zone`: half the size of the box around the camera's centre the target may move in without the camera
+/// Half the size of the box around the camera's centre the target may move in without the camera
 /// moving, in world units. Zero follows exactly.
 dead_zone: math.Vec2f = .{ .x = 1, .y = 0.75 },
 /// How fast the camera closes on where the dead zone wants it: the fraction of the gap left after one
@@ -33,8 +26,8 @@ bounds: ?math.AABB2f = null,
 /// Move `camera` toward keeping `target` inside the dead zone, then clamp to `bounds`. `target_size`
 /// is the render target's size in pixels, which with the camera's projection gives the visible extent.
 ///
-/// The bounds clamp uses the camera's projection only, not its transform's scale or rotation — the
-/// view of an unrotated, unscaled camera, which is what a follow camera is.
+/// The bounds clamp reads the camera's projection only, not its transform's scale or rotation, so it
+/// is exact for an unrotated, unscaled camera.
 pub fn update(self: Follow, camera: *Orthographic, target: math.Vec2f, target_size: math.Size2Du, dt: f32) void {
     var transform = camera.transform();
     const centre = math.Vec2f{ .x = transform.translation.x, .y = transform.translation.y };

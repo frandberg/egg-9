@@ -40,25 +40,20 @@ const debug_draw = @import("debug_draw.zig");
 pub const BodyHandle = utils.SlotHandle(.body);
 
 /// A 2D physics world: bodies with shapes, the contacts between them, and the step that moves them.
+/// Positions and sizes are world units, y up; angles are radians, anticlockwise; times are seconds.
 ///
 /// **One call by default, two phases when the caller needs a say.** `step(dt)` is `predictContacts`,
-/// then `solve`. A caller with a rule of its own — a door that lets one team through,
-/// a platform that ignores a body for a moment — calls the phases itself and clears
-/// `Contact.enabled` on the contacts it wants ignored before `solve`. No callback per pair: the
-/// rule is ordinary app code over an array, with all of the app's state in reach.
+/// then `solve`. A caller with a rule of its own — a door that lets one team through, a platform
+/// that ignores a body for a moment — calls the phases itself and clears `Contact.enabled` on the
+/// contacts it wants ignored before `solve`. The common rules are data instead: `Kind`, `sensor`,
+/// `one_way` and the layer masks.
 ///
-/// **Common rules are data, not hooks**: `Kind`, `sensor`, `one_way`, layer masks. They keep the
-/// solver a plain loop.
+/// **Bodies do not rotate under dynamics.** A dynamic body has linear velocity only; its rotation is
+/// whatever the app sets.
 ///
-/// **Bodies do not rotate under dynamics yet.** A dynamic body has linear velocity only; its rotation
-/// is whatever the app sets. The narrow phase's one normal and depth per pair is exactly what that
-/// needs — rotation needs contact *points*, inertia and warm starting, and comes with them.
-///
-/// **A subsystem-local store**, per the root `CLAUDE.md`'s principle: the world keeps its own copy of
-/// each body's position and shape, and the app writes positions in (`setTransform`) each frame from
-/// whatever owns them. A world reading an entity store directly would tie physics to one app's entity
-/// layout; this way a body is a body whatever the app's entities look like. `User` is what the app
-/// wants back with a contact — usually its entity's handle — so it never needs a reverse map.
+/// **The world keeps its own copy of each body's position and shape**, and the app writes positions
+/// in (`setTransform`) each frame from whatever owns them. `User` is what comes back with a contact
+/// or a hit — usually the app's entity handle — so the app needs no reverse map.
 pub fn World(comptime User: type) type {
     return struct {
         const Self = @This();
@@ -74,7 +69,7 @@ pub fn World(comptime User: type) type {
             /// a bit of the other's layer — symmetric, so neither body's settings can force a contact
             /// on the other.
             mask: Layers = .all,
-            /// Who moves it. Static by default, so a world used only for detection behaves as before.
+            /// Who moves it. Static by default, which is all a world used only for detection needs.
             kind: Kind = .static,
             /// World units per second: what `step` will move the body by. Integrated with gravity and
             /// contacts for a dynamic body, as-is for a kinematic one. `moveAndSlide` zeroes it — see
@@ -198,9 +193,8 @@ pub fn World(comptime User: type) type {
         /// Solver passes per sub-step, the second accuracy knob. A chain of contacts needs about one
         /// pass per link to carry an answer from one end to the other, more when masses differ — a
         /// heavy box landing on a light ball resting on the floor: one pass pushes the ball down and
-        /// barely slows the box, the floor then stops the ball, and the box keeps most of its speed.
-        /// At one pass the randomized invariant suite caught exactly that, a box sinking 0.26 into a
-        /// ball at two sub-steps; at two passes every seed holds. Sub-steps and passes multiply.
+        /// barely slows the box, the floor then stops the ball, and the box keeps most of its speed,
+        /// sinking into the ball. Two is the least that holds that case. Sub-steps and passes multiply.
         solver_iterations: u32 = 2,
         /// Penetration the solver leaves alone, so a resting body keeps a contact (and its friction)
         /// rather than being pushed clear and falling back every step — the jitter this exists to stop.
@@ -343,11 +337,9 @@ pub fn World(comptime User: type) type {
         /// gap). Sensors report only true overlaps: a coin is collected when touched, not a step
         /// early. Same order and lifetime as `findContacts`.
         ///
-        /// **Why speculative.** Two crates that are only touching are not overlapping, so a push on
-        /// the first used to reach the second a step late, after the first had moved into it — and a
-        /// fast body could pass a thin wall between two steps. A speculative contact lets the solver
-        /// close a gap exactly and no further, within the step: chains resolve now, and nothing
-        /// tunnels at any speed the step can see.
+        /// A speculative contact lets the solver close a gap exactly and no further within the step,
+        /// so a push reaches the far end of a chain of touching crates in the same step, and a fast
+        /// body does not pass through a thin wall between two steps.
         pub fn predictContacts(self: *Self, dt: f32) ![]Contact {
             return self.gatherContacts(dt);
         }
@@ -387,18 +379,15 @@ pub fn World(comptime User: type) type {
             return self.contacts.items;
         }
 
-        /// Mark the faces two static boxes share, so no contact comes through them.
-        ///
-        /// A floor or wall built from separate tiles is one surface to what slides along it, but each
-        /// tile has side faces, and a body whose corner sits exactly on a seam touches the next tile's
-        /// side as much as its top — a *ghost collision* that stops a sliding crate dead. A face is
-        /// internal when another static box of the same orientation has the opposite face in the same
-        /// plane and covers its whole span; the narrow phase then never reports a normal through it
-        /// (`narrow.measureSeparationCulled`). The box version of Box2D's chain-shape ghost vertices.
+        /// Mark the faces two static boxes share, so no contact comes through them — the side of the
+        /// next tile that a body sliding over a seam would otherwise snag on (`src/engine/CLAUDE.md`,
+        /// internal faces). A face is internal when another static box of the same orientation has the
+        /// opposite face in the same plane and covers its whole span; the narrow phase then never
+        /// reports a normal through it (`narrow.measureSeparationCulled`).
         ///
         /// Found from the static–static pairs the broad phase already reports — it is inclusive on
-        /// touching edges, so flush neighbours are always a pair — so it needs no index of its own and
-        /// no dirty tracking: a static body moved by hand is re-examined on the next query.
+        /// touching edges, so flush neighbours are always a pair — so it needs no index of its own,
+        /// and a static body moved by hand is re-examined on the next query with no dirty tracking.
         fn markInternalFaces(self: *Self) void {
             @memset(self.internal.items, 0);
             for (self.pairs.items) |pair| {
@@ -637,25 +626,21 @@ pub fn World(comptime User: type) type {
         /// body's smallest extent, so nothing — however thin — can be stepped over: the body's centre
         /// never crosses a surface within one sub-step. After each, it is pushed out of everything it
         /// overlaps along the contact normal, and the part of the remaining motion and velocity going
-        /// into that surface is removed. That is the slide. No shape casts; the narrow phase is reused.
+        /// into that surface is removed. That is the slide.
         ///
         /// **Dynamic bodies block like anything else, and are pushed only by velocity.** Walking or
         /// jumping into one from the side or below hands it the mover's speed along the contact
         /// normal; the next `step` moves it, and its contacts — the floor under a crate — can refuse
-        /// what goes into them. Standing on one never pushes it. This used to move the dynamic body's
-        /// *position* out of the way and keep going, which drove a crate the player landed on into the
-        /// floor every frame, squeezed between two infinite masses, until past half a tile the narrow
-        /// phase said the shortest way out was down. Sensors are ignored. One-way bodies block only
-        /// from above, as in `solve`, unless `options.pass_one_way`.
+        /// what goes into them. Standing on one never pushes it. Sensors are ignored. One-way bodies
+        /// block only from above, as in `solve`, unless `options.pass_one_way`.
         ///
         /// **Leaves the body's `velocity` at zero.** The motion has happened; a non-zero velocity would
-        /// have `step` move the body a second time — and, worse, have the solver treat it as an
-        /// infinite mass still travelling, driving whatever it just landed on into the floor. It did
-        /// exactly that, caught by the randomized invariant suite: a player landing on two stacked
-        /// crates in a corner sank the top one 0.29 into the bottom one. The mover's effect on
-        /// dynamic bodies is the push hand-off above, and nothing else. Linear in the number of bodies
-        /// per sub-step; a level-sized
-        /// world is cheap, and a spatial index is the change when one is not.
+        /// have `step` move the body a second time, and have the solver treat it as an infinite mass
+        /// still travelling, driving whatever it just landed on into what is beneath. The mover's
+        /// effect on dynamic bodies is the push hand-off above, and nothing else.
+        ///
+        /// Visits every body per sub-step: cheap for a level, not for a world of thousands.
+        /// `error.StaleBodyHandle` when `handle` names no body.
         pub fn moveAndSlide(self: *Self, handle: BodyHandle, velocity: Vec2f, dt: f32, options: SlideOptions) !Slide {
             const body = self.get(handle) orelse return error.StaleBodyHandle;
             if (body.kind != .kinematic) return error.NotKinematic;
@@ -703,7 +688,7 @@ pub fn World(comptime User: type) type {
                     // Walked or jumped into from the side or below: hand it the mover's speed along
                     // the normal, and let the next `step` move it, where its own contacts — the ground
                     // under it — can refuse what goes into them. Never when standing on it, and never
-                    // by position: that is what drove crates through the floor.
+                    // by position, which squeezes a crate between two infinite masses into the floor.
                     const pushing = other.kind == .dynamic and surface.y < floor_cos;
                     if (pushing) {
                         const along = dot(velocity, manifold.normal);
@@ -711,9 +696,9 @@ pub fn World(comptime User: type) type {
                         if (along > theirs_along) other.velocity = Vector.add(other.velocity, scale(manifold.normal, along - theirs_along));
                     }
                     // Velocity is removed only by what cannot move. A body being pushed keeps the
-                    // mover's speed into it: removing it made the player re-accelerate from zero every
-                    // step, pushing at a crawl that two crates' friction could stop. The mover is still
-                    // held back by position, so it advances exactly as fast as what it pushes.
+                    // mover's speed into it — removed, the mover re-accelerates from zero every step and
+                    // pushes at a crawl two crates' friction can stop. It is still held back by
+                    // position, so it advances exactly as fast as what it pushes.
                     if (!pushing) {
                         const into_motion = dot(remaining, manifold.normal);
                         if (into_motion > 0) remaining = sub(remaining, scale(manifold.normal, into_motion));
@@ -766,7 +751,9 @@ pub fn World(comptime User: type) type {
 
         /// The first body a ray from `origin` to `origin + translation` meets, of those `filter` admits:
         /// a line of sight, the ground below a foot, what a shot hits. A body the ray starts inside is
-        /// met at 0, along its nearest way out. Two met at one fraction: the lower handle.
+        /// met at 0, along its nearest way out. Two met at one fraction: the lower handle. A one-way
+        /// body is met only on its top face, and never by a cast starting inside it — as for every
+        /// cast here.
         pub fn castRay(self: *const Self, origin: Vec2f, translation: Vec2f, filter: QueryFilter) ?RayHit {
             const found = self.findFirstHit(.init(.fromPoint(origin), translation), filter, null) orelse return null;
             return makeRayHit(found, origin, translation);
@@ -802,7 +789,8 @@ pub fn World(comptime User: type) type {
 
         /// `castShape` with a body's own shape from where it is, meeting only what the body collides
         /// with — its layer and mask both ways, as a contact needs — and never itself: how far it can
-        /// move before something stops it, a character's look before it leaps.
+        /// move before something stops it, a character's look before it leaps. `error.StaleBodyHandle`
+        /// when `handle` names no body.
         pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec2f, filter: QueryFilter) !?ShapeHit {
             const body = self.bodies.get(handle) orelse return error.StaleBodyHandle;
             const mover = body.placed();
@@ -859,8 +847,8 @@ pub fn World(comptime User: type) type {
             }
         };
 
-        /// The earliest hit over every body, the lower handle on a tie. Every body, in handle order: a
-        /// level-sized world is cheap, and a broad-phase query is the change for a large one.
+        /// The earliest hit over every body, the lower handle on a tie. Every body, in handle order,
+        /// behind a bounds check against the swept box (`src/engine/CLAUDE.md`, casts).
         fn findFirstHit(self: *const Self, sweep: Sweep, filter: QueryFilter, caster: ?Caster) ?BodyCast {
             var best: ?BodyCast = null;
             var it = self.bodies.constIterator();
@@ -1036,7 +1024,8 @@ test "a moved or removed body stops colliding, and its stale handle misses" {
 
     world.setTransform(b, .{ .translation = .{ .x = 5, .y = 0, .z = 0.7 }, .rotation = 0, .scale = .{ .x = 9, .y = 9 } });
     try std.testing.expectEqual(@as(usize, 0), (try world.findContacts()).len);
-    // Scale is the sprite's, not the collider's: a 9x sprite did not grow the circle into `a`.
+    // A transform's scale is the sprite's, not the collider's: a 9x sprite does not grow the circle
+    // into `a`.
     try std.testing.expectEqual(@as(f32, 5), world.get(b).?.position.x);
 
     world.setTransform(b, .{ .translation = .{ .x = 1, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });

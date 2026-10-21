@@ -1,3 +1,10 @@
+//! A pan-and-zoom controller for an `Orthographic` camera: held keys pan, the scroll wheel zooms,
+//! optionally about a point, and `drag` carries the world along with the cursor. What a debug view,
+//! a map or an editor viewport wants. Every field has a default, so `.{}` is a working controller.
+//!
+//! The keys are `Key`s, which are *positions*, not characters, so WASD keeps its shape under the
+//! fingers on any keyboard layout.
+
 const math = @import("math");
 const core = @import("core");
 
@@ -6,15 +13,6 @@ const Key = core.Input.Key;
 
 const PanZoom = @This();
 
-/// A pan-and-zoom controller for an `Orthographic` camera: held keys pan, the scroll wheel zooms.
-///
-/// **Opt-in, and separate from the camera.** A camera is a view; how it moves is a gameplay decision
-/// — a platformer follows the player, a strategy game pans at the screen edge. This is the
-/// controller a debug view, a sandbox or an editor viewport wants, so it is offered rather than
-/// built in. Every field has a default, so `.{}` is a working controller.
-///
-/// The keys are `Key`s, which are *positions* (see `src/core/CLAUDE.md`), so WASD keeps its shape
-/// under the fingers on any keyboard layout.
 left: Key = .a,
 right: Key = .d,
 down: Key = .s,
@@ -31,8 +29,8 @@ zoom_speed: f32 = 0.25,
 /// — set this for anything a player can scroll.
 zoom_range: ?[2]f32 = null,
 
-/// What a frame of input asks the camera to do. Separated from reading `Input` so the camera maths
-/// is testable without a window system.
+/// What a frame of input asks the camera to do. `update` reads one from `Input`; `apply` takes one
+/// a caller built itself.
 pub const Intent = struct {
     /// -1, 0 or 1 on each axis; +y is up.
     pan: math.Vec2f = .{ .x = 0, .y = 0 },
@@ -59,11 +57,10 @@ pub fn update(self: PanZoom, camera: *Orthographic, input: core.Input, dt: f32) 
     self.apply(camera, intent, dt);
 }
 
-/// Move `camera` by an already-read intent.
+/// Move `camera` by an already-read intent: pan, zoom, clamp to `zoom_range`, then keep the
+/// anchor's world point under its pixel at the zoom that resulted.
 ///
-/// Amends the camera's own transform rather than holding a copy — `Orthographic.transform` exists so
-/// that a pan is a change *to* the current transform, and a controller with a second copy would
-/// overwrite anything else that moved the camera.
+/// Amends the camera's own transform, so whatever else moved the camera this frame is kept.
 pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void {
     if (intent.pan.x != 0 or intent.pan.y != 0) {
         var panned = camera.transform();
@@ -73,10 +70,9 @@ pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void
     }
     const anchored = if (intent.anchor) |anchor| camera.pixelToWorld(anchor.pixel, anchor.target_size) else null;
     if (intent.scroll != 0) {
-        // `pow`, not `1 + scroll * speed`: scroll is summed over the frame, and the linear form gave a
-        // factor of 0 at four notches out and negative past it — a zero or negative scale that
-        // `visibleExtent` then divides by. A power stays positive for any scroll, and one notch out
-        // exactly undoes one notch in.
+        // `pow`, not `1 + scroll * speed`: scroll is summed over the frame, and the linear factor
+        // is 0 at four notches out and negative past it — a scale `visibleExtent` divides by. A power
+        // stays positive for any scroll, and one notch out exactly undoes one notch in.
         camera.zoomBy(std.math.pow(f32, 1.0 + self.zoom_speed, intent.scroll));
     }
     // Clamped every frame rather than only after a zoom, so a range set while the camera is already

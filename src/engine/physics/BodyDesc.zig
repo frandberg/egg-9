@@ -1,15 +1,10 @@
 //! The authored part of a body: everything a level file says about it, and nothing that only exists
 //! in play — position, rotation and velocity come from the entity or the step, `user` from the app.
-//! An authored entity's `body` component, and `World.addFromDesc` makes it a body.
-//!
-//! Its own type rather than `World(User).Body` with fields left out, because `Body` is generic over
-//! the app's `User` and an authored component cannot be: the scene file is written before any live
-//! handle exists. Every field here is also a `Body` field of the same name and type, which
-//! `addFromDesc` relies on and its test pins.
-//!
-//! **Its own file, apart from `World`** (root `CLAUDE.md`, Structure): it is a component — what a level
-//! file holds — where `World` is the system that consumes it, as the renderer's `Sprite` is apart from
-//! `Renderer2D`.
+//! An authored entity's `body` component, and `World.addFromDesc` makes it a body. The fields mean
+//! what `World(User).Body`'s of the same names do.
+
+// Every field here is also a `Body` field of the same name and type: `addFromDesc` copies them by
+// name, and its test fails on one it drops.
 
 const math = @import("math");
 const shapes = @import("shapes.zig");

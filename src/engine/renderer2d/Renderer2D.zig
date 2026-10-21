@@ -1,3 +1,24 @@
+//! The engine's 2D renderer: a frame drawn as tiled background layers, then depth-sorted sprites,
+//! into scene images it owns; lit, bloomed and tonemapped onto whatever output it is handed; then a
+//! screen layer over that, in the output's pixels.
+//!
+//! **Immediate.** Each frame, record what to draw — `drawBackground`, `draw` (sprites, tiles, text
+//! glyphs), `lines`, `drawLight`, `drawScreen` — then call `render` once. `render` draws what was
+//! recorded and forgets it; nothing is kept from one frame to the next, so whoever owns the entities
+//! keeps their quads and hands them over again.
+//!
+//! **Handed its output each frame.** `render` takes any `RenderTarget` — a window's surface, an
+//! offscreen image — and the renderer sizes its scene images to it, recreating them when it changes.
+//! There is no `resize` to call and no event to forward. The world is placed by the `Orthographic`
+//! camera passed to `render`, in world units with y up; the screen layer by the output's pixels.
+//!
+//! **How a scene is lit is `environment`**, which an app sets, usually from its scene
+//! (`scene.findEnvironment`); at its defaults the frame is drawn unlit and untonemapped.
+//!
+//! A plain value (`init`/`deinit`); nothing points into it. Its passes are private: an app wanting a
+//! different frame writes a different renderer on the same interfaces (`Gpu.Context`, `Frame`,
+//! `CommandBuffer`).
+
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
@@ -17,32 +38,13 @@ const screen_space = @import("screen.zig");
 
 const Renderer2D = @This();
 
-/// The engine's 2D renderer: a frame drawn as background layers, then depth-sorted sprites, into
-/// scene images it owns; lit, bloomed and tonemapped onto whatever output it is handed; then a screen
-/// layer over that, in the output's pixels.
-///
-/// **It owns the whole chain, privately.** The background clears the scene and draws first; the
-/// sprites load what it drew, clear depth and write the unlit mask; when the scene is lit, the lights
-/// draw into a light image cleared to the ambient, and bloom reads the lit scene; the post pass
-/// samples all of it into the output; the screen layer loads the output and draws over it. Each pass
-/// is correct only with every clear and load agreeing, which is why none of them is public: they
-/// exist to make this frame, and an app wanting a different frame is a different renderer, built on
-/// the same interface (the device's global tables, `Frame`, `CommandBuffer`).
-///
-/// **It is handed its output each frame and sizes itself from it.** A window's surface, an editor
-/// viewport's offscreen image — `render` takes a `RenderTarget`, and the scene images are recreated
-/// at that target's size whenever it changes. So there is no `resize` to call and no event to
-/// forward: a window resize and a docked viewport being dragged are the same case. The renderer knows
-/// nothing of windows; the runtime keeps a surface its window's size.
-///
-/// A plain value: nothing points into it, since the passes take the scene images per call.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 formats: SceneImages.Formats,
 /// Created at the first `render`, at the output's size, and recreated when that changes.
 scene: ?SceneImages = null,
 /// How the scene is lit and tonemapped — an app's to set, usually from its scene
-/// (`scene.findEnvironment`). Every default draws exactly as an unlit renderer.
+/// (`scene.findEnvironment`). The defaults draw the scene unlit, exactly.
 environment: Environment = .{},
 /// The light the scene is multiplied by: the ambient, and every light added. Made the first time a
 /// frame is lit, at the scene's size, and remade with it — an unlit renderer never has one.
@@ -55,28 +57,26 @@ lights: LightPass,
 /// The environment's bloom, its chain made the first time a frame blooms.
 bloom: BloomPass,
 /// The screen layer: quads placed in the output's pixels, drawn onto it after the post pass — a HUD.
-/// A second sprite pass, not a second `render` of the first, since a pass renders once a frame (its
-/// buffer is written from the start each time). Display-referred: it skips the scene, so nothing the
-/// post pass does to the scene reaches it.
+/// Nothing the post pass does to the scene — light, bloom, exposure, the tonemap — reaches it.
+// A second pass, not a second `render` of `sprites`: a pass writes its frame slot's buffer from the
+// start each time, so it renders once a frame.
 screen: SpritePass,
 
-/// A sprite: what `draw` takes. See `SpritePass.Quad`.
+/// A textured, solid or distance-field quad: what `draw` and `drawScreen` take.
 pub const Quad = SpritePass.Quad;
-/// A tiled, parallax-scrolled background layer: what `drawBackground` takes. See
-/// `BackgroundPass.Layer`.
+/// A tiled, parallax-scrolled background layer: what `drawBackground` takes.
 pub const BackgroundLayer = BackgroundPass.Layer;
-/// A point light: what `drawLight` takes. See `LightPass.zig`.
+/// A point light in the world: what `drawLight` takes, usually made by `light.Light.placeAt`.
 pub const PointLight = LightPass.PointLight;
 /// Lines, polylines and arrows at one width and depth, drawn as solid quads: what `lines` returns.
-/// See `Lines.zig`.
 pub const Lines = @import("Lines.zig");
 
 pub const Options = struct {
-    /// The scene images' formats. Linear fp16 and depth by default — see `SceneImages.Formats`.
+    /// The scene images' formats: linear `r16g16b16a16_sfloat` colour and a depth buffer by default.
     formats: SceneImages.Formats = .{},
     /// What shows wherever no background layer covers.
     clear_color: rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
-    /// The sprite buffer's starting capacity; it grows. See `SpritePass.Desc`.
+    /// The sprite buffer's starting capacity, in quads. It doubles whenever a frame needs more.
     max_quads: u32 = 1024,
 };
 
@@ -94,8 +94,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !R
     });
     errdefer sprites.deinit();
 
-    // Over what the post pass wrote: it loads the output and has no depth. A HUD is a handful of quads, and
-    // the buffer grows if one is not.
+    // Over what the post pass wrote: it loads the output and has no depth. A HUD is a handful of
+    // quads, and the buffer grows if one is not.
     var screen = try SpritePass.init(allocator, gpu, .{ .max_quads = 64, .clear_color = null });
     errdefer screen.deinit();
 
@@ -133,7 +133,7 @@ pub fn deinit(self: *Renderer2D) void {
     if (self.scene) |scene| scene.destroy(self.gpu);
 }
 
-/// Record a sprite for the next `render`. Immediate: nothing is kept past it.
+/// Record a quad for the next `render`, in the world. Nothing is kept past that `render`.
 pub fn draw(self: *Renderer2D, quad: Quad) !void {
     try self.sprites.draw(quad);
 }
@@ -153,13 +153,14 @@ pub fn drawScreen(self: *Renderer2D, quad: Quad) !void {
     try self.screen.draw(quad);
 }
 
-/// Lines drawn through this renderer at `style`'s width and depth — for the frame being recorded, as
-/// `draw` is.
+/// Lines drawn through this renderer at `style`'s width and depth, recorded for the next `render`
+/// as `draw` records quads.
 pub fn lines(self: *Renderer2D, style: Lines.Style) Lines {
     return .{ .renderer = self, .style = style };
 }
 
-/// Record a background layer for the next `render`, in front of the layers already recorded.
+/// Record a background layer for the next `render`, in front of the layers already recorded and
+/// behind every quad.
 pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) !void {
     try self.background.draw(layer);
 }
@@ -167,9 +168,8 @@ pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) !void {
 /// Draw this frame's background, sprites and lights through `camera`, onto `output`, and the screen
 /// layer over it.
 ///
-/// Anything recorded into `frame` after this lands on top — the runtime submits command buffers in
-/// the order they were vended — which is where an overlay (a debug UI, an editor) draws to the same
-/// output.
+/// Anything recorded into `frame` after this lands on top — command buffers are submitted in the
+/// order they were vended — which is how an overlay (a debug UI) draws to the same output.
 ///
 /// An output with no area (a minimised window) draws nothing, and the recorded draws are dropped
 /// with the frame as they would have been after drawing.
@@ -241,10 +241,8 @@ fn fitLightImage(self: *Renderer2D, size: math.Size2Du) !Gpu.OffscreenTarget.Han
 }
 
 /// The scene images at `size`, recreating them if the output has changed size.
-///
-/// The replacements are built before the old ones are destroyed, so a failure leaves the renderer
-/// able to draw at the old size. Destroying waits for the device (frames in flight still read the
-/// old images), which is affordable because sizes change on a resize, not per frame.
+// The replacements are built before the old ones are destroyed, so a failure leaves the renderer
+// drawing at the old size. Destroying waits for the device: affordable on a resize, never per frame.
 fn fitScene(self: *Renderer2D, size: math.Size2Du) !SceneImages {
     if (self.scene) |scene| {
         if (scene.size.eql(size)) return scene;

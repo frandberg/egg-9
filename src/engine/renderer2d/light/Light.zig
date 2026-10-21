@@ -3,14 +3,16 @@
 //! own is its variant of `kind`. There is one kind so far, the point light: what it adds to the ambient
 //! falls from `intensity` at its centre to nothing at its radius.
 //!
-//! One component with a kind, not a component per kind — why is in `src/engine/CLAUDE.md`, the light
-//! section. A spot or an area light is a new variant, and `placeAt`'s switch is where it must be drawn.
+//! A light lights only a scene whose `Environment` has an ambient; an unlit scene ignores it.
+// One component with a kind, not one per kind (`src/engine/CLAUDE.md`, light): a new kind is a
+// variant, and `placeAt`'s switch is where it must be drawn.
 
 const std = @import("std");
 const math = @import("math");
 const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const PointLight = @import("../Renderer2D.zig").PointLight;
 
+/// Linear colour, multiplied by `intensity`.
 color: math.Color = .white,
 /// How much light it adds at its centre, in the scene's units: 1 lights a white sprite to white.
 intensity: f32 = 1,

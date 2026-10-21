@@ -14,26 +14,14 @@ const PostPass = @This();
 
 /// Turns the scene into the output: the scene's linear colour multiplied by the light image where the
 /// unlit mask lets it, bloom added, exposed and tonemapped, then encoded for the output's format, over
-/// the whole of it. At the environment's defaults — unlit, no bloom, exposure 1, no tonemap — it is
-/// exactly a copy with an encode, which is what it was first: the blit.
-///
-/// This is not a quad in a world, which is why it is not a sprite pass drawing one: there is no
-/// camera, no transform, no batching, no depth and no blending, and the standard full-screen triangle
-/// needs no vertex or index buffer at all.
-///
-/// **The output is an argument, not a field.** The renderer is handed what to present to each frame
-/// — a window's surface, an editor viewport's offscreen target — so this keeps one pipeline per
-/// output *format*, built the first time that format is seen. A renderer can present to a surface and
-/// to an offscreen image in the same run.
+/// the whole of it — a full-screen triangle. At the environment's defaults (unlit, no bloom, exposure
+/// 1, no tonemap) it is exactly a copy with an encode. One pipeline per output format, built the first
+/// time the format is seen.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 /// Clamped and linear: one texel to one pixel samples texel centres, where linear and nearest agree,
 /// and clamping keeps the far edge from wrapping into the boundary row. Bloom's smaller image is
 /// enlarged through it, smoothly.
-///
-/// The source itself needs nothing written: a sampled offscreen target has a run in the device's
-/// global texture table from creation, one element per frame slot, and the recorder says which is
-/// current (`CommandBuffer.offscreenTextureIndex`).
 sampler: Gpu.Sampler.Handle,
 pipeline_layout: Gpu.PipelineLayout.Handle,
 /// One per output format seen so far.
@@ -101,10 +89,9 @@ pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: render
     const cmd_buffer = try frame.commandBuffer();
 
     beginRenderPass(self.gpu, cmd_buffer, source, output, light, bloom) catch |err| switch (err) {
-        // The output is a surface, and a swapchain that has gone out of date mid-resize cannot hand
-        // one over. Not frame-killing: it rebuilds itself and the next frame draws. This is the only
-        // error that means "skip this frame" — everything else reaching here is a resource or
-        // programming fault, and swallowing those made them a silently successful `render`.
+        // A swapchain out of date mid-resize cannot hand its image over; it rebuilds itself and the
+        // next frame draws. The only error that means "skip this frame": anything else is a fault,
+        // and swallowing it would make it a silently successful `render`.
         error.FailedToAcquireAttachment => return,
         else => return err,
     };
@@ -114,11 +101,9 @@ pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: render
 
     const params = Params{
         // An sRGB attachment encodes on write, so the shader must not; any other format does not, so
-        // the shader must. `Swapchain` prefers an sRGB surface and virtually every device offers one,
-        // which is exactly why the other branch would rot untested if it were implicit.
+        // the shader must.
         .encode_srgb = @intFromBool(!output_format.isSrgb()),
-        // Resolved fresh every frame from the *current* images, which is why a scene resize needs
-        // nothing here: the new images got a run of their own when they were created.
+        // Resolved every frame from the current images, so a scene resize needs nothing here.
         .source_index = try cmd_buffer.offscreenTextureIndex(source.color),
         .sampler_index = try self.gpu.samplerIndex(self.sampler),
         .exposure = environment.exposure,
@@ -159,8 +144,8 @@ fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneIma
             .clear_value = .{ .float = .{ 0.0, 0.0, 0.0, 1.0 } },
         }},
         .depth_stencil_attachment = null,
-        // Naming the source here is what moves it to `shader_read` before rendering opens, which is
-        // the only legal point — dynamic rendering forbids transitions between begin and end.
+        // Naming the sources moves them to `shader_read` before rendering opens, the only legal
+        // point: dynamic rendering forbids transitions between begin and end.
         .sampled_targets = sampled[0..count],
         .size = try output.getSize(gpu),
     });

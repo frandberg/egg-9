@@ -12,11 +12,9 @@ const dot = math.Vector.dot;
 /// Plain data, so it serializes in an authored scene by reflection: it is the `collider` of a `body`
 /// component (`BodyDesc`), and the scene file carries it.
 ///
-/// **Its own dimensions, never the art's.** A sprite's drawn size is padded, trimmed or animated, and
-/// deriving the collider from it would let art changes move gameplay — which is why physics engines
-/// (Box2D, Chipmunk, Godot's 2D server) give shapes their own dimensions. An entity's *authored* scale
-/// is different: it is a deliberate choice about the thing, so it applies (`scaled`, which
-/// `World.addFromDesc` calls). Rotation applies too: a box turns with its body.
+/// **Its own dimensions, never the art's**: nothing about a sprite's drawn size changes it. An
+/// entity's authored scale applies (`scaled`, which `World.addFromDesc` calls), and so does rotation:
+/// a box turns with its body.
 pub const Collider = struct {
     shape: Shape,
     /// Where the shape's centre sits relative to the body, in the body's rotated frame — so an offset
@@ -71,8 +69,7 @@ pub const Collider = struct {
 pub const Shape = union(enum) {
     circle: struct { radius: f32 },
     /// A rectangle turning with its body. Axis-aligned is the special case of a body at rotation 0;
-    /// there is no separate AABB shape, because one that ignored its body's rotation would disagree
-    /// with the sprite drawn there.
+    /// there is no shape that ignores its body's rotation.
     box: struct { half_extents: Vec2f },
 };
 
@@ -164,8 +161,8 @@ pub const Placed = union(enum) {
 
     /// The shape's outline as a closed polygon, written into `points` and returned as the part used: a
     /// box's four corners, anticlockwise from its own `(-x, -y)`, or a circle as `points.len` points
-    /// evenly round it (at least three). What a debug view or an editor draws, so both trace the shape
-    /// the narrow phase tests rather than an outline of their own.
+    /// evenly round it (at least three). What a debug view draws, so an outline is the shape the narrow
+    /// phase tests.
     pub fn outline(self: Placed, points: []Vec2f) []Vec2f {
         switch (self) {
             .box => |box| {

@@ -2,14 +2,14 @@
 //! and the surface it meets there. Pure geometry over placed shapes, as the narrow phase is; the
 //! world's `castRay` and `castShape` run it against every body; `castPoint` is the bare ray.
 //!
-//! **A ray is a circle of radius zero.** Every cast is a sweep of the moving shape against the still
-//! one, and a ray is the sweep of a point, so it takes the circle's path with no case of its own.
+//! **Exact for motion without turning**: neither shape rotates during a cast. A ray is a circle of
+//! radius zero, so it takes the circle's path with no case of its own.
 //!
-//! **Exact for motion without turning.** A circle swept against a circle is a ray against their summed
-//! radius; against a box, a ray against the box rounded by the radius — two stretched boxes and four
-//! corner circles, whose union that is. A box swept against a box is the separating axis test over
-//! time: on each of the four axes the interval in which the projections overlap, and the first contact
-//! is the latest entry among them. A box against a circle is the circle swept the other way.
+//! How each pair is swept: a circle against a circle is a ray against their summed radius; against a
+//! box, a ray against the box rounded by the radius — two stretched boxes and four corner circles,
+//! whose union that is. A box against a box is the separating axis test over time: on each of the four
+//! axes the interval in which the projections overlap, and the first contact is the latest entry among
+//! them. A box against a circle is the circle swept the other way.
 
 const std = @import("std");
 const math = @import("math");

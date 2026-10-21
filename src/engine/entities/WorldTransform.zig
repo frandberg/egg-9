@@ -2,12 +2,8 @@
 //! `Transform` placed in its parent's world transform, all the way up. Computed, never stored — what
 //! every system that places a component takes (`Sprite.placeAt`, `Text.placeAt`, `Light.placeAt`, a
 //! tilemap's `grid`), so an authored transform handed to one is a compile error rather than a child
-//! drawn at its offset from the world's origin.
-//!
-//! **A type, not a flag on `Transform`.** Every authored transform is relative to its entity's parent,
-//! or to the world when it has none; which, is the one thing the entity's parent says. A flag saying
-//! "local" or "world" would be a second statement of it, able to disagree with the first. What
-//! differs is the stored value and the computed one, and that is a difference of type.
+//! drawn at its offset from the world's origin. `scene.Hierarchy` computes one per entity; an entity
+//! with no parent has `fromRoot(transform)`.
 
 const math = @import("math");
 const Transform = @import("Transform.zig");
@@ -29,6 +25,7 @@ pub fn fromRoot(transform: Transform) WorldTransform {
     return .{ .position = transform.position, .rotation = transform.rotation, .scale = transform.scale };
 }
 
+/// A placement computed some other way — composed by hand, or a thing placed with no entity.
 pub fn fromTransform2D(placement: math.Transform2D) WorldTransform {
     return .{ .position = placement.translation, .rotation = placement.rotation, .scale = placement.scale };
 }

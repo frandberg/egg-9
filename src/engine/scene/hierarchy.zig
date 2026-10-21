@@ -2,10 +2,10 @@
 //! into each entity's children, a parent-first order, and each world placement — its `transform` placed
 //! in its parent's world placement, all the way up.
 //!
-//! **A relation, not a scene graph.** Nothing owns an entity, nothing is walked each frame on the
-//! engine's behalf, and the scene holds nothing but each child's one `parent` uuid: this is computed
-//! from it by whoever needs it — an app when it builds its live world, an editor when it draws — and
-//! kept for as long as the scene it was built from is unchanged.
+//! The scene holds nothing but each child's one `parent` uuid; a `Hierarchy` is computed from it by
+//! whoever needs it — an app when it builds its live world, an editor when it draws — and is good for
+//! as long as the scene it was built from is unchanged. Nothing walks it each frame on the engine's
+//! behalf; a live world following a moving parent is the app's (the recipe is the last test here).
 
 const std = @import("std");
 const asset = @import("asset");
@@ -37,6 +37,8 @@ pub fn findUntransformed(authored: *const Scene) ?EntityUuid {
     return null;
 }
 
+/// A scene's parents made into children, a parent-first order and each entity's world placement.
+/// Owns its memory and borrows nothing from the scene.
 pub const Hierarchy = struct {
     allocator: std.mem.Allocator,
     /// Every entity, each after its parent and its parent's earlier children with all theirs: roots in
@@ -195,7 +197,9 @@ pub const Hierarchy = struct {
     }
 
     /// Where `uuid` is in the world: its transform placed in its parent's world placement, all the way
-    /// up. The world's origin for an entity the hierarchy was not built with.
+    /// up — position, turn, scale and depth. The world's origin for an entity the hierarchy was not
+    /// built with. Composed by `math.Transform2D.compose`, which is exact unless a non-uniformly
+    /// scaled parent has a child turned by other than a quarter; then the skew is dropped.
     pub fn world(self: *const Hierarchy, uuid: EntityUuid) WorldTransform {
         const node = self.nodes.get(uuid) orelse return .fromTransform2D(math.Transform2D.identity);
         return node.world;

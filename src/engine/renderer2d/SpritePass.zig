@@ -1,3 +1,9 @@
+//! The sprite pass: the quads of one frame, culled to the camera, sorted farthest first and drawn
+//! in one draw call. Private to the renderer, which runs two — the world's and the screen layer's;
+//! its `Quad` is `Renderer2D.Quad`.
+//!
+//! Immediate: `draw` appends to this frame's columns and `render` consumes and clears them
+//! (`src/engine/CLAUDE.md`, the sprite pass).
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
@@ -13,8 +19,8 @@ const PipelineCache = @import("pipeline_cache.zig").PipelineCache;
 
 const SpritePass = @This();
 
-/// Where a frame's quads are drawn: a colour attachment and perhaps a depth one, one size. The scene
-/// images, for the world; the output itself, for the screen layer drawn after the post pass.
+/// Where a frame's quads are drawn: a colour attachment and perhaps a depth one, one size — the scene
+/// images for the world, the output itself for the screen layer.
 pub const Target = struct {
     color: rendering.RenderTarget,
     color_format: Gpu.Format.Color,
@@ -23,10 +29,9 @@ pub const Target = struct {
     /// What the light is shaded by, which only the scene has. See `Lit`.
     lit: ?Lit = null,
     size: math.Size2Du,
-    /// The colour is display-referred and its format does not encode sRGB on write, so the shader
-    /// encodes — an output that is not an sRGB format. Blending then happens on encoded values, the
-    /// usual cost of such an output. `false` for the linear scene, and for an sRGB output, which
-    /// encodes itself.
+    /// The shader encodes sRGB: the colour is display-referred and its format does not encode on
+    /// write. Blending then happens on encoded values, the usual cost of such an output. `false` for
+    /// the linear scene, and for an sRGB output, which encodes itself.
     encode_srgb: bool = false,
 };
 
@@ -43,7 +48,7 @@ pub const Lit = struct {
 };
 
 /// What a pipeline is built for: its attachments' formats. One pipeline per set the pass has drawn
-/// to, made the first time — the scene's, an output's.
+/// to, made the first time.
 const Formats = struct {
     color: Gpu.Format.Color,
     depth: ?Gpu.Format.Depth,
@@ -60,12 +65,11 @@ pub const normals_format: Gpu.Format.Color = .r8g8b8a8_unorm;
 const flat_normal: [4]f32 = .{ 0.5, 0.5, 0, 0 };
 
 pub const Desc = struct {
-    /// How many quads one frame may draw. Sizes the quad buffer, and grows on demand rather than
-    /// capping — see `grow`.
+    /// The quad buffer's starting capacity, in quads; `render` doubles it when a frame needs more.
     ///
-    /// A quad costs 80 B (`@sizeOf(GpuQuad)`), and the buffer is *dynamic*, so that multiplies by
-    /// `VulkanConfig.max_frames_in_flight`: 1024 quads is 240 KB at the default depth of 3, 100k quads
-    /// is 24 MB. Growth is amortised doubling, so this is a starting point rather than a limit.
+    /// A quad costs 80 B (`@sizeOf(GpuQuad)`), and the buffer is one allocation per frame slot
+    /// (`VulkanConfig.max_frames_in_flight`): 1024 quads is 240 KB at the default depth of 3, 100k
+    /// quads 24 MB.
     max_quads: u32 = 1024,
     /// What the colour attachment is cleared to, or `null` to keep what an earlier pass drew there —
     /// a background, say. Depth is always cleared: this is the pass that uses it.
@@ -73,118 +77,92 @@ pub const Desc = struct {
 };
 
 allocator: std.mem.Allocator,
-/// How many quads the buffer currently holds. Raised by `grow`, never lowered — a scene that peaked
-/// once will peak again, and shrinking would mean another device stall.
 gpu: Gpu.Context,
 /// `Desc.clear_color`: what the scene's colour is cleared to, or `null` to load it.
 clear_color: ?rendering.RenderPass.ColorClearValue,
 
-/// One `GpuQuad` per drawn quad, rewritten every frame and read by the vertex shader through its
-/// address — see `batch.vert`. Nothing is staged, unlike the vertex/index pair this replaced: the
-/// index pattern lives in `batch.vert`, so there is no static upload and no flush that every later
-/// `destroyBuffer` had to wait behind.
+/// One `GpuQuad` per drawn quad, rewritten every frame and read by `batch.vert` through its address.
+/// Its capacity is raised when a frame needs more, never lowered.
 quads: RecordBuffer(GpuQuad),
 
 pipeline_layout: Gpu.PipelineLayout.Handle,
-/// By the formats drawn to, built on first use, as the post pass's are per output format.
+/// By the formats drawn to, built on first use.
 pipelines: PipelineCache(Formats) = .{},
 
-/// One clamped sampler per filter — under linear filtering, repeat would wrap a sprite's edge into
-/// its opposite one. Both indices in the device's global sampler table ride in the push constants,
-/// and each quad says which it samples with (`Quad.filter`, a bit of its record); it also carries its
-/// texture's global index (`Gpu.Context.textureIndex`), so nothing is written per frame, per batch or
-/// per texture — there is no table here at all.
+/// One sampler per filter, both clamped: under linear filtering, repeat would wrap a sprite's edge
+/// into its opposite one. Both global indices ride in the push constants, and a bit of each quad's
+/// record picks one (`Quad.filter`).
 linear_sampler: Gpu.Sampler.Handle,
 nearest_sampler: Gpu.Sampler.Handle,
 
-/// This frame's recorded draws.
-///
-/// Nothing here outlives a frame: `draw` appends and `render` consumes and clears. That is what
-/// separates this from the retained store it replaced — there are no ids into it, nothing to go
-/// stale, and no second copy of data an entity already owns. The renderer holds it only to keep its
-/// capacity across frames, exactly as it holds `order`.
+/// This frame's recorded draws, cleared by every `render`. Held here only to keep its capacity
+/// across frames, as `order` is.
 draws: std.MultiArrayList(Draw) = .empty,
-/// Indices into `draws` that survived culling, farthest first. Rebuilt by every `render`.
-///
-/// Not a column of `draws`: it is a *filtered* subset, so its length is its own.
+/// Indices into `draws` that survived culling, farthest first. Rebuilt by every `render`; not a
+/// column of `draws`, since it is a filtered subset with a length of its own.
 order: std.ArrayList(u32) = .empty,
 
-/// One quad to draw this frame. Submitted by value to `draw` and copied into the columns above,
-/// so the caller keeps no relationship to the renderer once the call returns.
+/// One quad to draw this frame: a sprite, a tile, a glyph, a line or a solid rectangle. Passed by
+/// value and copied, so the caller keeps nothing of the renderer's once the call returns.
+///
+/// The quad is the unit square, `-0.5..0.5` on each axis, placed by `transform` in world units (y
+/// up) — or, on the screen layer, in the output's pixels. Its depth is `transform.translation.z`.
 pub const Quad = struct {
-    /// A `Transform2D` rather than the `Mat4f` it becomes: 24 bytes against 64, it is what every
-    /// caller already has (`Atlas.Sprite.transform` returns one), and its linear part is built once
-    /// per quad in `packQuad`.
+    /// Places the unit square: its translation is the quad's centre and its depth, its scale the
+    /// quad's size, its rotation in radians anticlockwise. A negative scale mirrors the quad.
     transform: math.Transform2D,
-    /// The texture to sample, by its global table index (`Gpu.Context.textureIndex`), resolved by
-    /// `render` — or `null` for a quad of solid `tint`, what a debug line or a fade is
-    /// (`Renderer2D.Lines`). Optional rather than defaulted to a white texture: a solid quad samples
-    /// nothing, so it needs no texture loaded to stand for "none", and no default can hide a sprite
-    /// whose texture was forgotten — `null` is written out.
-    ///
-    /// A texture, not an offscreen target. A sampled target does have global indices, one per frame
-    /// slot, but which one is current is known only while recording (`offscreenTextureIndex`), so a
-    /// quad naming one would carry a target handle that `render` resolves on the recorder — a small
-    /// change, waiting for something that draws a render target as a sprite.
+    /// The texture to sample, or `null` for a quad of solid `tint` — what a debug line or a fade is
+    /// (`Renderer2D.Lines`). Never defaulted: a forgotten texture is a compile error, not a white
+    /// square. A texture, never an offscreen target.
     texture: ?Gpu.Texture.Handle,
-    /// Which part of the texture to draw, in 0..1 texture space with the origin at its top-left.
-    /// `null` draws all of it.
-    ///
-    /// Normalised rather than pixels, so the pass never needs a texture's size. Whatever knows the
-    /// pixel dimensions — an atlas — converts once.
+    /// Which part of the texture to draw, normalised `0..1` with the origin at the texture's
+    /// top-left; `null` draws all of it. Whatever knows the texture's pixels — an atlas — converts.
     source: ?math.Rectf = null,
     /// The source rect holds this sprite turned 90° **clockwise**, as atlas packers do to fit
     /// sprites together more tightly. Set it and the texcoords are turned back; `source` must then
     /// be the rect the pixels actually occupy, which is the sprite's rect transposed.
-    ///
     /// `core.Assets.Atlas.Sprite` reports both, so an atlas sprite passes them straight through.
     source_rotated: bool = false,
-    /// Multiplied with the sampled texel. White leaves the texture as it is; alpha scales the whole
-    /// sprite's opacity.
+    /// Multiplied with the sampled texel, in linear colour. White leaves the texture as it is; alpha
+    /// scales the whole quad's opacity.
     tint: math.Color = .white,
     /// How the texture is sampled: `.nearest` keeps pixel art's texels hard-edged squares when
-    /// magnified. Per quad, not per renderer, because it is the art's — an atlas's
-    /// (`atlas.MetaData.filter`), which `sprite.resolve` copies here — and one frame draws art of both
-    /// kinds. It was one `filter` for the whole renderer, which every program that drew the same art
-    /// had to restate.
+    /// magnified. The art's choice — an atlas's or a texture's `filter` metadata, which
+    /// `sprite.resolve` and `tilemap.buildQuads` copy here — so one frame draws art of both kinds.
     filter: Gpu.Sampler.Filter = .linear,
-    /// Which of two quads at the same depth is on top: the lower draws first, so the higher covers it.
-    /// Depth always decides first; this breaks its ties, and submission order breaks what is left.
-    ///
-    /// A key rather than a convention about submission order. "Hand tiles over before sprites" was
-    /// that convention, kept by hand in the game and copied into the editor so its view stacked as
-    /// Play did; a key is honoured whoever submits and in whatever order. A tilemap's tiles are
-    /// `tilemap.backdrop_sort_order` (−1), so a map is the backdrop to what stands at its depth.
-    /// `i16`, as Unity's sorting order is: a handful of named bands, never a second depth.
+    /// Which of two quads at the same depth is on top: the lower draws first, so the higher covers
+    /// it. Depth always decides first; this breaks its ties, and the order quads were handed to
+    /// `draw` breaks what is left. A tilemap's tiles are `tilemap.backdrop_sort_order` (−1), so a map
+    /// is the backdrop to what stands at its depth. A handful of bands, never a second depth.
     sort_order: i16 = 0,
     /// Out of the light: drawn at its own colour in a lit scene, as a glow or a lamp is, the ambient
-    /// and the lights passing it by. It covers what is beneath it in the unlit mask as its colour
-    /// covers it, so a lit quad in front lights it again.
+    /// and the lights passing it by. It covers what is beneath it as its colour does, so a lit quad
+    /// in front is lit again.
     unlit: bool = false,
     /// What the texel says about the quad: its colour (`.texture`), or how far each point is from an
     /// edge (`.distance_field`, a font's glyph). A solid quad samples nothing, so ignores it.
     coverage: Coverage = .texture,
     /// The texture's normal map, sampled where the texture is — an atlas's normal page
     /// (`Assets.Atlas.normal_page`), which `sprite.resolve` copies here — or `null` for a quad lit
-    /// flat, as every quad was before. Its texels are normals in the texture's own frame, x right and
-    /// y up in the image; the pass turns them into the world with the quad, turned, flipped and, for a
-    /// `source_rotated` sprite, turned back with its texcoords.
+    /// flat. Its texels are normals in the texture's own frame, x right and y up in the image; the
+    /// pass turns them into the world with the quad — turned, flipped and, for a `source_rotated`
+    /// sprite, turned back with its texcoords. A non-uniform scale is not applied to them.
     normal_map: ?Gpu.Texture.Handle = null,
 
     pub const Coverage = union(enum) {
         /// The texel is a colour, multiplied by `tint`.
         texture,
         /// The texel's red is a distance, 0.5 on an edge and more inside — a font's page
-        /// (`asset.FontLayout`). The quad is `tint` where the distance is past the edge, edged over one
-        /// screen pixel, so it stays crisp at any size it is drawn at; drawn smaller than its texels, each
-        /// pixel is covered by how much of it is inside. Sample it `.linear`: the edge is found between
-        /// texels.
+        /// (`asset.FontLayout`). The quad is `tint` where the distance is past the edge, the edge
+        /// spread over one screen pixel, so it stays crisp at any size; drawn smaller than its
+        /// texels, each pixel is covered by how much of it is inside. Sample it `.linear`: the edge is
+        /// found between texels.
         distance_field: DistanceField,
     };
 
     pub const DistanceField = struct {
-        /// How many texels the distance takes to run from 0 to 1 — `asset.FontLayout.distance_range`:
-        /// what one screen pixel is in distance, once the draw's scale says how many texels it spans.
+        /// How many texels the distance takes to run from 0 to 1 — `asset.FontLayout.distance_range`.
+        /// With the draw's scale it says how far the distance moves across one screen pixel.
         range: f32,
     };
 };
@@ -195,26 +173,12 @@ const SortKey = struct {
     sort_order: i16,
 };
 
-/// One submitted quad, stored column-wise.
-///
-/// `MultiArrayList` rather than three `ArrayList`s for the correctness first and the layout second:
-/// one `len` and one allocation mean the columns cannot disagree in length, where three independent
-/// lists could have an append succeed on some and fail on others. The three-list version needed an
-/// `ensureUnusedCapacity` on each before appending to any, plus a test pinning their lengths; this
-/// makes that state unrepresentable.
-///
-/// Three fields rather than seven because the access patterns differ: `sort_key` is read `O(n log n)`
-/// times by the sort and by nothing else; `texture` once per surviving quad, by `render`; and
-/// `quad_data` twice — once by the cull and once by `packQuad`. No reader wants all three at
-/// one index, which is why they are columns at all. Splitting `quad_data` into its fields as
-/// well would turn each of those two walks into several, since the draw order is sorted and the columns
-/// are not walked in step.
+/// One recorded quad, stored column-wise, the columns split by who reads them (`src/engine/CLAUDE.md`,
+/// the sprite pass).
 const Draw = struct {
     sort_key: SortKey,
-    /// Resolved to a table slot by `render`, not here: `draw` is a plain append with no device
-    /// interaction, which is also what keeps the ordering and culling logic testable without a GPU.
+    /// Resolved to a table index by `render`, so `draw` makes no device call.
     texture: ?Gpu.Texture.Handle,
-    /// Resolved with `texture`, for the same reason.
     normal_map: ?Gpu.Texture.Handle,
     quad_data: QuadData,
 };
@@ -231,15 +195,9 @@ const QuadData = struct {
     unlit: bool = false,
 };
 
-/// One quad as the vertex shader reads it — `Quad` in `batch.vert`, in std430 layout.
-///
-/// **One record per quad, not four vertices.** The corners are generated in the shader from
-/// `gl_VertexIndex`, so what used to be 160 B of vertices plus 24 B of indices per quad is 64 B, and
-/// the static index buffer — and the transfer upload and flush it needed at every growth — is gone.
-/// The work moved is four multiply-adds per vertex, which a vertex shader does for free.
-///
-/// The transform is stored as its 2D linear part plus a translation rather than a `Mat4f`: the other
-/// eight entries of a 2D transform's matrix are constants, and 64 B is a cache line.
+/// One quad as the vertex shader reads it — `Quad` in `batch.vert`, in std430 layout. One record per
+/// quad; the shader makes its six vertices from `gl_VertexIndex`. The transform is its 2D linear part
+/// and a translation: the rest of a 2D transform's matrix is constant.
 const GpuQuad = extern struct {
     /// Columns 0 and 1 of `Transform2D.mat4`, xy only: `(axis_x.x, axis_x.y, axis_y.x, axis_y.y)`.
     axes: [4]f32,
@@ -249,17 +207,15 @@ const GpuQuad = extern struct {
     /// (`Quad.Coverage.distance_field`), `nearest_bit` for a quad sampled nearest, `solid_bit` for one
     /// that samples nothing (index 0, unread), and `rotated_bit` for a source rect holding the sprite
     /// turned clockwise — the shaders' `quad_flags.glsl`, which a test reads. 27 bits of index is far
-    /// beyond any device's table: the M4 Pro's update-after-bind limit is a million, 20 bits.
+    /// beyond any device's table (a million entries is 20 bits).
     texture_and_flags: u32,
     /// `(u, v, width, height)` of the source rect, top-left origin.
     source: [4]f32,
     tint: [4]f32,
     /// The normal map's index in the global table, or `no_normal_map` for a quad lit flat. A word
-    /// of its own, since the texture word has none to spare; the record grows to 80 B, five 16-byte
-    /// rows, for it.
+    /// of its own, since the texture word has no bits to spare.
     normal_index: u32,
-    /// A distance field's `Quad.DistanceField.range`, or 0 for any other quad, unread. In the padding
-    /// the normal map's word left, so the record stays 80 B.
+    /// A distance field's `Quad.DistanceField.range`, or 0 for any other quad, unread.
     field_range: f32,
     _padding: [2]u32 = .{ 0, 0 },
 
@@ -272,8 +228,8 @@ const GpuQuad = extern struct {
     const rotated_bit: u32 = 1 << 31;
 
     comptime {
-        // std430 offsets of `Quad` in `batch.vert`. A field reordered on one side only would draw
-        // garbage with no error anywhere, so this is checked rather than trusted.
+        // std430 offsets of `Quad` in `batch.vert`: a field reordered on one side only draws garbage
+        // with no error anywhere.
         std.debug.assert(@sizeOf(GpuQuad) == 80);
         std.debug.assert(@offsetOf(GpuQuad, "axes") == 0);
         std.debug.assert(@offsetOf(GpuQuad, "origin") == 16);
@@ -292,10 +248,8 @@ const PushConstants = extern struct {
     view_projection: [4][4]f32,
     /// `CommandBuffer.gpuAddress` of this frame's slot of the quad buffer (`quads`).
     quads: u64,
-    /// The two samplers' global indices, read by the fragment stage (`sprite.glsl`) at these offsets:
-    /// one flag per quad picks between them. A flag rather than a sampler index packed in the record,
-    /// so the record stays 64 B and the sampler table's size (`VulkanConfig.max_samplers`) is not
-    /// capped by a field width.
+    /// The two samplers' global indices, read by the fragment stage (`sprite.glsl`) at these offsets;
+    /// a flag per quad picks between them.
     linear_sampler: u32,
     nearest_sampler: u32,
     /// `Target.encode_srgb`, for the fragment stage.
@@ -356,20 +310,11 @@ pub fn deinit(self: *SpritePass) void {
     self.quads.deinit(self.gpu);
 }
 
-/// Records a quad to be drawn by the next `render`.
-///
-/// Immediate, not retained: the quad is copied into this frame's columns and the caller keeps no
-/// handle into the renderer. Scene data lives with whatever owns the entities, and every frame walks
-/// it and submits — which is why there is no `removeQuad` and nothing to keep in sync.
-///
-/// A plain append: no device call, which is what keeps the ordering and culling logic testable
-/// without a GPU. The texture is resolved to a table slot later, by `render`.
+/// Records a quad to be drawn by the next `render`: a plain append, no device call.
 pub fn draw(self: *SpritePass, quad: Quad) !void {
     try self.draws.append(self.allocator, .{
-        // The sort key, extracted once here rather than gathered from the transform during the sort.
-        // Its depth is still *derived* rather than supplied, which is what keeps it in agreement with
-        // what the depth test sees: `batch.vert` gives every local corner z = 0 and adds `origin`,
-        // which is this translation, so every vertex of this quad lands on exactly this z.
+        // The depth is the translation's z, not a separate key: `batch.vert` lands every vertex of
+        // the quad on exactly that z, so the sort agrees with the depth test.
         .sort_key = .{ .depth = quad.transform.translation.z, .sort_order = quad.sort_order },
         .texture = quad.texture,
         .normal_map = quad.normal_map,
@@ -385,16 +330,14 @@ pub fn draw(self: *SpritePass, quad: Quad) !void {
     });
 }
 
-/// Drops this frame's draws. Called by `render` on every path, including its early returns.
-/// Drop this frame's draws without rendering them — a frame skipped because the output has no area.
+/// Drops this frame's draws without rendering them — a frame skipped because the output has no area.
 pub fn discard(self: *SpritePass) void {
     self.reset();
 }
 
 fn reset(self: *SpritePass) void {
     self.draws.clearRetainingCapacity();
-    // Indices into `draws`, so they are meaningless the moment it is cleared. Both keep their
-    // capacity, which is the only reason either lives on the renderer.
+    // Indices into `draws`, meaningless once it is cleared.
     self.order.clearRetainingCapacity();
 }
 
@@ -407,19 +350,9 @@ fn drawsBefore(keys: []const SortKey, lhs: u32, rhs: u32) bool {
 }
 
 /// Fills `order` with the draws that overlap `view_bounds`, farthest first, then by `sort_order`.
-///
-/// Culling happens here rather than in `draw` because that is where the camera is — hoisting it to a
-/// field set before the draw loop would put back the begin/draw/end sequencing this API exists
-/// without. It runs before the sort, so offscreen quads cost nothing to order either.
-///
-/// This is a *narrow-phase* cull: by the time a quad is here its entity has already been walked and
-/// its quad_data copied. Skipping entities wholesale needs a spatial structure, and that belongs to
-/// whoever owns them — the renderer has no idea how the world is laid out.
-///
-/// `std.mem.sort` is a **stable** block sort, and that is load-bearing rather than incidental: an equal
-/// key is the common case in 2D (everything at 0), and an unstable sort would let those quads swap
-/// between frames, which presents as flicker and is miserable to trace back here. Never
-/// `sortUnstable`.
+/// Culled before the sort, so offscreen quads cost nothing to order.
+// `std.mem.sort` is stable, and that is load-bearing: equal keys are the common 2D case, and an
+// unstable sort lets tied quads swap between frames — flicker. Never `sortUnstable`.
 fn computeDrawOrder(
     quad_data: []const QuadData,
     keys: []const SortKey,
@@ -437,18 +370,16 @@ fn computeDrawOrder(
 
 /// Draw this frame's quads into `target`, through `ortho_camera`, and forget them.
 pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera, target: Target) !void {
-    // Every path, including the early returns below. Recorded draws are frame-scoped, and one that
-    // survived into the next frame would draw twice and then keep accumulating — a slow leak, and a
-    // scene that never clears.
+    // Every path, the early returns and errors included: a draw surviving into the next frame is
+    // drawn again and accumulates — a slow leak, and a scene that never clears.
     defer self.reset();
 
-    // Hoisted: `items` recomputes a column's slice from the shared allocation on every call, and the
-    // size is read by the cull, the projection and the render pass, which all have to agree on it.
+    // Hoisted: `items` recomputes a column's slice on every call.
     const target_size = target.size;
     const quad_data = self.draws.items(.quad_data);
 
     // Farthest first, so a transparent quad composites against whatever is behind it, and only what
-    // the camera can actually see.
+    // the camera sees.
     const view_bounds = ortho_camera.worldBounds(target_size);
     try computeDrawOrder(
         quad_data,
@@ -458,17 +389,15 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
         self.allocator,
     );
 
-    // One draw against one buffer, so the only limit is its capacity. Counted after
-    // culling, so what is offscreen does not count against it.
+    // Counted after culling, so what is offscreen never grows the buffer.
     try self.quads.reserve(self.gpu, @intCast(self.order.items.len));
 
     const cmd_buffer = try frame.commandBuffer();
     const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, .{ .color = target.color_format, .depth = target.depth_format, .lit = target.lit != null }, self.pipeline_layout, createPipeline);
 
     self.beginRenderPass(cmd_buffer, target) catch |err| switch (err) {
-        // Drawing onto a surface whose swapchain went out of date mid-resize, as the post pass absorbs:
-        // the frame is skipped and the next one draws. The scene images are offscreen and always
-        // resolve, so for them every error reaching here is real.
+        // A surface whose swapchain went out of date mid-resize: the frame is skipped and the next
+        // one draws. The scene images are offscreen and always resolve, so for them this is real.
         error.FailedToAcquireAttachment => return,
         else => return err,
     };
@@ -476,16 +405,14 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
 
     try cmd_buffer.bindPipeline(pipeline);
 
-    // One draw. With no texture-count limit there is nothing to split a batch on any more — the
-    // only bound is buffer capacity, and `grow` above has already ensured it fits.
+    // One draw however many textures: each quad carries its texture's global index.
     const quad_count = self.order.items.len;
     if (quad_count == 0) return;
 
-    // Through the command buffer, not the context: the quad buffer is dynamic, so it is one
-    // allocation per frame slot and only the recorder knows which slot is recording. The context
-    // path would write a slot an earlier frame may still be reading.
-    // A block, so the errdefer is disarmed once `endBufferWrite` succeeds: cancelling a write that
-    // is already closed is a stale-handle error the cancel path logs at `.err`.
+    // Through the command buffer, not the context: the buffer is one allocation per frame slot and
+    // only the recorder knows which is recording; the context would write a slot an earlier frame
+    // may still be reading. A block, so the errdefer is disarmed once `endBufferWrite` succeeds:
+    // cancelling a closed write is a stale-handle error the cancel path logs at `.err`.
     {
         const buffer_write = try cmd_buffer.beginBufferWrite(
             self.quads.handle,
@@ -497,8 +424,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
         const textures = self.draws.items(.texture);
         const normal_maps = self.draws.items(.normal_map);
 
-        // Resolved here rather than in `draw`, so only the quads that survived culling cost a lookup —
-        // and so `draw` stays free of device calls.
+        // Resolved here, not in `draw`, so only the quads that survived culling cost a lookup.
         for (self.order.items, 0..) |draw_index, slot| {
             const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
             // The flags take the top five bits; a table that large is not a real configuration.
@@ -512,8 +438,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
         try cmd_buffer.endBufferWrite(buffer_write);
     }
 
-    // The address of *this frame's* slot, resolved by the recorder exactly as the write above was.
-    // Pushed with the draw rather than bound, so nothing outlives the frame and nothing goes stale.
+    // The address of *this frame's* slot, resolved by the recorder as the write above was.
     const push_constants = PushConstants{
         .view_projection = @bitCast(ortho_camera.viewProjectionMatrix(target_size)),
         .quads = try cmd_buffer.gpuAddress(self.quads.handle),
@@ -532,8 +457,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
 /// corner shift — happens in the shader; this is only the per-quad half. A `null` texture index is a
 /// solid quad; a `null` normal index, a quad lit flat.
 fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQuad {
-    // `mat4` rather than re-deriving the linear part here, so this and every other consumer of the
-    // transform (the camera's inverse, the culling bound's tests) agree on one definition of it.
+    // `mat4`, not the linear part re-derived here, so every consumer of the transform agrees.
     const matrix = quad_data.transform.mat4();
     // The sub-rect, or the whole texture.
     const source = quad_data.source orelse math.Rectf{
@@ -575,8 +499,7 @@ fn beginRenderPass(self: *SpritePass, cmd_buffer: CommandBuffer, target: Target)
         .depth_stencil_attachment = if (target.depth) |depth| .{
             .target = depth,
         } else null,
-        // Nothing to declare: quads sample plain textures, never offscreen targets, so there is no
-        // layout transition for this pass to arrange.
+        // Quads sample textures, never offscreen targets, so there is no transition to arrange.
         .sampled_targets = &.{},
         .size = target.size,
     };
@@ -603,9 +526,7 @@ fn createPipeline(
         .entry_point = "main",
     };
 
-    // Both formats are the target's rather than being assumed: the pipeline's colour and depth formats
-    // have to match the pass's attachments. A scene resize keeps them, which is what keeps this
-    // pipeline valid across one.
+    // The target's formats, which a pipeline must match; a scene resize keeps them.
     const color_format = formats.color;
     const depth_format = formats.depth;
 
@@ -614,10 +535,8 @@ fn createPipeline(
         .layout = pipeline_layout,
         .color_formats = if (formats.lit) &color_formats else color_formats[0..1],
         .depth_format = depth_format,
-        // `.less_or_equal`, not the `.less` default. Quads are drawn farthest first, so a later
-        // quad at the *same* depth is meant to paint over the earlier one — painter's algorithm.
-        // Under `.less` it would be rejected instead, which is the common 2D case of co-planar
-        // sprites (everything at z = 0) silently occluding each other.
+        // `.less_or_equal`, not the `.less` default: drawn farthest first, a later quad at the
+        // *same* depth must paint over the earlier one, and `.less` would reject it.
         .depth_state = if (depth_format != null) .{ .compare_op = .less_or_equal } else null,
         // A sprite renderer: transparent texels have to composite against what is behind them.
         .blend = .alpha,
@@ -629,19 +548,15 @@ fn createPipeline(
     return gpu.createGraphicsPipeline(desc);
 }
 
-/// A renderer with no GPU behind it.
-///
-/// `draw`, `reset` and `computeDrawOrder` touch only the allocator and the recorded
-/// columns, so the whole ordering and culling policy is testable this way — `init` needs a device,
-/// which is otherwise the only way to get a `SpritePass`. Teardown is local for the same reason:
-/// `deinit` would try to destroy handles that were never created.
+/// A renderer with no GPU behind it: `draw`, `reset` and `computeDrawOrder` touch only the allocator
+/// and the columns, so the ordering and culling are testable this way. Torn down by
+/// `testRendererDeinit`, since `deinit` would destroy handles never created.
 fn testRenderer(allocator: std.mem.Allocator) SpritePass {
     var renderer: SpritePass = undefined;
     renderer.allocator = allocator;
     renderer.draws = .empty;
     renderer.order = .empty;
-    // What `render` reads before it asks for a command buffer. Without it `render` cannot be called
-    // at all, which is why the reset-on-every-path test used to stand in for it.
+    // What `render` reads before it asks for a command buffer.
     renderer.quads.capacity = 1024;
     return renderer;
 }
@@ -724,9 +639,8 @@ test "equal depths keep insertion order" {
     var renderer = testRenderer(std.testing.allocator);
     defer testRendererDeinit(&renderer);
 
-    // Enough elements, and ties interleaved with genuinely different depths, that an unstable sort
-    // actually reorders them — a handful of all-equal keys would be left alone by `pdq`'s insertion
-    // sort and prove nothing.
+    // Enough elements, ties interleaved with different depths, that an unstable sort reorders them —
+    // a handful of all-equal keys would be left alone by `pdq`'s insertion sort.
     const count = 96;
     for (0..count) |i| {
         try renderer.draw(testQuad(if (i % 2 == 0) @as(f32, 0.5) else @as(f32, 0.1)));
@@ -734,10 +648,8 @@ test "equal depths keep insertion order" {
 
     try testDrawOrder(&renderer, everything_visible);
 
-    // Stability is load-bearing, not incidental: everything at one z is the common 2D case, and an
-    // unstable sort would let tied quads swap between frames — flicker that is miserable to trace.
-    // Within each depth group the original indices must still ascend, which is what makes the order
-    // quads were handed to `draw` in the tie-breaker.
+    // Catches an unstable sort, which lets tied quads swap between frames: within each depth group
+    // the original indices still ascend.
     var previous: ?u32 = null;
     for (renderer.order.items[0 .. count / 2]) |index| {
         if (previous) |p| try std.testing.expect(index > p);
@@ -819,12 +731,8 @@ test "draws do not survive a frame that failed" {
     try renderer.draw(testQuad(0.5));
     try std.testing.expectEqual(@as(usize, 2), renderer.draws.len);
 
-    // Through `render` itself, on its *error* path, which is the whole point: the reset is a `defer`
-    // precisely so the early returns and the failures clear too. A draw that survived would be
-    // replayed by the next frame and then accumulate — a slow leak and a scene that never clears.
-    //
-    // The previous version of this test called `reset()` directly, so deleting `render`'s `defer`
-    // left it green. Verified by doing exactly that: all 68 tests passed.
+    // Through `render` itself, on its error path: catches a reset that is not a `defer`, which
+    // would let a failed frame's draws be drawn again by the next.
     const camera_for_test = OrthographicCamera.init(.{ .projection = .{ .fixed_scale = 1.0 } });
     try std.testing.expectError(
         error.NoActiveFrame,

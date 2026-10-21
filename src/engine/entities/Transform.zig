@@ -1,12 +1,9 @@
 //! Where an entity is, which way it turns and how large it is, relative to its parent — or to the
 //! world when it has none: the engine's standard placement component. `z` is depth — farther is
-//! larger, and `Renderer2D` draws farthest first. What a system places a component by is the world
-//! placement computed from it (`WorldTransform`), never this.
+//! larger, and `Renderer2D` draws farthest first. Components are placed by the world placement
+//! computed from it (`WorldTransform`, `scene.Hierarchy`), never by this.
 //!
 //! Applied scale, then rotation, then position, as any transform is.
-//!
-//! The standard component every system consumes (`entities`), so it sits below them: the renderer
-//! and physics read it, and neither owns it.
 
 const math = @import("math");
 
@@ -17,12 +14,8 @@ position: math.Vec3f,
 rotation: f32 = 0,
 /// Per axis, in the entity's own frame, multiplying what it draws and what it collides with: a
 /// sprite's size, a tilemap's cells, a body's collider (`physics.Collider.scaled`). Negative flips.
-///
-/// Added after files existed, so it defaults to `{1, 1}` and every file written before it loads
-/// unchanged. It used to be left out on purpose — "a sprite's size comes from its art and a
-/// collider's from its own shape" — and both halves still hold: the art's size is its
-/// `pixels_per_unit`, the shape's its own extents. Scale is the third thing, an authored choice
-/// about *this* entity, which an editor's scale handle has to have somewhere to write.
+/// On top of the art's own size (its atlas's `pixels_per_unit`) and the collider's own extents.
+/// A file without it loads at `{1, 1}`.
 scale: math.Vec2f = .{ .x = 1, .y = 1 },
 
 pub fn xy(self: Transform) math.Vec2f {

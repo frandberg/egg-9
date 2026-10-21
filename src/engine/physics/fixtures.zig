@@ -1,6 +1,5 @@
 //! What the physics tests build their worlds and shapes from: bodies by shape and kind in a world of
-//! `u32` users, and shapes placed for the narrow phase and the casts. One set, where five test files
-//! each wrote their own.
+//! `u32` users, and shapes placed for the narrow phase and the casts.
 
 const shapes = @import("shapes.zig");
 const physics = @import("physics.zig");

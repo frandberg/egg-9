@@ -25,18 +25,12 @@ pub fn RecordBuffer(comptime Record: type) type {
             gpu.destroyBuffer(self.handle);
         }
 
-        /// Room for at least `needed` records: nothing if it has it, else doubled until it does.
-        ///
-        /// Doubling rather than exact, so a frame that creeps upward does not stall on every frame. The
-        /// new buffer is built before the old one is destroyed, so a failure leaves the pass able to
-        /// draw at its previous capacity. Falls back to `needed` exactly if doubling would overflow a
-        /// `u32`, rather than wrapping — robustness, not a live bug: a wrap would loop forever or hand
-        /// back less than `capacity` claims, and an absurd size fails in the allocation where an
-        /// allocation failure belongs.
-        ///
-        /// Destroying the old buffer is safe only because `destroyBuffer` waits for the device: frames
-        /// may still be reading its slots. Nothing holds the old addresses, because a pass asks for the
-        /// address each frame.
+        /// Room for at least `needed` records: nothing if it has it, else doubled until it does, so a
+        /// count creeping upward does not stall every frame. Never shrinks. The new buffer is built
+        /// before the old one is destroyed, so a failure leaves the previous capacity. Where doubling
+        /// would overflow a `u32` it takes `needed` exactly, and an absurd size fails in the allocation.
+        // Destroying the old buffer is safe only because `destroyBuffer` waits for the device: frames
+        // may still be reading its slots. Nothing holds the old addresses; a pass asks each frame.
         pub fn reserve(self: *Self, gpu: Gpu.Context, needed: u32) !void {
             if (needed <= self.capacity) return;
             var next = self.capacity;

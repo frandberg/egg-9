@@ -1,20 +1,31 @@
+//! A 2D orthographic camera: a `Transform2D` placing the view in the world, and a `Projection`
+//! saying how much of the world a target of a given size shows. World units with y up; a target's
+//! pixels count from its top-left. A plain value, handed to whatever draws
+//! (`Renderer2D.render(frame, camera, output)`).
+//!
+//! Set the placement with `setTransform`, which keeps the matrices in step; to pan, read
+//! `transform()`, amend it and set it back.
+
 const math = @import("math");
 
 const Orthographic = @This();
 
-/// What `world_matrix`/`view_matrix` were derived from. Kept so a caller can read back and amend
-/// what it set — a pan is a change *to* the current transform — rather than shadowing its own copy.
+/// What `world_matrix` and `view_matrix` are derived from. Read it with `transform()`; set it with
+/// `setTransform`.
 transform_value: math.Transform2D,
+/// The camera's transform as a matrix: view space to world.
 world_matrix: math.Mat4f,
+/// The inverse of `world_matrix`: world to view space.
 view_matrix: math.Mat4f,
 projection: Projection,
 near: f32 = 0.0,
 far: f32 = 1.0,
 
-/// How the visible world extent follows the window.
+/// How the visible world extent follows the target's size.
 ///
-/// The three differ only in which quantity stays fixed as the window resizes, but that choice is
-/// visible to the player, so it belongs to the camera rather than being assumed.
+/// The three differ only in which quantity stays fixed as the target resizes. A player sees the
+/// difference — under a fitted axis, a wider window shows no more of the world — so `Desc.projection`
+/// has no default.
 pub const Projection = union(enum) {
     /// A world unit is always this many pixels. Resizing either axis reveals more or less world and
     /// never changes how large anything appears. What pixel art and tile maps want.
@@ -29,6 +40,7 @@ pub const Projection = union(enum) {
 
 pub const Desc = struct {
     projection: Projection,
+    /// The z range drawn, relative to the camera's own z: `near` maps to depth 0 and `far` to 1.
     near: f32 = 0.0,
     far: f32 = 1.0,
     transform: math.Transform2D = .identity,
@@ -48,6 +60,8 @@ pub fn init(desc: Desc) Orthographic {
     return camera;
 }
 
+/// Place the camera: `translation` is the world point at the view's centre, `rotation` turns the
+/// view, and a `scale` above 1 shows more of the world (zooms out).
 pub fn setTransform(self: *Orthographic, new_transform: math.Transform2D) void {
     self.transform_value = new_transform;
     self.world_matrix = new_transform.mat4();
@@ -91,8 +105,8 @@ pub fn visibleExtent(self: Orthographic, target_size: math.Size2Du) math.Size2Df
 
 /// Scale the view. A factor above 1 zooms *in* — things get larger and less world is visible.
 ///
-/// Which way the underlying scalar moves depends on the projection: more pixels per unit zooms in,
-/// but a smaller world extent also zooms in. Hiding that is the point of this being a method.
+/// Which way the projection's scalar moves depends on the variant: more pixels per unit zooms in,
+/// and so does a smaller fitted extent. This keeps the variant and moves the scalar the right way.
 pub fn zoomBy(self: *Orthographic, factor: f32) void {
     self.projection = switch (self.projection) {
         .fixed_scale => |pixels_per_unit| .{ .fixed_scale = pixels_per_unit * factor },
@@ -104,8 +118,8 @@ pub fn zoomBy(self: *Orthographic, factor: f32) void {
 /// The active projection's scalar, whichever variant it is.
 ///
 /// What it *means* depends on the variant — pixels per world unit for `fixed_scale`, world units of
-/// extent for the fitted pair — and so does which direction zooms in, which is why `zoomBy` exists
-/// rather than callers doing arithmetic on this. It is here for bounds, paired with `clampZoom`.
+/// extent for the fitted pair — and so does which direction zooms in, so zoom with `zoomBy` rather
+/// than arithmetic on this. It is for bounds, paired with `clampZoom`.
 pub fn zoomScalar(self: Orthographic) f32 {
     return switch (self.projection) {
         inline else => |value| value,
@@ -114,9 +128,7 @@ pub fn zoomScalar(self: Orthographic) f32 {
 
 /// Hold the projection's scalar within `[min, max]`, keeping the variant.
 ///
-/// The bounds are in the active variant's own units, for the reason above. Without this a caller
-/// clamping a zoom has to write `projection` directly and read the payload without checking the tag,
-/// which panics on any variant but the one it assumed.
+/// The bounds are in the active variant's own units, as `zoomScalar` reads them.
 pub fn clampZoom(self: *Orthographic, min: f32, max: f32) void {
     const clamped = @min(@max(self.zoomScalar(), min), max);
     self.projection = switch (self.projection) {
@@ -126,6 +138,7 @@ pub fn clampZoom(self: *Orthographic, min: f32, max: f32) void {
     };
 }
 
+/// View space to clip space on a target of this size, y negated so world +y is up on screen.
 pub fn projectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4f {
     const extent = self.visibleExtent(target_size);
     const half_width = extent.width * 0.5;
@@ -141,21 +154,18 @@ pub fn projectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4
     );
 }
 
-/// The world-space bounds of everything this camera can see on a target of this size.
-///
-/// Derived from `world_matrix` rather than from `visibleExtent` alone, because the camera's own
-/// scale lives in the transform and `visibleExtent` knows nothing about it. The linear part maps the
-/// view-space box to world, so taking its absolute value gives the world half-extents.
+/// The world-space box around everything this camera shows on a target of this size, the camera's
+/// own scale and rotation included.
 ///
 /// **Conservative under rotation**: a rotated camera sees a rotated rectangle and this is its
-/// axis-aligned bound, so it reports more than is visible. That is the only safe direction for the
-/// caller this exists for — culling may never drop something visible, while keeping something
-/// invisible costs one quad's write.
+/// axis-aligned bound, so it reports more than is visible, never less — culling by it never drops
+/// something on screen.
 pub fn worldBounds(self: Orthographic, target_size: math.Size2Du) math.AABB2f {
     const extent = self.visibleExtent(target_size);
     const half_width = extent.width * 0.5;
     const half_height = extent.height * 0.5;
 
+    // The linear part maps the view-space box to world; its absolute value gives the half-extents.
     const half_x = @abs(self.world_matrix[0][0]) * half_width + @abs(self.world_matrix[1][0]) * half_height;
     const half_y = @abs(self.world_matrix[0][1]) * half_width + @abs(self.world_matrix[1][1]) * half_height;
 
@@ -171,15 +181,10 @@ pub fn worldBounds(self: Orthographic, target_size: math.Size2Du) math.AABB2f {
 /// The camera's NDC → world map on a target of `target_size`, as an affine:
 /// `world = origin + ndc.x · x + ndc.y · y`, NDC `(-1, -1)` the target's top-left.
 ///
-/// The inverse of `viewProjectionMatrix` for points on the camera's plane, written out rather than
-/// by inverting the matrix: NDC → view space (undoing the projection's Y negation, so world +y stays
-/// up) → world through `world_matrix`, which carries the camera's own rotation and scale. An affine
-/// so it can be taken once and applied many times — a background shader does two multiply-adds a
-/// pixel with it. `origin` is the camera's position.
-///
-/// **The camera's, not a pass's — a move.** It was `BackgroundPass.ndcToWorld`, whose comment called
-/// it "the same steps as `pixelToWorld`": the camera's inverse written a second time where it was
-/// first needed. `pixelToWorld` is built on it now (root `CLAUDE.md`, Structure).
+/// The inverse of `viewProjectionMatrix` for points on the camera's plane: NDC → view space
+/// (undoing the projection's Y negation) → world through `world_matrix`, with the camera's own
+/// rotation and scale. Taken once and applied per point — a shader can apply it per pixel with two
+/// multiply-adds. `origin` is the camera's position. `pixelToWorld` is built on it.
 pub fn ndcToWorld(self: Orthographic, target_size: math.Size2Du) NdcToWorld {
     const extent = self.visibleExtent(target_size);
     const half_width = extent.width * 0.5;
@@ -193,6 +198,7 @@ pub fn ndcToWorld(self: Orthographic, target_size: math.Size2Du) NdcToWorld {
     };
 }
 
+/// An affine map from NDC to the world: `world = origin + ndc.x · x + ndc.y · y`.
 pub const NdcToWorld = struct {
     x: math.Vec2f,
     y: math.Vec2f,
@@ -218,10 +224,9 @@ pub fn pixelToWorld(self: Orthographic, pixel: math.Vec2f, target_size: math.Siz
     return self.ndcToWorld(target_size).apply(.{ .x = pixel.x / width * 2.0 - 1.0, .y = pixel.y / height * 2.0 - 1.0 });
 }
 
-/// The pixel `world` lands on, on a target of `target_size` — the inverse of `pixelToWorld`, kept as
-/// a pair so neither caller re-derives the other's half. Through `viewProjectionMatrix` itself, so it
-/// agrees with where the shader actually draws. For overlays drawn in pixels over the scene: an
-/// editor's selection outline, a debug label.
+/// The pixel `world` lands on, on a target of `target_size` — the inverse of `pixelToWorld`. Through
+/// `viewProjectionMatrix` itself, so it agrees with where the shader draws. For overlays drawn in
+/// pixels over the scene: a selection outline, a debug label.
 pub fn worldToPixel(self: Orthographic, world: math.Vec2f, target_size: math.Size2Du) math.Vec2f {
     const clip = math.Matrix.mulVecAffine(self.viewProjectionMatrix(target_size), math.Vec3f{ .x = world.x, .y = world.y, .z = 0 });
     return .{
@@ -230,6 +235,7 @@ pub fn worldToPixel(self: Orthographic, world: math.Vec2f, target_size: math.Siz
     };
 }
 
+/// World to clip space on a target of this size — what the renderer's shaders project with.
 pub fn viewProjectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4f {
     return math.Matrix.mulMat(self.projectionMatrix(target_size), self.view_matrix);
 }
@@ -383,8 +389,7 @@ test "the camera reports back the transform it was given" {
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100.0 } });
     try std.testing.expectEqual(@as(f32, 0.0), camera.transform().translation.x);
 
-    // A pan is a change *to* the current transform, which is the whole reason this is readable: a
-    // caller panning used to keep its own shadow copy and push the entire thing back in.
+    // A pan amends the current transform, so it must read back exactly what was set.
     var panned = camera.transform();
     panned.translation.x += 3.0;
     panned.translation.y -= 1.5;
@@ -412,8 +417,8 @@ test "clampZoom holds the scalar in range without naming the variant" {
     camera.clampZoom(10.0, 400.0);
     try std.testing.expectEqual(@as(f32, 250.0), camera.zoomScalar());
 
-    // The variant survives, and a fitted projection clamps through the same call — the case that
-    // used to panic, because clamping meant reading `.fixed_scale` off the union unchecked.
+    // The variant survives, and a fitted projection clamps through the same call, with no
+    // `.fixed_scale` read off the union.
     var fitted = Orthographic.init(.{ .projection = .{ .fit_height = 2.0 } });
     fitted.clampZoom(4.0, 16.0);
     try std.testing.expectEqual(@as(f32, 4.0), fitted.zoomScalar());

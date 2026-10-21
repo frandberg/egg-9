@@ -87,8 +87,8 @@ pub fn remapEntityUuids(comptime T: type, value: *T, renamed: *const std.AutoHas
 
 /// A starting value for a component added or a variant switched to: each struct field's own default
 /// where it declares one, the first variant of a union, `null`, and zero for the rest — an empty
-/// string, 0.0, `false`. `std.mem.zeroes` refuses a tagged union, which is the common case: turning on
-/// an optional collider produces one.
+/// string, 0.0, `false`. Not `std.mem.zeroes`, which refuses a tagged union, and a component often
+/// holds one (a collider's shape).
 pub fn defaultValue(comptime T: type) T {
     switch (@typeInfo(T)) {
         .@"struct" => |info| {

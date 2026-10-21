@@ -1,10 +1,10 @@
 //! Scenes, as an app uses them: entities holding the engine's components and nothing else
-//! (`Components`), a tagged entity findable by its tag. An app loads a `Scene`, queries it and builds
+//! (`Components`), each found by its tag. An app loads a `Scene` (`loadAsset`), queries it and builds
 //! its live world from it; an editor edits it.
 //!
-//! **What a scene holds is this; how it is stored and saved is `engine.entities`** —
-//! `entities.Store(Components)`, generic so its rules are tested on component sets of their own, and
-//! below the systems. This is the one set the engine fixes on top of it.
+//! How a scene is stored and saved is `engine.entities` (`entities.Store(Components)`). What is here
+//! is the component set and the rules a whole scene keeps: every entity tagged and placed, parents
+//! that name entities of the scene, prefab instances made whole.
 
 const entities = @import("../entities/entities.zig");
 const tags = @import("tags.zig");

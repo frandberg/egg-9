@@ -13,47 +13,31 @@ pub const Pair = struct {
     }
 };
 
-/// Sort-and-sweep over the bodies' bounds, carrying the sort order from one call to the next.
+/// Sort-and-sweep over the bodies' bounds on x, carrying the sort order from one call to the next
+/// (`src/engine/CLAUDE.md`, the broad phase).
 ///
-/// **Why sort-and-sweep, not a spatial hash or a tree.** Sorting by `min.x` and sweeping forward
-/// until a box starts past the current one's `max.x` finds every x-overlap in `O(n log n + k)` with
-/// no tuning: a hash needs a cell size that is wrong for any world mixing large and small bodies. It
-/// degrades when many bodies share an x-range (a tall column), which is when a second axis or a tree
-/// becomes worth it.
-///
-/// **Temporal coherence is where the time goes, not arithmetic.** Measured at 16k moving bodies, the
-/// stateless version spent 33% of `World.findContacts` in a full indirect sort of the bodies, 29% in a
-/// sweep that dereferenced through an index array for every candidate, and 23% comparison-sorting the
-/// pairs — 85% in sorting and memory traffic, where SIMD on the shape tests had nothing to win (see
-/// `src/engine/CLAUDE.md`). So:
-///
-/// - the order is **kept between calls** and repaired with an insertion sort, which is near-linear on
-///   nearly-sorted data — and bodies barely move between frames. It gives up and does a full sort
-///   after `16 × n` element moves, so a frame where everything teleports costs a full sort, not a
-///   quadratic one;
-/// - keys and slots sort **together, contiguously**, so the sort never chases an index into `bounds`
-///   per comparison. The sweep, by contrast, *does* read `bounds` through each entry's slot — and that
-///   measured 3x faster than sweeping copies of the bounds laid out in sorted order (970 µs against
-///   3,037 µs at 16k bodies). The mechanism was not established; it was not aliasing (hoisting every
-///   slice out of the loop changed nothing). Measure before "fixing" it into the obvious layout;
-/// - pairs come out ordered by **counting sort on `a`** plus an insertion pass over the tiny per-`a`
-///   runs, instead of a comparison sort.
+/// - The order is **kept between calls** and repaired with an insertion sort, near-linear on the
+///   nearly sorted order bodies that barely move leave. It gives up after `16 × n` element moves and
+///   does a full sort, so a frame where everything teleports costs a sort, not a quadratic.
+/// - Keys and slots sort **together, contiguously**, so the sort never chases an index into `bounds`
+///   per comparison. The sweep reads `bounds` through each entry's slot, which is the faster layout:
+///   copying the bounds into sorted order first is slower. Measure before changing it.
+/// - Pairs come out ordered by **counting sort on `a`** plus an insertion pass over the tiny per-`a`
+///   runs, not a comparison sort.
 ///
 /// **The carried order is only a hint, so it can never be wrong.** It is a permutation of the slots
 /// `0..n-1`, and every key is recomputed from the current `bounds` before sorting, so whatever bodies
 /// the slots now hold — after moves, or after a remove and an add that shifted every index — the sort
-/// still produces the true order. A stale hint costs insertion moves (bounded by the fallback), never
-/// a wrong pair. The one requirement is that the permutation covers exactly `0..n-1`, which holds
-/// while the count is unchanged; a different count rebuilds it. An earlier draft had the world call
-/// an `invalidate` on every add and remove; removing it broke no test, which is how it was found to be
-/// unnecessary.
+/// still produces the true order. A stale hint costs insertion moves, never a wrong pair, and needs
+/// no invalidation on add or remove. The one requirement is that the permutation covers exactly
+/// `0..n-1`, which holds while the count is unchanged; a different count rebuilds it.
 ///
-/// **Deterministic by construction.** Pairs are emitted sorted by `(a, b)` slot, whatever the sweep
-/// order — so the same bodies give the same pairs in the same order however they are arranged in
-/// space, and whether the order was carried or rebuilt.
+/// **Deterministic.** Pairs are emitted sorted by `(a, b)` slot, whatever the sweep order — the same
+/// bodies give the same pairs in the same order however they are arranged in space, and whether the
+/// order was carried or rebuilt.
 ///
-/// Inclusive on touching edges, like `AABB2.overlaps`: the broad phase must never drop a pair the
-/// narrow phase would accept, and the narrow phase makes the strict call.
+/// Inclusive on touching edges, like `AABB2.overlaps`: the broad phase never drops a pair the narrow
+/// phase would accept, and the narrow phase makes the strict call.
 pub const SweepAndPrune = struct {
     /// Slots sorted by `min.x`, with the key beside each so the sort compares contiguous memory.
     entries: std.ArrayList(Entry) = .empty,
@@ -243,8 +227,8 @@ test "a carried order gives the same pairs as a fresh sort, frame after frame" {
 }
 
 test "a frame where everything teleports still finds every pair" {
-    // Far past the insertion sort's budget: it must give up and fall back to a full sort rather than
-    // either running quadratically or leaving the order half-repaired.
+    // Far past the insertion sort's budget: fails if giving up leaves the order half-repaired or loses
+    // the element being moved.
     const allocator = std.testing.allocator;
     var prng: std.Random.DefaultPrng = .init(0x7e1e);
     const random = prng.random();

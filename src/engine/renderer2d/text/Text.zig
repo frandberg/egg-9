@@ -1,6 +1,6 @@
 //! The engine's text component: what an authored entity writes, in which font, how large. Where it is
-//! written, turned and scaled comes from the entity's world placement (`entities.WorldTransform`), whose position is the first
-//! line's baseline at the alignment's anchor.
+//! written, turned and scaled comes from the entity's world placement (`entities.WorldTransform`),
+//! whose position is the first line's baseline at the alignment's anchor.
 
 const math = @import("math");
 const asset = @import("asset");
@@ -11,7 +11,7 @@ const Placement = @import("quads.zig").Placement;
 
 font: asset.FontHandle,
 /// Inline, as every authored string is, so the component stays a plain value; `\n` breaks a line.
-/// Longer text — dialogue, anything translated — belongs in an asset of its own (`src/engine/CLAUDE.md`).
+/// Longer than 128 bytes is `error.CapacityExceeded` on load.
 string: utils.BoundedString(128),
 /// The em's height in world units: how large the text is, whatever its font was baked at.
 size: f32 = 1,

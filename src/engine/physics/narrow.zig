@@ -13,17 +13,16 @@ const scale = math.Vector.mulScalar;
 /// How two shapes overlap.
 ///
 /// `normal` is a unit vector pointing **from the first shape toward the second**, and `depth` is how
-/// far the second must move along it (or the first against it) to separate them. That is what a
-/// response needs — push apart by `depth` along `normal` — so detection computes it now, though
-/// nothing in the engine resolves contacts yet.
+/// far the second must move along it (or the first against it) to separate them: push apart by
+/// `depth` along `normal`.
 pub const Manifold = struct {
     normal: Vec2f,
     depth: f32,
 };
 
 /// Overlap of `a` and `b`, or `null` if they are apart. **Shapes that only touch do not overlap**: a
-/// contact needs positive depth, so two boxes resting edge to edge report nothing — what a resting
-/// stack wants, and the only answer that does not flicker with float noise at exactly zero.
+/// contact needs positive depth, so two boxes resting edge to edge report nothing, and nothing
+/// flickers with float noise at exactly zero.
 pub fn collide(a: Placed, b: Placed) ?Manifold {
     return measureSeparation(a, b, 0);
 }
@@ -45,15 +44,12 @@ pub fn measureSeparation(a: Placed, b: Placed, margin: f32) ?Manifold {
 /// face — one flush against a neighbouring static box — which a contact normal must not come from.
 pub const Faces = u4;
 
-/// `measureSeparation`, never reporting a contact through an internal face of either box. See `Faces` and
+/// `measureSeparation`, never reporting a contact through an internal face of either box, so a crate
+/// sliding over the seam between two tiles is not stopped by the next tile's side. See `Faces` and
 /// `World`'s internal-face pass.
 ///
-/// **Why.** A floor of separate tiles is one surface to whatever slides on it, but each tile is a box
-/// with side faces. A crate whose corner sits exactly at a seam is, to the next tile, touching its
-/// side face — so the separating axis can come out *horizontal*, and the crate stops dead against a
-/// wall that is not there. These are ghost collisions; culling the faces two tiles share leaves only
-/// the real surface. If every candidate face is internal — a body buried inside a solid block of
-/// tiles — the unculled answer stands, so something always pushes it out.
+/// If every candidate face is internal — a body buried inside a solid block of tiles — the unculled
+/// answer stands, so something always pushes it out.
 pub fn measureSeparationCulled(a: Placed, b: Placed, margin: f32, internal_a: Faces, internal_b: Faces) ?Manifold {
     return switch (a) {
         .circle => |ca| switch (b) {

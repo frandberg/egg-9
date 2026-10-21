@@ -1,16 +1,9 @@
 //! What an authored entity may hold: the engine's components, and no others. An entity is a uuid
 //! plus at most one of each; a scene file is these, by these names, and nothing an app defines.
 //!
-//! **The set is the engine's — a reversal.** A game declared its own (`pub const Components`, the
-//! engine's components beside its `Role` and `Spin`), so no tool could read a scene without the game's
-//! code, and the editor carried a per-game contract to find the engine's components among the game's.
-//! Now a scene says what is there and the app says what it means: a coin is a transform, a sprite and
-//! a body, and what touching it does is game code, which finds its coins by tag or by prefab
-//! (`asset_names.<scene>_entities`). See `docs/design/closed-scene-format.md`.
-//!
-//! **Each component is still its consuming system's** (root `CLAUDE.md`, Structure); this file only
-//! names them together, which is why it sits above every system rather than in `entities/`, below the
-//! renderer that imports it.
+//! A scene says what is there and the app says what it means: a coin is a transform, a sprite and a
+//! body, and what touching it does is game code, which finds its coins by tag
+//! (`asset_names.<scene>_entities`) or as a prefab's instances (`findInstances`).
 //!
 //! Field order is the order components are written in a file, so it is the file's diff order too.
 
@@ -49,7 +42,7 @@ tilemap: tilemaps.Tilemap,
 tilemap_collider: physics.tilemap.TilemapCollider,
 /// Words it writes, in a font, placed by the transform: its position is the first line's baseline.
 text: texts.Text,
-/// A point light at its position.
+/// A light at its position — a point light, the one kind there is (`Light.kind`).
 light: lights.Light,
 /// How the scene is lit and its light reaches the screen. One per scene: the first is used.
 environment: lights.Environment,

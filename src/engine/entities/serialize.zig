@@ -1,5 +1,4 @@
-//! The reflective half of scene files: an app's authored entity type to JSON and back, walked at
-//! compile time.
+//! The reflective half of scene files: a component set to JSON and back, walked at compile time.
 //!
 //! What each type becomes:
 //!
@@ -16,38 +15,20 @@
 //! | `BoundedString(N)` | a string of at most N bytes, which must be valid UTF-8 |
 //! | `BoundedArray(T, N)` | an array of its `len` items, each walked as `T` |
 //!
-//! Anything else — untagged unions, non-exhaustive enums, tuples, a type with only one of the two JSON
-//! hooks — is a **compile error naming the field's path**, not a silent skip.
+//! Anything else is a **compile error naming the field's path**, raised where `Store(Components)` is
+//! made: pointers and slices (the sentence says what to use instead), untagged unions, non-exhaustive
+//! enums, tuples, a type with only one of the two JSON hooks, and any type declaring
+//! `pub const live_only` — a sentence saying why it cannot be saved. `SlotHandle` and `DistinctInt`
+//! declare it, so no live entity, body, GPU or window handle reaches a file; an app may mark its own
+//! types the same way. `unsupportedReason` is the one statement of these rules, which the writer and
+//! the reader repeat for a type that skipped it (`src/engine/CLAUDE.md`, entities).
 //!
-//! **Every rule is one walk, `unsupportedReason`, run when `Scene(Components)` is made** — not at the
-//! first `save`, and not as compile errors scattered through the writer and the reader, which is what
-//! they were: a component that could never be saved compiled until something saved it, and no rule
-//! could be unit-tested, since a test cannot expect a compile error. The walk returns the sentence
-//! instead, so each rule has a test that fails without it, and the writer and the reader reach the
-//! same sentence if they are ever handed a type that skipped it.
+//! **Fields are matched by name**, so a component can change under existing files: a field the file
+//! lacks takes its default (or fails with `error.MissingField` if it has none), and a field the type
+//! no longer has is ignored. A union variant the type no longer has is `error.InvalidEnumTag`.
 //!
-//! **Pointers and slices are rejected for good, not pending.** A pointer is an address, which means
-//! nothing on disk; references to entities and assets already have types that serialize. A slice
-//! would give an entity owned memory — copying it would make two owners of the same bytes — so a
-//! string or a list is a `BoundedString`/`BoundedArray` stored inline instead. In-play state — caches,
-//! pointers into a system's own objects — has no place here at all: it belongs in the app's live
-//! entity type, which the engine never sees.
-//!
-//! **A live handle is rejected too, by its own declaration**: a type with `pub const live_only` — a
-//! sentence saying why — cannot be saved, whatever else it is. `SlotHandle` declares it (live entities,
-//! physics bodies) and so does `DistinctInt` (every GPU and window handle), and an app may mark its
-//! own types the same way. Without it a handle would serialize silently as `{ index, generation }` —
-//! exactly the authored/live mix-up the two kinds of reference exist to prevent. It used to be one
-//! type compared by identity (`T == EntityHandle`), which made the serializer import the entity store
-//! and let every other handle through.
-//!
-//! **Fields are matched by name**, which is what lets an app's entity type evolve under existing
-//! files: a field the file lacks takes its default (or fails with `error.MissingField` if it has
-//! none), and a field the type no longer has is ignored.
-//!
-//! **References are uuids, and resolving them is the app's job.** Nothing here translates or checks
-//! them: a uuid is written and read as itself, and whether it names an entity that exists is found out
-//! when the app builds its live world from the scene.
+//! **References are uuids, written and read as themselves.** Nothing here checks them; whether one
+//! names an entity is the app's question when it builds its live world.
 
 const std = @import("std");
 const utils = @import("utils");

@@ -1,8 +1,5 @@
 //! Scene files end to end: authored entities into a string through `save`, and back through `load`.
 //! Plus the pattern an app uses to build its live world from a loaded scene.
-//!
-//! Their own file rather than beside the code, per the root `CLAUDE.md`'s placement rule: these use
-//! nothing private, and each one exercises the container, the walkers and the file format at once.
 
 const std = @import("std");
 const math = @import("math");
@@ -283,8 +280,8 @@ test "after a save and a parse, entities are walked in uuid order whatever order
     for ([_]u8{ 3, 1, 4, 2 }) |n| try authored.put(uuid(n), .{ .health = .{ .hp = n } });
 
     // What an app building its live world walks — and live entities made in that order break depth
-    // ties in that order. An editor playing its in-memory scene must hand over this order, the one a
-    // standalone run loads, or two sprites at one depth swap between play and the shipped app.
+    // ties in that order, so a scene in memory and the same scene loaded from its file must agree,
+    // or two sprites at one depth stack differently in each.
     const written = try saveToString(Small, &authored);
     defer testing.allocator.free(written);
     var reloaded = try loadFromString(Small, written);
@@ -422,7 +419,7 @@ test "a missing field with no default fails, and says which component and field"
     try testing.expectEqualStrings("components.stats.kept", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(3)));
 
-    // What `Store.loadAsset` logs, so a failure in a real file reads as a location rather than a bare
+    // What `scene.loadAsset` logs, so a failure in a real file reads as a location rather than a bare
     // error name.
     var line: [128]u8 = undefined;
     try testing.expectEqualStrings(
@@ -449,7 +446,7 @@ test "a uuid that appears twice in a file fails" {
 test "something that is not a scene file of this version is rejected by name" {
     try testing.expectError(error.NotASceneFile, loadFromString(Evolving, "{\"format\":\"egg9.registry\",\"version\":2,\"entities\":[]}"));
     try testing.expectError(error.NotASceneFile, loadFromString(Evolving, "[]"));
-    // Version 1 held a fat struct per entity under `"data"`; there is no reading it as components.
+    // A version-1 file holds a fat struct per entity under `"data"`; it is not read as components.
     try testing.expectError(error.UnsupportedSceneVersion, loadFromString(Evolving, "{\"format\":\"egg9.scene\",\"version\":1,\"entities\":[]}"));
     try testing.expectError(error.MissingField, loadFromString(Evolving,
         \\{"format":"egg9.scene","version":2,"entities":[{"uuid":"00000000-0000-4000-8000-000000000001","data":{}}]}

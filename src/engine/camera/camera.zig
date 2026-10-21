@@ -1,7 +1,11 @@
+//! Cameras: `Orthographic`, the view whatever draws is handed, and two opt-in controllers that
+//! move one. A camera holds no GPU resources and records nothing.
+
+/// A 2D orthographic camera: where the view is in the world, and how much of it a target shows.
 pub const Orthographic = @import("Orthographic.zig");
-/// An opt-in pan-and-zoom controller for `Orthographic`. See its header for why it is not part of
-/// the camera.
+/// A pan-and-zoom controller for `Orthographic`: held keys pan, the scroll wheel zooms, a drag
+/// carries the world with the cursor.
 pub const PanZoom = @import("PanZoom.zig");
-/// An opt-in follow controller for `Orthographic`: dead zone, frame-rate-independent smoothing and
-/// level bounds. What a side-on game's camera wants.
+/// A follow controller for `Orthographic`: a dead zone, frame-rate-independent smoothing and level
+/// bounds — a side-on game's camera.
 pub const Follow = @import("Follow.zig");

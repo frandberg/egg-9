@@ -1,16 +1,17 @@
-//! The engine's surface (root `CLAUDE.md`, Structure: a namespace mirrors the tree). Three kinds of
-//! entry and nothing else:
+//! egg-9, the engine: what a game builds with. An app imports this module for its systems and the
+//! `application` module for what it is (an app's declaration, its context, the callbacks a host
+//! calls).
 //!
-//! - **the lower modules an app uses** — `math` and `utils` forwarded whole, and the part of `asset`
-//!   an app reads, curated (below) — so an app imports `egg-9` alone;
+//! The namespace mirrors the tree, and each thing has one spelling:
+//!
+//! - **the lower modules an app uses** — `math` (vectors, `Transform2D`, `Color`, `Grid`) and `utils`
+//!   forwarded whole, and the part of `asset` an app reads — so an app imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`;
-//! - **one entry per engine system**, each its directory's namespace or the one type it exists for —
-//!   `AssetSet`, `camera`, `renderer2d`, `entities`, `scene`, `physics`.
+//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `entities`, `scene`,
+//!   `physics`.
 //!
-//! One spelling per thing: a colour is `math.Color`, a frame `rendering.Frame`, a live-entity map
-//! `utils.SlotMap`. The root used to restate those flat beside their namespaces, and carried
-//! `debug_draw` and `time` as loose files of its own.
+//! A colour is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
 
 const Core = @import("core");
 const asset_module = @import("asset");
@@ -21,12 +22,8 @@ pub const math = @import("math");
 /// `time.seconds` for per-second rates. See `src/utils/`.
 pub const utils = @import("utils");
 /// The asset vocabulary an app uses: handles, kinds and the formats it reads — atlas layouts,
-/// tilemaps, font layouts, the shader and texture metadata.
-///
-/// No `Manager` and no `Config`, deliberately: the loader is a *runtime* service, reached through
-/// `Context.assets`, not something an app constructs. See `src/runtime/asset_manager/`. No `Registry` or
-/// `Manifest` either: those are the authoring and install formats, which a tool — the editor's
-/// registry index, `asset_registry` — reads from the `asset` module itself.
+/// tilemaps, font layouts, the shader and texture metadata. Assets are loaded through the `Assets`
+/// service an app is handed (`Context.assets`); an app never constructs a loader.
 pub const asset = struct {
     pub const Kind = asset_module.Kind;
     pub const Handle = asset_module.Handle;
@@ -50,18 +47,17 @@ pub const asset = struct {
 };
 
 pub const WindowSystem = Core.WindowSystem;
-/// The polled input state an app's `onUpdate` is handed. Exported
-/// because engine APIs take it (`camera.PanZoom.update`) and an app passing it to its own functions
-/// has to name it.
+/// The polled input state an app's `onUpdate` is handed, and what engine APIs that read input take
+/// (`camera.PanZoom.update`).
 pub const Input = Core.Input;
 /// The fold from window events to an `Input` — what `application.Hosted` keeps for the app it runs.
 pub const InputState = Core.InputState;
 pub const Gpu = Core.Gpu;
 /// Frame-scoped recording: `Frame`, `CommandBuffer`, `RenderPass`, `RenderTarget`.
 pub const rendering = Core.rendering;
-/// The asset service an app is handed (`Context.assets`). An interface, so a host can hand what it runs
-/// one over its own — the editor serves the tilemaps it is painting and the scene it is editing this
-/// way. A loaded atlas is `Assets.Atlas`, a texture `Assets.Texture`.
+/// The asset service an app is handed (`Context.assets`): counted loads and unloads, and the loaded
+/// assets themselves — an atlas is `Assets.Atlas`, a texture `Assets.Texture`. An interface, so a host
+/// may hand what it runs one over its own.
 pub const Assets = Core.Assets;
 /// Each interface's one error set, across a binary boundary: what an implementation narrows onto
 /// (`implement`, `narrowing`) — a host serving what it runs its own `Assets`, its own canvas.
@@ -71,12 +67,9 @@ pub const boundary = Core.boundary;
 /// `assets/AssetSet.zig`.
 pub const AssetSet = @import("assets/AssetSet.zig");
 pub const camera = @import("camera/camera.zig");
-/// The 2D renderer and the components it draws (root `CLAUDE.md`, Structure: a component lives under
-/// the system that consumes it). Its passes, scene images and shaders are private; see `renderer2d/`.
-///
-/// Grouped here rather than in a namespace file inside the directory, as `camera/camera.zig` is: that
-/// file would be `renderer2d.zig` beside `Renderer2D.zig`, which a case-insensitive disk takes for the
-/// same file.
+// Grouped here, not in a namespace file in the directory: `renderer2d.zig` beside `Renderer2D.zig`
+// is one file on a case-insensitive disk.
+/// The 2D renderer and the components it draws: sprites, tilemaps, text and lights.
 pub const renderer2d = struct {
     /// The renderer: background layers, then depth-sorted sprites, into scene images it owns; lit,
     /// bloomed and tonemapped onto whatever output `render` is handed; a screen layer over that.
@@ -98,23 +91,19 @@ pub const renderer2d = struct {
 };
 /// Authored entities and how they are stored and saved: uuid-keyed components in a JSON format,
 /// generic over the component set, with the components every system consumes, `Transform` and `Tag`.
-/// The machinery under `scene`; see `entities/entities.zig` for the authored/live split.
+/// The storage under `scene`.
 pub const entities = @import("entities/entities.zig");
-/// Scenes as an app uses them: the engine's components and nothing else (`scene.Scene`), a tagged
-/// entity findable by its tag. Above every system, since its component set names each one's components.
+/// Scenes as an app uses them: `scene.Scene` holds the engine's components and nothing else, each
+/// entity found by its tag; loading one, resolving its prefab instances, and its hierarchy.
 pub const scene = @import("scene/scene.zig");
-/// 2D collision: colliders, a `World` of bodies, the contacts between them, and the components it
-/// consumes — `BodyDesc`, `tilemap.TilemapCollider`.
+/// 2D physics: colliders, a `World` of bodies, their contacts, dynamics and casts, and the components
+/// it consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
 
 test {
-    // Zig collects tests only from files the root pulls in — without this the binary builds,
-    // reports success and runs nothing. See `src/assets/root.zig`, which carries the same block.
-    //
-    // Every file under `src/engine/`, whether it has tests today or not: naming only the ones that do
-    // is how a later test silently runs nowhere. A directory with a namespace file of its own
-    // (`entities/`, `scene/`, `physics/`, `renderer2d/sprite/`, `renderer2d/tilemap/`, `renderer2d/text/`,
-    // `renderer2d/light/`) names its files in that file's test block, and is reached through it.
+    // Zig collects tests only from files the root pulls in for analysis; without this block the
+    // binary builds, reports success and runs nothing. It names every file, tests or not, so a test
+    // written later runs. A directory with a namespace file names its own files in that file's block.
     _ = @import("renderer2d/Renderer2D.zig");
     _ = @import("renderer2d/SpritePass.zig");
     _ = @import("renderer2d/BackgroundPass.zig");

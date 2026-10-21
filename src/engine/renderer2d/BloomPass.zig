@@ -1,11 +1,8 @@
 //! Bloom: light brighter than a threshold spilling into its surroundings. A dual filter — the scene
 //! downsampled into a chain of half-size images, its first level keeping only what is above the
 //! threshold, then each level added back into the one above it, blurred as it is enlarged. The post
-//! pass adds level 0 to the scene before exposure and the tonemap.
-//!
-//! **A chain, not one wide blur.** Each halving doubles how far a tap reaches for the same cost, so a
-//! glow wide enough to read costs a few passes over ever smaller images, where one blur that wide would
-//! sample hundreds of texels a pixel.
+//! pass adds level 0 to the scene before exposure and the tonemap. A chain rather than one wide blur:
+//! each halving doubles how far a tap reaches for the same cost.
 
 const std = @import("std");
 const math = @import("math");

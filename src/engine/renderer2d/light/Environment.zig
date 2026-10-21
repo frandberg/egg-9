@@ -3,9 +3,9 @@
 //! finds the first), so whatever shows the scene lights it alike; an app hands it to its renderer
 //! (`Renderer2D.environment`).
 //!
-//! **Everything off by default, and off is exact.** No ambient means unlit, the way every scene drew
-//! before lighting; exposure 1 and `.none` leave the scene's colour as it was. A scene with no
-//! environment draws exactly as it did.
+//! **Everything off by default, and off is exact.** No ambient means unlit — no light pass, lights
+//! ignored; exposure 1 and `.none` leave the scene's colour as it was. A scene with no environment
+//! draws exactly as this default does.
 
 const math = @import("math");
 

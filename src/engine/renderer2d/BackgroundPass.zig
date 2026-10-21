@@ -12,17 +12,10 @@ const fullscreen = @import("fullscreen.zig");
 
 const BackgroundPass = @This();
 
-/// Tiled, parallax-scrolled layers behind the scene, and the scene's clear.
-///
-/// **Not quads.** A background repeats without end and moves at a fraction of the camera's speed;
-/// a quad sits at one place in the world. Doing it with sprites means a quad large enough for any
-/// zoom, or copies placed and re-placed to keep up with the camera, and in both cases a sampler that
-/// repeats — which `SpritePass`'s cannot, since clamping is what keeps sprite edges clean. So each
-/// layer is a full-screen triangle whose fragment shader maps the pixel back to the world and from
-/// there into the layer's tiles.
-///
-/// Immediate, like `SpritePass`: `draw` records a layer, `render` draws them in the order
-/// recorded — back first — and forgets them.
+/// Tiled, parallax-scrolled layers behind the scene, and the scene's clear. Each layer is a
+/// full-screen triangle whose fragment shader maps the pixel back to the world and into the layer's
+/// tiles (`src/engine/CLAUDE.md`, the background pass). Immediate, like `SpritePass`: `draw` records a
+/// layer, `render` draws them in the order recorded — back first — and forgets them.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 /// `Desc.clear_color`.
@@ -45,23 +38,25 @@ pub const Desc = struct {
     clear_color: ?rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
 };
 
-/// One background layer: a texture repeated across the world on a grid of `tile_size`.
+/// One background layer: a texture repeated across the world on a grid of `tile_size`, behind every
+/// quad. A texture's world size at its own `pixels_per_unit` is `Assets.Texture.worldSize`.
 pub const Layer = struct {
     texture: Gpu.Texture.Handle,
-    /// The world size of one repeat of the texture. Its aspect need not match the image's.
+    /// The world size of one repeat of the texture, in world units. Its aspect need not match the
+    /// image's.
     tile_size: math.Vec2f,
     /// How far the layer moves per unit the camera moves, per axis. 1 is fixed in the world, like a
-    /// sprite; 0 is fixed on screen; 0.2 is a far hill. Zoom applies to every layer regardless — a
-    /// zoom-independent layer would be a field of its own.
+    /// sprite; 0 is fixed on screen; 0.2 is a far hill. The camera's zoom applies to every layer
+    /// whatever its parallax.
     parallax: math.Vec2f = .{ .x = 1, .y = 1 },
     /// Where a tile's bottom-left corner sits, in the layer's own space — the world, at parallax 1.
     offset: math.Vec2f = .{ .x = 0, .y = 0 },
     /// Repeat vertically too. A sky does; a row of hills does not — it is one band of tiles starting
     /// at `offset.y`, transparent above and below, so the layers behind show through.
     repeat_y: bool = true,
-    /// Multiplied in, as `SpritePass.Quad.tint`: dim or fade a layer without new art.
+    /// Multiplied in, as a quad's tint is: dim or fade a layer without new art.
     tint: math.Color = .white,
-    /// How the texture is sampled — its own (`texture.MetaData.filter`), as for `SpritePass.Quad`.
+    /// How the texture is sampled — usually its own (`texture.MetaData.filter`), as for a quad.
     filter: Gpu.Sampler.Filter = .linear,
 };
 
@@ -81,8 +76,8 @@ const PushConstants = extern struct {
     const repeat_y_bit: u32 = 1;
 
     comptime {
-        // The std430 offsets of `Layer` in `background.frag`. A field moved on one side only samples
-        // garbage with no error anywhere, so it is pinned rather than trusted.
+        // The std430 offsets of `Layer` in `background.frag`: a field moved on one side only samples
+        // garbage with no error anywhere.
         std.debug.assert(@offsetOf(PushConstants, "camera") == 16);
         std.debug.assert(@offsetOf(PushConstants, "parallax") == 40);
         std.debug.assert(@offsetOf(PushConstants, "tint") == 48);
@@ -134,12 +129,12 @@ pub fn deinit(self: *BackgroundPass) void {
     self.gpu.destroySampler(self.linear_sampler);
 }
 
-/// Records a layer for the next `render`, in front of the ones already recorded.
-/// Drop this frame's layers without rendering them — a frame skipped because the output has no area.
+/// Drops this frame's layers without rendering them — a frame skipped because the output has no area.
 pub fn discard(self: *BackgroundPass) void {
     self.layers.clearRetainingCapacity();
 }
 
+/// Records a layer for the next `render`, in front of the ones already recorded.
 pub fn draw(self: *BackgroundPass, layer: Layer) !void {
     try self.layers.append(self.allocator, layer);
 }
@@ -187,7 +182,7 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
             },
         };
         try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
-        // Three vertices, no buffers: `fullscreen.vert`'s triangle, shared with the post pass (`PostPass`).
+        // Three vertices, no buffers: `fullscreen.vert`'s triangle.
         try cmd_buffer.draw(3, 1, 0, 0);
     }
 }

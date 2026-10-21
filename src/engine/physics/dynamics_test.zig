@@ -360,8 +360,8 @@ test "a player landing off-centre on a crate stands on it without moving it" {
     defer world.deinit();
     _ = try addFloor(&world);
     const crate = try world.add(box(0, 0.5, 0.5, 0.5, .dynamic));
-    // Dropped 0.3 off-centre: the landing normal tilts, which used to shove the crate sideways, and
-    // every frame of standing used to drive it into the floor.
+    // Dropped 0.3 off-centre: the landing normal tilts. Fails if that shoves the crate sideways, or
+    // if standing on it drives it into the floor.
     const player = try world.add(circle(0.3, 3, 0.375, .kinematic));
     var velocity = Vec2f{ .x = 0, .y = 0 };
     var slide: TestWorld.Slide = undefined;
@@ -467,8 +467,8 @@ test "a contact never pulls: a body leaving a surface keeps its speed" {
     // Still slightly inside the floor, but already moving away from it. A solver that let the
     // normal impulse go negative would drag it back to zero normal speed.
     var leaving = circle(0, 0.45, 0.5, .dynamic);
-    // Slow enough to still overlap after `integrate` moves it (1/60 up, to 0.4667), so the contact
-    // reaches `resolve`.
+    // Slow enough that one step moves it only 1/60 up, to 0.4667 — still inside the floor, so the
+    // contact is solved throughout the step.
     leaving.velocity = .{ .x = 0, .y = 1 };
     const ball = try world.add(leaving);
     try std.testing.expectEqual(@as(usize, 1), (try world.step(dt)).len);
@@ -476,8 +476,8 @@ test "a contact never pulls: a body leaving a surface keeps its speed" {
 }
 
 test "crates dropped side by side and stacked stay on the floor" {
-    // The solver on its own, no player: the baseline that says crates sinking in a full level come
-    // from somewhere else. Four touching crates dropped together, and a stack of three beside them.
+    // The solver on its own, no player: four touching crates dropped together, and a stack of three
+    // beside them. Fails if resting crates sink with nothing pressing on them.
     var world = TestWorld.init(std.testing.allocator);
     defer world.deinit();
     _ = try addFloor(&world);
@@ -520,9 +520,9 @@ test "a crate squeezed between a moving kinematic body and a wall stays out of t
         _ = try world.step(dt);
         const body = world.get(crate).?;
         // Pinned or squeezed out backwards, but never into the wall: its right face stays at the
-        // wall's face, from the first step of the squeeze — the crate only touched the wall before
-        // it, and that touch is a speculative contact, so the wall answers at once. Without static
-        // winning, the face walks through the wall and out the far side.
+        // wall's face from the first step of the squeeze, since the touch before it is a speculative
+        // contact and the wall answers at once. Without static winning, the face walks through the
+        // wall and out the far side.
         try std.testing.expect(body.position.x + 0.5 <= 1.5 + 2 * world.slop);
         // And while pinned it does not report moving into the wall: the wall's contact is solved
         // last, so its velocity answer is the final one.
@@ -631,17 +631,17 @@ fn tallStackPenetration(substeps: u32) !f32 {
 }
 
 test "more substeps hold a tall stack better" {
-    // The knob, measured: the deepest crate sits 0.334 into the one below at one sub-step, 0.011 at
-    // four (the default), 0.006 at eight. One sub-step is squishy but still standing — less than half
-    // a crate, so nothing passes its neighbour's centre and falls through.
+    // The deepest crate sits about 0.33 into the one below at one sub-step, 0.011 at four (the
+    // default), 0.006 at eight. One sub-step is squishy but still standing — less than half a crate,
+    // so nothing passes its neighbour's centre and falls through.
     const coarse = try tallStackPenetration(1);
     const fine = try tallStackPenetration(8);
     try std.testing.expect(fine < coarse);
     try std.testing.expect(fine < 2 * 0.005);
     try std.testing.expect(coarse < 0.5);
-    // At the default four, three slops at most. Warm starting is what holds it there: without it the
-    // same stack sinks 0.020, nearly twice as far, because each sub-step's solve starts from zero
-    // instead of from the last sub-step's answer.
+    // At the default four, three slops at most. Warm starting is what holds it there: without it each
+    // sub-step's solve starts from zero instead of from the last one's answer, and the stack sinks
+    // about 0.020, past this bound.
     try std.testing.expect(try tallStackPenetration(4) < 3 * 0.005);
 }
 

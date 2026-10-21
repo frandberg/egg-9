@@ -1,18 +1,13 @@
 //! Lines drawn through a `Renderer2D` — a path, a trajectory, a debug view — at one width and depth:
-//! `renderer.lines(.{})`, then `line`, `polyline` and `arrow` in a colour each.
+//! `renderer.lines(.{})`, then `line`, `polyline` and `arrow` in a colour each, for the frame being
+//! recorded.
 //!
-//! **Quads, not a pipeline of their own.** A line is a quad stretched to its length, turned to its
-//! angle and drawn with no texture (`Quad.texture = null`), so it is sorted, culled and blended with
-//! the frame's sprites and costs nothing to set up. A line list with its own pipeline would be thinner
-//! on the GPU and a second renderer to keep.
+//! Each line is a solid quad stretched to its length and turned to its angle, so it is sorted, culled
+//! and blended with the frame's sprites. Lines are unlit: they keep their colour in a lit scene.
+//! **Widths are world units**, so a line thickens as the camera zooms in.
 //!
-//! **Widths are world units**, so a line thickens as the camera zooms in: right for what an app shows
-//! at its own zoom, wrong for an editor's outline, which must stay a hairline at any zoom — the editor
-//! draws those on its UI's draw list instead, from the same shapes.
-//!
-//! **What physics draws its debug view through** (`physics.World.debugDraw`): `polyline` and `arrow`
-//! are the drawer physics declares, so a world is drawn with `world.debugDraw(contacts,
-//! renderer.lines(.{}), .{})` and neither system imports the other (root `CLAUDE.md`, Structure).
+//! **The drawer physics declares**: `polyline` and `arrow` are what `physics.World.debugDraw` calls,
+//! so a world's debug view is `world.debugDraw(contacts, renderer.lines(.{}), .{})`.
 
 const std = @import("std");
 const math = @import("math");
@@ -26,12 +21,13 @@ renderer: *Renderer2D,
 style: Style,
 
 pub const Style = struct {
-    /// World units.
+    /// The line's width, in world units.
     width: f32 = 0.05,
-    /// 0 is the nearest depth a camera sees, so a line is over the scene by default.
+    /// The lines' depth. 0 is the nearest a camera sees, so a line is over the scene by default.
     z: f32 = 0,
 };
 
+/// A line from `from` to `to`, in world units, ending square at each end.
 pub fn line(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) !void {
     try self.renderer.draw(lineQuad(from, to, self.style, color));
 }

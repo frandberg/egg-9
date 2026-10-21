@@ -3,18 +3,14 @@
 //! `b` is pushed. Speculative contacts are left out: they are near misses the solver held apart, not
 //! touches. `World.debugDraw` is the call.
 //!
-//! **Physics' own view, drawn through an interface it declares** (root `CLAUDE.md`, Structure:
-//! subsystems do not import sideways). What to draw — the shapes the narrow phase tests, the contacts
-//! the step returned — is physics' knowledge; how to draw a line is a renderer's. So the view is here
-//! and takes a `drawer`, anything with:
+//! It draws through a `drawer`, anything with:
 //!
 //! ```zig
 //! fn polyline(drawer, points: []const math.Vec2f, closed: bool, color: math.Color) !void
 //! fn arrow(drawer, from: math.Vec2f, to: math.Vec2f, color: math.Color) !void
 //! ```
 //!
-//! which `renderer2d.Renderer2D.Lines` is. Box2D draws its debug view the same way (`b2DebugDraw`). It
-//! was `engine.debug_draw`, loose at the engine's root and importing both systems.
+//! which `renderer2d.Renderer2D.Lines` is — so physics names no renderer (`src/engine/CLAUDE.md`).
 
 const std = @import("std");
 const math = @import("math");
