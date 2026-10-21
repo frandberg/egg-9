@@ -34,8 +34,8 @@ else. If something the sandbox needs isn't reachable through
     and tag rule, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, the generated entity constants;
     the baker's packer and its GPOS kerning reader;
-  - **`math`, `utils`**: vectors, matrices, transforms, the one rotation, the grid, boxes,
-    colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
+  - **`math`, `utils`**: vectors, matrices, transforms and their composition, the one rotation, the
+    grid, boxes, colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
     sizes and mip chain sizes, the
     input fold's edges and focus rules; an app initialised where it lives, its declaration checked,
@@ -44,7 +44,9 @@ else. If something the sandbox needs isn't reachable through
     controllers, collision, dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
-    loaded and every rule of what a scene may hold, tags, prefab resolution and its cache; text laid
+    loaded and every rule of what a scene may hold, tags, prefab resolution and its cache, a
+    hierarchy's world placements, order and broken parents, and the recipe for following a moving
+    parent; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
     each frame resolved; a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header;
@@ -58,7 +60,8 @@ else. If something the sandbox needs isn't reachable through
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
     mapping, viewports' mapping, drag payloads, the gizmo's matrices;
   - **the editor** (`editor/src/tests.zig`): selection, history, the clipboard, tags, prefab
-    overrides, the grid, framing, picking's ranking, lights' handles and the tile caches, tile edits and the overlays
+    overrides, parents — copied and deleted with their children, reparented in place — the gizmo
+    written back relative to a parent, the grid, framing, picking's ranking, lights' handles and the tile caches, tile edits and the overlays
     that serve them, the play session, carrying an edit across a selection, the registry index, text's
     drawing cache.
 
@@ -586,7 +589,14 @@ made, and add a line here with it.
     `error.UploadOutOfBounds` — not the step that noticed it (`error.CheckFailed`).
   - **A function returning a type is named for the type it makes**, PascalCase like it:
     `Store(Components)`, `Context(declaration)`, `CanvasName(declaration)`.
-- Avoid scene-graph complexity in the core for now.
+- **Avoid scene-graph complexity in the core.** Entities may have parents, and a parent is a
+  relation, not a graph the engine keeps: each child holds its parent's uuid (`parent`, a component),
+  nothing owns an entity, and nothing walks the scene each frame on the engine's behalf. Where each
+  entity is in the world is computed from the scene by whoever needs it (`scene.Hierarchy`) — an app
+  when it builds its live world, an editor when it draws — and a component is placed by that
+  computed `WorldTransform`, never the authored transform, so a child placed from the wrong one is a
+  compile error. What a node tree would add — ownership, a per-frame update order, transforms kept
+  in step behind the app's back — is what this keeps out (`src/engine/CLAUDE.md`, `scene/`).
 - **An app's step is `application.hertz(60)`**, never `fromSeconds(1 / 60)`, which is `0` — a trap
   the runtime fell into once (`src/application/CLAUDE.md`).
 
@@ -640,8 +650,10 @@ the work happened, which read as history and, in places, contradicted the code.
   `Text` component the editor draws, picks and edits.
 - **Entities and scenes** (`src/engine/CLAUDE.md`, `entities/`, `scene/`): authored entities as
   components in a uuid-keyed `entities.Store`, saved as JSON by reflection; a scene holds the engine's
-  components only. Tags name entities for code, prefabs share components with whole-component
-  overrides, resolved at load. Live entities are the app's (`utils.SlotMap`).
+  components only. Every entity has a tag, which names it for code and in the editor; prefabs share
+  components with whole-component overrides, resolved at load. An entity may have a parent, its
+  transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
+  is what components are placed by. Live entities are the app's (`utils.SlotMap`).
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
 - **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `World` of circles and boxes, sort-and-sweep
@@ -656,7 +668,8 @@ the work happened, which read as history and, in places, contradicted the code.
 - **The editor** (`editor/CLAUDE.md`): the sandbox's scene in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
   panel, a tile brush, prefab placement and overrides, text placed in a font, animations playing, the
-  scene lit as its game lights it, with lights outlined and picked by a handle.
+  scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
+  the world and reparented in place, copied and deleted with their parents.
 - **The sandbox** (`sandbox/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
