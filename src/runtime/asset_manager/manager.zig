@@ -3,8 +3,6 @@
 //! Owned by the `Runtime`, reached by an app through `application.Context.assets` — see
 //! `src/core/assets/Assets.zig` for the interface; the manager is its own adapter (`assets`), and
 //! `install_root.zig` beside it says where an installation keeps its artifacts.
-//! The runtime owns it because *where assets live on disk* is a packaging concern, decided by the
-//! install layout rather than by the application.
 //!
 //! Loading is explicit and counted: `loadTexture`/`loadShader`/`loadAtlas`/`loadFont`/`loadScene`/
 //! `loadPrefab`/`loadTilemap` do the work on the first load and take one more reference on every later one, `unload` drops a
@@ -59,13 +57,9 @@ const LoadedFont = struct {
     layout: *asset.FontLayout,
 };
 
-/// A loaded asset and the number of loads not yet balanced by an `unload`.
-///
-/// **Counted, because two owners can hold one asset without knowing about each other.** An editor
-/// hosting a game is the case that forced it: both resolve sprites from the same atlas through their
-/// own `AtlasSet`s, and when the game stopped, its `deinit` destroyed the page the editor was still
-/// drawing with. Neither side can know about the other — the game is written to run alone — so the
-/// manager, the one place both go through, keeps the count.
+/// A loaded asset and the number of loads not yet balanced by an `unload`. Counted because two owners
+/// can hold one asset without knowing about each other — an editor and the game it hosts — and the
+/// manager is the one place both go through (`src/core/CLAUDE.md`).
 const Counted = struct {
     references: u32,
     resource: Loaded,
@@ -79,7 +73,7 @@ const Loaded = union(asset.Kind) {
     atlas: LoadedAtlas,
     /// The scene file as authored, owned by the manager's allocator. Kept resident until `unload`
     /// like shader code: `Scene.parse` copies everything out, so an app done with the bytes unloads
-    /// them, and one that wants to re-parse (or, later, hot-reload) keeps them.
+    /// them, and one that wants to parse them again keeps them.
     scene: []const u8,
     tilemap: LoadedTilemap,
     /// A prefab file as authored — a scene file of one entity — kept as a scene's bytes are.
@@ -802,12 +796,9 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// This manager as the `core.Assets` an app or a game sees. Holds `self`, so it is valid while
-        /// the manager does not move — the runtime keeps it in place for its whole life.
-        ///
-        /// **The adapter lives here rather than in the runtime**, which used to erase the *runtime* and
-        /// reach `runtime.asset_manager` through it. That tied every `Assets` to a whole runtime: a
-        /// headless test holding only a manager had no way to hand an engine helper (`AssetSet`) the
-        /// real interface, and would have needed a fake of every entry.
+        /// the manager does not move — the runtime keeps it in place for its whole life. Needs no
+        /// runtime around it: a headless test holding a manager hands an engine helper (`AssetSet`) the
+        /// real interface.
         pub fn assets(self: *Self) core.Assets {
             return .{ .ctx = self, .vtab = &Adapter.vtab };
         }

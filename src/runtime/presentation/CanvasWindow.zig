@@ -4,8 +4,7 @@
 //!
 //! The canvas's id is the window's handle, so the events the window system reports for it name it
 //! already. The runtime keeps one per canvas for as long as the app runs (`Runtime.windows`), which is
-//! also the pairing that keeps each surface its window's size: a `SurfacePairs` list kept it once,
-//! beside a table that held the same pairs.
+//! also the pairing that keeps each surface its window's size.
 
 const core = @import("core");
 const math = @import("math");

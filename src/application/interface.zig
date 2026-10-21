@@ -9,20 +9,26 @@ const Gpu = core.Gpu;
 const Assets = core.Assets;
 const paths = @import("paths.zig");
 
-/// What a program declares to the runtime — `app_desc` in its root: the app it runs, the platform it
-/// runs it on (a window system, a GPU backend and its tuning), and what each canvas the app declared
-/// becomes there — a window of that title and size.
+/// What a program declares to the runtime, as `pub const app_desc: application.Desc` in its root
+/// module: the app it runs, the platform it runs it on (a window system, a GPU backend and its tuning),
+/// and the window each canvas the app declared becomes there.
 ///
-/// **The windows are the program's, not the app's.** A title and a size are facts about one way of
-/// running the app: the editor shows the same game's canvas as a panel it sizes itself, and a test
-/// would give it a readable target with no title at all. They were declared on the app, and the
-/// editor read a game's window size as its panel's first size; now it chooses its own.
+/// ```zig
+/// pub const app_desc: application.Desc = .{
+///     .app = Game,
+///     .platform = .{
+///         .window_system = .{ .glfw = .{} },
+///         .gpu = .{ .rendering = true, .presentation = true },
+///     },
+///     .windows = &.{
+///         .{ .canvas = .main, .spec = .{ .title = "Platformer", .size = .{ .width = 960, .height = 540 } } },
+///     },
+/// };
+/// ```
 ///
-/// **A plain type, not one made from the app.** It was `Desc(App)`, its `windows` a struct of one field
-/// per declared canvas, so a missing window was Zig's own "missing struct field". That made the type
-/// depend on the app, and the runtime, unable to name it, took `anytype` and checked by hand. Now the
-/// app is a field and `windows` a list keyed by canvas name, which `validateDesc` checks against the
-/// declaration with a sentence per mistake. Usable only at compile time, as `Declaration` is.
+/// **A window's title and size are the program's, not the app's**: another host gives the same canvas
+/// its own place — the editor a panel it sizes itself. `validateDesc` checks `windows` against the
+/// app's declaration, with a sentence per mistake. Usable only at compile time, as `Declaration` is.
 pub const Desc = struct {
     /// The app this program runs.
     app: type,
@@ -65,11 +71,7 @@ pub const OnClose = enum {
 
 /// What an app declares about itself, as `pub const declaration: application.Declaration` on its
 /// type, so every host reads it — the runtime and the editor alike. The app never creates any of it:
-/// each host provides it its own way.
-///
-/// **Every field is written out; none has a default.** A default is a decision nobody reading the app
-/// can see — `needs`, which this replaced, ran every app on the GPU at 60 Hz, quitting on close, unless
-/// it said otherwise.
+/// each host provides it its own way. Every field is written out; none has a default.
 pub const Declaration = struct {
     /// The places the app draws, by name: `&.{.main}`, or `&.{ .main, .map }`. The name is the
     /// handle — `ctx.canvas(.main)` — and a name not listed here is a compile error. Empty for an app
@@ -78,12 +80,13 @@ pub const Declaration = struct {
     /// Whether the app is handed the device (`Context.gpu`). An app drawing anything is; a headless one
     /// says `false`, and needs no GPU of the program's platform.
     gpu: bool,
-    /// How long one `onUpdate` step is. The app's: its physics is tuned to its step. Write it as
-    /// `application.hertz(60)`.
+    /// How long one `onUpdate` step is, and the `time_step` each one is handed; the runtime runs one
+    /// step per `time_step`. Write it as `application.hertz(60)`.
     time_step: std.Io.Duration,
     on_close: OnClose,
-    /// Whether its host reads assets again when a build changes them, while it runs
-    /// (`Assets.revision`). An app saying `true` builds again whatever it made from an asset — quads
+    /// Whether its host reads assets again when a build changes them, while it runs — the runtime
+    /// looks about once a second. A reload moves `Assets.revision`, and what an accessor handed out
+    /// before it may be gone. An app saying `true` builds again whatever it made from an asset — quads
     /// from an atlas, a parsed prefab — when the revision moves; one that builds them once at load
     /// says `false`, or it would draw destroyed textures.
     reload_assets: bool,
@@ -120,20 +123,12 @@ pub fn CanvasName(comptime declaration: Declaration) type {
 
 /// What an app is handed in `onInit`: memory, I/O, the assets, and what it declared — the device, the
 /// clipboard, its canvases. A plain struct any host fills — the runtime for the app it runs, the editor
-/// for the game it plays — so nothing in it is the runtime's own type.
+/// for the game it plays.
 ///
-/// **One shape for every app; the declaration only decides which calls compile.** `ctx.gpu()` in an
-/// app declaring `.gpu = false` is a compile error at that call, naming the declaration to change, and
-/// so are `ctx.clipboard()` with no canvas and `ctx.canvas(.map)` with no `.map`. It was a type
-/// generated per app, the device and the clipboard fields turning `void` when not declared — the type
-/// changing shape under the app. A single opaque context could not do this: a call through a vtable
-/// cannot tell which app it is in, and a `@compileError` behind a vtable entry fires when the table is
-/// built, called or not.
-///
-/// **Generic over the declaration, not the app**, since that is all it checks: two apps declaring the
-/// same things are handed the same type, and a test needs a declaration, not a fake app. Never over
-/// the platform's `Config` either — a context that changed with the config made the same game a
-/// different type under two configs (the reason `Game(config)` was undone).
+/// **The declaration decides which calls compile.** `ctx.gpu()` in an app declaring `.gpu = false` is
+/// a compile error at that call, naming the declaration to change, and so are `ctx.clipboard()` with
+/// no canvas and `ctx.canvas(.map)` with no `.map`. The type depends on the declaration alone — two
+/// apps declaring the same things are handed the same type — and never on the platform.
 pub fn Context(comptime declaration: Declaration) type {
     const Name = CanvasName(declaration);
     const has_canvases = declaration.canvases.len > 0;
@@ -143,7 +138,7 @@ pub fn Context(comptime declaration: Declaration) type {
         allocator: std.mem.Allocator,
         io: std.Io,
         assets: Assets,
-        /// For `userConfigDir`: the runtime reads the environment, an app asks for what it needs of it.
+        /// The process environment, which `userConfigDir` reads.
         environ: *const std.process.Environ.Map,
         /// What the host provides of what was declared, read through `gpu`, `clipboard` and `canvas`.
         /// The device when the app declared it.
@@ -156,7 +151,7 @@ pub fn Context(comptime declaration: Declaration) type {
         /// A context of what a host provides, checked against the declaration: a device where the app
         /// declared one, and a clipboard where it declared a canvas. How every host builds one, so a
         /// host that forgot either fails here, at the host, rather than in the app at its first
-        /// `ctx.gpu()` — a panic inside an app for its host's mistake.
+        /// `ctx.gpu()`.
         pub fn init(provided: Self) Self {
             if (comptime declaration.gpu) std.debug.assert(provided.device != null);
             if (comptime has_canvases) std.debug.assert(provided.system_clipboard != null);
@@ -196,7 +191,9 @@ pub fn Context(comptime declaration: Declaration) type {
         }
 
         /// Where this app keeps a user's settings — Application Support on macOS, `%APPDATA%` on
-        /// Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere — as `<that>/<app>`. Caller owns it.
+        /// Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere — as `<that>/<app>`. The directory is
+        /// not created. Caller owns the path. `error.HomeNotFound` or `error.AppDataNotFound` when the
+        /// variable the platform's convention needs is unset.
         pub fn userConfigDir(self: Self, allocator: std.mem.Allocator, app: []const u8) ![]u8 {
             return paths.userConfigDir(allocator, builtin.os.tag, self.environ, app);
         }

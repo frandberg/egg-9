@@ -1,12 +1,7 @@
 //! A texture's mip levels, made on the CPU from its decoded pixels: each level the one above averaged
 //! 2×2, in linear light. Made here, at load, beside the decode (`image_loader.zig`), and uploaded with
-//! level 0 in one write (`Gpu.Texture.UploadDesc.chain`).
-//!
-//! **Not a blit chain on the GPU, which was the plan once.** `vkCmdBlitImage` needs a graphics-capable
-//! queue, and uploads run on a transfer-only family where a device has one; blitting on the graphics
-//! queue would tie uploads back to frames. The CPU already holds the pixels — a box filter is a few
-//! milliseconds for a page — and a copy per level works on any queue. Build time is the home for it
-//! once textures are compressed, since a compressed format cannot be filtered at load.
+//! level 0 in one write (`Gpu.Texture.UploadDesc.chain`). On the CPU rather than by blits on the GPU:
+//! `src/runtime/CLAUDE.md`.
 
 const std = @import("std");
 const math = @import("math");

@@ -1,29 +1,25 @@
-//! A game as a dynamic library its host loads — the editor, playing a game it can reload as its code
+//! A game as a dynamic library its host loads — the editor, playing a game whose code it reloads as it
 //! changes — and what crosses between the two binaries: `GameApi`.
 //!
 //! **The library's one export is `egg9_game`** (`exportGame`), returning the game's `GameApi`. Its root
-//! is the build's (`build/project/project.zig`, `game-library`), and names the game:
+//! module is the build's (`build/project/project.zig`, `game-library`), and names the game:
 //!
 //! ```zig
 //! pub const std_options = application.library.std_options;
 //! comptime { application.library.exportGame(@import("game").Game); }
 //! ```
 //!
-//! **The comptime contract stays inside the library.** A game is generic over its declaration —
-//! `Context(Game.declaration)`, `Hosted(Game)` — which a host loading any game cannot name. So what
-//! crosses is plain: the declaration's facts at run time (canvas names, the device, the step), the
-//! game's size, and calls taking an opaque pointer to it. The library builds the context from what the
-//! host lends (`Lent`), its canvases found by name.
+//! A game is written the same whether it is compiled into the runtime or built as a library, and runs
+//! the same: every call is `Hosted`'s. What crosses is plain — the declaration's facts at run time, the
+//! game's size, and calls taking an opaque pointer to it — and the library builds the game's `Context`
+//! from what the host lends (`Lent`), its canvases found by name. Across the boundary:
+//! - an error the game returns reaches the host as its name; one the host's interfaces return is
+//!   translated by name in the library (`core.boundary`, `Host.error_name`);
+//! - the game's log lines go to the host's log (`std_options`, `Host.log`);
+//! - the game's `std.Io` is its own, a `std.Io.Threaded` made in the library at `start`; the allocator
+//!   is the host's.
 //!
-//! **What is trusted, and what is not.** Both binaries are built by one compiler, for one target and
-//! mode, from one engine — the fingerprint says so (`build/CLAUDE.md`) — so Zig's own layouts and calling
-//! convention are the same on both sides, and `GameApi` and everything it passes are plain Zig. Three
-//! things are each binary's own regardless, and are dealt with here:
-//! - **error values**: an error the library returns goes back as its name; one the host's interfaces
-//!   return is translated by name in the library (`core.boundary`, `Host.error_name`);
-//! - **logging**: a library's `logFn` is its own, so its root forwards to the host's (`std_options`);
-//! - **`std.Io`**: its vtable returns errors of its own, so the game's is made in the library, never the
-//!   host's lent. The allocator is the host's: it returns no errors.
+//! What is trusted between the two binaries, and why these three are not: `src/application/CLAUDE.md`.
 
 const std = @import("std");
 const core = @import("core");
@@ -51,7 +47,11 @@ pub const GameApi = struct {
     alignment: std.mem.Alignment,
     /// Once, when the host loads the library, before anything else.
     install: *const fn (host: *const Host) void,
+    /// Start the game in the memory `game`, its context built from `lent`. Fails as `MissingCanvas`,
+    /// `MissingDevice` or `MissingClipboard` when the host lends less than the game declared, or as
+    /// the error `onInit` returned.
     start: *const fn (game: *anyopaque, lent: *const Lent) ?[*:0]const u8,
+    /// End the game: its `onDeinit`, then the library's I/O. The host frees `game` afterwards.
     stop: *const fn (game: *anyopaque) void,
     feed: *const fn (game: *anyopaque, event: core.WindowSystem.Event) ?[*:0]const u8,
     /// One step; what the game asked of its host in `request`.

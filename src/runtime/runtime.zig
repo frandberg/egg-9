@@ -71,29 +71,21 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
         const Self = @This();
 
-        /// **Every subsystem is built directly into `runtime`, and every `errdefer` names
-        /// `runtime.<field>` rather than a local.** That is not a style choice. The backends hold their
-        /// hash maps and array lists *by value*, so once a local has been copied into `runtime` the two
-        /// stop sharing state: anything allocated through `runtime.gpu` — by the asset manager, or
-        /// by the app inside `initApplication` — grows maps whose headers the local never sees.
-        /// Unwinding through the local then frees the stale headers and leaks everything added since.
-        /// That was real: a failing `onInit` leaked seven allocations made inside `ResourceManager` and
-        /// `TransferContext`.
-        ///
-        /// Which is also why the pieces cannot simply be built as locals and assigned at the end: an
-        /// `errdefer` cannot be cancelled, so a second set naming `runtime` would double-free whatever
-        /// the first set had already released.
+        /// Start the program: the GPU library, the window system, the GPU backend, the asset manager,
+        /// a window and surface per declared canvas, then the app. A failure unwinds what was made.
         pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map) !*Self {
+            // Every subsystem is built straight into `runtime`, and every `errdefer` names
+            // `runtime.<field>`, never a local: the backends hold their maps by value, so a local stops
+            // sharing state with `runtime` once copied, and unwinding through it leaks
+            // (`src/runtime/CLAUDE.md`).
             const runtime = try allocator.create(Self);
             errdefer allocator.destroy(runtime);
 
             const window_system_api: ?config_module.WindowSystemApi = if (config.window_system) |ws| std.meta.activeTag(ws) else null;
             const gpu_api: ?config_module.GpuApi = if (config.gpu) |gfx| std.meta.activeTag(gfx.backend) else null;
 
-            // Everything that owns nothing yet, so the fields below can be filled in place. `is_running`
-            // in particular has to hold its initial value before `shutdown.install` takes its address —
-            // that call used to happen first, against uninitialized memory, and was then overwritten by
-            // this assignment.
+            // Everything that owns nothing yet, so the fields below can be filled in place — and
+            // `is_running` holds its initial value before `shutdown.install` takes its address.
             runtime.* = Self{
                 .allocator = allocator,
                 .io = io,
@@ -110,14 +102,10 @@ pub fn Runtime(comptime desc: application.Desc) type {
             errdefer runtime.frame_arena.deinit();
 
             // The GPU library, then the window system told where it is, then the window system, then
-            // the GPU backend presenting through it. The order is forced twice over: GLFW reads the
-            // Vulkan loader as an *init* hint, so it must be handed over before the window system
-            // starts — afterwards it is ignored, and GLFW opens `libvulkan` itself, which a macOS dist
-            // bundle (MoltenVK only) does not have; and the GPU backend needs the window system's
-            // instance extensions, which it can name only once started.
+            // the GPU backend presenting through it: GLFW reads the Vulkan loader only as an *init*
+            // hint, and the GPU backend needs the window system's instance extensions
+            // (`src/runtime/CLAUDE.md`).
             if (gpu_api) |api| {
-                // The loader outlives the backend built on it: it owns the dynamic library every Vulkan
-                // entry point was resolved from, so it is stored and closed last rather than dropped here.
                 runtime.gpu_bootstrap = try gpu_backend.Bootstrap.init(api, allocator, environ);
             }
             errdefer if (comptime config.hasGpu()) runtime.gpu_bootstrap.deinit();
@@ -226,8 +214,6 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
         /// About once a second, for an app that declared `reload_assets`: assets a build changed are
         /// read again (`Manager.reloadIfChanged`), before the update that may see the revision move.
-        /// Polled rather than watched: a stat a second costs nothing, and file watching is a platform
-        /// integration of its own on each of three platforms.
         fn watchAssets(self: *Self) void {
             const steps_per_second = comptime @max(1, @divTrunc(std.time.ns_per_s, declaration.time_step.toNanoseconds()));
             self.reload_watch += 1;
@@ -376,19 +362,11 @@ const Headless = struct {
 };
 
 comptime {
-    // A headless build must still instantiate the runtime. `ConfiguredGpuBackend` is resolved from
-    // `config.gpu orelse <fallback>`, and that fallback literal is only ever type-checked when
-    // `config.gpu` is null — which no app in this tree does, so it silently rotted (it named
-    // `enable_renderer` for a field called `enable_rendering`). Instantiating `Runtime` here
-    // evaluates the generic's body, so this is a real check rather than a comment.
-    //
-    // **And its `init`, named on its own:** Zig analyses a method only when something refers to it,
-    // so the instantiation alone checked the type's body and none of the headless startup — the
-    // backend branches pruned when `config` has no GPU or window system. Checked both ways by a
-    // `@compileError` planted on the headless path: it fired with this line, and not without it.
-    //
-    // Same purpose as the guard in `asset_manager/manager.zig`, which force-analyses its own
-    // headless paths.
+    // A headless program, so the no-GPU, no-window paths compile on every build though no app in the
+    // tree is one: `config.gpu orelse <fallback>`'s fallback is type-checked only when `config.gpu` is
+    // null. `init` is named on its own because Zig analyses a method only when something refers to it
+    // — the instantiation alone leaves the headless startup, its backend branches pruned, unchecked.
+    // `asset_manager/manager.zig` guards its own headless paths the same way.
     const Program = Runtime(.{ .app = Headless, .platform = .{}, .windows = &.{} });
     _ = &Program.init;
 }

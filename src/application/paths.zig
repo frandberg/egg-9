@@ -10,11 +10,9 @@ const std = @import("std");
 /// - elsewhere: `$XDG_CONFIG_HOME/<app>`, or `$HOME/.config/<app>` when that is unset or relative —
 ///   the XDG spec says a relative value is invalid and to be ignored
 ///
-/// Pure: the OS and the environment are arguments, so every rule is tested on any host. Zig 0.17's
-/// std has no helper for this (`getAppDataDir` is gone), and beside the executable is the wrong
-/// place: a signed macOS bundle must not write into itself, and an install directory is a build
-/// product, not somewhere a user preference survives. The directory is not created. Caller owns the
-/// path.
+/// Pure: the OS and the environment are arguments, so every platform's rule runs on any host. The
+/// directory is not created. Caller owns the path. `error.HomeNotFound` or `error.AppDataNotFound`
+/// when the variable the platform's convention needs is unset.
 pub fn userConfigDir(
     allocator: std.mem.Allocator,
     os: std.Target.Os.Tag,

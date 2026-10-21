@@ -1,18 +1,15 @@
 //! An app as something runs it: the app, and the input it reads. The runtime runs every program's app
-//! this way, and the editor the game it plays — the part of hosting every host writes the same way.
+//! this way, and the editor the game it plays.
 //!
 //! **The input is the app's own**, folded from the events its host routes to it (`feed`), so a host
 //! decides what reaches it — the editor keeps keys typed into its inspector from the game it plays.
 //!
 //! **Edges are cleared after every step, whether the app updated or not** — `tick` updates and
-//! clears, `idle` only clears. After the app has read them, and before the next events arrive: the
-//! same point as `InputState`'s own rule, "clear before the drain, never after it", since the next
-//! drain is the next frame's events. A host holding its app still — the editor pausing its game — and
-//! skipping the clear would keep a press made meanwhile and fire it on the resume; clearing before the
-//! update would hide every press. It fails silently, so it is written once, here.
+//! clears, `idle` only clears — so a press is seen by exactly one update, and one made while the app
+//! is held still is not seen when it resumes (`src/application/CLAUDE.md`).
 //!
-//! **Pausing is the host's, not this type's**: a host holding its app still calls `idle` instead of
-//! `tick`, and a step is one `tick`. Only the editor does; the runtime never pauses.
+//! **Pausing is the host's**: a host holding its app still calls `idle` instead of `tick`. A step is
+//! one `tick`.
 
 const std = @import("std");
 const core = @import("core");
