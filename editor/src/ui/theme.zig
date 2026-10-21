@@ -73,6 +73,7 @@ const palette = [_]struct { ig.Col, ig.Vec4 }{
     .{ .drag_drop_target, red_bright },
     .{ .nav_cursor, red(1) },
     .{ .modal_window_dim_bg, .{ .x = 0, .y = 0, .z = 0, .w = 0.55 } },
+    .{ .tree_lines, gray(0.28) },
 };
 
 pub fn apply(style: *ig.Style) void {
@@ -117,6 +118,11 @@ pub const log_error = ig.Vec4{ .x = 0.95, .y = 0.38, .z = 0.38, .w = 1 };
 pub const log_warning = ig.Vec4{ .x = 0.95, .y = 0.75, .z = 0.35, .w = 1 };
 pub const log_info = ig.Vec4{ .x = 0.85, .y = 0.85, .z = 0.85, .w = 1 };
 pub const log_debug = ig.Vec4{ .x = 0.55, .y = 0.55, .z = 0.55, .w = 1 };
+
+/// A selected row in the Hierarchy: the accent red, quieter than a hovered one. ImGui draws a selected
+/// row in the `header` colour, which the inspector's component headers use too, so the panel pushes
+/// this over it rather than the palette making every header red.
+pub const selected_row = red(0.32);
 
 /// A prefab instance's name in the Hierarchy: a cool blue, apart from the grays of the rest and the red
 /// of what is selected, so the instances of a level read at a glance.

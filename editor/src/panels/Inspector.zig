@@ -11,6 +11,7 @@ const SceneView = @import("../scene_view/SceneView.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const Widgets = @import("widgets.zig").Widgets;
 const panels = @import("../ui/panels.zig");
+const icons = @import("../ui/icons.zig");
 
 const ig = imgui.ig;
 
@@ -21,6 +22,10 @@ const Inspector = @This();
 
 /// The sprite picker's filter text, kept while the picker is open.
 sprite_filter: [32:0]u8 = @splat(0),
+/// "Add component"'s filter.
+add_filter: [32:0]u8 = @splat(0),
+/// Components copied from a header's menu, one of each type at most, to paste onto another entity's.
+copied: Scene.Entity = .{},
 
 /// The selection's components, an edit to the primary carried to the rest. `view` is asked why an
 /// entity draws nothing, `owned` holds what the pickers load.
@@ -28,15 +33,21 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     defer ig.end();
     if (!ig.begin(panels.title(.inspector), open, .{})) return;
     const primary = document.selection.primary orelse {
-        ig.textDisabled("Nothing selected. Click a sprite, or pick one in the Hierarchy.");
+        ig.textDisabled(icons.inspector ++ "  Nothing selected.");
+        ig.textWrapped("Click something in the viewport, or pick it in the Hierarchy. Its components are edited here.");
         return;
     };
     if (!document.scene.contains(primary)) return;
-    var text: [40]u8 = undefined;
-    ig.textDisabled("%s", (std.fmt.bufPrintSentinel(&text, "{f}", .{primary}, 0) catch unreachable).ptr);
+    // Which entity: its tag, the name everything else calls it by, with its uuid on hover.
+    var text: [96]u8 = undefined;
+    const tag = if (document.scene.get(primary, .tag)) |t| t.text() else "(untagged)";
+    const named: [:0]const u8 = std.fmt.bufPrintSentinel(&text, icons.entity ++ "  {s}", .{tag}, 0) catch "?";
+    ig.text("%s", named.ptr);
+    var uuid_text: [40]u8 = undefined;
+    ig.setItemTooltip("%s", (std.fmt.bufPrintSentinel(&uuid_text, "{f}", .{primary}, 0) catch unreachable).ptr);
     if (document.selection.count() > 1) {
         ig.sameLine();
-        ig.textDisabled("(%d selected)", @as(c_int, @intCast(document.selection.count())));
+        ig.textDisabled("and %d more", @as(c_int, @intCast(document.selection.count() - 1)));
     }
     parentPicker(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
 
@@ -66,10 +77,12 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             defer ig.popID();
             var keep = true;
             // Every entity of a scene has a tag, so its header has no close button.
+            const header = comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name);
             const expanded = if (component == .tag)
-                ig.collapsingHeader(comptime imgui.inspector.title(name), .{ .default_open = true })
+                ig.collapsingHeader(header, .{ .default_open = true })
             else
-                ig.collapsingHeaderBoolPtr(comptime imgui.inspector.title(name), &keep, .{ .default_open = true });
+                ig.collapsingHeaderBoolPtr(header, &keep, .{ .default_open = true });
+            self.headerMenu(T, component, document, &keep);
             if (expanded) {
                 if (component == .transform and document.scene.has(primary, .parent)) ig.textDisabled("Relative to its parent");
                 const before = value.*;
@@ -125,15 +138,23 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     };
 
     ig.separator();
-    // What some selected entity lacks; adding it gives each that lacks it the default.
-    if (ig.beginCombo("##add", "Add component", .{})) {
+    // What some selected entity lacks; adding it gives each that lacks it the default. A filter at
+    // the top, as the list grows with a game's needs.
+    if (ig.beginCombo("##add", icons.add ++ "  Add component", .{})) {
         defer ig.endCombo();
+        if (ig.isWindowAppearing()) {
+            @memset(&self.add_filter, 0);
+            ig.setKeyboardFocusHere();
+        }
+        _ = ig.inputTextWithHint("##add_filter", icons.search ++ "  Filter", &self.add_filter[0], self.add_filter.len + 1, .{});
+        const filter = std.mem.sliceTo(&self.add_filter, 0);
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
             // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
             // placing a prefab; nor `parent`, which is the picker's.
             if (component != .prefab and component != .parent and selectionHas(document, component) != .all and !allFromPrefab(document, component) and
-                ig.selectable(comptime imgui.inspector.title(name)))
+                (filter.len == 0 or std.ascii.findIgnoreCase(comptime imgui.inspector.title(name), filter) != null) and
+                ig.selectable(comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name)))
             {
                 for (document.selection.uuids()) |uuid| {
                     if (document.scene.has(uuid, component)) continue;
@@ -175,6 +196,45 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     }
 }
 
+/// A component header's right-click menu: back to its defaults, removed (`keep`, as its close button
+/// does), its values copied, or the copied ones pasted over it — each for every selected entity, as
+/// an edit is carried.
+fn headerMenu(self: *Inspector, comptime T: type, comptime component: Scene.Component, document: *Document, keep: *bool) void {
+    if (!ig.beginPopupContextItem()) return;
+    defer ig.endPopup();
+    const name = @tagName(component);
+    const primary = document.selection.primary.?;
+    // A tag is one entity's: never reset, pasted or removed across a selection.
+    const shared = component != .tag;
+    if (ig.menuItemEx("Reset to defaults", null, false, shared)) {
+        for (document.selection.uuids()) |uuid| if (document.scene.get(uuid, component)) |value| {
+            value.* = engine.entities.defaultValue(T);
+        };
+    }
+    if (ig.menuItemEx("Copy values", null, false, true)) @field(self.copied, name) = document.scene.get(primary, component).?.*;
+    if (ig.menuItemEx("Paste values", null, false, shared and @field(self.copied, name) != null)) {
+        for (document.selection.uuids()) |uuid| if (document.scene.get(uuid, component)) |value| {
+            value.* = @field(self.copied, name).?;
+        };
+    }
+    ig.separator();
+    if (ig.menuItemEx("Remove", null, false, shared)) keep.* = false;
+}
+
+/// A component's glyph in its header and in "Add component".
+fn componentIcon(comptime name: []const u8) [:0]const u8 {
+    const pairs = .{
+        .{ "tag", icons.tag },                    .{ "transform", icons.transform },
+        .{ "sprite", icons.sprite },              .{ "animation", icons.animation },
+        .{ "body", icons.body },                  .{ "tilemap", icons.tilemap },
+        .{ "tilemap_collider", icons.colliders }, .{ "text", icons.text },
+        .{ "light", icons.light },                .{ "environment", icons.environment },
+        .{ "prefab", icons.prefab },              .{ "parent", icons.parent },
+    };
+    inline for (pairs) |pair| if (comptime std.mem.eql(u8, pair[0], name)) return pair[1];
+    return icons.entity;
+}
+
 /// The selection's parent, as a list of every entity it may have: none — the world — or any entity but
 /// one selected or below one, which would close a cycle. Choosing one moves the selection under it,
 /// each kept where it is (`Document.reparent`). Shows the primary's.
@@ -186,7 +246,12 @@ fn parentPicker(document: *Document, primary: engine.asset.EntityUuid) !void {
         (if (document.scene.get(above.*, .tag)) |tag| std.fmt.bufPrintSentinel(&preview_buffer, "{s}", .{tag.text()}, 0) catch none else "(an entity the scene lacks)")
     else
         none;
-    if (!ig.beginCombo("Parent", preview.ptr, .{})) return;
+    // Label first, as every field below is, the list filling the rest of the row.
+    ig.alignTextToFramePadding();
+    ig.textDisabled(icons.parent ++ "  Parent");
+    ig.sameLine();
+    ig.setNextItemWidth(-std.math.floatMin(f32));
+    if (!ig.beginCombo("##parent", preview.ptr, .{})) return;
     defer ig.endCombo();
     if (ig.selectableEx(none, current == null, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), null);
     for (document.scene.uuids()) |uuid| {

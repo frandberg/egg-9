@@ -95,6 +95,8 @@ pub fn show(self: *Hierarchy, document: *Document, commands: *Commands, registry
     }
     defer ig.endChild();
 
+    ig.pushStyleColorImVec4(.header, theme.selected_row);
+    defer ig.popStyleColor();
     var frame: Frame = .{ .document = document, .commands = commands, .registry_index = registry_index };
     defer frame.rows.deinit(allocator);
     defer if (frame.shown) |*shown| shown.deinit(allocator);

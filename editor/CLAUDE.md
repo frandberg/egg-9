@@ -182,6 +182,11 @@ its registry at run time instead of the build's, and is a listed next step.
   into `Scene`'s entities and the viewport resolves each one afresh, so an edit is on screen the frame
   it is made and there is no second copy to keep in step. Resolution failures (a sprite name typed
   half-way) skip that entity and show the error under the inspector rather than failing the frame.
+- **The inspector heads with the entity's tag** (its uuid on hover), then the Parent picker, then a
+  header per component with the component's icon. **A header's right-click menu** resets it to its
+  defaults, removes it, copies its values or pastes copied ones — each for every selected entity, as
+  an edit is carried, and never a tag, which is one entity's. "Add component" has a filter. Nothing
+  selected says how to select something.
 - **The inspector is a panel per component type, and reflection for the rest** — one collapsing
   header per component, each through `imgui_integration.inspector` (`src/imgui/CLAUDE.md`): the
   engine's panels for `Transform` (X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection for what
@@ -393,7 +398,11 @@ its registry at run time instead of the build's, and is a listed next step.
   revert, a cut, an undo of a paste. Each rule has a test that fails without it.
 - **Its look is `ui/theme.zig`: dark grays, red for what is active.** Gray says what is there, red what
   you are doing — hovered, held, selected, focused, dragged — so the eye finds the active thing without
-  the panels shouting. It goes in through `Gui.Desc.style`, not onto the live style, or a move to
+  the panels shouting. A selected Hierarchy row is red too, pushed by the panel over ImGui's `header`
+  colour, which the inspector's component headers share and keep gray; prefab instances are blue;
+  tree lines a quiet gray. The look was checked by reading the UI back from the GPU (the shot probe:
+  the frame rendered into a readable target and saved as an image), since a screenshot needs a
+  permission this machine lacks. It goes in through `Gui.Desc.style`, not onto the live style, or a move to
   another display would restore ImGui's stock colours (`src/imgui/CLAUDE.md`). The font is Inter
   (`editor/fonts/`, OFL — the licence sits beside it), embedded through an anonymous import because
   `@embedFile` cannot leave a module's directory, and rasterized at the display's density.
