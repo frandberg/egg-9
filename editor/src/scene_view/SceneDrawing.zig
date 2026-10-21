@@ -2,23 +2,20 @@
 //! collides with, and which one is under a point — read from the authored components every frame,
 //! since the editor shows the scene without running its game.
 //!
-//! **The editor's, not the engine's.** It lived in the engine as `engine.SceneDrawing`, on the argument
-//! that anything showing a scene without its game would want it. But what it does is interpret the
-//! scene a second time, imitating the game's interpretation, and the picking, outlining and caching on
-//! top are editor choices; nothing a game does needs it. It is built on the per-component engine
-//! functions every host shares — `renderer2d.sprite` resolution, `renderer2d.tilemap.buildQuads`,
-//! `renderer2d.text.buildQuads`, `physics.tilemap.bodies`, `math.Grid`, `BodyDesc.placeAt`.
+//! **The editor's, not the engine's** (`editor/CLAUDE.md`, drawing): it interprets the scene a second
+//! time, beside the game's own interpretation, and the picking, outlining and caching on top are
+//! editor choices. It is built on the per-component engine functions every host shares —
+//! `renderer2d.sprite` resolution, `renderer2d.tilemap.buildQuads`, `renderer2d.text.buildQuads`,
+//! `physics.tilemap.bodies`, `math.Grid`, `BodyDesc.placeAt`.
 //!
-//! **Stacked as a game stacks them, with nothing to imitate.** Which of two things at one depth is on
-//! top is the renderer's key (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below
-//! a sprite), then submission order, and each kind is walked in scene order — uuid order, which every
-//! `Scene` is kept in, as a game walking its scene does. It used to be a convention instead: tilemaps
-//! handed over before sprites, here and in a game alike, kept in step by hand.
+//! **Stacked as a game stacks them.** Which of two things at one depth is on top is the renderer's key
+//! (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below a sprite), then submission
+//! order, and each kind is walked in scene order — uuid order, which every `Scene` is kept in, as a
+//! game walking its scene does.
 //!
 //! Over the engine's scene (`engine.scene.Scene`): `Sprite`, `Tilemap` and `Text` are drawn, `Light`s
-//! cast, `BodyDesc` and `TilemapCollider` outlined and collided, each placed by its `Transform`. It found them by type among
-//! a game's own components while a game had any. Assets come from an `AssetSet` the caller passes in on
-//! each call.
+//! cast, `BodyDesc` and `TilemapCollider` outlined and collided, each placed where its hierarchy puts
+//! it in the world (`Drawn`). Assets come from an `AssetSet` the caller passes in on each call.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -56,9 +53,10 @@ clock: f32 = 0,
 /// The maps being painted, whose revisions say when a map's cells changed.
 edits: *const TileEdits,
 /// Each drawn tilemap's quads and bounds, and each colliding one's bodies, rebuilt when its
-/// component or its world placement changes — its own transform's or an ancestor's — or its map's revision (`TileEdits.revision`). A failure is
-/// kept too, with nothing built, so it is reported once rather than every frame. Pruned each
-/// `draw` of entities that no longer have the component, so a deleted map's quads go with it.
+/// component or its world placement changes — its own transform's or an ancestor's — or its map's
+/// revision (`TileEdits.revision`). A failure is kept too, with nothing built, so it is reported once
+/// rather than every frame. Pruned each `draw` of entities that no longer have the component, so a
+/// deleted map's quads go with it.
 tiles: std.AutoHashMapUnmanaged(EntityUuid, Tiles) = .empty,
 tile_bodies: std.AutoHashMapUnmanaged(EntityUuid, TileBodies) = .empty,
 /// Each text's glyph quads and the rectangle it covers, rebuilt when its component or world placement
@@ -307,7 +305,7 @@ fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet)
 }
 
 /// Why an entity's tilemap or text drew nothing, if it did not. A sprite is resolved each frame
-/// (`sprite`), so its failure is that call's.
+/// (`resolveSprite`), so its failure is that call's.
 pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?anyerror {
     return switch (kind) {
         .tilemap => (self.tiles.get(uuid) orelse return null).failure,

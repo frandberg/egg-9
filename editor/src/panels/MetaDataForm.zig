@@ -4,9 +4,8 @@
 //! bools, numbers, strings and optional strings — with a compile error on any other, so a field of a
 //! new type cannot be silently left out of the form.
 //!
-//! **Not the inspector's reflection**: that one edits authored components, and refuses pointers by
-//! design (`src/imgui/CLAUDE.md`); metadata holds strings as slices — a shader's entry point, an
-//! atlas's normal map — which this form keeps in buffers of its own.
+//! Metadata holds strings as slices — a shader's entry point, an atlas's normal map — which this form
+//! keeps in buffers of its own; the inspector's reflection refuses pointers (`src/imgui/CLAUDE.md`).
 
 const std = @import("std");
 const asset = @import("asset");

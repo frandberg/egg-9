@@ -177,9 +177,9 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         if (partial > 0) ig.textDisabled("%d component(s) on only some of the selection are not shown.", @as(c_int, @intCast(partial)));
     }
 
-    // A name the atlas lacks — from an older export, or typed into the file — would otherwise show only
-    // as the sprite vanishing from the viewport.
-    // As drawn: an instance's sprite may be its prefab's.
+    // A name the atlas lacks — the atlas re-exported, or typed into the file — would otherwise show
+    // only as the sprite vanishing from the viewport. As drawn: an instance's sprite may be its
+    // prefab's.
     if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
         if (view.drawing.resolveSprite(SceneView.drawnOf(document), owned, primary)) |_| {} else |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
@@ -335,9 +335,6 @@ fn selectionHas(document: *Document, comptime component: Scene.Component) enum {
 /// so one axis or one channel carries alone. A union whose variant changed, or whose variant the
 /// target does not have, is copied whole; so is an optional turned on or off. Values compare by
 /// `eql`, so an unchanged name with a different undefined tail is no change.
-///
-/// The editor's, not `engine.scene`'s, where it lived for a while: carrying one edit across a
-/// selection is how this inspector behaves, not an operation on a scene a game would make.
 pub fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) void {
     if (comptime isLeaf(T)) {
         if (!engine.entities.eql(T, before.*, after.*)) target.* = after.*;

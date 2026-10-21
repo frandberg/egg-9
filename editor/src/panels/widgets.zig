@@ -1,14 +1,13 @@
 //! The editor's own inspector widgets: types whose editing needs the game's assets, which the
 //! inspector (`imgui_integration.inspector`) cannot see. Handed to it as `Inspector(Widgets)`'s
-//! overrides, so a `SpriteRef` gets a picker wherever one is — the engine's `Sprite`, or inside a
-//! game's own component.
+//! overrides, so a `SpriteRef` gets a picker wherever one is — the engine's `Sprite`, or inside any
+//! other component that holds one.
 //!
-//! **Picked, not typed.** A sprite used to be named by typing into a text field, and a half-typed name
-//! drew nothing until it was right; an atlas was a uuid. Both are choices among things the game's
-//! registry and atlases already list, so the widgets list them: atlases and tilemaps by their registry
-//! name (`RegistryIndex`), sprites by name with a thumbnail of each. A handle the registry does not have is
-//! shown as its uuid, so a scene naming a removed asset still says what it names. A sprite or a tilemap
-//! dragged from the Assets panel can be dropped on its field.
+//! **Picked, not typed.** Every field here is a choice among things the game's registry and atlases
+//! already list, so the widgets list them: atlases, tilemaps, prefabs and fonts by their registry name
+//! (`RegistryIndex`), sprites by name with a thumbnail of each, animations by their atlas's frame tags.
+//! A handle the registry does not have is shown as its uuid, so a scene naming a removed asset still
+//! says what it names. An asset dragged from the Assets panel can be dropped on its field.
 
 const std = @import("std");
 const engine = @import("egg-9");

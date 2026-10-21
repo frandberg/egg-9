@@ -2,22 +2,17 @@
 //! does. The menu bar, the toolbar, the shortcuts, the panels' context menus and the command palette all
 //! draw from here, so an action is enabled the same wherever it is offered and a new one is one entry.
 //!
-//! **A reversal.** Each action was written out where it was offered — a menu item, a toolbar button, a
-//! line in `shortcuts`, a panel's button — each with its own idea of when it applied. They had drifted:
-//! Copy was off during play as a key and on in the menu, Revert could be chosen while the game played,
-//! the Hierarchy's buttons ignored play altogether, and its New made an entity without a tag.
+//! **Panels ask; the application acts.** A panel never takes the application: it is handed this, which
+//! holds each command's state for the frame — whether it is enabled, checked, what it is called — and
+//! a queue a panel adds to. The application runs what was asked once the panels are drawn
+//! (`runAsked`), inside the frame's history session, so an action from a context menu is one undo step
+//! like any other edit.
 //!
-//! **Panels ask; the application acts.** A panel never takes the application (root `CLAUDE.md`, the
-//! parts): it is handed this, which holds each command's state for the frame — whether it is enabled,
-//! checked, what it is called — and a queue a panel adds to. The application runs what was asked once
-//! the panels are drawn (`runAsked`), inside the frame's history session, so an action from a context
-//! menu is one undo step like any other edit.
-//!
-//! **Two rules decide when, and nothing else.** An action that edits the scene (`Spec.edits`) is off
-//! while the game plays, wherever it is offered: an edit mid-play would be recorded against a scene the
-//! player cannot see. And while the game plays, or a text field has the keyboard, a key reaches an
-//! action only if it says so (`Spec.keys_in_play`, `Spec.keys_in_text`): those keys are the game's,
-//! or the field's own undo, clipboard and letters.
+//! **Two rules decide when, and nothing else** (`editor/CLAUDE.md`, commands). An action that edits the
+//! scene (`Spec.edits`) is off while the game plays, wherever it is offered. And while the game plays,
+//! or a text field has the keyboard, a key reaches an action only if it says so (`Spec.keys_in_play`,
+//! `Spec.keys_in_text`): otherwise those keys are the game's, or the field's own undo, clipboard and
+//! letters.
 
 const std = @import("std");
 const builtin = @import("builtin");

@@ -86,7 +86,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// save, unsaved edits included. A scene that cannot be saved is refused with the error and
         /// `diagnostics` saying where; a game that will not start, with `error.GameFailed` and its
         /// error's name in `failure`. `scene` is the edited scene's handle in the registry, or `null` when
-        /// it has none, and then the game loads only what was built. Its first canvas is shown in
+        /// it has none, and then every scene the game loads is `assets`'. Its first canvas is shown in
         /// `primary`, the rest in viewports of `format`, the UI's (`Gui.canvasFormat`).
         pub fn start(
             self: *Self,

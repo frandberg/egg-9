@@ -1,14 +1,11 @@
-//! The game's assets by name, read from its registry: what the inspector's pickers list, and how a
-//! handle in the scene is shown as something a person recognises.
-//!
-//! **An index of the registry, named so** — it was `Catalog`, which said nothing of where its entries
-//! come from. It owns the registry's directory too, which every entry's source path is relative to.
+//! The game's assets by name, read from its registry: what the inspector's pickers and the Assets panel
+//! list, how a handle in the scene is shown as something a person recognises, and where each entry's
+//! source file is. It holds the registry's directory, which every entry's source path is relative to.
 //!
 //! **The registry, not the manifest or the asset manager.** A handle is a uuid, and only the
 //! registry — the hand-authored source list — says what each one is called; the manifest a build
-//! installs maps uuids to artifact files and knows no names. Read once at startup, so an asset added
-//! with `asset-reg` while the editor runs appears on the next start, which is also when the build that
-//! makes its artifact has run.
+//! installs maps uuids to artifact files and knows no names. The application reads it again, in place,
+//! whenever the file changes and after the editor registers something (`Application.reloadRegistry`).
 
 const std = @import("std");
 const engine = @import("egg-9");

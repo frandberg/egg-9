@@ -1,28 +1,21 @@
 //! Undo and redo for a scene: every change, recorded as what each touched entity was before and after
-//! — and what each tilemap a brush stroke painted was.
+//! — and what each tilemap a brush stroke painted was (`editor/CLAUDE.md`, undo).
 //!
 //! **Changes are found by diffing, not reported.** A *session* snapshots the whole scene when it
 //! opens and, when it commits, records every entity that differs — created, destroyed or edited — as
-//! one command. So nothing that edits the scene has to remember to tell the history: an inspector
-//! drag, a duplicate, a delete, a paste, a gizmo drag are all caught the same way, and a new kind of
-//! edit is undoable the day it is written. The cost is a copy and a compare of every entity per
-//! session — a few hundred bytes each, which an editor's scene affords many times over per frame.
+//! one command. So nothing that edits the scene has to tell the history: an inspector drag, a
+//! duplicate, a delete, a paste, a gizmo drag are all caught the same way.
 //!
 //! **A session spans a gesture, not a frame.** The editor opens one before the UI is built and commits
 //! once no widget is held, so dragging a value for two seconds is one step back, not one per frame.
 //! A session that changed nothing records nothing.
 //!
-//! **Entities compare by `scene.eql`**, never `std.meta.eql`, which reads a `BoundedString`'s undefined
-//! tail and would see an edit in every unchanged name.
+//! **Entities compare by `engine.entities.eql`**, never `std.meta.eql`, which reads a
+//! `BoundedString`'s undefined tail and would see an edit in every unchanged name.
 //!
-//! **Tile edits are reported, not diffed.** A map's cells live outside the scene, in the editor's
-//! `TileEdits`, and copying every map each gesture to diff it would be the one cost here that grows with
-//! a level. The brush knows exactly when a stroke starts and ends, so it hands over the cells before
-//! and after (`recordTiles`), and they join the open session: a stroke is one step, and one that also
-//! moved an entity is still one.
-//!
-//! **Over `engine.scene.Scene`, not generic.** It was `History(Scene)`, with one instantiation and its
-//! tests on a component set of their own; a scene holds only the engine's components now.
+//! **Tile edits are reported, not diffed.** A map's cells live outside the scene, in `TileEdits`; the
+//! brush hands over a stroke's cells before and after (`recordTiles`), and they join the open session:
+//! a stroke is one step, and one that also moved an entity is still one.
 
 const std = @import("std");
 const engine = @import("egg-9");

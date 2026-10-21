@@ -4,7 +4,7 @@
 //!
 //! **Loaded from a copy under a fresh name.** macOS hands back the library it already has open for a
 //! path, however the file under it changed, so each load copies the built library to a name of its own
-//! (`<prefix>/lib/.loaded/`), and the copy is deleted when it is unloaded.
+//! in `.loaded/` beside it, and the copy is deleted when it is unloaded.
 //!
 //! **Refused unless built as the editor was** — the same compiler, target, mode and engine sources, by
 //! the fingerprint each carries (`build/CLAUDE.md`). Within one fingerprint, Zig's layouts are trusted

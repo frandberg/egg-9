@@ -30,7 +30,7 @@ pub fn findLayoutFile(ctx: application.Context(Application.declaration)) ?[:0]u8
 /// there is no such directory: the editor then remembers nothing between runs rather than writing
 /// somewhere arbitrary, like its working directory. Caller owns the path.
 pub fn findSettingsPath(ctx: application.Context(Application.declaration), file_name: []const u8) ?[:0]u8 {
-    // The editor's own, per game: one shared by every game's editor mixed their layouts.
+    // The editor's own, per game, so two games' editors keep their layouts apart.
     return findPathIn(ctx, options.editor_name, file_name);
 }
 

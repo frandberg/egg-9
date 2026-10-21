@@ -2,10 +2,6 @@
 //! whether it can be closed. The default layout (`layout.build`), the View menu's Panels, the close
 //! buttons and the layout file's version are all read from here, so a new panel is a file of its own,
 //! an entry here and an arm in `Application.showPanel` — a 3D view, a timeline or a mixer alike.
-//!
-//! **A reversal.** Each panel's name was a constant in `layout.zig`, its docking a line in `build`,
-//! its call a line in `Application.onRender`, and the layout file's version a number to bump by hand
-//! whenever a panel came or went. No panel could be closed or brought back.
 
 const std = @import("std");
 const imgui = @import("imgui_integration");
@@ -53,8 +49,7 @@ pub const Open = std.EnumArray(Id, bool);
 
 /// The layout file's version: a hash of every panel's title and slot. A layout saved by an editor with
 /// other panels knows nothing of a new one, which would then float wherever ImGui put it; a new
-/// version starts from the default instead. It was a number bumped by hand, which a new panel could
-/// forget.
+/// version starts from the default instead. Computed, so no new panel can forget to change it.
 pub const layout_version: u32 = version: {
     var hasher = std.hash.Fnv1a_32.init();
     for (std.enums.values(Id)) |id| {

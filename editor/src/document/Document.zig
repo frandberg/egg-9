@@ -1,10 +1,8 @@
 //! What the editor edits, and what changes it as a whole: the scene, the selection, the history, the
 //! tilemaps being painted — and the clipboard, undo and redo, saving, reverting, a brush stroke.
 //!
-//! **An owner, not a namespace.** The editor was one 1,500-line file, then a set of files of functions
-//! over the whole `Application`, which moved the code but not the state: every part could reach every
-//! field. This is the state those operations are about, so a panel that edits the scene takes a
-//! `*Document` and nothing else of the editor's.
+//! **An owner, not a namespace**: this is the state those operations are about, so a panel that edits
+//! the scene takes a `*Document` and nothing else of the editor's.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -36,8 +34,7 @@ system_clipboard: engine.WindowSystem.Clipboard,
 registry_index: *const RegistryIndex,
 status: *Status,
 /// The scene's source file: what was opened, what Save writes and Revert reads. Owned. The editor
-/// starts on the project's first scene or the last one opened, and opens any other
-/// (`open`).
+/// starts on the last scene opened or the project's first, and opens any other (`open`).
 scene_path: [:0]u8,
 /// The scene being edited — the single source of truth, each prefab instance as authored: its prefab,
 /// its place, its overrides. What is saved, diffed for undo and copied. Every frame redraws from it, so
@@ -333,9 +330,9 @@ fn refuseTagConflicts(self: *Document) !bool {
 }
 
 /// Replace the file at `path` with `data`, all or nothing: written to a temporary file beside it, synced,
-/// then renamed over it. `writeFile` truncated the source and wrote into it, so a crash, a full disk or
-/// a failed write mid-save left a level half written — the one file the editor exists to keep. A
-/// rename within a directory is atomic, so the old file is whole until the new one is.
+/// then renamed over it. Not a write into the file itself, which truncates it first: a crash, a full
+/// disk or a failed write mid-save would leave a level half written — the one file the editor exists to
+/// keep. A rename within a directory is atomic, so the old file is whole until the new one is.
 pub fn writeAtomically(io: std.Io, path: []const u8, data: []const u8) !void {
     var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
     defer atomic.deinit(io);

@@ -114,8 +114,9 @@ fn projectMenu(self: *Application) !void {
     }
 }
 
-/// Under the menu: play controls, the gizmo's handles, and what the viewport shows — each a command's
-/// glyph, its name, key and purpose on hover, pressed while it is on.
+/// Under the menu: play controls, the gizmo's handles, the grid and its step, what the viewport shows,
+/// undo and redo, Build and Run, and the palette — each a command's glyph, its name, key and purpose
+/// on hover, pressed while it is on.
 pub fn toolbar(self: *Application) void {
     defer ig.end();
     if (!ig.internal.beginViewportSideBar("##toolbar", ig.getMainViewport().?, .up, ig.getFrameHeight() + 8, .{ .no_scrollbar = true, .no_saved_settings = true })) return;
@@ -161,8 +162,9 @@ fn separator() void {
     ig.sameLine();
 }
 
-/// The answer to an action that would lose unsaved edits — closing the window, reverting the scene —
-/// asked as a modal until the user gives one.
+/// The answer to an action that would lose unsaved edits — closing the window, reverting the scene,
+/// opening another scene or project — or to leaving for a new project's editor, asked as a modal until
+/// the user gives one.
 pub fn confirmDialog(self: *Application) !void {
     const action = self.confirm orelse return;
     // One id, `###confirm`, whatever the title says.

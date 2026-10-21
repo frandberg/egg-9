@@ -1,5 +1,6 @@
-//! The dialog that asks where before the project is exported or a new one made: a folder, and the
-//! export's kind or the new project's name. OK starts it; Escape or Cancel starts nothing.
+//! The dialog that asks where before the project is exported, a new one made or another opened: a
+//! folder, and the export's kind or the new project's name. OK starts it; Escape or Cancel starts
+//! nothing.
 //!
 //! A folder is typed, not picked: ImGui has no file dialog, and a native one is a platform integration
 //! of its own. Each starts filled with a place that works — `export` beside the project, a new project

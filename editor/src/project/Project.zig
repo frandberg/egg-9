@@ -3,10 +3,11 @@
 //! build root as a child process (`Process`), so the editor stays responsive and the build's lines reach
 //! the Log as they come.
 //!
-//! **One build at a time, and the game apart from it.** A build is refused while one runs. Run is a
-//! build of the game alone — its `install-<name>` step, not the editor, which would rebuild the program
-//! running it — then its executable started directly, never through `zig build run`, so Stop's
-//! interrupt reaches the game rather than a build runner (root `CLAUDE.md`, smoke tests).
+//! **One build at a time, and the game apart from it.** A build is refused while one runs. A build is
+//! the game's own steps — its `install-<name>`, its library and the editor's assets (`buildCommand`) —
+//! never `install`, which would rebuild the editor running it. Run is that build, then the game's
+//! executable started directly, never through `zig build run`, so Stop's interrupt reaches the game
+//! rather than a build runner (root `CLAUDE.md`, smoke tests).
 //!
 //! **Where everything is comes from the build** (`editor/build.zig`): the build root, the game's
 //! install step and executable, egg-9's root and the `zig` that built the editor — so a build from the
@@ -59,7 +60,7 @@ fn findPrefix(allocator: std.mem.Allocator, io: std.Io) ![]u8 {
 pub const Paths = struct {
     /// The game's name: its executable's and its editor's.
     name: [:0]const u8,
-    /// Where `zig build` runs: the project's own directory, or the repository holding it.
+    /// Where `zig build` runs: the project's own directory.
     build_root: [:0]const u8,
     /// Where the editor's builds install: where the editor itself was installed, found from its own
     /// executable — a build script cannot know the prefix in Zig 0.17 — or, for an editor installed

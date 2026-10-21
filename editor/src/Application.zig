@@ -7,16 +7,17 @@
 //!   camera, picking, the brush;
 //! - `PlaySession` — the game playing the scene, paused or stepped;
 //! - `Project` — the project: its game built, run and exported, new projects made;
-//! - `panels/` — the Hierarchy, Inspector and Log panels;
-//! - `ui/menus.zig` — the menu, the toolbar, the status bar, the shortcuts and the confirm dialog: the one
-//!   part that reaches every other, so the one that takes the application.
+//! - `panels/` — the Hierarchy, Inspector, Assets and Log panels;
+//! - `ui/` — `Commands`, the palette, the menu, the toolbar, the status bar and the dialogs: the UI
+//!   over every part, and so the only code that takes the application.
 //!
-//! What stays here is what they share — its canvas and the UI, the registry index, the editor's
-//! asset references, the status line — and the composition.
+//! What stays here is what they share — its canvas and the UI, the registry index, the scenes and
+//! prefabs served from source, the editor's asset references, the status line, the game's library —
+//! and the composition.
 //!
 //! **An app like any other** (`application`): it declares the one canvas it draws its UI to and asks
-//! before it closes, and the runtime makes the window (`root.zig` says what it is). It plays its game the same way the runtime runs
-//! one — as an app it hosts (`PlaySession`).
+//! before it closes, and the runtime makes the window (`root.zig` says what it is). It plays its game
+//! the way the runtime runs one — as an app it hosts (`PlaySession`).
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -74,8 +75,8 @@ ini_path: ?[:0]u8,
 reset_layout: bool = false,
 /// Frames until each panel declared `front` is focused, bringing its tab in front of the others in its
 /// slot: set when the default layout is built, acted on the frame after, once the windows are in their
-/// dock nodes. Docking order does not decide which tab shows — the log came out in front of the assets
-/// whichever was docked first — and a tab's id is a hash only ImGui computes.
+/// dock nodes. Docking order does not decide which tab shows, and a tab's id is a hash only ImGui
+/// computes (`editor/CLAUDE.md`, the layout).
 bring_front: u2 = 0,
 /// Which panels are open, remembered between runs.
 settings: Settings,
@@ -507,9 +508,9 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     // Starting play hands the game the keyboard: it reads keys while the viewport window is focused
     // (`InputState.forwards`), and choosing Play from the menu leaves the focus on whatever had it.
     if (self.play.pending) |transition| if (transition == .play) ig.setWindowFocusStr(panels.title(.viewport));
-    // The scene as drawn, rebuilt before any panel reads it, and whatever the viewport does: while
-    // playing, or with its tab hidden, it was left a frame stale or more. After the menus, whose
-    // shortcuts edit; an edit a panel makes below shows the next frame.
+    // The scene as drawn, rebuilt here before any panel reads it rather than by the viewport, which
+    // draws nothing while the game plays or its tab is hidden. After the menus, whose shortcuts edit;
+    // an edit a panel makes below shows the next frame.
     try self.document.refreshView();
     self.document.seedTilemaps();
     // The frame after the default layout is built, the panels declared `front` are focused.

@@ -3,8 +3,8 @@
 //!
 //! **Through the engine's builder.** The editor's sources, its fonts and the engine's modules are
 //! reached through `engine_builder` — the builder that ran egg-9's `build()` — never through the
-//! caller's `b`, whose paths are the project's. So the same call builds an editor here and in a project
-//! that depends on egg-9. It took this repository's internal `Modules` once, which no project has.
+//! caller's `b`, whose paths are the project's. So the same call builds an editor for any project
+//! that depends on egg-9.
 //!
 //! **An editor is built per project, and plays its game as a library.** It edits a game's authored
 //! components — the engine's — and plays its scenes with the game's own logic, which it loads from the
@@ -46,8 +46,8 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) void {
     const target = engine.resolved_target.?;
     const optimize = engine.optimize.?;
 
-    // What the editor built for this game is called. It was "Editor", with one settings directory and
-    // one bundle identifier for every game's editor.
+    // What the editor built for this game is called: its window, its bundle and its settings
+    // directory, so two games' editors keep their layouts and identities apart.
     const editor_name = b.fmt("{s} Editor", .{project.name});
 
     // Absolute, because the editor is run from wherever `zig-out` is and must still find the sources.
@@ -155,9 +155,8 @@ fn engineModule(engine_builder: *std.Build, name: []const u8) *std.Build.Module 
     return engine_builder.modules.get(name) orelse std.debug.panic("egg-9 has no module '{s}'", .{name});
 }
 
-/// `path` as an absolute path: itself when it already is one, from the build root when it is not. It
-/// was always joined onto the root once, so an absolute scene path became a path under the
-/// repository that could not exist, and the editor failed to start.
+/// `path` as an absolute path: itself when it already is one, from the build root when it is not. An
+/// absolute path joined onto the root would name nothing, and the editor could not start.
 fn absolutePath(b: *std.Build, path: []const u8) [:0]const u8 {
     if (std.fs.path.isAbsolute(path)) return b.allocator.dupeSentinel(u8, path, 0) catch @panic("OOM");
     return b.root.joinStringZ(b.allocator, path) catch @panic("OOM");

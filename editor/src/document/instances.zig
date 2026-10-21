@@ -9,7 +9,7 @@
 //! the prefab's shows again.
 //!
 //! The prefabs come through the engine's cache (`engine.scene.Prefabs`), loaded once each through the
-//! editor's assets — the build's artifacts, since prefabs are not edited here yet.
+//! editor's assets, which read them from their source files (`assets/SourceAssets.zig`).
 
 const std = @import("std");
 const engine = @import("egg-9");

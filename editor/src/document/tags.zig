@@ -3,9 +3,8 @@
 //! (`asset.scene.findTagConflicts`). Every way the editor adds an entity takes a free tag: a drop takes
 //! the asset's name, a paste or a duplicate its original's, each numbered past what is taken.
 //!
-//! The editor's, not the engine's: tagging what a person adds is editing behaviour. The rule itself is
-//! the format's, asked of the engine — whose a tag is (`engine.scene.findTagOwner`), and before saving
-//! what conflicts (`engine.scene.findTagConflicts`).
+//! The rule itself is asked of the engine: whose a tag is (`engine.scene.findTagOwner`), and, before
+//! saving, what conflicts (`engine.scene.findTagConflicts`).
 
 const std = @import("std");
 const engine = @import("egg-9");

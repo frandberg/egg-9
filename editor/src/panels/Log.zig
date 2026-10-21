@@ -14,8 +14,8 @@ const Log = @This();
 lines: [program_log.Buffer.lines_kept]program_log.Buffer.Line = undefined,
 show_debug: bool = false,
 
-/// The program's log — the editor's own messages and the engine's — newest at the bottom, following it
-/// while scrolled to the bottom.
+/// The program's log — the editor's own messages, the engine's, and the game's while it plays — newest
+/// at the bottom, following it while scrolled to the bottom.
 pub fn show(self: *Log, io: std.Io, open: *bool) void {
     defer ig.end();
     if (!ig.begin(panels.title(.log), open, .{})) return;

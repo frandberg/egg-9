@@ -1,8 +1,10 @@
-//! The Assets panel: the game's atlases, tilemaps, prefabs and fonts, to drag into the scene.
+//! The Assets panel: the game's scenes, to open with a double-click, and its atlases, tilemaps,
+//! prefabs and fonts, to drag into the scene.
 //!
 //! **Dragged, not clicked into place.** A sprite, a tilemap, a prefab or a font dragged onto the
 //! viewport becomes an entity where it is dropped — a font, text written in it; dropped on a field of
-//! its kind in the inspector, it sets that field. The drag carries a value (`imgui.payload`), so the panel keeps no state a drop depends on.
+//! its kind in the inspector, it sets that field. The drag carries a value (`imgui.payload`), so the
+//! panel keeps no state a drop depends on.
 //!
 //! What is listed comes from the registry (`RegistryIndex`); an atlas's sprites are read from the atlas
 //! itself, loaded the first time it is opened, through the editor's own `AssetSet` — so the editor
@@ -61,8 +63,8 @@ pub fn rescan(self: *AssetBrowser) void {
     self.registering = null;
 }
 
-/// The panel, and the scene a double-click asked to open, if one did: opening is the application's,
-/// which asks first about unsaved edits.
+/// The panel, and what it asks of the application this frame, if anything: a scene double-clicked to
+/// open, or a file to register.
 pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) ?Request {
     defer ig.end();
     if (!ig.begin(panels.title(.assets), open, .{})) return null;

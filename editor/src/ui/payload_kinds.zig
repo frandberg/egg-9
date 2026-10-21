@@ -1,8 +1,8 @@
 //! What a drag in the editor carries, by kind (`imgui.payload`): the Assets panel offers assets, the
 //! Hierarchy entities, and the viewport, the Hierarchy and the inspector's fields accept them.
 //!
-//! **Shared, so in none of the three** (root `CLAUDE.md`, Structure): the kinds were the Assets
-//! panel's, and both drop targets imported the panel for these two names.
+//! **Shared, so in none of the three** (root `CLAUDE.md`, Structure): a drop target never imports the
+//! panel a drag starts in.
 
 /// An `engine.renderer2d.sprite.SpriteRef`: an atlas and a sprite in it.
 pub const sprite = "EGG9_SPRITE";
