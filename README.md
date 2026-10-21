@@ -1,13 +1,16 @@
 # egg-9
 
-A small 2D game engine and scene editor in Zig, on Vulkan and GLFW. You write a game as an app — it
-declares the window it draws to and gets callbacks — and build it from scenes of components you lay
-out in the editor. Rendering is explicit rather than a scene graph: a game draws what it wants, each
-frame, through a 2D renderer.
+A personal project: I'm building a game engine from the ground up to learn how one works — the
+GPU backend, the renderer, physics, assets, an editor, and how they fit together — and to make games
+with it along the way.
 
-**Status: early, and built and run on macOS only.** Windows and Linux are written for — the window
-system and Vulkan loading are per platform — but nothing has been run there yet. Expect rough edges
-and breaking changes before 1.0.
+It's written in Zig, on Vulkan and GLFW. A game is an app: it declares the window it draws to,
+gets callbacks, and builds its world from scenes of components laid out in the editor. Rendering is
+explicit rather than a scene graph: a game draws what it wants each frame.
+
+It is early, changes often, and has only been run on macOS so far. Choices are written down beside
+the code, in the `CLAUDE.md` files, with the alternatives and why they lost — which is half of what
+there is to learn here.
 
 ## What's in it
 
@@ -129,16 +132,16 @@ Then, per area, as a game needs them:
 - **The editor**: a native folder picker; one installed editor serving any project; keeping a game's
   state across a code reload; editing a prefab in place; mixed values in a multi-selection; a brush
   that grows a map; a free camera during play.
-- **Light**: 2D shadows; spot and area lights.
+- **Light**: shadows; spot and area lights.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
+- **3D**: the renderer, physics and editor grow a third dimension.
 - **Platforms**: Windows and Linux run and fixed; CI.
 
 ## Known gaps
 
 - Only run on macOS so far.
 - No audio yet.
-- No 3D.
 - Folders in the editor's Export and New project dialogs are typed in; there is no file picker.
 - Each project builds its own copy of the editor.
 - Reloading the game's code restarts play rather than keeping its state.
