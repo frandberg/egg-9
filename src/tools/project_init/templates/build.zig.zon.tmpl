@@ -1,0 +1,17 @@
+.{
+    .name = .{{package}},
+    .version = "0.0.0",
+    .fingerprint = 0x{{fingerprint}}, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        // By path: making this project already needed egg-9 on disk, which its generator was run from.
+        .egg_9 = .{ .path = "{{engine_path}}" },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "project.zon",
+        "src",
+        "assets",
+    },
+}

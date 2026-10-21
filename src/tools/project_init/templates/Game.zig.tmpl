@@ -1,0 +1,56 @@
+//! {{name}}: the game, an app. It declares what it needs — one canvas drawn on the GPU, a 60 Hz step,
+//! closing ends it — and whatever runs it (the runtime, or the editor playing a scene) provides it.
+//!
+//! The callbacks are nearly empty: a renderer and a camera, nothing drawn yet. Where to start:
+//! - load the first scene: `engine.scene.loadAsset(ctx.allocator, ctx.assets, asset_names.main)`;
+//! - place what it holds: `engine.scene.Hierarchy.build`, each entity's world placement;
+//! - turn its sprites into quads (`engine.renderer2d.sprite.resolve`) and draw them each frame with
+//!   `renderer.draw`, before `renderer.render`.
+//! The sandbox in egg-9 (`sandbox/src/game/Game.zig`) does all of it.
+
+const std = @import("std");
+const engine = @import("egg-9");
+const application = @import("application");
+/// Every asset, sprite and tagged entity of the registry, by name: `asset_names.main` is the first
+/// scene.
+const asset_names = @import("asset_names");
+
+const Game = @This();
+
+pub const declaration: application.Declaration = .{
+    .canvases = &.{.main},
+    .gpu = true,
+    .time_step = application.hertz(60),
+    .on_close = .quit,
+};
+
+ctx: application.Context(declaration),
+renderer: engine.renderer2d.Renderer2D,
+camera: engine.camera.Orthographic,
+
+pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
+    var renderer = try engine.renderer2d.Renderer2D.init(ctx.allocator, ctx.gpu(), .{});
+    errdefer renderer.deinit();
+    self.* = .{
+        .ctx = ctx,
+        .renderer = renderer,
+        // 64 screen pixels to a world unit.
+        .camera = .init(.{ .projection = .{ .fixed_scale = 64 } }),
+    };
+}
+
+pub fn onDeinit(self: *Game) void {
+    self.renderer.deinit();
+}
+
+pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) !application.Request {
+    _ = self;
+    _ = time_step;
+    // Asked of the host rather than done: the runtime ends the program, the editor stops playing.
+    if (input.wasKeyPressed(.escape)) return .quit;
+    return .none;
+}
+
+pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
+    try self.renderer.render(frame, self.camera, try self.ctx.canvas(.main).target());
+}

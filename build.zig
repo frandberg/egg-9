@@ -48,6 +48,38 @@ pub fn build(b: *std.Build) void {
     // `build/project/project.zig`.
     const sandbox_project = sandbox.add(b, engine_modules);
     test_step.dependOn(sandbox_project.editor_tests);
+
+    addProjectSteps(b, engine_modules.project_init);
+}
+
+/// `new-project`, the generator as typed, and `test-project`, a generated project built against this
+/// checkout. Root-only: a project's own build has no use for either.
+fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile) void {
+    // Where the project points at egg-9 from: this checkout. A string, not a directory argument, which
+    // would hash the whole tree into the step's cache key.
+    const engine_flag = b.fmt("--engine={s}", .{b.root.joinString(b.allocator, "") catch @panic("OOM")});
+
+    // `zig build new-project -- <dir> --name=<Name>`: run in the invoking shell's directory, so `<dir>`
+    // is relative to where it was typed.
+    const new_project = b.addRunArtifact(project_init);
+    new_project.addPassthruArgs();
+    new_project.addArg(engine_flag);
+    b.step("new-project", "Make a new project: zig build new-project -- <dir> --name=<Name>").dependOn(&new_project.step);
+
+    // A project generated into the cache, then built as its author would build it — its game, its
+    // editor (`install`) and its export — on this checkout by path. What being a dependency of a real
+    // project means, checked end to end; never part of `test`, since it builds two apps and an editor.
+    const generate = b.addRunArtifact(project_init);
+    const project_root = generate.addOutputDirectoryArg("project");
+    generate.addArgs(&.{ "--name=TestProject", "--bundle-identifier=dev.egg9.test-project" });
+    generate.addArg(engine_flag);
+    const build_project = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install", "export", "--prefix" });
+    _ = build_project.addOutputDirectoryArg("zig-out");
+    build_project.setCwd(project_root);
+    // Its inputs are the engine's sources, which this step cannot list: always run, and let the
+    // project's own build decide what is out of date.
+    build_project.has_side_effects = true;
+    b.step("test-project", "Generate a project and build its game, editor and export against this checkout").dependOn(&build_project.step);
 }
 
 /// Only the modules that actually have tests today — the rest of the tree is mid-refactor, and a
@@ -79,6 +111,8 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     // `asset_baker` for its packer. Host-targeted like the registry tool, and linking the C shim it
     // bakes through; the bake itself is checked end to end by the pipeline's fixture font below.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_baker.root_module })).step);
+    // The project generator: names, the fingerprint, substitution, and a new project's files parsed.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.project_init.root_module })).step);
     // `math` for `Vector`/`Matrix`/`Transform` — fourteen tests that nothing ran, since `math` was not
     // a root here and `engine` merely imports it. Exactly the trap the paragraph above describes, and it
     // needed the `test {}` block in `math/root.zig` too: a test step alone collected zero.

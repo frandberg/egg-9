@@ -19,6 +19,10 @@ pub const Modules = struct {
     asset_registry: *std.Build.Step.Compile,
     /// The baker: a source into an artifact of another shape, run per entry (`build/assets/assets.zig`).
     asset_baker: *std.Build.Step.Compile,
+    /// The project generator (`src/tools/project_init/`): a new project's directory, run by
+    /// `zig build new-project` and the editor's New project. Not installed: nothing downstream finds it
+    /// by name.
+    project_init: *std.Build.Step.Compile,
     /// The registry operations `asset_registry` writes through. Exported only so `build.zig` can give
     /// it a test step: a module's tests are not collected by a root that merely imports it, so
     /// `asset_registry`'s step does not cover this one.
@@ -125,6 +129,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const asset_baker = createAssetBaker(b, optimize, host_modules);
     // Installed for the reason the shader compiler is (below): `Tools.get` finds it only installed.
     b.installArtifact(asset_baker);
+    const project_init = createProjectInit(b, optimize, host_modules);
 
     // `core` needs `asset` only for the handle types on the `Assets` interface.
     const core = b.addModule("core", .{
@@ -336,6 +341,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .shader_compiler = shader_compiler,
         .asset_registry = registry_tool.tool,
         .asset_baker = asset_baker,
+        .project_init = project_init,
         .registry_ops = registry_tool.ops,
         .registry = registry,
         .math = math,
@@ -450,6 +456,24 @@ fn createAssetBaker(b: *std.Build, optimize: std.builtin.OptimizeMode, host: Hos
     return b.addExecutable(.{
         .name = asset_pipeline.artifact_names.asset_baker,
         .root_module = root_module,
+    });
+}
+
+/// The project generator (`src/tools/project_init/`): writes a new project's files and runs nothing
+/// else, so it is host-targeted — it runs where the build does — and needs only the registry's format,
+/// which writes the project's `registry.json`, and `clap`.
+fn createProjectInit(b: *std.Build, optimize: std.builtin.OptimizeMode, host: HostModules) *std.Build.Step.Compile {
+    return b.addExecutable(.{
+        .name = "project_init",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/tools/project_init/main.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "asset", .module = host.asset },
+                .{ .name = "clap", .module = host.clap },
+            },
+        }),
     });
 }
 

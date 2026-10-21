@@ -1,0 +1,16 @@
+//! The program: {{name}}'s game, run by the runtime on GLFW and Vulkan, in one window. The game itself
+//! is `game/`; the editor runs the same game in a panel of its own.
+
+const application = @import("application");
+const game = @import("game");
+
+pub const app_desc: application.Desc = .{
+    .app = game.Game,
+    .platform = .{
+        .window_system = .{ .glfw = .{} },
+        .gpu = .{ .rendering = true, .presentation = true },
+    },
+    .windows = &.{
+        .{ .canvas = .main, .spec = .{ .title = "{{name}}", .size = .{ .width = 1280, .height = 720 } } },
+    },
+};

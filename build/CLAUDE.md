@@ -16,6 +16,13 @@ project (`sandbox/project.zon` for the sandbox).
   engine's modules and tools. The test and benchmark roots (`TestRoots`, `Modules.tests`) read
   `tests/assets/`, which a fetched package does not carry — a consumer's configure would have
   panicked — and the sandbox and its editor cost every consumer's configure for nothing.
+- **`new-project` and `test-project` are the root's** (`build.zig`'s `addProjectSteps`). Both hand
+  the generator (`Modules.project_init`, host-targeted, not installed) egg-9's root as a *string*
+  (`--engine=`): a directory argument would hash the whole tree, `.zig-cache` included, into the
+  step's key. `test-project` generates into the cache, then runs `zig build install export` in the
+  generated directory as a system command; that step's real inputs are the engine's sources, which it
+  cannot list, so it always runs (`has_side_effects`) and the project's own build decides what is
+  stale. The generated project fetches into its own `zig-pkg/`, as Zig 0.17 does for every package.
 
 The root `CLAUDE.md` holds the build commands, the root `build.zig`'s own public-API rules, and the
 `mr_glsl` shader-compilation rationale. `src/assets/CLAUDE.md` holds the formats this graph shares
@@ -28,7 +35,7 @@ by relative path.
   `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
   resolves it by name the way a consumer would. Besides the modules an app links (`engine`,
   `application`, `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler`, `asset_registry` and `asset_baker` the asset
-  pipeline drives, `registry` — the registry's operations built for the app's target, which the editor
+  pipeline drives, the `project_init` generator, `registry` — the registry's operations built for the app's target, which the editor
   writes through — and every test and benchmark root — they need `createModules`' private imports
   (`registry_ops`, `math`, `runtime_tests`, `asset_pipeline_tests`, `asset_set_tests`, `bench_physics`,
   `gpu_tests`). **Roots are built here; `build.zig` only wires steps to them.** The pipeline's

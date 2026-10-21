@@ -12,17 +12,19 @@ exercise engine features. Zig `0.17.0` is required (see `build.zig.zon`).
 
 **One build script, two intended shapes.** `zig build` at the repo root builds the engine, the
 sandbox and the editor, so working on all of them together is a single command. That is a convenience of living in
-this repo — **not** how a real project consumes egg-9. A downstream project declares egg-9 in its
-`build.zig.zon` and reaches it with `@import("egg_9")` plus `b.dependency(...)`; that path is real
-and has been exercised end to end (the sandbox was briefly built that way, all install kinds
-included).
+this repo — **not** how a real project consumes egg-9. A project is a directory of its own that
+declares egg-9 in its `build.zig.zon` **by path** and whose `build.zig` is one call,
+`egg9.project.add` (`build/project/project.zig`); `zig build new-project` makes one, and
+`zig build test-project` builds a generated one against this checkout — its game, its editor and its
+export — so that path is checked, not remembered. By path because making a project already needs
+egg-9 on disk: the generator is run from it, so a URL dependency would be inconsistent.
 
-To keep the in-repo shortcut honest, `sandbox/build.zig` and `editor/build.zig` go only through the
-engine's **public** build API — the same `App` and `assets` a consumer sees. The one difference is
-how they get hold of the engine: `Modules` passed in directly where a consumer would call
-`b.dependency`, which is why each imports `build/internal/modules.zig` — for that type and nothing
-else. If something the sandbox needs isn't reachable through
-`build.zig`'s `pub` declarations, that's a gap in the public surface.
+To keep the in-repo shortcut honest, the sandbox is a project built through that same call
+(`sandbox/build.zig`, `sandbox/project.zon`). The one difference is how it gets hold of the engine:
+the root's own builder and tools, where a project calls `b.dependency`. When egg-9 *is* a
+dependency, its `build()` configures the engine alone — no tests, no sandbox. If something the
+sandbox needs isn't reachable through `build.zig`'s `pub` declarations, that's a gap in the public
+surface.
 
 - `zig build` — build the engine, the sandbox app and the editor.
 - `zig build sandbox` — build and run the sandbox app.
@@ -36,6 +38,9 @@ else. If something the sandbox needs isn't reachable through
     flags and their optionals, an atlas's normal map named and left out, the generated entity constants,
     the registry's operations failing with an error and a sentence and writing nothing;
     the baker's packer and its GPOS kerning reader;
+  - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
+    could have it; the fingerprint Zig checks; placeholders filled or refused; egg-9's path from the
+    project; a new project's sources parsed, its scene and its registry read back;
   - **`math`, `utils`**: vectors, matrices, transforms and their composition, the one rotation, the
     grid, boxes, colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
@@ -142,6 +147,13 @@ else. If something the sandbox needs isn't reachable through
   `portable` elsewhere), the game compiled into the runtime. Every project has the same steps — `run`
   (here `sandbox`), `install`, `export`, `editor`, `asset-reg` — from `egg9.project.add`
   (`build/project/project.zig`), the sandbox being a project like any other (`sandbox/project.zon`).
+- `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
+  (`--bundle-identifier=` too, or `com.example.<name>`): a `build.zig` on egg-9 by path, a game with
+  empty callbacks, a registry and a first scene, ready for `zig build run` and `zig build editor`
+  there (`src/tools/project_init/`). Root-only.
+- `zig build test-project` — a project generated into the cache, then `zig build install export` run
+  in it: the game, its editor and its export built on this checkout by path. About a minute from cold;
+  never part of `test`.
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
 
 There is no lint command configured in `build.zig`. Window, surface, swapchain and input have no
@@ -298,7 +310,7 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **Recorded exception: a module that is one small concern keeps its files at its root.** `math`,
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
   none a subsystem of the others; `glfw` (a backend and the two parts it owns), `application` (the
-  contract) and `asset_registry` (a tool and its parts) are one concern of a few files — not
+  contract), `asset_registry` and `project_init` (each a tool and its parts) are one concern of a few files — not
   `asset_baker`, which bakes one kind of asset per directory (`font/`, and sounds to come). A directory per
   file there would say nothing its file name does not. The rule above is for modules of several
   concerns — the engine, the backend, the runtime, the editor — whose root is for everything.
@@ -398,6 +410,8 @@ and nothing else — **read the ones your change touches before you edit anythin
   behind a shim, packing, and the kerning it reads itself.
 - `src/tools/asset_registry/CLAUDE.md` — the registry tool: reflective flags, the one write path, the
   host-targeted module instances.
+- `src/tools/project_init/CLAUDE.md` — the project generator: what a new project is, its templates,
+  the names and the fingerprint, the path to egg-9.
 - `build/CLAUDE.md` — the build graph, `App` and `install.zig` packaging, the asset build graph and
   its host tools, shader includes, ImGui's and ImGuizmo's C builds, and the hazards that are not
   compile errors.
@@ -683,6 +697,9 @@ the work happened, which read as history and, in places, contradicted the code.
   filter, drag-to-reparent and retagging in place; scenes opened, made and remembered; a selection
   saved as a prefab; unregistered files registered from the Assets panel; scenes and prefabs served
   from their source files, so what the editor makes needs no build.
+- **Projects** (`build/CLAUDE.md`, `src/tools/project_init/CLAUDE.md`): a game is a directory on
+  egg-9 by path — `project.zon` and one `egg9.project.add` call, which builds its game, export,
+  editor and `asset-reg`; `zig build new-project` makes one; the sandbox is one.
 - **The sandbox** (`sandbox/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
