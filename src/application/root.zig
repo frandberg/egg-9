@@ -29,6 +29,9 @@ pub const validate = checks.validate;
 /// as a compile error.
 pub const checkDesc = checks.checkDesc;
 pub const validateDesc = checks.validateDesc;
+/// A game as a dynamic library its host loads: `library.exportGame`, and `library.GameApi`, what
+/// crosses. See `library.zig`.
+pub const library = @import("library.zig");
 
 test {
     // Zig collects tests only from files the root pulls in for analysis; a `pub const` alone is not
@@ -37,4 +40,5 @@ test {
     _ = @import("check.zig");
     _ = @import("hosted.zig");
     _ = @import("paths.zig");
+    _ = @import("library.zig");
 }

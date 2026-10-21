@@ -187,3 +187,32 @@ what it replaced: `docs/design/app-is-the-game.md`.
 - **Pausing is the host's.** Only the editor holds its game still; it calls `idle` instead of `tick`.
 - **`feed` folds an event and hands it to `onEvent`**, so a hosted app hears what its host routes to
   it and nothing else.
+
+## A game as a library (`library.zig`)
+
+- **What lets the editor reload a game's code while it stays open**: the game built as a dynamic
+  library, its one export `egg9_game` (`library.exportGame(Game)`, in the library's root) returning a
+  `GameApi`. Only the editor loads one; a standalone or exported game is compiled into the runtime as
+  ever. A game is written the same either way.
+- **The comptime contract stays inside the library.** A game is generic over its declaration —
+  `Context(Game.declaration)`, `Hosted(Game)` — which a host loading any game cannot name. So
+  `GameApi` carries the declaration's facts at run time (canvas names, the device, the step,
+  `on_close`), the game's size and alignment for the host to allocate it (`GameApi.allocate`, through
+  the allocator's raw calls since the alignment is a run-time value), and calls taking it as an
+  opaque pointer: `start` with a `Lent` — the host's allocator, assets, environment, device, clipboard,
+  and canvases by name, from which the library builds the context and checks it — then `stop`,
+  `feed`, `tick`, `idle`, `render`. The calls are `Hosted`'s, so a game played from a library runs
+  exactly as one compiled in.
+- **Trusted within one fingerprint; three things are each binary's own regardless.** Both binaries
+  come from one compiler, target, mode and engine (the fingerprint, `build/CLAUDE.md`), so Zig's own
+  layouts and calling convention match and everything `GameApi` passes is plain Zig. But:
+  - **error values** are numbered per binary: an error the game returns goes back as its *name*
+    (a `?[*:0]const u8`, `null` for success) — the host only reports it — and one the host's interfaces
+    return is translated by name in the library (`core.boundary`, set up by `install`);
+  - **logging** is each binary's: a library's root takes `library.std_options`, whose `logFn` forwards
+    each line to the host's (`Host.log`), so the game's lines reach the editor's Log;
+  - **`std.Io`'s** vtable returns error sets of its own, so the game's I/O is a `std.Io.Threaded` made in
+    the library at `start`, never the host's. The allocator is the host's: it returns no errors.
+- Tested on fake games: started in host memory, stepped, a request and an error carried back (the error
+  as its name — inverted: a failed tick reporting success fails it), and a start refused, by name, when
+  the host lends no canvas the game declared.
