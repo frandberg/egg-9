@@ -1,5 +1,7 @@
 const std = @import("std");
 
+/// How an image's values are encoded: `srgb` for colour an artist painted, decoded to linear light
+/// when sampled; `linear` for data and for colour already linear.
 pub const ColorSpace = enum {
     srgb,
     linear,
@@ -17,8 +19,9 @@ pub fn validatePixelsPerUnit(pixels_per_unit: f32) !void {
     if (!(pixels_per_unit > 0) or !std.math.isFinite(pixels_per_unit)) return error.InvalidPixelsPerUnit;
 }
 
-/// Plain data: field names are the JSON keys and `std.json` derives both directions, so adding a
-/// field here adds it to `registry.json` with no serialization code to update.
+/// What `registry.json` stores for a texture. Plain data: field names are the JSON keys and
+/// `std.json` derives both directions, so a field added here is in `registry.json` with no
+/// serialization code to update.
 pub const MetaData = struct {
     color_space: ColorSpace = .linear,
     /// How many of the image's pixels make one world unit: the scale it is drawn at, decided with the
@@ -38,7 +41,6 @@ pub const MetaData = struct {
         try validatePixelsPerUnit(self.pixels_per_unit);
     }
 
-    // Anticipated, not supported: a format change *and* a pipeline change, so it stays commented until
-    // something consumes it.
-    // compression: Compression  — no such type yet
+    // Compression is not supported: it is a format change *and* a pipeline change, so no field
+    // declares it until something consumes it.
 };

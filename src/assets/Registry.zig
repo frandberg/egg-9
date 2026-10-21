@@ -13,11 +13,11 @@ const texture = format.texture;
 
 const Registry = @This();
 
-/// One hand-authored source asset.
+/// One hand-authored source asset: its name, its uuid, its source path relative to the directory
+/// `registry.json` is in, and its metadata.
 ///
 /// Field names are the JSON keys verbatim — `std.json` derives both directions from this
-/// declaration, so there is no parallel `JsonEntry` to keep in sync and renaming a field renames
-/// the key.
+/// declaration, so renaming a field renames the key.
 ///
 /// `kind` is not a field: it's the active tag of `metadata`, which makes a kind that disagrees
 /// with its metadata unrepresentable rather than merely invalid.
@@ -36,13 +36,13 @@ pub const Entry = struct {
     }
 };
 
-/// In file order. A hash map would be a better lookup structure but its iteration order is
-/// unspecified, so rewriting the registry would reshuffle `registry.json` and produce a noisy
-/// diff on every tool invocation. Registries are small; lookups scan.
+/// In file order, so rewriting the registry keeps `registry.json`'s order and its diff small.
+/// Registries are small; lookups scan.
 entries: std.ArrayList(Entry) = .empty,
 
 /// Every string in the returned registry is owned by `allocator` and lives exactly as long as it
-/// does — pass an arena.
+/// does — pass an arena. Unknown fields are refused (`error.UnknownField`), as are a name or uuid used
+/// twice (`DuplicateAssetName`, `DuplicateAssetUuid`) and metadata its kind's `validate` refuses.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Registry {
     const parsed = try std.json.parseFromSliceLeaky([]Entry, allocator, bytes, .{});
 
@@ -66,10 +66,9 @@ pub fn deinit(self: *Registry, allocator: std.mem.Allocator) void {
     self.* = undefined;
 }
 
-/// `*Registry`, not `*const`: the returned pointer is the write path. `asset_registry set` mutates the
-/// entry through it, and a const receiver handing out `?*Entry` only compiled because
-/// `ArrayList.items` makes the slice const and the elements not — a signature that said read-only
-/// while the one real caller wrote through it.
+/// The entry named `name`, to read or change in place (`asset_registry set` writes through it).
+// `*Registry`, not `*const`: a const receiver would still compile, since `ArrayList.items` leaves the
+// elements mutable, and would say read-only of the write path.
 pub fn find(self: *Registry, name: []const u8) ?*Entry {
     for (self.entries.items) |*entry| {
         if (std.mem.eql(u8, entry.name, name)) return entry;
@@ -77,7 +76,6 @@ pub fn find(self: *Registry, name: []const u8) ?*Entry {
     return null;
 }
 
-/// Private: `add`'s duplicate check is the only caller.
 fn findByUuid(self: *Registry, uuid: handles.Uuid) ?*Entry {
     for (self.entries.items) |*entry| {
         if (entry.uuid.eql(uuid)) return entry;
@@ -171,8 +169,8 @@ const test_registry_json =
     \\]
 ;
 
-// The test that proves the Zig declaration and the on-disk shape agree: it fails the moment a
-// field is renamed or reordered on one side only.
+// Fails when the Zig declaration and the on-disk shape disagree: a field renamed or reordered on one
+// side only.
 test "registry round-trips through json byte-for-byte" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();

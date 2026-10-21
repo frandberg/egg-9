@@ -200,7 +200,7 @@ test length {
     try expectApproxEql(expected, result, std.math.floatEps(f32));
 }
 
-//returns 0 for zero vectors
+/// `v` scaled to length 1. A zero vector comes back as it is. Floats only.
 pub fn normalize(v: anytype) @TypeOf(v) {
     const T = @TypeOf(v);
     validateVector(T);

@@ -7,11 +7,9 @@ pub const GpuApi = enum { vulkan };
 
 /// What an app needs of a GPU, and which backend provides it.
 ///
-/// **Capabilities here, tuning in the backend's own struct — a split.** This was `union(GpuApi) {
-/// vulkan: VulkanConfig }` with `enable_rendering` and `enable_presentation` inside the Vulkan struct,
-/// beside frames in flight and table sizes, so every app named the backend to say that it draws:
-/// `.gpu = .{ .vulkan = .{ .enable_rendering = true, … } }`. The flags mean the same on any backend,
-/// so they are fields of this; the backend defaults, and an app names it only to tune it.
+/// **Capabilities here, tuning in the backend's own struct.** `rendering` and `presentation` mean the
+/// same on any backend, so an app says it draws without naming one — `.gpu = .{ .rendering = true }` —
+/// and names the backend only to tune it.
 pub const GpuConfig = struct {
     /// Record frames: a frame loop, command buffers, render passes.
     rendering: bool = false,
@@ -39,13 +37,12 @@ pub const VulkanConfig = struct {
     /// How many frames the CPU may run ahead before waiting on the GPU. Every per-frame resource
     /// creates exactly this many slots, so this is a real resource multiplier and not a capacity
     /// hint: `n` command pools, `n` images per offscreen target, and `n` whole allocations for every
-    /// dynamic buffer (see `vulkan/resources/Buffer.zig`). Depths above 4 are also already
-    /// pathological for input latency; `Backend` rejects depths outside 1..8 at compile time.
+    /// dynamic buffer (see `vulkan/resources/Buffer.zig`). Depths above 4 cost input latency;
+    /// `Backend` rejects depths outside 1..8 at compile time.
     ///
-    /// **Not a `comptime` field**, deliberately. The value is already comptime-*known* because
-    /// `Backend` takes its config at comptime, which is what lets it be an array length.
-    /// Marking the field `comptime` would pin it to this default and no app could pick 1, 2 or 4 —
-    /// the opposite of the point.
+    /// Comptime-known, since `Backend` takes its config at comptime, which is what lets it be an
+    /// array length.
+    // Not a `comptime` field: that would pin every app to this default.
     max_frames_in_flight: u32 = 3,
     /// Elements in the device's global texture table: every texture takes one, every sampled
     /// offscreen target one per frame in flight. About 16 bytes of descriptor each, and unwritten

@@ -3,9 +3,8 @@
 //! numbers. Its placement moves, turns and stretches it like anything else, so a moved, turned, scaled
 //! or mirrored grid answers the same questions.
 //!
-//! **Maths, below every system that has a grid.** A tilemap is drawn by the renderer and collided by
-//! physics, and a game asks it for the tile under the player; each of them places cells, so where a
-//! cell is is answered here, once, rather than by one of them for the others.
+//! The one answer to where a cell is: the renderer drawing a tilemap, physics colliding with it and a
+//! game asking for the tile under the player all place cells through this.
 
 const Vector = @import("vector.zig");
 const Transform = @import("transform.zig");

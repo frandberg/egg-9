@@ -5,9 +5,7 @@ const bounded = @import("bounded.zig");
 
 pub const DistinctInt = distinct_int.DistinctInt;
 
-/// A tagged v4 uuid newtype. Lives here rather than in `asset` because identity is not an asset
-/// concept — serialized entities need the same generic, and reaching it through `asset` would be
-/// backwards layering.
+/// A version-4 uuid, one distinct type per tag: an asset's, an entity's.
 pub const Uuid = uuid.Uuid;
 pub const isUuid = uuid.isUuid;
 
@@ -27,7 +25,7 @@ pub const SlotHandle = @import("slot_map.zig").SlotHandle;
 /// The newest lines a program logged, in a locked ring a `logFn` can feed. See `log_buffer.zig`.
 pub const LogBuffer = @import("log_buffer.zig").LogBuffer;
 /// A dynamic library opened by path, its symbols looked up: the Vulkan loader's, and a game library the
-/// editor loads. `std.DynLib` everywhere but Windows, which Zig 0.16 dropped from it.
+/// editor loads. `std.DynLib` everywhere but Windows, which `std.DynLib` does not support.
 pub const DynamicLibrary = @import("DynamicLibrary.zig");
 /// A time step as fractional seconds, for per-second rates. See `time.zig`.
 pub const time = @import("time.zig");

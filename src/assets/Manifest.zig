@@ -4,19 +4,12 @@
 //! *source* assets, `manifest.json` describes the *artifacts* built from them, and is the only
 //! asset file a shipped build needs.
 //!
-//! It carries no *authoring* identity: `name` and `source_path` are registry concepts — a name
-//! exists so developers can write `asset_names.test_texture` instead of a uuid, and that file is
-//! generated from the registry — so neither appears here, in Zig or on disk.
+//! It carries no *authoring* identity: `name` and `source_path` are the registry's, so neither
+//! appears here, in Zig or on disk. Its metadata is the registry's `MetaData`, so a field only the
+//! build reads — `shader.stage` — rides along (`src/assets/CLAUDE.md`).
 //!
-//! It is not quite "only what the runtime reads", and the gap is deliberate. `MetaData` is one union
-//! shared with `Registry.Entry`, so `shader.stage` — a compiler input, read by the build and by
-//! nothing at startup — rides along into `manifest.json`. Splitting the union would stop that at the
-//! cost of a second shape, a conversion and a per-kind switch, which is the drift this module avoids
-//! everywhere else. The sharing stays; a field the runtime does not read is an accepted consequence.
-//!
-//! `Entry` is still fully derived by `std.json`: field names are the JSON keys in both directions.
-//! Only the *container* hand-writes anything, to carry the uuid as a map key rather than a field —
-//! and it does so reflectively over `Entry`'s fields, so adding one needs no serialization change.
+//! `Entry` is derived by `std.json`: field names are the JSON keys in both directions. The container
+//! writes each entry's uuid, its map key, then the entry's fields by reflection.
 
 const std = @import("std");
 const format = @import("format/format.zig");
@@ -25,8 +18,7 @@ const Registry = @import("Registry.zig");
 
 const Manifest = @This();
 
-/// One resolved asset. No `uuid`: it is the key. See the module comment for why there is no `name`
-/// or `source_path` either.
+/// One resolved asset: its artifact's path and its metadata. No `uuid`: it is the key.
 pub const Entry = struct {
     artifact_path: []const u8,
     metadata: format.MetaData,
@@ -40,8 +32,7 @@ pub const Entry = struct {
 /// be an entry whose metadata tag is `.texture`, because the key is derived *from* that tag when
 /// the manifest is built. Wrong-kind lookups miss instead of needing a runtime check.
 ///
-/// `AutoArrayHashMap` rather than `AutoHashMap` — insertion order is preserved, so `write` stays
-/// deterministic.
+/// An array hash map, which keeps insertion order, so `write` is deterministic.
 entries: std.AutoArrayHashMapUnmanaged(handles.Handle, Entry) = .empty,
 
 /// Artifact paths are allocated with `allocator`; everything else is borrowed from `registry`, so
@@ -52,9 +43,8 @@ entries: std.AutoArrayHashMapUnmanaged(handles.Handle, Entry) = .empty,
 /// build-cache directory instead, because it installs this manifest *without* copying the
 /// artifacts next to it: there is nothing for a relative path to be relative to.
 ///
-/// The join lives here rather than in `asset_registry` so that path construction stays beside
-/// `artifactPath` where it is tested, and the tool contributes no path code of its own. Prefixing
-/// cannot disturb the sort below — a common prefix preserves ordering.
+/// Entries are sorted by artifact path, whatever the registry's order, so a manifest changes only
+/// when its content does; a common prefix leaves that order as it is.
 pub fn fromRegistry(
     allocator: std.mem.Allocator,
     registry: Registry,
@@ -75,7 +65,6 @@ pub fn fromRegistry(
         });
     }
 
-    // Stable output regardless of registry order, so a manifest only changes when its content does.
     const Sort = struct {
         entries: *std.AutoArrayHashMapUnmanaged(handles.Handle, Entry),
         pub fn lessThan(self: @This(), a: usize, b: usize) bool {
@@ -89,6 +78,8 @@ pub fn fromRegistry(
 }
 
 /// Every string in the returned manifest is owned by `allocator` — pass an arena.
+/// `error.InvalidManifestEntry` for an element that is not an object or has no uuid,
+/// `DuplicateManifestUuid` for a uuid named twice.
 ///
 /// `ignore_unknown_fields` is what lets each element carry the `uuid` key that `Entry` does not
 /// have; it also means a stale manifest with `name`/`source_path` still parses.
@@ -113,19 +104,16 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Manifest {
         entries.putAssumeCapacity(handles.Handle.fromUuid(entry.kind(), uuid), entry);
     }
 
-    // `Registry.parse` validates and this did not, which left one asymmetry worth closing: a
-    // duplicate uuid made `putAssumeCapacity` overwrite silently, so the map came back shorter than
-    // the file with no error. The manifest is generated from an already-validated registry, so this
-    // should be unreachable — which is exactly why it should say so rather than swallow it.
+    // A duplicate uuid overwrote its first entry above, leaving the map shorter than the file.
+    // Unreachable from a generated manifest, which is why it is an error rather than swallowed.
     if (entries.count() != values.len) return error.DuplicateManifestUuid;
 
     return .{ .entries = entries };
 }
 
-/// Writes the uuid from the key, then every `Entry` field by reflection — so the on-disk shape
-/// tracks the struct automatically and the two cannot disagree.
+/// Writes each entry's uuid from its key, then every `Entry` field by reflection, so the on-disk
+/// shape tracks the struct. Unset optionals are left out, as `Registry.write` leaves them.
 pub fn write(self: Manifest, writer: *std.Io.Writer) !void {
-    // An unset optional is left out, as `Registry.write` leaves it.
     var stringify: std.json.Stringify = .{ .writer = writer, .options = .{ .whitespace = .indent_2, .emit_null_optional_fields = false } };
 
     try stringify.beginArray();
@@ -168,8 +156,8 @@ const test_registry_json =
     \\]
 ;
 
-// Mirrors the registry's round-trip test: proves the Zig declaration and the on-disk shape agree,
-// and fails if a field is renamed or reordered on one side only.
+// Fails when the Zig declaration and the on-disk shape disagree: a field renamed or reordered on one
+// side only.
 test "manifest round-trips through json byte-for-byte" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();

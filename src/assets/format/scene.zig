@@ -1,27 +1,22 @@
-//! A scene: authored entities in the JSON format `engine.scene` defines, copied verbatim as its own
+//! A scene: authored entities in the JSON format the engine defines, copied verbatim as its own
 //! artifact.
 //!
-//! **The metadata is empty, deliberately.** Adding a field later is cheap; removing one breaks every
-//! existing registry, since `Registry.parse` rejects unknown fields — so nothing goes in until
-//! something reads it.
-//!
 //! **What is here is the envelope, and the entities' tags — never their components.** The format's
-//! name and version are here so the one definition of them is one both sides can see: `engine.scene`
-//! writes them and checks them through `checkEnvelope`, and the build reads them, with the entities'
-//! uuids and tags, to generate a constant per tagged entity (`readEntityTags`). That is all the build
-//! reads. What a component holds is `engine.scene`'s to say — this directory cannot import it (it is
-//! pure `std`, and that module needs `utils`), and restating it here would make a second definition. A
-//! malformed component fails at `Scene.parse`, where `Diagnostics` names the field and the entity.
+//! name and version are here so both sides see one definition: `engine.entities` writes them and
+//! checks them through `checkEnvelope`, and the build reads them, with the entities' uuids and tags,
+//! to generate a constant per tagged entity (`readEntityTags`). That is all the build reads. What a
+//! component holds is the engine's to say (`src/assets/CLAUDE.md`); a malformed component fails at
+//! `Scene.parse`, where `Diagnostics` names the field and the entity.
 
 const std = @import("std");
 
+/// What `registry.json` stores for a scene: nothing (`src/assets/CLAUDE.md`).
 pub const MetaData = struct {};
 
 /// The `"format"` every scene file carries, so a file that is merely JSON is rejected by name.
 pub const format_name = "egg9.scene";
-/// The format's version: 2 since entities became components. The components themselves are not
-/// versioned here — they evolve through component and field names and defaults, which is what
-/// `engine.scene`'s missing/unknown rules are for.
+/// The format's version. The components themselves are not versioned here — they evolve through
+/// component and field names and defaults, which is what the engine's missing/unknown rules are for.
 pub const format_version = 2;
 
 /// The component an entity's tag is stored under, which the build makes a constant of. `engine.scene`

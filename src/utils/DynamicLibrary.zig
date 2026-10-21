@@ -7,9 +7,8 @@ const DynamicLibrary = @This();
 
 inner: Inner,
 
-/// Zig 0.16 removed Windows from `std.DynLib` — its platform switch falls through to
-/// `@compileError("unsupported platform")`, and the old `WindowsDynLib` is gone. So Windows goes
-/// straight to the OS loader while every other platform keeps delegating to std.
+// `std.DynLib` is a compile error on Windows ("unsupported platform"), so Windows goes straight to
+// the OS loader while every other platform delegates to std.
 const Inner = if (is_windows) std.os.windows.HMODULE else std.DynLib;
 
 const Win = if (is_windows) struct {
@@ -44,6 +43,7 @@ pub fn open(allocator: std.mem.Allocator, path: []const u8) !DynamicLibrary {
     return .{ .inner = try std.DynLib.open(path) };
 }
 
+/// The symbol `name` as a `T` (a function pointer, usually), or `null` when the library has none.
 pub fn lookup(self: *DynamicLibrary, comptime T: type, name: [:0]const u8) ?T {
     if (is_windows) {
         const proc = Win.GetProcAddress(self.inner, name.ptr) orelse return null;

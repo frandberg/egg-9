@@ -1,11 +1,9 @@
 //! Generational slot maps: values behind handles that miss once their value is gone, instead of
 //! reaching whatever took its slot.
 //!
-//! **One container where there were three.** An app's live entities (`EntityStore`), the physics
-//! world's bodies and the Vulkan backend's staged writes each had one, the second built on the first
-//! with conversions back and forth so its handles could be a type of their own, the third written out
-//! again by hand. A tag makes a distinct handle type without a second container: `SlotHandle(.body)`
-//! and `SlotHandle(.entity)` cannot be passed for one another, which is all the second copy bought.
+//! One container for every such store — an app's live entities, the physics world's bodies, the
+//! Vulkan backend's staged writes. A tag makes a distinct handle type without a second container:
+//! `SlotHandle(.body)` and `SlotHandle(.entity)` cannot be passed for one another.
 
 const std = @import("std");
 
@@ -22,7 +20,7 @@ pub fn SlotHandle(comptime tag: @EnumLiteral()) type {
         generation: u32,
 
         /// Means something only to the map in this process that issued it, so a scene refuses to hold
-        /// one, with this as the reason (`engine.scene`'s serializer reads the declaration).
+        /// one, with this as the reason (`engine.entities`' serializer reads the declaration).
         pub const live_only = "a handle into one process's SlotMap(." ++ @tagName(tag) ++ ", …); authored data refers to " ++
             "entities by EntityUuid and to assets by asset handle; in-play state belongs in the game's live entity type";
 
@@ -45,8 +43,7 @@ pub fn SlotHandle(comptime tag: @EnumLiteral()) type {
 /// not the live count.
 ///
 /// Free slots are threaded through themselves rather than kept in a second list, so removing never
-/// allocates and so never fails: `EntityStore` kept a list, and its `destroy` had an out-of-memory path
-/// that leaked the slot.
+/// allocates and so never fails — a cleanup path has no out-of-memory case that leaks a slot.
 pub fn SlotMap(comptime tag: @EnumLiteral(), comptime T: type) type {
     return struct {
         const Self = @This();

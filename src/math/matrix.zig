@@ -6,8 +6,8 @@ const testing = std.testing;
 const expectEql = testing.expectEqual;
 const expectApproxEql = testing.expectApproxEqRel;
 
-///Column Major Matrix implementation
-///Note that all matrix operation expects a matrices with layout: [column_count]@Vector(row_count, T)
+/// A column-major matrix: `column_count` columns, each a `@Vector(row_count, T)`. Every operation in
+/// this file takes that layout, from 2 to 4 rows and columns.
 pub fn Mat(comptime row_count: comptime_int, column_count: comptime_int, comptime T: type) type {
     return [column_count]@Vector(row_count, T);
 }
@@ -71,8 +71,8 @@ test mulMat {
 }
 
 test "a non-square product needs A's columns to match B's rows, not A's rows B's columns" {
-    // [1 2; 3 4] times [1 0 1; 0 1 1] is 2x2 by 2x3, which the old check (A rows vs B columns)
-    // rejected at compile time. The 2x3-by-3x2 test above passed it only by coincidence.
+    // [1 2; 3 4] times [1 0 1; 0 1 1] is 2x2 by 2x3, which a check of A's rows against B's columns
+    // rejects at compile time. The 2x3-by-3x2 test above passes either check.
     const A = Mat(2, 2, f32){ .{ 1, 3 }, .{ 2, 4 } };
     const B = Mat(2, 3, f32){ .{ 1, 0 }, .{ 0, 1 }, .{ 1, 1 } };
     try expectEql(Mat(2, 3, f32){ .{ 1, 3 }, .{ 2, 4 }, .{ 3, 7 } }, mulMat(A, B));

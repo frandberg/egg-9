@@ -10,9 +10,12 @@ const kind = @import("kind.zig");
 
 /// The generated manifest's filename, at the artifact root beside what it names. A single definition
 /// because three places must agree: the build names the `Run` output, the installer names the
-/// installed file, and the runtime joins it onto the asset root. It was a free literal in all three.
+/// installed file, and the runtime joins it onto the asset root.
 pub const manifest_file_name = "manifest.json";
 
+/// `source_path`'s artifact, relative to the artifact root: `<kind's directory>/<basename>`, a shader
+/// gaining `.spv` unless it has it and a font named for its stem, `.json`. Only the basename counts, so two sources of
+/// one kind with one basename collide. The caller owns the result.
 pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) ![]u8 {
     const basename = std.fs.path.basename(source_path);
     return switch (asset_kind) {
@@ -89,7 +92,6 @@ fn stem(basename: []const u8) []const u8 {
 /// because the rule has several callers that must agree: the build, which copies an atlas's page
 /// beside its layout artifact and resolves the page's *source*, and puts a baked font's page beside
 /// its layout; and the runtime loader, which derives either page from `Manifest.Entry.artifact_path`.
-/// It was written out twice before this existed, and was the atlas's alone until fonts.
 pub fn pagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []const u8) ![]u8 {
     const dir = std.fs.path.dirname(layout_path) orelse "";
     return std.fs.path.join(allocator, &.{ dir, image });

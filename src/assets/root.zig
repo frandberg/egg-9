@@ -1,23 +1,17 @@
-//! The asset vocabulary and file formats.
+//! The asset vocabulary and file formats: the kinds of asset and their registry metadata, the
+//! registry of source assets and the manifest of built artifacts, the kind-typed handles a game
+//! loads assets by, and the formats of atlases, tilemaps, scenes and fonts.
 //!
-//! Two layers, split by whether a thing needs an asset's *identity*:
-//!
-//!   * `format/` is pure `std` and has no named imports, ever. The build graph `@import`s it by
-//!     relative path, which is only possible because of that — see `format/format.zig` for the
-//!     full reasoning and the grep that checks it.
-//!   * `handle.zig`, `Registry.zig` and `Manifest.zig` need `utils` for the uuid generic, so this
-//!     is a named-import module and the build graph cannot see it. The
-//!     build reaches these through the `asset_registry` executable instead
-//!     (`src/tools/asset_registry/main.zig`), which is what keeps one definition of every format.
-//!
-//! Producing artifacts is not here — see `format/format.zig`, which states why once.
+//! Two layers, split by whether a thing needs an asset's *identity*: `format/` is pure `std`, so the
+//! build graph can import it too; the handles, `Registry` and `Manifest` need `utils` for the uuid
+//! (`src/assets/CLAUDE.md`).
 
 const format = @import("format/format.zig");
 const handle = @import("handle.zig");
 
 pub const shader = format.shader;
 pub const texture = format.texture;
-/// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
+/// The sprite-atlas layout format — Aseprite/TexturePacker JSON.
 pub const AtlasLayout = format.AtlasLayout;
 /// Authored entities: the empty metadata, the envelope and the entities' tags. Their components are
 /// `engine.scene`'s.
@@ -41,9 +35,8 @@ pub const Kind = format.Kind;
 pub const MetaData = format.MetaData;
 pub const nameFromSourcePath = format.nameFromSourcePath;
 
-// `artifactPath` and its per-kind variants are deliberately *not* re-exported: nothing reaches
-// them through `asset`, and the build gets them from `format/` directly. `pagePath` is, because the
-// runtime loader needs it to derive an atlas's or a font's page from its layout's artifact path.
+/// Where an atlas's or a font's page sits, given its layout's artifact path. (`artifactPath` is not
+/// exported here: `Manifest` and the build call it from `format/` directly.)
 pub const pagePath = format.pagePath;
 
 pub const Handle = handle.Handle;

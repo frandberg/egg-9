@@ -21,29 +21,21 @@
 //! - **Cells are row-major, top row first**, the way the file reads. `0` is empty; `n` is
 //!   `palette[n - 1]`.
 //! - **The palette names sprites, never atlas indices**, by the same rule as `engine.renderer2d.sprite.SpriteRef`: a name
-//!   survives the atlas being re-exported in another order, an index silently draws something else.
-//!   Names are checked against the atlas when the tilemap is drawn, which needs the atlas loaded; the
-//!   build checks everything else.
-//! - **`solid`, `one_way` and `inset` are per palette entry**, because how a tile collides is a property
-//!   of the tile, not of each cell that uses it. `inset` moves the collider's edges in from the cell's,
-//!   in cells — a plank is the top few pixels of its cell; `one_way` lets things pass up through it.
-//!   Both mean nothing without `solid`, and a non-solid entry that sets them is rejected rather than
+//!   survives the atlas being re-exported in another order, where an index silently draws something
+//!   else. Names are checked against the atlas when the tilemap is drawn, which needs the atlas loaded;
+//!   the build checks everything else.
+//! - **`solid`, `one_way` and `inset` are per palette entry**: how a tile collides is a property of the
+//!   tile, not of each cell that uses it. `inset` moves the collider's edges in from the cell's, in
+//!   cells — a plank is the top few pixels of its cell; `one_way` lets things pass up through it. Both
+//!   mean nothing without `solid`, and a non-solid entry that sets them is rejected rather than
 //!   silently ignored.
 //! - **`cell_size` is a cell's side in world units, before the placing entity's scale**, and the map's:
-//!   drawing it and colliding with it both need it, so it lives below both, in the data they share.
-//!   In the file rather than the registry because this format is ours — the reason an atlas's
-//!   `pixels_per_unit` is registry metadata is that an artist's PNG cannot carry it. It was the
-//!   `Tilemap` component's, when one component held both systems' data. An older file reads it as 1.
-//! - **The atlas is named inside the file, not in the registry's metadata.** This file is what an
-//!   editor's tile brush writes, cells and tileset together, and the registry entry stays as empty as
-//!   a scene's. Pure `std` here, so the reference is the uuid's text; drawing the map
+//!   drawing it and colliding with it both need it. Absent, it is 1.
+//! - **The atlas is named inside the file**, as the uuid's text; drawing the map
 //!   (`renderer2d.tilemap.buildQuads`) turns it into an `AtlasHandle`.
-//! - **Its own format, not a scene component's inline data**, because a level's ground is hundreds of
-//!   cells: inline they would bury every other change in a scene diff, and a tilemap shared by two
-//!   scenes would be two copies.
 //!
 //! `write` produces one grid row per line, so a painted tile is a one-line diff, and a parsed file
-//! writes back byte for byte.
+//! writes back byte for byte. Why the format is shaped so is in `src/assets/CLAUDE.md`.
 
 const std = @import("std");
 
@@ -51,7 +43,7 @@ pub const format_name = "egg9.tilemap";
 pub const format_version = 1;
 
 /// What `registry.json` stores for a tilemap entry: nothing. The tiles and the tileset live in the
-/// file, and a field added here later is cheap where one removed breaks every registry.
+/// file.
 pub const MetaData = struct {};
 
 pub const Tile = struct {
@@ -92,7 +84,7 @@ height: u32,
 /// A cell's side in world units, before the placing entity's scale. Positive and finite.
 cell_size: f32 = 1,
 palette: []const Tile,
-/// `width * height` entries, row-major, top row first.
+/// `width * height` entries, row-major, top row first: `0` empty, `n` the tile `palette[n - 1]`.
 cells: []const u16,
 
 /// The tile at column `x` of row `y` (row 0 at the top), or `null` for an empty cell.
@@ -102,7 +94,8 @@ pub fn tile(self: Tilemap, x: u32, y: u32) ?Tile {
 }
 
 /// Every string is owned by `allocator` — pass an arena. Parsed through `std.json.Value` first, so
-/// the envelope is checked by name before the body's types are.
+/// the envelope is checked by name before the body's types are: `error.NotATilemapFile` for another
+/// format, `UnsupportedTilemapVersion` for another version, then `validate`'s errors.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     const object = switch (root) {
@@ -135,6 +128,12 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
     return result;
 }
 
+/// Refuses a map that is not whole: an atlas that is not a version-4 uuid (`TilemapAtlasNotUuid`), no
+/// width or height (`TilemapEmpty`), a cell size not positive and finite (`TilemapCellSizeInvalid`), a
+/// cell count that is not `width * height` (`TilemapCellCount`), an empty palette or sprite name, a
+/// collision field on a tile that is not solid (`TilemapCollisionWithoutSolid`), an inset that is
+/// negative, not finite or leaves nothing of the cell (`TilemapInsetInvalid`), and a cell naming no
+/// palette entry (`TilemapPaletteIndex`).
 pub fn validate(self: Tilemap) !void {
     if (!isUuidText(self.atlas)) return error.TilemapAtlasNotUuid;
     if (self.width == 0 or self.height == 0) return error.TilemapEmpty;
@@ -210,8 +209,8 @@ pub fn clone(self: Tilemap, allocator: std.mem.Allocator) !Tilemap {
 
 /// The canonical 8-4-4-4-12 hex form of a version-4 uuid of the RFC 4122 variant — everything
 /// `utils.Uuid.parse` checks, here because this directory cannot import it. So a map that validates
-/// names its atlas in a form `AtlasHandle.parse` takes: it used to check the hex alone, which left a
-/// version-1 uuid to fail at every use instead of once, at load.
+/// names its atlas in a form `AtlasHandle.parse` takes, and a bad uuid fails once, at load, rather
+/// than at every use.
 fn isUuidText(text: []const u8) bool {
     if (text.len != 36) return false;
     for (text, 0..) |char, index| {

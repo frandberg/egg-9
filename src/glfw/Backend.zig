@@ -1,3 +1,6 @@
+//! The GLFW window system: windows, input events, cursors and the clipboard behind
+//! `core.WindowSystem.Context`. GLFW is process-wide, so a program holds one of these.
+
 const std = @import("std");
 const glfw = @import("glfw");
 const core = @import("core");
@@ -58,11 +61,13 @@ pub fn windowSystemContext(self: *Backend) WindowSystem.Context {
     };
 }
 
+/// Every event since the last poll, in the order GLFW reported them, in a slice `allocator` owns.
 pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) []const Event {
     glfw.pollEvents();
     return self.event_queue.getEvents(allocator);
 }
 
+/// The GLFW window behind a handle, for what must call GLFW itself — making a Vulkan surface.
 pub fn nativeWindow(self: *const Backend, window_handle: WindowHandle) !*glfw.Window {
     return self.window_manager.getWindow(window_handle) orelse error.WindowNotFound;
 }

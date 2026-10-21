@@ -1,17 +1,20 @@
 const std = @import("std");
 
+/// A version-4 uuid (RFC 4122 variant) as a type of its own per `tag`, so a `Uuid(.texture_asset)`
+/// cannot be passed where a `Uuid(.shader_asset)` belongs. Written and read as the canonical
+/// 8-4-4-4-12 lowercase hex string, in JSON too.
 pub fn Uuid(comptime tag: @EnumLiteral()) type {
     return struct {
         const Self = @This();
 
-        /// Unread, and it must stay: it is the only thing that *uses* `tag`, and without a use the
-        /// compiler rejects the parameter as unused — taking with it the distinct types that make
-        /// `TextureHandle` unassignable from `ShaderHandle`. It also lets a holder introspect which
-        /// flavour of id it has.
+        /// Which flavour of id this is; `isUuid` reads it to recognise the type.
+        // Also the only use of `tag`, which the compiler would otherwise reject as unused — and `tag`
+        // is what makes each flavour a type of its own.
         pub const uuid_tag = tag;
 
         value: u128,
 
+        /// A fresh random uuid, its version and variant bits set.
         pub fn generate(random: std.Random) Self {
             var value = random.int(u128);
 
@@ -24,11 +27,15 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
             return .{ .value = value };
         }
 
+        /// `value` as a uuid; asserts it is a version-4 one.
         pub fn fromInt(value: u128) Self {
             std.debug.assert(isV4(value));
             return .{ .value = value };
         }
 
+        /// The canonical 36-character form, either case. `error.InvalidUuid` for anything else,
+        /// `InvalidUuidVersion` for a uuid of another version, `InvalidUuidVariant` for one not of the
+        /// RFC 4122 variant.
         pub fn parse(text: []const u8) !Self {
             if (text.len != 36) return error.InvalidUuid;
             if (text[8] != '-' or text[13] != '-' or text[18] != '-' or text[23] != '-') return error.InvalidUuid;
@@ -61,6 +68,7 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
             return lhs.value == rhs.value;
         }
 
+        /// The canonical lowercase form, written into `buffer` and returned.
         pub fn toString(self: Self, buffer: *[36]u8) []const u8 {
             var out_index: usize = 0;
             var digit_index: usize = 0;

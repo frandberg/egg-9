@@ -2,9 +2,9 @@ const std = @import("std");
 
 pub const Vector = @import("vector.zig");
 pub const Matrix = @import("matrix.zig");
-/// `Transform2D` and `rotate`, flat below; the file's namespace is not a second spelling of them.
+// Private: `Transform2D`, `rotate` and the geometry types are exported flat below, and a public
+// file namespace would be a second spelling of each.
 const Transform = @import("transform.zig");
-/// Sizes, rectangles, boxes and quads, flat below.
 const Geometry = @import("geometry.zig");
 
 pub const Vec = Vector.Vec;
@@ -49,10 +49,8 @@ pub const srgbToLinear = color.srgbToLinear;
 pub const linearToSrgb = color.linearToSrgb;
 
 test {
-    // Zig only collects tests from files the root pulls in *for analysis* — a `pub const` import is
-    // not enough, which is why all fifteen of these ran nowhere even once `math` had a test step.
-    // Same block `core/root.zig` and `assets/root.zig` carry, for the same reason. Named one by one
-    // rather than relying on `Transform.zig` to drag the other two in transitively.
+    // Zig collects tests only from files the root pulls in *for analysis* — a `pub const` import is
+    // not enough — so every file is named here, none left to arrive through another's imports.
     _ = @import("geometry.zig");
     _ = @import("vector.zig");
     _ = @import("matrix.zig");

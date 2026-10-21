@@ -1,7 +1,7 @@
 //! Asset identity: uuids and the kind-typed handles built from them.
 //!
-//! Separate from `format/` because `Uuid` comes from `utils` — a named import, which `format/` may
-//! not have. That is the whole reason this file exists apart from `format/kind.zig`.
+//! Apart from `format/kind.zig` because `Uuid` comes from `utils`, a named import `format/` may not
+//! have.
 
 const std = @import("std");
 const utils = @import("utils");
@@ -36,6 +36,8 @@ pub const FontHandle = utils.Uuid(.font_asset);
 /// generated entity names, which import only this module — can name it.
 pub const EntityUuid = utils.Uuid(.entity);
 
+/// Any asset's handle, its kind the active tag — how the manifest keys its entries, so a lookup of the
+/// wrong kind misses.
 pub const Handle = union(Kind) {
     texture: TextureHandle,
     shader: ShaderHandle,

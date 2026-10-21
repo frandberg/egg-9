@@ -6,8 +6,8 @@
 //! world units — whatever size the field was baked at. Page positions are pixels from the page's
 //! top-left, as an atlas's are.
 //!
-//! **A font owns its page**, named beside this file as an atlas's `meta.image` is (`pages.zig`), so one
-//! registry entry is one asset with one lifetime (`src/assets/CLAUDE.md`).
+//! **A font owns its page**, named beside this file as an atlas's `meta.image` is (`pages.zig`): one
+//! registry entry is one asset with one lifetime.
 
 const std = @import("std");
 const pages = @import("pages.zig");

@@ -11,7 +11,7 @@
 //! contents can differ past `len`. Keeping the tail zeroed would make whole-struct `==` work only for
 //! element types that have a valid zero value, and would cost a write on every `pop`.
 //!
-//! `std.BoundedArray` was removed in Zig 0.15, which is why these exist.
+//! These exist because `std` has no bounded array.
 
 const std = @import("std");
 
@@ -19,7 +19,7 @@ pub fn BoundedArray(comptime T: type, comptime N: comptime_int) type {
     return struct {
         const Self = @This();
 
-        /// What `engine.scene` reads to recognise this type — together with an identity check, so
+        /// What `isBoundedArray` reads to recognise this type — together with an identity check, so
         /// another type declaring the same names cannot opt in by accident.
         pub const Element = T;
         pub const capacity = N;
@@ -77,7 +77,7 @@ pub fn BoundedArray(comptime T: type, comptime N: comptime_int) type {
     };
 }
 
-/// A `BoundedArray(u8, N)` that is a string: `engine.scene` writes it as a JSON string rather than an
+/// A `BoundedArray(u8, N)` that is a string: a scene file holds it as a JSON string rather than an
 /// array of numbers.
 ///
 /// The capacity is in **bytes**, and the type does not police UTF-8 — it is a byte buffer. The scene

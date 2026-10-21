@@ -12,16 +12,17 @@ const AABB2f = Geometry.AABB2(f32);
 
 /// `v` turned anticlockwise by `angle` radians about the origin.
 ///
-/// **The one place a 2D turn is written.** It was spelled out by hand at eight sites — a sprite's trim
-/// offset, a collider's, a tile's, a cell's centre and its inverse, an outline's corners, a body's up,
-/// the editor's carried selection — each `x·cos − y·sin` in its own order of operations, so they could
-/// disagree in the last bit, and one sign typed the other way round would turn its thing clockwise.
+/// **The one place a 2D turn is written.** Everything that turns a point goes through it, so no two
+/// turns disagree in the last bit or in the sign that decides which way they go.
 pub fn rotate(v: Vec2f, angle: f32) Vec2f {
     const c = @cos(angle);
     const s = @sin(angle);
     return .{ .x = v.x * c - v.y * s, .y = v.x * s + v.y * c };
 }
 
+/// A 2D placement: scaled, then turned anticlockwise by `rotation` radians, then moved by
+/// `translation`, whose `z` is depth. Places the unit quad, corners at `(±0.5, ±0.5)`, that sprites
+/// and other quads are drawn from.
 pub const Transform2D = struct {
     translation: Vec3f,
     scale: Vec2f,
@@ -33,6 +34,7 @@ pub const Transform2D = struct {
         .rotation = 0.0,
     };
 
+    /// This placement as a column-major 4×4 matrix — the one a shader places the unit quad with.
     pub fn mat4(self: Transform2D) Mat4f {
         const c = @cos(self.rotation);
         const s = @sin(self.rotation);
@@ -124,7 +126,7 @@ pub const Transform2D = struct {
 
     /// The axis-aligned box around the unit quad under this transform, tight whether it is turned,
     /// stretched or flipped: the half-extents are the absolute linear part applied to `(0.5, 0.5)`.
-    /// What a renderer culls against — `SpritePass.quadBounds` was this, privately.
+    /// What a renderer culls against.
     pub fn bounds(self: Transform2D) AABB2f {
         const cos_abs = @abs(@cos(self.rotation));
         const sin_abs = @abs(@sin(self.rotation));
@@ -148,6 +150,7 @@ pub const Transform2D = struct {
             self.scale.x != 0 and self.scale.y != 0;
     }
 
+    /// `mat4` inverted. A zero scale has no inverse.
     pub fn inverseMat4(self: Transform2D) Mat4f {
         const c = @cos(self.rotation);
         const s = @sin(self.rotation);

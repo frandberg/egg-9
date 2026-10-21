@@ -1,13 +1,10 @@
-//! The sprite-atlas layout format: **Aseprite / TexturePacker JSON**, adopted rather than invented.
-//!
-//! Aseprite, TexturePacker, Free Texture Packer, Phaser and PixiJS all speak this shape, so an
-//! artist's export drops in with no translation layer — and `meta.image` naming the page is what
-//! makes an atlas a single asset rather than a layout plus a separate texture entry.
+//! The sprite-atlas layout format: **Aseprite / TexturePacker JSON**, as Aseprite, TexturePacker,
+//! Free Texture Packer, Phaser and PixiJS write it, so an artist's export drops in as it is.
+//! `meta.image` names the page, which makes an atlas one asset rather than a layout plus a texture.
 //!
 //! Field names are the JSON keys verbatim, which is why `spriteSourceSize` and `sourceSize` are
-//! camelCase in Zig code. That is the format's spelling, not a style lapse: `std.json` derives both
-//! directions from these declarations, exactly as `Registry.zig` and `Manifest.zig` do, so renaming
-//! a field would silently rename a key we do not own.
+//! camelCase: `std.json` derives both directions from these declarations, so renaming a field would
+//! silently rename a key the format owns.
 //!
 //! Only the subset the engine consumes is declared. `app`, `version`, `format`, `scale`, `layers` and
 //! `slices` are parsed over by `ignore_unknown_fields`, as is each tag's `color` and `data`. Animation
@@ -19,8 +16,7 @@ const texture = @import("texture.zig");
 const pages = @import("pages.zig");
 
 /// What `registry.json` stores for an atlas entry. The regions live in the layout file the entry's
-/// `source_path` names, not here — a central registry is the wrong home for bulk per-asset data,
-/// and no engine puts it there. The fields are an image's (`texture.MetaData`): a page is an image,
+/// `source_path` names, not here. The fields are an image's (`texture.MetaData`): a page is an image,
 /// mipped only as deep as its padding allows (`countMipLevels`).
 pub const MetaData = struct {
     color_space: texture.ColorSpace = .linear,
@@ -162,8 +158,11 @@ meta: Meta,
 /// Every string is owned by `allocator` and lives exactly as long as it does — pass an arena.
 ///
 /// Parsed via `std.json.Value` first so that `frames` being an object rather than an array — the
-/// `json-hash` export that Aseprite also offers — produces a message naming the fix instead of a
-/// generic type error. `Manifest.zig` parses the same way, for the same kind of reason.
+/// `json-hash` export that Aseprite also offers — is `error.AtlasFramesMustBeArray`, naming the fix,
+/// instead of a generic type error. A layout that contradicts itself is refused by name (`Atlas…`
+/// errors): a page image unnamed or escaping the layout's directory, a page or frame of no size, a
+/// frame outside the page or named twice, a frame of no time, a tag outside the frames or named twice,
+/// a repeat that is not a number.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Layout {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     const object = switch (root) {
@@ -188,8 +187,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Layout {
 
 fn validate(self: Layout) !void {
     if (self.meta.image.len == 0) return error.AtlasMissingImage;
-    // Rejected here — at parse, beside the emptiness check — rather than at each join of the page
-    // onto the layout's directory (`pages.isBeside`).
+    // Rejected once, at parse, rather than at each join of the page onto the layout's directory.
     if (!pages.isBeside(self.meta.image)) return error.AtlasPageEscapesLayout;
     if (self.meta.size.w == 0 or self.meta.size.h == 0) return error.AtlasEmptyPage;
 
@@ -204,8 +202,7 @@ fn validate(self: Layout) !void {
         if (content.x + content.w > untrimmed.w) return error.AtlasFrameOutOfBounds;
         if (content.y + content.h > untrimmed.h) return error.AtlasFrameOutOfBounds;
 
-        // Duplicates would collide as generated constants, where the second silently shadows
-        // nothing and just produces a compile error far from the cause.
+        // Duplicates would collide as generated constants: a compile error far from the cause.
         for (self.frames[0..index]) |earlier| {
             if (std.mem.eql(u8, earlier.filename, frame.filename)) return error.AtlasDuplicateFrame;
         }
@@ -369,9 +366,9 @@ test "a rotated frame's footprint is its frame transposed" {
 
     const layout = try parse(arena.allocator(), test_layout_json);
 
-    // The convention this engine picks: `frame.w/h` are the *unrotated* dimensions, so the pixels
-    // occupy h x w in the page. Swapping these is the failure the asymmetric rotated frame in
-    // `src/core/assets/frame_shapes_test_atlas.json` is shaped to make visible.
+    // `frame.w/h` are the *unrotated* dimensions, so the pixels occupy h x w in the page: a footprint
+    // not transposed fails here. The asymmetric rotated frame in
+    // `src/core/assets/frame_shapes_test_atlas.json` is shaped to make the same swap visible.
     try std.testing.expectEqual(Size{ .w = 30, .h = 30 }, layout.frames[0].pageFootprint());
     try std.testing.expectEqual(Size{ .w = 20, .h = 10 }, layout.frames[1].pageFootprint());
 }

@@ -38,9 +38,9 @@ pub fn AABB2(comptime T: type) type {
 
         /// Whether the two boxes share any area.
         ///
-        /// Inclusive on the touching edge: boxes that only graze count as overlapping. The caller
-        /// this exists for is view culling, where being wrong in the generous direction costs one
-        /// quad's write and being wrong in the other direction is a visible hole.
+        /// Inclusive on the touching edge: boxes that only graze count as overlapping. View culling
+        /// relies on it — wrong in the generous direction costs one quad's write, wrong in the other
+        /// a visible hole.
         pub fn overlaps(self: @This(), other: @This()) bool {
             return self.min.x <= other.max.x and self.max.x >= other.min.x and
                 self.min.y <= other.max.y and self.max.y >= other.min.y;
@@ -64,8 +64,7 @@ pub fn AABB2(comptime T: type) type {
             return point.x >= self.min.x and point.x <= self.max.x and point.y >= self.min.y and point.y <= self.max.y;
         }
 
-        /// The box grown to hold `point` too: bounds gathered point by point, the hand-written
-        /// min/max pair every caller wrote.
+        /// The box grown to hold `point` too: bounds gathered point by point, from `empty`.
         pub fn extend(self: @This(), point: Vec2(T)) @This() {
             return .{
                 .min = .{ .x = @min(self.min.x, point.x), .y = @min(self.min.y, point.y) },
