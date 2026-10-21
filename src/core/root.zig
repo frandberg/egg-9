@@ -1,3 +1,6 @@
+//! The backend-agnostic contract: the GPU device and frame recording, the window system, input and the
+//! asset service. Games, apps and backends meet here; none of them names another's concrete types.
+
 pub const WindowSystem = @import("window_system/window_system.zig");
 pub const Gpu = @import("gpu/gpu.zig");
 pub const rendering = @import("rendering/rendering.zig");
@@ -13,9 +16,8 @@ pub const Assets = @import("assets/Assets.zig");
 pub const boundary = @import("boundary/boundary.zig");
 
 test {
-    // Zig only collects tests from files the root actually pulls in. Without this the `core` test
-    // binary builds, reports success and runs nothing — see `src/assets/root.zig`, which carries the
-    // same block for the same reason.
+    // Zig collects tests only from files the root pulls in for analysis. Without this block the
+    // `core` test binary builds, reports success and runs nothing.
     _ = @import("assets/Atlas.zig");
     _ = @import("assets/Texture.zig");
     _ = @import("assets/Font.zig");

@@ -31,13 +31,11 @@ pub const Binding = struct {
     /// writing an entry while the set is bound, and writing one while a command buffer using the set
     /// is still pending.
     ///
-    /// **Not a capability switch, and there is no non-bindless path.** Descriptor indexing is
-    /// required at device selection (`core.zig`'s `Features`), so a device lacking it is never
-    /// chosen. This is per-*binding* because one layout mixes kinds: the device's global tables
-    /// (`vulkan/resources/GlobalTables.zig`) set it on both their arrays, while a set holding one
-    /// sampler and a large texture array would want it on the array only. Setting it on the sampler would buy nothing and would relax validation
-    /// that is worth keeping — "never written" becomes legal, which is exactly what you want flagged
-    /// on a sampler you forgot to write.
+    /// Not a capability switch: every device offers it, since a device without descriptor indexing is
+    /// never selected. Per *binding* because one layout mixes kinds — a set holding one sampler and a
+    /// large texture array wants it on the array only. On the sampler it buys nothing and relaxes
+    /// validation worth keeping: "never written" becomes legal, which is what you want flagged on a
+    /// sampler you forgot to write.
     ///
     /// A pool this is allocated from must set `SetPoolDesc.bindless` to match, or allocation fails.
     bindless: bool = false,
@@ -86,11 +84,11 @@ pub const SetPoolCapacity = struct {
 pub const SetPoolDesc = struct {
     capacity: SetPoolCapacity,
     /// Sets allocated here may use layouts with a `bindless` binding. Must agree with the layout:
-    /// Vulkan wants the update-after-bind flag on **both** the pool and the layout, and allocation
-    /// fails validation if only one carries it.
+    /// the backend needs the flag on both the pool and the layout, and allocation fails validation if
+    /// only one carries it.
     ///
-    /// Off by default because it is not free to set needlessly: it changes how the pool allocates,
-    /// and a pool holding only ordinary bindings gains nothing from it.
+    /// Off by default: it changes how the pool allocates, and a pool holding only ordinary bindings
+    /// gains nothing from it.
     bindless: bool = false,
 };
 

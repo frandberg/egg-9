@@ -1,20 +1,11 @@
 //! A canvas: a place an app draws, with a size, a pointer over it and the events about it, as whoever
 //! runs the app provides it — a window and its surface when the runtime runs it, a panel of the
-//! editor's UI when the editor plays it.
+//! editor's UI when the editor plays it. An app declares its canvases and never creates one, so the
+//! same app runs under any host; each host implements this interface for what it really gives.
 //!
-//! **Named for what the app sees, not what a host makes of it.** It was `Output`, which said nothing
-//! of a size or a pointer, and read as "whatever the app produces". An HTML canvas is the same shape:
-//! drawn into, sized, given input — while the page around it, not the canvas, owns the title and the
-//! layout, as a program's `Desc` owns its windows' here (`src/application/CLAUDE.md`).
-//!
-//! **An interface, not the backend's window.** An app declares its canvases and never creates one, so
-//! the same app runs under any host; each host implements this for what it really gives. That is a
-//! second real implementation, as the editor's `Assets` overlay is, not a test fake — and six
-//! entries, not `Gpu.Context`'s forty.
-//!
-//! **`target` is asked for each frame, never kept.** A host may replace what is behind it — the
-//! editor's panel makes a new offscreen target when it is resized — so a target held across frames
-//! may name a destroyed image.
+//! **Ask for `target` each frame; never keep it.** A host may replace what is behind it — a panel
+//! makes a new offscreen target when it is resized — so a target held across frames may name a
+//! destroyed image.
 
 const math = @import("math");
 const window = @import("window.zig");
@@ -69,9 +60,8 @@ pub fn setCursorShape(self: Canvas, shape: cursor.CursorShape) !void {
     return self.vtab.set_cursor_shape(self.ctx, shape) catch |err| return boundary.receive(Error, err);
 }
 
-/// Each entry takes only the context: the context is the canvas, so it already knows which window or
-/// panel it is. The id is the events', not the implementation's — it took the window handle once, which
-/// a host with a context per canvas ignored and one with a single context had to look up.
+/// Each entry takes only the context, which is the canvas and so knows its own window or panel; `id`
+/// is for matching events, not for the implementation.
 pub const VTab = struct {
     target: *const fn (*anyopaque) Error!RenderTarget,
     framebuffer_size: *const fn (*anyopaque) Error!math.Size2Du,

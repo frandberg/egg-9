@@ -34,7 +34,8 @@ pub const Desc = struct {
     depth_stencil_attachment: ?DepthStencilAttachment,
     /// Offscreen targets this pass reads as shader data. They are transitioned to `shader_read`
     /// *before* rendering starts, which is the only legal point — dynamic rendering forbids layout
-    /// transitions between begin and end. A target listed here must not also be an attachment.
+    /// transitions between begin and end. A target listed here must not also be an attachment
+    /// (`error.TargetIsBothAttachmentAndSampled`).
     sampled_targets: []const Gpu.OffscreenTarget.Handle = &.{},
     viewport: ?math.Viewport = null,
     size: math.Size2Du,

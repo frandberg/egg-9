@@ -1,3 +1,5 @@
+//! The GPU device interface (`Context`) and the handles, descriptions and formats it takes.
+
 pub const Context = @import("Context.zig");
 pub const Surface = @import("surface.zig");
 const fmt = @import("format.zig");

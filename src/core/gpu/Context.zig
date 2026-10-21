@@ -1,3 +1,27 @@
+//! The GPU device: buffers, textures, samplers, shader data, pipelines and offscreen targets, uploads
+//! on the transfer queue and readback. Everything here is independent of frames; what needs the
+//! frame being recorded is on `rendering.CommandBuffer`.
+//!
+//! # Destroying resources
+//!
+//! **Six `destroy*` calls wait for the device to go idle**, because a submitted command may still
+//! refer to what they destroy: `destroyBuffer`, `destroyTexture` and `destroyOffscreenTarget` free
+//! memory an in-flight frame may be reading, and `destroyPipeline`, `destroySampler` and
+//! `destroyShaderDataSetPool` (whose sets that frame binds) are named by its commands.
+//! `destroyPipelineLayout` and `destroyShaderDataLayout` do not wait: a layout is consumed when
+//! commands are recorded. A wait costs a full pipeline drain, so destroy at load and teardown
+//! boundaries, not every frame.
+//!
+//! None of them fail. A resource that was never created, or was already destroyed, is logged as an
+//! error and ignored. Handles are never reused, so a stale one misses rather than aliasing something
+//! live.
+//!
+//! # Handles
+//!
+//! **The implementation mints the handle a `create*` returns**, one counter per handle type in the
+//! binary that keeps the resources, so handles stay unique when a game loaded as a library calls its
+//! host's device (`src/core/CLAUDE.md`).
+
 const std = @import("std");
 const math = @import("math");
 const Surface = @import("surface.zig");
@@ -87,37 +111,6 @@ pub const Error = error{
 ctx: *anyopaque,
 vtab: *const VTab,
 
-/// # Destroying resources
-///
-/// **Six `destroy*` calls here stall the device — seven with the runtime's destruction of a surface; two do
-/// not, and the split is Vulkan's rule.** Anything a submitted command can still refer to must outlive
-/// that command, and with no deferred-destruction queue the only way to be sure is to wait for device
-/// idle: `destroyBuffer`, `destroyTexture`, `destroyOffscreenTarget` and a surface own memory an
-/// in-flight frame may be reading, and
-/// `destroyPipeline`, `destroySampler` and `destroyShaderDataSetPool` (whose sets are bound by that
-/// frame) are named by its commands. `destroyPipelineLayout` and `destroyShaderDataLayout` do not
-/// wait: a layout is consumed when commands are *recorded*, and nothing refers to it at execution.
-///
-/// The three in the middle used to be on the non-waiting side, on the argument that nothing reads
-/// through them after recording. That holds for layouts and is false for the rest; on MoltenVK
-/// destroying a pipeline under a pending frame loses the device. It went unseen because every
-/// teardown happened to destroy a buffer or texture — which stalls — before it.
-///
-/// The consequence for a caller is a frame-time one, not a correctness one: destroying any of the
-/// seven mid-frame costs a full pipeline drain. Do it at load and teardown boundaries, which is where
-/// every caller does it today. An engine that evicts resources per frame needs the deferred queue
-/// instead, and that is the change which retires this whole paragraph.
-///
-/// None of them fail. A resource that was never created, or was already destroyed, is logged and
-/// ignored — handles are never reused (`DistinctInt.next()` is monotonic), so a stale one misses rather
-/// than aliasing something live.
-///
-/// # Handles
-///
-/// **The implementation mints the handle a `create*` returns**, not this wrapper. Minted here, the
-/// counter was the caller's binary's — and a game loaded into the editor as a library is another
-/// binary with counters of its own, whose handles would collide with the editor's in the one backend's
-/// maps. One counter per handle type, in the binary that keeps the map.
 pub fn limits(self: Context) Limits {
     return self.vtab.limits(self.ctx);
 }
@@ -148,6 +141,10 @@ pub fn gpuAddress(self: Context, buffer_handle: Buffer.Handle) !u64 {
     return self.vtab.gpuAddress(self.ctx, buffer_handle) catch |err| return boundary.receive(Error, err);
 }
 
+/// Begin a staged write of `size` bytes at `offset` into a static buffer: fill the returned `bytes`,
+/// then `endBufferWrite`, or `cancelBufferWrite` on a failure in between. The copy runs on the
+/// transfer queue, not tied to a frame. A dynamic buffer is
+/// `error.DynamicBufferNeedsFrameScopedWrite`: write it through `CommandBuffer.beginBufferWrite`.
 pub fn beginBufferWrite(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize) !Buffer.WriteDesc {
     return self.vtab.beginBufferWrite(self.ctx, buffer_handle, offset, size) catch |err| return boundary.receive(Error, err);
 }
@@ -264,9 +261,7 @@ pub fn destroyShaderDataSetPool(self: Context, pool_handle: ShaderData.SetPoolHa
     self.vtab.destroyShaderDataSetPool(self.ctx, pool_handle);
 }
 
-/// Fails with `error.ShaderDataSetPoolFull` when the pool has no room left for this layout, rather
-/// than reporting it as an absence: every caller wanted an error, and an optional only moved the
-/// conversion out to them.
+/// Fails with `error.ShaderDataSetPoolFull` when the pool has no room left for this layout.
 pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandle, layout_handle: ShaderData.LayoutHandle) !ShaderData.SetHandle {
     return self.vtab.allocateShaderDataSet(self.ctx, pool_handle, layout_handle) catch |err| return boundary.receive(Error, err);
 }

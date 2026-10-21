@@ -18,8 +18,8 @@ pub const Desc = struct {
     mip_levels: u32 = 1,
 };
 
-/// What a write fills: a region of level 0, or a mip chain whole. A union, so a chain with a pitch, or
-/// one covering less than its texture, cannot be asked for — each was an error the backend checked.
+/// What a write fills: a region of level 0, or a mip chain whole. A union, so a chain with a row
+/// pitch, or one covering less than its texture, cannot be asked for.
 pub const UploadDesc = union(enum) {
     region: Region,
     chain: Chain,

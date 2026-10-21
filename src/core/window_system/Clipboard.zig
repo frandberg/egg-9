@@ -1,8 +1,5 @@
-//! The system clipboard's text. A service of its own rather than part of a canvas: it is the
-//! system's, so a host hands what it runs its own clipboard unchanged.
-//!
-//! A view of the window system, not an interface: there is one clipboard, and no host has reason to
-//! answer it differently. It names a window only because some platforms (X11, Wayland) tie clipboard
+//! The system clipboard's text: the system's own, whatever host runs the app, read and written through
+//! the window system. It names a window only because some platforms (X11, Wayland) tie clipboard
 //! ownership to one.
 
 const WindowHandle = @import("window.zig").Handle;

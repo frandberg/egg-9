@@ -1,32 +1,12 @@
-//! The backend-agnostic asset service an app is handed (`application.Context.assets`), by the runtime
-//! or by whatever else runs it.
+//! The asset service an app is handed (`application.Context.assets`), by the runtime or by whatever
+//! else runs it. A fat pointer: the runtime's asset manager implements it, and a host may hand what it
+//! runs one of its own, answering some assets itself and forwarding the rest to the runtime's.
 //!
-//! Always present: loading files off disk has no platform constraint, so there is no config flag for
-//! it. **Textures, atlases and fonts need a GPU, and without one their loads fail with `error.NeedsGpu`** —
-//! a named error at the load, not a compile error and not a silent no-op:
-//! - Not a compile error any more. It was one, which made this type a function of the app's `Config`
-//!   — and with it everything that holds one: `AtlasSet`, `TilemapSet`, `Scene.loadAsset`,
-//!   `tilemap.buildQuads`, what a game was handed, and so every game (`Game(config)`), whose
-//!   type then differed between two configs that differed in nothing it used. One bit of the config
-//!   was being threaded through every layer above to turn a mistake no app had made into a compile
-//!   error.
-//! - Not a no-op either. The case that would want one — the same app on a platform without a GPU —
-//!   needs the app to know it is headless anyway (it creates renderers, and is handed a device), and
-//!   an app that forgot would sail past a no-op load and fail later, in `resolve`, far from the cause.
-//!   The error fails at the load that should not have happened.
-//!
-//! A fat pointer. The runtime implements it (`runtime/asset_manager/manager.zig`, `Manager.assets()`) —
-//! `core` cannot import `runtime`, so the interface has to live here — and a host may hand what it runs
-//! one over the runtime's: the editor serves the tilemaps it is painting and the scene it is editing
-//! that way (`editor/src/document/TileEdits.zig`, `editor/src/play/ServedScene.zig`).
-//!
-//! **Loading and access are separate, deliberately.** `loadTexture`/`loadShader` are where the cost
-//! and the failure live — a decode, a GPU upload, a missing file. `texture`/`shaderCode` never load
-//! and never fail; they return `null` if the asset isn't resident.
-//!
-//! **What is loaded is replaced only by a reload**, which an app asks for by declaring
-//! `reload_assets` and sees through `revision`: a build changes an artifact, the runtime reads it
-//! again, and the revision moves. Otherwise a loaded asset never changes while it is loaded.
+//! **Loading and access are separate.** The `load*` calls are where the cost and the failure live —
+//! a decode, a GPU upload, a missing file. The accessors (`texture`, `atlas`, `shaderCode`, …) never
+//! load and never fail; they return `null` while the asset isn't resident, so they are safe to call
+//! every frame. Hold the *asset* handle and resolve it each time you use it, rather than holding what
+//! it resolves to. Substitute a placeholder of your own on `null`: there is no engine-provided one.
 //!
 //! **Loads are counted.** The first load does the work; each later one takes another reference and
 //! returns at once; each `unload` drops one, and the asset is freed when the last goes. So two owners
@@ -35,13 +15,12 @@
 //! never unload what you did not load, because the count cannot tell owners apart and an extra unload
 //! frees an asset someone else is still using.
 //!
-//! That split is what lets a system hold an *asset* handle and resolve it per use, rather than
-//! resolving once and holding the resource handle. Per-use resolution keeps this manager the single
-//! point of indirection, which is what makes unloading, hot-reload and streaming possible later —
-//! and it is only safe if resolving can't trigger a decode mid-frame. Callers substitute a
-//! placeholder of their own on `null` — there is **no** engine-provided one. `Renderer2D` used to
-//! hold a 1x1 white texture, but it only ever padded unused descriptor slots and was never reachable;
-//! bindless removed the padding and the texture with it.
+//! **Textures, atlases and fonts need a GPU.** Without one their loads fail with `error.NeedsGpu` and
+//! their accessors return `null`. Shaders, scenes, tilemaps and prefabs load without one.
+//!
+//! **What is loaded is replaced only by a reload**, which an app asks for by declaring
+//! `reload_assets` and sees through `revision`: a build changes an artifact, the runtime reads it
+//! again, and the revision moves. Otherwise a loaded asset never changes while it is loaded.
 
 const asset = @import("asset");
 const Gpu = @import("../gpu/gpu.zig");
@@ -127,8 +106,7 @@ pub fn loadAtlas(self: Assets, handle: AtlasHandle) !void {
 /// The loaded atlas, or `null` until its page is resident. Never loads, never fails.
 ///
 /// The returned view borrows the manager's layout, so it stays valid until the atlas is
-/// unloaded. Resolve it per frame rather than holding it, for the reason in the module
-/// comment above.
+/// unloaded or reloaded (`revision`). Resolve it per use rather than holding it.
 pub fn atlas(self: Assets, handle: AtlasHandle) ?Atlas {
     return self.vtab.atlas(self.ctx, handle);
 }
@@ -185,17 +163,18 @@ pub fn sceneBytes(self: Assets, handle: SceneHandle) ?[]const u8 {
 
 /// Reads and parses a tilemap file. Counted, like `loadTexture`, and works without a GPU — it
 /// touches none.
-/// The tileset atlas it names is not loaded: drawing it is `renderer2d.tilemap`'s job, through an
-/// `AssetSet`, which also owns the atlas's lifetime.
+///
+/// The tileset atlas it names is not loaded with it: whatever draws the map loads that, and owns
+/// its lifetime.
 pub fn loadTilemap(self: Assets, handle: TilemapHandle) !void {
     return self.vtab.loadTilemap(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
-/// A loaded tilemap, or `null` if it isn't loaded. Never loads and never fails. The pointer, and what
-/// it holds, are valid until the asset is unloaded: a loaded asset does not change.
+/// A loaded tilemap, or `null` if it isn't loaded. Never loads and never fails. The pointer is valid
+/// until the asset is unloaded; what it holds changes only on a reload (`revision`).
 ///
-/// Parsed here, unlike a scene's bytes, because the format is `asset`'s own — `core` can read
-/// it, and the build has already validated it.
+/// Parsed, unlike a scene's bytes, because the format is `asset`'s own and the build has already
+/// validated it.
 pub fn tilemap(self: Assets, handle: TilemapHandle) ?*const asset.Tilemap {
     return self.vtab.tilemap(self.ctx, handle);
 }
@@ -226,8 +205,8 @@ pub fn revision(self: Assets) u64 {
 /// Drops one reference to `handle`, and releases what it loaded when that was the last. A no-op
 /// if it is not loaded.
 ///
-/// Do not unload a texture in the same frame it was first used: the backend asserts there
-/// is no pending transfer batch, and the upload is not flushed until the frame's submit.
+/// Releasing a texture, atlas or font destroys its GPU texture, which waits for the device
+/// (`Gpu.Context`, Destroying resources): unload at load and teardown boundaries, not every frame.
 pub fn unload(self: Assets, handle: Handle) void {
     self.vtab.unload(self.ctx, handle);
 }

@@ -69,12 +69,9 @@ pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: 
 ///
 /// An offscreen target is one image per frame slot, so sampling one means picking the right element
 /// of the global texture table. A target created `sampled` holds a run of them, one per slot, from
-/// creation; this says which is current. Push the result as a shader constant and index the table
-/// with it. `error.OffscreenTargetNotSampled` for a target that is not.
-///
-/// Lives here rather than on `Context` because only the recorder knows the frame — the same reason
-/// `beginBufferWrite` does. The addition is done in the backend, so the caller never sees a slot
-/// number and the frame depth stays invisible.
+/// creation; this says which is current, so a caller never sees a slot number or the frame depth.
+/// Push the result as a shader constant and index the table with it. `error.OffscreenTargetNotSampled`
+/// for a target that is not. On the recorder, not `Context`, because only the recorder knows the frame.
 pub fn offscreenTextureIndex(self: CommandBuffer, target: Gpu.OffscreenTarget.Handle) !u32 {
     return self.vtab.offscreenTextureIndex(self.ctx, target) catch |err| return boundary.receive(Error, err);
 }
@@ -83,25 +80,23 @@ pub fn offscreenTextureIndex(self: CommandBuffer, target: Gpu.OffscreenTarget.Ha
 /// pointer. Push it as a shader constant.
 ///
 /// **This is how per-frame data reaches a shader.** A dynamic buffer is one allocation per frame
-/// slot, so a *descriptor* naming one would be frame-scoped — and frame-scoped descriptor writes are
-/// deliberately unsupported (see `src/engine/CLAUDE.md`). An address is a value, not a binding: it
-/// is pushed fresh with each frame's draws, so there is nothing to go stale and nothing to rewrite.
-/// Here rather than on `Context` because only the recorder knows the slot, as with
-/// `offscreenTextureIndex`. A static buffer has one address and is accepted here too.
+/// slot, so no descriptor can name one; an address is a value, pushed fresh with each frame's draws,
+/// so there is nothing to go stale and nothing to rewrite. A static buffer has one address and is
+/// accepted here too.
 ///
 /// Only `.storage` buffers are addressable (`error.BufferNotAddressable`).
 pub fn gpuAddress(self: CommandBuffer, buffer: Buffer.Handle) !u64 {
     return self.vtab.gpuAddress(self.ctx, buffer) catch |err| return boundary.receive(Error, err);
 }
 
-/// Lives here rather than on `Context` for the same reason `offscreenTextureIndex` does: a dynamic
-/// buffer is one allocation per frame slot, and only the recorder knows which slot is recording.
-/// Writing one through `Context` would land in a slot an earlier frame may still be reading, which is
-/// the race this exists to prevent — so `Context` rejects it with
-/// `error.DynamicBufferNeedsFrameScopedWrite`.
+/// Begin writing `size` bytes at `offset` into the recording frame's slot of a dynamic buffer: fill
+/// the returned `bytes` directly — they are the slot's mapped memory — then `endBufferWrite`, or
+/// `cancelBufferWrite` on a failure in between. A buffer with no host mapping is
+/// `error.BufferIsNotHostVisible`.
 ///
-/// Static buffers go the other way: they are written through `Context.uploadBufferSlice`, on the
-/// transfer queue, deliberately not tied to a frame at all.
+/// Only the recorder knows which slot is recording, so a dynamic buffer is written here and nowhere
+/// else; an earlier frame may still be reading the other slots. Static buffers are written through
+/// `Context.uploadBufferSlice`, on the transfer queue, not tied to a frame.
 pub fn beginBufferWrite(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, size: usize) !Buffer.WriteDesc {
     return self.vtab.beginBufferWrite(self.ctx, buffer, offset, size) catch |err| return boundary.receive(Error, err);
 }

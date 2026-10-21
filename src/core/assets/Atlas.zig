@@ -1,3 +1,7 @@
+//! A loaded sprite atlas, as `Assets.atlas` hands it back: the page texture, its normal page if it has
+//! one, and its layout resolved into normalised texture coordinates — the format's page pixels become
+//! texture coordinates here, since the format itself (`asset.AtlasLayout`) is pure `std`.
+
 const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
@@ -5,11 +9,7 @@ const Gpu = @import("../gpu/gpu.zig");
 
 const Atlas = @This();
 
-/// A loaded sprite atlas: the page texture, plus its layout resolved into normalised rects.
-///
-/// This is where the format's pixels become texture coordinates. `src/assets/format/AtlasLayout.zig` holds the
-/// file format and is pure `std`, so it cannot speak `math`; the conversion has to happen at this
-/// boundary rather than there.
+/// The page texture.
 page: Gpu.Texture.Handle,
 /// The page's normal map, laid out as the page is (`atlas.MetaData.normal_map`) — linear, each texel a
 /// sprite's surface normal — or `null` for an atlas without one, whose sprites are lit flat.
@@ -68,7 +68,7 @@ pub const Sprite = struct {
     /// The page holds a rotated sprite turned 90° clockwise (`asset.AtlasLayout.Frame.rotated`), so its
     /// upright top-left is the page rect's top-right, and each corner after it one step on: the CPU
     /// copy of the shift the sprite pass makes per vertex (`batch.vert`'s `(corner + 3) % 4`, whose
-    /// corners go the other way round). It was written in the editor first.
+    /// corners go the other way round). Change one, change both.
     pub fn pageCorners(self: Sprite) [4]math.Vec2f {
         const left = self.uv.origin.x;
         const top = self.uv.origin.y;
@@ -151,8 +151,8 @@ pub fn animation(self: Atlas, index: u32) ?Animation {
 }
 
 /// One animation: a frame tag of the layout, and which of its frames shows at a time — the format's
-/// play rules, answered once, for whatever plays it (`renderer2d.sprite.Playback`, an editor showing a
-/// scene without its game).
+/// play rules, answered once, so whatever plays one (`renderer2d.sprite.Playback`) keeps only a
+/// clock.
 pub const Animation = struct {
     layout: *const asset.AtlasLayout,
     tag: asset.AtlasLayout.FrameTag,

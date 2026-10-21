@@ -1,3 +1,10 @@
+//! The polled input an app reads: held state, this frame's edges, the cursor and the wheel.
+//! Read-only — a view of an `InputState`, the fold that fills it, valid while that is; whoever feeds
+//! the fold decides what a reader sees.
+//!
+//! Changing the cursor acts on a window, so it is not here: an app asks its canvas
+//! (`WindowSystem.Canvas.setCursorMode`).
+
 const math = @import("math");
 const vocabulary = @import("keys.zig");
 const InputState = @import("InputState.zig");
@@ -8,19 +15,6 @@ pub const KeyAction = vocabulary.KeyAction;
 pub const MouseButton = vocabulary.MouseButton;
 pub const Modifiers = vocabulary.Modifiers;
 
-/// The polled input an app reads: held state, this frame's edges, the cursor and the
-/// wheel. Read-only — `InputState` is the fold that fills it, and whoever feeds that decides what a
-/// reader sees.
-///
-/// **A view of an `InputState`, not an interface — a reversal.** It was a vtable of nine entries with
-/// one implementation, kept on the argument that replays would want another. They do not: a replay
-/// records the event stream and feeds it to an `InputState`, so the fold is what replays and this is
-/// only how its result is read. Nine thunks stood between an app and an array index.
-///
-/// **No `setCursorMode`.** It used to forward to `WindowSystem.Context.setCursorMode`, so callers had
-/// "one place to look" — but it was a second spelling of that call, nothing used it, and it took a
-/// window handle, which a game hosted by an editor does not have. Changing the cursor acts on a
-/// window, so it stays with whoever owns the window.
 const Input = @This();
 
 state: *const InputState,
@@ -41,8 +35,7 @@ pub fn wasKeyReleased(self: Input, key: Key) bool {
     return self.state.keys_released[@backingInt(key)];
 }
 
-/// Whether any of `keys` is held — one action bound to several keys, arrows and WASD alike. Every
-/// app with rebindable or doubled controls writes these three loops.
+/// Whether any of `keys` is held — one action bound to several keys, arrows and WASD alike.
 pub fn anyDown(self: Input, keys: []const Key) bool {
     for (keys) |key| if (self.isKeyDown(key)) return true;
     return false;

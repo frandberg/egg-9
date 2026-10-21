@@ -1,3 +1,7 @@
+//! A loaded font, as `Assets.font` hands it back: its distance-field page, and the layout that places
+//! each glyph in it. Where the format's page pixels become texture coordinates, as `Atlas` is for
+//! sprites.
+
 const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
@@ -5,10 +9,7 @@ const Gpu = @import("../gpu/gpu.zig");
 
 const Font = @This();
 
-/// A loaded font: its distance-field page, and the layout that places each glyph in it.
-///
-/// Where the format's page pixels become texture coordinates, as `Atlas` is for sprites:
-/// `src/assets/format/FontLayout.zig` is pure `std` and cannot speak `math`.
+/// The distance-field page texture.
 page: Gpu.Texture.Handle,
 layout: *const asset.FontLayout,
 

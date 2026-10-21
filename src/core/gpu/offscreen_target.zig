@@ -12,11 +12,9 @@ pub const Handle = utils.DistinctInt(.offscreen_target, u32);
 /// a depth-stencil attachment, a `.color` format gets a colour attachment.
 ///
 /// One handle stands for one image *per frame in flight*; the backend picks the right one for the
-/// frame recording into it. That is why one cannot be named by a single descriptor: sampling one
-/// means putting *every* frame's image into a bindless table with `Context.writeOffscreenTarget`,
-/// then asking `CommandBuffer.offscreenTextureIndex` which element the recording frame should read.
-/// A plain descriptor would pin one frame's image forever, which is what `writeShaderData` rejects
-/// the `.offscreen` variant to prevent.
+/// frame recording into it. So no descriptor can name one: a target created `sampled` holds one
+/// element of the global texture table per frame slot, and `CommandBuffer.offscreenTextureIndex` says
+/// which the recording frame reads.
 pub const Desc = struct {
     size: math.Size2Du,
     format: Format,
@@ -34,8 +32,7 @@ pub const Desc = struct {
 /// target reads back encoded bytes, a `b8g8r8a8` one in BGRA order).
 ///
 /// `null` for a format readback does not support: depth and stencil, and any colour format without a
-/// whole number of bytes per texel (`Format.Color.texelSize`) — a compressed one. It kept a short list
-/// of its own once, beside the backend's upload table.
+/// whole number of bytes per texel (`Format.Color.texelSize`), such as a compressed one.
 pub fn readbackSize(size: math.Size2Du, format: Format) ?usize {
     const texel = switch (format) {
         .color => |color| color.texelSize() orelse return null,

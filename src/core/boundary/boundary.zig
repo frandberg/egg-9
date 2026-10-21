@@ -21,7 +21,7 @@ const log = std.log.scoped(.core);
 pub const Value = @TypeOf(@intFromError(@as(anyerror, error.Unexpected)));
 
 /// The host's `@errorName`, when this binary is a library a host loaded: set once, by the library's
-/// entry (`application.exportGame`), before anything of the host's is called. `null` in every program
+/// entry (`application.library.exportGame`), before anything of the host's is called. `null` in every program
 /// that is not a loaded library.
 pub var host_error_name: ?*const fn (Value) callconv(.c) [*:0]const u8 = null;
 
@@ -83,7 +83,8 @@ pub fn implement(comptime VTab: type, comptime impls: anytype) VTab {
 }
 
 /// `have`, a function returning a wider error set, as `Want`: the same call, its error narrowed. For a
-/// table built some other way than `implement` — the editor's overlays — one entry at a time.
+/// table built some other way than `implement` — an overlay forwarding most entries to another
+/// implementation — one entry at a time.
 pub fn narrowing(comptime Want: type, comptime have: anytype) Want {
     const info = @typeInfo(@typeInfo(Want).pointer.child).@"fn";
     const R = info.return_type.?;

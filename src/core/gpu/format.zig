@@ -260,17 +260,11 @@ pub const Format = union(enum) {
         a8_unorm_khr,
 
         /// Whether writing to this format applies the sRGB encode in hardware — so a shader writing
-        /// linear colour must *not* encode it itself. Every pass that writes to a surface asks this:
-        /// the renderer's post pass (`renderer2d/PostPass.zig`) and the ImGui renderer, which would otherwise each keep a copy.
+        /// linear colour must *not* encode it itself. Every pass that writes to a surface asks this.
         ///
-        /// By name rather than by an enumerated list: this enum mirrors Vulkan's naming and the backend
-        /// maps it by reflection, so a list would be a second thing to keep in step.
-        ///
-        /// **`srgb` is a whole name segment, and it is not always the last one.** the post pass (`renderer2d/PostPass.zig`, the blit then) once
-        /// tested the *suffix*, which is right for `b8g8r8a8_srgb` and wrong for `a8b8g8r8_srgb_pack32`
-        /// — a legal surface format that `Swapchain.selectSurfaceFormat` can reach through its
-        /// `formats[0]` fallback. Wrong in that direction is the bad one: the shader encodes, the
-        /// hardware encodes again, and the only symptom is a washed-out image.
+        /// **`srgb` is matched as a whole name segment, wherever it falls**: `a8b8g8r8_srgb_pack32` is
+        /// a legal surface format a swapchain can choose. Misread as linear, a format is encoded twice
+        /// — by the shader and by the hardware — and the only symptom is a washed-out image.
         pub fn isSrgb(format: Color) bool {
             var segments = std.mem.splitScalar(u8, @tagName(format), '_');
             while (segments.next()) |segment| {
@@ -281,8 +275,8 @@ pub const Format = union(enum) {
 
         /// Bytes per texel, or `null` for a format without a whole number of bytes per texel — a
         /// compressed one, or one this list does not know: what a staged copy sizes its buffer by, and
-        /// a readback its rows. **The one place a texel's size is answered**: the backend's upload path
-        /// and `OffscreenTarget.readbackSize` each kept a table of their own.
+        /// a readback its rows. The one place a texel's size is answered; the backend's uploads and
+        /// `OffscreenTarget.readbackSize` both ask it.
         pub fn texelSize(format: Color) ?usize {
             return switch (format) {
                 .r8_unorm, .r8_snorm, .r8_uscaled, .r8_sscaled, .r8_uint, .r8_sint, .r8_srgb => 1,
@@ -355,10 +349,10 @@ pub const Format = union(enum) {
 };
 
 test "sRGB formats are recognised wherever the segment falls in the name" {
-    // Suffix, which is the common case and the only one the old suffix test handled.
+    // Suffix, the common case.
     try std.testing.expect(Format.Color.b8g8r8a8_srgb.isSrgb());
     try std.testing.expect(Format.Color.r8g8b8a8_srgb.isSrgb());
-    // Not the suffix. A real surface format, and the reason this is not `endsWith`.
+    // Not the suffix: a real surface format, which an `endsWith` test misses.
     try std.testing.expect(Format.Color.a8b8g8r8_srgb_pack32.isSrgb());
     // Mid-name, in the block-compressed families.
     try std.testing.expect(Format.Color.bc1_rgb_srgb_block.isSrgb());

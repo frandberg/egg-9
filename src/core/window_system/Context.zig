@@ -1,3 +1,7 @@
+//! The window system a host runs on: it makes windows and answers for their sizes, cursor and the
+//! clipboard. An app is not handed this: it draws on the canvases its host provides (`Canvas`) and
+//! reaches the clipboard through `Clipboard`.
+
 const math = @import("math");
 const window = @import("window.zig");
 const cursor = @import("cursor.zig");
@@ -7,7 +11,7 @@ const Context = @This();
 ctx: *anyopaque,
 vtab: *const VTab,
 
-/// The handle is the window system's own, minted where it keeps its windows (`Gpu.Context`, Handles).
+/// The handle is minted by the window system, which keeps the window.
 pub fn createWindow(self: Context, spec: window.Spec) !window.Handle {
     return try self.vtab.create_window(self.ctx, spec);
 }
@@ -18,8 +22,8 @@ pub fn destroyWindow(self: Context, handle: window.Handle) void {
 
 /// Show, hide, or capture the cursor for a window.
 ///
-/// Not on `Input`: it acts on a window, not on accumulated state. An app asks its canvas
-/// (`Canvas.setCursorMode`), which its host answers with this or, for a canvas in its own UI, not.
+/// An app asks its canvas instead (`Canvas.setCursorMode`), which its host answers with this — or,
+/// for a canvas inside its own UI, does not.
 pub fn setCursorMode(self: Context, handle: window.Handle, mode: cursor.CursorMode) !void {
     try self.vtab.set_cursor_mode(self.ctx, handle, mode);
 }

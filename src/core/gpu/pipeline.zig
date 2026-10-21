@@ -49,9 +49,8 @@ pub const BlendOp = enum {
 
 /// How a fragment combines with what is already in the attachment.
 ///
-/// The `constant_color`/`constant_alpha` factors Vulkan offers are deliberately absent: the blend
-/// constants they read are fixed at zero and there is no way to set them, so naming them would imply
-/// support that does not exist. They belong with whatever makes those constants settable.
+/// There are no `constant_color`/`constant_alpha` factors: blend constants cannot be set, so a factor
+/// reading them would read a fixed zero.
 pub const BlendState = struct {
     src_color: BlendFactor = .src_alpha,
     dst_color: BlendFactor = .one_minus_src_alpha,

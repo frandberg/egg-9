@@ -1,3 +1,12 @@
+//! The polled input state, folded from the window system's event stream, and the `Input` that reads
+//! it. A fold, not a query: the window system exposes no "is this key down", so held state is
+//! accumulated from events.
+//!
+//! Whatever runs an app keeps one for it (`application.Hosted`): `apply` each event meant for the app,
+//! and `beginFrame` after each step. A host may keep its own — an editor hosting a game folds only the
+//! events meant for the game into one, not the keys typed into a text field, and hands the game its
+//! `input()`.
+
 const std = @import("std");
 const math = @import("math");
 const WindowSystem = @import("../window_system/window_system.zig");
@@ -8,14 +17,6 @@ const MouseButton = Input.MouseButton;
 const Modifiers = Input.Modifiers;
 const Event = WindowSystem.Event;
 
-/// The polled input state, folded from the window system's event stream, and the `Input` that reads it.
-///
-/// **A fold, not a query**: the window system exposes no "is this key down", so held state cannot be
-/// asked for, only accumulated from events. Whatever runs an app keeps one for it (`application.Hosted`).
-///
-/// **In `core`, not the runtime, so a host can keep its own.** An editor hosting a game folds only the
-/// events meant for the game — not the keys typed into a text field — into a second one and hands the
-/// game its `input()`. The fold is the same either way; only who feeds it differs.
 const InputState = @This();
 
 const key_count = std.meta.fieldNames(Key).len;
@@ -23,8 +24,8 @@ const button_count = std.meta.fieldNames(MouseButton).len;
 
 /// Held right now. Survives across frames.
 keys_down: [key_count]bool = @splat(false),
-/// Changed during this frame. Cleared before each frame's events are drained, which is what makes
-/// the edge queries describe the frame the app is actually in.
+/// Changed during this frame. Cleared before each frame's events are applied, which is what makes
+/// the edge queries describe the frame the app is in.
 keys_pressed: [key_count]bool = @splat(false),
 keys_released: [key_count]bool = @splat(false),
 
@@ -36,9 +37,8 @@ cursor_delta: math.Vec2f = .{ .x = 0, .y = 0 },
 scroll_delta: math.Vec2f = .{ .x = 0, .y = 0 },
 modifiers: Modifiers = .{},
 
-/// True once the first cursor event has arrived. Without it the first frame would report a delta all
-/// the way from the origin to wherever the pointer happens to be, which as a mouse-look input is a
-/// violent camera snap.
+/// True once the first cursor event has arrived. Without it the first frame reports a delta all the
+/// way from the origin to wherever the pointer is, which as a mouse-look input is a violent snap.
 cursor_seen: bool = false,
 
 /// The `Input` an app reads: a view of this state, valid while it is.
@@ -121,11 +121,7 @@ pub fn apply(self: *InputState, event: Event) void {
 /// release held back would leave a key down beneath for good — pressed while the game had the
 /// keyboard, released after a click on a panel — and a cursor held back would jump when it came back.
 /// A consumer sees a release it never saw the press of only as "not held", which this fold makes no
-/// edge.
-///
-/// **One rule for every host.** It was written twice: `Gui.captures`, for what ImGui keeps from a
-/// scene beneath it, and the editor's routing of events to the game it plays. The two disagreed only on
-/// window-level events, which a fold ignores anyway.
+/// edge. Every host that routes input between layers decides by this (`imgui.Gui.captures` does).
 pub fn forwards(event: Event, keyboard: bool, pointer: bool) bool {
     return switch (event) {
         .key => |key| key.action == .release or keyboard,

@@ -1,8 +1,8 @@
 const Gpu = @import("../gpu/gpu.zig");
 const math = @import("math");
 
-/// Where a render pass attachment points. A *reference*, not a resource — `OffscreenTarget` is the
-/// resource, and a surface is just as much a target, which is why neither variant is named `target`.
+/// Where a render pass attachment points: a reference to a surface's image or an offscreen target, not
+/// a resource of its own.
 pub const RenderTarget = union(enum) {
     /// A swapchain image, acquired at pass begin and returned to `present` at frame end.
     surface: Gpu.Surface.Handle,

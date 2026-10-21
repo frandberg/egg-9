@@ -1,10 +1,6 @@
 //! The input vocabulary: keys, mouse buttons, modifiers — what a window system reports and what
-//! `Input` is asked about, exported as `Input.Key`, `Input.MouseButton` and the rest.
-//!
-//! **With input, not with the window system — a move.** It lived in `window_system/` and a game named
-//! `WindowSystem.Key` to bind a jump, which made the one interface a hosted game is never handed the
-//! place its key names came from. The window system's events carry these; the cursor's shape and mode
-//! act on a window, and stayed with it (`window_system/cursor.zig`).
+//! `Input` is asked about, exported as `Input.Key`, `Input.MouseButton` and the rest. The cursor's
+//! shape and mode act on a window, and are the window system's (`WindowSystem.CursorMode`).
 
 /// A key by its *physical position*, named for the US layout.
 ///

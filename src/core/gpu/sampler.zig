@@ -6,8 +6,8 @@ pub const Desc = struct {
     min_filter: Filter = .linear,
     mag_filter: Filter = .linear,
     /// How a sample blends between a texture's mip levels: `linear` blends the two nearest the
-    /// footprint, `nearest` takes one. Every level a texture has is reachable — a texture of one level
-    /// is sampled exactly as it always was, whatever this is.
+    /// footprint, `nearest` takes one. Every level a texture has is reachable; a texture of one level
+    /// samples the same whatever this is.
     mipmap_filter: Filter = .linear,
     address_u: AddressMode = .repeat,
     address_v: AddressMode = .repeat,
