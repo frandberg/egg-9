@@ -80,6 +80,10 @@ pub const Paths = struct {
     engine_root: [:0]const u8,
     /// The `zig` that built the editor.
     zig: [:0]const u8,
+    /// The project's registry, absolute: where its assets are named and their sources found.
+    registry_path: [:0]const u8,
+    /// The scene the editor opens the first time, absolute: `project.zon`'s.
+    first_scene: [:0]const u8,
 
     /// What this build of the editor was told, installed into `install_prefix`.
     fn built(install_prefix: []const u8) Paths {
@@ -93,6 +97,8 @@ pub const Paths = struct {
             .game_library = options.game_library,
             .engine_root = options.engine_root,
             .zig = options.zig_exe,
+            .registry_path = options.registry_path,
+            .first_scene = options.scene_path,
         };
     }
 };
@@ -338,6 +344,8 @@ const test_paths: Paths = .{
     .game_executable = "bin/Game",
     .engine_root = "/e",
     .zig = "/z/zig",
+    .registry_path = "/p/assets/registry.json",
+    .first_scene = "/p/assets/scenes/main.json",
 };
 
 fn expectArgv(expected: []const []const u8, actual: []const []const u8) !void {

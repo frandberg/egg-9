@@ -10,7 +10,6 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const asset = @import("asset");
-const options = @import("editor_options");
 
 const log = std.log.scoped(.editor);
 
@@ -46,16 +45,16 @@ prefabs: []const Prefab = &.{},
 /// By name: what the Assets panel offers to write with, and a text's `font` field's picker.
 fonts: []const Font = &.{},
 
-/// The game's registry as an index, or an empty one — with a warning, since the editor still edits
-/// without names, showing uuids where they would be.
-pub fn read(allocator: std.mem.Allocator, io: std.Io) RegistryIndex {
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, options.registry_path, allocator, .limited(4 << 20)) catch |err| {
-        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
+/// The registry at `registry_path` as an index, or an empty one — with a warning, since the editor
+/// still edits without names, showing uuids where they would be.
+pub fn read(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) RegistryIndex {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, registry_path, allocator, .limited(4 << 20)) catch |err| {
+        log.warn("{s}: {t}; assets are shown by uuid", .{ registry_path, err });
         return .empty(allocator);
     };
     defer allocator.free(bytes);
-    return RegistryIndex.parse(allocator, std.fs.path.dirname(options.registry_path) orelse ".", bytes) catch |err| {
-        log.warn("{s}: {t}; assets are shown by uuid", .{ options.registry_path, err });
+    return RegistryIndex.parse(allocator, std.fs.path.dirname(registry_path) orelse ".", bytes) catch |err| {
+        log.warn("{s}: {t}; assets are shown by uuid", .{ registry_path, err });
         return .empty(allocator);
     };
 }

@@ -181,7 +181,9 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     ig.getIO().?.config_windows_move_from_title_bar_only = true;
     const format = gui.canvasFormat();
 
-    var registry_index = RegistryIndex.read(ctx.allocator, ctx.io);
+    var project: Project = .init(ctx.allocator, ctx.io);
+    errdefer project.deinit(ctx.allocator);
+    var registry_index = RegistryIndex.read(ctx.allocator, ctx.io, project.paths.registry_path);
     errdefer registry_index.deinit();
 
     self.* = .{
@@ -194,10 +196,9 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
         .owned = undefined,
         .document = undefined,
         .view = undefined,
-        .project = .init(ctx.allocator, ctx.io),
+        .project = project,
         .recent_projects = .load(ctx.allocator, ctx.io, layout.findSharedSettingsPath(ctx, "projects.json")),
     };
-    errdefer self.project.deinit(ctx.allocator);
     errdefer self.recent_projects.deinit(ctx.allocator);
     // This project, first among the recent ones — when it is one an editor can be opened on.
     if (RecentProjects.isProject(ctx.io, self.project.paths.build_root)) self.recent_projects.remember(ctx.allocator, ctx.io, self.project.paths.build_root);
@@ -228,7 +229,7 @@ fn findFirstScene(self: *Application) []const u8 {
         std.Io.Dir.cwd().access(self.ctx.io, scene, .{}) catch continue;
         return scene;
     }
-    return options.scene_path;
+    return self.project.paths.first_scene;
 }
 
 /// A new, empty scene named `name`: written beside the registry's others (`scenes/<name>.json`),
@@ -242,13 +243,13 @@ pub fn createScene(self: *Application, name: []const u8) !void {
     const source = try std.fmt.bufPrint(&path_buffer, "scenes/{s}.json", .{stem});
     var empty: engine.scene.Scene = .init(self.ctx.allocator);
     defer empty.deinit();
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, source, &empty) catch |err| switch (err) {
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, self.project.paths.registry_path, source, &empty) catch |err| switch (err) {
         error.PathAlreadyExists => return self.status.set("{s} is already there; open it instead", .{source}),
         else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
     };
-    _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, stem, source, .{ .scene = .{} }) orelse return;
+    _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.project.paths.registry_path, stem, source, .{ .scene = .{} }) orelse return;
     self.reloadRegistry();
-    const path = try std.fs.path.join(self.ctx.allocator, &.{ registering.directory(), source });
+    const path = try std.fs.path.join(self.ctx.allocator, &.{ registering.directory(self.project.paths.registry_path), source });
     defer self.ctx.allocator.free(path);
     try self.openScene(path, false);
 }
@@ -275,11 +276,11 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     var file: engine.scene.Scene = .init(self.ctx.allocator);
     defer file.deinit();
     _ = try file.create(document.prng.random(), prefab);
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, source, &file) catch |err| switch (err) {
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, self.project.paths.registry_path, source, &file) catch |err| switch (err) {
         error.PathAlreadyExists => return self.status.set("{s} is already there; pick another name", .{source}),
         else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
     };
-    const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, stem, source, .{ .prefab = .{} }) orelse return;
+    const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.project.paths.registry_path, stem, source, .{ .prefab = .{} }) orelse return;
     self.reloadRegistry();
     // The instance: its own tag, parent and place, and everything else the prefab's.
     try document.scene.replace(uuid, .{ .tag = entity.tag, .parent = entity.parent, .transform = entity.transform, .prefab = handle.prefab });
@@ -291,7 +292,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
 /// so what was added, renamed or removed is listed now. The scenes and prefabs served from source are
 /// found through it at their next load.
 pub fn reloadRegistry(self: *Application) void {
-    const fresh = RegistryIndex.read(self.ctx.allocator, self.ctx.io);
+    const fresh = RegistryIndex.read(self.ctx.allocator, self.ctx.io, self.project.paths.registry_path);
     self.registry_index.deinit();
     self.registry_index = fresh;
     self.registry_changed = self.findRegistryChange();
@@ -402,7 +403,7 @@ fn releaseRetired(self: *Application) void {
 }
 
 fn findRegistryChange(self: *Application) ?std.Io.Timestamp {
-    const stat = std.Io.Dir.cwd().statFile(self.ctx.io, options.registry_path, .{}) catch return null;
+    const stat = std.Io.Dir.cwd().statFile(self.ctx.io, self.project.paths.registry_path, .{}) catch return null;
     return stat.mtime;
 }
 
@@ -609,14 +610,14 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
     switch (id) {
         .hierarchy => try self.hierarchy_panel.show(&self.document, &self.commands, &self.registry_index, open),
         .inspector => self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned, open),
-        .assets => if (self.asset_browser.show(self.ctx.allocator, self.ctx.io, options.registry_path, &self.registry_index, &self.owned, self.gui, open)) |request| switch (request) {
+        .assets => if (self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.project.paths.registry_path, &self.registry_index, &self.owned, self.gui, open)) |request| switch (request) {
             .open_scene => |scene| {
                 const path = try self.registry_index.sourcePath(self.ctx.allocator, scene.source_path);
                 defer self.ctx.allocator.free(path);
                 try self.openScene(path, false);
             },
             .register => |file| {
-                _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, file.name, file.source_path, file.metadata) orelse return;
+                _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.project.paths.registry_path, file.name, file.source_path, file.metadata) orelse return;
                 self.reloadRegistry();
                 self.asset_browser.rescan();
             },
