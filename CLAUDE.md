@@ -73,25 +73,20 @@ At the root:
 
   Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
   roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
-  they gain tests. **A module needs a
-  `test { _ = @import(...); }` block in its `root.zig`** naming the files with tests — without it
-  the test binary builds, reports success and runs nothing.
-  - **Both halves are required, and the failure is silent twice over.** `math` demonstrated it: its
-    fourteen tests ran nowhere because the module had no test step, and adding the step collected
-    **zero**, because `root.zig` re-exports `Vector`/`Matrix`/`Transform` as `pub const` imports and
-    that is not enough — Zig collects tests only from files the root pulls in *for analysis*. The step
-    reported "success" either way. If a new test step shows no count in `--summary all`, that is this.
+  they gain tests. **A module needs a `test { _ = @import(...); }` block in its `root.zig`** naming
+  the files with tests — without it the test binary builds, reports success and runs nothing.
+  - **Both halves are required, and the failure is silent twice over.** A module with no test step
+    runs none of its tests, and a step whose root only re-exports files as `pub const` imports
+    collects **zero**: Zig collects tests only from files the root pulls in *for analysis*. The step
+    reports "success" either way. If a new test step shows no count in `--summary all`, that is this.
   - **Every test root names every file of its module**, tests or not, directly or through a
     namespace file's own block — so a test written later runs the day it is written. A file is left
     out only when the test root's build module cannot compile it: the runtime's program (`main`,
     `runtime.zig`, `platform/`'s backends), which needs the backends and an app; and `asset_registry`'s
-    `ops.zig`, a module of its own with its own test step. The engine's and the Vulkan backend's
-    blocks were written this way first; the rest caught up when a scan found about sixty files no block
-    reached.
+    `ops.zig`, a module of its own with its own test step.
   - **The count includes one per collection block.** Zig counts each `test { _ = @import(...); }` as
-    a test, so `71/71` is 64 named tests plus seven blocks. Compare against named tests plus one per
-    block when checking that a file is collected — `utils` reporting 5 for uuid's 4 is what exposed
-    `union_map`'s test as never running.
+    a test, so `71/71` can be 64 named tests plus seven blocks. Compare against named tests plus one
+    per block when checking that a file is collected.
 - `zig build test-gpu` — the Vulkan backend against a **real headless device**: the global bindless
   tables (index assignment and reuse, a full table, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
@@ -183,8 +178,7 @@ automated coverage; those are verified by building and smoke-testing the platfor
   the code (`entities/store_test.zig`, `asset_manager/manager_test.zig`).
 - **A test that sets up real resources and checks behaviour through the public API gets its own
   file, inside the module it tests** — `src/vulkan/tests/`. These reach nothing private, so sitting
-  beside the code buys nothing, and each one exercises several files at once; in place they had
-  grown to a quarter of `render_context.zig`.
+  beside the code buys nothing, and each one exercises several files at once.
 - **A test that crosses modules lives under `tests/` at the repo root**, named for its subject. The
   golden test is the engine's render systems running on the Vulkan backend: it cannot live in
   `src/engine/`, whose module is backend-agnostic and cannot import `vulkan_api` — a file there that
@@ -216,8 +210,7 @@ The rules that come with it:
   also asserts a handful of pixels whose values are derived by hand in the comments beside them —
   the clear colour's encode, which corner of the texture lands where, the blend of the overlap.
   Those are what fail on a wrong first render; the reference is what catches the drift no probe
-  names. Both were checked by inversion: a V flip, a reversed sort and a disabled shader encode each
-  fail probes, and quads shrunk by a fraction of a pixel pass every probe and fail the reference.
+  names — quads shrunk by a fraction of a pixel pass every probe and fail the reference.
 - **Look at a regenerated reference before committing it.** `EGG9_UPDATE_GOLDEN=1` writes whatever
   rendered.
 - **`--fuzz` exists in Zig 0.17**, and the three JSON parsers (`Registry.zig`, `Manifest.zig`,
@@ -290,9 +283,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   decision: make the subsystem deliberately — a directory, a line in its `CLAUDE.md` — never a file
   dropped at the nearest root.
 - **A module's root holds its facade and its principal type, nothing else** (`root.zig`,
-  `backend.zig`). The root is for everything, so nothing specific may live there. `debug_draw.zig`
-  and `time.zig` were added loose at the engine root; `common.zig` and seven more sat at the Vulkan
-  backend's.
+  `backend.zig`). The root is for everything, so nothing specific may live there.
   - **Recorded exception: a test root sits at its module's root** — `runtime/tests.zig`,
     `editor/src/tests.zig`. It is the root of a build module of its own (the runtime's is a per-app
     template a test cannot instantiate; the editor's tests need no window), so it is an entry point
@@ -360,9 +351,7 @@ piece of work is done and where new work goes. Every rule below protects that.
 **Placement is structure, not naming**
 
 - Moving code to where it belongs is never deferred to a naming pass. A rename — casing, spelling —
-  can wait; a misplaced piece cannot, because whatever is added next copies its placement. This was
-  learned by getting it wrong: the structure pass added `debug_draw.zig` loose at the engine root and
-  filed loose files under "naming, for later".
+  can wait; a misplaced piece cannot, because whatever is added next copies its placement.
 
 **Before writing code**
 
@@ -392,8 +381,7 @@ and nothing else — **read the ones your change touches before you edit anythin
   submission, the depth sort, capacity growth, view culling, background layers, the light, bloom and
   post passes, the screen layer, the scene images it owns and sizes from its output), the components
   it draws (sprites and their animation, tilemaps, text, lights), the cameras and controllers,
-  scenes, entities, physics and its casts, why there is no game interface any more, and what the
-  engine facade exports. The largest of these; read it before touching any render path.
+  scenes, entities, physics and its casts, and what the engine facade exports. The largest of these; read it before touching any render path.
 - `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
   residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
   lifetime.
@@ -415,8 +403,9 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `build/CLAUDE.md` — the build graph, `App` and `install.zig` packaging, the asset build graph and
   its host tools, shader includes, ImGui's and ImGuizmo's C builds, and the hazards that are not
   compile errors.
-- `examples/platformer/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
-  rather than arbitrary.
+- `examples/platformer/CLAUDE.md` — the platformer example: a project like any other, how to work on
+  the engine and editor from it, and its asset tree, including which assets are chosen rather than
+  arbitrary.
 - `editor/CLAUDE.md` — the scene editor app: its parts and what each owns, its project — built, run,
   exported, opened — the game played from its library and reloaded when rebuilt, playing it on unsaved
   edits, undo by diffing, tags and prefab instances,
@@ -440,24 +429,22 @@ made, and add a line here with it.
     also holds `createArtifacts`, `createManifest`, `artifact_names` and `manifest_file_name`, which
     are `pub` only because `install.zig` and `internal/modules.zig` import it by relative path and
     Zig has no friend visibility. A consumer never calls those: `App.install` is what produces
-    artifacts, and there is deliberately no separate asset step. Re-exporting the file handed all
-    seven downstream; naming three keeps the header's claim true, and the compiler enforces it —
-    `assets.createArtifacts` is *"struct 'build.assets' has no member named 'createArtifacts'"*.
+    artifacts, and there is deliberately no separate asset step. Naming three keeps the header's claim
+    true, and the compiler enforces it — `assets.createArtifacts` is *"struct 'build.assets' has no
+    member named 'createArtifacts'"*.
   - **Each pipeline helper takes the one tool it uses**, not the `Tools` bundle: `registryCommand`,
     `createManifest` and `assetNames` take the `asset_registry` compile step, `createArtifacts` takes
-    the shader compiler. Taking the bundle made every signature declare a dependency on both
-    binaries, and made the asset graph look as though it needed the registry tool. `Tools` survives
-    as what `Tools.get(dep)` hands a consumer and what `AssetInfo` carries. Modules and artifacts travel the other route —
-  `dep.module("egg-9")`, `dep.module("asset")`, `dep.artifact("mr_glsl")`.
+    the shader compiler — not the bundle, which would declare a dependency on both binaries in every
+    signature. `Tools` is what `Tools.get(dep)` hands a consumer and what `AssetInfo` carries. Modules
+    and artifacts travel the other route — `dep.module("egg-9")`, `dep.module("asset")`,
+    `dep.artifact("mr_glsl")`.
   - **The `b` you are handed is the caller's.** An exported function that does `b.path("src/…")` or
     `b.dependency("…")` resolves against the *consumer's* tree and `build.zig.zon`. Engine-owned
     packages must be resolved through the engine's own builder instead — which is why `App` carries
-    an `engine_builder: *std.Build` (just `b` in-tree, `dep.builder` for a consumer) and
-    `installMoltenVkMacOS` resolves MoltenVK against it. This was found the hard way: while the
-    platformer was a separate package, a dist build panicked with *"no dependency named 'moltenvk' in
-    examples/platformer/build.zig.zon"*. This is also
-    why `createModules` stays in `internal/`: its `b.path("src/…")` calls make it uncallable
-    cross-package by construction.
+    an `engine_builder: *std.Build` (`dep.builder` for a consumer) and `installMoltenVkMacOS` resolves
+    MoltenVK against it; resolved against the caller's, a dist build panics with *"no dependency named
+    'moltenvk'"* in the project's `build.zig.zon`. It is also why `createModules` stays in
+    `internal/`: its `b.path("src/…")` calls make it uncallable cross-package by construction.
 
 - **Shader compilation** — `mr_glsl` (a pinned URL dep) is the one GLSL→SPIR-V compiler, used by
   the asset pipeline, the engine's internal shaders and `imgui_integration`'s. It builds glslang and
@@ -466,10 +453,9 @@ made, and add a line here with it.
   steps, so an artifact that is never installed is invisible downstream. That is what makes
   `assets.Tools.get(dep)` possible. The cost is a compiler binary in `zig-out/bin/` even for a dist
   build — outside the `.app` bundle, so it isn't shipped with the app itself.
-  - `build/internal/shaders.zig:compileShader` is the **single** place shader flags are decided, and every
-    caller goes through it. They used to disagree: engine shaders were built `--target Vulkan-1.3`
-    (SPIR-V 1.6) while asset shaders ran a different compiler entirely and silently got its Vulkan
-    1.0 default.
+  - `build/internal/shaders.zig:compileShader` is the **single** place shader flags are decided
+    (`--target Vulkan-1.3`, SPIR-V 1.6), and every caller goes through it — the engine's shaders, the
+    assets' and ImGui's — so no shader silently gets a compiler's Vulkan 1.0 default.
   - It has to stay a separate executable. build.zig's own binary is linked before `build()` runs,
     so no restructuring lets a linked-in compiler be called from a build script or from a custom
     `Step`'s `make`.
@@ -483,58 +469,48 @@ made, and add a line here with it.
   generic: drawing an authored scene without its game, picking rules, carrying an edit across a
   selection, pausing and stepping a hosted game, serving a hosted game edited assets. Engine docs
   describe the general use, never "what an editor does with this". The test is one question: would an
-  app other than the editor call it? (It was "would a game call it?", which drew the same line while
-  a game and the editor were different kinds of program; both are apps now.)
-  - **It was learned by getting it wrong.** One cleanup put `SceneDrawing`, `game.Art`,
-    `AssetEdits`, `Scene.canonicalCopy`, `scene.copyChanged`, `scene.componentOfType` and `Hosted`'s
-    pause into the engine and core, each with a reason that sounded general; the next moved them out.
+  app other than the editor call it? A reason that merely sounds general is not enough — drawing a
+  scene without its game, the editor's asset overlays, a scene's canonical copy, carrying an edit
+  across a selection and pausing a hosted game all live in `editor/`.
   - **The platformer is a use case of the engine, nothing more.** Nothing is written for it alone: no
     tools of its own, no engine API shaped to its level. A feature it needs scaffolding for is a
     missing engine API (`examples/platformer/CLAUDE.md`).
 - Ownership stays explicit; no hidden global state, no engine-wide scene graph.
   - **The exceptions are named, and each is forced.** Handle minting (`utils.DistinctInt`) keeps one
     counter per handle type: identity, not state anyone reads, and atomic, since handles are minted on
-    whatever thread calls an interface. **Minted by whoever implements the interface — a reversal**:
-    `Gpu.Context`'s and the window system's wrappers minted them, in the caller's binary, and a game
-    loaded into the editor as a library is a second binary with counters of its own, whose handles
-    would collide with the editor's in the one backend's maps (`src/core/CLAUDE.md`). A `logFn` has no context, so a log sink is global (the
-    editor's `log.zig`); a signal handler has none either (`runtime/shutdown.zig`); and ImGui's
+    whatever thread calls an interface. **They are minted by whoever implements the interface**, not
+    by its wrappers in the caller's binary: a game loaded into the editor as a library is a second
+    binary with counters of its own, whose handles would collide with the editor's in the one
+    backend's maps (`src/core/CLAUDE.md`). A `logFn` has no context, so a log sink is global (the
+    editor's `log_sink.zig`); a signal handler has none either (`runtime/shutdown.zig`); and ImGui's
     context is ImGui's (one `Gui` per process).
 - `Runtime` owns the main loop and the canvases the app declares: it makes their windows and surfaces,
   calls the app's `on*` callbacks and knows no game types. Scene and game data belong to whoever uses
-  them — the game, or the host running it — never the runtime or engine core. It used to own the loop
-  only, with every app making its own window; an app declaring what it needs is what lets another
-  host provide the same things its own way (`src/application/CLAUDE.md`).
+  them — the game, or the host running it — never the runtime or engine core. An app declares what it
+  needs rather than making windows itself, which is what lets another host provide the same things
+  its own way (`src/application/CLAUDE.md`).
 - **Composition is explicit; there is no layer stack.** A host calls what it hosts (`application.Hosted`)
   and decides when it updates, which events reach it and where it draws — the editor's pause, step
   and input routing are exactly those decisions. A stack of peer layers hands every layer every frame
   and every event in order, so each of them becomes a special case on the stack, and its usual
   "handled" flag stops a key release reaching what is beneath, leaving the key held there
-  (`InputState.forwards` lets releases through for that reason). This line used to say the runtime owned
-  "layer orchestration", and `onEvent` returned a "handled" `bool` the runtime discarded; neither
-  described anything that existed. A stack would earn a place for several independent overlays that
-  nothing controls — a console, a profiler — and then as an opt-in engine helper, not in the runtime.
+  (`InputState.forwards` lets releases through for that reason). A stack would earn a place for
+  several independent overlays that nothing controls — a console, a profiler — and then as an opt-in
+  engine helper, not in the runtime.
 - Subsystems may keep their own subsystem-local data stores instead of a central ECS.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
-- **A test that passes is not a test that works. Check it fails when inverted.** Two in the engine
-  could not fail, and both carried comments claiming to pin exactly the thing they could not see:
-  - `"draws do not survive the frame that recorded them"` called `reset()` directly, while the
-    behaviour it documented was `render`'s `defer self.reset()`. Deleting that `defer` left all 68
-    tests green. It drives `render`'s *error* path now, through a `Frame` that refuses to vend a
-    command buffer — no device needed, because everything before the first fallible call is
-    device-free.
-  - `"a sub-rect does not shrink a quad's bounds"` asserted a property `quadBounds` cannot violate:
-    its only parameter is a `Transform2D`, so there is no `source` to consult. It was replaced by the
-    coverage actually missing — that the bound is *tight* — because the containment test beside it is
-    one-sided and a `quadBounds` returning ±1e9 satisfied the whole file. (`quadBounds` is
-    `math.Transform2D.bounds` now, and both tests went with it.)
+- **A test that passes is not a test that works. Check it fails when inverted** — break the behaviour
+  it names and watch it fail, before trusting it. The shapes to watch for:
+  - **An assertion that restates the implementation in different arithmetic**, which passes forever.
+  - **A test that reaches past the function its name promises** to the helper underneath: a test
+    named for `render` dropping its draws must drive `render` (through its error path, with a `Frame`
+    that refuses to vend a command buffer), not call `reset` itself.
+  - **A one-sided property**: a bound tested only for containing what it bounds is satisfied by one
+    returning ±1e9; test that it is tight as well.
 
-  The shape to watch for: a test whose assertion restates the implementation in different arithmetic,
-  or that reaches past the function named in its own comment to the helper underneath. Both pass
-  forever and neither is load-bearing. `src/assets/format/AtlasLayout.zig`'s rotation tests were written
-  this way deliberately — "checked to fail when inverted, not merely to pass" — and that is the
-  standard.
+  `src/assets/format/AtlasLayout.zig`'s rotation tests are the standard: written to fail when
+  inverted, not merely to pass.
 - **"No callers" is not the test for dead code.** This is a game engine: it uses one corner of each
   vocabulary today and says nothing about the rest. `Format.Color`'s 220 variants, `BlendFactor`,
   `CompareOp`, `IndexType.u16`, `Filter.nearest`, `BlendState.additive`, the uniform/storage buffer
@@ -544,54 +520,46 @@ made, and add a line here with it.
   - Would a consumer of this interface plausibly reach for it, and does the backend honour it? **Keep.**
     Deleting makes the engine narrower, not cleaner.
   - Is it residue of a shape that was removed, or a second way to say something the interface already
-    says? **Delete** — `ShaderConstants.DataType` duplicated `VertexDataType`;
-    `RenderPass.DepthStencilUsage` duplicated `Format`'s own tag set; `TransferContext.uploadBuffer`
-    was a second write path that skipped the validation the live one does.
+    says? **Delete** — a data-type enum duplicating another, a usage tag duplicating `Format`'s own,
+    a second write path that skips the validation the live one does.
   - Does it have no caller because its *shape* is wrong, or because it is unreachable by accident?
-    **Fix.** `Target.attachmentUsage` had no caller and `RenderPass` had a latent stencil bug;
-    `Target.sampled` was stored unread and `writeOffscreenTarget` was missing a check;
-    `resizeSurface` had no caller because nobody had run Wayland.
-  Two further traps, both hit during the sweep that produced these rules: `Gpu.Write` looked dead
-  and backs the write store, which is generic over buffers and textures, so the kind-neutral name is
-  the right one; and a symmetric pair of conversions is worth keeping whole even when one half is
-  unused — the typed `toVulkanColor(.b8g8r8a8_srgb)` exists because the generic cannot infer an enum
-  literal.
+    **Fix** — a missing check, a latent bug, a path nobody has run on its platform yet.
+
+  Two further traps: `Gpu.Write` looks dead and backs the write store, which is generic over buffers
+  and textures, so the kind-neutral name is the right one; and a symmetric pair of conversions is
+  worth keeping whole even when one half is unused — the typed `toVulkanColor(.b8g8r8a8_srgb)` exists
+  because the generic cannot infer an enum literal.
 - Naming: `Gpu` for the backend-neutral device interface (`Gpu.Context`, `ctx.gpu()`, `Config.gpu`),
-  `Frame`/`CommandBuffer` for frame-scoped recording (the old `Renderer` is retired), concrete backend
-  names only where a concept is genuinely backend-specific, `*_integration` for modules bridging two
-  concrete implementations. `root.zig` is reserved for the root of an actual build module, not just a
-  directory's re-export file.
-  - **`Gpu`, not `Graphics`, because the interface is the device, not its rendering.** It was
-    `Graphics`, and by the time of the rename only `Surface`, `OffscreenTarget` and the graphics
-    pipeline description were about drawing at all — buffers, textures, samplers, shader data,
-    uploads, limits and readback are device-wide, and compute is planned to go through the same
-    context, because it shares those resources. Vulkan, Metal and WebGPU all draw the line the same
-    way: one device, several kinds of work.
-  - **"Graphics" now means one thing: the graphics *kind* of pipeline or queue**, as opposed to
-    compute or transfer — `createGraphicsPipeline`, `Pipeline.GraphicsDesc`, `graphics_queue`,
-    `Queues.graphics()`, `EGG9_TRANSFER_QUEUE=graphics`. Those were deliberately left alone by the
-    rename: once compute exists they are what tells a `GraphicsDesc` from a `ComputeDesc`, so a
-    blanket rename would have erased the one distinction the word still carries.
+  `Frame`/`CommandBuffer` for frame-scoped recording, concrete backend names only where a concept is
+  genuinely backend-specific, `*_integration` for modules bridging two concrete implementations.
+  `root.zig` is reserved for the root of an actual build module, not just a directory's re-export file.
+  - **`Gpu`, not `Graphics`, because the interface is the device, not its rendering.** Buffers,
+    textures, samplers, shader data, uploads, limits and readback are device-wide, and compute is to
+    go through the same context, because it shares those resources. Vulkan, Metal and WebGPU all draw
+    the line the same way: one device, several kinds of work.
+  - **"Graphics" means one thing: the graphics *kind* of pipeline or queue**, as opposed to compute
+    or transfer — `createGraphicsPipeline`, `Pipeline.GraphicsDesc`, `graphics_queue`,
+    `Queues.graphics()`, `EGG9_TRANSFER_QUEUE=graphics`. Once compute exists they are what tells a
+    `GraphicsDesc` from a `ComputeDesc`.
 - **`on*` is the callback convention, not a synonym for "render-ish".** It is reserved for the
   methods a host invokes on an app (`application.Hosted`) — `onInit`/`onUpdate`/`onEvent`/`onRender`
   — where the prefix is the signal that something *else* drives the call. A method the app calls
-  itself is named for what it does: `Renderer2D.render`, and its passes' `render`s. Two of those were
-  `onRender` and neither was ever a callback, which made `onRender` mean two different things
-  depending on the receiver.
+  itself is named for what it does: `Renderer2D.render`, and its passes' `render`s, so `onRender`
+  means one thing whatever the receiver.
 - **Don't spend a word twice.** `submit`/`Submission` means *queue* submission in this engine
   (`Queue.submit`, `SubmissionTicket`, `SubmissionState`), so the sprite pass's per-frame quad
   records are `Draw`/`draws` and the verb is `draw` — which is also the established immediate-mode
-  verb (LÖVE, Raylib, Dear ImGui all defer rather than drawing at the call). The same rule retired
-  `Appearance` for the grouped per-quad payload: it holds `transform`, and "appearance" claims the
-  thing is only about looks. `QuadData` is duller and true.
+  verb (LÖVE, Raylib, Dear ImGui all defer rather than drawing at the call). The grouped per-quad
+  payload is `QuadData`, not a name like "appearance": it holds `transform`, and is not only about
+  looks.
 - File and struct casing: **PascalCase** for types and for files whose struct has fields/members
   (`App.zig`, `Manager.zig`); **snake_case** for files and structs that act as namespaces
   (`modules.zig`, `install.zig`, `assets.zig`, `shaders.zig`). A quick check: if the file has
   top-level fields, it is a type.
 - **Functions are named as verbs**: what they do — `findTagConflicts`, `loadAsset`,
   `resolveInstances`, `countMipLevels`. A noun-named function reads as a type or an enum tag even in
-  camelCase: `tagConflict(tags)` beside a `TagConflict` type left it unclear which was the function and
-  what it returned. A plural verb returns every match; a singular one, one. The exceptions, each
+  camelCase: `tagConflict(tags)` beside a `TagConflict` type would leave unclear which is the function
+  and what it returns. A plural verb returns every match; a singular one, one. The exceptions, each
   forced:
   - **`on*` callbacks**, whose prefix says something else drives the call (below);
   - **functions returning a type**, which are PascalCase like the type (`Store(…)`, `Context(…)`);
@@ -600,9 +568,8 @@ made, and add a line here with it.
     never an accessor, receiver or not;
   - **a value's other form**, computed from it alone with nothing to search, cache or allocate, which
     reads as a property of the receiver — `Transform2D.bounds`, `corners`, `mat4`, the camera's
-    `viewProjectionMatrix` and `worldBounds`, `Atlas.Sprite.pageCorners`, `Body.placed`. These were a
-    residue list of judgement calls; a cleanup kept them and wrote the reason here. A function placing
-    a component by its entity's transform is a verb, `placeAt` on every component that has one;
+    `viewProjectionMatrix` and `worldBounds`, `Atlas.Sprite.pageCorners`, `Body.placed`. A function
+    placing a component by its entity's transform is a verb, `placeAt` on every component that has one;
   - **a `bool` result is named as a question** — `isSrgb`, `isTouching`, `contains`.
 - **Types are named as nouns**: what one value of the type is — `Canvas`, `Declaration`,
   `TagConflict`, `Request`. The two rules keep a function and its result apart:
@@ -624,26 +591,24 @@ made, and add a line here with it.
   computed `WorldTransform`, never the authored transform, so a child placed from the wrong one is a
   compile error. What a node tree would add — ownership, a per-frame update order, transforms kept
   in step behind the app's back — is what this keeps out (`src/engine/CLAUDE.md`, `scene/`).
-- **An app's step is `application.hertz(60)`**, never `fromSeconds(1 / 60)`, which is `0` — a trap
-  the runtime fell into once (`src/application/CLAUDE.md`).
+- **An app's step is `application.hertz(60)`**, never `fromSeconds(1 / 60)`, which is `0`
+  (`src/application/CLAUDE.md`).
 - **A module logs under one scope, named for it** — `vulkan`, `glfw`, `runtime`, `engine`, `core`,
   `utils`, `editor`. A program's own lines use the default scope (the platformer's game); lines relayed
   from elsewhere are scoped by their source (the editor's `build` and `game`). A scope is what a
   program filters by, and a program tunes modules — "quiet the GPU backend" — not files.
-  - **A cleanup.** The Vulkan backend had a scope per file, ten under two prefixes, GLFW one per file,
-    the engine one per system (`sprite`, `text`, `scene`), `core` and `utils` a file's name each, and
-    the runtime and its asset manager none at all — the default scope, so nothing could tune them and
-    their lines printed with no origin. A scope per file leaves the next file's lines out of whatever
-    level was set; the engine's warnings are all about authored data and each names its subject
-    ("atlas … has no sprite named", "scene …:"), so splitting them bought nothing.
+  - **Not a scope per file or per system**: a scope per file leaves the next file's lines out of
+    whatever level was set, and the engine's warnings are all about authored data, each naming its
+    subject ("atlas … has no sprite named", "scene …:"), so splitting them buys nothing. No module
+    logs in the default scope, which nothing can tune and which prints with no origin.
   - **Levels are `std.log`'s, set in the program's root** — `std_options.log_level` for everything,
-    `log_scope_levels` per module — which the runtime forwards from the app's root (`src/runtime/CLAUDE.md`).
-    No module has a logging option of its own: an engine option was added for the Vulkan backend's
-    and reverted, since a Zig program already knows where its levels live.
+    `log_scope_levels` per module — which the runtime forwards from the app's root
+    (`src/runtime/CLAUDE.md`). No module has a logging option of its own: a Zig program already knows
+    where its levels live.
   - **The Vulkan backend defaults to `warn`** (`src/vulkan/CLAUDE.md`), listed after the app's own
     scope levels, so `.log_scope_levels = &.{.{ .scope = .vulkan, .level = .info }}` shows more.
     **Raising the global `log_level` alone does not**: a scope's entry beats it, so the scope must be
-    named. Both checked on the installed platformer.
+    named.
 
 ### Comments and documentation
 
@@ -684,9 +649,8 @@ reason gets "simplified" away by the next person who cannot see what it was prot
 
 ## What exists
 
-One or two lines per subsystem; the decisions and how each was checked are in the `CLAUDE.md` beside
-it (`### Where the rules live`). This section used to be twenty "Also done" paragraphs in the order
-the work happened, which read as history and, in places, contradicted the code.
+One or two lines per subsystem; the decisions are in the `CLAUDE.md` beside it (`### Where the rules
+live`).
 
 - **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_registry/CLAUDE.md`, `build/CLAUDE.md`): a
   committed `registry.json` edited through `zig build asset-reg -- …`, a generated manifest, artifacts
@@ -734,7 +698,7 @@ the work happened, which read as history and, in places, contradicted the code.
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
   inspector, ImGuizmo's handles, viewports that are canvases.
-- **The editor** (`editor/CLAUDE.md`): the platformer's scenes in a dockable viewport, played unsaved;
+- **The editor** (`editor/CLAUDE.md`): a project's scenes in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
   panel, a tile brush, prefab placement and overrides, text placed in a font, animations playing, the
   scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
@@ -747,7 +711,8 @@ the work happened, which read as history and, in places, contradicted the code.
   from its library and reloaded when it is rebuilt, the editor and its unsaved edits left open.
 - **Projects** (`build/CLAUDE.md`, `src/tools/project_init/CLAUDE.md`): a game is a directory on
   egg-9 by path — `project.zon` and one `egg9.project.add` call, which builds its game, export,
-  editor, `asset-reg` and its game as a library; `zig build new-project` makes one; the platformer is one.
+  editor, `asset-reg` and its game as a library; `zig build new-project` makes one; `examples/` holds
+  some.
 - **The game as a library** (`src/application/CLAUDE.md`, `src/core/CLAUDE.md`): `application.library`
   exports a game behind a `GameApi`; each interface it calls has one error set, translated by name
   across the boundary (`core.boundary`); handles are minted by the backend; a fingerprint of the
@@ -755,67 +720,12 @@ the work happened, which read as history and, in places, contradicted the code.
 - **The platformer** (`examples/platformer/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
+- **Documentation**: the API reference from doc comments (`zig build docs`); `README.md` for users.
 
 ## Next
 
-Roughly in the order they unblock each other:
+The roadmap is the README's (`README.md`, Roadmap): what comes next, in the order the pieces unblock
+each other, and per subsystem what waits for a need. Plan from it, and keep it current when work
+lands or a decision changes the order.
 
-1. **Rendering on its own thread.** The upload path is already independent of frames: a loading
-   thread can submit to the transfer queue without touching the render thread. What remains:
-   per-thread transfer command pools (pools are externally synchronised, and `TransferContext` has one),
-   `upload_lock` a real mutex rather than a `tryLock` spin, and how an app's update and render hand
-   off. The render side is localized: `RenderContext.command_pool` is the one place a per-thread pool
-   has to appear.
-2. **Streaming and eviction.** Nothing decides *when* to load or unload, and `texture()` returning
-   `null` is a startup transient rather than a steady-state signal. Eviction is also what retires the
-   stalling `destroy*` calls (`src/engine/CLAUDE.md`, the sprite pass): a deferred-destruction queue
-   keyed on frame completion.
-   - **This is where an `onSceneLoad` callback belongs, and not before.** `loadScene` is synchronous,
-     so whoever asks has the scene on the next line, and a callback fired from inside that call adds
-     nothing. An `on*` callback exists for a moment only the host can know; an *asynchronous* scene
-     request is such a moment.
-
-Per subsystem, each when something needs it:
-
-- **Scenes:** prefabs of several entities, nested prefabs, per-field overrides.
-- **Physics:** rotation (contact points, inertia, warm starting), casts and queries through the
-  broad phase once a world is large enough for the brute-force walk to show (`bench-physics`),
-  interpolating rendered positions between fixed steps, crush reporting once a moving platform exists.
-- **The editor:** a native folder picker for Export and New project (typed today: ImGui has none);
-  one installed editor serving any project at run time (`EGG9_ASSET_ROOT`; each project builds its
-  own today, `editor/CLAUDE.md`); keeping a game's state across a code reload;
-  editing a prefab in place, its instances following, and prefabs of several entities (a subtree); mixed values shown
-  in a multi-selection; a brush that grows a map; detaching the view to the editor's camera during
-  play; playing a scene the game does not load itself.
-- **Light:** 2D shadows cast by occluders; light shapes past the point (spot, area); a normal map's
-  slope kept under a non-uniform stretch; mip levels of a normal page averaged as directions rather
-  than as colours.
-- **Text:** wrapping to a width; strings longer than a component's 128 bytes, from an asset; multi-channel fields for sharp
-  corners drawn far larger than baked; shaping past pair kerning (ligatures, right-to-left, combining
-  marks); outlines and glow, which the field's range already allows.
-- **The app contract** (`src/application/CLAUDE.md`): windows made on demand, network endpoints bound
-  from a deployment config, fullscreen and title changes on a canvas.
-
-**Audio is a task of its own, after the 2D pipeline** — set apart by the user, because it needs a
-platform integration in the runtime, not only engine code. There is no subsystem at all yet. What it
-takes, by part:
-
-- **[core]** an audio interface beside `Gpu` and `WindowSystem` — a device that plays sounds and
-  streams, with voices, volume and pan — backend-agnostic, as the GPU's is.
-- **[runtime]** a platform backend behind it, chosen per platform as the GPU and window system are
-  (`platform/`): CoreAudio, WASAPI, PulseAudio or ALSA — or one library covering them, such as
-  miniaudio, compiled as ImGuizmo and stb are. A mixing thread the backend's callback pulls from, apart
-  from the frame loop, and its startup and shutdown in `init`'s errdefer discipline.
-- **[application]** a declared capability (`Declaration.audio`) and what the context hands an app,
-  provided by every host: the runtime's device, and the editor's while it plays a game — which must
-  stop the game's sounds with it.
-- **[assets]**/**[tools]** sound assets: a kind, its metadata (streamed or loaded whole), decoding (WAV
-  at least, Ogg Vorbis likely) at build time by `asset_baker` or at load.
-- **[engine]** what a game uses: one-shot sounds, music, perhaps sound positioned in the world, and
-  an audio component the editor can place.
-
-Known gaps with no plan yet: drawing an offscreen target as a sprite — a quad carrying a target
-handle resolved on the recorder, waiting for a user.
-
-**Residue**, for a later pass: none. The last cleanup (after text, animation, the screen layer,
-lighting and casts) emptied it; what a pass leaves undone goes here, with why.
+**Residue**, for a later pass: none. What a pass leaves undone goes here, with why.

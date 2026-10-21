@@ -1,0 +1,149 @@
+# egg-9
+
+A small 2D game engine and scene editor in Zig, on Vulkan and GLFW. You write a game as an app — it
+declares the window it draws to and gets callbacks — and build it from scenes of components you lay
+out in the editor. Rendering is explicit rather than a scene graph: a game draws what it wants, each
+frame, through a 2D renderer.
+
+**Status: early, and built and run on macOS only.** Windows and Linux are written for — the window
+system and Vulkan loading are per platform — but nothing has been run there yet. Expect rough edges
+and breaking changes before 1.0.
+
+## What's in it
+
+- **Rendering** — depth-sorted sprites with per-quad filtering, view culling and growing capacity;
+  tiled parallax backgrounds; tilemaps; lines; a screen layer for HUDs in the output's pixels;
+  sprite animation from Aseprite frame tags.
+- **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
+  and Reinhard or ACES tonemapping. Off by default, and exact when off.
+- **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
+  and fading cleanly when zoomed out.
+- **Physics** — circles and boxes, sort-and-sweep and SAT, a sequential-impulse solver with
+  sub-steps and speculative contacts, sensors, one-way platforms, a `moveAndSlide` character
+  controller, rays and shape casts, and a debug view.
+- **Scenes** — entities as components (transform, sprite, body, tilemap, text, light…) saved as
+  readable JSON; tags that name entities for your code, checked at build time; prefabs with
+  per-component overrides; parents.
+- **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs and fonts, built
+  into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
+  rename breaks the build instead of the game.
+- **The editor** — a dockable scene view with a gizmo, grid, multi-selection, undo, a hierarchy with
+  drag-to-reparent, an inspector, a tile brush and prefab placement; play the scene with your game's
+  own code without saving; build, run and export the project; and keep it open while you change the
+  game's code — it reloads the game when it is rebuilt.
+- **Projects** — a generator for new ones; each builds its game, its editor, and a packaged app to
+  ship.
+
+## Requirements
+
+- **Zig 0.17.0.**
+- **A Vulkan driver.** On macOS, the [LunarG Vulkan SDK](https://vulkan.lunarg.com/) with
+  `VULKAN_SDK` set, for development builds and the validation layers. An exported macOS app bundles
+  MoltenVK and needs nothing installed. On Windows and Linux, the system's Vulkan loader.
+
+Shaders are compiled by a GLSL compiler built from source, so no shader tools need installing.
+
+## Start a game
+
+```sh
+git clone https://github.com/frandberg/egg-9
+cd egg-9
+zig build new-project -- ../my-game --name=MyGame
+cd ../my-game
+zig build run        # the game: an empty window
+zig build editor     # its editor
+```
+
+A project depends on its egg-9 checkout by path, so keep the checkout where it is. What it holds:
+
+```
+my-game/
+  build.zig            one call: egg9.project.add
+  build.zig.zon        egg-9, by path
+  project.zon          the game's name, bundle identifier, registry and first scene
+  src/root.zig         the program: the game on its platform, and its window
+  src/game/Game.zig    the game: its declaration and callbacks
+  assets/registry.json every asset the game uses
+  assets/scenes/       scenes, edited in the editor
+```
+
+In a project:
+
+| Command | |
+|---|---|
+| `zig build run` | build and run the game |
+| `zig build editor` | build and open the editor |
+| `zig build export --prefix <dir>` | package the game to ship (a `.app` with MoltenVK on macOS) |
+| `zig build asset-reg -- add --texture=textures/hero.png` | register an asset (`list`, `set`, `remove` too) |
+| `zig build game-library` | build the game as a library, which the editor reloads |
+
+From the editor, **Project → Build** (Ctrl+B), **Run** (Ctrl+R) and **Export** do the same.
+
+## The example
+
+`examples/platformer/` is a small platformer made the same way — a player, crates, coins, a
+tilemap, lights and a sign — and is the best place to see how a game uses the engine:
+
+```sh
+cd examples/platformer
+zig build run
+zig build editor
+```
+
+## Documentation
+
+- **The API reference**: `zig build docs` in this repository, then
+  `python3 -m http.server -d zig-out/docs` and open <http://localhost:8000>. It covers the engine and
+  the app contract a game implements.
+- **How the code is organised and why**: the `CLAUDE.md` files beside the code — the root one first.
+
+## Working on egg-9
+
+The root build is the engine's: its tools and tests, no game. Work on the engine and the editor from
+an example, whose editor is built from your checkout.
+
+| Command | |
+|---|---|
+| `zig build test` | every test that needs no GPU |
+| `zig build test-gpu` | the Vulkan backend against a real headless device |
+| `zig build test-golden` | rendering compared against reference images |
+| `zig build test-project` | a generated project and every example, built against this checkout |
+| `zig build bench-physics --release=fast` | the physics benchmark |
+
+## Roadmap
+
+In the order the pieces unblock each other:
+
+1. **Rendering on its own thread.** Uploads already run apart from frames; what remains is
+   per-thread transfer command pools and how an app's update and render hand off.
+2. **Streaming and eviction** — deciding when to load and unload, with destruction deferred to frame
+   completion rather than a device stall.
+3. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
+   one-shots, music and positioned sound for games.
+
+Then, per area, as a game needs them:
+
+- **Scenes**: prefabs of several entities, nested prefabs, per-field overrides.
+- **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,
+  interpolated rendering between fixed steps, crush reporting.
+- **The editor**: a native folder picker; one installed editor serving any project; keeping a game's
+  state across a code reload; editing a prefab in place; mixed values in a multi-selection; a brush
+  that grows a map; a free camera during play.
+- **Light**: 2D shadows; spot and area lights.
+- **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
+  shaping beyond pair kerning; outlines and glow.
+- **Platforms**: Windows and Linux run and fixed; CI.
+
+## Known gaps
+
+- Only run on macOS so far.
+- No audio yet.
+- No 3D.
+- Folders in the editor's Export and New project dialogs are typed in; there is no file picker.
+- Each project builds its own copy of the editor.
+- Reloading the game's code restarts play rather than keeping its state.
+
+## Licence
+
+MIT — see [LICENSE](LICENSE). The bundled fonts keep their own licences, each in a file beside the
+font: Inter under the SIL Open Font License, and the Lucide icons the editor uses under ISC.
