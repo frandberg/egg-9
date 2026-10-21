@@ -103,7 +103,7 @@ fn forwardLog(comptime level: std.log.Level, comptime scope: @EnumLiteral(), com
     var writer: std.Io.Writer = .fixed(&buffer);
     // A line longer than the buffer keeps what fitted.
     writer.print(format, args) catch {};
-    sink(level, if (scope == .default) "game" else @tagName(scope), writer.buffered());
+    sink(level, @tagName(scope), writer.buffered());
 }
 
 /// Export `Game` from the library being built, as `egg9_game`. Called once, in the library's root.

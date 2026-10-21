@@ -140,12 +140,32 @@ integration's rules.
     editor exists to keep. Checked by a temporary patch saving a scratch copy of the level opened with
     `-DEditorScene`: byte-identical, and nothing left beside it. Across files it is one file at a time:
     a map that fails to save after the scene did is named in the status line.
-- **An editor is built per game, because the game's logic is Zig code — to play it.** The game hands
-  the editor its module (`editor/build.zig`'s `Project.game_module`), which the editor imports as
-  `game`. That module is the whole contract, and it exports one thing: `Game`, the game, an app
-  (`application`). `application.validate` checks it, so a game that cannot be hosted fails with a
-  sentence naming what it lacks; its step (`Game.declaration.time_step`) must be the editor's, a
-  compile error otherwise, since the editor steps it once per update of its own. **What the editor
+- **The editor plays its game from a library, and reloads it when it is rebuilt — a reversal.** It
+  imported the game's module as `game` and compiled it in, so a change to the game's code meant
+  closing the editor, rebuilding it, and opening it again. The game is now its project's
+  `game-library` (`application.library`, `build/CLAUDE.md`), installed beside the editor, and
+  `play/GameLibrary.zig` loads it:
+  - **from a copy under a fresh name** (`<prefix>/lib/.loaded/`), since macOS hands back the library
+    it already has open for a path, however the file changed; the copy is deleted on unload, and stale
+    ones from a crashed editor at start;
+  - **refused unless its fingerprint is the editor's** — the same compiler, target, mode and engine
+    sources — with both named in the log and the reason in the status line; within one fingerprint,
+    Zig's layouts are trusted to match;
+  - **installed with the editor's error names and log**, so the editor's errors read right in the game
+    and the game's lines reach the Log under `game`;
+  - **unloaded only once play has stopped**: nothing of the library may outlive it.
+  **Reloaded when it is rebuilt** — by Build, which builds `game-library` now, or by a terminal: the
+  editor looks at the library's time once a second (`Application.watchGame`); play stops, the library
+  is unloaded and the new one loaded, and play starts again if it was playing — the scene, its unsaved
+  edits, the history, the selection and the panels untouched; only the game's own state starts afresh
+  (a code reload restarts play, as decided). Each build is tried once, so a refused one is not retried
+  every second. **Checked by probes on the installed editor**: the sandbox's game logging "version A"
+  at start, an unsaved edit made and Play started; the game changed to log "version B" and
+  `zig build game-library` run in a terminal (2.4 s); the editor reloaded and played version B with
+  the edit still unsaved, its undo step there and 23 entities; the loaded copy gone after. A library
+  built in ReleaseFast swapped in was refused once, by fingerprint, and the Debug one built after it
+  loaded. The game is still an app (`application`), validated in its library, and its step must be
+  the editor's — checked when play starts now, not at compile time. **What the editor
   edits is not the game's**: a scene holds the engine's components only (`engine.scene`,
   `src/engine/CLAUDE.md`), so editing needs nothing of the game — a reversal of `Game.Components`, the
   set the game declared and the editor read. Only Play needs the game. **Nothing about how to show the
@@ -674,8 +694,8 @@ its registry at run time instead of the build's, and is a listed next step.
   — hovered, focused — rather than gated on `Gui.wantsMouse`, which is always true over a window.
   Dragging a window's body does not move it (`config_windows_move_from_title_bar_only`): a drag in the
   viewport is the scene's.
-- **Play runs the game on the scene being edited, unsaved edits included** — the game's own type
-  (`Game`, from the `game` module), an app, hosted the way the runtime runs one alone. Play menu, or F5
+- **Play runs the game on the scene being edited, unsaved edits included** — the game's own code, from
+  its library, an app hosted the way the runtime runs one alone. Play menu, or F5
   to play and stop, F6 to pause and resume, F10 to step once while paused; Escape in the game stops
   it, because the game asks (`Request.quit`) and the editor decides what that means. Design:
   `docs/design/app-is-the-game.md` (and `game-shell.md` before it); it replaced an earlier plan for a

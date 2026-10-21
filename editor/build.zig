@@ -6,10 +6,11 @@
 //! caller's `b`, whose paths are the project's. So the same call builds an editor here and in a project
 //! that depends on egg-9. It took this repository's internal `Modules` once, which no project has.
 //!
-//! **An editor is built per game.** It edits a game's authored components and plays its scenes with
-//! the game's own logic, both of which are Zig code, so the game hands its module in at build time
-//! (`Project.game_module`) — the editor imports it as `game`. The game's registry is the editor's too,
-//! so the editor loads and draws the same atlases the game does.
+//! **An editor is built per project, and plays its game as a library.** It edits a game's authored
+//! components — the engine's — and plays its scenes with the game's own logic, which it loads from the
+//! project's `game-library` (`Project.game_library`, installed beside it) rather than compiling it in,
+//! so a rebuilt game is reloaded with the editor still open (`editor/CLAUDE.md`). The game's registry
+//! is the editor's too, so the editor loads and draws the same atlases the game does.
 
 const std = @import("std");
 
@@ -23,8 +24,9 @@ pub const Project = struct {
     name: []const u8,
     /// The game's bundle identifier; the editor's is it with `.editor` after.
     bundle_identifier: []const u8,
-    /// Exports `Game` — the game, an app. See `editor/CLAUDE.md` for the contract.
-    game_module: *std.Build.Module,
+    /// The game as a dynamic library (`game-library`), which the editor loads to play, and reloads when
+    /// it is built again. Installed with the editor.
+    game_library: *std.Build.Step.Compile,
     /// From the build root, as every path here is.
     registry_path: []const u8,
     /// The scene source file opened the first time. The editor saves back to it, so it is the
@@ -63,6 +65,10 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Bui
     editor_options.addOption([:0]const u8, "build_root", b.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "game_install_step", b.allocator.dupeSentinel(u8, project.game_install_step, 0) catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "game_executable", b.allocator.dupeSentinel(u8, project.game_executable, 0) catch @panic("OOM"));
+    // Where the game's library is installed, from the prefix: `lib/` for a shared object, `bin/` for a DLL.
+    const library_directory = if (target.result.os.tag == .windows) "bin" else "lib";
+    const library_path = b.fmt("{s}/{s}", .{ library_directory, project.game_library.out_filename });
+    editor_options.addOption([:0]const u8, "game_library", b.allocator.dupeSentinel(u8, library_path, 0) catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "engine_root", engine_builder.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "zig_exe", b.allocator.dupeSentinel(u8, b.graph.zig_exe, 0) catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "scene_path", absolutePath(b, project.scene_path));
@@ -73,7 +79,6 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Bui
         .{ .name = "egg-9", .module = engine },
         .{ .name = "application", .module = engineModule(engine_builder, "application") },
         .{ .name = "imgui_integration", .module = engineModule(engine_builder, "imgui_integration") },
-        .{ .name = "game", .module = project.game_module },
         // The authoring formats — the registry the registry index reads — which the engine facade does
         // not re-export: a game has no use for them.
         .{ .name = "asset", .module = engineModule(engine_builder, "asset") },
@@ -120,6 +125,8 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Bui
     });
 
     const install_step = app.install();
+    // The game it plays, beside it: the editor is no use without it.
+    install_step.dependOn(&b.addInstallArtifact(project.game_library, .{}).step);
     b.getInstallStep().dependOn(install_step);
 
     const run_step = b.step("editor", "Run the scene editor");

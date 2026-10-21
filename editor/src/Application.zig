@@ -23,8 +23,7 @@ const engine = @import("egg-9");
 const application = @import("application");
 const imgui = @import("imgui_integration");
 const options = @import("editor_options");
-/// The game this editor plays: compiled in, behind the same api a loaded game library has.
-const game_api = application.library.Library(@import("game").Game).entry();
+const GameLibrary = @import("play/GameLibrary.zig");
 const Document = @import("document/Document.zig");
 const SceneView = @import("scene_view/SceneView.zig");
 const PlaySession = @import("play/play_session.zig").PlaySession;
@@ -101,6 +100,16 @@ registry_changed: ?std.Io.Timestamp = null,
 registry_watch: u32 = 0,
 /// The assets' revision as last seen (`watchAssets`): a reload after a build moves it.
 assets_revision: u64 = 0,
+/// The game, loaded from the library its project builds: what Play plays, reloaded when it is built
+/// again (`watchGame`). `null` until one is built, or while one cannot be loaded.
+game: ?GameLibrary = null,
+/// Where the game's library is installed: absolute, owned.
+game_path: []u8 = &.{},
+/// Updates since the game's library was last looked at.
+game_watch: u32 = 0,
+/// The build of the library last loaded or refused, as its file's time: tried once each, so a library
+/// refused — built by another engine — is not tried again until it is built again.
+game_built: ?std.Io.Timestamp = null,
 /// The editor's own references to what it draws — atlases and tilemaps — never whether something is
 /// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
 /// through `document.tile_edits.assets()`, so a map being painted is drawn as painted.
@@ -190,6 +199,9 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     // Through the tile edits, as the game it plays will be: the maps being painted are served as
     // painted.
     self.owned = .init(ctx.allocator, self.document.tile_edits.assets());
+    self.game_path = try std.fs.path.join(ctx.allocator, &.{ self.project.paths.install_prefix, self.project.paths.game_library });
+    GameLibrary.deleteStaleCopies(ctx.allocator, ctx.io, self.game_path);
+    self.loadGame();
     self.status.set("opened {s}", .{self.document.scene_path});
     self.settings.rememberScene(ctx.allocator, self.document.scene_path) catch {};
     self.settings.save(ctx.allocator, ctx.io);
@@ -298,6 +310,40 @@ fn watchAssets(self: *Application) void {
     } else self.status.set("the assets changed; drawn again", .{});
 }
 
+/// Load the game's library, if it is built; why not, in the status line, if it is and cannot be.
+fn loadGame(self: *Application) void {
+    self.game_built = GameLibrary.findBuild(self.ctx.io, self.game_path);
+    self.game = GameLibrary.load(self.ctx.allocator, self.ctx.io, self.game_path) catch |err| {
+        if (err == error.LibraryNotBuilt) {
+            log.info("{s} is not built yet: Build (Ctrl+B) makes it", .{self.game_path});
+        } else self.status.set("cannot load the game ({t}): {s}", .{ err, self.game_path });
+        return;
+    };
+    log.info("loaded the game from {s}", .{self.game_path});
+}
+
+/// Once a second: the game's library loaded again when it was built again — by Build, or a build in a
+/// terminal — so the game's new code plays with the editor still open. Play stops for it and starts
+/// again, the edits, the history and the selection untouched; the game's own state starts afresh.
+fn watchGame(self: *Application) void {
+    self.game_watch += 1;
+    if (self.game_watch < 60) return;
+    self.game_watch = 0;
+    const built = GameLibrary.findBuild(self.ctx.io, self.game_path) orelse return;
+    if (self.game_built) |tried| if (tried.nanoseconds == built.nanoseconds) return;
+    const was_playing = self.play.playing();
+    if (self.game) |*game| {
+        self.stopPlay("the game was rebuilt; reloading", .{});
+        game.unload(self.ctx.allocator, self.ctx.io);
+        self.game = null;
+    }
+    self.loadGame();
+    if (self.game != null) {
+        self.status.set("the game was rebuilt; reloaded", .{});
+        if (was_playing) self.play.pending = .play;
+    }
+}
+
 fn findRegistryChange(self: *Application) ?std.Io.Timestamp {
     const stat = std.Io.Dir.cwd().statFile(self.ctx.io, options.registry_path, .{}) catch return null;
     return stat.mtime;
@@ -336,8 +382,11 @@ pub fn clearConfirm(self: *Application) void {
 pub fn onDeinit(self: *Application) void {
     // A build and the game run as programs of their own: interrupted, and waited for.
     self.project.deinit(self.ctx.allocator);
-    // The game first: it renders into the viewport's target.
+    // The game first: it renders into the viewport's target. And before its library goes: no pointer
+    // into the library may outlive play.
     self.play.stop(self.ctx.allocator);
+    if (self.game) |*game| game.unload(self.ctx.allocator, self.ctx.io);
+    self.ctx.allocator.free(self.game_path);
     self.view.deinit();
     self.hierarchy_panel.deinit(self.ctx.allocator);
     self.asset_browser.deinit();
@@ -359,6 +408,7 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     self.dt = engine.utils.time.seconds(time_step);
     self.watchRegistry();
     self.watchAssets();
+    self.watchGame();
     if (try self.project.poll(self.ctx.allocator, self.ctx.io, &self.status)) |event| switch (event) {
         // In this stage an editor is its project's: offer to close this one.
         .project_opened => if (self.confirm == null) {
@@ -500,7 +550,8 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
 /// (`PlaySession.start`), and the maps being painted served as painted.
 fn startPlay(self: *Application) void {
     var diagnostics: engine.entities.Diagnostics = .{};
-    self.play.start(self.ctx, game_api, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), &self.document.scene, self.editedScene(), &diagnostics) catch |err| {
+    const game = if (self.game) |*game| game else return self.status.set("no game to play: Build (Ctrl+B) makes it", .{});
+    self.play.start(self.ctx, game.api, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), &self.document.scene, self.editedScene(), &diagnostics) catch |err| {
         self.status.set("cannot play: {s} {f}", .{ self.failureOf(err), diagnostics });
         return;
     };

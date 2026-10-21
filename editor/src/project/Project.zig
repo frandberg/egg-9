@@ -70,6 +70,8 @@ pub const Paths = struct {
     editor_assets_step: ?[:0]const u8,
     /// The game's executable, from the install prefix.
     game_executable: [:0]const u8,
+    /// The game as a library, from the install prefix: what Play loads, and reloads when it changes.
+    game_library: [:0]const u8,
     /// egg-9's root, where `zig build new-project` runs.
     engine_root: [:0]const u8,
     /// The `zig` that built the editor.
@@ -84,6 +86,7 @@ pub const Paths = struct {
             .game_install_step = options.game_install_step,
             .editor_assets_step = if (options.installed_by_default) "install-Editor-assets" else null,
             .game_executable = options.game_executable,
+            .game_library = options.game_library,
             .engine_root = options.engine_root,
             .zig = options.zig_exe,
         };
@@ -279,11 +282,12 @@ fn projectEditorCommand(paths: Paths, argv: *[8][]const u8, prefix: []const u8) 
     return argv[0..5];
 }
 
-/// `zig build install-<name> install-Editor-assets --prefix <prefix>`: the game and its assets, and the
-/// editor's own assets, where the editor was installed.
+/// `zig build install-<name> game-library install-Editor-assets --prefix <prefix>`: the game and its
+/// assets, the game as the library Play loads, and the editor's own assets, where the editor was
+/// installed.
 fn buildCommand(paths: Paths, argv: *[8][]const u8) []const []const u8 {
-    argv[0..3].* = .{ paths.zig, "build", paths.game_install_step };
-    var count: usize = 3;
+    argv[0..4].* = .{ paths.zig, "build", paths.game_install_step, "game-library" };
+    var count: usize = 4;
     if (paths.editor_assets_step) |step| {
         argv[count] = step;
         count += 1;
@@ -311,6 +315,7 @@ const test_paths: Paths = .{
     .build_root = "/p",
     .install_prefix = "/p/zig-out",
     .game_install_step = "install-Game",
+    .game_library = "lib/libGame.dylib",
     .editor_assets_step = "install-Editor-assets",
     .game_executable = "bin/Game",
     .engine_root = "/e",
@@ -324,10 +329,10 @@ fn expectArgv(expected: []const []const u8, actual: []const []const u8) !void {
 
 test "a build is the game's install step and the editor's assets, into the editor's prefix" {
     var argv: [8][]const u8 = undefined;
-    try expectArgv(&.{ "/z/zig", "build", "install-Game", "install-Editor-assets", "--prefix", "/p/zig-out" }, buildCommand(test_paths, &argv));
+    try expectArgv(&.{ "/z/zig", "build", "install-Game", "game-library", "install-Editor-assets", "--prefix", "/p/zig-out" }, buildCommand(test_paths, &argv));
     var packaged = test_paths;
     packaged.editor_assets_step = null;
-    try expectArgv(&.{ "/z/zig", "build", "install-Game", "--prefix", "/p/zig-out" }, buildCommand(packaged, &argv));
+    try expectArgv(&.{ "/z/zig", "build", "install-Game", "game-library", "--prefix", "/p/zig-out" }, buildCommand(packaged, &argv));
 }
 
 test "an export names its folder and its kind" {

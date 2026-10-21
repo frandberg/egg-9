@@ -191,7 +191,7 @@ pub fn add(b: *std.Build, options: Options) Added {
     const editor_tests = editor_build.add(b, engine.builder, .{
         .name = description.name,
         .bundle_identifier = description.bundle_identifier,
-        .game_module = game,
+        .game_library = library,
         .registry_path = registry,
         .scene_path = projectPath(b, options.root, description.first_scene),
         .game_install_step = b.fmt("install-{s}", .{description.name}),
