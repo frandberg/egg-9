@@ -1,8 +1,8 @@
-// ImGuizmo's API as C, for `src/imgui/gizmo.zig`.
+// ImGuizmo's API as C, for `gizmo.zig` beside it, which declares these by hand.
 //
 // ImGuizmo is C++ in a namespace, with default arguments and enum parameters, which the bindings
-// generator that covers Dear ImGui does not reach. This file is the whole surface the engine uses, one
-// function per call, and the operation constants exported so a Zig test can check its own copy of them.
+// generator that covers Dear ImGui does not reach. This file is the whole surface used, one function
+// per call, and the operation constants exported so a Zig test can check its own copy of them.
 
 #include "imgui.h"
 #include "ImGuizmo.h"

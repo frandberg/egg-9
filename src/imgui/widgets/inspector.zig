@@ -1,21 +1,22 @@
 //! Edit any plain-data value with ImGui widgets chosen by its type: the app's own widgets where it
 //! has some, panels of the engine's for the engine's components, reflection for the rest.
 //!
-//! The reflection is the same type walk the scene serializer does (`src/engine/scene/serialize.zig`),
-//! aimed at widgets instead of JSON — so whatever an app can put in an authored entity, an editor can
-//! edit without the app writing UI for it. The two agree on the vocabulary: `BoundedString` and
-//! `Uuid` are recognised by type identity, unions must be tagged, and pointers have no
-//! representation.
+//! The reflection is the same type walk the entity serializer does (`engine.entities`), aimed at
+//! widgets instead of JSON — so whatever an app can put in an authored entity, a tool can edit
+//! without the app writing UI for it. The two agree on the vocabulary: `BoundedString` and `Uuid` are
+//! recognised by type identity, unions must be tagged (an untagged one is a compile error), pointers
+//! are a compile error, and a float must be `f32`.
 //!
-//! **A type's widget comes from its type alone** — a `math.Color` gets a colour picker because it is a
-//! `Color`, a `entities.Transform` its position, angle and scale because it is a `Transform`, never
-//! because of what a field is called. Ranges, tooltips and hiding a field would be declared on the
-//! component types themselves — the engine's, since a scene holds no others.
+//! **A type's widget comes from its type alone** — a `math.Color` gets an RGBA picker because it is a
+//! `Color`, an `entities.Transform` its position, angle in degrees and scale because it is a
+//! `Transform`, a `physics.Layers` hex because it is `Layers` — never from what a field is called.
+//! `math.Vec2f`/`Vec3f`/`Vec4f` are drag fields, one per axis, each behind an X/Y/Z/W button that
+//! puts it back to zero. A field has no range, tooltip or visibility of its own; an app that wants one
+//! draws that field itself (`Inspector`, `editOtherFields`).
 //!
-//! **Fields are rows of a two-column table, the label left and the widget filling the right**, the
-//! property grid every inspector converges on: labels line up whatever their length, and widgets get
-//! the width rather than sharing it with a label after them. A struct within a struct is a row that
-//! opens, its fields indented under it.
+//! **Fields are rows of a two-column table, the label left and the widget filling the right.** A
+//! struct within a struct is a row that opens, its fields indented under it. Labels are field names
+//! read as words (`title`).
 
 const std = @import("std");
 const math = @import("math");
@@ -26,8 +27,8 @@ const ig = @import("dear_imgui");
 const Transform = engine.entities.Transform;
 const BodyDesc = engine.physics.BodyDesc;
 
-/// An inspector whose widgets for some types are the app's own — an editor's sprite picker, which
-/// knows the game's atlases.
+/// An inspector whose widgets for some types are the app's own — a sprite picker that knows the
+/// game's atlases.
 ///
 /// `Overrides` declares
 ///
@@ -43,8 +44,7 @@ const BodyDesc = engine.physics.BodyDesc;
 ///
 /// **Overrides are asked at every level of the walk**, before the built-in panels and before
 /// reflection, so an app's widget for a `SpriteRef` appears wherever one is — inside the engine's
-/// `Sprite`, inside an app's own component — not only where a component *is* one. Asking only at the
-/// top was the obvious first version and the test fails against it.
+/// `Sprite`, inside an app's own component — not only where a component *is* one.
 pub fn Inspector(comptime Overrides: type) type {
     if (Overrides != void and !(@hasDecl(Overrides, "handles") and @hasDecl(Overrides, "edit"))) {
         @compileError(@typeName(Overrides) ++ " must declare handles(comptime T: type) bool and edit(self, comptime T, label: ?[:0]const u8, value: *T) bool");
@@ -542,9 +542,8 @@ test "vectors are recognised by type, and their components are consecutive" {
 }
 
 test "a colour is a `Color`, not a four-vector with a colour's name" {
-    // A `Vec4f` stays a vector whatever its field is called — the name guess this replaced turned any
-    // `Vec4f` named `tint` into a colour and any other into four sliders. And the picker is handed a
-    // `Color` as the `[4]f32` it takes, so the layout is pinned too.
+    // A `Vec4f` stays a vector whatever its field is called, and a struct shaped like a colour is not
+    // one. The picker is handed a `Color` as the `[4]f32` it takes, so the layout is pinned too.
     try std.testing.expectEqual(Special.color, comptime special(math.Color));
     try std.testing.expectEqual(Special.vector, comptime special(math.Vec4f));
     try std.testing.expectEqual(Special.none, comptime special(struct { r: f32, g: f32, b: f32, a: f32 }));
@@ -588,7 +587,8 @@ test "an app's widget is used wherever its type is, not only at the top" {
             return false;
         }
     };
-    // An app's component holding a sprite two levels down, and the engine's `Sprite` holding one.
+    // An app's component holding a sprite two levels down, the engine's `Sprite` holding one, and one
+    // on its own: an inspector that asks its overrides only at the top counts one, not three.
     const Pickup = struct { icon: struct { sprite: engine.renderer2d.sprite.SpriteRef, scale: f32 = 1 }, sound: ?u32 = null };
     var overrides: Overrides = .{};
     var pickup = engine.entities.defaultValue(Pickup);
@@ -619,6 +619,7 @@ test "an override may hand the fields it does not draw back to reflection" {
         }
     };
     // Two of the overridden type: the first drawn by the caller, so only the second is reflection's.
+    // A skip list that is ignored counts two.
     const Pair = struct { first: engine.renderer2d.sprite.SpriteRef, second: engine.renderer2d.sprite.SpriteRef };
     var overrides: Overrides = .{};
     var pair = engine.entities.defaultValue(Pair);

@@ -1,3 +1,21 @@
+//! Draws ImGui's output through the engine's `Gpu.Context`, on any backend: one pipeline, one
+//! per-frame buffer, a scissor per command, and the textures ImGui asks for.
+//!
+//! **Textures follow ImGui 1.92's protocol** (`ImGuiBackendFlags_RendererHasTextures`): ImGui asks
+//! for textures to be created, updated and destroyed, and the font atlas is one of them. An
+//! `ImTextureID` is the texture's index in the device's global table (`Gpu.Context.textureIndex`)
+//! plus one, so zero stays `ImTextureID_Invalid` — any engine texture already has an id
+//! (`textureId`), with nothing registered.
+//!
+//! **An offscreen target is an image too** (`offscreenTextureId`): a scene rendered for a dockable
+//! window. Its id carries the target's handle, and `render` resolves which frame slot's image it
+//! reads while recording.
+//!
+//! **User callbacks are not supported**: a draw command carrying one (`ImDrawList::AddCallback`) fails
+//! `render` with `error.ImGuiDrawCallbackUnsupported`.
+//!
+//! `Gui` owns one, and an app reaches it through `Gui`.
+
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
@@ -9,28 +27,6 @@ const Frame = rendering.Frame;
 
 const Renderer = @This();
 
-/// Draws ImGui's output with the engine's GPU interface — no `imgui_impl_vulkan`.
-///
-/// **On `Gpu.Context`, not a backend's own ImGui renderer.** The stock Vulkan backend wants the raw
-/// device, queue and descriptor pool, which `core` deliberately does not hand out, and it would tie
-/// the editor to Vulkan where everything else in the engine is backend-agnostic. What ImGui needs is
-/// small: textures, one pipeline, one per-frame buffer, a scissor per command.
-///
-/// **Vertices and indices are pulled through a GPU address**, as `Renderer2D`'s sprites are: both go
-/// into one dynamic storage buffer each frame and `imgui.vert` reads them as words. No vertex or
-/// index buffer is bound, and nothing about the buffer outlives the frame.
-///
-/// **Textures follow ImGui 1.92's protocol** (`ImGuiBackendFlags_RendererHasTextures`): ImGui asks
-/// for textures to be created, updated and destroyed, and the font atlas is just one of them. An
-/// `ImTextureID` here is the texture's index in the device's global table (`Gpu.Context.textureIndex`),
-/// plus one so that zero stays `ImTextureID_Invalid`. So any engine texture already has an id, with
-/// nothing registered.
-///
-/// **An offscreen target is an image too** (`offscreenTextureId`), which is how an editor shows its
-/// scene in a dockable window. Its id carries the target's *handle*, tagged in the top bit, because
-/// its table index depends on the frame slot and is known only while recording — `render` resolves it
-/// there (`CommandBuffer.offscreenTextureIndex`) and lists the target in the pass's `sampled_targets`,
-/// which is what moves it out of its attachment layout before the pass samples it.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 /// The colour format the pipeline is built for, and so the one every output `render` is handed must
@@ -89,8 +85,8 @@ pub const Options = struct {
     clear_color: ?rendering.RenderPass.ColorClearValue = null,
 };
 
-/// Must be called with an ImGui context current — `Gui.init` does that. `format` is the colour format
-/// of the outputs `render` will be handed.
+/// Must be called with an ImGui context current — `Gui.create` does that. `format` is the colour
+/// format of the outputs `render` will be handed. Free it with `deinit`, with the context still current.
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, format: Gpu.Format.Color, options: Options) !Renderer {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
@@ -186,11 +182,17 @@ fn sourceOf(id: ig.TextureID) !Source {
     return .{ .texture = try indexForId(id) };
 }
 
-/// Record `draw_data` into `frame`, drawn over whatever `output` already holds. `output` must be in the
-/// format the renderer was made for (`error.OutputFormatChanged` otherwise).
+/// Record `draw_data` into `frame`, drawn over whatever `output` already holds, or onto it cleared to
+/// `Options.clear_color`. ImGui's pending texture requests are served first.
 ///
 /// Call after `ig.render`, and after anything else that draws to the same output this frame — the
-/// runtime submits command buffers in the order they were vended, so this lands on top.
+/// runtime submits command buffers in the order they were vended, so this lands on top. A surface
+/// that cannot be acquired (mid-resize) skips the frame without an error.
+///
+/// `error.OutputFormatChanged` when `output` is not in the format the renderer was made for;
+/// `error.ImGuiDrawCallbackUnsupported` for a draw command with a user callback;
+/// `error.UnsupportedImGuiTextureFormat` when ImGui asks for a texture that is not RGBA32;
+/// `error.InvalidImGuiTexture` for a draw command with `ImTextureID_Invalid`.
 pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: rendering.RenderTarget) !void {
     switch (try output.getFormat(self.gpu)) {
         .color => |color| if (color != self.format) return error.OutputFormatChanged,
@@ -255,7 +257,7 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: re
 
     const size = try output.getSize(self.gpu);
     cmd.beginRenderPass(.{
-        // No clear: this draws over the scene already presented to the output.
+        // A `null` clear loads: the UI draws over what the output already holds.
         .color_attachments = &.{.{ .target = output, .clear_value = self.clear_color }},
         .depth_stencil_attachment = null,
         .sampled_targets = self.sampled.items,
@@ -373,13 +375,8 @@ fn updateTexture(self: *Renderer, tex: *ig.TextureData) !void {
             tex.setTexID(try self.createTexture(tex));
             tex.setStatus(.ok);
         },
-        // **Recreated, not patched.** ImGui only ever writes regions no frame has sampled, so a
-        // sub-rect copy would be safe in principle — but the copy runs on the transfer queue while
-        // in-flight frames sample the same image on the graphics queue, and the image cannot change
-        // layout for the copy without racing them. A fresh texture races nothing;
-        // destroying the old one waits for the device, which is affordable because updates are rare
-        // (a new glyph size), not per-frame. A frame-ordered region upload is the fix if they stop
-        // being rare.
+        // Recreated, not patched: a sub-rect copy would race the frames still sampling the image
+        // (`src/imgui/CLAUDE.md`, textures).
         .want_updates => {
             const old_id = tex.tex_id;
             tex.setTexID(try self.createTexture(tex));

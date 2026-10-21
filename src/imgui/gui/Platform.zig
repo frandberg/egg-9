@@ -1,3 +1,9 @@
+//! Feeds ImGui from the canvas it is drawn on: engine events in, display size and scale per frame,
+//! cursor shape and clipboard out. It translates the engine's events and canvas queries and installs
+//! nothing on a native window, so any host's canvas works — a window, or a panel of another app's UI.
+//!
+//! `Gui` owns one; an app reaches it only through `Gui`, except for `imguiCursor`.
+
 const std = @import("std");
 const core = @import("core");
 const ig = @import("dear_imgui");
@@ -6,22 +12,14 @@ const WindowSystem = core.WindowSystem;
 
 const Platform = @This();
 
-/// Feeds ImGui from the canvas it is drawn on: events in, display size and scale per frame, cursor
-/// shape and clipboard out. No `imgui_impl_glfw`.
-///
-/// **From the event stream, not a second set of window callbacks.** The stock GLFW backend installs
-/// its own callbacks on the native window, which would fight the engine's for the same window and
-/// tie the editor to GLFW. Everything ImGui needs is already an engine event or a query on the
-/// canvas, so this is a translation, and any host's canvas works here unchanged — a window, or a
-/// panel of another app's UI.
 canvas: WindowSystem.Canvas,
 clipboard: WindowSystem.Clipboard,
 /// The shape last set, so the window system is only asked when ImGui's choice changes.
 cursor: ?WindowSystem.CursorShape = null,
 cursor_hidden: bool = false,
 
-/// Must be called with an ImGui context current. Stores `self` as the clipboard user data, so it
-/// must not move afterwards — `Gui` holds it by value inside a heap allocation for that reason.
+/// Must be called with an ImGui context current. Call `installClipboard` once the value is where it
+/// will stay.
 pub fn init(canvas: WindowSystem.Canvas, clipboard: WindowSystem.Clipboard) Platform {
     const io = ig.getIO().?;
     io.backend_platform_name = "egg-9";
@@ -29,8 +27,8 @@ pub fn init(canvas: WindowSystem.Canvas, clipboard: WindowSystem.Clipboard) Plat
     return .{ .canvas = canvas, .clipboard = clipboard };
 }
 
-/// Point ImGui's clipboard hooks at this platform. Separate from `init` because it stores `self`'s
-/// address, which is only final once the caller has put it where it will stay.
+/// Point ImGui's clipboard hooks at this platform. It stores `self`'s address, so `self` must not move
+/// afterwards — which is why it is separate from `init`, whose result is still to be put in place.
 pub fn installClipboard(self: *Platform) void {
     const platform_io = ig.getPlatformIO().?;
     platform_io.platform_clipboard_user_data = self;
@@ -92,8 +90,8 @@ pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
 ///
 /// `display_size` is the window in **screen coordinates** — the space cursor positions arrive in —
 /// and `display_framebuffer_scale` the ratio to pixels, which is what the renderer scales clip rects
-/// by. Queried every frame rather than tracked from events: the window system reports framebuffer
-/// resizes, not screen-coordinate ones, and two queries cost nothing.
+/// by. Both are queried from the canvas every frame: the window system reports framebuffer resizes,
+/// not screen-coordinate ones. `dt` is in seconds; zero or less is taken as a 60th of a second.
 pub fn newFrame(self: *Platform, dt: f32) !void {
     const io = ig.getIO().?;
     const window_size = try self.canvas.windowSize();
@@ -181,8 +179,7 @@ fn setClipboardText(ctx: ?*ig.Context, text: [*c]const u8) callconv(.c) void {
 fn imguiKey(key: core.Input.Key) ig.Key {
     return switch (key) {
         // `ImGuiKey_Tab` and `ImGuiKey_NamedKey_BEGIN` are both 512, and the generated enum keeps
-        // only the second name — there is no `.tab`. Without this line Tab silently maps to `.none`;
-        // the "only keys ImGui genuinely lacks" test is what caught it.
+        // only the second name — there is no `.tab`. Without this line Tab silently maps to `.none`.
         .tab => .named_key_begin,
         .left => .left_arrow,
         .right => .right_arrow,
@@ -239,7 +236,7 @@ test "keys map by name, with the renamed ones spelled out" {
 
 test "only keys ImGui genuinely lacks map to none" {
     // The exact set, so a rename missing from the switch fails here: it falls through to the
-    // by-name lookup, finds nothing, and adds itself to this list.
+    // by-name lookup, finds nothing, and adds itself to the keys that map to none.
     const unmapped = [_]core.Input.Key{ .unknown, .world_1, .world_2, .f25 };
     var count: usize = 0;
     inline for (comptime std.meta.tags(core.Input.Key)) |key| {

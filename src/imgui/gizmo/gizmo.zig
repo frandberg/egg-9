@@ -1,22 +1,17 @@
 //! Transform gizmos — move, turn and scale handles drawn over a view — from ImGuizmo, through the C
-//! shim beside this file (`shim.cpp`). One directory for the gizmo, the Zig half and the C half: the Zig
-//! file sat outside the directory its own shim was in.
-//!
-//! **Hand-written externs**, because ImGuizmo is C++ in a namespace and the bindings generator that
-//! covers Dear ImGui does not reach it. Kept to what an orthographic 2D editor uses; `Operation`'s bits
-//! are ImGuizmo's, checked against the shim's own constants by a test, so a renumbering upstream fails
-//! the build's tests rather than turning a move handle into a scale handle.
+//! shim beside this file (`shim.cpp`). Only what an orthographic 2D view uses is exposed.
 //!
 //! Call `beginFrame` once per ImGui frame, after `ig.newFrame`; then, per view, `setDrawList`,
-//! `setRect` and `manipulate` with `matrices(camera, size)`.
+//! `setRect` and `manipulate` with `matrices(camera, size)`. For an entity, hand `manipulate` the
+//! matrix `compose` makes and write its answer back with `apply`.
 
 const std = @import("std");
 const math = @import("math");
 const engine = @import("egg-9");
 const ig = @import("dear_imgui");
 
-/// Which handles to show, as ImGuizmo's bit flags. A 2D editor wants `translate_x | translate_y`,
-/// `rotate_z`, and `scale_x | scale_y`.
+/// Which handles to show, as ImGuizmo's own bit flags. A 2D view wants `translate`, `rotate` or
+/// `scale`; `apply` writes back only those axes.
 pub const Operation = packed struct(u32) {
     translate_x: bool = false,
     translate_y: bool = false,
@@ -96,18 +91,16 @@ pub const Matrix = [16]f32;
 /// rotation about z, and the **magnitudes** of its scale. In the world because the handles are drawn
 /// there; what a drag means for a child's own transform, relative to its parent, is the caller's.
 ///
-/// **What ImGuizmo's answer writes back is only what the operation changes, and never z** (`apply`).
-/// Decomposing the whole matrix would round every field through trigonometry on every frame of a drag,
-/// and undo two things a matrix cannot hold:
+/// **What ImGuizmo's answer writes back is only what the operation changes, and never z** (`apply`),
+/// which keeps two things a matrix cannot hold:
 /// - **a flip.** A negative scale is a 180° turn to ImGuizmo; it is handed the magnitudes and the sign
 ///   goes back on the way out, so a mirrored sprite stays mirrored when turned or stretched;
 /// - **turns past a full circle.** The angle read back is in (−π, π], so 7 rad would come back as
 ///   0.72; the drag's *change* is added instead.
-/// Depth is the entity's draw order, not something a 2D handle moves. These were the editor's; they
-/// are ImGuizmo's conventions, as `matrices` is, so they live beside it.
+/// Depth is the entity's draw order, not something a 2D handle moves.
 pub fn compose(transform: engine.entities.WorldTransform) Matrix {
     // The entity's own matrix (`Transform2D.mat4`, column-major as ImGuizmo's is), with the scale's
-    // magnitudes: one construction of it, where this wrote it out again.
+    // magnitudes.
     var magnitudes = transform.transform2D();
     magnitudes.scale = .{ .x = @abs(transform.scale.x), .y = @abs(transform.scale.y) };
     const columns = magnitudes.mat4();
@@ -189,6 +182,8 @@ extern const egg9_gizmo_mode_local: c_int;
 extern const egg9_gizmo_mode_world: c_int;
 
 test "the operation bits and modes are ImGuizmo's own" {
+    // An upstream renumbering fails here, against the shim's constants, rather than turning a move
+    // handle into a scale handle.
     try std.testing.expectEqual(egg9_gizmo_translate_x | egg9_gizmo_translate_y, @as(u32, @bitCast(Operation.translate)));
     try std.testing.expectEqual(egg9_gizmo_rotate_z, @as(u32, @bitCast(Operation.rotate)));
     try std.testing.expectEqual(egg9_gizmo_scale_x | egg9_gizmo_scale_y, @as(u32, @bitCast(Operation.scale)));

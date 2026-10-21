@@ -34,7 +34,8 @@ layout(location = 1) out vec4 out_color;
 layout(location = 2) out flat uint out_texture_index;
 
 vec3 srgbToLinear(vec3 c) {
-  // The exact transfer function, matching the post pass's (`PostPass`) encode, so the two cancel.
+  // The exact transfer function, not a 2.2 gamma: the hardware's encode on write is its inverse, so
+  // an opaque colour lands as ImGui gave it.
   return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
 }
 

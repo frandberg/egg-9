@@ -1,3 +1,14 @@
+//! Dear ImGui on one canvas: the ImGui context, the `Platform` feeding it, and the `Renderer` drawing
+//! it. `create` once, forward every window event to `handleEvent`, and each frame call `newFrame`
+//! before the UI code and `render` after it.
+//!
+//! **Heap-allocated** (`create` returns a `*Gui`), because `Platform` hands ImGui its own address as
+//! clipboard user data. Keep the pointer; never copy the value.
+//!
+//! **One per process.** ImGui keeps one global "current context", which `create` makes this `Gui`'s
+//! and nothing here switches, so `create` refuses a second while the first is alive
+//! (`error.ImGuiContextAlreadyExists`).
+
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
@@ -12,16 +23,6 @@ const rendering = core.rendering;
 
 const Gui = @This();
 
-/// Dear ImGui on one canvas: the ImGui context, the `Platform` feeding it, and the `Renderer` drawing
-/// it. One `create`, one event forward, `newFrame` before the UI code, `render` after.
-///
-/// **Heap-allocated**, because `Platform` hands ImGui its own address as clipboard user data, and a
-/// value returned from `create` would be copied away from that address.
-///
-/// **One ImGui context per `Gui`, made current by `create`.** ImGui keeps a global "current context";
-/// with one `Gui` per process — the editor — that is the whole story. Two would need each to make
-/// its context current before use, which nothing here does yet, and `create` refuses a second rather
-/// than letting two quietly share whichever context was made last.
 allocator: std.mem.Allocator,
 context: *ig.Context,
 platform: Platform,
@@ -86,6 +87,12 @@ pub const Desc = struct {
     };
 };
 
+/// Make ImGui's context current on `desc.canvas`, with the renderer built for the canvas target's
+/// colour format and the UI scaled for its display. Free it with `destroy`.
+///
+/// `error.ImGuiContextAlreadyExists` when an ImGui context is already current (a second `Gui`);
+/// `error.UnsupportedRenderTargetFormat` when the canvas's target is not a colour format;
+/// `error.ImGuiFontLoadFailed` when ImGui cannot read `desc.font`'s bytes.
 pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
     if (ig.getCurrentContext() != null) return error.ImGuiContextAlreadyExists;
 
@@ -124,7 +131,8 @@ pub fn destroy(self: *Gui) void {
     self.allocator.destroy(self);
 }
 
-/// Forward every window event. Content-scale changes rescale the UI; the rest go to ImGui.
+/// Forward every window event; events about other canvases are ignored. A content-scale change of
+/// this canvas rescales the UI; the rest go to ImGui.
 pub fn handleEvent(self: *Gui, event: WindowSystem.Event) void {
     switch (event) {
         .window_content_scale_changed => |changed| {
@@ -165,7 +173,9 @@ pub fn newFrame(self: *Gui, dt: f32) !void {
     ig.newFrame();
 }
 
-/// Finish the UI frame and record it into `frame`, over whatever the canvas already holds.
+/// Finish the UI frame and record it into `frame`, over whatever the canvas already holds (or onto it
+/// cleared, with `Desc.clear_color`). Call it after everything else drawn to the canvas this frame.
+/// `error.OutputFormatChanged` when the canvas's target is no longer in the format `create` saw.
 pub fn render(self: *Gui, frame: rendering.Frame) !void {
     ig.render();
     try self.renderer.render(frame, ig.getDrawData().?, try self.platform.canvas.target());
@@ -266,8 +276,8 @@ fn loadFont(self: *Gui, font: Desc.Font) !void {
     const merged = font.merged orelse return addFont(font.ttf, font.size, null);
     self.merged_ranges = .{ merged.first, merged.last, 0 };
     // The text font's own glyphs in the range are left out, so the merged font's are the ones drawn:
-    // where both have one, the font added first wins, and Inter keeps hundreds of stylistic alternates
-    // in the private-use area an icon font uses — a plus drew as an alternate of some letter.
+    // where both have one, the font added first wins, and a text font such as Inter keeps hundreds of
+    // stylistic alternates in the private-use area an icon font uses.
     var text = defaultFontConfig();
     text.glyph_exclude_ranges = &self.merged_ranges;
     try addFont(font.ttf, font.size, &text);
@@ -294,7 +304,8 @@ fn addFont(ttf: []const u8, size: f32, config: ?*const ig.FontConfig) !void {
 
 /// `ImFontConfig` as its C++ constructor makes it, which the bindings cannot call: zeroed, the data
 /// owned by the atlas, oversampling left to ImGui, no limit on a glyph's advance, the rasterizer at
-/// its plain multiply and density. Checked against `imgui.h`'s constructor for 1.92.
+/// its plain multiply and density — the constructor in ImGui 1.92.5's `imgui_draw.cpp`. Compare it
+/// again when ImGui is upgraded: a field the constructor gains is left zero here.
 fn defaultFontConfig() ig.FontConfig {
     var config = std.mem.zeroes(ig.FontConfig);
     config.font_data_owned_by_atlas = true;

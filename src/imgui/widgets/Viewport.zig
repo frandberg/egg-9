@@ -1,16 +1,18 @@
 //! A scene in a window of the UI: an offscreen target the size of a dockable window, which a renderer
 //! draws into and the window shows with `ig.image` — and every mapping between the window and the
-//! target's pixels (`Rect`, `toPixel`, `toScreen`), so input over the image reaches the scene.
+//! target's pixels (`Rect`, `toPixel`, `toScreen`), so input over the image reaches the scene. The
+//! scene is a window like any other, docked, tabbed and sized with the rest of the UI.
 //!
-//! **The scene lives in a window, not behind the UI.** The editor drew its scene to the whole surface
-//! behind a passthrough dockspace first, which is why its view could not be docked, tabbed or sized.
-//! Written there, moved here: any app with a UI showing a scene — a level viewer, a debug overlay, a
-//! game's own tools — wants the same rectangle and the same mappings.
+//! Each frame: `applyResize` between frames, `show` inside the window (begun with `window_flags`),
+//! then render the scene into `renderTarget()` before `Gui.render`.
 //!
-//! **It is also a canvas another app can be handed** (`asCanvas`): an app hosting another — the
-//! editor playing a game — shows it here, and the hosted app draws into the target, reads the
+//! **It is also a canvas another app can be handed** (`asCanvas`): an app hosting another — a game
+//! played inside a tool — shows it here, and the hosted app draws into the target, reads the
 //! viewport's sizes and asks for its cursor as it would of a window. `mapEvent` turns the host
 //! window's events into the hosted app's.
+//!
+//! Coordinates: "ImGui's coordinates" are the host canvas's screen coordinates — points, not pixels
+//! — in which ImGui places everything; "pixels" are the target's.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -50,6 +52,8 @@ content_scale: math.Vec2f = .{ .x = 1, .y = 1 },
 cursor_shape: ?WindowSystem.CursorShape = null,
 cursor_hidden: bool = false,
 
+/// No target until the first `show` has measured the window and `applyResize` has made one. `format`
+/// should be `Gui.canvasFormat`: a target in another encoding shows washed out or too dark.
 pub fn init(gpu: Gpu.Context, format: Gpu.Format.Color) Viewport {
     return .{ .gpu = gpu, .format = format, .id = .next() };
 }
@@ -108,7 +112,9 @@ pub fn show(self: *Viewport, gui: *Gui) void {
 /// This viewport as a canvas an app is handed. The app draws into the target and reads the target's
 /// size as its framebuffer's; `windowSize` is that size in ImGui's coordinates, the space `mapEvent`
 /// puts the cursor in. Its cursor requests hold while the pointer is over the image — a captured
-/// pointer is hidden, not locked, since the UI around it still needs the pointer.
+/// pointer is hidden, not locked, since the UI around it still needs the pointer. The canvas's
+/// `target` is `error.NoTarget` until `applyResize` has made one, and is asked for each frame, since a
+/// resize replaces it. The viewport must outlive the canvas; call `releaseCursor` when the app goes.
 pub fn asCanvas(self: *Viewport) WindowSystem.Canvas {
     return .{ .id = self.id, .ctx = self, .vtab = &canvas_vtab };
 }
@@ -213,9 +219,10 @@ pub fn toScreen(rect: Rect, target: math.Size2Du, pixel: math.Vec2f) math.Vec2f 
 
 /// Waits for the window's size to settle before the target follows it.
 ///
-/// **Every recreate stalls the device three times** — the target, and the renderer's own colour and
-/// depth images — so following a splitter drag frame by frame would hitch the whole editor. The image
-/// stretches meanwhile; `frames_to_settle` frames of one size is "done dragging".
+/// **Every recreate stalls the device** — destroying the old target waits for it, and so does each
+/// scene image a renderer sizes from the target — so following a splitter drag frame by frame would
+/// hitch the whole UI. The image stretches meanwhile; `frames_to_settle` frames of one size is "done
+/// dragging".
 pub const Resize = struct {
     wanted: math.Size2Du = .{ .width = 0, .height = 0 },
     /// Frames `wanted` has been asked for running, after the first.
