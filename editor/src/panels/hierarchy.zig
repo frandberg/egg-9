@@ -19,7 +19,7 @@ pub fn show(document: *Document) !void {
     ig.endDisabled();
     ig.sameLine();
     ig.beginDisabled(document.selection.count() == 0);
-    if (ig.button("Delete")) document.deleteSelection();
+    if (ig.button("Delete")) try document.deleteSelection();
     ig.endDisabled();
     ig.separator();
 

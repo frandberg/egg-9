@@ -200,8 +200,39 @@ its registry at run time instead of the build's, and is a listed next step.
   - Checked by a temporary patch that selected every entity of the level in turn, then all four crates,
     then one: every panel drew under ImGui's own checks, and the index listed one atlas and three
     tilemaps.
-- **Entities are listed by their tag**, or by uuid when they have none. "New" makes an
-  empty entity; "Duplicate" copies every selected entity; "Delete" takes every selected entity.
+- **Entities are listed by their tag**, which every entity of a scene has (`engine.scene.findUntagged`),
+  so every way the editor adds one gives it a free tag — "New" too, which made an untagged entity
+  once. "Duplicate" copies every selected entity and "Delete" takes every selected entity, each with
+  its descendants (below). A save refuses an untagged entity, and a parent naming nothing or a cycle.
+- **Parents (`document/parenting.zig`)**: a child's transform is relative to its parent
+  (`src/engine/CLAUDE.md`), so the editor works in two spaces. What is drawn, picked, outlined,
+  framed, painted and dragged is in the world, through `Document.hierarchy` — the engine's
+  `scene.Hierarchy` of `resolved`, rebuilt with it each frame, a broken parent drawn as a root. What
+  is written is each entity's own transform.
+  - **The gizmo works on the primary's world placement** (`imgui.gizmo.compose`/`apply` take a
+    `WorldTransform` now) and `gizmo.localize` writes the answer back relative to the parent: only
+    the parts the drag changed — position, turn or scale, compared in the world — so an untouched
+    field keeps its exact value instead of a rounding from the world and back. `carry` moves the
+    rest of the selection in the world too. A selected entity whose ancestor is selected is left to
+    move with it (`gizmo.movesWithAncestor`); moved as well, it would go twice as far.
+  - **A child goes where its parent goes**: copy, cut, duplicate and delete take each selected
+    entity's descendants (`collectWithDescendants`). A pasted copy whose parent was copied with it
+    is its copy's child (`insertCopies`' remap); one whose parent stayed behind lands beside its
+    original under the same parent; one whose parent the scene lacks — pasted from another scene —
+    becomes a root. The paste offset is in the world, applied to the fragment's roots only
+    (`settleCopies`).
+  - **The Parent picker** heads the inspector: None, or any entity but a selected one or one below
+    it, which would close a cycle. Choosing one calls `Document.reparent`, which keeps each entity
+    where it is on screen, rewriting its transform relative to the new parent, and refuses a cycle.
+    Editing the uuid as a field would have left the child jumping to its offset from the new parent,
+    so `parent` is not a component header and not in "Add component". The transform's header says
+    "Relative to its parent" when it is.
+  - **The tag's header has no close button**: every entity has one.
+  - Checked by a probe on the installed editor: crate_3 put under crate_2 stayed at (−9, −3) in the
+    world with a local (1, −1), and one undo left the scene clean; deleting crate_2 took crate_3
+    (22 → 20) and one undo brought both back, still parented; duplicating crate_2 made two copies, the
+    copy of crate_3 under the copy of crate_2; undone to the file, and a save byte-identical.
+    `parenting.zig`'s and `gizmo.zig`'s tests are each inverted.
 - **Copy, cut and paste carry a scene file (`document/clipboard.zig`)** — the selected entities saved in the
   scene format, put on the system clipboard as text. So a copy survives a trip through a text editor,
   pastes into a second editor of the same game, and is checked on the way in by the parser that loads

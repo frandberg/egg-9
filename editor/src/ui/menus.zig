@@ -28,7 +28,7 @@ pub fn menuBar(self: *Application) !void {
         if (ig.menuItemEx("Copy", "Ctrl+C", false, selected)) try self.document.copySelection();
         if (ig.menuItemEx("Paste", "Ctrl+V", false, editing)) try self.document.pasteClipboard();
         if (ig.menuItemEx("Duplicate", "Ctrl+D", false, editing and selected)) try self.document.duplicateSelection();
-        if (ig.menuItemEx("Delete", "Del", false, editing and selected)) self.document.deleteSelection();
+        if (ig.menuItemEx("Delete", "Del", false, editing and selected)) try self.document.deleteSelection();
         ig.separator();
         if (ig.menuItemEx("Select all", "Ctrl+A", false, editing)) try self.document.selectAll();
         if (ig.menuItemEx("Frame selection", "F", false, selected)) self.view.frameSelection(&self.document, &self.owned);
@@ -188,7 +188,7 @@ fn shortcuts(self: *Application) !void {
     if (ig.shortcut(ctrl | @backingInt(ig.Key.v), global)) try self.document.pasteClipboard();
     if (ig.shortcut(ctrl | @backingInt(ig.Key.d), global)) try self.document.duplicateSelection();
     if (ig.shortcut(ctrl | @backingInt(ig.Key.a), global)) try self.document.selectAll();
-    if (ig.shortcut(@backingInt(ig.Key.delete), global) or ig.shortcut(@backingInt(ig.Key.backspace), global)) self.document.deleteSelection();
+    if (ig.shortcut(@backingInt(ig.Key.delete), global) or ig.shortcut(@backingInt(ig.Key.backspace), global)) try self.document.deleteSelection();
     if (ig.shortcut(@backingInt(ig.Key.f), global)) self.view.frameSelection(&self.document, &self.owned);
     if (ig.shortcut(@backingInt(ig.Key.w), global)) self.view.gizmo_operation = .translate;
     if (ig.shortcut(@backingInt(ig.Key.e), global)) self.view.gizmo_operation = .rotate;

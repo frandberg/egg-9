@@ -13,6 +13,7 @@ const tags = @import("tags.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig");
 const clipboard = @import("clipboard.zig");
+const parenting = @import("parenting.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("TileEdits.zig");
 const Status = @import("../ui/Status.zig");
@@ -22,6 +23,8 @@ const log = std.log.scoped(.editor);
 
 const Scene = engine.scene.Scene;
 const Entity = engine.scene.Scene.Entity;
+const Hierarchy = engine.scene.Hierarchy;
+const EntityUuid = engine.asset.EntityUuid;
 const TilemapHandle = engine.asset.TilemapHandle;
 
 const Document = @This();
@@ -43,7 +46,7 @@ scene: Scene,
 resolved: Scene,
 /// Where each entity of `resolved` is in the world, and which are whose — rebuilt with it by
 /// `refreshView`. A parent naming nothing, or a cycle, is drawn as a root and listed in `broken`.
-hierarchy: engine.scene.Hierarchy,
+hierarchy: Hierarchy,
 /// The prefabs the scene's instances name, parsed once each; one that cannot be had is logged once.
 prefabs: engine.scene.Prefabs,
 selection: Selection = .{},
@@ -98,7 +101,7 @@ pub fn init(
 /// in the frame shows in the next.
 pub fn refreshView(self: *Document) !void {
     try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own);
-    const hierarchy = try engine.scene.Hierarchy.build(self.allocator, &self.resolved, .as_root);
+    const hierarchy = try Hierarchy.build(self.allocator, &self.resolved, .as_root);
     self.hierarchy.deinit();
     self.hierarchy = hierarchy;
 }
@@ -124,17 +127,25 @@ pub fn add(self: *Document, entity: Entity, label: []const u8) !void {
     self.status.set("placed {s}", .{tagged.tag.?.text()});
 }
 
+/// The selection with every descendant of each selected entity: what a copy carries and a delete
+/// takes, since a child goes where its parent goes. Caller owns it.
+fn selectWithDescendants(self: *Document) ![]EntityUuid {
+    return parenting.collectWithDescendants(self.allocator, &self.scene, self.selection.uuids());
+}
+
 pub fn copySelection(self: *Document) !void {
     if (self.selection.count() == 0) return;
-    const text = try clipboard.fragment(self.allocator, &self.scene, self.selection.uuids());
+    const copied = try self.selectWithDescendants();
+    defer self.allocator.free(copied);
+    const text = try clipboard.fragment(self.allocator, &self.scene, copied);
     defer self.allocator.free(text);
     self.system_clipboard.setText(text);
-    self.status.set("copied {d} entities", .{self.selection.count()});
+    self.status.set("copied {d} entities", .{copied.len});
 }
 
 pub fn cutSelection(self: *Document) !void {
     try self.copySelection();
-    self.deleteSelection();
+    try self.deleteSelection();
 }
 
 pub fn pasteClipboard(self: *Document) !void {
@@ -146,12 +157,18 @@ pub fn pasteClipboard(self: *Document) !void {
 /// Copies of the selection beside it, without going through — or disturbing — the system clipboard.
 pub fn duplicateSelection(self: *Document) !void {
     if (self.selection.count() == 0) return;
-    const text = try clipboard.fragment(self.allocator, &self.scene, self.selection.uuids());
+    const copied = try self.selectWithDescendants();
+    defer self.allocator.free(copied);
+    const text = try clipboard.fragment(self.allocator, &self.scene, copied);
     defer self.allocator.free(text);
     try self.insertFragment(text, "duplicated");
 }
 
 /// Add a fragment's entities as copies, offset beside their originals, and select them.
+///
+/// A copy's parent copied with it is its copy (`insertCopies`); one left behind is kept, so a child
+/// copied alone lands beside its original under the same parent. One the scene does not hold — the
+/// fragment came from another scene — is dropped, and the copy is a root (`parenting.settleCopies`).
 fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) !void {
     var diagnostics: engine.entities.Diagnostics = .{};
     const copies = clipboard.paste(&self.scene, self.prng.random(), text, &diagnostics) catch |err| {
@@ -161,20 +178,36 @@ fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) 
     defer self.allocator.free(copies);
     // A copy is tagged as its original, so numbered past it: a tag is one entity's.
     tags.freeCopies(&self.scene, copies);
-    for (copies) |uuid| if (self.scene.get(uuid, .transform)) |transform| {
-        transform.position.x += copy_offset.x;
-        transform.position.y += copy_offset.y;
-    };
+    try parenting.settleCopies(self.allocator, &self.scene, copies, copy_offset);
     try self.selection.setMany(self.allocator, copies, false);
     self.status.set(verb ++ " {d} entities", .{copies.len});
+}
+
+/// Make `parent` the parent of each of `uuids` — `null`, the world — each kept where it is in the
+/// world (`parenting.reparent`). A parent below one of them is refused, with the reason in the status.
+pub fn reparent(self: *Document, uuids: []const EntityUuid, parent: ?EntityUuid) !void {
+    const moved = parenting.reparent(self.allocator, &self.scene, uuids, parent) catch |err| switch (err) {
+        error.ParentCycle => {
+            self.status.set("cannot parent an entity under itself or its own child", .{});
+            return;
+        },
+        else => return err,
+    };
+    if (parent) |above| {
+        const tag = if (self.scene.get(above, .tag)) |t| t.text() else "an entity";
+        self.status.set("moved {d} under {s}", .{ moved, tag });
+    } else self.status.set("moved {d} to the top", .{moved});
 }
 
 pub fn selectAll(self: *Document) !void {
     try self.selection.setMany(self.allocator, self.scene.uuids(), false);
 }
 
-pub fn deleteSelection(self: *Document) void {
-    for (self.selection.uuids()) |uuid| _ = self.scene.destroy(uuid);
+/// Every selected entity and its descendants: a child goes with its parent.
+pub fn deleteSelection(self: *Document) !void {
+    const doomed = try self.selectWithDescendants();
+    defer self.allocator.free(doomed);
+    for (doomed) |uuid| _ = self.scene.destroy(uuid);
     self.selection.clear();
 }
 
@@ -201,7 +234,7 @@ pub fn save(self: *Document) !void {
         self.status.set("save refused: entity {f} has no tag", .{uuid});
         return;
     }
-    var placed = engine.scene.Hierarchy.build(self.allocator, &self.scene, .fail) catch |err| switch (err) {
+    var placed = Hierarchy.build(self.allocator, &self.scene, .fail) catch |err| switch (err) {
         error.OutOfMemory => return err,
         error.UnknownParent, error.ParentCycle => {
             self.status.set("save refused: {t}", .{err});

@@ -92,8 +92,9 @@ pub fn manipulate(view: *const Matrices, operation: Operation, mode: Mode, matri
 /// An entity's matrix as ImGuizmo reads it: column-major.
 pub const Matrix = [16]f32;
 
-/// The matrix ImGuizmo is handed for `transform`: its position, its rotation about z, and the
-/// **magnitudes** of its scale.
+/// The matrix ImGuizmo is handed for `transform`, where something is in the world: its position, its
+/// rotation about z, and the **magnitudes** of its scale. In the world because the handles are drawn
+/// there; what a drag means for a child's own transform, relative to its parent, is the caller's.
 ///
 /// **What ImGuizmo's answer writes back is only what the operation changes, and never z** (`apply`).
 /// Decomposing the whole matrix would round every field through trigonometry on every frame of a drag,
@@ -104,7 +105,7 @@ pub const Matrix = [16]f32;
 ///   0.72; the drag's *change* is added instead.
 /// Depth is the entity's draw order, not something a 2D handle moves. These were the editor's; they
 /// are ImGuizmo's conventions, as `matrices` is, so they live beside it.
-pub fn compose(transform: engine.entities.Transform) Matrix {
+pub fn compose(transform: engine.entities.WorldTransform) Matrix {
     // The entity's own matrix (`Transform2D.mat4`, column-major as ImGuizmo's is), with the scale's
     // magnitudes: one construction of it, where this wrote it out again.
     var magnitudes = transform.transform2D();
@@ -119,7 +120,7 @@ pub fn compose(transform: engine.entities.Transform) Matrix {
 
 /// `before` with what `operation` changed between the matrix it was handed (`compose`) and the one it
 /// returned: x and y for a move, the rotation by the turn, the scale's magnitudes with their signs.
-pub fn apply(operation: Operation, before: engine.entities.Transform, handed: Matrix, returned: Matrix) engine.entities.Transform {
+pub fn apply(operation: Operation, before: engine.entities.WorldTransform, handed: Matrix, returned: Matrix) engine.entities.WorldTransform {
     var after = before;
     if (operation.translate_x or operation.translate_y) {
         if (returned[12] != handed[12]) after.position.x = returned[12];
@@ -246,7 +247,7 @@ fn turnedBy(matrix: Matrix, angle: f32) Matrix {
 const tolerance = 1e-5;
 
 test "ImGuizmo is handed a flip's magnitudes, so it sees the entity's own turn" {
-    const flipped = engine.entities.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = -2 } };
+    const flipped = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = -2 } });
     var upright = flipped;
     upright.scale = .{ .x = 1, .y = 2 };
     // A negative scale in the matrix is a half turn to ImGuizmo, whose handles would then point away.
@@ -259,7 +260,7 @@ test "ImGuizmo is handed a flip's magnitudes, so it sees the entity's own turn" 
 }
 
 test "a flip survives a turn" {
-    const before = engine.entities.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = 2 } };
+    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = 2 } });
     const handed = compose(before);
     const after = apply(.rotate, before, handed, turnedBy(handed, 0.5));
     try std.testing.expectApproxEqAbs(@as(f32, 0.75), after.rotation, tolerance);
@@ -268,7 +269,7 @@ test "a flip survives a turn" {
 }
 
 test "a stretch keeps the sign of a flip" {
-    const before = engine.entities.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = -2, .y = 1 } };
+    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = -2, .y = 1 } });
     const handed = compose(before);
     var returned = handed;
     // The x axis made half as long again.
@@ -281,14 +282,14 @@ test "a stretch keeps the sign of a flip" {
 }
 
 test "a turn continues past a full circle rather than wrapping" {
-    const before = engine.entities.Transform{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 7 };
+    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 7 });
     const handed = compose(before);
     const after = apply(.rotate, before, handed, turnedBy(handed, 0.1));
     try std.testing.expectApproxEqAbs(@as(f32, 7.1), after.rotation, tolerance);
 }
 
 test "a move writes x and y, never depth" {
-    const before = engine.entities.Transform{ .position = .{ .x = 1, .y = 1, .z = 0.4 } };
+    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 1, .y = 1, .z = 0.4 } });
     var returned = compose(before);
     returned[12] = 3;
     returned[13] = -2;

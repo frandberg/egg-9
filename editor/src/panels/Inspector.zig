@@ -38,6 +38,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.sameLine();
         ig.textDisabled("(%d selected)", @as(c_int, @intCast(document.selection.count())));
     }
+    parentPicker(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
 
     var widgets: Widgets = .{
         .registry_index = registry_index,
@@ -57,12 +58,20 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     const info = @typeInfo(Components).@"struct";
     inline for (info.field_names, info.field_types) |name, T| {
         const component = @field(Scene.Component, name);
-        if (selectionHas(document, component) == .all) {
+        // The parent is the picker above: setting it keeps the entity where it is, which editing the
+        // uuid would not.
+        if (component != .parent and selectionHas(document, component) == .all) {
             const value = document.scene.get(primary, component).?;
             ig.pushID(name);
             defer ig.popID();
             var keep = true;
-            if (ig.collapsingHeaderBoolPtr(comptime imgui.inspector.title(name), &keep, .{ .default_open = true })) {
+            // Every entity of a scene has a tag, so its header has no close button.
+            const open = if (component == .tag)
+                ig.collapsingHeader(comptime imgui.inspector.title(name), .{ .default_open = true })
+            else
+                ig.collapsingHeaderBoolPtr(comptime imgui.inspector.title(name), &keep, .{ .default_open = true });
+            if (open) {
+                if (component == .transform and document.scene.has(primary, .parent)) ig.textDisabled("Relative to its parent");
                 const before = value.*;
                 // A tag is one entity's — what the game's code finds it by — so it is the primary's
                 // alone, never carried to the rest of the selection.
@@ -122,8 +131,8 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
             // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
-            // placing a prefab.
-            if (component != .prefab and selectionHas(document, component) != .all and !allFromPrefab(document, component) and
+            // placing a prefab; nor `parent`, which is the picker's.
+            if (component != .prefab and component != .parent and selectionHas(document, component) != .all and !allFromPrefab(document, component) and
                 ig.selectable(comptime imgui.inspector.title(name)))
             {
                 for (document.selection.uuids()) |uuid| {
@@ -150,7 +159,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // as the sprite vanishing from the viewport.
     // As drawn: an instance's sprite may be its prefab's.
     if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
-        if (view.drawing.resolveSprite(&document.resolved, owned, primary)) |_| {} else |err| {
+        if (view.drawing.resolveSprite(SceneView.drawnOf(document), owned, primary)) |_| {} else |err| {
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
         }
     }
@@ -164,6 +173,37 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw text: %s", @errorName(err).ptr);
         }
     }
+}
+
+/// The selection's parent, as a list of every entity it may have: none — the world — or any entity but
+/// one selected or below one, which would close a cycle. Choosing one moves the selection under it,
+/// each kept where it is (`Document.reparent`). Shows the primary's.
+fn parentPicker(document: *Document, primary: engine.asset.EntityUuid) !void {
+    const none = "None (the world)";
+    var preview_buffer: [40]u8 = undefined;
+    const current = document.scene.get(primary, .parent);
+    const preview: [:0]const u8 = if (current) |above|
+        (if (document.scene.get(above.*, .tag)) |tag| std.fmt.bufPrintSentinel(&preview_buffer, "{s}", .{tag.text()}, 0) catch none else "(an entity the scene lacks)")
+    else
+        none;
+    if (!ig.beginCombo("Parent", preview.ptr, .{})) return;
+    defer ig.endCombo();
+    if (ig.selectableEx(none, current == null, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), null);
+    for (document.scene.uuids()) |uuid| {
+        if (isSelectedOrBelow(document, uuid)) continue;
+        var label: [64]u8 = undefined;
+        const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "(untagged)";
+        const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ tag, uuid }, 0) catch continue;
+        const chosen = if (current) |above| above.eql(uuid) else false;
+        if (ig.selectableEx(text, chosen, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), uuid);
+    }
+}
+
+fn isSelectedOrBelow(document: *const Document, uuid: engine.asset.EntityUuid) bool {
+    for (document.selection.uuids()) |selected| {
+        if (selected.eql(uuid) or document.hierarchy.isAncestor(selected, uuid)) return true;
+    }
+    return false;
 }
 
 /// Under a tag another entity has, or an empty one, say so: the scene will not save until it is

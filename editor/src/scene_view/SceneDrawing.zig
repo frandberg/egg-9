@@ -40,6 +40,8 @@ const Text = texts.Text;
 const PointLight = Renderer2D.PointLight;
 
 const Scene = engine.scene.Scene;
+const Hierarchy = engine.scene.Hierarchy;
+const WorldTransform = entities.WorldTransform;
 const TileQuery = Scene.ConstQuery(&.{ .transform, .tilemap });
 const SpriteQuery = Scene.ConstQuery(&.{ .transform, .sprite });
 const TextQuery = Scene.ConstQuery(&.{ .transform, .text });
@@ -54,19 +56,20 @@ clock: f32 = 0,
 /// The maps being painted, whose revisions say when a map's cells changed.
 edits: *const TileEdits,
 /// Each drawn tilemap's quads and bounds, and each colliding one's bodies, rebuilt when its
-/// component or transform changes, or its map's revision (`TileEdits.revision`). A failure is
+/// component or its world placement changes — its own transform's or an ancestor's — or its map's revision (`TileEdits.revision`). A failure is
 /// kept too, with nothing built, so it is reported once rather than every frame. Pruned each
 /// `draw` of entities that no longer have the component, so a deleted map's quads go with it.
 tiles: std.AutoHashMapUnmanaged(EntityUuid, Tiles) = .empty,
 tile_bodies: std.AutoHashMapUnmanaged(EntityUuid, TileBodies) = .empty,
-/// Each text's glyph quads and the rectangle it covers, rebuilt when its component or transform
+/// Each text's glyph quads and the rectangle it covers, rebuilt when its component or world placement
 /// changes — a string being typed is a rebuild per keystroke, a few dozen quads — and pruned as tiles
 /// are.
 writing: std.AutoHashMapUnmanaged(EntityUuid, Writing) = .empty,
 
 pub const Tiles = struct {
     component: Tilemap,
-    transform: entities.Transform,
+    /// Where the map is in the world: a parent moving rebuilds it as the map's own move does.
+    transform: WorldTransform,
     quads: []Renderer2D.Quad = &.{},
     bounds: math.Transform2D = undefined,
     failure: ?anyerror = null,
@@ -76,7 +79,7 @@ pub const Tiles = struct {
 
 pub const TileBodies = struct {
     component: TilemapCollider,
-    transform: entities.Transform,
+    transform: WorldTransform,
     /// Where the bodies the game would make for it collide (`physics.tilemap.bodies`).
     bodies: []physics.Placed = &.{},
     failure: ?anyerror = null,
@@ -85,11 +88,18 @@ pub const TileBodies = struct {
 
 pub const Writing = struct {
     component: Text,
-    transform: entities.Transform,
+    transform: WorldTransform,
     quads: []Renderer2D.Quad = &.{},
     /// The rectangle it covers (`text.measureBounds`): `null` when it draws nothing.
     bounds: ?math.Transform2D = null,
     failure: ?anyerror = null,
+};
+
+/// A scene as drawn: its entities, each where its hierarchy places it in the world — the scene as
+/// the game will load it (`Document.resolved`) and that scene's `Document.hierarchy`.
+pub const Drawn = struct {
+    scene: *const Scene,
+    hierarchy: *const Hierarchy,
 };
 
 pub const Kind = enum { tilemap, sprite, text, light };
@@ -114,12 +124,12 @@ pub fn deinit(self: *SceneDrawing) void {
 /// The entities that draw, each kind in scene order: tilemaps, then sprites, then texts, then lights,
 /// though which kind comes first decides nothing (`Quad.sort_order` does, and lights add up in any
 /// order). An entity with several is visited for each.
-pub fn walk(of: *const Scene) Walk {
+pub fn walk(of: Drawn) Walk {
     return .{
-        .tilemaps = of.constQuery(&.{ .transform, .tilemap }),
-        .sprites = of.constQuery(&.{ .transform, .sprite }),
-        .texts = of.constQuery(&.{ .transform, .text }),
-        .lights = of.constQuery(&.{ .transform, .light }),
+        .tilemaps = of.scene.constQuery(&.{ .transform, .tilemap }),
+        .sprites = of.scene.constQuery(&.{ .transform, .sprite }),
+        .texts = of.scene.constQuery(&.{ .transform, .text }),
+        .lights = of.scene.constQuery(&.{ .transform, .light }),
     };
 }
 
@@ -140,7 +150,7 @@ pub const Walk = struct {
 
 /// Submit everything `of` draws to `renderer`, in `walk`'s order. An entity that cannot be
 /// resolved — a sprite name its atlas lacks — is skipped; `resolveSprite` and `findFailure` say why.
-pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: *Renderer2D) !void {
+pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Renderer2D) !void {
     try self.prune(of);
     var walking = walk(of);
     while (walking.next()) |item| switch (item.kind) {
@@ -158,40 +168,42 @@ pub fn draw(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, renderer: 
     };
 }
 
-/// The light an entity casts, placed by its transform (`Light.placeAt`); `null` without both.
-pub fn placeLight(of: *const Scene, uuid: EntityUuid) ?PointLight {
-    const entity = of.entity(uuid) orelse return null;
+/// The light an entity casts, placed where it is in the world (`Light.placeAt`); `null` without both a
+/// transform and a light.
+pub fn placeLight(of: Drawn, uuid: EntityUuid) ?PointLight {
+    const entity = of.scene.entity(uuid) orelse return null;
     const light = entity.light orelse return null;
-    return light.placeAt(.fromRoot(entity.transform orelse return null));
+    if (entity.transform == null) return null;
+    return light.placeAt(of.hierarchy.world(uuid));
 }
 
 /// Drop every cached tilemap, collider and text whose entity no longer has it — deleted, undone, its
 /// component removed — freeing what was built for it.
-fn prune(self: *SceneDrawing, of: *const Scene) !void {
+fn prune(self: *SceneDrawing, of: Drawn) !void {
     var gone: std.ArrayList(EntityUuid) = .empty;
     defer gone.deinit(self.allocator);
     var drawn = self.tiles.iterator();
-    while (drawn.next()) |cached| if (!of.has(cached.key_ptr.*, .tilemap)) try gone.append(self.allocator, cached.key_ptr.*);
+    while (drawn.next()) |cached| if (!of.scene.has(cached.key_ptr.*, .tilemap)) try gone.append(self.allocator, cached.key_ptr.*);
     for (gone.items) |uuid| self.allocator.free(self.tiles.fetchRemove(uuid).?.value.quads);
     gone.clearRetainingCapacity();
     var colliding = self.tile_bodies.iterator();
-    while (colliding.next()) |cached| if (!of.has(cached.key_ptr.*, .tilemap_collider)) try gone.append(self.allocator, cached.key_ptr.*);
+    while (colliding.next()) |cached| if (!of.scene.has(cached.key_ptr.*, .tilemap_collider)) try gone.append(self.allocator, cached.key_ptr.*);
     for (gone.items) |uuid| self.allocator.free(self.tile_bodies.fetchRemove(uuid).?.value.bodies);
     gone.clearRetainingCapacity();
     var written = self.writing.iterator();
-    while (written.next()) |cached| if (!of.has(cached.key_ptr.*, .text)) try gone.append(self.allocator, cached.key_ptr.*);
+    while (written.next()) |cached| if (!of.scene.has(cached.key_ptr.*, .text)) try gone.append(self.allocator, cached.key_ptr.*);
     for (gone.items) |uuid| self.allocator.free(self.writing.fetchRemove(uuid).?.value.quads);
 }
 
 /// The quad an entity's sprite draws — as its animation shows at `clock`, if it has one, with no live
 /// state kept: a playback started and advanced by the clock each time. An animation its atlas lacks is
 /// logged, and the sprite drawn standing. It must have a transform and a sprite.
-pub fn resolveSprite(self: *const SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
+pub fn resolveSprite(self: *const SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
     const sprites = engine.renderer2d.sprite;
-    const entity = of.entity(uuid) orelse return error.UnknownEntity;
-    const transform = entity.transform orelse return error.NoTransform;
+    const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
+    if (entity.transform == null) return error.NoTransform;
     const authored = entity.sprite orelse return error.NoSprite;
-    const placement = authored.placeAt(.fromRoot(transform));
+    const placement = authored.placeAt(of.hierarchy.world(uuid));
     const animation = entity.animation orelse return sprites.resolve(assets, authored.ref, placement);
     var playback = sprites.lookupAnimation(assets, authored.ref, animation) catch |err| switch (err) {
         error.UnknownAtlasAnimation => return sprites.resolve(assets, authored.ref, placement),
@@ -204,15 +216,16 @@ pub fn resolveSprite(self: *const SceneDrawing, of: *const Scene, assets: *Asset
 }
 
 /// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
-pub fn resolveTiles(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const Tiles {
-    const entity = of.entity(uuid) orelse return error.UnknownEntity;
-    const transform = entity.transform orelse return error.NoTransform;
+pub fn resolveTiles(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !*const Tiles {
+    const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
+    if (entity.transform == null) return error.NoTransform;
+    const transform = of.hierarchy.world(uuid);
     const component = entity.tilemap orelse return error.NoTilemap;
     const revision = self.edits.revision(component.map);
     const slot = try self.tiles.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
         const cached = slot.value_ptr;
-        if (cached.revision == revision and entities.eql(Tilemap, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
+        if (cached.revision == revision and entities.eql(Tilemap, cached.component, component) and entities.eql(WorldTransform, cached.transform, transform)) return cached;
         self.allocator.free(cached.quads);
     }
     slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
@@ -224,21 +237,22 @@ pub fn resolveTiles(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uu
 
 fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) !void {
     const map = try assets.loadTilemap(tiles.component.map);
-    const cells = entities.WorldTransform.fromRoot(tiles.transform).grid(map.cell_size);
+    const cells = tiles.transform.grid(map.cell_size);
     tiles.quads = try tilemaps.buildQuads(self.allocator, assets, map, cells);
     tiles.bounds = cells.bounds(map.width, map.height);
 }
 
 /// A text's quads and the rectangle it covers, cached as `resolveTiles` caches a map's. Its font is
 /// loaded into `assets` the first time.
-pub fn resolveWriting(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const Writing {
-    const entity = of.entity(uuid) orelse return error.UnknownEntity;
-    const transform = entity.transform orelse return error.NoTransform;
+pub fn resolveWriting(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !*const Writing {
+    const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
+    if (entity.transform == null) return error.NoTransform;
+    const transform = of.hierarchy.world(uuid);
     const component = entity.text orelse return error.NoText;
     const slot = try self.writing.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
         const cached = slot.value_ptr;
-        if (entities.eql(Text, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
+        if (entities.eql(Text, cached.component, component) and entities.eql(WorldTransform, cached.transform, transform)) return cached;
         self.allocator.free(cached.quads);
     }
     slot.value_ptr.* = .{ .component = component, .transform = transform };
@@ -250,21 +264,22 @@ pub fn resolveWriting(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, 
 
 fn buildWriting(self: *SceneDrawing, writing: *Writing, assets: *AssetSet) !void {
     const font = try assets.loadFont(writing.component.font);
-    const placement = writing.component.placeAt(.fromRoot(writing.transform));
+    const placement = writing.component.placeAt(writing.transform);
     writing.bounds = try texts.measureBounds(font, writing.component.string.text(), placement);
-    writing.quads = try texts.buildQuads(self.allocator, assets, writing.component, .fromRoot(writing.transform));
+    writing.quads = try texts.buildQuads(self.allocator, assets, writing.component, writing.transform);
 }
 
 /// A colliding tilemap's bodies, placed, cached as `resolveTiles` caches what one draws.
-fn resolveTileBodies(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
-    const entity = of.entity(uuid) orelse return error.UnknownEntity;
-    const transform = entity.transform orelse return error.NoTransform;
+fn resolveTileBodies(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
+    const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
+    if (entity.transform == null) return error.NoTransform;
+    const transform = of.hierarchy.world(uuid);
     const component = entity.tilemap_collider orelse return error.NoTilemapCollider;
     const revision = self.edits.revision(component.map);
     const slot = try self.tile_bodies.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
         const cached = slot.value_ptr;
-        if (cached.revision == revision and entities.eql(TilemapCollider, cached.component, component) and entities.eql(entities.Transform, cached.transform, transform)) return cached;
+        if (cached.revision == revision and entities.eql(TilemapCollider, cached.component, component) and entities.eql(WorldTransform, cached.transform, transform)) return cached;
         self.allocator.free(cached.bodies);
     }
     slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
@@ -276,7 +291,7 @@ fn resolveTileBodies(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, u
 
 fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet) !void {
     const map = try assets.loadTilemap(tile_bodies.component.map);
-    const bodies = try physics.tilemap.bodies(self.allocator, map, tile_bodies.component, entities.WorldTransform.fromRoot(tile_bodies.transform).grid(map.cell_size));
+    const bodies = try physics.tilemap.bodies(self.allocator, map, tile_bodies.component, tile_bodies.transform.grid(map.cell_size));
     defer self.allocator.free(bodies);
     tile_bodies.bodies = try self.allocator.alloc(physics.Placed, bodies.len);
     for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placeAt(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);
@@ -295,22 +310,22 @@ pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?any
 /// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, the whole
 /// of its tilemap, empty cells included, what its text covers, or the square its light reaches. `null`
 /// if it draws nothing that resolves.
-pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
-    if (of.has(uuid, .sprite)) {
+pub fn measureBounds(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
+    if (of.scene.has(uuid, .sprite)) {
         if (self.resolveSprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
     }
-    if (of.has(uuid, .tilemap)) {
+    if (of.scene.has(uuid, .tilemap)) {
         const tiles = self.resolveTiles(of, assets, uuid) catch return null;
         if (tiles.failure == null) return tiles.bounds;
     }
-    if (of.has(uuid, .text)) {
+    if (of.scene.has(uuid, .text)) {
         const writing = self.resolveWriting(of, assets, uuid) catch return null;
         if (writing.bounds) |covered| return covered;
     }
     if (placeLight(of, uuid)) |light| {
         const reach = light.measureBounds();
         return .{
-            .translation = .{ .x = light.position.x, .y = light.position.y, .z = of.entity(uuid).?.transform.?.position.z },
+            .translation = .{ .x = light.position.x, .y = light.position.y, .z = of.hierarchy.world(uuid).position.z },
             .rotation = 0,
             .scale = .{ .x = reach.max.x - reach.min.x, .y = reach.max.y - reach.min.y },
         };
@@ -321,7 +336,7 @@ pub fn measureBounds(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, u
 /// The entity drawn on top at `point`, or `null` over empty space — by drawn rectangle, since
 /// every entity is drawn and not every one collides. A light's handle, `handle` world units across,
 /// is picked first (`pickLight`).
-pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: math.Vec2f, handle: f32) ?EntityUuid {
+pub fn pick(self: *SceneDrawing, of: Drawn, assets: *AssetSet, point: math.Vec2f, handle: f32) ?EntityUuid {
     if (pickLight(of, point, handle)) |uuid| return uuid;
     var topmost: Topmost = .{};
     var walking = walk(of);
@@ -354,11 +369,11 @@ pub fn pick(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, point: mat
 /// nearest of two that overlap. Handles are the view's, drawn over the scene, so one is picked ahead
 /// of anything drawn: a light inside a sprite is still reachable, and one with nothing else to show
 /// has only its handle to be picked by.
-pub fn pickLight(of: *const Scene, point: math.Vec2f, handle: f32) ?EntityUuid {
+pub fn pickLight(of: Drawn, point: math.Vec2f, handle: f32) ?EntityUuid {
     var topmost: Topmost = .{};
-    var lights = of.constQuery(&.{ .transform, .light });
+    var lights = of.scene.constQuery(&.{ .transform, .light });
     while (lights.next()) |item| topmost.consider(item.uuid, .{
-        .translation = item.transform.position,
+        .translation = of.hierarchy.world(item.uuid).position,
         .rotation = 0,
         .scale = .{ .x = handle, .y = handle },
     }, 0, point);
@@ -367,11 +382,12 @@ pub fn pickLight(of: *const Scene, point: math.Vec2f, handle: f32) ?EntityUuid {
 
 /// Where an entity collides, as the shapes the game's bodies would have: its `body`, and its
 /// tilemap collider's merged boxes. Appended to `out`.
-pub fn appendColliders(self: *SceneDrawing, of: *const Scene, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) !void {
-    const entity = of.entity(uuid) orelse return;
-    const transform = entity.transform orelse return;
+pub fn appendColliders(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) !void {
+    const entity = of.scene.entity(uuid) orelse return;
+    if (entity.transform == null) return;
     if (entity.body) |desc| {
-        try out.append(self.allocator, desc.placeAt(transform.xy(), transform.rotation, transform.scale));
+        const world = of.hierarchy.world(uuid);
+        try out.append(self.allocator, desc.placeAt(world.xy(), world.rotation, world.scale));
     }
     if (entity.tilemap_collider != null) {
         const tile_bodies = self.resolveTileBodies(of, assets, uuid) catch return;
@@ -453,7 +469,9 @@ test "each kind is walked in uuid order" {
     defer words.deinit(std.testing.allocator);
     var glows: std.ArrayList(u8) = .empty;
     defer glows.deinit(std.testing.allocator);
-    var walking = SceneDrawing.walk(&authored);
+    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    defer placed.deinit();
+    var walking = SceneDrawing.walk(.{ .scene = &authored, .hierarchy = &placed });
     while (walking.next()) |item| {
         const list = switch (item.kind) {
             .sprite => &sprites,
@@ -469,19 +487,24 @@ test "each kind is walked in uuid order" {
     try std.testing.expectEqualSlices(u8, &.{ 8, 9 }, glows.items);
 }
 
-test "a light is picked by its handle, over what is drawn, and the nearest of two" {
+test "a light is picked by its handle where it is in the world, over what is drawn, and the nearest of two" {
     var authored = Scene.init(std.testing.allocator);
     defer authored.deinit();
     // The nearer first in walk order, so the later one would win a tie.
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0.1, .y = 0, .z = 0.2 } }, .light = .{} });
     try authored.put(testUuid(2), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } }, .light = .{ .kind = .{ .point = .{ .radius = 4 } } } });
-    try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0.5 } }, .light = .{} });
+    // At (3, 0) by its parent: its own transform puts it at the parent's origin.
+    try authored.put(testUuid(4), .{ .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0.25 } } });
+    try authored.put(testUuid(3), .{ .parent = testUuid(4), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.25 } }, .light = .{} });
+    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    defer placed.deinit();
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
     // Inside the big light's reach, outside every handle: nothing.
-    try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(&authored, .{ .x = 1.5, .y = 0 }, 0.5));
-    try std.testing.expect(pickLight(&authored, .{ .x = 3.15, .y = 0.15 }, 0.5).?.eql(testUuid(3)));
-    try std.testing.expect(pickLight(&authored, .{ .x = 0.05, .y = 0 }, 0.5).?.eql(testUuid(1)));
+    try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(of, .{ .x = 1.5, .y = 0 }, 0.5));
+    try std.testing.expect(pickLight(of, .{ .x = 3.15, .y = 0.15 }, 0.5).?.eql(testUuid(3)));
+    try std.testing.expect(pickLight(of, .{ .x = 0.05, .y = 0 }, 0.5).?.eql(testUuid(1)));
     // A smaller handle reaches less far.
-    try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(&authored, .{ .x = 3.15, .y = 0.15 }, 0.2));
+    try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(of, .{ .x = 3.15, .y = 0.15 }, 0.2));
 }
 
 test "a text's cache goes when its entity or component does, and only then" {
@@ -494,15 +517,18 @@ test "a text's cache goes when its entity or component does, and only then" {
     defer edits.deinit();
     var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
     defer drawing.deinit();
+    // Pruning reads only which entities have what.
+    var unplaced: Hierarchy = .init(std.testing.allocator);
+    defer unplaced.deinit();
     for ([_]u8{ 1, 2, 3 }) |n| {
-        try drawing.writing.put(std.testing.allocator, testUuid(n), .{ .component = written, .transform = transform, .quads = try std.testing.allocator.alloc(Renderer2D.Quad, 1) });
+        try drawing.writing.put(std.testing.allocator, testUuid(n), .{ .component = written, .transform = .fromRoot(transform), .quads = try std.testing.allocator.alloc(Renderer2D.Quad, 1) });
     }
 
-    try drawing.prune(&authored);
+    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });
     try std.testing.expectEqual(@as(u32, 3), drawing.writing.count());
     _ = authored.destroy(testUuid(1));
     _ = authored.remove(testUuid(2), .text);
-    try drawing.prune(&authored);
+    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });
     try std.testing.expect(!drawing.writing.contains(testUuid(1)) and !drawing.writing.contains(testUuid(2)) and drawing.writing.contains(testUuid(3)));
 }
 
@@ -517,16 +543,19 @@ test "a tilemap's cache goes when its entity or component does, and only then" {
     defer edits.deinit();
     var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
     defer drawing.deinit();
+    // Pruning reads only which entities have what.
+    var unplaced: Hierarchy = .init(std.testing.allocator);
+    defer unplaced.deinit();
     for ([_]u8{ 1, 2 }) |n| {
-        try drawing.tiles.put(std.testing.allocator, testUuid(n), .{ .component = map, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .quads = try std.testing.allocator.alloc(Renderer2D.Quad, 1), .revision = 0 });
-        try drawing.tile_bodies.put(std.testing.allocator, testUuid(n), .{ .component = collider, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .bodies = try std.testing.allocator.alloc(physics.Placed, 1), .revision = 0 });
+        try drawing.tiles.put(std.testing.allocator, testUuid(n), .{ .component = map, .transform = .fromRoot(.{ .position = .{ .x = 0, .y = 0, .z = 0 } }), .quads = try std.testing.allocator.alloc(Renderer2D.Quad, 1), .revision = 0 });
+        try drawing.tile_bodies.put(std.testing.allocator, testUuid(n), .{ .component = collider, .transform = .fromRoot(.{ .position = .{ .x = 0, .y = 0, .z = 0 } }), .bodies = try std.testing.allocator.alloc(physics.Placed, 1), .revision = 0 });
     }
 
-    try drawing.prune(&authored);
+    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });
     try std.testing.expectEqual(@as(u32, 2), drawing.tiles.count());
     _ = authored.destroy(testUuid(1));
     _ = authored.remove(testUuid(2), .tilemap_collider);
-    try drawing.prune(&authored);
+    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });
     // The testing allocator reports the freed slices' owners if they leak.
     try std.testing.expect(!drawing.tiles.contains(testUuid(1)) and drawing.tiles.contains(testUuid(2)));
     try std.testing.expect(!drawing.tile_bodies.contains(testUuid(1)) and !drawing.tile_bodies.contains(testUuid(2)));

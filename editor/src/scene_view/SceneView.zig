@@ -144,7 +144,7 @@ pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *en
     self.renderer.environment = if (self.show_lighting) engine.scene.findEnvironment(&document.resolved) orelse .{} else .{};
     // Every instance made whole from its prefab, as the game will load it (`Document.resolved`): what is
     // drawn, picked and outlined. Edits go to `document.scene`, as authored.
-    try self.drawing.draw(&document.resolved, owned, &self.renderer);
+    try self.drawing.draw(drawnOf(document), owned, &self.renderer);
     // Once, as soon as there is a size to fit to, and after the draw has loaded what the bounds need.
     if (!self.framed and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
         self.frameScene(document, owned);
@@ -202,7 +202,9 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     imgui.gizmo.setRect(.{ .x = rect.min.x, .y = rect.min.y }, .{ .x = rect.size.x, .y = rect.size.y });
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const primary = document.selection.primary orelse return;
-    const transform = document.scene.get(primary, .transform) orelse return;
+    if (!document.scene.has(primary, .transform)) return;
+    // The handles are where the entity is drawn: in the world, its parent's placement and its own.
+    const world_before = document.hierarchy.world(primary);
 
     const snap_on = self.snapping();
     const operation = self.gizmo_operation;
@@ -215,7 +217,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     };
     const snap = [3]f32{ step, step, step };
     const view = imgui.gizmo.matrices(self.camera, self.viewport.size);
-    const handed = imgui.gizmo.compose(transform.*);
+    const handed = imgui.gizmo.compose(world_before);
     var matrix = handed;
     const changed = imgui.gizmo.manipulate(
         &view,
@@ -225,13 +227,17 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
         if (snap_on and operation != .translate) &snap else null,
     );
     if (!changed) return;
-    const before = transform.*;
-    const after = imgui.gizmo.apply(operation.handles(), before, handed, matrix);
-    transform.* = if (snap_on and operation == .translate) gizmo.snap(before, after, self.grid_step) else after;
+    const dragged = imgui.gizmo.apply(operation.handles(), world_before, handed, matrix);
+    const world_after = if (snap_on and operation == .translate) gizmo.snap(world_before, dragged, self.grid_step) else dragged;
+    // Each selected entity moves once: one whose ancestor is selected too moves with that ancestor,
+    // so it is left alone here — the primary included, whose drag then carries the ancestor.
     for (document.selection.uuids()) |uuid| {
-        if (uuid.eql(primary)) continue;
-        const other = document.scene.get(uuid, .transform) orelse continue;
-        other.* = gizmo.carry(operation, before, transform.*, other.*);
+        if (gizmo.movesWithAncestor(&document.hierarchy, &document.selection, uuid)) continue;
+        const own = document.scene.get(uuid, .transform) orelse continue;
+        const before = document.hierarchy.world(uuid);
+        const after = if (uuid.eql(primary)) world_after else gizmo.carry(operation, world_before, world_after, before);
+        const parent = if (document.hierarchy.parent(uuid)) |above| document.hierarchy.world(above) else null;
+        own.* = gizmo.localize(own.*, before, after, parent);
     }
 }
 
@@ -298,6 +304,12 @@ fn viewportInput(self: *SceneView, document: *Document, owned: *engine.AssetSet,
     }
 }
 
+/// The scene as the view draws it: every instance made whole, each entity where its hierarchy places
+/// it in the world.
+pub fn drawnOf(document: *const Document) Drawing.Drawn {
+    return .{ .scene = &document.resolved, .hierarchy = &document.hierarchy };
+}
+
 /// Centre the view on the selection, and zoom out — within the zoom range — if it does not fit; never
 /// in, which would lose the context around a single small sprite.
 pub fn frameSelection(self: *SceneView, document: *Document, owned: *engine.AssetSet) void {
@@ -314,7 +326,7 @@ fn frameScene(self: *SceneView, document: *Document, owned: *engine.AssetSet) vo
 }
 
 fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, owned: *engine.AssetSet, uuid: EntityUuid) math.AABB2f {
-    const drawn = self.drawing.measureBounds(&document.resolved, owned, uuid) orelse return bounds;
+    const drawn = self.drawing.measureBounds(drawnOf(document), owned, uuid) orelse return bounds;
     var extended = bounds;
     for (drawn.corners()) |corner| extended = extended.extend(corner);
     return extended;
@@ -325,19 +337,19 @@ fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, own
 fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, owned: *engine.AssetSet) !void {
     var shapes: std.ArrayList(engine.physics.Placed) = .empty;
     defer shapes.deinit(self.allocator);
-    var entities = Drawing.walk(&document.resolved);
+    var entities = Drawing.walk(drawnOf(document));
     while (entities.next()) |item| {
         const selected = document.selection.contains(item.uuid);
         if (item.kind == .light) {
             self.drawLightOverlay(draw_list, document, item.uuid, selected);
             continue;
         }
-        if (selected) if (self.drawing.measureBounds(&document.resolved, owned, item.uuid)) |drawn| {
+        if (selected) if (self.drawing.measureBounds(drawnOf(document), owned, item.uuid)) |drawn| {
             self.outline(draw_list, &drawn.corners(), theme.selection, outlineWidth(document, item.uuid));
         };
         if (!self.show_colliders) continue;
         shapes.clearRetainingCapacity();
-        try self.drawing.appendColliders(&document.resolved, owned, item.uuid, &shapes);
+        try self.drawing.appendColliders(drawnOf(document), owned, item.uuid, &shapes);
         const colour: u32 = if (selected) theme.collider_selected else theme.collider;
         // The shapes' own outlines (`Placed.outline`), so the editor traces what the narrow phase
         // tests, as a game's debug view does — drawn here as hairlines at any zoom.
@@ -349,7 +361,7 @@ fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, 
 /// A light's reach as a circle — in the selection's colour while selected — and its handle, a disc of
 /// its own colour at its centre, which is what picks it (`SceneDrawing.pickLight`).
 fn drawLightOverlay(self: *SceneView, draw_list: *ig.DrawList, document: *const Document, uuid: EntityUuid, selected: bool) void {
-    const light = Drawing.placeLight(&document.resolved, uuid) orelse return;
+    const light = Drawing.placeLight(drawnOf(document), uuid) orelse return;
     var points: [max_outline_points]math.Vec2f = undefined;
     self.outline(draw_list, math.outlineCircle(light.position, light.radius, &points), if (selected) theme.selection else theme.light, if (selected) outlineWidth(document, uuid) else 1);
     const centre = self.toScreen(light.position);
@@ -424,9 +436,9 @@ fn inBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math
     const box = math.AABB2f.empty.extend(a).extend(b);
     var found: std.ArrayList(EntityUuid) = .empty;
     errdefer found.deinit(self.allocator);
-    var entities = Drawing.walk(&document.resolved);
+    var entities = Drawing.walk(drawnOf(document));
     while (entities.next()) |item| {
-        const drawn = self.drawing.measureBounds(&document.resolved, owned, item.uuid) orelse continue;
+        const drawn = self.drawing.measureBounds(drawnOf(document), owned, item.uuid) orelse continue;
         const centre = self.toScreen(.{ .x = drawn.translation.x, .y = drawn.translation.y });
         if (box.contains(.{ .x = centre.x, .y = centre.y })) try found.append(self.allocator, item.uuid);
     }
@@ -439,7 +451,7 @@ fn inBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math
 /// and selecting it by its gaps would be a game of finding a tile.
 fn pick(self: *SceneView, document: *Document, owned: *engine.AssetSet, cursor: math.Vec2f) ?EntityUuid {
     const world = self.camera.pixelToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
-    return self.drawing.pick(&document.resolved, owned, world, light_handle_pixels / self.measurePixelsPerUnit());
+    return self.drawing.pick(drawnOf(document), owned, world, light_handle_pixels / self.measurePixelsPerUnit());
 }
 
 /// The tile brush, on the primary selection's tilemap: the cell under the cursor outlined, a left drag
@@ -453,7 +465,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
     const map = document.tile_edits.get(target.tilemap.map) orelse return false;
     const io = ig.getIO().?;
     const world = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
-    const cells = engine.entities.WorldTransform.fromRoot(target.transform).grid(map.current().cell_size);
+    const cells = target.world.grid(map.current().cell_size);
     const cell = cells.cellAt(world, map.current().width, map.current().height);
     const erasing = ig.isMouseDown(.right) or io.key_shift;
 
@@ -477,12 +489,12 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
 }
 
 /// The tilemap the brush paints: the primary selection's, while painting is on and it can be painted.
-fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, transform: engine.entities.Transform } {
+fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, world: engine.entities.WorldTransform } {
     if (!self.brush.painting) return null;
     const primary = document.selection.primary orelse return null;
-    // The map as drawn — an instance's may be its prefab's — at the place as authored.
+    // The map as drawn — an instance's may be its prefab's — where it is drawn in the world.
     const tilemap = document.resolved.get(primary, .tilemap) orelse return null;
-    const transform = document.scene.get(primary, .transform) orelse return null;
+    if (!document.scene.has(primary, .transform)) return null;
     if (document.tile_edits.get(tilemap.map) == null) return null;
-    return .{ .tilemap = tilemap.*, .transform = transform.* };
+    return .{ .tilemap = tilemap.*, .world = document.hierarchy.world(primary) };
 }
