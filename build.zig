@@ -46,6 +46,36 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(editor_build.addTests(b));
 
     addProjectSteps(b, engine_modules.project_init);
+    addDocs(b, engine_modules);
+}
+
+/// `zig build docs`: the API reference a game is written against, from the doc comments, installed to
+/// `zig-out/docs/` — the engine (with what it forwards: `math`, `utils`, the `asset` vocabulary and
+/// `core`'s interfaces) and the app contract. Served over HTTP to read, since autodoc loads wasm:
+/// `python3 -m http.server -d zig-out/docs`. Root-only, never part of the default build.
+fn addDocs(b: *std.Build, engine_modules: modules.Modules) void {
+    const root = b.addWriteFiles().add("egg9.zig",
+        \\//! egg-9: the engine a game is built with (`engine`), and the contract a game implements to be run
+        \\//! (`application`).
+        \\pub const engine = @import("egg-9");
+        \\pub const application = @import("application");
+        \\
+    );
+    const docs = b.addObject(.{
+        // Not `egg-9`, the engine's module, which the reference would then show as one with this root.
+        .name = "egg9",
+        .root_module = b.createModule(.{
+            .root_source_file = root,
+            .target = engine_modules.engine.resolved_target.?,
+            .optimize = engine_modules.engine.optimize.?,
+            .imports = &.{
+                .{ .name = "egg-9", .module = engine_modules.engine },
+                .{ .name = "application", .module = engine_modules.application },
+            },
+        }),
+    });
+    const install = b.addInstallDirectory(.{ .source_dir = docs.getEmittedDocs(), .install_dir = .prefix, .install_subdir = "docs" });
+    b.step("docs", "Generate the API reference into zig-out/docs (serve it: python3 -m http.server -d zig-out/docs)").dependOn(&install.step);
 }
 
 /// `new-project`, the generator as typed, and `test-project`, a generated project built against this
