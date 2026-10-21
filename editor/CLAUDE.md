@@ -154,6 +154,13 @@ The editor plays its game from the project's `game-library` (`application.librar
 - **installed with the editor's error names and log**, so the editor's errors read right in the game
   and the game's lines reach the Log under `game`;
 - **unloaded only once play has stopped**: nothing of the library may outlive it.
+- **On macOS a closed library stays mapped**: a Zig library has thread-local variables
+  (`__thread_vars`), and dyld does not unload an image with them. Each load in a session maps another
+  copy — about 4 MB of mostly untouched file pages for the platformer's — until the editor exits; its
+  directory is still deleted on unload. Correctness does not depend on unloading: each load is a fresh
+  copy at a new path. Ten rebuilds in a row while playing each load and play on, and the game leaves
+  nothing allocated; the editor's footprint moves by tens to hundreds of megabytes between samples
+  whether or not anything reloads (the GPU driver's), so a footprint is no measure of a reload's cost.
 
 **Reloaded when it is rebuilt** — by Build, or by a terminal: the editor looks at the library's time
 once a second (`Application.watchGame`); play stops, the library is unloaded and the new one loaded,
