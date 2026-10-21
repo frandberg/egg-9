@@ -264,7 +264,7 @@ Key pieces:
     `Context.framebufferSize` are in **pixels** — what surfaces and render targets are sized in.
     `WindowSpec.size`, `Context.windowSize` and `cursor_moved` are in **screen coordinates**. On a
     high-DPI display they differ (2× on Retina), and the gap was a real bug: the window helper of the
-    time, and the sandbox before it, sized the scene target from `WindowSpec.size`, so a Retina display rendered the
+    time, and the platformer before it, sized the scene target from `WindowSpec.size`, so a Retina display rendered the
     scene at half resolution until the first resize — which on macOS never comes, since GLFW reports
     only *changes*. `Renderer2D` now sizes its scene from its output, the surface, which is in pixels
     by construction. `contentScale` is a third,
@@ -324,7 +324,7 @@ Key pieces:
     asks its canvas (`WindowSystem.Canvas.setCursorMode`), which its host answers.
   - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
     since a jump should fire once rather than every frame the key is held — and each over a set of
-    keys (`anyDown`, `anyPressed`, `anyReleased`), for one action on several keys. The sandbox wrote
+    keys (`anyDown`, `anyPressed`, `anyReleased`), for one action on several keys. The platformer wrote
     those three loops itself; every app with arrows *and* WASD would.
   - **`Input` is a view of an `InputState`, not an interface — a reversal.** It was a vtable of nine
     entries with one implementation, kept because a replay might want a second. A replay records the
@@ -346,7 +346,7 @@ Key pieces:
   - **Only a held key comes up.** A release with no press before it is not an edge: the key went down
     while the state was not being fed — typed into an editor's text field while it hosts a game, or
     held as the window gained focus — and a reader acting on it would act on a key never pressed for
-    it. The sandbox's jump is cut short on a release, which is the case that made it matter.
+    it. The platformer's jump is cut short on a release, which is the case that made it matter.
   - `cursorDelta` suppresses its first value, or the initial delta spans from the origin to
     wherever the pointer happens to be — as a mouse-look input, a violent snap.
   - **Tested in-file** (`zig build test`), each test inverted once: an edge lasts one frame, repeat

@@ -2,11 +2,12 @@
 //!
 //! Its `pub` declarations below are the package's build-time API: a downstream `build.zig` that
 //! does `@import("egg_9")` sees exactly this namespace and nothing else, so anything a consumer
-//! needs must be re-exported here. `sandbox/` is a project built through it — see `sandbox/build.zig`.
+//! needs must be re-exported here. `examples/` holds projects built through it, each depending on this
+//! checkout by path as a user's project does.
 
 const std = @import("std");
 const modules = @import("build/internal/modules.zig");
-const sandbox = @import("sandbox/build.zig");
+const editor_build = @import("editor/build.zig");
 
 /// An application built on the engine, and how it is installed.
 pub const App = @import("build/app/App.zig");
@@ -34,20 +35,15 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
 
     // A project depending on egg-9 runs this too, through `b.dependency`: it gets the engine — its
-    // modules, its tools — and nothing of this repository's own: no tests, no sandbox, no editor built
-    // for the sandbox. Those read files a fetched package does not carry (`tests/assets/`), and
-    // configuring them cost every consumer's configure for nothing.
+    // modules, its tools — and nothing of this repository's own: no tests. Those read files a fetched
+    // package does not carry (`tests/assets/`), and configuring them costs every consumer's configure.
     const is_root = b.dep_prefix.len == 0;
     const engine_modules = modules.createModules(b, target, optimize, is_root);
     if (!is_root) return;
 
     const test_step = addTests(b, engine_modules, engine_modules.tests.?);
-
-    // The example, a project built from this same script so engine and app move together — with its
-    // editor, whose tests join `test`. A real project depends on egg-9 instead — see
-    // `build/project/project.zig`.
-    const sandbox_project = sandbox.add(b, engine_modules);
-    test_step.dependOn(sandbox_project.editor_tests);
+    // The editor's own logic, needing no project (`editor/build.zig`).
+    test_step.dependOn(editor_build.addTests(b));
 
     addProjectSteps(b, engine_modules.project_init);
 }
@@ -79,8 +75,22 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile) void {
     // Its inputs are the engine's sources, which this step cannot list: always run, and let the
     // project's own build decide what is out of date.
     build_project.has_side_effects = true;
-    b.step("test-project", "Generate a project and build its game, editor and export against this checkout").dependOn(&build_project.step);
+    const test_project = b.step("test-project", "Generate a project and build it and every example — game, editor, export — against this checkout");
+    test_project.dependOn(&build_project.step);
+
+    // Each example, built the same way: a project like the generated one, depending on this checkout by
+    // path, with content of its own.
+    for (examples) |example| {
+        const build_example = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install", "export", "game-library", "--prefix" });
+        _ = build_example.addOutputDirectoryArg("zig-out");
+        build_example.setCwd(b.path(example));
+        build_example.has_side_effects = true;
+        test_project.dependOn(&build_example.step);
+    }
 }
+
+/// The example projects, each a directory with its own `build.zig` on this checkout by path.
+const examples = [_][]const u8{"examples/platformer"};
 
 /// Only the modules that actually have tests today — the rest of the tree is mid-refactor, and a
 /// step that can't build is worse than one with narrow coverage. Add modules here as they gain

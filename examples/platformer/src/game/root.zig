@@ -1,4 +1,4 @@
-//! The sandbox's game, as a module: the app the runtime runs, and what the editor hosts.
+//! The platformer's game, as a module: the app the runtime runs, and what the editor hosts.
 //!
 //! The editor contract (`editor/CLAUDE.md`): `Game`, the app. Its scenes hold the engine's components
 //! only (`engine.scene`), so there is nothing else to name.

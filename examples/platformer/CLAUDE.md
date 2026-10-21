@@ -1,15 +1,15 @@
-# sandbox/
+# examples/platformer/
 
-The sample app used to exercise engine features, and its own build. The root `CLAUDE.md` holds the
+A small platformer, the example project the engine and editor are exercised on. The root `CLAUDE.md` holds the
 build and smoke-test commands; `src/application/CLAUDE.md` holds the app contract its game
 implements.
 
-- **The sandbox is a project like any other**: `sandbox/project.zon` — its name, bundle identifier,
-  registry, first scene, game and program — and `sandbox/build.zig`, one call to
+- **The platformer is a project like any other**: `examples/platformer/project.zon` — its name, bundle identifier,
+  registry, first scene, game and program — and `examples/platformer/build.zig`, one call to
   `egg9.project.add` (`build/project/project.zig`), the same a project depending on egg-9 makes. Every
-  sandbox-specific value lives in `project.zon` and nowhere else; if one appears under `build/`, it is
-  in the wrong file. `zig build sandbox` runs it, `-Dkind` installs it, `zig build export` packages it.
-- **`sandbox/` is a game and the platform it runs on, apart** (`application`; design in
+  platformer-specific value lives in `project.zon` and nowhere else; if one appears under `build/`, it is
+  in the wrong file. `zig build run` runs it, `-Dkind` installs it, `zig build export` packages it.
+- **`examples/platformer/` is a game and the platform it runs on, apart** (`application`; design in
   `docs/design/app-is-the-game.md`).
   - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, and `root.zig`
     exporting it. **`Game` is the app**: it declares the one
@@ -19,7 +19,7 @@ implements.
     means. Game data (camera, live world, physics, renderer) lives here, owned by the game. The asset
     *manager* does not: the game names assets by uuid and reaches them through `ctx.assets`.
   - **The program is `src/root.zig`: the game, its platform and its window** — GLFW and Vulkan with
-    rendering and presentation, and the `.main` canvas as a 960×540 window titled "sandbox", as
+    rendering and presentation, and the `.main` canvas as a 960×540 window titled "Platformer", as
     `app_desc` for the runtime. Nothing else is the program's, which is the point: the editor runs the
     same game on its own platform, in a panel it sizes itself.
   - **It used to be one `Application.zig`**, which made the game impossible to host: its `onInit`
@@ -32,7 +32,7 @@ implements.
     module that wants it: two anonymous imports of one generated file are two modules with one root
     file, a compile error in any compilation reaching both. The program imported it too while it named
     the scene to start in; only the game does now, and the module is ready for the next importer.
-- **`sandbox/assets/` is the asset tree with `registry.json` at its root**, which is what makes
+- **`examples/platformer/assets/` is the asset tree with `registry.json` at its root**, which is what makes
   the registry's own directory the single anchor for every `source_path` — see
   `src/assets/CLAUDE.md`. The entries:
   - `platformer` (atlas) and `bg_sky`/`bg_hills_far`/`bg_hills_near` (textures) are the art —
@@ -46,9 +46,9 @@ implements.
 - **The art is placeholder pixel art, committed as files**: the atlas PNG and its Aseprite-array JSON,
   and the three background PNGs. A real export with the same frame names drops in with no other
   change; edit them as any game's art is edited.
-  - **The sandbox has no tools of its own — a removal.** The art was drawn from code by
-    `zig build sandbox-art` (`sandbox/tools/art.zig`), and two textures and two shaders nothing
-    loaded sat in its registry so the build had something to compile. The sandbox is a use case of
+  - **The platformer has no tools of its own — a removal.** The art was drawn from code by
+    `zig build sandbox-art` (`examples/platformer/tools/art.zig`), and two textures and two shaders nothing
+    loaded sat in its registry so the build had something to compile. The platformer is a use case of
     the engine; a tool written for it alone is engine work aimed at the wrong place. The fixtures
     moved to `tests/assets/`, where the asset pipeline's own test builds them, and the art stays as
     the files the tool last wrote.
@@ -66,7 +66,7 @@ implements.
   - The old `test_atlas` (48 px shapes) and `demo.json` went when the level replaced them; the
     checks they carried moved into the level, listed below. Rotated and trimmed frames are still
     covered by `src/core/assets/frame_shapes_test_atlas.json`.
-- **The sandbox is the engine's feature test bed, and its code is only engine calls plus game
+- **The platformer is the engine's feature test bed, and its code is only engine calls plus game
   logic.** Every new engine feature gets exercised here, through the same public surface a game
   would use. Anything an app would otherwise write as plumbing — the window/surface/target/renderer
   chain, atlas ownership, sprite resolution, scene loading, camera control, the program around the
@@ -90,7 +90,7 @@ implements.
   screenshot is taken here.
   - **The atlas has a normal map, derived from its page** (`atlases/platformer_n.png`, the registry's
     `normal_map`), so every sprite and tile is lit by the direction its light comes from. Derived by a
-    throwaway script, not committed (the sandbox has no tools): per frame, a height field — a bevel
+    throwaway script, not committed (the platformer has no tools): per frame, a height field — a bevel
     rising over three pixels from every transparent pixel inside the frame, never from its border, so
     a tile that fills its cell tiles without a seam, plus the art's brightness — and normals by its
     slope, never read across a frame; the padding extruded as the page's is. A real normal map, painted
@@ -167,7 +167,7 @@ implements.
     more tilemap entities; then each `tilemap` split into the renderer's `{map}` and, where the map has
     solid tiles, physics' `tilemap_collider`, its cell size moving into the map files) and checked each
     time by a temporary patch that parsed and re-saved it: byte-identical. The scale and split
-    migrations were also checked by the sandbox's 120-frame body probe, unchanged.
+    migrations were also checked by the platformer's 120-frame body probe, unchanged.
     Then once more, through a temporary parse-and-save, when sprites and text gained `unlit` — the
     level and the prefabs, the one change each the new field. Then the three glows given their coins
     as parents, by hand, and an editor save byte-identical. Edit it with the editor from here on.

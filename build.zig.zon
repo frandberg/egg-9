@@ -82,7 +82,6 @@
         "build.zig",
         "build.zig.zon",
         "build",
-        "sandbox",
         "editor",
         "src",
         // For example...

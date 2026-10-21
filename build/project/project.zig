@@ -22,9 +22,8 @@
 //!   code changes (`application.library`); never what `run`, `install` or `export` ship.
 //!
 //! **Through the engine's builder, never the caller's paths into egg-9.** Everything of the engine's
-//! — its modules, the editor's sources and fonts — is reached through `Engine.builder`, so this is the
-//! same call in this repository (the sandbox, with the builder at hand) and downstream (a dependency's
-//! builder). The project's own files are the caller's: `b.path` under `root`.
+//! — its modules, the editor's sources and fonts — is reached through `Engine.builder`, a dependency's
+//! builder. The project's own files are the caller's: `b.path`, from the project's root.
 
 const std = @import("std");
 const App = @import("../app/App.zig");
@@ -49,8 +48,7 @@ pub const Description = struct {
 
 /// The engine a project is built on: whose builder holds its modules, and its build tools.
 pub const Engine = struct {
-    /// The builder that ran egg-9's `build()` — `dep.builder` downstream, the root's in this
-    /// repository.
+    /// The builder that ran egg-9's `build()`: the dependency's.
     builder: *std.Build,
     tools: asset_pipeline.Tools,
 
@@ -67,11 +65,6 @@ pub const Engine = struct {
 pub const Options = struct {
     engine: Engine,
     description: Description,
-    /// The project's directory, relative to the build root: empty for a project's own `build.zig`,
-    /// `sandbox` for the sandbox built from this repository's.
-    root: []const u8 = "",
-    /// The step that runs the game.
-    run_step: []const u8 = "run",
 };
 
 /// What `add` made, for a build that wants more of it.
@@ -81,8 +74,6 @@ pub const Added = struct {
     app: App,
     /// The game as a dynamic library (`game-library`).
     library: *std.Build.Step.Compile,
-    /// The project's editor's own unit tests, for a build that runs them (this repository's `test`).
-    editor_tests: *std.Build.Step,
 };
 
 pub fn add(b: *std.Build, options: Options) Added {
@@ -94,7 +85,7 @@ pub fn add(b: *std.Build, options: Options) Added {
     const engine_module = engine.module("egg-9");
     const target = engine_module.resolved_target.?;
     const optimize = engine_module.optimize.?;
-    const registry = projectPath(b, options.root, description.registry);
+    const registry = description.registry;
 
     // Every asset, sprite and tagged entity named, so a rename breaks the build. One module, imported
     // by the game: two anonymous imports of one generated file are two modules (`build/CLAUDE.md`).
@@ -103,7 +94,7 @@ pub fn add(b: *std.Build, options: Options) Added {
         .imports = &.{.{ .name = "asset", .module = engine.module("asset") }},
     });
     const game = b.createModule(.{
-        .root_source_file = b.path(projectPath(b, options.root, description.game)),
+        .root_source_file = b.path(description.game),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -113,7 +104,7 @@ pub fn add(b: *std.Build, options: Options) Added {
         },
     });
     const program = b.createModule(.{
-        .root_source_file = b.path(projectPath(b, options.root, description.program)),
+        .root_source_file = b.path(description.program),
         .target = target,
         .optimize = optimize,
         .imports = &.{
@@ -140,7 +131,7 @@ pub fn add(b: *std.Build, options: Options) Added {
     const run = b.addRunArtifact(app.exe);
     run.step.dependOn(install_step);
     run.addPassthruArgs();
-    b.step(options.run_step, b.fmt("Run {s}", .{description.name})).dependOn(&run.step);
+    b.step("run", b.fmt("Run {s}", .{description.name})).dependOn(&run.step);
 
     // The export: the same program, packaged to ship. Its own executable, since the kind is compiled
     // in (`install_options`); built only when `export` is asked for.
@@ -188,21 +179,15 @@ pub fn add(b: *std.Build, options: Options) Added {
     });
     b.step("game-library", b.fmt("Build {s} as a library for its editor to load", .{description.name})).dependOn(&b.addInstallArtifact(library, .{}).step);
 
-    const editor_tests = editor_build.add(b, engine.builder, .{
+    editor_build.add(b, engine.builder, .{
         .name = description.name,
         .bundle_identifier = description.bundle_identifier,
         .game_library = library,
         .registry_path = registry,
-        .scene_path = projectPath(b, options.root, description.first_scene),
+        .scene_path = description.first_scene,
         .game_install_step = b.fmt("install-{s}", .{description.name}),
         .game_executable = b.pathJoin(&.{ "bin", app.exe.out_filename }),
         .tools = tools,
     });
-    return .{ .game = game, .app = app, .library = library, .editor_tests = editor_tests };
-}
-
-/// `path`, a project's, from the build root.
-fn projectPath(b: *std.Build, root: []const u8, path: []const u8) []const u8 {
-    if (root.len == 0) return path;
-    return b.pathJoin(&.{ root, path });
+    return .{ .game = game, .app = app, .library = library };
 }

@@ -22,4 +22,4 @@ backends meet. The root `CLAUDE.md` holds the layering diagram; `src/vulkan/CLAU
 - **`wsi()` returns GLFW's failure as an error.** The old `requiredInstanceExtensions` `@panic`ked,
   in a path the backend's `init` already reports errors through.
 - Nothing here has unit tests: every function is one GLFW call needing a window system, which only the
-  sandbox smoke test has.
+  platformer smoke test has.

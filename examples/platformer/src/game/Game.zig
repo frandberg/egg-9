@@ -1,7 +1,7 @@
-//! The sandbox's game: a small platformer over a scene of the engine's components.
+//! The platformer example's game: a small platformer over a scene of the engine's components.
 //!
 //! An app (`application`): it declares the one canvas it draws to and is handed it, its input and the
-//! device, and never makes a window. The runtime runs it alone (`sandbox/src/root.zig`); the editor
+//! device, and never makes a window. The runtime runs it alone (`src/root.zig`); the editor
 //! runs the same type to play the scene it is editing.
 
 const std = @import("std");

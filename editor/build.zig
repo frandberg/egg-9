@@ -1,5 +1,5 @@
 //! The scene editor's build: an editor for one project's game, made by `egg9.project.add`
-//! (`build/project/project.zig`) — in this repository for the sandbox, downstream for any project.
+//! (`build/project/project.zig`); and its unit tests, which egg-9's own build runs (`addTests`).
 //!
 //! **Through the engine's builder.** The editor's sources, its fonts and the engine's modules are
 //! reached through `engine_builder` — the builder that ran egg-9's `build()` — never through the
@@ -39,9 +39,8 @@ pub const Project = struct {
     tools: asset_pipeline.Tools,
 };
 
-/// Adds the editor app and its steps — `editor` runs it, `-Deditor-kind` says how it is installed —
-/// and returns the step that runs its unit tests.
-pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Build.Step {
+/// Adds the editor app and its steps: `editor` runs it, `-Deditor-kind` says how it is installed.
+pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) void {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
     const engine = engine_builder.modules.get("egg-9") orelse @panic("egg-9's modules are missing; was its build() run?");
     const target = engine.resolved_target.?;
@@ -75,18 +74,7 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Bui
     // The registry's *source*, for asset names: the manifest a build installs knows uuids and files only.
     editor_options.addOption([:0]const u8, "registry_path", absolutePath(b, project.registry_path));
 
-    const imports = [_]std.Build.Module.Import{
-        .{ .name = "egg-9", .module = engine },
-        .{ .name = "application", .module = engineModule(engine_builder, "application") },
-        .{ .name = "imgui_integration", .module = engineModule(engine_builder, "imgui_integration") },
-        // The authoring formats — the registry the registry index reads — which the engine facade does
-        // not re-export: a game has no use for them.
-        .{ .name = "asset", .module = engineModule(engine_builder, "asset") },
-        // `isBoundedString` and its kin, for carrying an edit across a selection leaf by leaf.
-        .{ .name = "utils", .module = engineModule(engine_builder, "utils") },
-        // The registry's one write path, for registering what the editor makes: a scene, a prefab.
-        .{ .name = "registry_ops", .module = engineModule(engine_builder, "registry_ops") },
-    };
+    const imports = editorImports(engine_builder);
     const editor_module = engine_builder.createModule(.{
         .root_source_file = engine_builder.path("editor/src/root.zig"),
         .target = target,
@@ -99,17 +87,6 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Bui
     // in `editor/fonts/`, not among the sources.
     editor_module.addAnonymousImport("inter_ttf", .{ .root_source_file = engine_builder.path("editor/fonts/Inter-Regular.ttf") });
     editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = engine_builder.path("editor/fonts/Lucide.ttf") });
-
-    // The editor's own logic that needs no window or device — viewport mappings, input routing,
-    // selection, history. Its own root: `root.zig` is a whole app, which a test binary cannot be.
-    const tests_module = engine_builder.createModule(.{
-        .root_source_file = engine_builder.path("editor/src/tests.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &imports,
-    });
-    tests_module.addOptions("editor_options", editor_options);
-    const tests = b.addRunArtifact(b.addTest(.{ .root_module = tests_module }));
 
     const app = App.create(b, .{
         .name = "Editor",
@@ -134,8 +111,44 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Bui
     run_cmd.step.dependOn(install_step);
     run_step.dependOn(&run_cmd.step);
     run_cmd.addPassthruArgs();
+}
 
-    return &tests.step;
+/// The editor's unit tests, as a step: its logic that needs no window or device — viewport mappings,
+/// input routing, selection, history. A root of their own, since `root.zig` is a whole app, which a
+/// test binary cannot be. The options are what the editor is built with for a project; the tests
+/// need them to compile and read none, so they are fixed here and no project is involved.
+pub fn addTests(b: *std.Build) *std.Build.Step {
+    const engine = engineModule(b, "egg-9");
+    const options = b.addOptions();
+    inline for (.{ "editor_name", "project_name", "build_root", "game_install_step", "game_executable", "game_library", "engine_root", "zig_exe", "scene_path", "registry_path" }) |name| {
+        options.addOption([:0]const u8, name, "test-" ++ name);
+    }
+    options.addOption(bool, "installed_by_default", true);
+    const imports = editorImports(b);
+    const tests_module = b.createModule(.{
+        .root_source_file = b.path("editor/src/tests.zig"),
+        .target = engine.resolved_target.?,
+        .optimize = engine.optimize.?,
+        .imports = &imports,
+    });
+    tests_module.addOptions("editor_options", options);
+    return &b.addRunArtifact(b.addTest(.{ .root_module = tests_module })).step;
+}
+
+/// The engine's modules the editor imports, by the names it imports them as.
+fn editorImports(engine_builder: *std.Build) [6]std.Build.Module.Import {
+    return .{
+        .{ .name = "egg-9", .module = engineModule(engine_builder, "egg-9") },
+        .{ .name = "application", .module = engineModule(engine_builder, "application") },
+        .{ .name = "imgui_integration", .module = engineModule(engine_builder, "imgui_integration") },
+        // The authoring formats — the registry the registry index reads — which the engine facade does
+        // not re-export: a game has no use for them.
+        .{ .name = "asset", .module = engineModule(engine_builder, "asset") },
+        // `isBoundedString` and its kin, for carrying an edit across a selection leaf by leaf.
+        .{ .name = "utils", .module = engineModule(engine_builder, "utils") },
+        // The registry's one write path, for registering what the editor makes: a scene, a prefab.
+        .{ .name = "registry_ops", .module = engineModule(engine_builder, "registry_ops") },
+    };
 }
 
 fn engineModule(engine_builder: *std.Build, name: []const u8) *std.Build.Module {

@@ -93,7 +93,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     always, validated positive and finite (`TilemapCellSizeInvalid`), read as 1 from an older file.
   - **`one_way` and `inset` arrived so a row of platforms could be one tilemap entity.** A plank's
     collider is the top three eighths of its cell and lets bodies jump up through it; whole-cell solid
-    tiles could not say either, which is why the sandbox's planks used to be seven entities. Both are
+    tiles could not say either, which is why the platformer's planks used to be seven entities. Both are
     per palette entry, like `solid`, and both mean nothing without it — a non-solid entry setting them
     is `TilemapCollisionWithoutSolid`, not silently ignored. Insets must be finite, non-negative and
     leave something of the cell (`TilemapInsetInvalid`). An older file reads them as defaults.
@@ -208,7 +208,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   compression lands is one
   field plus a generated flag — removing it cost no capability.
 - **The registry is tool-authored, not build-declared, and that reversed an earlier design.**
-  `sandbox/build.zig` used to hold a `[_]assets.AssetSpec` slice that `Registry.sync` reconciled
+  `examples/platformer/build.zig` used to hold a `[_]assets.AssetSpec` slice that `Registry.sync` reconciled
   into the file, driven by `zig build update-registry`. It worked, and it cost: a generated
   declaration `WriteFile`, a cached sync `Run`, a `std.Build.Step.UpdateSourceFiles` step, prune
   semantics for entries the slice omitted, and two descriptions of the same assets that a command
@@ -225,7 +225,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   type and the path stored are relative to it, with no cwd fallback and no second convention. The
   restriction is the point — **the path you type is the path stored, verbatim**, so there is no
   relativization, no `std.fs.path.relative`, and nothing that can disagree with itself.
-  - That is why the asset tree sits *beside* `registry.json` (`sandbox/assets/{registry.json,
+  - That is why the asset tree sits *beside* `registry.json` (`examples/platformer/assets/{registry.json,
     textures/, atlases/, scenes/, tilemaps/, prefabs/}`) rather than under a `src/` level. The alternative was
     prefixing every `source_path` with `src/`; moving the tree instead left the committed registry
     byte-identical.

@@ -192,7 +192,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
 - **The backend logs warnings and errors by default** (`default_log_scope_level`, which the runtime's
   root appends to the program's `std_options`). Below them is a running commentary — the loader's
   layer callstack a line at a time, every device and swapchain made and destroyed — 26 lines in a
-  three-second sandbox run, a program's own log lost among them. A program shows them with a
+  three-second platformer run, a program's own log lost among them. A program shows them with a
   `log_scope_levels` entry for `vulkan` (the root `CLAUDE.md`'s logging bullet).
   - **Every line is under `vulkan`**, the driver's through the debug messenger included; it was a
     scope per file, ten of them.
@@ -200,7 +200,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     `std.log.logEnabled`; `findMessageSeverities`, errors always), so what the level filters out is
     never sent. The mapping's test fails with info always asked for, or errors dropped. A test root
     keeps Zig's defaults, so the harness's messenger still reports every validation error.
-  - Checked on the installed sandbox: nothing at the default; the 26 lines again with `vulkan` at
+  - Checked on the installed platformer: nothing at the default; the 26 lines again with `vulkan` at
     `info`; none with only the global level raised to `debug`.
 - **The backend is tested against a real device, headless — `zig build test-gpu`.** The root
   `CLAUDE.md`'s `### Testing` holds the tiers; these are the facts that make this module's half work,

@@ -110,7 +110,7 @@ writes.
 - A **default asset name** is derived from the source path when `--name` is omitted
   (`format/spec.zig:nameFromSourcePath`): for a shader the basename with dots replaced, because
   `triangle.vert` and `triangle.frag` differ only by extension; for anything else the basename
-  minus its extension. It reproduced five of the first six names the sandbox registry held (they are
+  minus its extension. It reproduced five of the first six names the platformer registry held (they are
   `tests/assets/`' fixtures now), and the sixth (`test_alpha_texture`) is why `--name` exists.
 - **`zig-clap` does the tokenizing**, as a host-tool dependency only — nothing at runtime uses it.
   It needs its own host-targeted module instance for the same reason `asset` and `utils` do, below.

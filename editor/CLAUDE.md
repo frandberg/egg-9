@@ -1,11 +1,11 @@
 # editor/
 
-The scene editor: a separate app, like `sandbox/`, built on `imgui_integration` (`src/imgui/`). The
+The scene editor: a separate app, like `examples/platformer/`, built on `imgui_integration` (`src/imgui/`). The
 root `CLAUDE.md` holds the build and smoke-test commands; `src/imgui/CLAUDE.md` holds the ImGui
 integration's rules.
 
-- `zig build editor` runs it; `zig build install` installs `zig-out/bin/Editor`. Smoke-test the
-  installed binary with the same interrupt-within-seconds rule as the sandbox.
+- In a project, `zig build editor` runs it; `zig build install` installs `zig-out/bin/Editor`. Smoke-test the
+  installed binary with the same interrupt-within-seconds rule as the platformer.
 - **The editor is an app like any other** (`application`, `src/application/CLAUDE.md`): it declares
   one canvas, `.main`, which its UI draws to, and `on_close = .ask`; its program (`root.zig`) makes
   that canvas a 1280×800 window named for its game, and the runtime makes it. It used to make its own window and surface. It plays its game the way
@@ -61,11 +61,11 @@ integration's rules.
 - **`editor/build.zig` owns `Project`, what the editor is built for** — the game's name and bundle
   identifier, its module, its registry, the scene to open, the game's install step and executable —
   and `egg9.project.add`
-  (`build/project/project.zig`) fills it from a project's `project.zon`, for the sandbox here and any
+  (`build/project/project.zig`) fills it from a project's `project.zon`, for the platformer here and any
   project downstream. **It is built through the engine's builder** — the editor's sources, fonts and
   the engine's modules reached through the builder that ran egg-9's `build()`, never the caller's
   `b` — so the same call builds an editor in a project depending on egg-9. It took this repository's
-  internal `Modules` once, which no project has, and the sandbox's build handed the root a `Built` to
+  internal `Modules` once, which no project has, and the platformer's build handed the root a `Built` to
   assemble it from. The editor imports the `asset` module for the registry its
   registry index reads, which the engine facade does not re-export.
   - **The editor is named for its game: "<name> Editor"** — its window, its macOS bundle (identifier
@@ -73,7 +73,7 @@ integration's rules.
     and identities apart. It was "Editor", with the settings directory `egg-9` and one bundle
     identifier for every game's editor — knowledge of no game, which is the same mistake as knowing one.
     The executable stays `Editor`. Nothing in the editor's code names a game: its comments described
-    what the sandbox draws and makes, and say what any game does now.
+    what the platformer draws and makes, and say what any game does now.
 - **The project (`project/`)**: the editor builds, runs and exports the game it is built for, and
   makes new projects — the Project menu, Ctrl+B and Ctrl+R, and the toolbar's hammer and screen. Each
   is `zig build` in the build root as a program of its own (`project/Process.zig`), watched on a
@@ -118,8 +118,7 @@ integration's rules.
     project's editor shares (`project/RecentProjects.zig`, `layout.findSharedSettingsPath`), since each
     project's own is named for its game; a project is remembered when an editor opens on it. The
     recent list's rule — first, once, the oldest dropped — is written once (`ui/recent.zig`), for recent
-    scenes too. The sandbox, built from this repository's own `build.zig`, is no project an editor can
-    be opened on. Checked by a probe: a scratch project opened with an unsaved edit asked first; the
+    scenes too. The platformer example is a project like any other, and opens like one. Checked by a probe: a scratch project opened with an unsaved edit asked first; the
     answer built its editor (62 s cold), started it, and closed this one; the project was remembered.
   - **Each project builds its own editor — a departure from the plan's "one editor binary".** The
     editor's code is the same for every project now — the game is a library, nothing of it compiled
@@ -130,7 +129,7 @@ integration's rules.
     the plan wanted it for — Open project — works without it.
   - Checked by probes on the installed editor: Build, Run (the game's lines in the Log under `game`),
     Stop four seconds later (the game ended, its device destroyed), Export to a scratch folder (a
-    `Sandbox.app`), a second build refused while one ran; a compile error put in the sandbox's game
+    `Platformer.app`), a second build refused while one ran; a compile error put in the platformer's game
     failed Build with the compiler's line at error level and "the build failed" in the status line;
     New project made a project in a scratch folder, built its editor (75 s cold), started it, and
     offered to close this one; the new editor stopped on an interrupt. The dialogs read back from the
@@ -177,7 +176,7 @@ integration's rules.
   is unloaded and the new one loaded, and play starts again if it was playing — the scene, its unsaved
   edits, the history, the selection and the panels untouched; only the game's own state starts afresh
   (a code reload restarts play, as decided). Each build is tried once, so a refused one is not retried
-  every second. **Checked by probes on the installed editor**: the sandbox's game logging "version A"
+  every second. **Checked by probes on the installed editor**: the platformer's game logging "version A"
   at start, an unsaved edit made and Play started; the game changed to log "version B" and
   `zig build game-library` run in a terminal (2.4 s); the editor reloaded and played version B with
   the edit still unsaved, its undo step there and 23 entities; the loaded copy gone after. A library
@@ -187,10 +186,10 @@ integration's rules.
   edits is not the game's**: a scene holds the engine's components only (`engine.scene`,
   `src/engine/CLAUDE.md`), so editing needs nothing of the game — a reversal of `Game.Components`, the
   set the game declared and the editor read. Only Play needs the game. **Nothing about how to show the
-  art**: that was `Game.art` once (a scale, a filter, a starting zoom) after the sandbox moved to 16 px
+  art**: that was `Game.art` once (a scale, a filter, a starting zoom) after the platformer moved to 16 px
   pixel art and the editor's hardcoded 300 px per unit drew every tile 300 px wide and blurred it. The
   scale and the filter are the asset's now (`pixels_per_unit`, `filter`), so the editor draws the art
-  as the game does with nothing to be told, and it frames the scene itself (below). The sandbox's is `sandbox/src/game/root.zig`. It used to be only the components module
+  as the game does with nothing to be told, and it frames the scene itself (below). The platformer's is `examples/platformer/src/game/root.zig`. It used to be only the components module
   (`game_scene`); the editor takes the whole game now, so it can play the scene with the game's own
   logic.
 - **The editor edits `engine.scene.Scene` and names its components directly** (`.transform`,
@@ -250,7 +249,7 @@ integration's rules.
   order, as the game walks it. Which of two things at one depth is on top is the renderer's key
   (`Quad.sort_order`, a tilemap's tiles the backdrop) and then that order, so the edit view stacks
   equal-depth things as Play does — checked pair by pair against the game's draw order. It used to
-  rest on drawing tilemaps first here because the sandbox did. Each drawn map's quads, and each
+  rest on drawing tilemaps first here because the platformer did. Each drawn map's quads, and each
   colliding map's bodies, are cached per entity and rebuilt only when that component or the
   transform changes, or the map's revision, so a bad tileset name is reported once (in the
   inspector) rather than logged every frame; a `TilemapCollider`'s merged rectangles are outlined
@@ -670,7 +669,7 @@ project would need its registry and assets at run time instead of the build's �
     fails with the handle doubled, with depth ignored, and with lights left out of the walk.
   - **Normal maps need nothing of the editor**: the edit view draws through the same renderer, sprite
     resolution hands each quad its atlas's normal page, and a light's `height` is inspected by
-    reflection. Checked by a probe: the sandbox atlas's normal page loaded, the saw's quad carrying
+    reflection. Checked by a probe: the platformer atlas's normal page loaded, the saw's quad carrying
     it, and a save leaving `level.json` byte-identical.
 - **Text is drawn, picked and placed like any other drawable** (`renderer2d.text`,
   `src/engine/CLAUDE.md`). `SceneDrawing` caches each text's glyph quads and the rectangle it covers,
@@ -681,7 +680,7 @@ project would need its registry and assets at run time instead of the build's �
   the registry's fonts; one dropped on the viewport is `{ transform, text }` writing "Text" in it,
   tagged `text`, and dropped on a text's Font it sets that. The font is a registry picker
   (`widgets.fontPicker`); the string, size, colour and alignment are reflection's.
-  - Checked by a probe on the installed editor: the sandbox's sign drawn as its 18 glyphs; a text added
+  - Checked by a probe on the installed editor: the platformer's sign drawn as its 18 glyphs; a text added
     as a font drop adds one (through `Document.add`, not a dragged mouse), 4 quads, edited to
     "Hello, egg" and 9, picked at its centre; two undos back to a clean
     scene; Play drawing the game's own 18; a save leaving `level.json` byte-identical. The walk and the
@@ -698,7 +697,7 @@ project would need its registry and assets at run time instead of the build's �
 - **The editor opens framed on the scene** (`scene_view/framing.zig`): once the viewport has a size and the
   first draw has loaded what the bounds need, the view is centred on everything the scene draws
   (`engine.scene.measureDrawnBounds`, over the scene as drawn — the editor once gathered it through its
-  own drawing, as the sandbox did by hand) and
+  own drawing, as the platformer did by hand) and
   zoomed until it fills the view with a quarter's margin. An empty scene opens at
   `SceneView.default_scale`, which the zoom range is relative to. It used to open at the game's
   starting zoom, which described the game's camera rather than the scene, and left a level whose spawn
@@ -753,7 +752,7 @@ project would need its registry and assets at run time instead of the build's �
     resized between frames like the scene view's. The game is rendered only once every canvas has a
     target. **The size is the editor's, a reversal**: it was the window size the game declared, and a
     window's size is the game's *program*'s now (`Desc.windows`), which the editor never sees. A probe
-    giving the sandbox a second canvas found a panel loop that had to be `inline` and a panel opening
+    giving the platformer a second canvas found a panel loop that had to be `inline` and a panel opening
     at ImGui's 32×32 minimum without a first size — and, rerun, that the user's layout file still held
     the first probe's 32×32 `Game: map`, which `first_use_ever` obeys; a probe that opens a panel
     must remove its entry from the layout file afterwards.

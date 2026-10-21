@@ -1,15 +1,15 @@
 # build/
 
 Build-graph helpers, not runtime code, and **engine-only**: anything specific to a game belongs in its
-project (`sandbox/project.zon` for the sandbox).
+project (`examples/platformer/project.zon` for the platformer).
 
 - **`project/project.zig` — a project, and everything built from it.** `project.add(b, .{ .engine,
   .description = @import("project.zon") })` makes the game module and its `asset_names`, the program,
   the app (`run`, `install`, `-Dkind`), the export (`export`, a second app of the same program under
   `-Dexport-kind`, its install step `export-<name>` since `install-<name>` is the game's — `App`'s
-  `install_step_name`), the project's editor (`editor/build.zig`) and `asset-reg`. The sandbox is
-  built through it as a project depending on egg-9 would be; only its `Engine` differs (the builder
-  and tools at hand, where a project uses `Engine.fromDependency`). The engine's target and mode are
+  `install_step_name`), the project's editor (`editor/build.zig`) and `asset-reg`. Every example under
+  `examples/` is built through it exactly as any project is, by `Engine.fromDependency` on this
+  checkout by path. The engine's target and mode are
   read off its modules, which a consumer chose when it asked for the dependency.
 - **`game-library`: the game as a dynamic library** (`project.add`), its root generated — `std_options`
   from `application.library`, and `exportGame(@import("game").Game)` — so a game is written the same
@@ -23,19 +23,23 @@ project (`sandbox/project.zon` for the sandbox).
   **Run on every build** (`has_side_effects`): its inputs are a source tree, which no step can list —
   a directory argument hashes only its path — and hashing a few megabytes costs ~40 ms. Its output is
   the same bytes while nothing changed, so nothing that imports it is rebuilt: a no-change `zig build`
-  leaves the sandbox and the editor cached. `src/` and not the editor's sources: what the two binaries
+  leaves the platformer and the editor cached. `src/` and not the editor's sources: what the two binaries
   share is the engine's types.
 - **A dependency configures the engine and nothing else.** egg-9's `build()` runs for every project
   depending on it; when it is not the root build (`b.dep_prefix` is not empty) it stops after the
   engine's modules and tools. The test and benchmark roots (`TestRoots`, `Modules.tests`) read
-  `tests/assets/`, which a fetched package does not carry — a consumer's configure would have
-  panicked — and the sandbox and its editor cost every consumer's configure for nothing.
+  `tests/assets/`, which a fetched package does not carry. The root builds no game at all: the
+  examples are projects of their own.
 - **A default install has `install-<app>-assets` too** (`install.zig`'s `installDefaultApp`): the
   manifest alone, which `install-<app>` depends on. For an app running while its assets are rebuilt
   (`Declaration.reload_assets`) — the editor's Build runs `install-<game> install-Editor-assets` —
   since reinstalling its executable then would write over a running program for nothing. Packaged
   kinds have none: their assets are inside them, and a packaged install never reloads.
-- **`new-project` and `test-project` are the root's** (`build.zig`'s `addProjectSteps`). Both hand
+- **The editor's unit tests are the root's** (`editor/build.zig`'s `addTests`), with fixed values for
+  the options a project's editor is built with: the tests need them to compile and read none, so
+  running them needs no project.
+- **`new-project` and `test-project` are the root's** (`build.zig`'s `addProjectSteps`); `test-project`
+  also builds each example (`build.zig`'s `examples`). Both hand
   the generator (`Modules.project_init`, host-targeted, not installed) egg-9's root as a *string*
   (`--engine=`): a directory argument would hash the whole tree, `.zig-cache` included, into the
   step's key. `test-project` generates into the cache, then runs `zig build install export` in the
@@ -68,7 +72,7 @@ by relative path.
   whether Vulkan comes from a bundle) — so an exe built by any step compiles. Supplied by `install`
   instead, an exe built without its install step failed from inside the engine, with nothing in the
   type system saying the two were coupled; that was a recorded hazard here, and checked gone by
-  building the sandbox's exe from a step that depends on nothing else.
+  building the platformer's exe from a step that depends on nothing else.
   Holding `name` as a field is what stops the executable name, `app_name` and `bundle_name`
   drifting apart. Re-exports the install vocabulary so callers need only this file.
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig`
@@ -84,9 +88,9 @@ by relative path.
   asset tree into `zig-out` bought a dev build nothing, since `createArtifacts` already produces a
   content-addressed `WriteFile` directory that is perfectly good to read from.
   - The manifest still goes in for *every* kind, because otherwise the ordinary
-    `zig build sandbox` workflow has nothing to load. This is the *only* place assets get built;
-    `sandbox/build.zig` does not install an asset directory of its own, and shouldn't. Each *app*
-    does get its own `createArtifacts` call through `App.install` — the editor shares the sandbox's
+    `zig build run` workflow has nothing to load. This is the *only* place assets get built;
+    `examples/platformer/build.zig` does not install an asset directory of its own, and shouldn't. Each *app*
+    does get its own `createArtifacts` call through `App.install` — the editor shares the platformer's
     registry, so two identical graphs are configured — and that is harmless: a `WriteFile`
     directory's path is its content digest, so both resolve to the same cached directory and the
     copies run once. The cost is configure-time reading, below.
@@ -113,7 +117,7 @@ by relative path.
     what `.portable` exists to be the opposite of.
 
 - **A `.default` install puts each app's manifest under `Resources/<app>/Assets/`.** Every app in
-  one graph shares one `zig-out`, and both the sandbox and the editor writing
+  one graph shares one `zig-out`, and both the platformer and the editor writing
   `Resources/Assets/manifest.json` meant the last to install won — the other app then looked up its
   uuids in the wrong registry. `assetsDir` is the single definition and `assetsSubpath` derives the
   runtime's relative path from it. Packaged kinds keep `Resources/Assets`: each already installs
@@ -138,7 +142,7 @@ second artifact-path scheme.
   hashed on `registry.json`'s *contents* plus the tool binary, so they regenerate only on a real
   change. Before, both were re-rendered on every configure. `registry.json` is still *read* at
   configure time once per `assetNames` call and once per `createArtifacts` call — three times today,
-  with the editor sharing the sandbox's registry — and each atlas layout once per `createArtifacts`.
+  with the editor sharing the platformer's registry — and each atlas layout once per `createArtifacts`.
   A few kilobytes of JSON; worth caching per path only if a registry grows large.
 - **`createArtifacts` must not put `manifest.json` in the merged directory.** A `.default` build
   names those artifacts by that directory's absolute path, and a `WriteFile` directory's path *is*
@@ -158,8 +162,8 @@ second artifact-path scheme.
   artifacts exist or what they're named.
 - `assetNames` renders a Zig file of kind-typed handle constants
   (`pub const test_texture: asset.TextureHandle = .fromInt(0x…);`) and returns it as a
-  `LazyPath`; the sandbox makes it **one** `asset_names` module, imported by its game
-  (`sandbox/build.zig`), so renaming or deleting an asset breaks the build instead of failing at run
+  `LazyPath`; the platformer makes it **one** `asset_names` module, imported by its game
+  (`examples/platformer/build.zig`), so renaming or deleting an asset breaks the build instead of failing at run
   time. One module, never an `addAnonymousImport` on each importer: two anonymous imports of one
   generated file are two modules with one root file, a compile error in any compilation that reaches
   both — as the game's and its program's did while both imported it, in the editor's compilation,
@@ -239,7 +243,7 @@ second artifact-path scheme.
   `b.graph.poisonCache()` instead, which is what the portable macOS install does for `VULKAN_SDK`.
 - **There is no custom step kind.** Steps are a fixed set of tags serialized for the make phase.
   `App.install`'s grouping step is therefore a named top-level step, `zig build install-<App>`
-  (`install-Sandbox`, `install-Editor`) — a usable command in its own right.
+  (`install-Platformer`, `install-Editor`) — a usable command in its own right.
 - **Arguments after `--` reach a `Run` through `addPassthruArgs`.** `b.args` is gone.
 
 ## Known build-system hazards

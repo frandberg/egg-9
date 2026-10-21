@@ -15,7 +15,7 @@ what it replaced: `docs/design/app-is-the-game.md`.
 ## Its own module
 
 - **Between `core` and the two sides of the contract.** The runtime imports it to run an app; every
-  app imports it to be one — the sandbox's game, the editor. It used to be `core.application`, but
+  app imports it to be one — the platformer's game, the editor. It used to be `core.application`, but
   `core` is the vocabulary engine code programs against, and the engine never names this.
 - **Not in `runtime`.** Every app would then import the runtime module to name its context — and with
   it the concrete backends, Vulkan and GLFW, and their link libraries, into the editor's test binary
@@ -76,7 +76,7 @@ what it replaced: `docs/design/app-is-the-game.md`.
   The runtime then looks at its manifest once a second (`src/runtime/CLAUDE.md`), and what an
   accessor handed out is valid until `Assets.revision` moves (`src/core/CLAUDE.md`). **Opt-in, and
   written out like every field**, because the obvious default is wrong for most games: one that
-  builds its quads from an atlas once, at load — the sandbox — would draw destroyed textures after a
+  builds its quads from an atlas once, at load — the platformer — would draw destroyed textures after a
   reload. An app saying `true` builds again whatever it made from an asset when the revision moves; the
   editor does (`editor/CLAUDE.md`). A host playing an app does not reload for it: the editor restarts
   its game instead, which loads afresh.
@@ -87,7 +87,7 @@ what it replaced: `docs/design/app-is-the-game.md`.
   `{ app, platform, windows }`, `windows` a list of `{ canvas, spec }` keyed by canvas name, and
   `validateDesc` refuses a declared canvas with no window, a window for a canvas not declared, and a
   canvas given two — each a sentence naming the canvas (tested, each inverted, and each seen to fire on
-  the sandbox's `app_desc`).
+  the platformer's `app_desc`).
   - **A plain type, not one made from the app — a reversal.** It was `Desc(App)`, its `windows` a
     struct of one field per canvas, so a missing window was Zig's own "missing struct field" for free.
     The cost was that the type depended on the app: the runtime could not name it in its signature, so

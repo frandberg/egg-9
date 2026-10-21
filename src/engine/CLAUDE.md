@@ -106,11 +106,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   pixels-per-unit but *lowers* a fitted extent.
   - **The camera keeps the transform, not just the matrices it derives.** It stored only
     `world_matrix`/`view_matrix`, so a caller that wanted to *amend* its transform — which is what a
-    pan is — had to keep its own copy and push the whole thing back in. The sandbox did exactly
+    pan is — had to keep its own copy and push the whole thing back in. The platformer did exactly
     that, with a field comment saying why. `transform()` returns it; two sources of truth for one
     value is not worth the 24 bytes saved.
   - **`clampZoom` exists so clamping does not mean poking the union.** Bounds on a zoom are the most
-    ordinary camera operation there is, and `zoomBy` alone could not express them — so the sandbox
+    ordinary camera operation there is, and `zoomBy` alone could not express them — so the platformer
     wrote `camera.projection` directly and read `.fixed_scale` off it *without checking the tag*,
     which is a panic the day the projection becomes `.fit_height`. The bounds are necessarily in the
     active variant's own units, which is irreducible for the same reason `zoomBy` exists, and
@@ -129,7 +129,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   separate allocations. What it cost was a second copy of data the entity already owns, a `QuadId` the
   entity had to carry, and a mirroring discipline where an entity mutation that forgot to write
   through left two sources of truth disagreeing. Scene data belongs to whoever owns the entities;
-  see `sandbox/src/game/Game.zig`, whose live sprites in a `SlotMap` each hold the `Quad`
+  see `examples/platformer/src/game/Game.zig`, whose live sprites in a `SlotMap` each hold the `Quad`
   they submit.
   - **The draw buffer is scratch, not storage.** `draws` lives on the renderer only to
     keep its capacity across frames, exactly as `order` does. Nothing holds an index into it past a
@@ -171,7 +171,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **Between equal depths, `Quad.sort_order` decides, lowest first** (default 0; a tilemap's tiles
     are `tilemap.backdrop_sort_order`, −1). It replaced a convention: "hand tiles over before
     sprites", so a map was the backdrop to a crate standing at its depth — kept by hand in the
-    sandbox's `render`, and copied into the editor's drawing so its view stacked as Play did. A key
+    platformer's `render`, and copied into the editor's drawing so its view stacked as Play did. A key
     is honoured whoever submits, in whatever order; what is left to submission order is a tie
     between two things of one kind, which every host walking the scene meets in uuid order. `i16`,
     like Unity's sorting order: a few bands, never a second depth. `"at one depth the lower sort
@@ -448,7 +448,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **The renderer's, not a loose helper — a move.** It was `engine.debug_draw` at the engine's root,
   importing the renderer and physics both, with the physics view in the same file (root `CLAUDE.md`,
   Structure: drawing is the renderer's, and subsystems do not import sideways). Admitted by the helpers
-  rule all along: the sandbox drew its contact view by hand — a white atlas texel stretched into a
+  rule all along: the platformer drew its contact view by hand — a white atlas texel stretched into a
   bar, its sprites re-tinted and tinted back every update, a tint field kept twice to do it — and every
   app with physics would.
 
@@ -522,8 +522,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## Helpers an app would otherwise write: `AssetSet`, `SpriteRef`, `PanZoom`, `Follow`
 
-The sandbox is the check on these: its `game/Game.zig` is meant to be engine calls plus game logic,
-and every one of these replaced code that was plumbing there (see `sandbox/CLAUDE.md`). The rule that
+The platformer is the check on these: its `game/Game.zig` is meant to be engine calls plus game logic,
+and every one of these replaced code that was plumbing there (see `examples/platformer/CLAUDE.md`). The rule that
 admits one: **it is the same code in every app, and getting it wrong fails silently.** The rule that
 keeps one out: it decides something only the app can — which is why there is still no
 `instantiate`, and why the authored → live loop stays in app code.
@@ -544,13 +544,13 @@ keeps one out: it decides something only the app can — which is why there is s
   asked the manager. Each rule has a headless test against a real manager that fails without it
   (`tests/assets/asset_set.zig`, which crosses from the engine into the runtime).
   - **One set, not one per kind — a merge.** It was `AtlasSet` and `TilemapSet`, the same list twice,
-    while the sandbox counted its background textures by hand with an errdefer of its own; the rules
+    while the platformer counted its background textures by hand with an errdefer of its own; the rules
     are the count's, which knows no kinds.
   - **Sprite resolution left it for `renderer2d/sprite/sprites.zig`** (`engine.renderer2d.sprite`): the set resolved sprites
     into quads as `resolveSprite`, which had it importing the renderer and logging under `.sprite` —
     two jobs in one type.
 - **How art is drawn is the asset's: `pixels_per_unit` and `filter` in atlas and texture metadata**
-  (defaults 100, Unity's import default, and `linear`; the sandbox's art says 16 and `nearest`). It was `world_per_pixel`, a number every
+  (defaults 100, Unity's import default, and `linear`; the platformer's art says 16 and `nearest`). It was `world_per_pixel`, a number every
   caller passed — the game declared it (`game.Art`, since removed), the editor copied it from there to
   draw the scene as the game did — which made one property of the art a contract between programs. On the asset, a
   sprite (`makeQuad`), a tile (`buildQuads`) and a background tile (`Texture.worldSize`) are sized the
@@ -561,7 +561,7 @@ keeps one out: it decides something only the app can — which is why there is s
   atlas through the set, finds the name and logs an unknown one (the error alone cannot say which);
   `resolve(set, ref, placement)` is `lookup` plus `makeQuad`: size from the **untrimmed** bounds →
   `Atlas.Sprite.transform`. `lookup` alone is for what needs a sprite's rects without a quad — the
-  sandbox swaps its player's pose by source rect, and used to resolve three whole quads to read
+  platformer swaps its player's pose by source rect, and used to resolve three whole quads to read
   `.source` off them.
   - **`resolve` returns a `Renderer2D.Quad`, not a drawable sprite type of its own.** A drawable sprite
     *is* a quad — the same fields — and a second struct with identical fields would be a mirror
@@ -571,7 +571,7 @@ keeps one out: it decides something only the app can — which is why there is s
   - `makeQuad` is the pure part and is what the unit tests drive, with a hand-built `Atlas.Sprite`;
     `lookup` and `resolve` need a loaded atlas and so a device, and log at `.err` on an unknown name,
     which a unit test cannot (it would fail the test); both compose tested parts — the set's loads and
-    `Atlas.find`. The split was checked by a probe diffing the sandbox's first-frame quads: identical.
+    `Atlas.find`. The split was checked by a probe diffing the platformer's first-frame quads: identical.
 - **`renderer2d/sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
   `placeAt(transform)` the `Placement` that `sprite.resolve` takes. **Tints are
   `math.Color` (`engine.math.Color`) throughout** — quads, background layers, placements — not `Vec4f`,
@@ -591,7 +591,7 @@ keeps one out: it decides something only the app can — which is why there is s
   with a reason to exist" the next bullet anticipated turned out to be the clock alone.
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus `BoundedString(32)`
   name, which serializes by reflection as a nested object with no code of its own. Named, not
-  indexed, for the reason in `sandbox/CLAUDE.md`.
+  indexed, for the reason in `examples/platformer/CLAUDE.md`.
 - **`scene.loadAsset` was declined once and admitted later; the reason changed.** It was declined
   because "coupling `engine.scene` to the asset service buys two lines". It buys seven, and the
   part that earns it is turning a parse failure into a log line naming the field and the entity
@@ -601,12 +601,12 @@ keeps one out: it decides something only the app can — which is why there is s
   load a scene.
 - **`scene.measureDrawnBounds(scene, *AssetSet)` is the box around what a scene draws** — each
   sprite's quad as the renderer draws it, each tilemap's whole grid — for a camera that frames a level
-  or keeps to it. The sandbox built it by hand, a sprite guessed at a unit square around its position,
+  or keeps to it. The platformer built it by hand, a sprite guessed at a unit square around its position,
   and the editor through its own drawing; both ask here now. What cannot be resolved draws nothing and
   is left out. Tested against the real manager headless (`tests/assets/asset_set.zig`), inverted for
   the tilemaps and for their scale.
 - **`math.Color.fromSrgb8(r, g, b, a)` names a colour as a picker shows it**, converted at compile
-  time: the sandbox's sky was its linear values worked out by hand.
+  time: the platformer's sky was its linear values worked out by hand.
 - **There is no engine type for drawing an authored scene without its game.** `SceneDrawing` was one
   here, and it moved to the editor (`editor/src/scene_view/SceneDrawing.zig`): it interprets the scene a second
   time, imitating the game, and its picking, outlining and caching are editor choices. The pieces any
@@ -617,7 +617,7 @@ keeps one out: it decides something only the app can — which is why there is s
   dependent, overshoots past 1) instead of `1 − exp(−rate·dt)`, and bounds that ignore the view's
   own extent. Each is pinned by a test that fails when inverted.
 - **`camera/PanZoom.zig` is a controller beside the camera, not a mode of it.** How a camera moves
-  is a gameplay decision; this is the one a debug view, a sandbox or an editor viewport wants.
+  is a gameplay decision; this is the one a debug view, a platformer or an editor viewport wants.
   `update` reads `Input` and `apply` does the maths on an `Intent`, so the maths is tested without
   faking `Input`. It clamps every frame, not only after a zoom, so a range set while out of range
   takes hold at once.
@@ -708,7 +708,7 @@ keeps one out: it decides something only the app can — which is why there is s
     bounces off any floor) — Box2D's choices.
   - **Measured** (`zig build bench-physics --release=fast`, M4, moving world): 16k bodies step in
     2.69 ms at 1 sub-step, 4.29 at 4, 6.42 at 8, against 1.93 ms for detection alone; 4k bodies in
-    0.47, 0.77 and 1.18. The sandbox's `[`/`]` change the sub-step count live.
+    0.47, 0.77 and 1.18. The platformer's `[`/`]` change the sub-step count live.
 - **Internal faces: no ghost collisions on tiled floors.** A crate whose corner sits exactly on the
   seam between two floor tiles touches the next tile's *side* as much as its top, and a horizontal
   normal there stopped a sliding crate dead — measured, after exactly one tile. Faces two static
@@ -748,7 +748,7 @@ keeps one out: it decides something only the app can — which is why there is s
     it; the mover is still held back by position, so it advances as fast as what it pushes. Removing
     that speed made the player re-accelerate from zero each step and push at a crawl two crates'
     friction could stop. `"pushing two and three crates along tiled ground moves them every time"`
-    covers ten start offsets with the sandbox's own numbers.
+    covers ten start offsets with the platformer's own numbers.
   - **It used to move the dynamic body's position and keep going**, which drove a crate the player
     landed on into the floor every frame, squeezed between two infinite masses, until past half a
     tile the narrow phase said the shortest way out was *down*. The off-centre landing, hard landing
@@ -756,7 +756,7 @@ keeps one out: it decides something only the app can — which is why there is s
   - **Not shape casts**, though the world has them now (below). A cast stops exactly at first
     contact, but answers one motion against still bodies; the slide pushes out, removes what is
     blocked and goes on, handing speed to what it pushes, all of which step-and-push does with the
-    narrow phase it already has. Rebuilding it on casts would change every number the sandbox's body
+    narrow phase it already has. Rebuilding it on casts would change every number the platformer's body
     probe pins, for no behaviour anyone has asked for. Linear in body count per sub-step; a spatial
     index is the change when a level is not cheap.
 - **Two kinds of test.** `dynamics_test.zig` derives its expectations by hand — Euler's exact
@@ -771,7 +771,7 @@ keeps one out: it decides something only the app can — which is why there is s
 - **A subsystem-local store**, per the root `CLAUDE.md`. The world keeps its own position and shape
   per body, and the app writes positions in with `setTransform` each frame. Reading an app's entity
   store directly would tie physics to one entity layout. `User` is what comes back with a contact —
-  the sandbox uses its entities' handles — so the app needs no reverse map. Bodies live in a
+  the platformer uses its entities' handles — so the app needs no reverse map. Bodies live in a
   `SlotMap(.body, Body)` for the generational handles; `BodyHandle` is `SlotHandle(.body)`, so a body
   handle and an entity handle cannot be swapped. It was an `EntityStore(Body)` behind a hand-written
   `BodyHandle` and two conversions, which is what a tag on the handle type replaced.
@@ -848,7 +848,7 @@ keeps one out: it decides something only the app can — which is why there is s
   layer, so neither side's settings can force a contact on the other.
 - **Layers and masks are `physics.Layers`, not `u32`**, so a tool knows a bit set by its type — the
   inspector shows one in hex — as it knows a colour by `math.Color`. Saved as the number it holds
-  (its own `jsonStringify`/`jsonParseFromValue`), so scene files read as before; the sandbox's level
+  (its own `jsonStringify`/`jsonParseFromValue`), so scene files read as before; the platformer's level
   loads unchanged and the editor saves it byte for byte.
 - **SIMD was tried three ways and none beats the scalar pipeline; don't repeat it without new
   information.** Measured with `zig build bench-physics --release=fast` on an M4 (4 lanes), random
@@ -936,7 +936,7 @@ knows only the first:
   need to recognise a *kind* of data, and a component type is that kind. The editor knows each by
   type, and since the set is the engine's, by name too.
   - **It is not a runtime ECS**, and that is deliberate: no systems, no archetypes, no iteration
-    order anyone depends on. The sandbox still builds a fat live struct from it. An app wanting an ECS
+    order anyone depends on. The platformer still builds a fat live struct from it. An app wanting an ECS
     at run time builds that from the components the same way.
   - **One of each type per entity.** Two sprites on one entity raise "which one does the gizmo move",
     and the answer is two entities. The case that looked like it needed many — a ground of hundreds
@@ -1054,7 +1054,7 @@ knows only the first:
   `Scene`, queries it, and builds its live world. The one subtle part — reserve a live slot for every
   entity before building any, so a reference may point at an entity later in the file — is pinned by
   `"a live world is built from a loaded scene"` in `store_test.zig`, which fails if the reservation
-  pass is folded into the build pass. The sandbox's game (`init`) is the full working example. The
+  pass is folded into the build pass. The platformer's game (`init`) is the full working example. The
   `src/runtime/` module plays no part either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the app while building its
   live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
@@ -1171,7 +1171,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   - **A prefab holds no parent** (`error.ParentedPrefab`), and `resolve` never takes one: where an
     instance is placed is the instance's own, as its tag is.
 - **App data that differs per entity is app code keyed by tag** — the saw's spin speed in the
-  sandbox. A kind of entity the app knows without naming each one is a prefab's instances, below.
+  platformer. A kind of entity the app knows without naming each one is a prefab's instances, below.
 - **A prefab is one entity's components without a place, as an asset** (`src/assets/CLAUDE.md`: a
   scene file of exactly one entity, `parsePrefab`). **An instance is an entity naming it**
   (`prefab: asset.PrefabHandle`), with its place and its overrides.
@@ -1197,7 +1197,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     one entity: not built, and an explicit failure rather than half a resolution. Not
     built either: prefabs of several entities, per-field overrides, and editing a prefab in the editor.
   - Checked end to end against the real manager (`tests/assets/asset_set.zig`: two instances, one
-    overriding, every file unloaded after), and by the sandbox's body probe, byte-identical once its
+    overriding, every file unloaded after), and by the platformer's body probe, byte-identical once its
     coins and crates became instances.
 - **The format version did not change.** The envelope is the same, and a component a scene file
   holds that the set does not is ignored by `load`'s existing rule.
@@ -1212,7 +1212,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   `friction` for physics. What both need comes from below: the map from the `tilemap` asset, where a
   cell is from `math.Grid`, and the cell size from the map's own file (`cell_size`, which was the
   component's). The two name one map as a rule, which an editor sets together; an entity may have
-  either alone — the sandbox's foreground grass draws and has no collider.
+  either alone — the platformer's foreground grass draws and has no collider.
 - **A ground of many tiles is one entity**, whose cells live in a `tilemap` asset
   (`src/assets/format/Tilemap.zig`). One thing to select, move and delete; one place the tiles live,
   which a tile brush writes. Inline in the scene, hundreds of cells would bury every other change in a
@@ -1232,7 +1232,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   widest run along a row, extended down while the rows below match. Not minimal (that is hard in
   general), but exact, deterministic, and one box for a flat floor however long. A body per tile put a
   seam between every pair for a sliding body to catch on; merging removes them at the source, and the
-  narrow phase's internal-face culling still covers seams between separate bodies. The sandbox's
+  narrow phase's internal-face culling still covers seams between separate bodies. The platformer's
   ground went from 23 boxes to 2.
   - Tested by painting the rectangles and checking every solid cell is covered once and nothing else
     is — on fixed maps and 200 random ones — rather than by restating the algorithm. Inverted: no
@@ -1258,7 +1258,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
   and its test fails with the order left at the default.
 - **Helpers by the rule above**: every tiled game writes these, and getting them wrong fails quietly.
   What the tilemap *means* — that the ground kills nothing and stops everything — is still the app's.
-- **The split was checked** by the sandbox's 120-frame body probe and its first-frame quads, both
+- **The split was checked** by the platformer's 120-frame body probe and its first-frame quads, both
   identical, and by the editor's brush → undo → play probe; `level.json` was migrated by a script and
   re-saved byte-identical through `Scene.save`.
 
@@ -1348,7 +1348,7 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     by whether the target has a mask, cached per format set like the rest.
   - The flag is a bit of the texture word (the sprite pass's section has the layout).
   - **Debug lines are unlit** (`Lines`): a debug view is read, not seen at dusk.
-  - Adding `unlit` to the components migrated the sandbox's level and prefabs once, by parsing and
+  - Adding `unlit` to the components migrated the platformer's level and prefabs once, by parsing and
     saving them; the change is the new field and nothing else. Golden-tested in a black ambient: a lit
     quad black, an unlit one exactly its tint, a lit quad in front of it black again; ignoring the
     mask, not writing it, not blending it by coverage and not packing the bit each fail.

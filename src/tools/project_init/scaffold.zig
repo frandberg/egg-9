@@ -203,7 +203,7 @@ test "egg-9 is named from the project relatively, as Zig requires" {
     defer arena.deinit();
     const a = arena.allocator();
     try std.testing.expectEqualStrings("../egg-9", try makeEnginePath(a, "/home/me/dev/game", "/home/me/dev/egg-9"));
-    try std.testing.expectEqualStrings("../..", try makeEnginePath(a, "/home/me/dev/egg-9/sandbox/x", "/home/me/dev/egg-9"));
+    try std.testing.expectEqualStrings("../..", try makeEnginePath(a, "/home/me/dev/egg-9/examples/x", "/home/me/dev/egg-9"));
     try std.testing.expectEqualStrings("../../home/me/egg-9", try makeEnginePath(a, "/tmp/game", "/home/me/egg-9"));
 }
 

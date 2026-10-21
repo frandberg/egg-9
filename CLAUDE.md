@@ -5,32 +5,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 egg-9 is a small Zig game/graphics engine with a Vulkan backend and GLFW windowing, built around
-explicit rendering control rather than a scene-graph engine. `sandbox/` is the sample app used to
-exercise engine features. Zig `0.17.0` is required (see `build.zig.zon`).
+explicit rendering control rather than a scene-graph engine, with a scene editor. `examples/` holds
+projects made with it: `examples/platformer/`, a small platformer, is the one the engine and editor
+are exercised on. Zig `0.17.0` is required (see `build.zig.zon`).
 
 ## Build & run
 
-**One build script, two intended shapes.** `zig build` at the repo root builds the engine, the
-sandbox and the editor, so working on all of them together is a single command. That is a convenience of living in
-this repo — **not** how a real project consumes egg-9. A project is a directory of its own that
-declares egg-9 in its `build.zig.zon` **by path** and whose `build.zig` is one call,
-`egg9.project.add` (`build/project/project.zig`); `zig build new-project` makes one, and
-`zig build test-project` builds a generated one against this checkout — its game, its editor and its
-export — so that path is checked, not remembered. By path because making a project already needs
-egg-9 on disk: the generator is run from it, so a URL dependency would be inconsistent.
+**The root build is the engine's.** `zig build` at the repo root builds the engine, its tools and its
+tests — no game. A game is a **project**: a directory of its own that declares egg-9 in its
+`build.zig.zon` **by path** and whose `build.zig` is one call, `egg9.project.add`
+(`build/project/project.zig`), which gives it `run`, `install`, `export`, `editor`, `asset-reg` and
+`game-library`. By path because making a project already needs egg-9 on disk: the generator is run
+from it, so a URL dependency would be inconsistent. When egg-9 is a dependency, its `build()`
+configures the engine alone — no tests.
 
-To keep the in-repo shortcut honest, the sandbox is a project built through that same call
-(`sandbox/build.zig`, `sandbox/project.zon`). The one difference is how it gets hold of the engine:
-the root's own builder and tools, where a project calls `b.dependency`. When egg-9 *is* a
-dependency, its `build()` configures the engine alone — no tests, no sandbox. If something the
-sandbox needs isn't reachable through `build.zig`'s `pub` declarations, that's a gap in the public
-surface.
+**The examples are projects like any other**, depending on this checkout by `../..`. Working on the
+engine or the editor means working from one: `cd examples/platformer && zig build editor` builds the
+editor from this checkout and opens the platformer's scenes. If something an example needs isn't
+reachable through `build.zig`'s `pub` declarations, that's a gap in the public surface.
 
-- `zig build` — build the engine, the sandbox app and the editor.
-- `zig build sandbox` — build and run the sandbox app.
-- `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's scenes
-  in place: the one opened last, or the project's first scene (`sandbox/project.zon`), and any
-  other from File → Open scene.
+At the root:
+
 - `zig build test` — every test that needs no device, by module:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
     tilemap and font-layout formats round-tripped, the page rules both pages share, the scene envelope
@@ -113,7 +108,35 @@ surface.
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
-- `zig build asset-reg -- <command>` — edit `sandbox/assets/registry.json` through `asset_registry`:
+- `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
+  (`--bundle-identifier=` too, or `com.example.<name>`): a `build.zig` on egg-9 by path, a game with
+  empty callbacks, a registry and a first scene, ready for `zig build run` and `zig build editor`
+  there (`src/tools/project_init/`). Root-only.
+- `zig build test-project` — a project generated into the cache, and every example, each built with
+  `zig build install export game-library` against this checkout by path: their games, editors, exports
+  and game libraries. About a minute from cold; never part of `test`.
+- `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
+
+In a project (an example, or one `new-project` made):
+
+- `zig build run` — build and run the game; `zig build install` installs it and its assets, into
+  `<install-root>/Resources/<app>/Assets/` for a `.default` build (per app, so two apps in one
+  `zig-out` do not overwrite each other's manifest) and `Resources/Assets/` inside a packaged one. For
+  a `.default` build that is `manifest.json` alone beside the executable; the artifacts stay in the
+  build cache and the manifest names them absolutely. For `portable`/`dist` the artifacts are installed
+  beside it. Asset *sources* are not installed for any kind, and there is no separate "build the
+  assets" step — installing is what produces them.
+- `-Dkind=portable|dist` — how the game is installed. The two differ **only on macOS**, where `dist`
+  bundles MoltenVK and `portable` links against a local Vulkan SDK install; on Windows and Linux they
+  produce identical output. `-Deditor-kind=` is the same choice for the editor.
+- `zig build editor` — build and run the project's scene editor (`editor/`), which edits its scenes in
+  place: the one opened last, or the project's first scene (`project.zon`), and any other from File →
+  Open scene; it builds, runs and exports the project and plays its game from `game-library`.
+- `zig build export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
+  `portable` elsewhere), compiled into the runtime.
+- `zig build game-library` — the game as a dynamic library, which its editor loads and reloads.
+- `zig build asset-reg -- <command>` — edit the project's `assets/registry.json` through
+  `asset_registry`:
 
   ```sh
   zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb
@@ -126,42 +149,12 @@ surface.
 
   **Opt-in and never part of the default build**: it writes a committed source file, and the
   artifact graph is built from `registry.json` at *configure* time, so an asset you add is visible
-  to the *next* `zig build`. The `--` is forced rather than chosen — see `build/CLAUDE.md`.
-  Going through `zig build` is also deliberate: it is the ecosystem-normal shape for a dev tool
-  (`npm run x -- args`, `cargo run --bin x -- args`, `./gradlew x`, both of the first two carrying
-  the same `--`) and the only established one in Zig, where build steps are the toolchain's sole
-  entry point. The binary is installed too, and `--registry` is optional — it falls back to the
-  nearest `registry.json` at or above the working directory — so
-  `cd sandbox/assets && ../../zig-out/bin/asset_registry list` works, which is also the route where the
-  shell can complete the anchor-relative paths the registry stores.
-- `zig build install` — builds and installs the app and its assets, into
-  `<install-root>/Resources/<app>/Assets/` for a `.default` build (per app, so two apps in one
-  `zig-out` do not overwrite each other's manifest) and `Resources/Assets/` inside a packaged one. For a `.default` build that is `manifest.json` alone beside
-  the executable; the artifacts stay in the build cache and the manifest names them absolutely. For
-  `portable`/`dist` the artifacts are installed beside it. Asset *sources* are not installed for any
-  kind. There is deliberately no separate "build the assets" step — installing is what produces
-  them, so there is only ever one copy and one location to inspect.
-- `zig build -Dkind=portable|dist` — build the sandbox for portable/dist installation. The two differ
-  **only on macOS**, where `dist` bundles MoltenVK and `portable` links against a local Vulkan SDK
-  install; on Windows and Linux they produce identical output, since neither bundles a Vulkan library
-  and neither installs sources. `-Deditor-kind=` is the same choice for the editor.
-- `zig build export --prefix <dir>` — the sandbox packaged to ship (`-Dexport-kind`, `dist` on macOS,
-  `portable` elsewhere), the game compiled into the runtime. Every project has the same steps — `run`
-  (here `sandbox`), `install`, `export`, `editor`, `asset-reg`, `game-library` (the game as a dynamic
-  library, for its editor to load and reload) — from `egg9.project.add`
-  (`build/project/project.zig`), the sandbox being a project like any other (`sandbox/project.zon`).
-- `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
-  (`--bundle-identifier=` too, or `com.example.<name>`): a `build.zig` on egg-9 by path, a game with
-  empty callbacks, a registry and a first scene, ready for `zig build run` and `zig build editor`
-  there (`src/tools/project_init/`). Root-only.
-- `zig build test-project` — a project generated into the cache, then `zig build install export
-  game-library` run in it: the game, its editor, its export and its game as a library built on this
-  checkout by path. About a minute from cold;
-  never part of `test`.
-- `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
+  to the *next* `zig build`. The `--` is forced rather than chosen — see `build/CLAUDE.md`. The
+  binary is installed with egg-9's tools too, and `--registry` is optional — it falls back to the
+  nearest `registry.json` at or above the working directory.
 
 There is no lint command configured in `build.zig`. Window, surface, swapchain and input have no
-automated coverage; those are verified by building and smoke-testing the sandbox (see below).
+automated coverage; those are verified by building and smoke-testing the platformer (see below).
 
 ### Testing
 
@@ -176,7 +169,7 @@ automated coverage; those are verified by building and smoke-testing the sandbox
 - **Yes, and the subject is what reaches the screen → `zig build test-golden`**, in
   `tests/rendering/`. Orientation, blending order, colour encoding, sub-rects: everything whose
   failure is a wrong picture rather than a wrong return value.
-- **Yes, and it needs a window → the sandbox smoke test** below. Nothing else covers presentation.
+- **Yes, and it needs a window → the platformer's smoke test** below. Nothing else covers presentation.
 
 **Where a test file goes follows from what it tests, not from which tier it is in:**
 
@@ -228,16 +221,16 @@ The rules that come with it:
 
 ### Verifying changes
 
-- For changes that affect engine runtime behavior, prefer `zig build` plus a short sandbox smoke test
-  over trusting the build alone.
+- For changes that affect engine runtime behavior, prefer a build plus a short smoke test of the
+  platformer over trusting the build alone.
 - Run the *installed* binary directly so an interrupt signal targets the actual process, not the
   build runner:
   ```sh
-  zig build install && ./zig-out/bin/Sandbox & pid=$!; sleep 3; kill -INT "$pid"; wait "$pid"
+  cd examples/platformer && zig build install && ./zig-out/bin/Platformer & pid=$!; sleep 3; kill -INT "$pid"; wait "$pid"
   ```
-- Do not rely on interrupting `zig build sandbox` — that can signal the build runner instead of the
+- Do not rely on interrupting `zig build run` — that can signal the build runner instead of the
   spawned app and leave the window open.
-- Never run the sandbox without sending an interrupt within a few seconds.
+- Never run a game or the editor without sending an interrupt within a few seconds.
 - If a build fails, confirm the failure is caused by your own changes before fixing it. If unrelated
   errors are blocking the build, ask before refactoring other parts of the code to make it pass.
 
@@ -245,11 +238,11 @@ The rules that come with it:
 
 - **A plan that touches more than one part of the tree says where each change lands.** Tag every
   item with its part — **[engine]**, **[core]**, **[application]**, **[runtime]**, **[vulkan]**,
-  **[assets]**, **[tools]** (`asset_registry`, `asset_baker`, the build), **[imgui]**, **[editor]**, **[sandbox]**,
+  **[assets]**, **[tools]** (`asset_registry`, `asset_baker`, the build), **[imgui]**, **[editor]**, **[examples]**,
   **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
-  a glance what moves in the engine, what is editor behaviour and what is only the sample app, and
+  a glance what moves in the engine, what is editor behaviour and what is only an example, and
   check each against the rule for its part: engine code an app other than the editor would call,
-  editor code nothing else would, a sandbox that only uses the engine.
+  editor code nothing else would, an example that only uses the engine.
 
 ## Architecture
 
@@ -263,9 +256,9 @@ math, utils                     leaf modules — no engine dependencies
        └─ engine ("egg-9")      camera/rendering/scenes/physics, built on core interfaces
             └─ imgui_integration Dear ImGui on core + engine (src/imgui/)
        └─ application           the app contract: Declaration, Context, Request, Hosted (src/application/)
-            └─ sandbox game     sample game, an app (engine + application)
-                 └─ sandbox     the sandbox program: its game on GLFW and Vulkan
-            └─ editor           scene editor app, on imgui_integration; hosts the sandbox's game
+            └─ a project's game an app (engine + application) — examples/platformer's
+                 └─ its program the game on GLFW and Vulkan
+            └─ editor           scene editor app, on imgui_integration; plays a project's game
 
 glfw_api, vulkan_api            concrete backend implementations of core interfaces
   └─ vulkan_glfw_integration    where the two meet: the loader hint, WSI, surfaces (neither imports the other)
@@ -418,7 +411,7 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `build/CLAUDE.md` — the build graph, `App` and `install.zig` packaging, the asset build graph and
   its host tools, shader includes, ImGui's and ImGuizmo's C builds, and the hazards that are not
   compile errors.
-- `sandbox/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
+- `examples/platformer/CLAUDE.md` — the sample app and its asset tree, including which fixtures are chosen
   rather than arbitrary.
 - `editor/CLAUDE.md` — the scene editor app: its parts and what each owns, its project — built, run,
   exported, opened — the game played from its library and reloaded when rebuilt, playing it on unsaved
@@ -457,8 +450,8 @@ made, and add a line here with it.
     packages must be resolved through the engine's own builder instead — which is why `App` carries
     an `engine_builder: *std.Build` (just `b` in-tree, `dep.builder` for a consumer) and
     `installMoltenVkMacOS` resolves MoltenVK against it. This was found the hard way: while the
-    sandbox was a separate package, a dist build panicked with *"no dependency named 'moltenvk' in
-    sandbox/build.zig.zon"*. This is also
+    platformer was a separate package, a dist build panicked with *"no dependency named 'moltenvk' in
+    examples/platformer/build.zig.zon"*. This is also
     why `createModules` stays in `internal/`: its `b.path("src/…")` calls make it uncallable
     cross-package by construction.
 
@@ -491,9 +484,9 @@ made, and add a line here with it.
   - **It was learned by getting it wrong.** One cleanup put `SceneDrawing`, `game.Art`,
     `AssetEdits`, `Scene.canonicalCopy`, `scene.copyChanged`, `scene.componentOfType` and `Hosted`'s
     pause into the engine and core, each with a reason that sounded general; the next moved them out.
-  - **The sandbox is a use case of the engine, nothing more.** Nothing is written for it alone: no
+  - **The platformer is a use case of the engine, nothing more.** Nothing is written for it alone: no
     tools of its own, no engine API shaped to its level. A feature it needs scaffolding for is a
-    missing engine API (`sandbox/CLAUDE.md`).
+    missing engine API (`examples/platformer/CLAUDE.md`).
 - Ownership stays explicit; no hidden global state, no engine-wide scene graph.
   - **The exceptions are named, and each is forced.** Handle minting (`utils.DistinctInt`) keeps one
     counter per handle type: identity, not state anyone reads, and atomic, since handles are minted on
@@ -630,7 +623,7 @@ made, and add a line here with it.
 - **An app's step is `application.hertz(60)`**, never `fromSeconds(1 / 60)`, which is `0` — a trap
   the runtime fell into once (`src/application/CLAUDE.md`).
 - **A module logs under one scope, named for it** — `vulkan`, `glfw`, `runtime`, `engine`, `core`,
-  `utils`, `editor`. A program's own lines use the default scope (the sandbox's game); lines relayed
+  `utils`, `editor`. A program's own lines use the default scope (the platformer's game); lines relayed
   from elsewhere are scoped by their source (the editor's `build` and `game`). A scope is what a
   program filters by, and a program tunes modules — "quiet the GPU backend" — not files.
   - **A cleanup.** The Vulkan backend had a scope per file, ten under two prefixes, GLFW one per file,
@@ -646,7 +639,7 @@ made, and add a line here with it.
   - **The Vulkan backend defaults to `warn`** (`src/vulkan/CLAUDE.md`), listed after the app's own
     scope levels, so `.log_scope_levels = &.{.{ .scope = .vulkan, .level = .info }}` shows more.
     **Raising the global `log_level` alone does not**: a scope's entry beats it, so the scope must be
-    named. Both checked on the installed sandbox.
+    named. Both checked on the installed platformer.
 
 Architecture decisions worth preserving across refactors are recorded in the `CLAUDE.md` **beside
 the thing they constrain** — the rationale bullets in each module's own file are that record, and
@@ -714,7 +707,7 @@ the work happened, which read as history and, in places, contradicted the code.
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
   inspector, ImGuizmo's handles, viewports that are canvases.
-- **The editor** (`editor/CLAUDE.md`): the sandbox's scenes in a dockable viewport, played unsaved;
+- **The editor** (`editor/CLAUDE.md`): the platformer's scenes in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
   panel, a tile brush, prefab placement and overrides, text placed in a font, animations playing, the
   scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
@@ -727,12 +720,12 @@ the work happened, which read as history and, in places, contradicted the code.
   from its library and reloaded when it is rebuilt, the editor and its unsaved edits left open.
 - **Projects** (`build/CLAUDE.md`, `src/tools/project_init/CLAUDE.md`): a game is a directory on
   egg-9 by path — `project.zon` and one `egg9.project.add` call, which builds its game, export,
-  editor, `asset-reg` and its game as a library; `zig build new-project` makes one; the sandbox is one.
+  editor, `asset-reg` and its game as a library; `zig build new-project` makes one; the platformer is one.
 - **The game as a library** (`src/application/CLAUDE.md`, `src/core/CLAUDE.md`): `application.library`
   exports a game behind a `GameApi`; each interface it calls has one error set, translated by name
   across the boundary (`core.boundary`); handles are minted by the backend; a fingerprint of the
   compiler, target, mode and engine sources guards the layouts both binaries share.
-- **The sandbox** (`sandbox/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
+- **The platformer** (`examples/platformer/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
 

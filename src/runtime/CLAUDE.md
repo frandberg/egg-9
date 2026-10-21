@@ -120,7 +120,7 @@ the runtime hands to an app.
     and owned by the atlas — destroyed with it, waited for with it, and `atlas()` is `null` until
     both are resident.
   - This is invisible from either side alone: the registry looks reasonable, the render targets look
-    reasonable, and the result is a plausible image that is merely *wrong*. The sandbox shipped
+    reasonable, and the result is a plausible image that is merely *wrong*. The platformer shipped
     every texture as `linear` from the start and nobody noticed until artwork with real mid-tones
     arrived.
   - **Textures and atlas pages are mipped at load, on the CPU** (`asset_manager/mipmaps.zig`), unless
@@ -141,7 +141,7 @@ the runtime hands to an app.
   - **An atlas page is mipped only as deep as half the smallest gap between its frames**
       (`asset.AtlasLayout.countMipLevels`, the layout's own question): at a deeper level, a sprite's edge texel — and the filter's neighbour of it —
       covers its neighbour's pixels. It assumes each frame's padding is its own extrusion, split evenly,
-      as packers write it. The sandbox's 4 px gaps give two levels.
+      as packers write it. The platformer's 4 px gaps give two levels.
   - **The manager has headless tests** (`asset_manager/manager_test.zig`, in `zig build test`), on an
     artifact root they share as `Manager.testing` (`testing.zig`, test builds only). **The engine's
     half is not here**: `AssetSet` against the manager, and `Scene.parse` reading what it loads, are
@@ -185,5 +185,5 @@ the runtime hands to an app.
 - `platform/gpu_backend.zig` and `platform/window_system_backend.zig` select and wrap the
   concrete backend (currently Vulkan / GLFW) behind the same shape the runtime expects.
 - `platform/shutdown.zig` installs a signal handler so `SIGINT` cleanly flips `is_running` and lets `run()`
-  exit its loop (this is what the sandbox smoke-test workflow under `### Verifying changes` in the
+  exit its loop (this is what the platformer smoke-test workflow under `### Verifying changes` in the
   root `CLAUDE.md` relies on).

@@ -1,6 +1,6 @@
 .{
-    .name = "Sandbox",
-    .bundle_identifier = "dev.frandberg.egg-9.sandbox",
+    .name = "Platformer",
+    .bundle_identifier = "dev.frandberg.egg-9.platformer",
     .registry = "assets/registry.json",
     .first_scene = "assets/scenes/level.json",
     .game = "src/game/root.zig",
