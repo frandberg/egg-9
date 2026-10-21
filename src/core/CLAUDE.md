@@ -119,6 +119,13 @@ Key pieces:
     the shader side (`GL_EXT_buffer_reference`) is a pointer, not a binding. Only `.storage` is
     addressable — every storage buffer is, so there is no second flag that has to agree with the
     binding.
+  - **The backend mints the handle a `create*` returns — a reversal.** The wrappers here minted it
+    (`Buffer.Handle.next()`) and handed it down, so the counter lived in whichever binary called: one
+    while everything was one executable. A game loaded into the editor as a dynamic library is a second
+    binary, with a second counter per handle type starting at zero, and its first texture would have
+    collided with the editor's first in the one backend's map. The vtable's `create*` entries return the
+    handle now, as the window system's `create_window` does. The runtime still mints a surface's
+    handle, and a viewport its canvas id: both are made by the host, never by a loaded game.
   - **`allocateShaderDataSet` returns `error.ShaderDataSetPoolFull`, not an absence.** "Pool is full"
     used to travel up as `null`, then a vtab `bool`, then an optional on `Context` — and both engine
     callers wrote `orelse return error.ShaderDataSetPoolFull`. An optional whose every consumer

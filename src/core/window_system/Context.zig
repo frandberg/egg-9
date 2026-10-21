@@ -7,10 +7,9 @@ const Context = @This();
 ctx: *anyopaque,
 vtab: *const VTab,
 
+/// The handle is the window system's own, minted where it keeps its windows (`Gpu.Context`, Handles).
 pub fn createWindow(self: Context, spec: window.Spec) !window.Handle {
-    const handle = window.Handle.next();
-    try self.vtab.create_window(self.ctx, handle, spec);
-    return handle;
+    return try self.vtab.create_window(self.ctx, spec);
 }
 
 pub fn destroyWindow(self: Context, handle: window.Handle) void {
@@ -65,7 +64,7 @@ pub fn setClipboardText(self: Context, handle: window.Handle, text: [:0]const u8
 }
 
 pub const VTab = struct {
-    create_window: *const fn (*anyopaque, window.Handle, window.Spec) anyerror!void,
+    create_window: *const fn (*anyopaque, window.Spec) anyerror!window.Handle,
     destroy_window: *const fn (*anyopaque, window.Handle) void,
     set_cursor_mode: *const fn (*anyopaque, window.Handle, cursor.CursorMode) anyerror!void,
     framebuffer_size: *const fn (*anyopaque, window.Handle) anyerror!math.Size2Du,

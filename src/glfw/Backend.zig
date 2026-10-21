@@ -67,13 +67,15 @@ pub fn nativeWindow(self: *const Backend, window_handle: WindowHandle) !*glfw.Wi
     return self.window_manager.getWindow(window_handle) orelse error.WindowNotFound;
 }
 
-fn createWindow(ctx: *anyopaque, handle: WindowHandle, spec: WindowSpec) anyerror!void {
+fn createWindow(ctx: *anyopaque, spec: WindowSpec) anyerror!WindowHandle {
     const self: *Backend = @ptrCast(@alignCast(ctx));
+    const handle = WindowHandle.next();
     try self.window_manager.createWindow(handle, spec);
 
     const window = self.window_manager.getWindow(handle).?;
     window.setUserPointer(self);
     EventCallbacks.setUp(window);
+    return handle;
 }
 
 fn destroyWindow(ctx: *anyopaque, handle: WindowHandle) void {

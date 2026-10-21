@@ -262,13 +262,17 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return try self.resource_manager.surfaceFormat(surface_handle);
         }
 
-        fn createStaticBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, binding: Gpu.Buffer.Binding, size: usize) anyerror!void {
+        fn createStaticBuffer(ctx: *anyopaque, binding: Gpu.Buffer.Binding, size: usize) anyerror!Gpu.Buffer.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const buffer_handle = Gpu.Buffer.Handle.next();
             try self.resource_manager.createStaticBuffer(buffer_handle, binding, size);
+            return buffer_handle;
         }
-        fn createDynamicBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, binding: Gpu.Buffer.Binding, size: usize) anyerror!void {
+        fn createDynamicBuffer(ctx: *anyopaque, binding: Gpu.Buffer.Binding, size: usize) anyerror!Gpu.Buffer.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const buffer_handle = Gpu.Buffer.Handle.next();
             try self.resource_manager.createDynamicBuffer(buffer_handle, binding, size);
+            return buffer_handle;
         }
 
         fn gpuAddress(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle) anyerror!u64 {
@@ -317,9 +321,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.resource_manager.destroyBuffer(buffer_handle);
         }
 
-        fn createReadbackBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, size: usize) anyerror!void {
+        fn createReadbackBuffer(ctx: *anyopaque, size: usize) anyerror!Gpu.Buffer.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const buffer_handle = Gpu.Buffer.Handle.next();
             try self.resource_manager.createReadbackBuffer(buffer_handle, size);
+            return buffer_handle;
         }
 
         fn readbackBytes(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle) anyerror![]const u8 {
@@ -327,9 +333,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return try self.resource_manager.readbackBytes(buffer_handle);
         }
 
-        fn createTexture(ctx: *anyopaque, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.Desc) anyerror!void {
+        fn createTexture(ctx: *anyopaque, desc: Gpu.Texture.Desc) anyerror!Gpu.Texture.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const texture_handle = Gpu.Texture.Handle.next();
             try self.resource_manager.createTexture(texture_handle, desc);
+            return texture_handle;
         }
 
         fn beginTextureWrite(ctx: *anyopaque, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.UploadDesc) anyerror!Gpu.Texture.WriteDesc {
@@ -378,9 +386,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.resource_manager.destroyTexture(texture_handle);
         }
 
-        fn createSampler(ctx: *anyopaque, sampler_handle: Gpu.Sampler.Handle, desc: Gpu.Sampler.Desc) anyerror!void {
+        fn createSampler(ctx: *anyopaque, desc: Gpu.Sampler.Desc) anyerror!Gpu.Sampler.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const sampler_handle = Gpu.Sampler.Handle.next();
             try self.resource_manager.createSampler(sampler_handle, desc);
+            return sampler_handle;
         }
 
         fn samplerIndex(ctx: *anyopaque, sampler_handle: Gpu.Sampler.Handle) anyerror!u32 {
@@ -393,9 +403,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.resource_manager.destroySampler(sampler_handle);
         }
 
-        fn createShaderDataLayout(ctx: *anyopaque, layout_handle: Gpu.ShaderData.LayoutHandle, desc: Gpu.ShaderData.LayoutDesc) anyerror!void {
+        fn createShaderDataLayout(ctx: *anyopaque, desc: Gpu.ShaderData.LayoutDesc) anyerror!Gpu.ShaderData.LayoutHandle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const layout_handle = Gpu.ShaderData.LayoutHandle.next();
             try self.resource_manager.createShaderDataLayout(layout_handle, desc);
+            return layout_handle;
         }
 
         fn destroyShaderDataLayout(ctx: *anyopaque, layout_handle: Gpu.ShaderData.LayoutHandle) void {
@@ -403,9 +415,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.resource_manager.destroyShaderDataLayout(layout_handle);
         }
 
-        fn createShaderDataSetPool(ctx: *anyopaque, pool_handle: Gpu.ShaderData.SetPoolHandle, desc: Gpu.ShaderData.SetPoolDesc) anyerror!void {
+        fn createShaderDataSetPool(ctx: *anyopaque, desc: Gpu.ShaderData.SetPoolDesc) anyerror!Gpu.ShaderData.SetPoolHandle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const pool_handle = Gpu.ShaderData.SetPoolHandle.next();
             try self.resource_manager.createShaderDataSetPool(pool_handle, desc);
+            return pool_handle;
         }
 
         fn destroyShaderDataSetPool(ctx: *anyopaque, pool_handle: Gpu.ShaderData.SetPoolHandle) void {
@@ -413,9 +427,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.resource_manager.destroyShaderDataSetPool(pool_handle);
         }
 
-        fn allocateShaderDataSet(ctx: *anyopaque, set_handle: Gpu.ShaderData.SetHandle, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) anyerror!void {
+        fn allocateShaderDataSet(ctx: *anyopaque, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) anyerror!Gpu.ShaderData.SetHandle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const set_handle = Gpu.ShaderData.SetHandle.next();
             try self.resource_manager.allocateShaderDataSet(set_handle, pool_handle, layout_handle);
+            return set_handle;
         }
 
         fn writeShaderData(ctx: *anyopaque, set_handle: Gpu.ShaderData.SetHandle, writes: []const Gpu.ShaderData.Write) anyerror!void {
@@ -428,9 +444,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.resource_manager.freeShaderDataSet(set_handle);
         }
 
-        fn createPipelineLayout(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) anyerror!void {
+        fn createPipelineLayout(ctx: *anyopaque, desc: Gpu.PipelineLayout.Desc) anyerror!Gpu.PipelineLayout.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const layout_handle = Gpu.PipelineLayout.Handle.next();
             try self.resource_manager.createPipelineLayout(layout_handle, desc);
+            return layout_handle;
         }
 
         fn destroyPipelineLayout(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle) void {
@@ -438,9 +456,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.resource_manager.destroyPipelineLayout(layout_handle);
         }
 
-        fn createGraphicsPipeline(ctx: *anyopaque, pipeline_handle: Gpu.Pipeline.Handle, desc: Gpu.Pipeline.GraphicsDesc) anyerror!void {
+        fn createGraphicsPipeline(ctx: *anyopaque, desc: Gpu.Pipeline.GraphicsDesc) anyerror!Gpu.Pipeline.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const pipeline_handle = Gpu.Pipeline.Handle.next();
             try self.resource_manager.createGraphicsPipeline(pipeline_handle, desc);
+            return pipeline_handle;
         }
 
         fn destroyPipeline(ctx: *anyopaque, pipeline_handle: Gpu.Pipeline.Handle) void {
@@ -448,9 +468,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.resource_manager.destroyPipeline(pipeline_handle);
         }
 
-        fn createOffscreenTarget(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) anyerror!void {
+        fn createOffscreenTarget(ctx: *anyopaque, desc: Gpu.OffscreenTarget.Desc) anyerror!Gpu.OffscreenTarget.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
+            const target_handle = Gpu.OffscreenTarget.Handle.next();
             try self.resource_manager.createOffscreenTarget(target_handle, desc);
+            return target_handle;
         }
 
         fn destroyOffscreenTarget(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle) void {

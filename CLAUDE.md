@@ -194,9 +194,8 @@ automated coverage; those are verified by building and smoke-testing the sandbox
 The rules that come with it:
 
 - **Don't fake `Gpu.Context` or `CommandBuffer`.** They are 40 and 16 non-optional vtable
-  entries, so a fake is a compile error after every interface change; handles are minted *above* the
-  vtable (`Buffer.Handle.next()`), so a fake needs a handle-keyed store before a second call means
-  anything; and the subtle parts — which `destroy*` calls stall, which writes need a frame slot — are
+  entries, so a fake is a compile error after every interface change; a fake must mint and keep
+  handles the way the backend does before a second call means anything; and the subtle parts — which `destroy*` calls stall, which writes need a frame slot — are
   invisible to a fake by construction. A fake verifies agreement with the fake. The real device is
   reachable headless (`presentation = false`, no `wsi_api`), so there is no reason to.
   - **The exception: fake an interface of about one method when the subject is the *caller's*
@@ -494,7 +493,10 @@ made, and add a line here with it.
 - Ownership stays explicit; no hidden global state, no engine-wide scene graph.
   - **The exceptions are named, and each is forced.** Handle minting (`utils.DistinctInt`) keeps one
     counter per handle type: identity, not state anyone reads, and atomic, since handles are minted on
-    whatever thread calls an interface. A `logFn` has no context, so a log sink is global (the
+    whatever thread calls an interface. **Minted by whoever implements the interface — a reversal**:
+    `Gpu.Context`'s and the window system's wrappers minted them, in the caller's binary, and a game
+    loaded into the editor as a library is a second binary with counters of its own, whose handles
+    would collide with the editor's in the one backend's maps (`src/core/CLAUDE.md`). A `logFn` has no context, so a log sink is global (the
     editor's `log.zig`); a signal handler has none either (`runtime/shutdown.zig`); and ImGui's
     context is ImGui's (one `Gui` per process).
 - `Runtime` owns the main loop and the canvases the app declares: it makes their windows and surfaces,

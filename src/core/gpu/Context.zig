@@ -41,6 +41,13 @@ vtab: *const VTab,
 /// None of them fail. A resource that was never created, or was already destroyed, is logged and
 /// ignored — handles are never reused (`DistinctInt.next()` is monotonic), so a stale one misses rather
 /// than aliasing something live.
+///
+/// # Handles
+///
+/// **The implementation mints the handle a `create*` returns**, not this wrapper. Minted here, the
+/// counter was the caller's binary's — and a game loaded into the editor as a library is another
+/// binary with counters of its own, whose handles would collide with the editor's in the one backend's
+/// maps. One counter per handle type, in the binary that keeps the map.
 pub fn limits(self: Context) Limits {
     return self.vtab.limits(self.ctx);
 }
@@ -54,15 +61,11 @@ pub fn surfaceFormat(self: Context, surface_handle: Surface.Handle) !Format.Colo
 }
 
 pub fn createStaticBuffer(self: Context, binding: Buffer.Binding, size: usize) !Buffer.Handle {
-    const buffer_handle = Buffer.Handle.next();
-    try self.vtab.createStaticBuffer(self.ctx, buffer_handle, binding, size);
-    return buffer_handle;
+    return try self.vtab.createStaticBuffer(self.ctx, binding, size);
 }
 
 pub fn createDynamicBuffer(self: Context, binding: Buffer.Binding, size: usize) !Buffer.Handle {
-    const buffer_handle = Buffer.Handle.next();
-    try self.vtab.createDynamicBuffer(self.ctx, buffer_handle, binding, size);
-    return buffer_handle;
+    return try self.vtab.createDynamicBuffer(self.ctx, binding, size);
 }
 
 /// A static storage buffer's address, for a shader to read through a pointer
@@ -107,9 +110,7 @@ pub fn uploadBufferSlice(self: Context, comptime T: type, buffer_handle: Buffer.
 /// A buffer `CommandBuffer.copyOffscreenTargetToBuffer` copies into, for the CPU to read with
 /// `readbackBytes`. Size it with `OffscreenTarget.readbackSize`. Destroyed with `destroyBuffer`.
 pub fn createReadbackBuffer(self: Context, size: usize) !Buffer.Handle {
-    const buffer_handle = Buffer.Handle.next();
-    try self.vtab.createReadbackBuffer(self.ctx, buffer_handle, size);
-    return buffer_handle;
+    return try self.vtab.createReadbackBuffer(self.ctx, size);
 }
 
 /// What the last copy into a readback buffer wrote, valid until the next one.
@@ -127,9 +128,7 @@ pub fn destroyBuffer(self: Context, buffer_handle: Buffer.Handle) void {
 }
 
 pub fn createTexture(self: Context, desc: Texture.Desc) !Texture.Handle {
-    const texture_handle = Texture.Handle.next();
-    try self.vtab.createTexture(self.ctx, texture_handle, desc);
-    return texture_handle;
+    return try self.vtab.createTexture(self.ctx, desc);
 }
 
 pub fn beginTextureWrite(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc) !Texture.WriteDesc {
@@ -167,9 +166,7 @@ pub fn destroyTexture(self: Context, texture_handle: Texture.Handle) void {
 }
 
 pub fn createSampler(self: Context, desc: Sampler.Desc) !Sampler.Handle {
-    const sampler_handle = Sampler.Handle.next();
-    try self.vtab.createSampler(self.ctx, sampler_handle, desc);
-    return sampler_handle;
+    return try self.vtab.createSampler(self.ctx, desc);
 }
 
 /// The sampler's element in the device's global sampler table, `u_samplers[]`. As `textureIndex`.
@@ -182,9 +179,7 @@ pub fn destroySampler(self: Context, sampler_handle: Sampler.Handle) void {
 }
 
 pub fn createShaderDataLayout(self: Context, desc: ShaderData.LayoutDesc) !ShaderData.LayoutHandle {
-    const layout_handle = ShaderData.LayoutHandle.next();
-    try self.vtab.createShaderDataLayout(self.ctx, layout_handle, desc);
-    return layout_handle;
+    return try self.vtab.createShaderDataLayout(self.ctx, desc);
 }
 
 pub fn destroyShaderDataLayout(self: Context, layout_handle: ShaderData.LayoutHandle) void {
@@ -192,9 +187,7 @@ pub fn destroyShaderDataLayout(self: Context, layout_handle: ShaderData.LayoutHa
 }
 
 pub fn createShaderDataSetPool(self: Context, desc: ShaderData.SetPoolDesc) !ShaderData.SetPoolHandle {
-    const pool_handle = ShaderData.SetPoolHandle.next();
-    try self.vtab.createShaderDataSetPool(self.ctx, pool_handle, desc);
-    return pool_handle;
+    return try self.vtab.createShaderDataSetPool(self.ctx, desc);
 }
 
 pub fn destroyShaderDataSetPool(self: Context, pool_handle: ShaderData.SetPoolHandle) void {
@@ -205,9 +198,7 @@ pub fn destroyShaderDataSetPool(self: Context, pool_handle: ShaderData.SetPoolHa
 /// than reporting it as an absence: every caller wanted an error, and an optional only moved the
 /// conversion out to them.
 pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandle, layout_handle: ShaderData.LayoutHandle) !ShaderData.SetHandle {
-    const set_handle = ShaderData.SetHandle.next();
-    try self.vtab.allocateShaderDataSet(self.ctx, set_handle, pool_handle, layout_handle);
-    return set_handle;
+    return try self.vtab.allocateShaderDataSet(self.ctx, pool_handle, layout_handle);
 }
 
 pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: []const ShaderData.Write) !void {
@@ -219,9 +210,7 @@ pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
 }
 
 pub fn createPipelineLayout(self: Context, desc: PipelineLayout.Desc) !PipelineLayout.Handle {
-    const handle = PipelineLayout.Handle.next();
-    try self.vtab.createPipelineLayout(self.ctx, handle, desc);
-    return handle;
+    return try self.vtab.createPipelineLayout(self.ctx, desc);
 }
 
 pub fn destroyPipelineLayout(self: Context, layout_handle: PipelineLayout.Handle) void {
@@ -229,9 +218,7 @@ pub fn destroyPipelineLayout(self: Context, layout_handle: PipelineLayout.Handle
 }
 
 pub fn createGraphicsPipeline(self: Context, desc: Pipeline.GraphicsDesc) !Pipeline.Handle {
-    const handle = Pipeline.Handle.next();
-    try self.vtab.createGraphicsPipeline(self.ctx, handle, desc);
-    return handle;
+    return try self.vtab.createGraphicsPipeline(self.ctx, desc);
 }
 
 pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
@@ -239,9 +226,7 @@ pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
 }
 
 pub fn createOffscreenTarget(self: Context, desc: OffscreenTarget.Desc) !OffscreenTarget.Handle {
-    const target_handle = OffscreenTarget.Handle.next();
-    try self.vtab.createOffscreenTarget(self.ctx, target_handle, desc);
-    return target_handle;
+    return try self.vtab.createOffscreenTarget(self.ctx, desc);
 }
 
 /// Submit everything staged so far to the transfer queue.
@@ -294,36 +279,36 @@ pub const VTab = struct {
     limits: *const fn (*anyopaque) Limits,
     surfaceSize: *const fn (*anyopaque, Surface.Handle) anyerror!math.Size2Du,
     surfaceFormat: *const fn (*anyopaque, Surface.Handle) anyerror!Format.Color,
-    createStaticBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
-    createDynamicBuffer: *const fn (*anyopaque, Buffer.Handle, Buffer.Binding, usize) anyerror!void,
+    createStaticBuffer: *const fn (*anyopaque, Buffer.Binding, usize) anyerror!Buffer.Handle,
+    createDynamicBuffer: *const fn (*anyopaque, Buffer.Binding, usize) anyerror!Buffer.Handle,
     gpuAddress: *const fn (*anyopaque, Buffer.Handle) anyerror!u64,
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) anyerror!Buffer.WriteDesc,
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) anyerror!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,
     destroyBuffer: *const fn (*anyopaque, Buffer.Handle) void,
-    createReadbackBuffer: *const fn (*anyopaque, Buffer.Handle, usize) anyerror!void,
+    createReadbackBuffer: *const fn (*anyopaque, usize) anyerror!Buffer.Handle,
     readbackBytes: *const fn (*anyopaque, Buffer.Handle) anyerror![]const u8,
-    createTexture: *const fn (*anyopaque, Texture.Handle, Texture.Desc) anyerror!void,
+    createTexture: *const fn (*anyopaque, Texture.Desc) anyerror!Texture.Handle,
     beginTextureWrite: *const fn (*anyopaque, Texture.Handle, Texture.UploadDesc) anyerror!Texture.WriteDesc,
     endTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) anyerror!void,
     cancelTextureWrite: *const fn (*anyopaque, Texture.WriteDesc) void,
     textureIndex: *const fn (*anyopaque, Texture.Handle) anyerror!u32,
     destroyTexture: *const fn (*anyopaque, Texture.Handle) void,
-    createSampler: *const fn (*anyopaque, Sampler.Handle, Sampler.Desc) anyerror!void,
+    createSampler: *const fn (*anyopaque, Sampler.Desc) anyerror!Sampler.Handle,
     samplerIndex: *const fn (*anyopaque, Sampler.Handle) anyerror!u32,
     destroySampler: *const fn (*anyopaque, Sampler.Handle) void,
-    createShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutHandle, ShaderData.LayoutDesc) anyerror!void,
+    createShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutDesc) anyerror!ShaderData.LayoutHandle,
     destroyShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutHandle) void,
-    createShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle, ShaderData.SetPoolDesc) anyerror!void,
+    createShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolDesc) anyerror!ShaderData.SetPoolHandle,
     destroyShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle) void,
-    allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!void,
+    allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) anyerror!ShaderData.SetHandle,
     writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) anyerror!void,
     freeShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle) void,
-    createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle, PipelineLayout.Desc) anyerror!void,
+    createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Desc) anyerror!PipelineLayout.Handle,
     destroyPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle) void,
-    createGraphicsPipeline: *const fn (*anyopaque, Pipeline.Handle, Pipeline.GraphicsDesc) anyerror!void,
+    createGraphicsPipeline: *const fn (*anyopaque, Pipeline.GraphicsDesc) anyerror!Pipeline.Handle,
     destroyPipeline: *const fn (*anyopaque, Pipeline.Handle) void,
-    createOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Handle, OffscreenTarget.Desc) anyerror!void,
+    createOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Desc) anyerror!OffscreenTarget.Handle,
     destroyOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Handle) void,
     offscreenTargetSize: *const fn (*anyopaque, OffscreenTarget.Handle) anyerror!math.Size2Du,
     offscreenTargetFormat: *const fn (*anyopaque, OffscreenTarget.Handle) anyerror!Format,
