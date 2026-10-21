@@ -28,6 +28,7 @@ const SceneView = @import("scene_view/SceneView.zig");
 const PlaySession = @import("play/play_session.zig").PlaySession;
 const Status = @import("ui/Status.zig");
 const RegistryIndex = @import("assets/RegistryIndex.zig");
+const SourceAssets = @import("assets/SourceAssets.zig");
 const AssetBrowser = @import("panels/AssetBrowser.zig");
 const theme = @import("ui/theme.zig");
 const icons = @import("ui/icons.zig");
@@ -37,6 +38,8 @@ const Commands = @import("ui/Commands.zig");
 const Palette = @import("ui/Palette.zig");
 const panels = @import("ui/panels.zig");
 const Settings = @import("ui/Settings.zig");
+const Naming = @import("ui/Naming.zig");
+const registering = @import("assets/registering.zig");
 const Hierarchy = @import("panels/Hierarchy.zig");
 const Inspector = @import("panels/Inspector.zig");
 const Log = @import("panels/Log.zig");
@@ -87,6 +90,15 @@ status: Status = .{},
 /// The game's atlases and tilemaps by name, from its registry: what the pickers and the Assets panel
 /// offer, and where each tilemap's source is.
 registry_index: RegistryIndex,
+/// The registry's scenes and prefabs served from their source files over the runtime's assets, so one
+/// made or written here needs no build. What the document — and through it the drawing and the game it
+/// plays — loads through.
+sources: SourceAssets,
+/// When the registry's file was last seen to change, polled every second (`watchRegistry`): an asset
+/// added with `asset-reg` while the editor runs is listed without a restart.
+registry_changed: ?std.Io.Timestamp = null,
+/// Updates since the registry was last looked at.
+registry_watch: u32 = 0,
 /// The editor's own references to what it draws — atlases and tilemaps — never whether something is
 /// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
 /// through `document.tile_edits.assets()`, so a map being painted is drawn as painted.
@@ -105,6 +117,7 @@ log_panel: Log = .{},
 /// Every action the editor offers, its state this frame and what was asked of it.
 commands: Commands = .{},
 palette: Palette = .{},
+naming: Naming = .{},
 
 /// What waits on the answer to "Unsaved changes": closing, reverting, or opening the scene at a path,
 /// which it owns.
@@ -151,13 +164,17 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
         .ini_path = ini_path,
         .registry_index = registry_index,
         .settings = settings,
+        .sources = undefined,
         .owned = undefined,
         .document = undefined,
         .view = undefined,
     };
     // The parts point into `self` — the registry index, the status line, the tile edits — which is where it
     // lives (`application`'s in-place init).
-    try self.document.init(ctx.allocator, ctx.io, ctx.clipboard(), ctx.assets, &self.registry_index, &self.status, self.findFirstScene());
+    self.sources = .init(ctx.allocator, ctx.io, ctx.assets, &self.registry_index);
+    errdefer self.sources.deinit();
+    self.registry_changed = self.findRegistryChange();
+    try self.document.init(ctx.allocator, ctx.io, ctx.clipboard(), self.sources.assets(), &self.registry_index, &self.status, self.findFirstScene());
     errdefer self.document.deinit();
     try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.status);
     errdefer self.view.deinit();
@@ -177,6 +194,89 @@ fn findFirstScene(self: *Application) []const u8 {
         return scene;
     }
     return options.scene_path;
+}
+
+/// A new, empty scene named `name`: written beside the registry's others (`scenes/<name>.json`),
+/// registered under that name, and opened — asking first over unsaved edits. A file already there is
+/// refused, never overwritten.
+pub fn createScene(self: *Application, name: []const u8) !void {
+    var stem_buffer: [64]u8 = undefined;
+    const stem = registering.fileStem(&stem_buffer, name);
+    if (stem.len == 0) return self.status.set("a scene needs a name", .{});
+    var path_buffer: [96]u8 = undefined;
+    const source = try std.fmt.bufPrint(&path_buffer, "scenes/{s}.json", .{stem});
+    var empty: engine.scene.Scene = .init(self.ctx.allocator);
+    defer empty.deinit();
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, source, &empty) catch |err| switch (err) {
+        error.PathAlreadyExists => return self.status.set("{s} is already there; open it instead", .{source}),
+        else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
+    };
+    _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, stem, source, .{ .scene = .{} }) orelse return;
+    self.reloadRegistry();
+    const path = try std.fs.path.join(self.ctx.allocator, &.{ registering.directory(), source });
+    defer self.ctx.allocator.free(path);
+    try self.openScene(path, false);
+}
+
+/// The selected entity's components as a prefab named `name` (`prefabs/<name>.json`), registered,
+/// and the entity made its first instance: those components dropped from it and the prefab named in
+/// their place, so it looks the same and now follows the prefab. One undo step for the scene. Its tag,
+/// parent and transform stay its own — what an instance's always are — and its children stay
+/// children: a prefab of several entities is not built.
+pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
+    const document = &self.document;
+    const uuid = document.selection.primary orelse return;
+    const entity = document.scene.entity(uuid) orelse return;
+    var prefab: engine.scene.Scene.Entity = entity;
+    prefab.tag = null;
+    prefab.parent = null;
+    prefab.transform = null;
+    if (engine.entities.eql(engine.scene.Scene.Entity, prefab, .{})) return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{});
+    var stem_buffer: [64]u8 = undefined;
+    const stem = registering.fileStem(&stem_buffer, name);
+    if (stem.len == 0) return self.status.set("a prefab needs a name", .{});
+    var path_buffer: [96]u8 = undefined;
+    const source = try std.fmt.bufPrint(&path_buffer, "prefabs/{s}.json", .{stem});
+    var file: engine.scene.Scene = .init(self.ctx.allocator);
+    defer file.deinit();
+    _ = try file.create(document.prng.random(), prefab);
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, source, &file) catch |err| switch (err) {
+        error.PathAlreadyExists => return self.status.set("{s} is already there; pick another name", .{source}),
+        else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
+    };
+    const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, stem, source, .{ .prefab = .{} }) orelse return;
+    self.reloadRegistry();
+    // The instance: its own tag, parent and place, and everything else the prefab's.
+    try document.scene.replace(uuid, .{ .tag = entity.tag, .parent = entity.parent, .transform = entity.transform, .prefab = handle.prefab });
+    document.prefabs.forget(handle.prefab);
+    self.status.set("saved {s} as the prefab {s}", .{ if (entity.tag) |t| t.text() else "the entity", stem });
+}
+
+/// Read the registry again, in place — everything that holds the index holds a pointer to this field —
+/// so what was added, renamed or removed is listed now. The scenes and prefabs served from source are
+/// found through it at their next load.
+pub fn reloadRegistry(self: *Application) void {
+    const fresh = RegistryIndex.read(self.ctx.allocator, self.ctx.io);
+    self.registry_index.deinit();
+    self.registry_index = fresh;
+    self.registry_changed = self.findRegistryChange();
+}
+
+/// Once a second: the registry reread when its file changed — written by `asset-reg`, by hand, or by
+/// a checkout.
+fn watchRegistry(self: *Application) void {
+    self.registry_watch += 1;
+    if (self.registry_watch < 60) return;
+    self.registry_watch = 0;
+    const changed = self.findRegistryChange() orelse return;
+    if (self.registry_changed) |seen| if (seen.nanoseconds == changed.nanoseconds) return;
+    self.reloadRegistry();
+    self.status.set("the registry changed; reread", .{});
+}
+
+fn findRegistryChange(self: *Application) ?std.Io.Timestamp {
+    const stat = std.Io.Dir.cwd().statFile(self.ctx.io, options.registry_path, .{}) catch return null;
+    return stat.mtime;
 }
 
 /// Edit the scene at `path` — asking first while there are unsaved edits, unless that was `asked` —
@@ -217,6 +317,7 @@ pub fn onDeinit(self: *Application) void {
     // The references before the edits they are served through.
     self.owned.deinit();
     self.document.deinit();
+    self.sources.deinit();
     self.registry_index.deinit();
     self.clearConfirm();
     self.settings.deinit(self.ctx.allocator);
@@ -229,6 +330,7 @@ pub fn onDeinit(self: *Application) void {
 pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration) !application.Request {
     if (self.quit) return .quit;
     self.dt = engine.utils.time.seconds(time_step);
+    self.watchRegistry();
     // Here, between frames, because recreating the target waits for the device: see `applyResize`.
     self.view.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     self.play.applyResizes();
@@ -313,6 +415,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     }
     try menus.confirmDialog(self);
     try self.palette.show(self);
+    try self.naming.show(self);
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     self.play.showPanels(self.gui);
     try self.commands.runAsked(self);

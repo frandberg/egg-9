@@ -64,6 +64,8 @@ pub const Id = enum {
     lighting,
     brush,
     command_palette,
+    new_scene,
+    save_as_prefab,
     reset_layout,
     imgui_demo,
 };
@@ -139,6 +141,8 @@ pub fn spec(id: Id) Spec {
         .lighting => .{ .label = "Lighting", .icon = icons.lighting, .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
         .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .tooltip = "Paint the selected tilemap" },
         .command_palette => .{ .label = "Command palette", .icon = icons.palette, .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
+        .new_scene => .{ .label = "New scene", .icon = icons.scene, .edits = true, .tooltip = "Make a scene file, register it and open it" },
+        .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .tooltip = "Make the selected entity's components a prefab, registered, the entity its first instance" },
         .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
         .imgui_demo => .{ .label = "ImGui demo" },
     };
@@ -300,6 +304,8 @@ fn find(app: *Application, id: Id) State {
         .redo => .{ .enabled = document.history.canRedo(), .label = label },
         .cut, .copy, .duplicate, .delete, .frame_selection => .{ .enabled = selected, .label = label },
         .new_child, .rename => .{ .enabled = document.selection.count() == 1, .label = label },
+        // One entity, not already an instance: a prefab of a prefab is a nested one, not built.
+        .save_as_prefab => .{ .enabled = document.selection.count() == 1 and !document.scene.has(document.selection.primary.?, .prefab), .label = label },
         .unparent => .{ .enabled = hasParented(app), .label = label },
         .play => .{ .enabled = true, .label = if (playing) "Stop" else "Play", .checked = playing },
         .pause => .{ .enabled = playing, .label = if (app.play.paused) "Resume" else "Pause", .checked = app.play.paused },
@@ -314,7 +320,7 @@ fn find(app: *Application, id: Id) State {
         .lighting => .{ .enabled = true, .label = label, .checked = app.view.show_lighting },
         .brush => .{ .enabled = true, .label = label, .checked = app.view.brush.painting },
         .imgui_demo => .{ .enabled = true, .label = label, .checked = app.show_demo },
-        .save, .paste, .select_all, .new_entity, .command_palette, .reset_layout => .{ .enabled = true, .label = label },
+        .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .reset_layout => .{ .enabled = true, .label = label },
     };
 }
 
@@ -355,6 +361,11 @@ fn run(app: *Application, id: Id) !void {
         .lighting => app.view.show_lighting = !app.view.show_lighting,
         .brush => app.view.brush.painting = !app.view.brush.painting,
         .command_palette => app.palette.open = true,
+        .new_scene => app.naming.begin(.new_scene, ""),
+        .save_as_prefab => {
+            const tag = document.scene.get(document.selection.primary.?, .tag);
+            app.naming.begin(.prefab, if (tag) |t| t.text() else "");
+        },
         .reset_layout => app.reset_layout = true,
         .imgui_demo => app.show_demo = !app.show_demo,
     }

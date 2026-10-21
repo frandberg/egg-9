@@ -17,6 +17,7 @@ pub fn menuBar(self: *Application) !void {
     const commands = &self.commands;
     if (ig.beginMenu("File")) {
         defer ig.endMenu();
+        commands.menuItem(.new_scene);
         try sceneMenus(self);
         ig.separator();
         inline for (.{ .save, .revert }) |id| commands.menuItem(id);
@@ -27,7 +28,7 @@ pub fn menuBar(self: *Application) !void {
         ig.separator();
         inline for (.{ .cut, .copy, .paste, .duplicate, .delete }) |id| commands.menuItem(id);
         ig.separator();
-        inline for (.{ .new_entity, .unparent }) |id| commands.menuItem(id);
+        inline for (.{ .new_entity, .unparent, .save_as_prefab }) |id| commands.menuItem(id);
         ig.separator();
         inline for (.{ .select_all, .frame_selection }) |id| commands.menuItem(id);
         ig.separator();

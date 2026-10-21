@@ -20,6 +20,8 @@ test {
     _ = @import("play/ServedScene.zig");
     _ = @import("panels/Inspector.zig");
     _ = @import("assets/assets_overlay.zig");
+    _ = @import("assets/SourceAssets.zig");
+    _ = @import("assets/registering.zig");
     _ = @import("document/Document.zig");
     _ = @import("panels/AssetBrowser.zig");
     _ = @import("panels/Log.zig");

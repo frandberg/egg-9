@@ -188,7 +188,7 @@ fn drawRow(self: *Hierarchy, frame: *Frame, uuid: EntityUuid) !void {
         if (ig.isWindowAppearing() and !selected) try document.selection.set(allocator, uuid);
         inline for (.{ .new_child, .rename }) |id| frame.commands.menuItem(id);
         ig.separator();
-        inline for (.{ .duplicate, .delete, .unparent }) |id| frame.commands.menuItem(id);
+        inline for (.{ .duplicate, .delete, .unparent, .save_as_prefab }) |id| frame.commands.menuItem(id);
         ig.separator();
         inline for (.{ .copy, .paste, .frame_selection }) |id| frame.commands.menuItem(id);
     }

@@ -117,7 +117,7 @@ integration's rules.
   own resolution (`engine.scene.resolveInstances`, the same call a game's load makes), rebuilt each
   frame before the viewport draws, picks and outlines, never edited, never saved. One rule and one
   resolution, so the editor shows what the game will load. Prefabs are loaded once through the
-  editor's assets — the build's artifacts — and kept parsed in the engine's cache
+  editor's assets — from their source files (`assets/SourceAssets.zig`, below) — and kept parsed in the engine's cache
   (`engine.scene.Prefabs`); one that fails to load is logged once, and its instances drawn as their own
   components (`.keep_own`, where a game's load uses `.fail`).
   - **One resolution, where there were two — a merge.** The editor had its own (`instances.view` over
@@ -134,8 +134,14 @@ integration's rules.
     the prefab also has carries "Revert to prefab". Only while every selected entity is an instance of
     one prefab. "Add component" offers neither `prefab` — an instance is made by placing — nor what the
     prefab gives, which is "Override". The `prefab` field is a registry picker.
-  - **Not built:** saving a selection as a prefab (the editor would have to register it) and editing a
-    prefab with its instances following.
+  - **A selection is saved as a prefab** (Edit → Save as prefab, or the Hierarchy's menu): one
+    entity, not already an instance, named in a dialog (`ui/Naming.zig`). Its components but its tag,
+    parent and transform are written as `prefabs/<name>.json`, registered (`assets/registering.zig`),
+    and the entity made its first instance — those components dropped and the prefab named in their
+    place, so it looks the same and now follows the prefab; one undo step for the scene, though the
+    file and its registry entry stay. A name whose file is there is refused, never overwritten. Its
+    children stay children: a prefab of several entities is not built.
+  - **Not built:** editing a prefab with its instances following.
   - Checked by a probe — coin_1 drawn with the prefab's sprite and body while holding neither, the blue
     crate's own sprite kept, a dropped coin, an override then a revert, a duplicate keeping its prefab,
     play with the unsaved instances, a byte-stable save — and `instances.zig`'s tests, each inverted.
@@ -194,11 +200,32 @@ its registry at run time instead of the build's, and is a listed next step.
   - **Thumbnails are `Gui.drawSprite`** — upright and trimmed where they were (`src/imgui/CLAUDE.md`).
     They were drawn here first, with the rotation rule copied from the sprite shader; it is
     `Atlas.Sprite.pageCorners` now.
-  - **Names come from the registry (`assets/RegistryIndex.zig`)**, read once at startup from the source registry
-    (`editor_options.registry_path`, made absolute like the scene's). The manifest a build installs
-    maps uuids to files and knows no names. An asset added with `asset-reg` while the editor runs
-    appears at the next start, which is also when the build has made its artifact. No registry, no
-    names — a warning, and uuids where names would be.
+  - **Names come from the registry (`assets/RegistryIndex.zig`)**, read from the source registry
+    (`editor_options.registry_path`, made absolute like the scene's) at startup, after the editor
+    registers something, and whenever the file changes — its modification time looked at once a
+    second (`Application.watchRegistry`), so an asset added with `asset-reg` while the editor runs is
+    listed at once. Reread in place: everything holds a pointer to the one field. The manifest a build
+    installs maps uuids to files and knows no names. No registry, no names — a warning, and uuids
+    where names would be.
+  - **Scenes and prefabs are served from their source files (`assets/SourceAssets.zig`)**: an
+    `Assets` over the runtime's whose scene and prefab entries read the file the registry names, and
+    pass everything else on — what the document draws with and the game it plays loads through. A
+    scene's and a prefab's artifact is its source copied verbatim (`build/CLAUDE.md`), so reading the
+    source gives the same bytes without a build: a scene made new or a prefab just saved is drawn,
+    resolved and played at once. Textures, atlases and fonts are built — a page uploaded, a font baked
+    — and still come from the runtime's manager, so a new one is drawn after the next build. Loads are
+    counted here as the manager counts them; the routing is tested against a fake, each case
+    inverted. `engine.scene.Prefabs.forget` drops a prefab the editor has just written.
+  - **What the editor registers goes through the registry tool's one write path** (`registry_ops`,
+    `src/tools/asset_registry/CLAUDE.md`) — the same calls `asset-reg -- add` makes, built for the
+    app's target — so a name is checked and a uuid minted exactly as the command line does. A failure
+    is a sentence in the status line, never the end of the editor.
+  - **File → New scene** writes an empty `scenes/<name>.json` beside the registry's others,
+    registers it and opens it (asking first over unsaved edits); a file already there is refused.
+  - Checked by a probe: the flower saved as `probe_flower` became an instance with no sprite of its
+    own and drew the prefab's, served from source with no build; one undo gave it its sprite back,
+    clean; the same name again was refused; a new scene registered (two listed) and opened empty;
+    the level reopened; a save byte-identical. The probe's files and entries were removed after.
   - **Every string is copied out of the registry's bytes**, which are freed once parsed: `std.json`'s
     leaky parse leaves a string pointing into its input wherever it can. The names were copied and the
     source paths were not, which the tile brush's probe found — every tilemap's source read as
