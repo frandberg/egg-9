@@ -12,7 +12,7 @@ const SpriteRef = @import("SpriteRef.zig");
 const SpriteAnimation = @import("SpriteAnimation.zig");
 const Playback = @import("Playback.zig");
 
-const log = std.log.scoped(.sprite);
+const log = std.log.scoped(.engine);
 
 /// A sprite found in its atlas: the loaded atlas, and the sprite's rects in it.
 pub const LoadedSprite = struct {

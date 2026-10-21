@@ -11,7 +11,14 @@ const utils = @import("utils");
 const Loader = @import("device/Loader.zig");
 
 const assert = utils.assert;
-const log = std.log.scoped(.vulkan_backend);
+const log = std.log.scoped(.vulkan);
+
+/// How much the backend logs unless a program says otherwise: warnings and errors. Below them is a
+/// running commentary — the loader's layer callstack a line at a time, every device and swapchain made
+/// and destroyed — that drowned a program's own log. Every line the backend logs, the driver's
+/// included, is under the `vulkan` scope, so a program's root shows more with
+/// `.log_scope_levels = &.{.{ .scope = .vulkan, .level = .info }}` in its `std_options`.
+pub const default_log_scope_level: std.log.ScopeLevel = .{ .scope = .vulkan, .level = .warn };
 const rendering = core.rendering;
 
 const Wsi = @import("device/Wsi.zig");

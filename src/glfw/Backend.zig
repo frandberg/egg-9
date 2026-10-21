@@ -20,7 +20,7 @@ event_queue: EventQueue,
 /// Standard cursors are process-wide objects, not per-window, so one set serves every window.
 cursors: std.EnumArray(WindowSystem.CursorShape, ?*glfw.Cursor) = .initFill(null),
 
-const log = std.log.scoped(.glfw_backend);
+const log = std.log.scoped(.glfw);
 pub fn init(allocator: std.mem.Allocator) !Backend {
     try glfw.init();
     errdefer glfw.terminate();

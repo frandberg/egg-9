@@ -12,6 +12,7 @@ const integration = @import("platform/integration.zig");
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const GpuBackend = gpu_backend.GpuBackend;
+const log = std.log.scoped(.runtime);
 
 /// The program: `desc.app` run on `desc.platform`, each canvas it declared a window of `desc.windows`.
 /// Generic over the app as well as the platform, so it calls the app's methods directly
@@ -160,7 +161,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             // that is about to abort anyway.
             errdefer if (comptime config.hasGpu()) {
                 runtime.gpuBackend().waitIdle() catch |err| {
-                    std.log.err("failed to wait for gpu idle while unwinding runtime init: {}", .{err});
+                    log.err("failed to wait for gpu idle while unwinding runtime init: {}", .{err});
                 };
             };
 
@@ -172,7 +173,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
         pub fn deinit(self: *Self) void {
             if (config.gpu != null) {
                 self.gpuBackend().waitIdle() catch |err| {
-                    std.log.err("failed to wait for gpu idle during runtime shutdown: {}", .{err});
+                    log.err("failed to wait for gpu idle during runtime shutdown: {}", .{err});
                 };
             }
             self.deinitApplication();
@@ -232,7 +233,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             self.reload_watch += 1;
             if (self.reload_watch < steps_per_second) return;
             self.reload_watch = 0;
-            if (self.asset_manager.reloadIfChanged()) std.log.info("assets reloaded (revision {d})", .{self.asset_manager.revision});
+            if (self.asset_manager.reloadIfChanged()) log.info("assets reloaded (revision {d})", .{self.asset_manager.revision});
         }
 
         /// Every event reaches the app (`Hosted.feed`), its input cleared after the last step's update
@@ -244,7 +245,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             for (events) |event| {
                 if (comptime config.enablePresentation()) self.resizeSurfaces(event);
                 const hosted = self.hosted orelse continue;
-                hosted.feed(event) catch |err| std.log.err("application event failed: {}", .{err});
+                hosted.feed(event) catch |err| log.err("application event failed: {}", .{err});
                 if (event == .window_quit and declaration.on_close == .quit) self.quit_requested = true;
             }
         }
@@ -261,7 +262,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             for (self.windows.values[0..self.windows_made]) |made| {
                 if (!made.window.eql(resized.window)) continue;
                 self.gpuBackend().resizeSurface(made.surface, resized.size) catch |err| {
-                    std.log.err("resizing {f}: {t}", .{ made.surface, err });
+                    log.err("resizing {f}: {t}", .{ made.surface, err });
                 };
             }
         }
@@ -311,7 +312,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
         fn updateApplication(self: *Self, time_step: std.Io.Duration) void {
             const hosted = self.hosted orelse return;
             const request = hosted.tick(time_step) catch |err| {
-                std.log.err("application update failed: {}", .{err});
+                log.err("application update failed: {}", .{err});
                 return;
             };
             if (request == .quit) self.quit_requested = true;
@@ -321,7 +322,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             const hosted = self.hosted orelse return;
             const frame = try self.gpuBackend().beginRendering();
             hosted.render(frame) catch |err| {
-                std.log.err("application render failed: {}", .{err});
+                log.err("application render failed: {}", .{err});
             };
             try self.gpuBackend().endRendering();
         }

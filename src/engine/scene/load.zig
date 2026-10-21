@@ -14,7 +14,7 @@ const tags = @import("tags.zig");
 const hierarchy = @import("hierarchy.zig");
 const Hierarchy = hierarchy.Hierarchy;
 
-const log = std.log.scoped(.scene);
+const log = std.log.scoped(.engine);
 
 /// Load the scene `handle` and make each prefab instance in it whole (`resolveInstances`), loading
 /// each prefab it names once. What an app builds its live world from: entities as complete as if every

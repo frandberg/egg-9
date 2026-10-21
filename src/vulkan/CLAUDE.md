@@ -189,6 +189,19 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowsLinux`,
   which bundles no Vulkan library at all. `utils.DynamicLibrary` exists because Zig 0.16 dropped
   Windows from `std.DynLib`; it delegates to std everywhere else.
+- **The backend logs warnings and errors by default** (`default_log_scope_level`, which the runtime's
+  root appends to the program's `std_options`). Below them is a running commentary — the loader's
+  layer callstack a line at a time, every device and swapchain made and destroyed — 26 lines in a
+  three-second sandbox run, a program's own log lost among them. A program shows them with a
+  `log_scope_levels` entry for `vulkan` (the root `CLAUDE.md`'s logging bullet).
+  - **Every line is under `vulkan`**, the driver's through the debug messenger included; it was a
+    scope per file, ten of them.
+  - **The messenger asks the driver for what the log would show** (`findLeastLogged`, from
+    `std.log.logEnabled`; `findMessageSeverities`, errors always), so what the level filters out is
+    never sent. The mapping's test fails with info always asked for, or errors dropped. A test root
+    keeps Zig's defaults, so the harness's messenger still reports every validation error.
+  - Checked on the installed sandbox: nothing at the default; the 26 lines again with `vulkan` at
+    `info`; none with only the global level raised to `debug`.
 - **The backend is tested against a real device, headless — `zig build test-gpu`.** The root
   `CLAUDE.md`'s `### Testing` holds the tiers; these are the facts that make this module's half work,
   each of which looked like a blocker:

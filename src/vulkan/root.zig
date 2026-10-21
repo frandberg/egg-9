@@ -1,5 +1,6 @@
 const backend = @import("backend.zig");
 pub const Backend = backend.Backend;
+pub const default_log_scope_level = backend.default_log_scope_level;
 pub const Loader = @import("device/Loader.zig");
 /// What a window system presenting through this backend supplies: see `Wsi.zig`.
 pub const Wsi = @import("device/Wsi.zig");

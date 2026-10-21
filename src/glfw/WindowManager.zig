@@ -12,7 +12,7 @@ const WindowSystem = core.WindowSystem;
 const WindowSpec = WindowSystem.WindowSpec;
 const WindowHandle = WindowSystem.WindowHandle;
 
-const log = std.log.scoped(.glfw_window_manager);
+const log = std.log.scoped(.glfw);
 
 const HandleToWindowMap = std.array_hash_map.Auto(WindowHandle, *glfw.Window);
 const WindowToHandleMap = std.array_hash_map.Auto(*glfw.Window, WindowHandle);

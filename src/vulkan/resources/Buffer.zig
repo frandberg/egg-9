@@ -11,7 +11,7 @@ const Gpu = core.Gpu;
 const Buffer = @This();
 
 const assert = utils.assert;
-const log = std.log.scoped(.vk_buffer);
+const log = std.log.scoped(.vulkan);
 
 handle: vk.Buffer,
 allocation: vma.Allocation,

@@ -101,7 +101,7 @@ surface.
   tables (index assignment and reuse, a full table, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
   limit query, texture uploads (a mip chain in one write, staging offsets aligned, a chain the texture
-  cannot hold refused), the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
+  cannot hold refused), the frame-scoped-write rejections, validation-clean offscreen frames, and the driver asked for the messages the log shows. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
   static and a moving world, `World.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
@@ -629,6 +629,24 @@ made, and add a line here with it.
   in step behind the app's back — is what this keeps out (`src/engine/CLAUDE.md`, `scene/`).
 - **An app's step is `application.hertz(60)`**, never `fromSeconds(1 / 60)`, which is `0` — a trap
   the runtime fell into once (`src/application/CLAUDE.md`).
+- **A module logs under one scope, named for it** — `vulkan`, `glfw`, `runtime`, `engine`, `core`,
+  `utils`, `editor`. A program's own lines use the default scope (the sandbox's game); lines relayed
+  from elsewhere are scoped by their source (the editor's `build` and `game`). A scope is what a
+  program filters by, and a program tunes modules — "quiet the GPU backend" — not files.
+  - **A cleanup.** The Vulkan backend had a scope per file, ten under two prefixes, GLFW one per file,
+    the engine one per system (`sprite`, `text`, `scene`), `core` and `utils` a file's name each, and
+    the runtime and its asset manager none at all — the default scope, so nothing could tune them and
+    their lines printed with no origin. A scope per file leaves the next file's lines out of whatever
+    level was set; the engine's warnings are all about authored data and each names its subject
+    ("atlas … has no sprite named", "scene …:"), so splitting them bought nothing.
+  - **Levels are `std.log`'s, set in the program's root** — `std_options.log_level` for everything,
+    `log_scope_levels` per module — which the runtime forwards from the app's root (`src/runtime/CLAUDE.md`).
+    No module has a logging option of its own: an engine option was added for the Vulkan backend's
+    and reverted, since a Zig program already knows where its levels live.
+  - **The Vulkan backend defaults to `warn`** (`src/vulkan/CLAUDE.md`), listed after the app's own
+    scope levels, so `.log_scope_levels = &.{.{ .scope = .vulkan, .level = .info }}` shows more.
+    **Raising the global `log_level` alone does not**: a scope's entry beats it, so the scope must be
+    named. Both checked on the installed sandbox.
 
 Architecture decisions worth preserving across refactors are recorded in the `CLAUDE.md` **beside
 the thing they constrain** — the rationale bullets in each module's own file are that record, and

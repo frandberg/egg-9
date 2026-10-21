@@ -14,7 +14,7 @@ const scene = @import("scene.zig");
 
 const Entity = scene.Scene.Entity;
 const PrefabHandle = asset.PrefabHandle;
-const log = std.log.scoped(.scene);
+const log = std.log.scoped(.engine);
 
 const Prefabs = @This();
 

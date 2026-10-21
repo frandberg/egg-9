@@ -2,7 +2,7 @@ const std = @import("std");
 const vk = @import("vulkan");
 const core = @import("core");
 
-const log = std.log.scoped(.vulkan_format);
+const log = std.log.scoped(.vulkan);
 pub const Format = core.Gpu.Format;
 const VertexDataType = core.Gpu.Pipeline.VertexDataType;
 

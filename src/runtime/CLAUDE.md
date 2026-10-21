@@ -15,6 +15,10 @@ the runtime hands to an app.
     executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
     root, so without the forward no app could see its own log. The editor's log panel is the reason.
     A `logFn` has no context argument, so whatever it feeds is global by necessity.
+  - **And it appends the GPU backends' default levels** (`platform/gpu_backend.zig`'s
+    `default_log_scope_levels`: Vulkan at `warn`) after the app's own `log_scope_levels`, so an app
+    naming a backend's scope wins — `std.log` takes the first match. A per-scope level is a root's to
+    set, like a `logFn`. The runtime's own lines are under `runtime`, its asset manager's included.
 - `runtime.zig` defines `Runtime(comptime desc: application.Desc)`, specialised on the app and its
   platform (`desc.app`, `desc.platform`; `application.validateDesc` checks both and the windows), which
   owns the fixed-timestep main loop: poll events → update → render → submit → present, gated at

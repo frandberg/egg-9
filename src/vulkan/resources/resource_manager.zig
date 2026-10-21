@@ -21,7 +21,7 @@ const format = @import("format.zig");
 const utils = @import("utils");
 
 const assert = utils.assert;
-const log = std.log.scoped(.vulkan_resource_manager);
+const log = std.log.scoped(.vulkan);
 /// Owns the lifetime of every GPU resource behind an engine handle.
 ///
 /// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) only because three of its maps hold

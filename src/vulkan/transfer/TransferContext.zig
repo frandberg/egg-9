@@ -10,7 +10,7 @@ const Texture = @import("../resources/Texture.zig");
 const core = @import("core");
 
 const Gpu = core.Gpu;
-const log = std.log.scoped(.vk_transfer);
+const log = std.log.scoped(.vulkan);
 
 const max_batches_in_flight = 4;
 

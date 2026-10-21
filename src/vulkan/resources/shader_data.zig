@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const log = std.log.scoped(.vk_shader_data);
+const log = std.log.scoped(.vulkan);
 const vk = @import("vulkan");
 const core = @import("core");
 

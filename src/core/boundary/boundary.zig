@@ -15,7 +15,7 @@
 
 const std = @import("std");
 
-const log = std.log.scoped(.boundary);
+const log = std.log.scoped(.core);
 
 /// An error value as a binary numbers it.
 pub const Value = @TypeOf(@intFromError(@as(anyerror, error.Unexpected)));

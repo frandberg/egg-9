@@ -72,7 +72,7 @@ const SelectedPhysicalDevice = struct {
 
 const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
-const log = std.log.scoped(.vulkan_context);
+const log = std.log.scoped(.vulkan);
 
 pub fn Core(comptime gpu_config: GpuConfig) type {
     const cfg = gpu_config.backend.vulkan;
@@ -403,14 +403,11 @@ fn requirementsFromConfig(gpu_config: GpuConfig) DeviceRequirements {
     };
 }
 
+/// Asks the driver for the messages the log would show and no others: the program's level for the
+/// `vulkan` scope (`std_options`), so what it filters out is never sent.
 fn createDebugMessenger(instance: Instance, vk_allocator: ?*const vk.AllocationCallbacks) !vk.DebugUtilsMessengerEXT {
     const create_info: vk.DebugUtilsMessengerCreateInfoEXT = .{
-        .message_severity = .{
-            //.verbose_ext = true,
-            .info_ext = true,
-            .warning_ext = true,
-            .error_ext = true,
-        },
+        .message_severity = findMessageSeverities(comptime findLeastLogged()),
         .message_type = .{
             .general_ext = true,
             .validation_ext = true,
@@ -423,7 +420,35 @@ fn createDebugMessenger(instance: Instance, vk_allocator: ?*const vk.AllocationC
     return instance.createDebugUtilsMessengerEXT(&create_info, vk_allocator);
 }
 
-const vk_log = std.log.scoped(.vulkan);
+/// The least severe level the log shows for the backend's scope.
+fn findLeastLogged() std.log.Level {
+    inline for ([_]std.log.Level{ .debug, .info, .warn }) |level| {
+        if (std.log.logEnabled(level, .vulkan)) return level;
+    }
+    return .err;
+}
+
+/// The messenger's severities a log showing `least` and above shows: each is logged at the level beside
+/// it (`debugUtilsMessengerCallback`), verbose as `debug`. Errors always.
+fn findMessageSeverities(least: std.log.Level) vk.DebugUtilsMessageSeverityFlagsEXT {
+    const shown = @backingInt(least);
+    return .{
+        .verbose_ext = shown >= @backingInt(std.log.Level.debug),
+        .info_ext = shown >= @backingInt(std.log.Level.info),
+        .warning_ext = shown >= @backingInt(std.log.Level.warn),
+        .error_ext = true,
+    };
+}
+
+test "the driver is asked for its messages at the log's level and above, never fewer than its errors" {
+    const warn = findMessageSeverities(.warn);
+    try std.testing.expect(warn.error_ext and warn.warning_ext and !warn.info_ext and !warn.verbose_ext);
+    const err = findMessageSeverities(.err);
+    try std.testing.expect(err.error_ext and !err.warning_ext);
+    const debug = findMessageSeverities(.debug);
+    try std.testing.expect(debug.error_ext and debug.warning_ext and debug.info_ext and debug.verbose_ext);
+}
+
 fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, msg_type: vk.DebugUtilsMessageTypeFlagsEXT, callback_data: ?*const vk.DebugUtilsMessengerCallbackDataEXT, _: ?*anyopaque) callconv(.c) vk.Bool32 {
     const type_str = if (msg_type.general_ext)
         "general"
@@ -441,13 +466,13 @@ fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, m
     const fmt_string = "[{s}]. Message:\n  {s}\n";
 
     if (severity.error_ext) {
-        vk_log.err(fmt_string, .{ type_str, message });
+        log.err(fmt_string, .{ type_str, message });
     } else if (severity.warning_ext) {
-        vk_log.warn(fmt_string, .{ type_str, message });
+        log.warn(fmt_string, .{ type_str, message });
     } else if (severity.info_ext) {
-        vk_log.info(fmt_string, .{ type_str, message });
+        log.info(fmt_string, .{ type_str, message });
     } else if (severity.verbose_ext) {
-        vk_log.debug(fmt_string, .{ type_str, message });
+        log.debug(fmt_string, .{ type_str, message });
     }
     return .false;
 }

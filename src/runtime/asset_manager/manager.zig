@@ -26,6 +26,7 @@ const ImageLoader = @import("image_loader.zig");
 const mipmaps = @import("mipmaps.zig");
 
 const Config = @import("config").Config;
+const log = std.log.scoped(.runtime);
 
 /// The resource an asset became. Access returns these directly, so nothing on the read path has to
 /// consult the manifest.
@@ -153,7 +154,7 @@ pub fn Manager(comptime config: Config) type {
             var manifest_arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer manifest_arena.deinit();
             const manifest = readManifest(io, manifest_arena.allocator(), manifest_path) catch |err| {
-                std.log.err("asset manifest '{s}': {t}", .{ manifest_path, err });
+                log.err("asset manifest '{s}': {t}", .{ manifest_path, err });
                 return err;
             };
 
@@ -364,13 +365,13 @@ pub fn Manager(comptime config: Config) type {
             defer self.allocator.free(layout_path);
 
             const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), max_atlas_layout_bytes) catch |err| {
-                std.log.err("atlas layout '{s}': {t}", .{ layout_path, err });
+                log.err("atlas layout '{s}': {t}", .{ layout_path, err });
                 return error.AtlasLayoutUnreadable;
             };
 
             const layout = try arena.allocator().create(asset.AtlasLayout);
             layout.* = asset.AtlasLayout.parse(arena.allocator(), bytes) catch |err| {
-                std.log.err("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
+                log.err("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
                 return error.AtlasLayoutInvalid;
             };
 
@@ -393,7 +394,7 @@ pub fn Manager(comptime config: Config) type {
                 const normals = try self.loadImageAsTexture(normal_artifact_path, .{ .color = .linear }, mips);
                 if (!normals.size.eql(page.size)) {
                     self.gpu.destroyTexture(normals.handle);
-                    std.log.err("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ layout_path, normals.size.width, normals.size.height, page.size.width, page.size.height });
+                    log.err("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ layout_path, normals.size.width, normals.size.height, page.size.width, page.size.height });
                     return error.NormalPageSizeMismatch;
                 }
                 break :loaded normals;
@@ -442,13 +443,13 @@ pub fn Manager(comptime config: Config) type {
             const layout_path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(layout_path);
             const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), max_atlas_layout_bytes) catch |err| {
-                std.log.err("font layout '{s}': {t}", .{ layout_path, err });
+                log.err("font layout '{s}': {t}", .{ layout_path, err });
                 return error.FontLayoutUnreadable;
             };
             const layout = try arena.allocator().create(asset.FontLayout);
             // The baker wrote it through the same format; this catches an artifact edited behind its back.
             layout.* = asset.FontLayout.parse(arena.allocator(), bytes) catch |err| {
-                std.log.err("font layout '{s}' is malformed: {t}", .{ layout_path, err });
+                log.err("font layout '{s}' is malformed: {t}", .{ layout_path, err });
                 return error.FontLayoutInvalid;
             };
 
@@ -598,7 +599,7 @@ pub fn Manager(comptime config: Config) type {
             const path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(path);
             return std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, max_scene_bytes) catch |err| {
-                std.log.err("{t} '{s}': {t}", .{ std.meta.activeTag(asset_handle), path, err });
+                log.err("{t} '{s}': {t}", .{ std.meta.activeTag(asset_handle), path, err });
                 return err;
             };
         }
@@ -616,12 +617,12 @@ pub fn Manager(comptime config: Config) type {
             var arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer arena.deinit();
             const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
-                std.log.err("tilemap '{s}': {t}", .{ path, err });
+                log.err("tilemap '{s}': {t}", .{ path, err });
                 return err;
             };
             // The build validated it already; this catches an artifact edited behind the build's back.
             const parsed = asset.Tilemap.parse(arena.allocator(), bytes) catch |err| {
-                std.log.err("tilemap '{s}' is malformed: {t}", .{ path, err });
+                log.err("tilemap '{s}' is malformed: {t}", .{ path, err });
                 return error.TilemapInvalid;
             };
             const map = try self.allocator.create(asset.Tilemap);
@@ -680,7 +681,7 @@ pub fn Manager(comptime config: Config) type {
             const fresh = fresh: {
                 errdefer fresh_arena.deinit();
                 const fresh = readManifest(self.io, fresh_arena.allocator(), self.manifest_path) catch |err| {
-                    std.log.warn("asset manifest '{s}': {t}; kept what is loaded", .{ self.manifest_path, err });
+                    log.warn("asset manifest '{s}': {t}; kept what is loaded", .{ self.manifest_path, err });
                     return err;
                 };
                 var entries = self.loaded.iterator();
@@ -688,7 +689,7 @@ pub fn Manager(comptime config: Config) type {
                     const handle = loaded.key_ptr.*;
                     const old = self.manifest.get(handle) orelse continue;
                     const new = fresh.get(handle) orelse {
-                        std.log.warn("a loaded {t} is no longer in the manifest; kept as it was", .{std.meta.activeTag(handle)});
+                        log.warn("a loaded {t} is no longer in the manifest; kept as it was", .{std.meta.activeTag(handle)});
                         continue;
                     };
                     if (!try self.isUnchanged(old, new, loaded.value_ptr.resource)) try changed.append(self.allocator, handle);
@@ -704,7 +705,7 @@ pub fn Manager(comptime config: Config) type {
             var reloaded: usize = 0;
             for (changed.items) |handle| {
                 const resource = self.read(handle) catch |err| {
-                    std.log.err("reloading a {t}: {t}; kept as it was", .{ std.meta.activeTag(handle), err });
+                    log.err("reloading a {t}: {t}; kept as it was", .{ std.meta.activeTag(handle), err });
                     continue;
                 };
                 self.replace(handle, resource);

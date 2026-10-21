@@ -12,7 +12,7 @@ const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const Text = @import("Text.zig");
 const layout = @import("layout.zig");
 
-const log = std.log.scoped(.text);
+const log = std.log.scoped(.engine);
 
 /// Where and how a string is written.
 pub const Placement = struct {

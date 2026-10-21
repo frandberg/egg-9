@@ -9,7 +9,7 @@
 
 const std = @import("std");
 
-const log = std.log.scoped(.slot_map);
+const log = std.log.scoped(.utils);
 
 /// How a `SlotMap(tag, …)`'s values are referred to: a slot, and the generation of it the handle was
 /// issued for.
