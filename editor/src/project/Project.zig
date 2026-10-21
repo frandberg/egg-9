@@ -31,6 +31,26 @@ game: Process = .{ .source = .game },
 then: Then = .nothing,
 /// The project made last, opened in an editor of its own: its directory, owned.
 opened: ?[]u8 = null,
+/// `paths.install_prefix`, when it was found rather than built in.
+owned_prefix: ?[]u8 = null,
+
+/// The project as this editor was built for it, building into the prefix the editor was installed into.
+pub fn init(allocator: std.mem.Allocator, io: std.Io) Project {
+    const fallback = options.build_root ++ "/zig-out";
+    if (!options.installed_by_default) return .{ .paths = .built(fallback) };
+    // `<prefix>/bin/<editor>`, as a default install lays it out.
+    const prefix = findPrefix(allocator, io) catch |err| {
+        log.warn("cannot find where the editor is installed ({t}); building into {s}", .{ err, fallback });
+        return .{ .paths = .built(fallback) };
+    };
+    return .{ .paths = .built(prefix), .owned_prefix = prefix };
+}
+
+fn findPrefix(allocator: std.mem.Allocator, io: std.Io) ![]u8 {
+    const bin = try std.process.executableDirPathAlloc(io, allocator);
+    defer allocator.free(bin);
+    return allocator.dupe(u8, std.fs.path.dirname(bin) orelse return error.FileNotFound);
+}
 
 /// Where the project and its tools are, absolute.
 pub const Paths = struct {
@@ -38,11 +58,16 @@ pub const Paths = struct {
     name: [:0]const u8,
     /// Where `zig build` runs: the project's own directory, or the repository holding it.
     build_root: [:0]const u8,
-    /// Where the editor's builds install: the build root's own `zig-out`, whatever prefix built the
-    /// editor, which a build script cannot know.
-    install_prefix: [:0]const u8,
+    /// Where the editor's builds install: where the editor itself was installed, found from its own
+    /// executable — a build script cannot know the prefix in Zig 0.17 — or, for an editor installed
+    /// packaged, the build root's own `zig-out`.
+    install_prefix: []const u8,
     /// The step installing the game alone, with its assets.
     game_install_step: [:0]const u8,
+    /// The step installing the editor's own assets alone, for a default install: run with every build,
+    /// so the editor reloads what the build changed (`Declaration.reload_assets`). `null` for a
+    /// packaged editor, whose assets are inside it.
+    editor_assets_step: ?[:0]const u8,
     /// The game's executable, from the install prefix.
     game_executable: [:0]const u8,
     /// egg-9's root, where `zig build new-project` runs.
@@ -50,16 +75,19 @@ pub const Paths = struct {
     /// The `zig` that built the editor.
     zig: [:0]const u8,
 
-    /// What this build of the editor was told.
-    pub const built: Paths = .{
-        .name = options.project_name,
-        .build_root = options.build_root,
-        .install_prefix = options.build_root ++ "/zig-out",
-        .game_install_step = options.game_install_step,
-        .game_executable = options.game_executable,
-        .engine_root = options.engine_root,
-        .zig = options.zig_exe,
-    };
+    /// What this build of the editor was told, installed into `install_prefix`.
+    fn built(install_prefix: []const u8) Paths {
+        return .{
+            .name = options.project_name,
+            .build_root = options.build_root,
+            .install_prefix = install_prefix,
+            .game_install_step = options.game_install_step,
+            .editor_assets_step = if (options.installed_by_default) "install-Editor-assets" else null,
+            .game_executable = options.game_executable,
+            .engine_root = options.engine_root,
+            .zig = options.zig_exe,
+        };
+    }
 };
 
 /// What a build is for: what to do once it succeeds.
@@ -91,6 +119,7 @@ pub fn deinit(self: *Project, allocator: std.mem.Allocator) void {
     freeThen(allocator, self.then);
     self.then = .nothing;
     if (self.opened) |folder| allocator.free(folder);
+    if (self.owned_prefix) |prefix| allocator.free(prefix);
 }
 
 fn freeThen(allocator: std.mem.Allocator, then: Then) void {
@@ -250,11 +279,17 @@ fn projectEditorCommand(paths: Paths, argv: *[8][]const u8, prefix: []const u8) 
     return argv[0..5];
 }
 
-/// `zig build install-<name> --prefix <prefix>`: the game and its assets, where the editor's build put
-/// them.
+/// `zig build install-<name> install-Editor-assets --prefix <prefix>`: the game and its assets, and the
+/// editor's own assets, where the editor was installed.
 fn buildCommand(paths: Paths, argv: *[8][]const u8) []const []const u8 {
-    argv[0..5].* = .{ paths.zig, "build", paths.game_install_step, "--prefix", paths.install_prefix };
-    return argv[0..5];
+    argv[0..3].* = .{ paths.zig, "build", paths.game_install_step };
+    var count: usize = 3;
+    if (paths.editor_assets_step) |step| {
+        argv[count] = step;
+        count += 1;
+    }
+    argv[count..][0..2].* = .{ "--prefix", paths.install_prefix };
+    return argv[0 .. count + 2];
 }
 
 /// `zig build export --prefix <folder> -Dexport-kind=<kind>`.
@@ -276,6 +311,7 @@ const test_paths: Paths = .{
     .build_root = "/p",
     .install_prefix = "/p/zig-out",
     .game_install_step = "install-Game",
+    .editor_assets_step = "install-Editor-assets",
     .game_executable = "bin/Game",
     .engine_root = "/e",
     .zig = "/z/zig",
@@ -286,9 +322,12 @@ fn expectArgv(expected: []const []const u8, actual: []const []const u8) !void {
     for (expected, actual) |a, b| try std.testing.expectEqualStrings(a, b);
 }
 
-test "a build is the game's install step, into the build root's zig-out" {
+test "a build is the game's install step and the editor's assets, into the editor's prefix" {
     var argv: [8][]const u8 = undefined;
-    try expectArgv(&.{ "/z/zig", "build", "install-Game", "--prefix", "/p/zig-out" }, buildCommand(test_paths, &argv));
+    try expectArgv(&.{ "/z/zig", "build", "install-Game", "install-Editor-assets", "--prefix", "/p/zig-out" }, buildCommand(test_paths, &argv));
+    var packaged = test_paths;
+    packaged.editor_assets_step = null;
+    try expectArgv(&.{ "/z/zig", "build", "install-Game", "--prefix", "/p/zig-out" }, buildCommand(packaged, &argv));
 }
 
 test "an export names its folder and its kind" {

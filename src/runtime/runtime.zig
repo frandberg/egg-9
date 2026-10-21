@@ -58,6 +58,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// be closed after it.
         gpu_bootstrap: if (config.hasGpu()) gpu_backend.Bootstrap else void,
         asset_manager: AssetManager(config),
+        /// Steps since the manifest was last looked at, for an app that declared `reload_assets`.
+        reload_watch: u32 = 0,
         /// Each canvas the app declared: a window, and the surface made for it — the canvas the app is
         /// handed, and the pairing that keeps the surface its window's size. Where the app's canvases
         /// point, so it never moves while the app runs.
@@ -199,6 +201,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 if (config.window_system != null) {
                     self.processEvents();
                 }
+                if (comptime declaration.reload_assets) self.watchAssets();
                 self.updateApplication(declaration.time_step);
                 if (comptime draws) try self.renderApplication();
                 if (config.gpu != null) {
@@ -218,6 +221,18 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
                 try frame_end_time.wait(self.io);
             }
+        }
+
+        /// About once a second, for an app that declared `reload_assets`: assets a build changed are
+        /// read again (`Manager.reloadIfChanged`), before the update that may see the revision move.
+        /// Polled rather than watched: a stat a second costs nothing, and file watching is a platform
+        /// integration of its own on each of three platforms.
+        fn watchAssets(self: *Self) void {
+            const steps_per_second = comptime @max(1, @divTrunc(std.time.ns_per_s, declaration.time_step.toNanoseconds()));
+            self.reload_watch += 1;
+            if (self.reload_watch < steps_per_second) return;
+            self.reload_watch = 0;
+            if (self.asset_manager.reloadIfChanged()) std.log.info("assets reloaded (revision {d})", .{self.asset_manager.revision});
         }
 
         /// Every event reaches the app (`Hosted.feed`), its input cleared after the last step's update
@@ -351,7 +366,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
 /// An app with no canvases and no device: what a headless program runs.
 const Headless = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
     pub fn onInit(_: *Headless, _: application.Context(declaration)) !void {}
     pub fn onDeinit(_: *Headless) void {}
     pub fn onUpdate(_: *Headless, _: core.Input, _: std.Io.Duration) !application.Request {

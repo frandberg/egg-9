@@ -57,6 +57,9 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Bui
     // with the `zig` that built it — the build a terminal there would run. egg-9's root for its
     // generator. Not the install prefix, which a build script cannot know in Zig 0.17 (`--prefix` is
     // the make phase's): the editor's builds install into the root's own `zig-out`.
+    // A default install finds its prefix from its own executable, and reinstalls its own assets with
+    // every build; a packaged one has them inside it.
+    editor_options.addOption(bool, "installed_by_default", installation_kind == .default);
     editor_options.addOption([:0]const u8, "build_root", b.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "game_install_step", b.allocator.dupeSentinel(u8, project.game_install_step, 0) catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "game_executable", b.allocator.dupeSentinel(u8, project.game_executable, 0) catch @panic("OOM"));

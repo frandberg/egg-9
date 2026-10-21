@@ -162,6 +162,14 @@ Key pieces:
     validated it, where a scene's belongs to `engine`. Headless like scenes. The tileset atlas it
     names is *not* loaded with it — whoever draws the tilemap loads that through an `AssetSet`, which
     owns the atlas's lifetime.
+  - **`revision()` says when what is loaded was replaced** — a reload after a build, which only an
+    app declaring `reload_assets` gets (`src/application/CLAUDE.md`). What an accessor hands out — a
+    texture's handle, an atlas's layout, a scene's bytes — is valid until it moves; a tilemap's
+    pointer is kept through a reload, its contents replaced, as the editor's tile overlay keeps one.
+    A number rather than a callback: the app already resolves per use, so it needs only to know when
+    whatever it built from an asset (quads, parsed prefabs) must be built again, and a callback would
+    fire from inside the runtime's loop in the middle of nothing the app controls. The editor's
+    overlays forward it like any entry (`assets_overlay`, which now forwards entries taking no handle).
   - **A loaded asset is immutable — a reversal.** `AssetEdits.replaceTilemap` used to swap a loaded
     map's cells in place, for the editor's tile brush: an interface in `core`, an implementation in the
     runtime's manager, a `RuntimeContext.assetEdits()` accessor and a sync step in the editor, so that a
@@ -172,8 +180,8 @@ Key pieces:
     hands its game, and its own drawing, an `Assets` over the runtime's that answers the maps it is
     painting from its own edits and forwards everything else, loads and unloads included
     (`editor/src/document/TileEdits.zig`). That second implementation is also what keeps `Assets` an
-    interface. A hot reload is the manager reloading its own files, which needs no app interface
-    either.
+    interface. A reload is not a mutation through the interface either: the manager reads its own
+    files again, and an app that asked for it sees `revision` move.
   - Loads are **kind-typed** (`loadTexture`, not `load(Handle)`), so a load names what it returns and
     takes the handle of its own kind. They were kind-typed also so the GPU gate could be a
     `@compileError`; that gate is a named error now (above).

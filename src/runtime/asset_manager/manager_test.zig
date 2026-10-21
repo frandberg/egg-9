@@ -175,3 +175,69 @@ test "two owners of one asset: it outlives the first to unload and goes with the
     manager.unload(.{ .tilemap = ground });
     try testing.expectEqual(null, manager.tilemap(ground));
 }
+
+test "a reload reads again what a build changed, in place and its count kept, and leaves the rest" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena, &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    try manager.loadScene(demo);
+    try manager.loadScene(demo);
+    try manager.loadTilemap(ground);
+    try manager.loadPrefab(coin);
+    const map = manager.tilemap(ground).?;
+    const prefab = manager.prefabBytes(coin).?.ptr;
+
+    // The same manifest: nothing to read again, and the revision stays.
+    try testing.expectEqual(0, try manager.reloadChanged());
+    try testing.expectEqual(0, manager.revision);
+
+    // A build moved every artifact, and changed two of them.
+    const scene =
+        \\{"format":"egg9.scene","version":2,"entities":[]}
+    ;
+    const tilemap =
+        \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":3,"height":1,
+        \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0,1]}
+    ;
+    try fixtures.rebuildArtifactRoot(arena, &tmp, scene, tilemap);
+    try testing.expectEqual(2, try manager.reloadChanged());
+    try testing.expectEqual(1, manager.revision);
+    try testing.expectEqualStrings(scene, manager.sceneBytes(demo).?);
+    // The map where it was, holding the new cells.
+    try testing.expectEqual(map, manager.tilemap(ground).?);
+    try testing.expectEqual(3, map.width);
+    // Moved but the same bytes: not read again.
+    try testing.expectEqual(prefab, manager.prefabBytes(coin).?.ptr);
+
+    // Both of the scene's references survived the reload.
+    manager.unload(.{ .scene = demo });
+    try testing.expect(manager.sceneBytes(demo) != null);
+    manager.unload(.{ .scene = demo });
+    try testing.expectEqual(null, manager.sceneBytes(demo));
+    manager.unload(.{ .tilemap = ground });
+    manager.unload(.{ .prefab = coin });
+}
+
+test "a manifest that cannot be read leaves everything loaded as it was" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    try manager.loadScene(demo);
+    defer manager.unload(.{ .scene = demo });
+
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = asset.manifest_file_name, .data = "{ half written" });
+    try testing.expectError(error.AssetManifestInvalid, manager.reloadChanged());
+    try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
+    try testing.expectEqual(0, manager.revision);
+}

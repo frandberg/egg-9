@@ -31,22 +31,40 @@ pub fn fake(comptime Answers: type) Assets.VTab {
 
 fn unexpected(comptime name: []const u8) @FieldType(Assets.VTab, name) {
     const info = @typeInfo(@typeInfo(@FieldType(Assets.VTab, name)).pointer.child).@"fn";
-    return &struct {
-        fn call(_: *anyopaque, _: info.param_types[1].?) info.return_type.? {
-            unreachable;
-        }
-    }.call;
+    return switch (info.param_types.len) {
+        1 => &struct {
+            fn call(_: *anyopaque) info.return_type.? {
+                unreachable;
+            }
+        }.call,
+        2 => &struct {
+            fn call(_: *anyopaque, _: info.param_types[1].?) info.return_type.? {
+                unreachable;
+            }
+        }.call,
+        else => @compileError("assets_overlay: VTab." ++ name ++ " takes neither (ctx) nor (ctx, handle)"),
+    };
 }
 
-/// `VTab.<name>`, passed through to `@field(self, inner)` — every entry takes the context and one handle.
+/// `VTab.<name>`, passed through to `@field(self, inner)` — every entry takes the context, and one handle
+/// or nothing.
 fn forward(comptime Self: type, comptime inner: []const u8, comptime name: []const u8) @FieldType(Assets.VTab, name) {
     const info = @typeInfo(@typeInfo(@FieldType(Assets.VTab, name)).pointer.child).@"fn";
-    if (info.param_types.len != 2) @compileError("assets_overlay: VTab." ++ name ++ " no longer takes (ctx, handle)");
-    return &struct {
-        fn call(ctx: *anyopaque, handle: info.param_types[1].?) info.return_type.? {
-            const self: *Self = @ptrCast(@alignCast(ctx));
-            const target: Assets = @field(self, inner);
-            return @field(target.vtab, name)(target.ctx, handle);
-        }
-    }.call;
+    return switch (info.param_types.len) {
+        1 => &struct {
+            fn call(ctx: *anyopaque) info.return_type.? {
+                const self: *Self = @ptrCast(@alignCast(ctx));
+                const target: Assets = @field(self, inner);
+                return @field(target.vtab, name)(target.ctx);
+            }
+        }.call,
+        2 => &struct {
+            fn call(ctx: *anyopaque, handle: info.param_types[1].?) info.return_type.? {
+                const self: *Self = @ptrCast(@alignCast(ctx));
+                const target: Assets = @field(self, inner);
+                return @field(target.vtab, name)(target.ctx, handle);
+            }
+        }.call,
+        else => @compileError("assets_overlay: VTab." ++ name ++ " takes neither (ctx) nor (ctx, handle)"),
+    };
 }

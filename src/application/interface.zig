@@ -82,6 +82,11 @@ pub const Declaration = struct {
     /// `application.hertz(60)`.
     time_step: std.Io.Duration,
     on_close: OnClose,
+    /// Whether its host reads assets again when a build changes them, while it runs
+    /// (`Assets.revision`). An app saying `true` builds again whatever it made from an asset — quads
+    /// from an atlas, a parsed prefab — when the revision moves; one that builds them once at load
+    /// says `false`, or it would draw destroyed textures.
+    reload_assets: bool,
 };
 
 /// A step `rate` times a second, from nanoseconds: `fromSeconds(1 / 60)` is `0`, both operands being
@@ -204,6 +209,7 @@ const two_canvases: Declaration = .{
     .gpu = false,
     .time_step = hertz(60),
     .on_close = .quit,
+    .reload_assets = false,
 };
 
 fn testCanvas(id: u32) WindowSystem.Canvas {

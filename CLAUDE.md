@@ -58,7 +58,8 @@ surface.
     each frame resolved; a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps and prefabs headless
-    from a real artifact root, counted, and mip levels made on the CPU;
+    from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept —
+    and mip levels made on the CPU;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair and its field read back; a hand-made atlas installed with
@@ -650,7 +651,8 @@ the work happened, which read as history and, in places, contradicted the code.
   tagged entity, so a rename breaks the build.
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset
   manager behind it — counted loads, residency per resource, mip chains made on the CPU at load. A
-  host may hand what it runs an `Assets` over the runtime's (the editor's overlays).
+  host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
+  `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
 - **The GPU** (`src/core/CLAUDE.md`, `src/vulkan/CLAUDE.md`): `Gpu.Context` and the frame-scoped
   `Frame`/`CommandBuffer`, implemented on Vulkan with VMA: offscreen and depth targets, a transfer
   queue apart from frames, per-frame dynamic buffers reached by GPU address, one global bindless table
@@ -761,9 +763,7 @@ takes, by part:
 - **[engine]** what a game uses: one-shot sounds, music, perhaps sound positioned in the world, and
   an audio component the editor can place.
 
-Known gaps with no plan yet: asset hot-reload — the manager reloading its own files when they change,
-which needs no app interface (the editor reads scenes and prefabs from source already, and a new
-texture, atlas or font still needs a build and a restart); drawing an offscreen target as a sprite — a quad carrying a target
+Known gaps with no plan yet: drawing an offscreen target as a sprite — a quad carrying a target
 handle resolved on the recorder, waiting for a user.
 
 **Residue**, for a later pass: none. The last cleanup (after text, animation, the screen layer,

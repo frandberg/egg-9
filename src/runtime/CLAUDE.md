@@ -148,6 +148,30 @@ the runtime hands to an app.
     what works without a GPU — scenes, tilemaps and prefabs today, reference counting through them (the count
     is kind-independent, so a tilemap stands for an atlas), and the place shader and manifest tests
     belong.
+  - **Reloading (`reloadChanged`) reads the manifest again and, for each loaded asset whose files or
+    metadata changed, reads it again in place** — the same `read` a first load does — keeping its
+    count; the old resource is released (a texture's destroy waits for the device: once per build,
+    not per frame) and a tilemap keeps its pointer, its contents replaced. `revision` moves when
+    anything was replaced. An asset the new manifest lacks is kept, with a warning; one that fails to
+    read is kept as it was. **Changed is decided by content, not by path**: a default build's
+    artifacts are one cache directory named for its contents (`createArtifacts`' `WriteFile`), so one
+    changed artifact moves every path, and the old files, still in the cache, are compared with the new
+    byte for byte. A packaged install's paths never move, so it never reloads — reloading is a
+    development loop. A shader's `entry_point` is the manager's own copy now, since the manifest it
+    was borrowed from is replaced.
+    - **The runtime asks once a second, and only for an app declaring `reload_assets`**
+      (`Runtime.watchAssets`, before the update that may see the revision move): a stat of the
+      manifest, then a reload when its time changed. Polled rather than watched — a stat a second
+      costs nothing, and file watching is a platform integration of its own on three platforms. A
+      manifest caught half written is a warning, and waited past: the next install moves its time
+      again. The manager logs a failed read at its caller's level — fatal at startup, a warning for a
+      reload — which is also what lets the test of a broken manifest run under a runner that fails any
+      test logging an error.
+    - Tested headless (`manager_test.zig`) on a rebuilt artifact root (`testing.rebuildArtifactRoot`:
+      every artifact in a new directory, two of them changed): exactly those two read again, the
+      scene's two references kept, the tilemap's pointer kept with its new cells, the unchanged prefab
+      left alone, the revision moved once; a broken manifest leaves everything. Inverted: a count
+      reset, a pointer not kept, every moved file a change and none, the revision not moved.
   - **Each entry is `Counted`: a reference count and the resource.** Every `load*` starts with
     `addReference`, which turns a repeat load into a lookup, and the first load `insert`s with one
     reference; `unload` frees at zero. `deinit` frees everything whatever its count — the owners are

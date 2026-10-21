@@ -59,6 +59,9 @@ pub const declaration: application.Declaration = .{
     .gpu = true,
     .time_step = application.hertz(60),
     .on_close = .ask,
+    // A build from the Project menu reinstalls the editor's assets too; what it draws is rebuilt when
+    // the revision moves (`watchAssets`).
+    .reload_assets = true,
 };
 
 comptime {
@@ -102,6 +105,8 @@ sources: SourceAssets,
 registry_changed: ?std.Io.Timestamp = null,
 /// Updates since the registry was last looked at.
 registry_watch: u32 = 0,
+/// The assets' revision as last seen (`watchAssets`): a reload after a build moves it.
+assets_revision: u64 = 0,
 /// The editor's own references to what it draws — atlases and tilemaps — never whether something is
 /// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
 /// through `document.tile_edits.assets()`, so a map being painted is drawn as painted.
@@ -124,7 +129,7 @@ naming: Naming = .{},
 project_dialog: ProjectDialog = .{},
 /// The project this editor is built for: building, running and exporting its game, and making new
 /// projects, each `zig build` as a program of its own.
-project: Project = .{ .paths = .built },
+project: Project,
 
 /// What waits on the user's answer: closing, reverting, or opening the scene at a path, which it owns,
 /// with unsaved edits; or leaving for a new project's editor.
@@ -176,7 +181,9 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
         .owned = undefined,
         .document = undefined,
         .view = undefined,
+        .project = .init(ctx.allocator, ctx.io),
     };
+    errdefer self.project.deinit(ctx.allocator);
     // The parts point into `self` — the registry index, the status line, the tile edits — which is where it
     // lives (`application`'s in-place init).
     self.sources = .init(ctx.allocator, ctx.io, ctx.assets, &self.registry_index);
@@ -282,6 +289,21 @@ fn watchRegistry(self: *Application) void {
     self.status.set("the registry changed; reread", .{});
 }
 
+/// What was built from assets built again when the runtime reloaded them after a build (the editor
+/// declares `reload_assets`): the drawing's quads and bodies, the parsed prefabs — and the game, if it
+/// plays, started again, since a game builds its quads once, when it starts.
+fn watchAssets(self: *Application) void {
+    const revision = self.ctx.assets.revision();
+    if (revision == self.assets_revision) return;
+    self.assets_revision = revision;
+    self.view.drawing.forgetBuilt();
+    self.document.prefabs.forgetAll();
+    if (self.play.playing()) {
+        self.stopPlay("the assets changed; playing again", .{});
+        self.play.pending = .play;
+    } else self.status.set("the assets changed; drawn again", .{});
+}
+
 fn findRegistryChange(self: *Application) ?std.Io.Timestamp {
     const stat = std.Io.Dir.cwd().statFile(self.ctx.io, options.registry_path, .{}) catch return null;
     return stat.mtime;
@@ -342,6 +364,7 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     if (self.quit) return .quit;
     self.dt = engine.utils.time.seconds(time_step);
     self.watchRegistry();
+    self.watchAssets();
     if (try self.project.poll(self.ctx.allocator, self.ctx.io, &self.status)) |event| switch (event) {
         // In this stage an editor is its project's: offer to close this one.
         .project_opened => if (self.confirm == null) {

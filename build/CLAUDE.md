@@ -16,6 +16,11 @@ project (`sandbox/project.zon` for the sandbox).
   engine's modules and tools. The test and benchmark roots (`TestRoots`, `Modules.tests`) read
   `tests/assets/`, which a fetched package does not carry — a consumer's configure would have
   panicked — and the sandbox and its editor cost every consumer's configure for nothing.
+- **A default install has `install-<app>-assets` too** (`install.zig`'s `installDefaultApp`): the
+  manifest alone, which `install-<app>` depends on. For an app running while its assets are rebuilt
+  (`Declaration.reload_assets`) — the editor's Build runs `install-<game> install-Editor-assets` —
+  since reinstalling its executable then would write over a running program for nothing. Packaged
+  kinds have none: their assets are inside them, and a packaged install never reloads.
 - **`new-project` and `test-project` are the root's** (`build.zig`'s `addProjectSteps`). Both hand
   the generator (`Modules.project_init`, host-targeted, not installed) egg-9's root as a *string*
   (`--engine=`): a directory argument would hash the whole tree, `.zig-cache` included, into the

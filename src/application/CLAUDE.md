@@ -48,6 +48,7 @@ what it replaced: `docs/design/app-is-the-game.md`.
       .gpu = true,
       .time_step = application.hertz(60),
       .on_close = .quit,
+      .reload_assets = false,
   };
   ```
 - **Every field is written out; none has a default — a reversal.** It was `pub const needs:
@@ -71,6 +72,14 @@ what it replaced: `docs/design/app-is-the-game.md`.
   (tested, inverted against exactly that). `on_close = .ask` hands
   `window_quit` to `onEvent` and quits only when `onUpdate` returns `.quit` — the editor's
   unsaved-changes guard.
+- **`reload_assets`: whether its host reads assets again when a build changes them, while it runs.**
+  The runtime then looks at its manifest once a second (`src/runtime/CLAUDE.md`), and what an
+  accessor handed out is valid until `Assets.revision` moves (`src/core/CLAUDE.md`). **Opt-in, and
+  written out like every field**, because the obvious default is wrong for most games: one that
+  builds its quads from an atlas once, at load — the sandbox — would draw destroyed textures after a
+  reload. An app saying `true` builds again whatever it made from an asset when the revision moves; the
+  editor does (`editor/CLAUDE.md`). A host playing an app does not reload for it: the editor restarts
+  its game instead, which loads afresh.
 - **What a canvas becomes is the host's — under the runtime, the program's `Desc.windows`.** A
   window's title and size are facts about one way of running the app: the editor shows the same
   canvas as a panel it sizes itself. **A reversal**: they were declared on the app (`Needs.outputs`),

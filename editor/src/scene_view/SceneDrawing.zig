@@ -110,15 +110,24 @@ pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits) SceneDrawing 
 }
 
 pub fn deinit(self: *SceneDrawing) void {
+    self.forgetBuilt();
+    self.tiles.deinit(self.allocator);
+    self.tile_bodies.deinit(self.allocator);
+    self.writing.deinit(self.allocator);
+}
+
+/// Drop everything built from assets — maps' and texts' quads, maps' bodies — so the next `draw` builds
+/// them again: the assets were reloaded, and a quad names a page that is gone.
+pub fn forgetBuilt(self: *SceneDrawing) void {
     var cached = self.tiles.valueIterator();
     while (cached.next()) |tiles| self.allocator.free(tiles.quads);
-    self.tiles.deinit(self.allocator);
+    self.tiles.clearRetainingCapacity();
     var cached_bodies = self.tile_bodies.valueIterator();
     while (cached_bodies.next()) |tile_bodies| self.allocator.free(tile_bodies.bodies);
-    self.tile_bodies.deinit(self.allocator);
+    self.tile_bodies.clearRetainingCapacity();
     var cached_writing = self.writing.valueIterator();
     while (cached_writing.next()) |writing| self.allocator.free(writing.quads);
-    self.writing.deinit(self.allocator);
+    self.writing.clearRetainingCapacity();
 }
 
 /// The entities that draw, each kind in scene order: tilemaps, then sprites, then texts, then lights,

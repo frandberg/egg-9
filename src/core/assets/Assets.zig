@@ -24,6 +24,10 @@
 //! and the failure live — a decode, a GPU upload, a missing file. `texture`/`shaderCode` never load
 //! and never fail; they return `null` if the asset isn't resident.
 //!
+//! **What is loaded is replaced only by a reload**, which an app asks for by declaring
+//! `reload_assets` and sees through `revision`: a build changes an artifact, the runtime reads it
+//! again, and the revision moves. Otherwise a loaded asset never changes while it is loaded.
+//!
 //! **Loads are counted.** The first load does the work; each later one takes another reference and
 //! returns at once; each `unload` drops one, and the asset is freed when the last goes. So two owners
 //! that know nothing of each other — an editor and the game it hosts — can hold one atlas, and either
@@ -177,6 +181,17 @@ pub fn prefabBytes(self: Assets, handle: asset.PrefabHandle) ?[]const u8 {
     return self.vtab.prefabBytes(self.ctx, handle);
 }
 
+/// How many times what is loaded has been reloaded: a number that changes when an asset this hands
+/// out changes under it — a reload after a build, for an app that declared `reload_assets`
+/// (`application.Declaration`). Whatever was taken from an accessor — a texture's handle, an atlas's
+/// layout, a scene's bytes — is valid until it changes, so an app that keeps anything built from them
+/// (quads, parsed prefabs) compares this each frame and builds them again when it moves. A tilemap's
+/// pointer is kept through a reload, its contents replaced. Never changes for an app that did not
+/// declare reloading.
+pub fn revision(self: Assets) u64 {
+    return self.vtab.revision(self.ctx);
+}
+
 /// Drops one reference to `handle`, and releases what it loaded when that was the last. A no-op
 /// if it is not loaded.
 ///
@@ -205,4 +220,5 @@ pub const VTab = struct {
     loadPrefab: *const fn (*anyopaque, asset.PrefabHandle) anyerror!void,
     prefabBytes: *const fn (*anyopaque, asset.PrefabHandle) ?[]const u8,
     unload: *const fn (*anyopaque, Handle) void,
+    revision: *const fn (*anyopaque) u64,
 };

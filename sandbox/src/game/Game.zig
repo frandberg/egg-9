@@ -151,6 +151,8 @@ pub const declaration: application.Declaration = .{
     .gpu = true,
     .time_step = application.hertz(60),
     .on_close = .quit,
+    // Quads are built from the atlas once, at load: a reload would leave them naming destroyed pages.
+    .reload_assets = false,
 };
 
 ctx: application.Context(declaration),

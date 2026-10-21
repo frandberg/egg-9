@@ -245,7 +245,7 @@ pub fn PlaySession(comptime Game: type, comptime host: application.Declaration) 
 /// A fake game counting its updates — the subject is the session's control flow, so faking the game
 /// is harmless here, as for `application.check`. It declares no canvases and takes no device.
 const Counter = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
     updates: u32 = 0,
     pub fn onInit(self: *Counter, _: application.Context(declaration)) !void {
         self.* = .{};
@@ -259,7 +259,7 @@ const Counter = struct {
 
 /// The host a test plays `Counter` from: headless, as `Counter` is, so it lends no device and no
 /// clipboard.
-const test_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit };
+const test_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
 const TestSession = PlaySession(Counter, test_host);
 
 fn testHostContext() TestSession.HostContext {

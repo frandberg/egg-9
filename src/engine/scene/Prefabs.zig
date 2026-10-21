@@ -49,6 +49,12 @@ pub fn forget(self: *Prefabs, handle: PrefabHandle) void {
     _ = self.loaded.swapRemove(handle);
 }
 
+/// Every prefab changed — the assets were reloaded (`Assets.revision`): each is loaded again the next
+/// time it is asked for.
+pub fn forgetAll(self: *Prefabs) void {
+    self.loaded.clearRetainingCapacity();
+}
+
 /// Load, parse and unload the prefab file: the scene keeps nothing pointing into it.
 fn load(self: *Prefabs, handle: PrefabHandle, diagnostics: *entities.Diagnostics) !Entity {
     try self.assets.loadPrefab(handle);

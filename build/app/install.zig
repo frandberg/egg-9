@@ -131,9 +131,14 @@ fn installDefaultApp(step: *std.Build.Step, info: InstallInfo) void {
     step.dependOn(&install_exe.step);
 
     // Manifest only: the artifacts stay in the build cache and the manifest names them absolutely,
-    // so `zig-out` holds the executable and that one file.
+    // so `zig-out` holds the executable and that one file. Under a step of its own as well,
+    // `install-<app>-assets`: the assets alone, for an app running while they are rebuilt
+    // (`Declaration.reload_assets`) — reinstalling its executable then would write over a running
+    // program for nothing.
     const artifacts = assetArtifacts(info);
-    installAssetManifest(step, b, .prefix, assetsDir(info, .default), info.assets, artifacts);
+    const assets_step = b.step(b.fmt("{s}-assets", .{stepName(info)}), b.fmt("Install the {s} app's assets alone", .{appName(info)}));
+    installAssetManifest(assets_step, b, .prefix, assetsDir(info, .default), info.assets, artifacts);
+    step.dependOn(assets_step);
 }
 
 fn installPortableApp(step: *std.Build.Step, info: InstallInfo, kind: InstallationKind) void {
@@ -309,10 +314,11 @@ fn generatedInfoPlist(b: *std.Build, info: InstallInfo, config: MacOSBundleConfi
 /// A named top-level step because Zig 0.17's build graph has no custom step kind: steps are a fixed
 /// set of tags serialized for the make phase, and a top-level step is the one that only groups.
 fn installStep(info: InstallInfo) *std.Build.Step {
-    return info.b.step(
-        info.step_name orelse info.b.fmt("install-{s}", .{appName(info)}),
-        info.b.fmt("Install the {s} app and its assets", .{appName(info)}),
-    );
+    return info.b.step(stepName(info), info.b.fmt("Install the {s} app and its assets", .{appName(info)}));
+}
+
+fn stepName(info: InstallInfo) []const u8 {
+    return info.step_name orelse info.b.fmt("install-{s}", .{appName(info)});
 }
 
 fn appName(info: InstallInfo) []const u8 {

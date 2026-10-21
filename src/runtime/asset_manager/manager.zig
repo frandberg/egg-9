@@ -10,6 +10,11 @@
 //! `loadPrefab`/`loadTilemap` do the work on the first load and take one more reference on every later one, `unload` drops a
 //! reference and frees the asset at zero, and access (`texture`, `shaderCode`, …) never loads — see
 //! `src/core/CLAUDE.md`.
+//!
+//! **What is loaded can be reloaded** (`reloadChanged`), for an app that declared `reload_assets`:
+//! the manifest read again, and each loaded asset whose files or metadata changed read again in
+//! place, its count kept. Every load reads through `read`, so a reload is the same work as a first
+//! load.
 
 const std = @import("std");
 const core = @import("core");
@@ -67,8 +72,8 @@ const Counted = struct {
 
 const Loaded = union(asset.Kind) {
     texture: LoadedTexture,
-    /// Kept resident so a pipeline can be rebuilt without re-reading the file. `entry_point` is
-    /// borrowed from the manifest metadata, which lives as long as the manager's arena.
+    /// Kept resident so a pipeline can be rebuilt without re-reading the file. `entry_point` is the
+    /// manager's own copy, not the manifest's: a reload replaces the manifest.
     shader: Gpu.Pipeline.ShaderCode,
     atlas: LoadedAtlas,
     /// The scene file as authored, owned by the manager's allocator. Kept resident until `unload`
@@ -117,10 +122,17 @@ pub fn Manager(comptime config: Config) type {
         /// Present only when the platform has a GPU. The texture and atlas operations are compile errors
         /// otherwise; shaders and scenes work headless.
         gpu: if (config.hasGpu()) Gpu.Context else void,
-        /// Everything `manifest` borrows lives in this arena, including the JSON-parsed strings.
+        /// The artifact root and the manifest's path: for the manager's life.
         arena: std.heap.ArenaAllocator,
+        /// Everything `manifest` borrows, including the JSON-parsed strings: replaced with it by a reload.
+        manifest_arena: std.heap.ArenaAllocator,
         manifest: asset.Manifest,
         artifact_root: []const u8,
+        manifest_path: []const u8,
+        /// When the manifest was last read, as its file says: what `reloadIfChanged` compares.
+        manifest_changed: ?std.Io.Timestamp = null,
+        /// How many reloads replaced something (`core.Assets.revision`).
+        revision: u64 = 0,
         loaded: std.AutoHashMapUnmanaged(asset.Handle, Counted) = .empty,
 
         /// `artifact_root` is the directory holding `manifest.json` and the artifacts it names. Both it and
@@ -137,14 +149,12 @@ pub fn Manager(comptime config: Config) type {
             const owned_root = try arena.allocator().dupe(u8, artifact_root);
             const manifest_path = try std.fs.path.join(arena.allocator(), &.{ owned_root, asset.manifest_file_name });
 
-            const bytes = std.Io.Dir.cwd().readFileAlloc(io, manifest_path, arena.allocator(), max_manifest_bytes) catch |err| {
+            const changed = findChange(io, manifest_path);
+            var manifest_arena: std.heap.ArenaAllocator = .init(allocator);
+            errdefer manifest_arena.deinit();
+            const manifest = readManifest(io, manifest_arena.allocator(), manifest_path) catch |err| {
                 std.log.err("asset manifest '{s}': {t}", .{ manifest_path, err });
-                return error.AssetManifestUnreadable;
-            };
-
-            const manifest = asset.Manifest.parse(arena.allocator(), bytes) catch |err| {
-                std.log.err("asset manifest '{s}' is malformed: {t}", .{ manifest_path, err });
-                return error.AssetManifestInvalid;
+                return err;
             };
 
             return .{
@@ -152,9 +162,25 @@ pub fn Manager(comptime config: Config) type {
                 .io = io,
                 .gpu = gpu,
                 .arena = arena,
+                .manifest_arena = manifest_arena,
                 .manifest = manifest,
                 .artifact_root = owned_root,
+                .manifest_path = manifest_path,
+                .manifest_changed = changed,
             };
+        }
+
+        /// The manifest at `path`, or why not — logged by the caller, at its own level: fatal at
+        /// startup, a warning for a reload, which may have caught an install half written.
+        fn readManifest(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !asset.Manifest {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, max_manifest_bytes) catch
+                return error.AssetManifestUnreadable;
+            return asset.Manifest.parse(allocator, bytes) catch error.AssetManifestInvalid;
+        }
+
+        fn findChange(io: std.Io, path: []const u8) ?std.Io.Timestamp {
+            const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch return null;
+            return stat.mtime;
         }
 
         /// Frees everything still loaded, whatever its count: the owners are going away with the
@@ -163,6 +189,7 @@ pub fn Manager(comptime config: Config) type {
             var it = self.loaded.valueIterator();
             while (it.next()) |entry| self.release(entry.resource);
             self.loaded.deinit(self.allocator);
+            self.manifest_arena.deinit();
             self.arena.deinit();
             self.* = undefined;
         }
@@ -170,7 +197,10 @@ pub fn Manager(comptime config: Config) type {
         fn release(self: *Self, resource: Loaded) void {
             switch (resource) {
                 .texture => |loaded_texture| if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_texture.handle),
-                .shader => |shader| self.allocator.free(shader.code),
+                .shader => |shader| {
+                    self.allocator.free(shader.code);
+                    self.allocator.free(shader.entry_point);
+                },
                 .atlas => |loaded_atlas| {
                     if (comptime config.hasGpu()) {
                         self.gpu.destroyTexture(loaded_atlas.page.handle);
@@ -220,21 +250,38 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
-            const asset_handle: asset.Handle = .{ .texture = handle };
-            if (self.addReference(asset_handle)) return;
+            try self.loadCounted(.{ .texture = handle });
+        }
 
-            const entry = try self.entryFor(asset_handle);
-            const metadata = switch (entry.metadata) {
-                .texture => |texture_metadata| texture_metadata,
-                // The key carries the kind, and was derived *from* this tag when the manifest was built,
-                // so a `.texture` lookup cannot return anything else.
-                else => unreachable,
+        /// The first load of `handle` reads it (`read`) and records it with one reference; every later
+        /// one takes another reference.
+        fn loadCounted(self: *Self, handle: asset.Handle) !void {
+            if (self.addReference(handle)) return;
+            const resource = try self.read(handle);
+            errdefer self.release(resource);
+            try self.insert(handle, resource);
+        }
+
+        /// What `handle`'s artifacts become, read from the manifest as it is now: the work of a first
+        /// load, and of a reload.
+        fn read(self: *Self, handle: asset.Handle) !Loaded {
+            const entry = try self.entryFor(handle);
+            return switch (handle) {
+                .texture => if (comptime config.hasGpu()) .{ .texture = try self.readTexture(entry) } else error.NeedsGpu,
+                .atlas => if (comptime config.hasGpu()) .{ .atlas = try self.readAtlas(entry) } else error.NeedsGpu,
+                .font => if (comptime config.hasGpu()) .{ .font = try self.readFont(entry) } else error.NeedsGpu,
+                .shader => .{ .shader = try self.readShader(entry) },
+                .scene => .{ .scene = try self.readSceneFile(handle, entry) },
+                .prefab => .{ .prefab = try self.readSceneFile(handle, entry) },
+                .tilemap => .{ .tilemap = try self.readTilemap(entry) },
             };
+        }
 
-            const loaded_texture = try self.loadImageAsTexture(entry.artifact_path, .{ .color = metadata.color_space }, if (metadata.mipmaps) .full else .none);
-            errdefer self.gpu.destroyTexture(loaded_texture.handle);
-
-            try self.insert(asset_handle, .{ .texture = loaded_texture });
+        fn readTexture(self: *Self, entry: *const asset.Manifest.Entry) !LoadedTexture {
+            // The key carries the kind, and was derived *from* this tag when the manifest was built,
+            // so a `.texture` lookup cannot return anything else.
+            const metadata = entry.metadata.texture;
+            return self.loadImageAsTexture(entry.artifact_path, .{ .color = metadata.color_space }, if (metadata.mipmaps) .full else .none);
         }
 
         /// Which mip levels an image is loaded with: none, every level, or as many as a page's padding
@@ -303,15 +350,12 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Atlas assets require gpu to be configured.");
             }
-            const asset_handle: asset.Handle = .{ .atlas = handle };
-            if (self.addReference(asset_handle)) return;
+            try self.loadCounted(.{ .atlas = handle });
+        }
 
-            const entry = try self.entryFor(asset_handle);
-            const metadata = switch (entry.metadata) {
-                .atlas => |atlas_metadata| atlas_metadata,
-                // The key carries the kind, so an `.atlas` lookup cannot return anything else.
-                else => unreachable,
-            };
+        fn readAtlas(self: *Self, entry: *const asset.Manifest.Entry) !LoadedAtlas {
+            // The key carries the kind, so an `.atlas` lookup cannot return anything else.
+            const metadata = entry.metadata.atlas;
 
             var arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer arena.deinit();
@@ -354,14 +398,12 @@ pub fn Manager(comptime config: Config) type {
                 }
                 break :loaded normals;
             } else null;
-            errdefer if (normal_page) |normals| self.gpu.destroyTexture(normals.handle);
-
-            try self.insert(asset_handle, .{ .atlas = .{
+            return .{
                 .page = page,
                 .normal_page = normal_page,
                 .arena = arena,
                 .layout = layout,
-            } });
+            };
         }
 
         /// The loaded atlas, or `null` until its page is resident. Never loads and never fails, like
@@ -390,10 +432,10 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Font assets require gpu to be configured.");
             }
-            const asset_handle: asset.Handle = .{ .font = handle };
-            if (self.addReference(asset_handle)) return;
+            try self.loadCounted(.{ .font = handle });
+        }
 
-            const entry = try self.entryFor(asset_handle);
+        fn readFont(self: *Self, entry: *const asset.Manifest.Entry) !LoadedFont {
             var arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer arena.deinit();
 
@@ -414,9 +456,7 @@ pub fn Manager(comptime config: Config) type {
             const page_artifact_path = try asset.pagePath(self.allocator, entry.artifact_path, layout.page);
             defer self.allocator.free(page_artifact_path);
             const page = try self.loadImageAsTexture(page_artifact_path, .distance, .{ .font = layout });
-            errdefer self.gpu.destroyTexture(page.handle);
-
-            try self.insert(asset_handle, .{ .font = .{ .page = page, .arena = arena, .layout = layout } });
+            return .{ .page = page, .arena = arena, .layout = layout };
         }
 
         /// The loaded font, or `null` until its page is resident. Never loads and never fails.
@@ -486,25 +526,19 @@ pub fn Manager(comptime config: Config) type {
         /// Reads the SPIR-V. Counted, like `loadTexture`, and works without a GPU — this touches no
         /// GPU, it just reads bytes.
         pub fn loadShader(self: *Self, handle: asset.ShaderHandle) !void {
-            const asset_handle: asset.Handle = .{ .shader = handle };
-            if (self.addReference(asset_handle)) return;
+            try self.loadCounted(.{ .shader = handle });
+        }
 
-            const entry = try self.entryFor(asset_handle);
-            const metadata = switch (entry.metadata) {
-                .shader => |shader_metadata| shader_metadata,
-                // As above: the key guarantees the tag.
-                else => unreachable,
-            };
-
+        fn readShader(self: *Self, entry: *const asset.Manifest.Entry) !Gpu.Pipeline.ShaderCode {
+            // As above: the key guarantees the tag.
+            const metadata = entry.metadata.shader;
             const path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(path);
 
             const code = try self.readSpirv(path);
             errdefer self.allocator.free(code);
-
-            try self.insert(asset_handle, .{
-                .shader = .{ .code = code, .entry_point = metadata.entry_point },
-            });
+            const entry_point = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0);
+            return .{ .code = code, .entry_point = entry_point };
         }
 
         /// The loaded SPIR-V, or null if it has not been loaded. Never loads and never fails.
@@ -536,11 +570,7 @@ pub fn Manager(comptime config: Config) type {
         /// engine's job (`engine.scene.Scene.parse`), since the components a scene holds are the
         /// engine's — and `core`, and so this loader, cannot see it.
         pub fn loadScene(self: *Self, handle: asset.SceneHandle) !void {
-            const asset_handle: asset.Handle = .{ .scene = handle };
-            if (self.addReference(asset_handle)) return;
-            const bytes = try self.readSceneFile(asset_handle);
-            errdefer self.allocator.free(bytes);
-            try self.insert(asset_handle, .{ .scene = bytes });
+            try self.loadCounted(.{ .scene = handle });
         }
 
         /// The loaded scene file's bytes, or null if it has not been loaded. Never loads and never
@@ -553,11 +583,7 @@ pub fn Manager(comptime config: Config) type {
         /// Reads a prefab file's bytes — a scene file of one entity. Counted, like `loadScene`, and works
         /// without a GPU; `engine.scene` parses it.
         pub fn loadPrefab(self: *Self, handle: asset.PrefabHandle) !void {
-            const asset_handle: asset.Handle = .{ .prefab = handle };
-            if (self.addReference(asset_handle)) return;
-            const bytes = try self.readSceneFile(asset_handle);
-            errdefer self.allocator.free(bytes);
-            try self.insert(asset_handle, .{ .prefab = bytes });
+            try self.loadCounted(.{ .prefab = handle });
         }
 
         /// The loaded prefab file's bytes, or null if it has not been loaded. Never loads and never
@@ -568,8 +594,7 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// A scene-format artifact's bytes — a scene's or a prefab's — in the manager's allocator.
-        fn readSceneFile(self: *Self, asset_handle: asset.Handle) ![]const u8 {
-            const entry = try self.entryFor(asset_handle);
+        fn readSceneFile(self: *Self, asset_handle: asset.Handle, entry: *const asset.Manifest.Entry) ![]const u8 {
             const path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(path);
             return std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, max_scene_bytes) catch |err| {
@@ -581,10 +606,10 @@ pub fn Manager(comptime config: Config) type {
         /// Reads and parses a tilemap. Counted, like `loadTexture`, and works without a GPU. The tileset atlas it names
         /// is not loaded here — whoever draws the tilemap loads it, and owns its lifetime.
         pub fn loadTilemap(self: *Self, handle: asset.TilemapHandle) !void {
-            const asset_handle: asset.Handle = .{ .tilemap = handle };
-            if (self.addReference(asset_handle)) return;
+            try self.loadCounted(.{ .tilemap = handle });
+        }
 
-            const entry = try self.entryFor(asset_handle);
+        fn readTilemap(self: *Self, entry: *const asset.Manifest.Entry) !LoadedTilemap {
             const path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(path);
 
@@ -602,8 +627,7 @@ pub fn Manager(comptime config: Config) type {
             const map = try self.allocator.create(asset.Tilemap);
             errdefer self.allocator.destroy(map);
             map.* = parsed;
-
-            try self.insert(asset_handle, .{ .tilemap = .{ .arena = arena, .map = map } });
+            return .{ .arena = arena, .map = map };
         }
 
         /// The loaded tilemap, or null if it has not been loaded. Never loads and never fails. The pointer
@@ -625,6 +649,155 @@ pub fn Manager(comptime config: Config) type {
             if (counted.references > 0) return;
             const removed = self.loaded.fetchRemove(handle).?;
             self.release(removed.value.resource);
+        }
+
+        /// For an app that declared `reload_assets`, about once a second: when the manifest's file has
+        /// changed since it was read — a build installed it again — reload what changed
+        /// (`reloadChanged`). Whether anything was. A manifest that cannot be read is logged and waited
+        /// past: the next install changes its time again.
+        pub fn reloadIfChanged(self: *Self) bool {
+            const changed = findChange(self.io, self.manifest_path) orelse return false;
+            if (self.manifest_changed) |seen| if (seen.nanoseconds == changed.nanoseconds) return false;
+            self.manifest_changed = changed;
+            return (self.reloadChanged() catch return false) > 0;
+        }
+
+        /// Read the manifest again, and read again each loaded asset whose files or metadata changed,
+        /// in place: its count kept, its old resource released — a texture destroyed, which waits for
+        /// the device, once per reload rather than per frame. A tilemap keeps its pointer, its contents
+        /// replaced. The revision moves when anything was replaced. How many were.
+        ///
+        /// **Changed is decided by content, not by path.** A default build's artifacts are one directory
+        /// in the build cache, named for what is in it, so one changed artifact moves every path; the old
+        /// files are still where they were, and are compared with the new byte for byte.
+        ///
+        /// An asset the new manifest lacks is kept as loaded, with a warning; one that fails to read is
+        /// kept as it was, logged.
+        pub fn reloadChanged(self: *Self) !usize {
+            var fresh_arena: std.heap.ArenaAllocator = .init(self.allocator);
+            var changed: std.ArrayList(asset.Handle) = .empty;
+            defer changed.deinit(self.allocator);
+            const fresh = fresh: {
+                errdefer fresh_arena.deinit();
+                const fresh = readManifest(self.io, fresh_arena.allocator(), self.manifest_path) catch |err| {
+                    std.log.warn("asset manifest '{s}': {t}; kept what is loaded", .{ self.manifest_path, err });
+                    return err;
+                };
+                var entries = self.loaded.iterator();
+                while (entries.next()) |loaded| {
+                    const handle = loaded.key_ptr.*;
+                    const old = self.manifest.get(handle) orelse continue;
+                    const new = fresh.get(handle) orelse {
+                        std.log.warn("a loaded {t} is no longer in the manifest; kept as it was", .{std.meta.activeTag(handle)});
+                        continue;
+                    };
+                    if (!try self.isUnchanged(old, new, loaded.value_ptr.resource)) try changed.append(self.allocator, handle);
+                }
+                break :fresh fresh;
+            };
+            // Nothing borrows the old manifest past this: a loaded resource owns what it holds.
+            var retired = self.manifest_arena;
+            defer retired.deinit();
+            self.manifest_arena = fresh_arena;
+            self.manifest = fresh;
+
+            var reloaded: usize = 0;
+            for (changed.items) |handle| {
+                const resource = self.read(handle) catch |err| {
+                    std.log.err("reloading a {t}: {t}; kept as it was", .{ std.meta.activeTag(handle), err });
+                    continue;
+                };
+                self.replace(handle, resource);
+                reloaded += 1;
+            }
+            if (reloaded > 0) self.revision += 1;
+            return reloaded;
+        }
+
+        /// `handle`'s resource made `resource`, its count kept. A tilemap's map stays where it was —
+        /// the pointer `tilemap` hands out — its contents replaced.
+        fn replace(self: *Self, handle: asset.Handle, resource: Loaded) void {
+            const counted = self.loaded.getPtr(handle).?;
+            switch (resource) {
+                .tilemap => |fresh| {
+                    const kept = counted.resource.tilemap;
+                    kept.map.* = fresh.map.*;
+                    self.allocator.destroy(fresh.map);
+                    var retired = kept.arena;
+                    retired.deinit();
+                    counted.resource = .{ .tilemap = .{ .arena = fresh.arena, .map = kept.map } };
+                },
+                else => {
+                    self.release(counted.resource);
+                    counted.resource = resource;
+                },
+            }
+        }
+
+        /// Whether an asset loaded under `old` reads the same under `new`: the same metadata, the same
+        /// artifact, and for an atlas or a font the same pages beside it — named by the loaded layout,
+        /// which is the new one's too when the artifacts match.
+        fn isUnchanged(self: *Self, old: *const asset.Manifest.Entry, new: *const asset.Manifest.Entry, resource: Loaded) !bool {
+            if (!try self.isSameMetadata(old.metadata, new.metadata)) return false;
+            if (!try self.isSameFile(old.artifact_path, new.artifact_path)) return false;
+            switch (resource) {
+                .atlas => |loaded_atlas| {
+                    if (!try self.isSamePage(old, new, loaded_atlas.layout.meta.image)) return false;
+                    if (old.metadata.atlas.normal_map) |normal_map| if (!try self.isSamePage(old, new, normal_map)) return false;
+                },
+                .font => |loaded_font| if (!try self.isSamePage(old, new, loaded_font.layout.page)) return false,
+                .texture, .shader, .scene, .prefab, .tilemap => {},
+            }
+            return true;
+        }
+
+        fn isSameMetadata(self: *Self, old: asset.MetaData, new: asset.MetaData) !bool {
+            var old_text: std.Io.Writer.Allocating = .init(self.allocator);
+            defer old_text.deinit();
+            var new_text: std.Io.Writer.Allocating = .init(self.allocator);
+            defer new_text.deinit();
+            try std.json.Stringify.value(old, .{}, &old_text.writer);
+            try std.json.Stringify.value(new, .{}, &new_text.writer);
+            return std.mem.eql(u8, old_text.written(), new_text.written());
+        }
+
+        fn isSamePage(self: *Self, old: *const asset.Manifest.Entry, new: *const asset.Manifest.Entry, page: []const u8) !bool {
+            const old_page = try asset.pagePath(self.allocator, old.artifact_path, page);
+            defer self.allocator.free(old_page);
+            const new_page = try asset.pagePath(self.allocator, new.artifact_path, page);
+            defer self.allocator.free(new_page);
+            return self.isSameFile(old_page, new_page);
+        }
+
+        /// One path is one file: nothing to tell apart. Two are compared byte for byte; an old one gone
+        /// is a change.
+        fn isSameFile(self: *Self, old_artifact: []const u8, new_artifact: []const u8) !bool {
+            const old_path = try self.resolve(old_artifact);
+            defer self.allocator.free(old_path);
+            const new_path = try self.resolve(new_artifact);
+            defer self.allocator.free(new_path);
+            if (std.mem.eql(u8, old_path, new_path)) return true;
+            return areFilesEqual(self.io, old_path, new_path) catch false;
+        }
+
+        fn areFilesEqual(io: std.Io, a_path: []const u8, b_path: []const u8) !bool {
+            const cwd = std.Io.Dir.cwd();
+            const a = try cwd.openFile(io, a_path, .{});
+            defer a.close(io);
+            const b = try cwd.openFile(io, b_path, .{});
+            defer b.close(io);
+            if (try a.length(io) != try b.length(io)) return false;
+            var a_buffer: [8192]u8 = undefined;
+            var b_buffer: [8192]u8 = undefined;
+            var a_reader = a.readerStreaming(io, &.{});
+            var b_reader = b.readerStreaming(io, &.{});
+            while (true) {
+                const a_read = try a_reader.interface.readSliceShort(&a_buffer);
+                const b_read = try b_reader.interface.readSliceShort(b_buffer[0..a_read]);
+                if (a_read != b_read) return false;
+                if (!std.mem.eql(u8, a_buffer[0..a_read], b_buffer[0..b_read])) return false;
+                if (a_read < a_buffer.len) return true;
+            }
         }
 
         /// This manager as the `core.Assets` an app or a game sees. Holds `self`, so it is valid while
@@ -659,6 +832,7 @@ pub fn Manager(comptime config: Config) type {
                 .loadPrefab = &Adapter.loadPrefab,
                 .prefabBytes = &Adapter.prefabBytes,
                 .unload = &Adapter.unload,
+                .revision = &Adapter.revision,
             };
 
             fn from(ctx: *anyopaque) *Self {
@@ -711,6 +885,9 @@ pub fn Manager(comptime config: Config) type {
             }
             fn unload(ctx: *anyopaque, handle: asset.Handle) void {
                 from(ctx).unload(handle);
+            }
+            fn revision(ctx: *anyopaque) u64 {
+                return from(ctx).revision;
             }
         };
 
@@ -773,6 +950,7 @@ comptime {
     _ = &Headless.loadTilemap;
     _ = &Headless.tilemap;
     _ = &Headless.unload;
+    _ = &Headless.reloadIfChanged;
 }
 
 /// The artifact root its tests share — test builds only, so it can never reach an app. See

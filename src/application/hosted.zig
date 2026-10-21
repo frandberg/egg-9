@@ -67,7 +67,7 @@ pub fn Hosted(comptime App: type) type {
 /// A fake app that counts its updates and notes whether space was pressed in the last one — enough to
 /// drive `Hosted`'s control flow, which is the subject; nothing here needs a device.
 const Counter = struct {
-    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit };
+    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false };
     updates: u32 = 0,
     saw_press: bool = false,
     quit_next: bool = false,

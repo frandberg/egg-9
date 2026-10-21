@@ -68,6 +68,25 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
 }
 
+/// A build after the first: every artifact written again into `next/`, as a default build's land in a
+/// new directory whenever one changes, the demo scene's and the tilemap's as given and the rest as they
+/// were, and the manifest rewritten to name them there.
+pub fn rebuildArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, scene: []const u8, tilemap: []const u8) !void {
+    const registry = try asset.Registry.parse(arena, registry_json);
+    const manifest = try asset.Manifest.fromRegistry(arena, registry, "next");
+    var manifest_out: std.Io.Writer.Allocating = .init(arena);
+    try manifest.write(&manifest_out.writer);
+
+    try tmp.dir.createDirPath(std.testing.io, "next/scenes");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/scenes/demo.json", .data = scene });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/scenes/placed.json", .data = placed_bytes });
+    try tmp.dir.createDirPath(std.testing.io, "next/tilemaps");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/tilemaps/ground.json", .data = tilemap });
+    try tmp.dir.createDirPath(std.testing.io, "next/prefabs");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/prefabs/coin.json", .data = prefab_bytes });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
+}
+
 pub const demo: asset.SceneHandle = .fromInt(0x8a6f2c1e_3b4d_4e5f_9a0b_1c2d3e4f5a6b);
 
 pub const ground: asset.TilemapHandle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2a3b4c5d);

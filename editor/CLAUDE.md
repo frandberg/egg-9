@@ -81,8 +81,17 @@ integration's rules.
   `onUpdate` (`Project.poll`), which says so in the status line and does what follows.
   - **Where everything is comes from the build** (`editor_options`): the build root, the game's
     install step and executable, egg-9's root and the `zig` that built the editor. Not the install
-    prefix, which a build script cannot know in Zig 0.17: the editor's builds install into the build
-    root's own `zig-out`, and Run starts the game from there.
+    prefix, which a build script cannot know in Zig 0.17: a default-installed editor finds it from its
+    own executable (`<prefix>/bin/Editor`) and builds into it, so Run starts the game beside it; a
+    packaged one builds into the build root's `zig-out`.
+  - **A build reinstalls the editor's own assets too** (`install-Editor-assets`, a default install's),
+    and the editor declares `reload_assets`, so its runtime reads what the build changed while it runs.
+    `Application.watchAssets` sees the revision move and drops what it built from assets — the
+    drawing's map and text quads and map bodies (`SceneDrawing.forgetBuilt`), the parsed prefabs
+    (`Prefabs.forgetAll`) — and, if the game plays, stops and starts it, since a game builds its quads
+    when it starts. Checked by a probe: the atlas's image re-encoded, the editor started with the game
+    playing, Build from the editor: the runtime reloaded (revision 1), the atlas's page went from
+    texture 0 to texture 10, play restarted, with no validation errors and no editor restart.
   - **Build is the game's install step alone** (`install-<name>`), not `install`, which would also
     rebuild the editor running it. **Run** is that build, then the game's executable started
     directly — never `zig build run`, so Stop's interrupt reaches the game, which shuts down as it does
