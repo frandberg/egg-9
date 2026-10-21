@@ -23,6 +23,8 @@ struct Quad {
   vec4 tint;
   // The normal map's global index, or `no_normal_map` (`quad_flags.glsl`) for a quad lit flat.
   uint normal_index;
+  // A distance field's range in texels (`Quad.DistanceField.range`); 0 and unread for any other quad.
+  float field_range;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Quads {
@@ -47,6 +49,8 @@ layout(location = 4) out flat uint out_normal_index;
 // The quad's own x and y in the world, unit length — what a normal-mapped texel's normal is turned
 // into the world by, with the quad's turn and any flip in their signs.
 layout(location = 5) out flat vec4 out_axes;
+// How many texels a distance field takes to run from 0 to 1, for the fragment stage.
+layout(location = 6) out flat float out_field_range;
 
 // Where each corner samples within the source rect, as fractions of its size from its top-left. V runs
 // opposite to Y: texel (0,0) is the image's top-left, and with +y up the quad's *top* corners (2, 3)
@@ -82,5 +86,6 @@ void main() {
   out_normal_index = quad.normal_index;
   out_axes = vec4(normalizeOrZero(quad.axes.xy), normalizeOrZero(quad.axes.zw));
   out_color = quad.tint;
+  out_field_range = quad.field_range;
   gl_Position = push_constants.view_projection * vec4(world, 1.0);
 }

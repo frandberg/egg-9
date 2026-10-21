@@ -261,15 +261,35 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     bit, or the solid bit not packed; the distance and unlit bits have tests of their own.
 - **A quad's texel is a colour or a distance (`Quad.coverage`)** — `.distance_field` for a font's
   glyph: red is the distance, 0.5 on the edge, and the quad is its tint where the distance is past
-  the edge. **The edge is spread over one screen pixel from the field's own gradient**
-  (`smoothstep` across `fwidth`-style derivatives in `batch.frag`), so it is equally sharp at any size
-  and needs no per-quad parameter — the alternative, a screen-pixel range pushed per quad from the
-  font's distance range and the draw's scale, would cost record bytes the 64 have none of. A flag
-  bit, not a second pipeline: the record and the draw are the sprite's, only the fragment's last
-  step differs, and a frame of text and sprites stays one draw in one depth order. Golden-tested on a
-  hand-made disc field (`"a distance-field quad is its tint inside the edge…"`): the tint inside and
-  the clear outside exactly, a pixel on the edge between; ignoring the bit and a hard threshold each
-  fail it.
+  the edge. A flag bit, not a second pipeline: the record and the draw are the sprite's, only the
+  fragment's last step differs, and a frame of text and sprites stays one draw in one depth order.
+  - **Drawn at its texels' size or larger, the edge is spread over one screen pixel from the field's
+    own gradient** (`smoothstep` across `fwidth`-style derivatives in `sprite.glsl`), so it is equally
+    sharp at any size. Golden-tested on a hand-made disc field (`"a distance-field quad is its tint
+    inside the edge…"`): the tint inside and the clear outside exactly, a pixel on the edge between;
+    ignoring the bit and a hard threshold each fail it.
+  - **Drawn smaller, each pixel is covered by its share inside the edge**: four samples at the centres
+    of its quarters, each read at the mip level made for a quarter (`textureGrad`), each the share of
+    its quarter inside — the distance against how far it moves across the quarter, a ramp, exact for a
+    straight edge — and their mean. **Found zoomed out in the editor**: one sample per pixel skipped
+    strokes thinner than a pixel ("Down + jump" read "Dowr + jum:" at half the default zoom, scattered
+    white pixels at a quarter), and the gradient, flat wherever the field ran out within a pixel, made
+    every edge hard. The page's mip levels were already sampled; what was wrong was how a pixel's
+    coverage came from them. `smoothstep` per quarter, the obvious first version, undercounts a
+    quarter the edge only clips.
+  - **That needs the field's range, so the quad carries it — a reversal.** "How far the distance moves
+    across a pixel" is texels per pixel, from the coordinates' derivatives, over the range. This bullet
+    said the shader "needs no per-quad parameter", and that pushing one "would cost record bytes the 64
+    have none of"; the record has been 80 B since normal maps, with three words of padding, and the
+    range (`Quad.DistanceField.range`, `GpuQuad.field_range`) takes one. The gradient alone cannot say
+    it: it is zero where the field has run out, exactly where a minified pixel needs it.
+  - Golden-tested on a hand-made straight edge four texels to a pixel (`"a distance-field quad drawn
+    smaller than its texels…"`): a pixel three quarters inside covered three quarters, one wholly
+    outside the clear, one inside the tint. One sample at any size, the range ignored or not passed,
+    and the four samples at one point each fail a probe; `smoothstep` per quarter fails the text
+    reference. The text reference changed with it — Inter at 40 pixels per em from a 48 bake is
+    minified — with the same ink to a tenth of a pixel's worth (1087 pixels of coverage), edges spread
+    a little wider.
 - **A quad with no texture is a solid quad of its tint** (`Quad.texture = null`, the solid bit;
   `batch.frag` returns the tint without sampling). Optional rather than defaulted, so a forgotten
   texture is not silently a white square, and no white texture has to be loaded to stand for "none".
@@ -1266,6 +1286,10 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
 - **`Text` is the component**: a font, a `BoundedString(128)` — inline, as every authored string is;
   long text belongs in an asset — a `size` (the em's height in world units), a `color` and an
   `alignment`. Placed by the transform, its position the first baseline.
+- **Zoomed out, text fades rather than breaking up**: drawn smaller than baked, each pixel is covered
+  by its share inside the glyph (the sprite pass's distance bullet), from a page mipped five levels
+  deep (`src/tools/asset_baker/CLAUDE.md`). Below a few pixels to the em it is a grey line, which is
+  all a pixel can hold.
 - **Golden-tested in a real baked font**: Inter, from the fixture pipeline, written "egg-9" — white
   exactly inside the hyphen's bar, the clear exactly beside and above, and the reference
   (`references/text.png`) for the curves. A glyph centred from its plane's bottom fails the probe.

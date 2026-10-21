@@ -33,9 +33,14 @@ that runs it.
   format's em, y up (`asset.FontLayout`, `src/assets/CLAUDE.md`).
 - **Shelf packing, tallest first, deterministic** — the same face packs the same way every build. The
   page is as wide as the smallest power-of-two square that holds the glyphs and only as tall, to the
-  next power of two, as the shelves reach. Glyphs sit one pixel apart beyond their own padding; the
-  page's mip depth follows from that (`FontLayout.countMipLevels`). Tested: no overlap, spacing kept,
-  sizes, determinism, each inverted.
+  next power of two, as the shelves reach. Tested: no overlap, spacing kept, sizes, determinism, each
+  inverted.
+- **Glyphs' edges sit 32 pixels apart, their padding included, for five mip levels** (`mip_gap`;
+  `FontLayout.countMipLevels`), so text drawn a sixteenth of its bake size reads a level made for that
+  size. They sat one pixel apart beyond their padding, which for 8 pixels of range was three levels,
+  a quarter; text drawn smaller read too few texels per pixel, and broke up zoomed out. The cost is
+  page space: Inter's ASCII at 48 went from 512×512 to 1024×512. The fixture pipeline test reads five
+  levels from the baked Inter, and fails with the old spacing.
 - **Kerning is read from the `kern` feature's GPOS lookups here, not by stb — found by the fixture
   test.** stb reads pair adjustment lookups as it finds them, but not one wrapped in an Extension
   lookup (type 9), which is how large fonts reach subtables past 64 KB. Inter's letter pairs are all

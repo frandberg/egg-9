@@ -8,6 +8,8 @@ layout(location = 2) in vec4 v_color;
 layout(location = 3) in flat uint v_flags;
 layout(location = 4) in flat uint v_normal_index;
 layout(location = 5) in flat vec4 v_axes;
+// A distance field's range in texels (`batch.vert`).
+layout(location = 6) in flat float v_field_range;
 
 #include "quad_flags.glsl"
 
@@ -43,29 +45,64 @@ vec4 shadeNormal(float coverage) {
   return vec4(world * 0.5 + 0.5, 1.0, coverage);
 }
 
+// Where in a pixel each of a distance field's four samples is taken, in quarters of the pixel along
+// its two screen axes: the centres of its four quarters.
+const vec2 quarter_centres[4] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, 1.0));
+
+// How much of the pixel a distance field (a font's glyph) covers: its red is the distance, 0.5 on the
+// edge and more inside.
+float coverDistance(uint sampler_index) {
+  // How many of the page's texels the pixel spans, from how fast the coordinates move across it.
+  // Affine across a quad, so the same in each of a 2x2 shading quad's pixels, and either branch below
+  // keeps the derivatives it takes.
+  vec2 across_x = dFdx(v_tex_coords);
+  vec2 across_y = dFdy(v_tex_coords);
+  vec2 size = vec2(textureSize(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), 0));
+  float texels = max(length(across_x * size), length(across_y * size));
+  if (texels <= 1.0) {
+    // Drawn at its texels' size or larger: the edge spread over one screen pixel — `width` is half of
+    // how far the distance moves across a pixel, from its screen-space gradient — so it is equally
+    // sharp at any size the quad is drawn at. Where the field is flat (far inside or out) the gradient
+    // is zero, and a floor keeps `smoothstep`'s edges apart, which it needs to be defined.
+    float distance = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), v_tex_coords).r;
+    float width = max(0.5 * length(vec2(dFdx(distance), dFdy(distance))), 1e-4);
+    return smoothstep(0.5 - width, 0.5 + width, distance);
+  }
+  // Drawn smaller: one sample would skip whatever lies between pixel centres — a stroke thinner than a
+  // pixel, gone in one and back in the next as the view moves — and the gradient flattens wherever the
+  // field runs out within a pixel, hardening every edge. So four samples, one at each quarter's centre,
+  // each read at the mip level made for a quarter's size, and each the share of its quarter inside the
+  // edge: the distance at its centre against how far the distance moves across it, from the field's
+  // range — a ramp, exact for a straight edge while the field is linear across the quarter, where
+  // `smoothstep` would undercount a quarter the edge only clips. The span is held to the field's own,
+  // where a level averaged past its range reads near the share of its texels inside already. Their
+  // mean is how much of the pixel is inside.
+  vec2 quarter_x = 0.5 * across_x;
+  vec2 quarter_y = 0.5 * across_y;
+  float span = min(0.5 * texels / v_field_range, 1.0);
+  float coverage = 0.0;
+  for (int i = 0; i < 4; ++i) {
+    vec2 at = v_tex_coords + 0.5 * (quarter_centres[i].x * quarter_x + quarter_centres[i].y * quarter_y);
+    float distance = textureGrad(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), at, quarter_x, quarter_y).r;
+    coverage += clamp((distance - 0.5) / span + 0.5, 0.0, 1.0);
+  }
+  return 0.25 * coverage;
+}
+
 vec4 shadeSprite() {
   // A solid quad is its tint. Per primitive, so a 2x2 shading quad never mixes the two branches and
   // the sample below keeps its derivatives.
   if ((v_flags & solid_bit) != 0u) return v_color;
+  // Which sampler is per quad, so neighbouring fragments can pick different ones: non-uniform, as the
+  // texture index is.
+  uint sampler_index = findSamplerIndex();
+  // Per primitive too.
+  if ((v_flags & distance_bit) != 0u) return vec4(v_color.rgb, v_color.a * coverDistance(sampler_index));
   // Multiplicative tint: white leaves the texture untouched, and alpha scales the whole sprite's
   // opacity, which is what a fade wants.
   // `nonuniformEXT` because v_tex_index is a per-primitive value, so neighbouring fragments in one
   // draw can index different textures. Without it the index is assumed uniform across the
   // invocation group and the wrong texture is sampled for some of them.
-  // Which sampler is per quad too, so neighbouring fragments can pick different ones: non-uniform as
-  // well.
-  uint sampler_index = findSamplerIndex();
   vec4 texel = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), v_tex_coords);
-  if ((v_flags & distance_bit) != 0u) {
-    // A distance field (a font's glyph): red is the distance, 0.5 on the edge and more inside. The
-    // edge is spread over one screen pixel — `width` is half of how far the distance moves across a
-    // pixel, from its screen-space gradient — so it is equally sharp at any size the quad is drawn.
-    // Where the field is flat (far inside or out) the gradient is zero, and a floor keeps
-    // `smoothstep`'s edges apart, which it needs to be defined.
-    float distance = texel.r;
-    float width = max(0.5 * length(vec2(dFdx(distance), dFdy(distance))), 1e-4);
-    float coverage = smoothstep(0.5 - width, 0.5 + width, distance);
-    return vec4(v_color.rgb, v_color.a * coverage);
-  }
   return texel * v_color;
 }

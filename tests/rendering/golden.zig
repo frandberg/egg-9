@@ -264,7 +264,8 @@ test "a distance-field quad is its tint inside the edge, nothing outside it, and
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
     const tint = engine.math.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
-    try renderer.draw(.{ .transform = quad(-8, 0, 0.5, side), .texture = field, .tint = tint, .coverage = .distance_field });
+    // 32 of a byte's 255 a texel: the distance runs 0 to 1 over 255/32 texels.
+    try renderer.draw(.{ .transform = quad(-8, 0, 0.5, side), .texture = field, .tint = tint, .coverage = .{ .distance_field = .{ .range = 255.0 / 32.0 } } });
 
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
     try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
@@ -277,6 +278,53 @@ test "a distance-field quad is its tint inside the edge, nothing outside it, and
         std.debug.print("on the edge at (12, 7): got {any}, expected between the clear and the tint\n", .{edge.*});
         return error.ProbeMismatch;
     }
+}
+
+test "a distance-field quad drawn smaller than its texels covers each pixel by how much of it is inside" {
+    // A straight edge at x = 29 texels across a 64x64 field, inside to the right, its distance 32 of a
+    // byte's 255 a texel (a range of 255/32, near 8), 128 on the edge, drawn white on a 16x16 quad:
+    // four texels to a pixel, columns 0..15, so column c spans texels 4c to 4c + 4. The field has one
+    // level, so every sample reads it. Each quarter of a pixel is two texels, which the distance
+    // crosses by 0.251. Probes, by hand:
+    // - column 7 spans texels 28..32, three quarters of it inside. Its quarters' centres are at 29, on
+    //   the edge (the texels either side, 112 and 144, interpolated to 128: 0.502, half the quarter
+    //   inside), and at 31, inside (176 and 208: 0.753, past the quarter's span: all of it). Their mean,
+    //   0.754, covers it: white over the clear's 0.1 by that is linear 0.779, encoded (228, 228, 228);
+    // - column 6, texels 24..28, wholly outside: its quarters at 25 and 27 read 0 and 0.251, a whole
+    //   span outside the edge — the clear, (89, 89, 89);
+    // - column 8, texels 32..36, wholly inside: white, (255, 255, 255).
+    // One sample at column 7's centre (0.627), edged over the distance's change toward column 6 (0.5)
+    // by `smoothstep`, gives 0.84: (239, 239, 239) — the hard edge text had when zoomed out. The range
+    // ignored, each quarter spread over the field's whole distance, gives 0.63 and (213, 213, 213),
+    // and column 6 not the clear.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    const side = 64;
+    var bytes: [side * side]u8 = undefined;
+    for (0..side) |y| for (0..side) |x| {
+        const value = 128 + 32 * (@as(f32, @floatFromInt(x)) + 0.5 - 29);
+        bytes[y * side + x] = @intFromFloat(std.math.clamp(value, 0, 255));
+    };
+    try std.testing.expectEqual(@as(u8, 112), bytes[28]);
+    try std.testing.expectEqual(@as(u8, 144), bytes[29]);
+    const field = try gpu.createTexture(.{ .size = .{ .width = side, .height = side }, .format = .r8_unorm });
+    defer gpu.destroyTexture(field);
+    try gpu.uploadTextureSlice(field, .{ .width = side, .height = side }, &bytes);
+    try Fixtures.waitForUploads(gpu);
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = field, .tint = .white, .coverage = .{ .distance_field = .{ .range = 255.0 / 32.0 } } });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 7, .row = 7, .rgba = .{ 228, 228, 228, 255 }, .what = "three quarters inside, three quarters covered" },
+        .{ .column = 6, .row = 7, .rgba = .{ 89, 89, 89, 255 }, .what = "wholly outside, the clear" },
+        .{ .column = 8, .row = 7, .rgba = .{ 255, 255, 255, 255 }, .what = "wholly inside, the tint" },
+    });
 }
 
 test "a screen quad lands on the output's pixels whatever the camera does, encoded once" {

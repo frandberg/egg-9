@@ -92,8 +92,8 @@ fn expectAtlasPages(arena: std.mem.Allocator, layout_path: []const u8, bytes: []
 }
 
 /// Inter, baked as the fixture registry says (ASCII at 48 pixels per em, 8 pixels of range): every
-/// printable ASCII glyph, a kerning pair the face is known for, and a page whose field reads inside
-/// a stroke as inside and around a glyph as outside.
+/// printable ASCII glyph, a kerning pair the face is known for, a page mipped five levels deep, and
+/// whose field reads inside a stroke as inside and around a glyph as outside.
 fn expectBakedFont(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8) !void {
     const layout = try asset.FontLayout.parse(arena, bytes);
     try std.testing.expectEqual(@as(usize, 95), layout.glyphs.len);
@@ -102,6 +102,9 @@ fn expectBakedFont(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
     try std.testing.expectEqual(@as(?asset.FontLayout.Ink, null), layout.find(' ').?.ink);
     try std.testing.expect(layout.findKerning('A', 'V') < 0);
     try std.testing.expect(layout.ascent > 0 and layout.descent < 0 and layout.line_height > layout.ascent - layout.descent - 0.001);
+    // Its glyphs far enough apart for five mip levels, so text a sixteenth of its bake size reads a
+    // level made for it (the baker's `mip_gap`).
+    try std.testing.expectEqual(@as(u32, 5), layout.countMipLevels(10));
 
     // The page sits beside the layout, at the size the layout says, one byte a texel.
     const page_path = try asset.pagePath(arena, layout_path, layout.page);

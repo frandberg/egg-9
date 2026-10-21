@@ -17,9 +17,20 @@ const FontLayout = asset.FontLayout;
 
 /// The field's value on a glyph's outline: half of a byte's range, so the edge reads as 0.5.
 const onedge: u8 = 128;
-/// Pixels left between glyphs on the page, beyond each glyph's own padding: what keeps one glyph's
-/// field out of its neighbour's under linear filtering, at level 0.
-const spacing = 1;
+/// How far apart glyphs' edges sit on the page, their padding included: what lets the page be mipped
+/// five levels deep (`FontLayout.countMipLevels`), so text drawn a sixteenth of its bake size still
+/// samples a level made for that size. At one pixel beyond the padding, as it was, a font of 8 pixels
+/// of range reached three levels, a quarter, and text drawn smaller read a level with too few samples
+/// for its pixels — strokes skipped, letters broken up. The cost is page space: Inter's ASCII at 48
+/// pixels per em went from 512x512 to 1024x512.
+const mip_gap = 32;
+
+/// Pixels left between glyphs on the page beyond each glyph's own padding: enough to reach `mip_gap`,
+/// and never less than one, which keeps one glyph's field out of its neighbour's under linear filtering
+/// at level 0.
+fn measureSpacing(distance_range: u32) u32 {
+    return if (distance_range + 1 >= mip_gap) 1 else mip_gap - distance_range;
+}
 
 pub const Baked = struct {
     layout: FontLayout,
@@ -61,7 +72,7 @@ pub fn bake(allocator: std.mem.Allocator, ttf: []const u8, metadata: asset.font.
     for (entries.items) |entry| {
         if (entry.field) |field| try sizes.append(allocator, .{ .w = field.width, .h = field.height });
     }
-    const packing = try pack.packShelves(allocator, sizes.items, spacing);
+    const packing = try pack.packShelves(allocator, sizes.items, measureSpacing(metadata.distance_range));
 
     // 0 is "far outside", which is what the page between glyphs is.
     const page = try allocator.alloc(u8, @as(usize, packing.page.w) * packing.page.h);

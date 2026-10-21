@@ -171,14 +171,21 @@ pub const Quad = struct {
     /// `source_rotated` sprite, turned back with its texcoords.
     normal_map: ?Gpu.Texture.Handle = null,
 
-    pub const Coverage = enum {
+    pub const Coverage = union(enum) {
         /// The texel is a colour, multiplied by `tint`.
         texture,
         /// The texel's red is a distance, 0.5 on an edge and more inside — a font's page
         /// (`asset.FontLayout`). The quad is `tint` where the distance is past the edge, edged over one
-        /// screen pixel by how fast the distance changes there, so it stays crisp at any size it is
-        /// drawn at. Sample it `.linear`: the edge is found between texels.
-        distance_field,
+        /// screen pixel, so it stays crisp at any size it is drawn at; drawn smaller than its texels, each
+        /// pixel is covered by how much of it is inside. Sample it `.linear`: the edge is found between
+        /// texels.
+        distance_field: DistanceField,
+    };
+
+    pub const DistanceField = struct {
+        /// How many texels the distance takes to run from 0 to 1 — `asset.FontLayout.distance_range`:
+        /// what one screen pixel is in distance, once the draw's scale says how many texels it spans.
+        range: f32,
     };
 };
 
@@ -251,7 +258,10 @@ const GpuQuad = extern struct {
     /// of its own, since the texture word has none to spare; the record grows to 80 B, five 16-byte
     /// rows, for it.
     normal_index: u32,
-    _padding: [3]u32 = .{ 0, 0, 0 },
+    /// A distance field's `Quad.DistanceField.range`, or 0 for any other quad, unread. In the padding
+    /// the normal map's word left, so the record stays 80 B.
+    field_range: f32,
+    _padding: [2]u32 = .{ 0, 0 },
 
     const no_normal_map: u32 = std.math.maxInt(u32);
     const index_mask: u32 = (1 << 27) - 1;
@@ -271,6 +281,7 @@ const GpuQuad = extern struct {
         std.debug.assert(@offsetOf(GpuQuad, "source") == 32);
         std.debug.assert(@offsetOf(GpuQuad, "tint") == 48);
         std.debug.assert(@offsetOf(GpuQuad, "normal_index") == 64);
+        std.debug.assert(@offsetOf(GpuQuad, "field_range") == 68);
     }
 };
 
@@ -542,6 +553,10 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQua
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
         .tint = .{ tint.r, tint.g, tint.b, tint.a },
         .normal_index = normal_index orelse GpuQuad.no_normal_map,
+        .field_range = switch (quad_data.coverage) {
+            .texture => 0,
+            .distance_field => |field| field.range,
+        },
     };
 }
 
@@ -863,12 +878,14 @@ test "the texture word keeps the index, the nearest, solid and rotated flags apa
     try std.testing.expectEqual(GpuQuad.solid_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, solid.texture_and_flags);
 }
 
-test "a distance-field quad sets its own bit, apart from the index and every other flag" {
-    const field = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .distance_field }, GpuQuad.index_mask, null);
+test "a distance-field quad sets its own bit, apart from the index and every other flag, and carries its range" {
+    const field = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .distance_field = .{ .range = 8 } } }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.distance_bit, field.texture_and_flags);
+    try std.testing.expectEqual(@as(f32, 8), field.field_range);
     // With every other flag set too, each reads back alone.
-    const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .coverage = .distance_field }, 5, null);
+    const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .coverage = .{ .distance_field = .{ .range = 6 } } }, 5, null);
     try std.testing.expectEqual(@as(u32, 5) | GpuQuad.distance_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, all.texture_and_flags);
+    try std.testing.expectEqual(@as(f32, 6), all.field_range);
 }
 
 test "the texture word's bits are the ones the shaders read" {
