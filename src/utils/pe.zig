@@ -122,16 +122,20 @@ fn testImage(comptime field_len: usize, path: []const u8) [0x400]u8 {
 }
 
 test "a recorded path is cut to its file name, in place, the GUID and age untouched" {
-    var image = testImage(64, "C:\\build\\zig-out\\bin\\Game.pdb");
+    const path = "C:\\build\\zig-out\\bin\\Game.pdb";
+    var image = testImage(64, path);
+    // Past the path's terminator the field holds bytes of its own, which the cut must not touch.
+    @memset(image[0x318 + path.len + 1 .. 0x318 + 64], 0xcd);
     const before = image;
     const name = (try stripDebugInfoPath(&image)).?;
     try std.testing.expectEqualStrings("Game.pdb", name);
     // The record now names the bare file, zero-padded to the old path's end.
     try std.testing.expectEqualStrings("Game.pdb", std.mem.sliceTo(image[0x318..], 0));
-    try std.testing.expect(std.mem.allEqual(u8, image[0x318 + 8 .. 0x318 + 64], 0));
-    // Every other byte is as it was: the signature, the GUID, the age, the headers.
+    try std.testing.expect(std.mem.allEqual(u8, image[0x318 + 8 .. 0x318 + path.len], 0));
+    // Every other byte is as it was: the signature, the GUID, the age, the headers, and the field
+    // past the old path.
     try std.testing.expectEqualSlices(u8, before[0..0x318], image[0..0x318]);
-    try std.testing.expectEqualSlices(u8, before[0x318 + 64 ..], image[0x318 + 64 ..]);
+    try std.testing.expectEqualSlices(u8, before[0x318 + path.len ..], image[0x318 + path.len ..]);
 }
 
 test "a bare file name is left as it is, and either separator counts" {
