@@ -68,21 +68,28 @@ fn run(
 
     if (res.args.help != 0) return printHelp(init.io, command, &params);
 
+    var problem: ops.Problem = .{};
     const ctx: Context = .{
         .allocator = allocator,
         .io = init.io,
         // Optional: without it the nearest `registry.json` at or above the working directory wins,
         // which is what lets the installed binary be run directly from inside the asset tree.
         .registry_path = try ops.resolveRegistryPath(init.io, allocator, res.args.registry),
+        .problem = &problem,
     };
 
-    return switch (command) {
+    const done = switch (command) {
         .add => addAsset(ctx, res.args),
         .set => setAsset(ctx, res.args),
         .remove => removeAsset(ctx, res.args),
         .list => listAssets(ctx),
         .manifest => writeManifest(ctx, res.args),
         .names => writeNames(ctx, res.args),
+    };
+    // An operation's failure is a sentence and an error; the command line prints the one and exits.
+    done catch |err| {
+        if (problem.len > 0) return fail("{s}", .{problem.text()});
+        return fail("{t}", .{err});
     };
 }
 

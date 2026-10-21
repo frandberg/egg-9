@@ -43,6 +43,12 @@ pub fn get(self: *Prefabs, handle: PrefabHandle) !Entity {
     return slot.value_ptr.*;
 }
 
+/// The prefab `handle` changed — its file was written, or it came to exist: the next `get` loads it
+/// again rather than answering what was kept, an entity or a failure.
+pub fn forget(self: *Prefabs, handle: PrefabHandle) void {
+    _ = self.loaded.swapRemove(handle);
+}
+
 /// Load, parse and unload the prefab file: the scene keeps nothing pointing into it.
 fn load(self: *Prefabs, handle: PrefabHandle, diagnostics: *entities.Diagnostics) !Entity {
     try self.assets.loadPrefab(handle);

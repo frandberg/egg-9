@@ -1163,7 +1163,8 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     entities. The alternative — the app merging instances itself — had every app write the same merge.
   - **One resolution, `resolveInstances(into, from, *Prefabs, missing)`, for a scene loaded once and a
     scene redrawn every frame.** `Prefabs` is the cache: each prefab loaded, parsed and unloaded once,
-    and a failure kept as its error and logged once. `missing` says what a prefab that cannot be had
+    and a failure kept as its error and logged once; `forget` drops one whose file changed, so the
+    next ask loads it again — what an editor writing a prefab, or a hot reload, needs. `missing` says what a prefab that cannot be had
     means — `.fail` for a load, `.keep_own` for an editor drawing a scene whatever else is wrong. It was
     written twice, the editor's copy with a cache of its own, and the two differed when a prefab failed.
   - **Nested prefabs are refused** (`error.NestedPrefab`), as is a prefab file of more or fewer than

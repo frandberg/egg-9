@@ -46,7 +46,19 @@ writes.
   scan: it cannot pick the wrong registry when a project has several.
 - **`ops.zig` is the one write path**, exposed as the `registry_ops` module. Everything that reads or
   writes `registry.json`, validates a source path or prints an entry lives there, so `main.zig` is
-  argument parsing and nothing else. `ops.add` takes an already-built `asset.MetaData` union, so
+  argument parsing and nothing else. **The editor writes through it too** — a scene made new, a
+  selection saved as a prefab — through a second instance built for the app's target
+  (`Modules.registry`; `build/CLAUDE.md` on mismatched targets).
+  - **An operation fails with an error and a sentence, never by ending the process — a reversal.**
+    Each returns what is wrong as an error (`error.DuplicateAssetName`, `error.UnknownAsset`,
+    `error.AssetSourceMissing`) and writes what a person needs into the context's `Problem`; the
+    command line prints it and exits, as it did, and the editor shows it in its status line. They
+    called `fail`, which exits — right for a build tool, and it would have closed an editor over a
+    typo. `fail` remains the command line's own, for its parsing and `resolveRegistryPath`. Tested on
+    a temporary registry: a remove of a name it lacks and an add of a missing source each fail with
+    their error and sentence and leave the file as it was; inverted.
+  - **Writes are atomic**: beside the file, synced, renamed over it. A registry half written by a
+    crash or a full disk would be the one file every build reads. `ops.add` takes an already-built `asset.MetaData` union, so
   it is not generic over `Kind` and the per-kind `inline for` stays in the collecting code.
   - A **module** rather than a plain sibling file, and the reason survives having one front end:
     it gets its **own test step** in `build.zig`. A module's tests are not collected by a root

@@ -23,6 +23,10 @@ pub const Modules = struct {
     /// it a test step: a module's tests are not collected by a root that merely imports it, so
     /// `asset_registry`'s step does not cover this one.
     registry_ops: *std.Build.Module,
+    /// The same registry operations built for the app's target on the public `asset`, for an app that
+    /// registers what it makes — the editor. The host instance above is the tool's: handing a
+    /// compilation a module of another target miscompiles quietly (`HostModules`).
+    registry: *std.Build.Module,
     /// Exported only so `build.zig` can give it a test step — `Transform.zig`'s test was being
     /// collected by nothing, which is the hazard the comment on `addTests` warns about.
     math: *std.Build.Module,
@@ -96,6 +100,12 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{utils_import},
     });
     const asset_import = std.Build.Module.Import{ .name = "asset", .module = assets };
+    const registry = b.createModule(.{
+        .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{asset_import},
+    });
 
     const host_modules = createHostModules(b, optimize);
     const registry_tool = createAssetRegistry(b, optimize, host_modules);
@@ -306,6 +316,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .asset_registry = registry_tool.tool,
         .asset_baker = asset_baker,
         .registry_ops = registry_tool.ops,
+        .registry = registry,
         .math = math,
         .gpu_tests = .{
             .vulkan = vulkan_api,

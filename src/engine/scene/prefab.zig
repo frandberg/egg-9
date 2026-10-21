@@ -231,6 +231,12 @@ test "each prefab is loaded once however many instances name it, and unloaded af
     try std.testing.expectEqual(@as(f32, 1), whole.entity(testUuid(2)).?.transform.?.position.x);
     try std.testing.expect(whole.entity(testUuid(2)).?.tilemap != null);
     try std.testing.expect(whole.entity(testUuid(3)).?.tilemap == null);
+
+    // Forgotten — its file changed — it is loaded again at the next ask, and only then.
+    prefabs.forget(TestPrefabAssets.coin);
+    try resolveInstances(&whole, &authored, &prefabs, .fail);
+    try resolveInstances(&whole, &authored, &prefabs, .fail);
+    try std.testing.expectEqual(@as(u32, 2), served.loads);
 }
 
 test "a prefab that cannot be had fails the resolution, or leaves the instance its own" {

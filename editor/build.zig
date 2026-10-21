@@ -65,6 +65,8 @@ pub fn add(
         .{ .name = "asset", .module = engine_modules.asset },
         // `isBoundedString` and its kin, for carrying an edit across a selection leaf by leaf.
         .{ .name = "utils", .module = engine_modules.utils },
+        // The registry's one write path, for registering what the editor makes: a scene, a prefab.
+        .{ .name = "registry_ops", .module = engine_modules.registry },
     };
     const editor_module = b.createModule(.{
         .root_source_file = b.path("editor/src/root.zig"),

@@ -1,7 +1,13 @@
-//! The registry operations, and the IO they need. **The one write path.**
+//! The registry operations, and the IO they need. **The one write path** — for the command line and
+//! for the editor, which registers what it makes (a scene, a prefab) through the same calls.
 //!
 //! Split from `main.zig` so that file is argument parsing and nothing else: everything that reads
 //! or writes `registry.json`, validates a source path, or prints an entry lives here.
+//!
+//! **An operation fails with an error and a sentence, never by ending the process.** Each names what
+//! is wrong as an error (`error.DuplicateAssetName`) and writes the sentence a person needs into the
+//! context's `Problem`; the command line prints it and exits, the editor shows it in its status line.
+//! They exited once, which was right for a build tool and would close an editor over a typo.
 //!
 //! A separate module rather than a plain sibling file, which is what makes its tests run — a
 //! module's tests are not collected by a root that merely imports it, so `asset_registry`'s test step
@@ -23,6 +29,14 @@ pub const Context = struct {
     allocator: std.mem.Allocator,
     io: std.Io,
     registry_path: []const u8,
+    /// Where a failure's sentence goes, if anywhere.
+    problem: ?*Problem = null,
+
+    /// `err`, with `fmt` written into `problem`: what every operation returns on failure.
+    fn report(ctx: Context, err: anytype, comptime fmt: []const u8, fmt_args: anytype) @TypeOf(err) {
+        if (ctx.problem) |problem| problem.set(fmt, fmt_args);
+        return err;
+    }
 
     /// The one directory every asset path is relative to: the one `registry.json` lives in.
     ///
@@ -32,6 +46,21 @@ pub const Context = struct {
     /// a directory of its own.
     fn anchor(ctx: Context) []const u8 {
         return std.fs.path.dirname(ctx.registry_path) orelse ".";
+    }
+};
+
+/// What an operation could not do, in a sentence a person can act on: which asset, which file, why.
+pub const Problem = struct {
+    buffer: [512]u8 = undefined,
+    len: usize = 0,
+
+    fn set(self: *Problem, comptime fmt: []const u8, fmt_args: anytype) void {
+        const written: []u8 = std.fmt.bufPrint(&self.buffer, fmt, fmt_args) catch &self.buffer;
+        self.len = written.len;
+    }
+
+    pub fn text(self: *const Problem) []const u8 {
+        return self.buffer[0..self.len];
     }
 };
 
@@ -65,7 +94,7 @@ pub fn resolveRegistryPath(io: std.Io, allocator: std.mem.Allocator, given: ?[]c
 
 /// What a caller has collected, however it collected it. `name` is `null` when the caller wants the
 /// default derived from the source path.
-const NewAsset = struct {
+pub const NewAsset = struct {
     name: ?[]const u8 = null,
     source_path: []const u8,
     metadata: asset.MetaData,
@@ -93,11 +122,8 @@ pub fn add(ctx: Context, spec: NewAsset) !asset.Registry.Entry {
     };
 
     registry.add(ctx.allocator, entry) catch |err| switch (err) {
-        error.DuplicateAssetName => return fail(
-            "an asset named '{s}' is already in the registry",
-            .{name},
-        ),
-        else => return fail("unable to add '{s}': {t}", .{ name, err }),
+        error.DuplicateAssetName => return ctx.report(error.DuplicateAssetName, "an asset named '{s}' is already in the registry", .{name}),
+        else => return ctx.report(err, "unable to add '{s}': {t}", .{ name, err }),
     };
 
     try write(ctx, registry);
@@ -108,16 +134,14 @@ pub fn add(ctx: Context, spec: NewAsset) !asset.Registry.Entry {
 /// rather than a silent no-op — it almost always means a typo.
 pub fn remove(ctx: Context, name: []const u8) !void {
     var registry = try load(ctx);
-    if (!registry.remove(name)) {
-        return fail("no asset named '{s}' in the registry", .{name});
-    }
+    if (!registry.remove(name)) return ctx.report(error.UnknownAsset, "no asset named '{s}' in the registry", .{name});
     try write(ctx, registry);
 }
 
 pub fn load(ctx: Context) !asset.Registry {
     const bytes = try readFile(ctx, ctx.registry_path);
     return asset.Registry.parse(ctx.allocator, bytes) catch |err| {
-        return fail("unable to parse registry '{s}': {t}", .{ ctx.registry_path, err });
+        return ctx.report(err, "unable to parse registry '{s}': {t}", .{ ctx.registry_path, err });
     };
 }
 
@@ -133,7 +157,8 @@ pub fn write(ctx: Context, registry: asset.Registry) !void {
 pub fn requireSource(ctx: Context, source_path: []const u8) !void {
     const full = try std.fs.path.join(ctx.allocator, &.{ ctx.anchor(), source_path });
     std.Io.Dir.cwd().access(ctx.io, full, .{}) catch {
-        return fail(
+        return ctx.report(
+            error.AssetSourceMissing,
             "no such asset source '{s}'\n  paths are relative to '{s}', the directory holding registry.json",
             .{ source_path, ctx.anchor() },
         );
@@ -192,14 +217,24 @@ fn echoValue(w: *std.Io.Writer, comptime T: type, value: T) !void {
 
 pub fn readFile(ctx: Context, path: []const u8) ![]u8 {
     return std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.allocator, max_input_bytes) catch |err| {
-        return fail("unable to read '{s}': {t}", .{ path, err });
+        return ctx.report(err, "unable to read '{s}': {t}", .{ path, err });
     };
 }
 
+/// `bytes` as the file at `path`, all or nothing: written beside it, synced and renamed over it. A
+/// registry half written by a crash or a full disk would be the one file every build reads.
 pub fn writeFile(ctx: Context, path: []const u8, bytes: []const u8) !void {
-    std.Io.Dir.cwd().writeFile(ctx.io, .{ .sub_path = path, .data = bytes }) catch |err| {
-        return fail("unable to write '{s}': {t}", .{ path, err });
+    writeAtomically(ctx.io, path, bytes) catch |err| {
+        return ctx.report(err, "unable to write '{s}': {t}", .{ path, err });
     };
+}
+
+fn writeAtomically(io: std.Io, path: []const u8, bytes: []const u8) !void {
+    var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
+    defer atomic.deinit(io);
+    try atomic.file.writeStreamingAll(io, bytes);
+    try atomic.file.sync(io);
+    try atomic.replace(io);
 }
 
 /// Resolves a path against the working directory when it is not already absolute.
@@ -211,7 +246,7 @@ pub fn absolute(ctx: Context, path: []const u8) ![]const u8 {
     if (std.fs.path.isAbsolute(path)) return path;
 
     const cwd = std.process.currentPathAlloc(ctx.io, ctx.allocator) catch |err| {
-        return fail("unable to resolve '{s}' against the working directory: {t}", .{ path, err });
+        return ctx.report(err, "unable to resolve '{s}' against the working directory: {t}", .{ path, err });
     };
     return std.fs.path.resolve(ctx.allocator, &.{ cwd, path });
 }
@@ -240,8 +275,9 @@ pub fn print(ctx: Context, comptime fmt: []const u8, fmt_args: anytype) !void {
     try out.interface.flush();
 }
 
-/// Every failure here is an authoring or build-script error, so it exits rather than unwinding: the
-/// caller's job is to surface the message, not to recover.
+/// The command line's failure: the message, and the process ends — an authoring or build-script error,
+/// surfaced rather than recovered from. Never called by an operation (above), only by the command
+/// line's own parsing and by `resolveRegistryPath`, which only it calls.
 pub fn fail(comptime fmt: []const u8, fmt_args: anytype) noreturn {
     std.debug.print("asset_registry: " ++ fmt ++ "\n", fmt_args);
     std.process.exit(1);
@@ -264,4 +300,37 @@ test "the anchor is the directory the registry lives in" {
         .registry_path = "registry.json",
     };
     try std.testing.expectEqualStrings(".", bare.anchor());
+}
+
+test "an operation that cannot be done returns an error and says why, and writes nothing" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const empty: asset.Registry = .{};
+    var problem: Problem = .{};
+    const ctx: Context = .{
+        .allocator = arena,
+        .io = std.testing.io,
+        .registry_path = try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path, "registry.json" }),
+        .problem = &problem,
+    };
+    try write(ctx, empty);
+    const before = try readFile(ctx, ctx.registry_path);
+
+    try std.testing.expectError(error.UnknownAsset, remove(ctx, "hero"));
+    try std.testing.expect(std.mem.indexOf(u8, problem.text(), "'hero'") != null);
+
+    try std.testing.expectError(error.AssetSourceMissing, add(ctx, .{ .source_path = "scenes/nowhere.json", .metadata = .{ .scene = .{} } }));
+    try std.testing.expect(std.mem.indexOf(u8, problem.text(), "scenes/nowhere.json") != null);
+    try std.testing.expectEqualStrings(before, try readFile(ctx, ctx.registry_path));
+
+    // And one that can, registered and read back.
+    try tmp.dir.createDirPath(std.testing.io, "scenes");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/level.json", .data = "{}" });
+    const added = try add(ctx, .{ .source_path = "scenes/level.json", .metadata = .{ .scene = .{} } });
+    try std.testing.expectEqualStrings("level", added.name);
+    try std.testing.expectEqual(@as(usize, 1), (try load(ctx)).entries.items.len);
+    try std.testing.expectError(error.DuplicateAssetName, add(ctx, .{ .source_path = "scenes/level.json", .metadata = .{ .scene = .{} } }));
 }

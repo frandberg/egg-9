@@ -14,7 +14,8 @@ by relative path.
   `Modules` carries only fields with readers — `runtime` is deliberately absent, since `App.create`
   resolves it by name the way a consumer would. Besides the modules an app links (`engine`,
   `application`, `asset`, `utils`, `core`, `imgui`), it holds the `shader_compiler`, `asset_registry` and `asset_baker` the asset
-  pipeline drives, and every test and benchmark root — they need `createModules`' private imports
+  pipeline drives, `registry` — the registry's operations built for the app's target, which the editor
+  writes through — and every test and benchmark root — they need `createModules`' private imports
   (`registry_ops`, `math`, `runtime_tests`, `asset_pipeline_tests`, `asset_set_tests`, `bench_physics`,
   `gpu_tests`). **Roots are built here; `build.zig` only wires steps to them.** The pipeline's
   fixture module and the benchmark's root were built inline in `build.zig`'s `addTests` beside the
