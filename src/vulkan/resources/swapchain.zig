@@ -16,7 +16,7 @@ const Image = @import("Image.zig");
 const max_swapchain_images = 8;
 
 const Device = vk.DeviceProxy;
-const log = std.log.scoped(.vulkan);
+const log = std.log.scoped(.vk_swapchain);
 const assert = utils.assert;
 
 /// A surface's swapchain, its images, and the sync objects pacing presentation.

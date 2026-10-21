@@ -14,7 +14,7 @@ const Queue = @import("../device/Queue.zig");
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const assert = utils.assert;
-const log = std.log.scoped(.vulkan);
+const log = std.log.scoped(.vk_render_context);
 
 /// Owns the frame loop's per-slot state: one `FrameContext` and one command pool per frame in
 /// flight, exactly `VulkanConfig.max_frames_in_flight` of each.

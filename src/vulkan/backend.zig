@@ -11,11 +11,7 @@ const utils = @import("utils");
 const Loader = @import("device/Loader.zig");
 
 const assert = utils.assert;
-/// The one scope everything the backend logs is under, the driver's messages included: what a
-/// program's `VulkanConfig.log_level` applies to. One, so a line in a file written later is not left
-/// out of it; it was a scope per file, ten of them.
-pub const log_scope = .vulkan;
-const log = std.log.scoped(log_scope);
+const log = std.log.scoped(.vulkan_backend);
 const rendering = core.rendering;
 
 const Wsi = @import("device/Wsi.zig");

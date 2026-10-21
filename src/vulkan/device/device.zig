@@ -72,7 +72,7 @@ const SelectedPhysicalDevice = struct {
 
 const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
-const log = std.log.scoped(.vulkan);
+const log = std.log.scoped(.vulkan_context);
 
 pub fn Core(comptime gpu_config: GpuConfig) type {
     const cfg = gpu_config.backend.vulkan;
@@ -150,7 +150,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             assert(vki.dispatch.vkGetDeviceProcAddr != null, "failed to locate vulkan getProcAddr function", .{});
 
             const debug_messenger: ?vk.DebugUtilsMessengerEXT = if (enable_debug_messenger)
-                try createDebugMessenger(instance, vk_allocator, cfg.log_level)
+                try createDebugMessenger(instance, vk_allocator)
             else
                 null;
             errdefer if (debug_messenger) |messenger|
@@ -403,11 +403,14 @@ fn requirementsFromConfig(gpu_config: GpuConfig) DeviceRequirements {
     };
 }
 
-/// The driver's messages at `log_level` and above — the rest are never sent, rather than sent and
-/// dropped by the log (`VulkanConfig.log_level`).
-fn createDebugMessenger(instance: Instance, vk_allocator: ?*const vk.AllocationCallbacks, log_level: std.log.Level) !vk.DebugUtilsMessengerEXT {
+fn createDebugMessenger(instance: Instance, vk_allocator: ?*const vk.AllocationCallbacks) !vk.DebugUtilsMessengerEXT {
     const create_info: vk.DebugUtilsMessengerCreateInfoEXT = .{
-        .message_severity = findMessageSeverities(log_level),
+        .message_severity = .{
+            //.verbose_ext = true,
+            .info_ext = true,
+            .warning_ext = true,
+            .error_ext = true,
+        },
         .message_type = .{
             .general_ext = true,
             .validation_ext = true,
@@ -420,27 +423,7 @@ fn createDebugMessenger(instance: Instance, vk_allocator: ?*const vk.AllocationC
     return instance.createDebugUtilsMessengerEXT(&create_info, vk_allocator);
 }
 
-/// The messenger's severities a log at `log_level` shows: each Vulkan severity is logged at the level
-/// beside it (`debugUtilsMessengerCallback`), verbose as `debug`.
-fn findMessageSeverities(log_level: std.log.Level) vk.DebugUtilsMessageSeverityFlagsEXT {
-    const shown = @backingInt(log_level);
-    return .{
-        .verbose_ext = shown >= @backingInt(std.log.Level.debug),
-        .info_ext = shown >= @backingInt(std.log.Level.info),
-        .warning_ext = shown >= @backingInt(std.log.Level.warn),
-        .error_ext = true,
-    };
-}
-
-test "the driver is asked for its messages at the log's level and above, never fewer than its errors" {
-    const warn = findMessageSeverities(.warn);
-    try std.testing.expect(warn.error_ext and warn.warning_ext and !warn.info_ext and !warn.verbose_ext);
-    const err = findMessageSeverities(.err);
-    try std.testing.expect(err.error_ext and !err.warning_ext);
-    const debug = findMessageSeverities(.debug);
-    try std.testing.expect(debug.error_ext and debug.warning_ext and debug.info_ext and debug.verbose_ext);
-}
-
+const vk_log = std.log.scoped(.vulkan);
 fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, msg_type: vk.DebugUtilsMessageTypeFlagsEXT, callback_data: ?*const vk.DebugUtilsMessengerCallbackDataEXT, _: ?*anyopaque) callconv(.c) vk.Bool32 {
     const type_str = if (msg_type.general_ext)
         "general"
@@ -458,13 +441,13 @@ fn debugUtilsMessengerCallback(severity: vk.DebugUtilsMessageSeverityFlagsEXT, m
     const fmt_string = "[{s}]. Message:\n  {s}\n";
 
     if (severity.error_ext) {
-        log.err(fmt_string, .{ type_str, message });
+        vk_log.err(fmt_string, .{ type_str, message });
     } else if (severity.warning_ext) {
-        log.warn(fmt_string, .{ type_str, message });
+        vk_log.warn(fmt_string, .{ type_str, message });
     } else if (severity.info_ext) {
-        log.info(fmt_string, .{ type_str, message });
+        vk_log.info(fmt_string, .{ type_str, message });
     } else if (severity.verbose_ext) {
-        log.debug(fmt_string, .{ type_str, message });
+        vk_log.debug(fmt_string, .{ type_str, message });
     }
     return .false;
 }

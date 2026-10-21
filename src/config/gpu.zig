@@ -1,7 +1,6 @@
 //! The GPU a program asks for: which backend (`GpuApi`), what it needs of it (`GpuConfig`), and the
 //! backend's own tuning (`VulkanConfig`).
 
-const std = @import("std");
 const builtin = @import("builtin");
 
 pub const GpuApi = enum { vulkan };
@@ -37,12 +36,6 @@ pub const GpuConfig = struct {
 /// rendering and presentation, is on `GpuConfig`, the same whatever backend is chosen.
 pub const VulkanConfig = struct {
     enable_validation_layers: bool = builtin.mode == .debug or builtin.mode == .safe,
-    /// The least severe line the backend logs, its own and the driver's (the validation layer and the
-    /// loader, through the debug messenger) alike: every one is under the `vulkan` scope. `.warn` by
-    /// default, since below it is a running commentary — the loader's layer callstack, line by line, and
-    /// each device and swapchain made and destroyed — that drowned a program's own log. `.info` or
-    /// `.debug` to see it again.
-    log_level: std.log.Level = .warn,
     /// How many frames the CPU may run ahead before waiting on the GPU. Every per-frame resource
     /// creates exactly this many slots, so this is a real resource multiplier and not a capacity
     /// hint: `n` command pools, `n` images per offscreen target, and `n` whole allocations for every

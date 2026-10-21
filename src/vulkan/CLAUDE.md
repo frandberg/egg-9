@@ -189,22 +189,6 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   loader finds those via the registry or `*_layer.d`. This matches `installPortableAppWindowsLinux`,
   which bundles no Vulkan library at all. `utils.DynamicLibrary` exists because Zig 0.16 dropped
   Windows from `std.DynLib`; it delegates to std everywhere else.
-- **How much the backend logs is `VulkanConfig.log_level`, default `.warn`**, declared beside the rest
-  of the Vulkan tuning (`gpu.backend.vulkan` in the program's platform). Below it was a running
-  commentary — the loader's layer callstack a line at a time, every device and swapchain made and
-  destroyed — 26 lines in a three-second sandbox run, a program's own log lost among them.
-  - **One scope, `vulkan` (`log_scope`), for every line** — the backend's own and the driver's
-    through the debug messenger. It was a scope per file, ten of them, and a level set for each
-    would miss the next file's.
-  - **The level is applied twice, each where only it can be.** The debug messenger is created
-    asking only for the severities at the level and above (`findMessageSeverities`, errors always),
-    so the driver never sends the rest. The backend's own lines are filtered by Zig's per-scope level,
-    which only an executable's root can set: the runtime's `main.zig` adds the configured level
-    for this scope to the app's `std_options` (`listLogScopeLevels`, `src/runtime/CLAUDE.md`). A test
-    root keeps Zig's defaults; the harness's messenger asks for `.warn` and above, so every
-    validation error still fails a device test.
-  - Checked on the installed sandbox: nothing logged at the default, the 26 lines again at `.info`.
-    The severity mapping's test fails with info always asked for, or errors dropped.
 - **The backend is tested against a real device, headless — `zig build test-gpu`.** The root
   `CLAUDE.md`'s `### Testing` holds the tiers; these are the facts that make this module's half work,
   each of which looked like a blocker:

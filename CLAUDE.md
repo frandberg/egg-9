@@ -101,7 +101,7 @@ surface.
   tables (index assignment and reuse, a full table, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
   limit query, texture uploads (a mip chain in one write, staging offsets aligned, a chain the texture
-  cannot hold refused), the frame-scoped-write rejections, validation-clean offscreen frames, and the driver's messages asked for at the configured log level. Never part of `test`. See
+  cannot hold refused), the frame-scoped-write rejections, and validation-clean offscreen frames. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
   static and a moving world, `World.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
