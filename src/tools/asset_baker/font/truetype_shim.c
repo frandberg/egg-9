@@ -1,4 +1,4 @@
-// stb_truetype behind a narrow C interface, for `truetype.zig` to declare by hand — the pattern the
+// stb_truetype behind a narrow C interface, for `TrueType.zig` to declare by hand — the pattern the
 // ImGuizmo shim follows (src/imgui/gizmo/shim.cpp): no translate-c, and no struct layout of stb's
 // crossing into Zig. `stbtt_fontinfo` stays on this side, allocated here.
 

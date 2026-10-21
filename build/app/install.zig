@@ -1,3 +1,7 @@
+//! Installing an app: the executable and its assets, plainly or packaged (a macOS `.app` bundle with
+//! its Info.plist and Vulkan library, or a directory for Windows and Linux). Imports only `std` and
+//! `assets.zig` — never `App.zig`, which imports this.
+
 const std = @import("std");
 const assets = @import("../assets/assets.zig");
 
@@ -29,6 +33,9 @@ pub const MacOSInfoPlist = union(enum) {
 /// Which GPU backend the app links, which decides what has to be bundled alongside it.
 pub const ConfiguredGpuBackend = enum { vulkan };
 
+/// `default` is a development install: the executable and its manifest, which names the artifacts
+/// where they sit in the build cache. `portable` and `dist` package the app with its artifacts, and
+/// differ only on macOS, where `dist` bundles MoltenVK and `portable` the local Vulkan SDK's libraries.
 pub const InstallationKind = enum {
     default,
     portable,
@@ -54,9 +61,8 @@ pub const InstallInfo = struct {
 
 pub const AssetInfo = struct {
     tools: assets.Tools,
-    /// The only asset path an app declares. Everything else is derived from it: `source_path`
-    /// values are relative to this file's own directory, so that directory *is* the asset source
-    /// tree — which is why there is no second field naming it.
+    /// The only asset path an app declares: every `source_path` in it is relative to its directory,
+    /// so that directory is the asset source tree.
     registry_path: []const u8,
 };
 
@@ -72,26 +78,22 @@ pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
 
 /// The `install_options` module the runtime reads: where the assets sit relative to the executable,
 /// and whether the Vulkan library comes from a bundle. Attached when the executable is created
-/// (`App.create`), not when it is installed: the runtime does not compile without it, and an exe
-/// built by a step other than the install — a test, a run step of a consumer's own — would fail from
-/// inside the engine. The values depend only on the installation kind, which is the app's.
+/// (`App.create`), not when it is installed: the runtime does not compile without it, so an exe built
+/// by any other step — a test, a consumer's own run step — must already have it.
 pub fn addInstallOptions(info: InstallInfo) void {
     const install_options = info.b.addOptions();
     install_options.addOption(bool, "portable", info.kind != .default);
     install_options.addOption(bool, "dist", info.kind == .dist);
     // Resolved against the executable's own directory at startup (`runtime/asset_manager/install_root.zig:rootPath`),
-    // so the layout is defined only here and a copied install still finds its assets. A baked
-    // absolute path would point into this machine's build cache.
+    // so the layout is defined only here and a copied install still finds its assets. Not an absolute
+    // path, which would point into this machine's build cache.
     install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info, info.kind));
     info.exe.root_module.addOptions("install_options", install_options);
 }
 
-/// The platform the executable is actually built for, read off its root module.
-///
-/// One source, like the optimize mode in `assetArtifacts`. `InstallInfo` used to carry a `target`
-/// beside the `exe`, and a disagreement between them would have wrapped a Linux binary in a macOS
-/// bundle. It cannot now: this *is* the exe's target, so the configure-time decision here and the
-/// compile-time `builtin.os.tag` in `vulkan/Loader.zig` are the same value by construction.
+/// The platform the executable is built for, read off its root module — never a `target` beside it,
+/// so the bundle chosen here and the compile-time `builtin.os.tag` in `vulkan/device/Loader.zig` are
+/// the same value by construction.
 fn targetOs(info: InstallInfo) std.Target.Os.Tag {
     const target = info.exe.root_module.resolved_target orelse
         @panic("the app executable's root module has no resolved target");
@@ -99,9 +101,6 @@ fn targetOs(info: InstallInfo) std.Target.Os.Tag {
 }
 
 /// The path from the installed executable's directory to its assets.
-///
-/// No `artifacts/` level: that existed only to separate built artifacts from the installed asset
-/// *sources*, and nothing installs sources any more.
 fn assetsSubpath(info: InstallInfo, kind: InstallationKind) []const u8 {
     return switch (kind) {
         // `zig-out/bin/<exe>` against `zig-out/Resources/<app>/Assets`.
@@ -113,10 +112,9 @@ fn assetsSubpath(info: InstallInfo, kind: InstallationKind) []const u8 {
 
 /// Where the assets are installed, relative to the install root.
 ///
-/// **Per app for a `.default` install**, because every app in one build graph shares the same
-/// `zig-out`: two apps both writing `Resources/Assets/manifest.json` meant whichever installed last
-/// won, and the other app loaded the wrong registry's uuids. Packaged kinds already install each app
-/// into its own root (a `.app` bundle, or a directory named for the app), so they keep the plain path.
+/// **Per app for a `.default` install**: every app in one build graph shares `zig-out`, and one
+/// `Resources/Assets/manifest.json` would be whichever app installed last. Packaged kinds install each
+/// app into its own root (a `.app` bundle, or a directory named for the app), so they keep the plain path.
 fn assetsDir(info: InstallInfo, kind: InstallationKind) []const u8 {
     return switch (kind) {
         .default => info.b.fmt("{s}/{s}/Assets", .{ paths.resources, info.app_name }),
@@ -212,8 +210,7 @@ fn installSdkFile(step: *std.Build.Step, b: *std.Build, sdk_root: std.Build.Lazy
 /// Bundles no Vulkan library at all: on Windows the driver's runtime puts `vulkan-1.dll` in
 /// System32, and on Linux the distro provides `libvulkan.so.1`.
 ///
-/// It therefore takes no `kind`: with asset sources no longer installed, nothing here varies
-/// between `.portable` and `.dist`, so the two produce identical output on these platforms. They
+/// It takes no `kind`: `.portable` and `.dist` produce identical output on these platforms. They
 /// differ only on macOS, where `is_dist` chooses MoltenVK over the local Vulkan SDK.
 fn installPortableAppWindowsLinux(step: *std.Build.Step, info: InstallInfo) void {
     const b = info.b;
@@ -309,10 +306,8 @@ fn generatedInfoPlist(b: *std.Build, info: InstallInfo, config: MacOSBundleConfi
     }));
 }
 
-/// The step everything installing one app hangs off, exposed as `zig build install-<app>`.
-///
-/// A named top-level step because Zig 0.17's build graph has no custom step kind: steps are a fixed
-/// set of tags serialized for the make phase, and a top-level step is the one that only groups.
+/// The step everything installing one app hangs off, exposed as `zig build install-<app>` — a
+/// top-level step, since Zig 0.17 has no custom step kind to group with (`build/CLAUDE.md`).
 fn installStep(info: InstallInfo) *std.Build.Step {
     return info.b.step(stepName(info), info.b.fmt("Install the {s} app and its assets", .{appName(info)}));
 }
@@ -338,9 +333,8 @@ fn appNameFromInfoPlist(info: InstallInfo, info_plist: MacOSInfoPlist) []const u
 /// for `manifest.json` to name absolutely. Either way the directory is what guarantees an atlas
 /// page sits beside its layout, which is how the loader derives it.
 fn assetArtifacts(info: InstallInfo) std.Build.LazyPath {
-    // The optimize mode comes off the executable's own root module, not from a field beside the
-    // registry path. `AssetInfo` used to carry one, and its only reader was the shader compiler —
-    // so shaders could be built `--debug` against a `ReleaseFast` binary with nothing to catch it.
+    // The optimize mode comes off the executable's own root module, never a field beside the registry
+    // path, so shaders are always built for the binary's mode.
     const optimize = info.exe.root_module.optimize orelse .debug;
     return assets.createArtifacts(
         info.b,

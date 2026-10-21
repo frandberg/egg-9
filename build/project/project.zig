@@ -21,9 +21,9 @@
 //! - `zig build game-library` — the game as a dynamic library, for an editor to load and reload as its
 //!   code changes (`application.library`); never what `run`, `install` or `export` ship.
 //!
-//! **Through the engine's builder, never the caller's paths into egg-9.** Everything of the engine's
-//! — its modules, the editor's sources and fonts — is reached through `Engine.builder`, a dependency's
-//! builder. The project's own files are the caller's: `b.path`, from the project's root.
+//! The project's own files are the caller's: `b.path`, from the project's root. Everything of the
+//! engine's — its modules, the editor's sources and fonts — is reached through `Engine.builder`, the
+//! dependency's builder, never by a path into egg-9.
 
 const std = @import("std");
 const App = @import("../app/App.zig");
@@ -52,6 +52,7 @@ pub const Engine = struct {
     builder: *std.Build,
     tools: asset_pipeline.Tools,
 
+    /// The engine of an egg-9 dependency, as `b.dependency("egg_9", …)` returns it.
     pub fn fromDependency(dep: *std.Build.Dependency) Engine {
         return .{ .builder = dep.builder, .tools = .get(dep) };
     }
@@ -76,6 +77,8 @@ pub const Added = struct {
     library: *std.Build.Step.Compile,
 };
 
+/// Adds the project's game, app, export, editor, `asset-reg` and game library to `b`, as the module
+/// documentation lists them.
 pub fn add(b: *std.Build, options: Options) Added {
     const engine = options.engine;
     const description = options.description;

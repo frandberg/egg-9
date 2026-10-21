@@ -8,16 +8,11 @@ const target = "Vulkan-1.3";
 /// Compiles one GLSL source to SPIR-V and returns the result.
 ///
 /// The single entry point for shader compilation in the whole build: engine-internal shaders (the
-/// ones `@embedFile`d into `Renderer2D`'s sprite, background and blit passes), `imgui_integration`'s, and
-/// registry assets all come through here, so they cannot drift apart on flags. They used to — internal shaders were built `--target Vulkan-1.3`
-/// while asset shaders went through a different compiler entirely and silently got its Vulkan 1.0
-/// default.
+/// ones `@embedFile`d into `Renderer2D`'s passes), `imgui_integration`'s, and registry assets all come
+/// through here, so they cannot drift apart on flags (`build/CLAUDE.md`).
 ///
-/// `stage` comes from the asset's metadata and is passed explicitly, even though `mr_glsl` would
-/// infer it from the input file's extension when `--stage` is omitted. The inference is good — a
-/// reflective map over its own `Stage` field names, erroring loudly on an unknown extension — but
-/// relying on it would make a shader's stage a property of its filename, and people name shaders
-/// `.glsl`. Authoring it in the registry keeps the filename free.
+/// `stage` is passed explicitly — from the asset's metadata — not inferred by `mr_glsl` from the
+/// file's extension, so a shader's stage is not a property of its filename and a `.glsl` file works.
 pub fn compileShader(
     b: *std.Build,
     compiler: *std.Build.Step.Compile,

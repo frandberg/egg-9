@@ -4,11 +4,8 @@
 //! fields, so adding a kind or a field needs no edit here — the same property `std.json`'s
 //! derivation gives the file format. A field with a default is optional; one without is required.
 //!
-//! Conversion is ours rather than `clap.parsers.enumeration`: that would mean generating a
-//! `value_parsers` struct with per-field placeholder names via `@Type`, and it reports a bare
-//! `NameNotPartOfEnum` without saying which flag was wrong. Parsing every value as `<str>` and
-//! converting afterwards keeps the generated usage trivial and lets the error name the flag and
-//! list the valid tags.
+//! Every value is parsed by clap as `<str>` and converted here (`parseValue`), not by
+//! `clap.parsers.enumeration`, so an error names the flag and lists the valid tags (`CLAUDE.md`).
 
 const std = @import("std");
 const asset = @import("asset");
@@ -16,12 +13,9 @@ const ops = @import("registry_ops");
 
 const Kind = asset.Kind;
 
-/// Column padding for the generated usage text, clamped at one space.
-///
-/// A bare `18 - len` repeat is what this replaced, and an 18-character flag made it a comptime
-/// negative-length error with no message — in the file whose whole premise is that adding a
-/// metadata field needs no edit here. `clap.help` re-aligns at render time anyway, so the padding
-/// only affects the source string.
+/// Column padding for the generated usage text, clamped at one space: unclamped, an 18-character
+/// flag would be a comptime negative length with no message. `clap.help` re-aligns at render time
+/// anyway, so the padding only affects the source string.
 fn pad(comptime len: usize) []const u8 {
     if (len >= 18) return " ";
     const spaces: [18 - len]u8 = @splat(' ');
@@ -47,12 +41,6 @@ fn MetaDataFor(comptime kind: Kind) type {
     return @FieldType(asset.MetaData, @tagName(kind));
 }
 
-/// Every flag `add` accepts beyond the shared ones: one per kind, naming its source path, plus one
-/// per metadata field across every kind.
-///
-/// Metadata flags are shared between kinds rather than namespaced, because a field name means the
-/// same thing wherever it appears — `--color-space` is the same question for a texture and for an
-/// atlas. A flag belonging to another kind is rejected by `metaDataWith`.
 /// `set`'s flags: which asset, optionally a new source path, plus the metadata fields — the same
 /// generated set `add` uses, so there is one list to keep in step.
 pub const set_params =
@@ -293,8 +281,7 @@ fn tagList(comptime T: type) []const u8 {
     }
 }
 
-/// One exit policy and one message prefix, shared with every other failure in the tool. This file
-/// used to carry its own copy, from when it was shared with a second binary.
+/// One exit policy and one message prefix, shared with every other failure in the tool.
 const fail = ops.fail;
 
 test "flag names kebab-case the field name" {

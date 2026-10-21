@@ -19,10 +19,8 @@ const FontLayout = asset.FontLayout;
 const onedge: u8 = 128;
 /// How far apart glyphs' edges sit on the page, their padding included: what lets the page be mipped
 /// five levels deep (`FontLayout.countMipLevels`), so text drawn a sixteenth of its bake size still
-/// samples a level made for that size. At one pixel beyond the padding, as it was, a font of 8 pixels
-/// of range reached three levels, a quarter, and text drawn smaller read a level with too few samples
-/// for its pixels — strokes skipped, letters broken up. The cost is page space: Inter's ASCII at 48
-/// pixels per em went from 512x512 to 1024x512.
+/// samples a level made for that size rather than skipping strokes. The cost is page space
+/// (`CLAUDE.md` beside the baker).
 const mip_gap = 32;
 
 /// Pixels left between glyphs on the page beyond each glyph's own padding: enough to reach `mip_gap`,

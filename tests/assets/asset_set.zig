@@ -1,9 +1,9 @@
 //! The engine's asset ownership and scene format against the runtime's real asset manager, headless:
 //! `engine.AssetSet` over a `Manager(.{})`'s `Assets`, and `engine.scene` reading what it loads.
 //!
-//! **A test that crosses modules, so it lives here** (root `CLAUDE.md`, Testing and Structure). These
-//! were in the runtime's own test root, which made the runtime's tests import the engine — a module
-//! the runtime never names. The manager is reached through a test-only module rooted at its file
+//! **A test that crosses modules, so it lives here** (root `CLAUDE.md`, Testing and Structure), not in
+//! the runtime's own test root, whose tests must not import the engine — a module the runtime never
+//! names. The manager is reached through a test-only module rooted at its file
 //! (`build/internal/modules.zig`), and its artifact root through `Manager.testing`.
 
 const std = @import("std");
@@ -92,7 +92,7 @@ test "two sets share a map: it outlives the set that goes first, and goes with t
     try testing.expect(editors.holds(.{ .tilemap = ground }));
 
     // A set holds its own references, not whatever is loaded: one that never asked holds nothing,
-    // with the map resident all along — which is what the editor's "already loaded?" check got wrong.
+    // with the map resident all along — which a `holds` that asked the manager would get wrong.
     var bystander: engine.AssetSet = .init(testing.allocator, manager.assets());
     defer bystander.deinit();
     try testing.expect(!bystander.holds(.{ .tilemap = ground }));

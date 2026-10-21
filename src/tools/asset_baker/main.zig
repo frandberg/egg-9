@@ -2,8 +2,7 @@
 //! Fonts are the first — a TrueType face into a distance-field page and its `asset.FontLayout`.
 //!
 //! Driven by a cached `Run` per entry in `build/assets/assets.zig`, as `mr_glsl` is per shader, never
-//! typed. Apart from `asset_registry`, which edits the registry and generates what is read from it:
-//! this one links C (stb_truetype), which the registry tool has no reason to carry. See `CLAUDE.md`.
+//! typed. A tool apart from `asset_registry`, which edits the registry (`CLAUDE.md`).
 
 const std = @import("std");
 const clap = @import("clap");

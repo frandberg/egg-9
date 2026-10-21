@@ -1,13 +1,15 @@
 //! The asset pipeline end to end: `tests/assets/registry.json` through the real `createArtifacts` and
-//! `createManifest` (`build.zig`'s `addTests`), and the result read back the way the runtime reads it.
+//! `createManifest` (`build/internal/modules.zig`), and the result read back the way the runtime reads
+//! it.
 //!
 //! The build cannot check this itself: `createArtifacts` names each artifact by `format.artifactPath`
-//! and `asset_registry manifest` writes the same function's answer into the manifest, but nothing compared
-//! the two outcomes — a manifest naming a file the artifact directory does not hold fails only when an
-//! app asks for that asset. So every entry is opened, and each kind's bytes are checked to be what
-//! the pipeline makes of it: SPIR-V for a shader, the PNG it copied for a texture, and for a font what
-//! the baker made of the TrueType file — a layout naming a page beside it, and a distance field in it;
-//! for an atlas, its layout and both pages, the colour and the normal map, beside it.
+//! and `asset_registry manifest` writes the same function's answer into the manifest, but nothing in
+//! the build compares the two outcomes — a manifest naming a file the artifact directory does not hold
+//! fails only when an app asks for that asset. So every entry is opened, and each kind's bytes are
+//! checked to be what the pipeline makes of it: SPIR-V for a shader, the PNG it copied for a texture,
+//! and for a font what the baker made of the TrueType file — a layout naming a page beside it, and a
+//! distance field in it; for an atlas, its layout and both pages, the colour and the normal map,
+//! beside it.
 
 const std = @import("std");
 const asset = @import("asset");

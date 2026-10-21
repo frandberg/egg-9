@@ -1,3 +1,5 @@
+//! The engine's module graph: its modules, its build tools and this repository's test roots.
+
 const std = @import("std");
 const shaders = @import("shaders.zig");
 const asset_pipeline = @import("../assets/assets.zig");
@@ -5,8 +7,8 @@ const asset_pipeline = @import("../assets/assets.zig");
 /// The engine's build products: the modules an app links against, plus the shader compiler that
 /// both the engine's own shaders and an app's asset pipeline go through.
 ///
-/// Only what has a reader — add a module back here when something needs it. `runtime` is absent
-/// on purpose: `App.create` resolves it by name, the same way a consumer would.
+/// Only what has a reader — a module is added here when something needs it. `runtime` is absent:
+/// `App.create` resolves it by name, the same way a consumer would.
 pub const Modules = struct {
     engine: *std.Build.Module,
     /// The runtime↔program contract (`src/application/`): what an app declares and what the runtime
@@ -31,8 +33,8 @@ pub const Modules = struct {
     /// registers what it makes — the editor. The host instance above is the tool's: handing a
     /// compilation a module of another target miscompiles quietly (`HostModules`).
     registry: *std.Build.Module,
-    /// Exported only so `build.zig` can give it a test step — `Transform.zig`'s test was being
-    /// collected by nothing, which is the hazard the comment on `addTests` warns about.
+    /// Exported only so `build.zig` can give it a test step: `engine` merely imports it, and a
+    /// module's tests are not collected by a root that merely imports it.
     math: *std.Build.Module,
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui from `dear_imgui_zig`. What the editor builds its
     /// UI on; any app can import it.
@@ -64,8 +66,7 @@ pub const TestRoots = struct {
     /// Roots for the device-backed test steps. None links GLFW: the Vulkan backend names no window
     /// system (`vulkan_glfw_integration` does that), so a headless device test has nothing to link.
     gpu: struct {
-        /// `vulkan_api` itself. It was a second instance, only so a GLFW link it needed would not ride
-        /// on the module every app imports.
+        /// `vulkan_api` itself, the module every app's runtime imports.
         vulkan: *std.Build.Module,
         /// `tests/rendering/golden.zig`: the engine's render systems against a real device, read back to pixels.
         golden: *std.Build.Module,
@@ -173,12 +174,10 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ asset_import, core_import, math_import, utils_import },
     });
     // A fixture beside the tests that read it, covering all four frame shapes: plain, trimmed,
-    // rotated, and rotated-and-trimmed. It used to be the sandbox's own atlas, so expectations and
-    // what rendered could not drift apart — but the sandbox atlas is now a legible set of shapes with
-    // nothing rotated or trimmed, which would have left the rotation and trim conventions untested.
-    // Coverage of those wins, since they are the conventions this engine *picks* rather than reads.
-    // Only the layout is needed: the tests parse it and synthesise a page handle, never loading
-    // pixels, so there is no PNG beside it and no registry entry.
+    // rotated, and rotated-and-trimmed — the rotation and trim conventions this engine picks rather
+    // than reads. Not the platformer's atlas, which has nothing rotated or trimmed. Only the layout is
+    // needed: the tests parse it and synthesise a page handle, never loading pixels, so there is no
+    // PNG beside it and no registry entry.
     core.addAnonymousImport("atlas_test_layout", .{
         .root_source_file = b.path("src/core/assets/frame_shapes_test_atlas.json"),
     });
@@ -290,9 +289,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .imports = &.{ engine_import, asset_manager_tests_import },
         });
 
-        // The pipeline's fixtures, built at configure time by the real pipeline — what an app's install
-        // does — and handed to the test as paths. The fixtures were the sandbox's once: two textures and
-        // two shaders nothing loaded, kept in a sample game so the build had something to compile.
+        // The pipeline's fixtures, built by the real pipeline — what an app's install does — and
+        // handed to the test as paths.
         const fixture_registry = "tests/assets/registry.json";
         const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler, asset_baker, fixture_registry, optimize);
         const fixture_options = b.addOptions();
@@ -352,22 +350,16 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     };
 }
 
-/// Everything that touches `registry.json`, plus the two generators that need an asset's uuid.
+/// The registry tool (`src/tools/asset_registry/`): everything that touches `registry.json`, plus the
+/// two generators that need an asset's uuid. Run as `zig build asset-reg -- …`, and installed, so it
+/// can be run directly and `Tools.get` finds it.
 ///
-/// Driven through `zig build asset-reg -- …`, which is the ecosystem-normal shape for a dev tool
-/// (`npm run x -- args`, `cargo run --bin x -- args`, `./gradlew x`) and the only established one in
-/// Zig, since build steps are the sole entry point the toolchain offers. It is installed too, so it
-/// can be run directly — `ops.resolveRegistryPath` finds the registry without a flag.
+/// `ops` is a module of its own (`src/tools/asset_registry/CLAUDE.md`), so it needs its own test
+/// step: a module's tests are not collected by a root that merely imports it.
 ///
-/// `ops` is a separate module rather than a plain file for two reasons that survive having one front
-/// end: it holds the write path and the IO, so `main.zig` is argument parsing and nothing else, and
-/// it needs its own test step — a module's tests are not collected by a root that merely imports it,
-/// which passes silently if you miss it.
-///
-/// Host-targeted for the same reason as the shader compiler: it runs *during* the build, so
-/// building it for the app's target breaks every cross-compile. Installed for the same reason too
-/// — `Dependency.artifact` only searches install steps, which is what makes `Tools.get` work. Its
-/// `asset` and `clap` are the host instances every build tool shares (`createHostModules`).
+/// Host-targeted, as the shader compiler is: it runs *during* the build, so building it for the app's
+/// target breaks every cross-compile. Its `asset` and `clap` are the host instances every build tool
+/// shares (`createHostModules`).
 fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode, host: HostModules) struct {
     tool: *std.Build.Step.Compile,
     ops: *std.Build.Module,
@@ -399,18 +391,10 @@ fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode, host: 
     };
 }
 
-/// What the build tools import, built for the host.
-///
-/// **Private host-targeted instances of `asset`, `utils`, `clap` and `zigimg`**, built here with
-/// `b.createModule` — never a second `b.addModule("asset", …)`, which would overwrite the public
-/// entry a downstream consumer resolves. A `Module` carries its own `resolved_target` and emits a
-/// per-module `-target`, and **nothing checks that an imported module's target matches the
-/// compilation's root**: handing a host tool the app-targeted `asset` module does not fail, it
-/// miscompiles quietly (LLVM "not a recognized processor/feature" warnings, wrong codegen). It only
-/// bites on a real cross-compile, because a native `standardTargetOptions` query emits nothing.
-/// Untargeted modules would inherit correctly, but `addTest` panics on a root module without a
-/// target and `asset`/`utils` both have test steps — so the public pair keeps `.target` and these
-/// get their own.
+/// What the build tools import, built for the host: private instances of `asset`, `utils`, `clap`
+/// and `zigimg`, made with `b.createModule` — never a second `b.addModule("asset", …)`, which would
+/// overwrite the public entry a consumer resolves. Handing a host tool an app-targeted module
+/// miscompiles quietly on a cross-compile (`build/CLAUDE.md`, known hazards).
 const HostModules = struct {
     asset: *std.Build.Module,
     clap: *std.Build.Module,
@@ -463,9 +447,9 @@ fn createAssetBaker(b: *std.Build, optimize: std.builtin.OptimizeMode, host: Hos
 }
 
 /// The engine's fingerprint (`src/tools/fingerprint/`), as a Zig file: a hash of the compiler, the
-/// target, the mode and every file under `src/`. **Run on every build**, since its inputs are a source
-/// tree no step can list — a directory argument hashes only its path — and cheap: a hash of a few
-/// megabytes. Its output is the same bytes while nothing changed, so what imports it is not rebuilt.
+/// target, the mode and every file under `src/`. **Run on every build**, since its input is a source
+/// tree no step can list — a directory argument hashes only its path. Its output is the same bytes
+/// while nothing changed, so what imports it is not rebuilt.
 fn makeFingerprint(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) std.Build.LazyPath {
     const tool = b.addExecutable(.{
         .name = "fingerprint",
@@ -503,16 +487,16 @@ fn createProjectInit(b: *std.Build, optimize: std.builtin.OptimizeMode, host: Ho
     });
 }
 
-/// `Renderer2D`'s passes (`src/engine/renderer2d/`) `@embedFile` these, so they are part of the `egg-9` module
-/// rather than an app-level concern.
+/// `Renderer2D`'s passes (`src/engine/renderer2d/`) `@embedFile` these, so they are part of `egg-9`
+/// module rather than an app-level concern.
 fn attachInternalShaders(
     b: *std.Build,
     engine: *std.Build.Module,
     shader_compiler: *std.Build.Step.Compile,
     optimize: std.builtin.OptimizeMode,
 ) void {
-    // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes;
-    // `color.glsl`, the encodings the renderer's shaders share, beside them.
+    // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes; the
+    // includes the renderer's shaders share (`color.glsl`, `quad.glsl`, …) beside those shaders.
     const engine_includes = [_]std.Build.LazyPath{ b.path("src/core/gpu"), b.path("src/engine/renderer2d/shaders") };
     engine.addAnonymousImport("batch_vert_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/batch.vert"), .vertex, "batch.vert.spv", &engine_includes),
@@ -548,14 +532,9 @@ fn attachInternalShaders(
 
 /// Dear ImGui and the engine's integration of it, as the public `imgui_integration` module.
 ///
-/// **ImGui comes from `dear_imgui_zig`**, which compiles it from source and generates Zig bindings
-/// from dear_bindings' metadata: Zig names, typed enums and packed-struct flags, methods on the
-/// structs. It replaced cimgui plus translate-c, which needed imgui and cimgui pinned in lockstep, a
-/// staging directory in the layout cimgui expected, and a fixup tool for translate-c's opaque-type
-/// demotions — all of which the package does for us.
-///
-/// Engine-owned, so it is resolved against this builder and a consumer reaches it as
-/// `dep.module("imgui_integration")`.
+/// ImGui comes from `dear_imgui_zig`, which compiles it from source and generates Zig bindings from
+/// dear_bindings' metadata (`build/CLAUDE.md`). Engine-owned, so it is resolved against this builder
+/// and a consumer reaches it as `dep.module("imgui_integration")`.
 fn createImgui(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -588,12 +567,11 @@ fn createImgui(
 
 /// ImGuizmo — transform gizmos drawn with ImGui — plus the C shim `src/imgui/gizmo/gizmo.zig` calls.
 ///
-/// **Compiled against dear_imgui_zig's own ImGui, with its exact flags.** ImGuizmo includes `imgui.h`
-/// and `imgui_internal.h` and reads ImGui's structs directly, so it must see the same configuration
-/// — `IMGUI_USER_CONFIG`, `IMGUI_DISABLE_OBSOLETE_FUNCTIONS`, `IMGUI_USE_WCHAR32` — or the layouts
-/// disagree and it reads garbage with no error. Linking the `dear_imgui` artifact brings its installed
-/// headers; the flags come from the package's `build.zig`, the one definition. ImGuizmo has no
-/// `build.zig` of its own, so it is a plain source package pinned by commit (MIT licence).
+/// **Compiled against dear_imgui_zig's own ImGui, with its exact flags.** ImGuizmo reads ImGui's
+/// structs directly (`imgui_internal.h`), so a different `IMGUI_USER_CONFIG`,
+/// `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` or `IMGUI_USE_WCHAR32` changes their layouts with no error.
+/// Linking the `dear_imgui` artifact brings its headers; the flags are the package's own. ImGuizmo
+/// has no `build.zig`, so it is a plain source package pinned by commit (MIT licence).
 fn createImGuizmo(
     b: *std.Build,
     target: std.Build.ResolvedTarget,

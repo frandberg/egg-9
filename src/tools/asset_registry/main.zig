@@ -1,14 +1,6 @@
 //! The asset pipeline's build-time executable: everything that touches `registry.json`, plus the
-//! two generators that need an asset's *uuid*.
-//!
-//! It exists because `asset` imports `utils` for the uuid generic, and build.zig's own compilation
-//! can resolve nothing but `std` — so the build cannot `@import` `Registry` or `Manifest` by
-//! relative path the way it does `src/assets/format/`. The alternative was manipulating both files
-//! at the `std.json.Value` level inside build scripts, which would put the schema in string
-//! literals, add a second writer of the manifest format, and need a hand-rolled
-//! `std.Build.Cache.Manifest` to recover the caching `Run` gives away. A host binary keeps one
-//! definition of every format and one place the logic is unit-tested — and it is the same interface
-//! a future editor drives, which is why the registry is edited here rather than declared in Zig.
+//! two generators that need an asset's *uuid* — `manifest` and `names`. A host binary because the
+//! build cannot import `Registry` or `Manifest` itself (`CLAUDE.md` beside this file).
 //!
 //! `add`, `set`, `remove` and `list` are meant to be typed, through `zig build asset-reg -- …`.
 //! `manifest` and `names` are not: each is driven by a cached `Run` in `build/assets/assets.zig`.
@@ -153,12 +145,9 @@ fn addAsset(ctx: Context, parsed: anytype) !void {
     try ops.echoEntry(ctx, entry, "added");
 }
 
-/// Changes an existing asset in place, keeping its uuid.
-///
-/// That is the whole reason it exists: the alternative is `remove` then `add`, which mints a new
-/// uuid for what is the same asset — churning `asset_names.zig` and every generated constant for a
-/// one-field correction. Fields whose flags are absent keep their current values rather than
-/// reverting to defaults; see `args.metaDataPatch`.
+/// Changes an existing asset in place, keeping its uuid — where `remove` then `add` would mint a new
+/// one and churn every generated constant for a one-field correction. Fields whose flags are absent
+/// keep their current values rather than reverting to defaults; see `args.metaDataPatch`.
 fn setAsset(ctx: Context, parsed: anytype) !void {
     const name = parsed.name orelse return fail("set needs --name", .{});
     if (!args_mod.anyChangeGiven(parsed)) {

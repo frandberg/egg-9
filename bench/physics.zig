@@ -1,6 +1,7 @@
 //! Physics benchmark: `zig build bench-physics --release=fast`.
 //!
-//! Times `World.findContacts` at several body counts in two scenes:
+//! Times the physics world at several body counts — `World.findContacts` in two scenes, then
+//! `World.step` and the casts:
 //!
 //! - **static** — the same world queried repeatedly;
 //! - **moving** — every body drifts a little between queries, as in a running app. This is the case

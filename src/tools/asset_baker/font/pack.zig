@@ -1,6 +1,7 @@
 //! Packing glyph fields into one page: shelves, tallest first, as wide as the smallest square
-//! power-of-two page that holds them and only as tall, to the next power of two, as the shelves are. Simple and deterministic — the same input packs the same way every build —
-//! and a font's glyphs are near enough one height that shelves waste little.
+//! power-of-two page that holds them and only as tall, to the next power of two, as the shelves are.
+//! Simple and deterministic — the same input packs the same way every build — and a font's glyphs are
+//! near enough one height that shelves waste little.
 
 const std = @import("std");
 const asset = @import("asset");

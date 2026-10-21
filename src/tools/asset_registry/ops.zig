@@ -1,21 +1,17 @@
 //! The registry operations, and the IO they need. **The one write path** — for the command line and
 //! for the editor, which registers what it makes (a scene, a prefab) through the same calls.
-//!
-//! Split from `main.zig` so that file is argument parsing and nothing else: everything that reads
-//! or writes `registry.json`, validates a source path, or prints an entry lives here.
+//! Everything that reads or writes `registry.json`, validates a source path, or prints an entry lives
+//! here.
 //!
 //! **An operation fails with an error and a sentence, never by ending the process.** Each names what
 //! is wrong as an error (`error.DuplicateAssetName`) and writes the sentence a person needs into the
 //! context's `Problem`; the command line prints it and exits, the editor shows it in its status line.
-//! They exited once, which was right for a build tool and would close an editor over a typo.
 //!
-//! A separate module rather than a plain sibling file, which is what makes its tests run — a
-//! module's tests are not collected by a root that merely imports it, so `asset_registry`'s test step
-//! does not reach them and `build.zig` gives this one its own. That is easy to get wrong silently,
-//! because the test binary builds and passes either way.
+//! A module of its own, with its own test step in `build.zig`: a module's tests are not collected by
+//! a root that merely imports it.
 //!
-//! The apply half is deliberately *not* generic over `Kind`: `add` takes an already-built
-//! `asset.MetaData` union, so the per-kind `inline for` stays in whichever caller is collecting.
+//! The apply half is not generic over `Kind`: `add` takes an already-built `asset.MetaData` union, so
+//! the per-kind `inline for` stays in whichever caller is collecting.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -40,10 +36,10 @@ pub const Context = struct {
 
     /// The one directory every asset path is relative to: the one `registry.json` lives in.
     ///
-    /// A single anchor, with no cwd fallback and no second convention, is what makes the path you
-    /// type the path that gets stored — no relativization, no "escapes the root" check, nothing to
-    /// disagree with itself. The asset tree therefore sits beside `registry.json` rather than under
-    /// a directory of its own.
+    /// A single anchor, with no cwd fallback and no second convention, is what makes the path typed
+    /// the path stored — no relativisation, no "escapes the root" check, nothing to disagree with
+    /// itself. The asset tree therefore sits beside `registry.json` rather than under a directory of
+    /// its own.
     fn anchor(ctx: Context) []const u8 {
         return std.fs.path.dirname(ctx.registry_path) orelse ".";
     }
@@ -67,12 +63,10 @@ pub const Problem = struct {
 /// The registry this invocation acts on: `--registry=<path>` when given, else the nearest
 /// `registry.json` at or above the working directory.
 ///
-/// The upward search is what makes the installed binary usable on its own — `cd` into the asset tree and
-/// every command finds the registry with no flag. It is also why asset paths tab-complete: you are
-/// standing in the anchor, so the shell can see the tree the stored paths are relative to.
-///
-/// Upward rather than a scan downward: it cannot pick the wrong registry when a project has
-/// several, and it stops at the first match, which is the one you are standing in.
+/// The upward search is what makes the installed binary usable on its own — `cd` into the asset tree
+/// and every command finds the registry with no flag, and asset paths tab-complete, since the shell
+/// stands in the anchor the stored paths are relative to. Upward, not a scan downward, so it cannot
+/// pick the wrong registry when a project has several: the first match is the one you are standing in.
 pub fn resolveRegistryPath(io: std.Io, allocator: std.mem.Allocator, given: ?[]const u8) ![]const u8 {
     if (given) |path| return path;
 
@@ -168,12 +162,11 @@ pub fn requireSource(ctx: Context, source_path: []const u8) !void {
 /// Prints the whole entry, every metadata field included.
 ///
 /// The point is the defaults: `texture.MetaData.color_space` defaults to `.linear`, which is right
-/// for data (normal maps, masks) and wrong for colour art, and shipping colour as linear is a
-/// mistake that already went unnoticed in this repo for a long time. Echoing what was written is
-/// what makes an unintended default visible, and it costs no per-field special case.
+/// for data (normal maps, masks) and wrong for colour art, and colour shipped as linear goes unnoticed
+/// easily. Echoing what was written makes an unintended default visible, with no per-field special
+/// case.
 pub fn echoEntry(ctx: Context, entry: asset.Registry.Entry, verb: []const u8) !void {
-    // One writer for the whole entry, flushed once. `print` is for single lines; using it here meant
-    // wrapping stdout and issuing a write syscall per field.
+    // One writer for the whole entry, flushed once, not `print`'s write per line.
     var out = stdout(ctx);
     const w = &out.interface;
     defer out.interface.flush() catch {};
@@ -189,11 +182,9 @@ pub fn echoEntry(ctx: Context, entry: asset.Registry.Entry, verb: []const u8) !v
             const info = @typeInfo(@TypeOf(metadata)).@"struct";
             inline for (info.field_names, info.field_types) |field_name, FieldType| {
                 const value = @field(metadata, field_name);
-                // This switch must cover every type `args.parseValue` accepts, or a metadata field
-                // of a newly supported type parses fine and then fails to compile *here*. It did:
-                // `bool` and `int` were accepted there and formatted `{s}` here, so a `bool` field —
-                // `mipmaps`, as `format/texture.zig` has now — was a build break waiting to happen.
-                // Keep the two in step.
+                // `echoValue` must cover every type `args.parseValue` accepts, or a metadata field of
+                // a newly supported type parses fine and then fails to compile *here*. Keep the two
+                // in step.
                 try w.print("  {s: <16} ", .{field_name});
                 try echoValue(w, FieldType, value);
                 try w.writeByte('\n');
@@ -256,9 +247,9 @@ pub fn absolute(ctx: Context, path: []const u8) ![]const u8 {
 /// **`writerStreaming`, not `writer`.** `writer` initialises in *positional* mode — the returned
 /// value carries `pos = 0` and writes with `fileWritePositional` — so each new writer starts at byte
 /// offset 0 of the target. Against a terminal that is invisible, but with stdout redirected to a
-/// file every writer overwrites from the start: `asset-reg -- list > out.txt` produced only the last
-/// line it printed, on top of the stale tail of a longer earlier one. Streaming appends at the
-/// shared file offset, which is the only correct mode for a stdio stream.
+/// file every writer overwrites from the start: `asset-reg -- list > out.txt` would hold only the
+/// last line printed, over the stale tail of a longer earlier one. Streaming appends at the shared
+/// file offset, which is the only correct mode for a stdio stream.
 ///
 /// The buffer is a field of the returned value, so the caller must keep it alive while writing —
 /// hence `var out = stdout(ctx)` rather than a bare writer.

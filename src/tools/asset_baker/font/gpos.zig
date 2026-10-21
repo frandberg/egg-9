@@ -3,10 +3,11 @@
 //!
 //! **The baker reads this itself because stb_truetype reads too little of it.** stb takes pair
 //! adjustment lookups (type 2) as it finds them, but not one wrapped in an Extension lookup (type 9),
-//! which is how large fonts reach subtables past 64 KB — Inter's letter pairs among them, so `AV` and
-//! `To` came out unkerned with nothing to say so. This reads both, and only the lookups the `kern`
-//! feature lists, as a shaper does with no other features enabled; stb read every pair lookup, whatever
-//! feature it served. stb still reads a legacy `kern` table, for a font with no `kern` feature here.
+//! which is how large fonts reach subtables past 64 KB — Inter's letter pairs among them, so through
+//! stb `AV` and `To` are unkerned with nothing to say so. This reads both, and only the lookups the
+//! `kern` feature lists, as a shaper does with no other features enabled, where stb reads every pair
+//! lookup whatever feature it serves. stb still reads a legacy `kern` table, for a font with no `kern`
+//! feature here.
 //!
 //! What is read of a pair: the first glyph's X advance, which is what horizontal kerning changes.
 //! Placements, Y values and device tables are other features' business.

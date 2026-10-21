@@ -4,7 +4,8 @@
     .fingerprint = 0x{{fingerprint}}, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
-        // By path: making this project already needed egg-9 on disk, which its generator was run from.
+        // egg-9 by path, relative to this directory: the checkout this project was made from. Moving
+        // either directory means updating it.
         .egg_9 = .{ .path = "{{engine_path}}" },
     },
     .paths = .{

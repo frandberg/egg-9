@@ -2,9 +2,7 @@
 //! atlas's sprites as indices, and every scene's named entities as uuids — which an app `@import`s so
 //! a renamed or removed asset, sprite or entity breaks its build.
 //!
-//! **Its own file, apart from `main.zig`** (root `CLAUDE.md`, Structure): `main.zig` is argument
-//! parsing, and this is a generator. It sat at the bottom of `main.zig`, which this tool's own docs and
-//! `ops.zig`'s header already said held nothing but the command line.
+//! Its own file, apart from `main.zig`, which is the command line: this is a generator.
 
 const std = @import("std");
 const asset = @import("asset");

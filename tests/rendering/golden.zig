@@ -51,8 +51,8 @@ test "the scene renders as the reference, through a hardware-sRGB output" {
 }
 
 test "the scene renders as the reference, through a shader-encoded output" {
-    // A unorm output makes the blit encode in `fullscreen.frag` instead. Every surface this
-    // machine offers is sRGB, so this branch runs nowhere else; both must match the *same* image.
+    // A unorm output makes the blit encode in `fullscreen.frag` instead. Surfaces are commonly sRGB,
+    // so this may be the only place the branch runs; both must match the *same* image.
     try expectScene(1, .r8g8b8a8_unorm);
 }
 
@@ -210,8 +210,8 @@ test "a quad with no texture is its tint, exactly" {
     }.at);
     defer gpu.destroyTexture(magenta);
     try Fixtures.waitForUploads(gpu);
-    // The precondition the inversion needs: without it the flag could be ignored onto some other
-    // texture, white say, and this would pass.
+    // The precondition the test needs: with another texture at index 0 — white, say — a shader
+    // ignoring the flag would sample that and pass.
     try std.testing.expectEqual(@as(u32, 0), try gpu.textureIndex(magenta));
 
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
@@ -294,9 +294,9 @@ test "a distance-field quad drawn smaller than its texels covers each pixel by h
     //   span outside the edge — the clear, (89, 89, 89);
     // - column 8, texels 32..36, wholly inside: white, (255, 255, 255).
     // One sample at column 7's centre (0.627), edged over the distance's change toward column 6 (0.5)
-    // by `smoothstep`, gives 0.84: (239, 239, 239) — the hard edge text had when zoomed out. The range
-    // ignored, each quarter spread over the field's whole distance, gives 0.63 and (213, 213, 213),
-    // and column 6 not the clear.
+    // by `smoothstep`, gives 0.84: (239, 239, 239) — a hard edge, which breaks text up zoomed out.
+    // The range ignored, each quarter spread over the field's whole distance, gives 0.63 and
+    // (213, 213, 213), and column 6 not the clear.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
@@ -770,8 +770,8 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 
     {
         // Torn down at the end of this block, straight after the last submit with nothing stalling
-        // in between — which is what once showed `destroyPipeline`, `destroySampler` and
-        // `destroyShaderDataSetPool` not waiting for the frame that used them. Keep the scoping.
+        // in between, so a `destroyPipeline`, `destroySampler` or `destroyShaderDataSetPool` that does
+        // not wait for the frame that used it is caught here. Keep the scoping.
         //
         // Defaults throughout: depth, linear fp16, and the same 0.1 grey clear the probes expect.
         var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});

@@ -13,15 +13,12 @@ const editor_build = @import("editor/build.zig");
 pub const App = @import("build/app/App.zig");
 /// A project — a game made with egg-9 — and everything built from it: the app, its export, its editor.
 pub const project = @import("build/project/project.zig");
-/// The asset pipeline, as a *consumer* sees it.
-///
-/// Declared member by member rather than re-exporting `build/assets/assets.zig`, because that file
-/// also holds what `build/app/install.zig` needs — `createArtifacts`, `createManifest`,
-/// `artifact_names`, `manifest_file_name` — which are `pub` there only because Zig has no friend
-/// visibility. A consumer never calls them: `App.install` is what produces artifacts, and there is
-/// deliberately no separate asset step.
-///
-/// So adding a line here is a decision to support that declaration downstream, not a formality.
+/// The asset pipeline, as a project's `build.zig` sees it: the tools (`Tools.get`), the
+/// `asset-reg` command (`registryCommand`) and the generated asset names (`assetNames`). Artifacts
+/// are produced by `App.install`; there is no separate asset step.
+// Declared member by member, not a re-export of `build/assets/assets.zig`: that file's other `pub`
+// declarations are for `build/app/install.zig` (Zig has no friend visibility). A line added here is
+// a declaration supported downstream.
 pub const assets = struct {
     pub const Tools = asset_pipeline.Tools;
     pub const registryCommand = asset_pipeline.registryCommand;
@@ -122,8 +119,8 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile) void {
 /// The example projects, each a directory with its own `build.zig` on this checkout by path.
 const examples = [_][]const u8{"examples/platformer"};
 
-/// Only the modules that actually have tests today — the rest of the tree is mid-refactor, and a
-/// step that can't build is worse than one with narrow coverage. Add modules here as they gain
+/// `test`, `test-gpu`, `test-golden` and `bench-physics`. `test` runs the modules that have tests,
+/// so it stays buildable while the rest of the tree is not; a module gets a line here when it gains
 /// tests.
 ///
 /// Each `addTest` root is a *module*, and a module's tests are not collected by a root that merely
@@ -132,8 +129,7 @@ const examples = [_][]const u8{"examples/platformer"};
 fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestRoots) *std.Build.Step {
     const test_step = b.step("test", "Run unit tests (asset formats and registry ops, the asset pipeline on its fixtures, uuids, atlas rects, CLI flags, maths, draw order and culling, scenes, physics, the asset manager, the ImGui integration)");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
-    // `utils` for `uuid.zig`, which moved here from `asset` — without this its tests build and
-    // never run.
+    // `utils`: the bounded containers, the slot map, uuids, steps and the log ring.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.utils })).step);
     // `core` for what in it is logic rather than interface: the atlas's pixels-to-texcoords conversion
     // (where its rotation and trim conventions live), texel and mip chain sizes, and the input fold.
@@ -141,21 +137,20 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     // `engine` for everything in it that needs no device: the sprite pass's draw order and culling,
     // the cameras, physics, tilemaps, entities and scenes — a renderer itself needs a GPU to construct.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.engine })).step);
-    // `asset_registry` for the `add` flag parsing, which is generated from `MetaData`'s own fields and
-    // is the one part of the tool with logic rather than plumbing. Its root module is already
-    // host-targeted, which is what `addTest` needs.
+    // `asset_registry` for its logic: the `add` flags generated from `MetaData`'s own fields, and the
+    // generated asset names. Its root module is already host-targeted, which is what `addTest` needs.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_registry.root_module })).step);
     // `registry_ops` separately: a module's tests are not collected by a root that imports it, so
     // `asset_registry`'s step above does not reach the shared registry operations.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.registry_ops })).step);
-    // `asset_baker` for its packer. Host-targeted like the registry tool, and linking the C shim it
-    // bakes through; the bake itself is checked end to end by the pipeline's fixture font below.
+    // `asset_baker` for its packer and its GPOS kerning reader. Host-targeted like the registry tool,
+    // and linking the C shim it bakes through; the bake itself is checked end to end by the pipeline's
+    // fixture font below.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_baker.root_module })).step);
     // The project generator: names, the fingerprint, substitution, and a new project's files parsed.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.project_init.root_module })).step);
-    // `math` for `Vector`/`Matrix`/`Transform` — fourteen tests that nothing ran, since `math` was not
-    // a root here and `engine` merely imports it. Exactly the trap the paragraph above describes, and it
-    // needed the `test {}` block in `math/root.zig` too: a test step alone collected zero.
+    // `math` for `Vector`/`Matrix`/`Transform`. Its own root, since `engine` merely imports it (the
+    // trap above), and it needs the `test {}` block in `math/root.zig` too: a step alone collects zero.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.math })).step);
     // `application` for `Hosted` and `check`: an app initialised where it lives, its declaration checked.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.application })).step);
