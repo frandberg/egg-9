@@ -58,6 +58,12 @@ pub fn Hosted(comptime App: type) type {
         pub fn render(self: *Self, frame: core.rendering.Frame) !void {
             if (@hasDecl(App, "onRender")) try self.app.onRender(frame);
         }
+
+        /// The app's code was swapped under its state by a host that reloads it: its `onReload`, if it
+        /// has one. The runtime never reloads, so never calls it.
+        pub fn reload(self: *Self) !void {
+            if (@hasDecl(App, "onReload")) try self.app.onReload();
+        }
     };
 }
 

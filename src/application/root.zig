@@ -67,4 +67,5 @@ test {
     _ = @import("hosted.zig");
     _ = @import("paths.zig");
     _ = @import("library.zig");
+    _ = @import("state_layout.zig");
 }

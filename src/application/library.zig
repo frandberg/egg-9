@@ -25,6 +25,7 @@ const std = @import("std");
 const core = @import("core");
 const interface = @import("interface.zig");
 const Hosted = @import("hosted.zig").Hosted;
+const state_layout = @import("state_layout.zig");
 
 /// The symbol a game's library exports, which its host looks up.
 pub const entry_symbol = "egg9_game";
@@ -45,6 +46,10 @@ pub const GameApi = struct {
     /// What the host allocates for the game, before `start`.
     size: usize,
     alignment: std.mem.Alignment,
+    /// The layout of the game's state — everything its memory reaches that the game's code declares
+    /// (`state_layout.hashLayout`). A host that swaps a running game's code for a rebuilt library's keeps
+    /// the game's memory only when the two are equal.
+    state_layout: u64,
     /// Once, when the host loads the library, before anything else.
     install: *const fn (host: *const Host) void,
     /// Start the game in the memory `game`, its context built from `lent`. Fails as `MissingCanvas`,
@@ -58,6 +63,9 @@ pub const GameApi = struct {
     tick: *const fn (game: *anyopaque, time_step: std.Io.Duration, request: *interface.Request) ?[*:0]const u8,
     idle: *const fn (game: *anyopaque) void,
     render: *const fn (game: *anyopaque, frame: core.rendering.Frame) ?[*:0]const u8,
+    /// The game's code was swapped under it: its memory, started by another library of the same
+    /// `state_layout`, is this library's from now on. Runs the game's `onReload`, if it has one.
+    reload: *const fn (game: *anyopaque) ?[*:0]const u8,
 
     /// Memory for the game, as `size` and `alignment` say — known only at run time, so through the
     /// allocator's raw calls. The host's: it holds the game for as long as it plays.
@@ -138,6 +146,7 @@ pub fn Library(comptime Game: type) type {
             .reload_assets = declaration.reload_assets,
             .size = @sizeOf(Instance),
             .alignment = .of(Instance),
+            .state_layout = state_layout.hashLayout(Instance, &.{ moduleOf(Game), "asset_names" }),
             .install = &install,
             .start = &start,
             .stop = &stop,
@@ -145,6 +154,7 @@ pub fn Library(comptime Game: type) type {
             .tick = &tick,
             .idle = &idle,
             .render = &render,
+            .reload = &reload,
         };
 
         pub fn entry() callconv(.c) *const GameApi {
@@ -208,7 +218,18 @@ pub fn Library(comptime Game: type) type {
             from(game).hosted.render(frame) catch |err| return @errorName(err);
             return null;
         }
+
+        fn reload(game: *anyopaque) ?[*:0]const u8 {
+            from(game).hosted.reload() catch |err| return @errorName(err);
+            return null;
+        }
     };
+}
+
+/// The module a type is declared in, as its name begins: `game` for `game.Game`.
+fn moduleOf(comptime T: type) []const u8 {
+    const name = @typeName(T);
+    return name[0 .. std.mem.indexOfScalar(u8, name, '.') orelse name.len];
 }
 
 fn findCanvas(lent: []const NamedCanvas, name: []const u8) ?core.WindowSystem.Canvas {
@@ -286,4 +307,73 @@ test "a game whose host lends no canvas it declared does not start, and says whi
     var empty: u8 = 0;
     const lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .device = null, .clipboard = null, .canvases = &.{} };
     try std.testing.expectEqualStrings("MissingCanvas", std.mem.span(api.start(memory.ptr, &lent).?));
+}
+
+/// Two builds of one game, as a reload sees them: the same state, different code.
+const Before = struct {
+    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false };
+    count: u32 = 0,
+    reloads: u32 = 0,
+    pub fn onInit(self: *@This(), _: interface.Context(declaration)) !void {
+        self.* = .{};
+    }
+    pub fn onDeinit(_: *@This()) void {}
+    pub fn onUpdate(self: *@This(), _: core.Input, _: std.Io.Duration) !interface.Request {
+        self.count += 1;
+        return .none;
+    }
+};
+const After = struct {
+    pub const declaration = Before.declaration;
+    count: u32 = 0,
+    reloads: u32 = 0,
+    pub fn onInit(self: *@This(), _: interface.Context(declaration)) !void {
+        self.* = .{};
+    }
+    pub fn onDeinit(_: *@This()) void {}
+    pub fn onUpdate(self: *@This(), _: core.Input, _: std.Io.Duration) !interface.Request {
+        self.count += 10;
+        return .none;
+    }
+    pub fn onReload(self: *@This()) !void {
+        self.reloads += 1;
+    }
+};
+const Grown = struct {
+    pub const declaration = Before.declaration;
+    count: u32 = 0,
+    reloads: u32 = 0,
+    lives: u32 = 3,
+    pub fn onInit(self: *@This(), _: interface.Context(declaration)) !void {
+        self.* = .{};
+    }
+    pub fn onDeinit(_: *@This()) void {}
+    pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !interface.Request {
+        return .none;
+    }
+};
+
+test "a game's state goes on under rebuilt code of the same layout, which reloads it" {
+    const before = Library(Before).entry();
+    const after = Library(After).entry();
+    try std.testing.expectEqual(before.state_layout, after.state_layout);
+    try std.testing.expect(before.state_layout != Library(Grown).entry().state_layout);
+
+    const memory = try before.allocate(std.testing.allocator);
+    defer before.free(std.testing.allocator, memory);
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var empty: u8 = 0;
+    const lent: Lent = .{ .allocator = std.testing.allocator, .assets = .{ .ctx = &empty, .vtab = undefined }, .environ = &environ, .device = null, .clipboard = null, .canvases = &.{} };
+    try std.testing.expectEqual(null, before.start(memory.ptr, &lent));
+    var request: interface.Request = .none;
+    _ = before.tick(memory.ptr, before.time_step, &request);
+    _ = before.tick(memory.ptr, before.time_step, &request);
+    // The swap: the same memory, the rebuilt code, told once.
+    try std.testing.expectEqual(null, after.reload(memory.ptr));
+    _ = after.tick(memory.ptr, after.time_step, &request);
+    after.stop(memory.ptr);
+    const state: *Library(After).Instance = @ptrCast(@alignCast(memory.ptr));
+    try std.testing.expectEqual(@as(u32, 12), state.hosted.app.count);
+    try std.testing.expectEqual(@as(u32, 1), state.hosted.app.reloads);
 }

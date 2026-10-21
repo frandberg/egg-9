@@ -33,6 +33,9 @@ pub fn check(comptime App: type) ?[]const u8 {
     if (@hasDecl(App, "onRender")) {
         if (checkMethod(App, "onRender", &.{ *App, core.rendering.Frame }, void, .fallible, "pub fn onRender(self: *Self, frame: rendering.Frame) !void")) |message| return message;
     }
+    if (@hasDecl(App, "onReload")) {
+        if (checkMethod(App, "onReload", &.{*App}, void, .fallible, "pub fn onReload(self: *Self) !void")) |message| return message;
+    }
     if (@hasDecl(App, "onEvent")) {
         if (checkMethod(App, "onEvent", &.{ *App, core.WindowSystem.Event }, void, .fallible, "pub fn onEvent(self: *Self, event: WindowSystem.Event) !void")) |message| return message;
     } else if (declaration.on_close == .ask) {
@@ -128,6 +131,7 @@ const Complete = struct {
     }
     pub fn onRender(_: *Complete, _: core.rendering.Frame) !void {}
     pub fn onEvent(_: *Complete, _: core.WindowSystem.Event) !void {}
+    pub fn onReload(_: *Complete) !void {}
 };
 
 test "an app with the whole interface passes the check" {
@@ -182,6 +186,19 @@ test "an onUpdate that cannot ask its host anything is rejected, by name" {
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !void {}
     };
     try expectNamed(comptime check(NoRequest), ".onUpdate returns the wrong type");
+}
+
+test "an onReload of the wrong shape is rejected, by name, though onReload is optional" {
+    const ReloadWithFrame = struct {
+        pub const declaration = headless;
+        pub fn onInit(_: *@This(), _: Context(declaration)) !void {}
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
+            return .none;
+        }
+        pub fn onReload(_: *@This(), _: u32) !void {}
+    };
+    try expectNamed(comptime check(ReloadWithFrame), ".onReload takes the wrong number of parameters");
 }
 
 test "an onRender of the wrong shape is rejected, by name, though onRender is optional" {
