@@ -15,6 +15,10 @@ the runtime hands to an app.
     executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
     root, so without the forward no app could see its own log. The editor's log panel is the reason.
     A `logFn` has no context argument, so whatever it feeds is global by necessity.
+  - **And it adds the GPU backend's log level** (`VulkanConfig.log_level`) for the backend's scope,
+    ahead of any scope levels the app declares (`platform/gpu_backend.zig`'s `listLogScopeLevels`):
+    a per-scope level is a root's to set as well, and the program's config is where it is chosen
+    (`src/vulkan/CLAUDE.md`).
 - `runtime.zig` defines `Runtime(comptime desc: application.Desc)`, specialised on the app and its
   platform (`desc.app`, `desc.platform`; `application.validateDesc` checks both and the windows), which
   owns the fixed-timestep main loop: poll events → update → render → submit → present, gated at

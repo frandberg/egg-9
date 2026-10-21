@@ -1,5 +1,8 @@
 const backend = @import("backend.zig");
 pub const Backend = backend.Backend;
+/// The scope of every line the backend logs, for a program's root to give `VulkanConfig.log_level`
+/// (`std_options.log_scope_levels`).
+pub const log_scope = backend.log_scope;
 pub const Loader = @import("device/Loader.zig");
 /// What a window system presenting through this backend supplies: see `Wsi.zig`.
 pub const Wsi = @import("device/Wsi.zig");

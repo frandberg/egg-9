@@ -34,6 +34,15 @@ pub const Bootstrap = union(config.GpuApi) {
     }
 };
 
+/// How much the configured backend logs, as `std_options.log_scope_levels` says it: its level
+/// (`VulkanConfig.log_level`) for its scope. A program's root alone can set that (`main.zig`).
+pub fn listLogScopeLevels(comptime gpu_config: ?config.GpuConfig) []const std.log.ScopeLevel {
+    const gpu = gpu_config orelse return &.{};
+    return switch (gpu.backend) {
+        .vulkan => |vulkan_config| &.{.{ .scope = vulkan.log_scope, .level = vulkan_config.log_level }},
+    };
+}
+
 pub fn GpuBackend(
     comptime gpu_config: config.GpuConfig,
 ) type {
