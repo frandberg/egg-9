@@ -58,6 +58,61 @@ pub const Transform2D = struct {
         return .{ .x = turned_back.x / self.scale.x, .y = turned_back.y / self.scale.y };
     }
 
+    /// `local` placed in this transform's space: what a child's transform is in the world, its parent's
+    /// being this one. A point through the result lands where it lands through `local` then `self`,
+    /// and depth adds, so a child keeps its depth relative to its parent.
+    ///
+    /// **Exact whenever the result has no skew** — a parent scaled the same on both axes, or a child
+    /// turned by a multiple of a quarter turn — and a stretched parent turning a child by anything else
+    /// would skew it, which a `Transform2D` cannot hold (nor a quad, which is one). The skew is dropped:
+    /// the child keeps its turn, and each axis keeps the length the parent gives it along that turn.
+    ///
+    /// **Turns add**, not recovered from the result's axes, so a child turned past a full circle stays
+    /// turned that far; under a mirrored parent (one axis negative) the child's turn runs the other
+    /// way, as a mirror does.
+    pub fn compose(self: Transform2D, local: Transform2D) Transform2D {
+        const rotation = if (self.isMirrored()) self.rotation - local.rotation else self.rotation + local.rotation;
+        // The child's axes, scaled, through the parent's linear part, read back in the result's turn.
+        const x_axis = rotate(self.applyLinear(rotate(.{ .x = local.scale.x, .y = 0 }, local.rotation)), -rotation);
+        const y_axis = rotate(self.applyLinear(rotate(.{ .x = 0, .y = local.scale.y }, local.rotation)), -rotation);
+        const position = self.apply(.{ .x = local.translation.x, .y = local.translation.y });
+        return .{
+            .translation = .{ .x = position.x, .y = position.y, .z = self.translation.z + local.translation.z },
+            .rotation = rotation,
+            .scale = .{ .x = x_axis.x, .y = y_axis.y },
+        };
+    }
+
+    /// `world` in this transform's space: `compose` undone, so `self.compose(self.localize(world))` is
+    /// `world` wherever `compose` is exact. What a child's transform must be to stay at `world` under
+    /// this parent. A zero scale has no inverse.
+    pub fn localize(self: Transform2D, world: Transform2D) Transform2D {
+        const rotation = if (self.isMirrored()) self.rotation - world.rotation else world.rotation - self.rotation;
+        const x_axis = rotate(self.applyLinearInverse(rotate(.{ .x = world.scale.x, .y = 0 }, world.rotation)), -rotation);
+        const y_axis = rotate(self.applyLinearInverse(rotate(.{ .x = 0, .y = world.scale.y }, world.rotation)), -rotation);
+        const position = self.applyInverse(.{ .x = world.translation.x, .y = world.translation.y });
+        return .{
+            .translation = .{ .x = position.x, .y = position.y, .z = world.translation.z - self.translation.z },
+            .rotation = rotation,
+            .scale = .{ .x = x_axis.x, .y = y_axis.y },
+        };
+    }
+
+    /// Whether this transform mirrors what it places: one axis negative, not both, which is a half turn.
+    fn isMirrored(self: Transform2D) bool {
+        return (self.scale.x < 0) != (self.scale.y < 0);
+    }
+
+    /// A direction through this transform: scaled, then turned — `apply` without the move.
+    fn applyLinear(self: Transform2D, v: Vec2f) Vec2f {
+        return rotate(.{ .x = v.x * self.scale.x, .y = v.y * self.scale.y }, self.rotation);
+    }
+
+    fn applyLinearInverse(self: Transform2D, v: Vec2f) Vec2f {
+        const turned_back = rotate(v, -self.rotation);
+        return .{ .x = turned_back.x / self.scale.x, .y = turned_back.y / self.scale.y };
+    }
+
     /// The unit quad's corners — `(±0.5, ±0.5)` — under this transform, anticlockwise from the bottom
     /// left: where a quad drawn with it lands, and what an outline of it goes through.
     pub fn corners(self: Transform2D) [4]Vec2f {
@@ -141,6 +196,97 @@ test "apply then applyInverse is the identity, flipped and stretched too" {
             try std.testing.expectApproxEqAbs(local.x, back.x, 1e-5);
             try std.testing.expectApproxEqAbs(local.y, back.y, 1e-5);
         }
+    }
+}
+
+/// Where `point` lands through each transform in turn, innermost first: the composition's meaning,
+/// written without `compose`.
+fn applyEach(transforms: []const Transform2D, point: Vec2f) Vec2f {
+    var p = point;
+    var i = transforms.len;
+    while (i > 0) {
+        i -= 1;
+        p = transforms[i].apply(p);
+    }
+    return p;
+}
+
+fn expectSamePlacement(expected: Transform2D, actual: Transform2D) !void {
+    const tolerance = 1e-4;
+    try std.testing.expectApproxEqAbs(expected.translation.x, actual.translation.x, tolerance);
+    try std.testing.expectApproxEqAbs(expected.translation.y, actual.translation.y, tolerance);
+    try std.testing.expectApproxEqAbs(expected.translation.z, actual.translation.z, tolerance);
+    try std.testing.expectApproxEqAbs(expected.rotation, actual.rotation, tolerance);
+    try std.testing.expectApproxEqAbs(expected.scale.x, actual.scale.x, tolerance);
+    try std.testing.expectApproxEqAbs(expected.scale.y, actual.scale.y, tolerance);
+}
+
+test "a composed transform puts a point where the child then the parent put it" {
+    // Each pair has no skew to lose: a uniform parent, a mirrored one, and a stretched parent with a
+    // child turned a quarter — where the child's width lies along the parent's height and must take
+    // its stretch, which multiplying the scales per axis gets wrong.
+    const pairs = [_][2]Transform2D{
+        .{
+            .{ .translation = .{ .x = 3, .y = -2, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 }, .rotation = 0.7 },
+            .{ .translation = .{ .x = 1, .y = 0.5, .z = 0.25 }, .scale = .{ .x = 0.5, .y = 3 }, .rotation = -1.1 },
+        },
+        .{
+            .{ .translation = .{ .x = -1, .y = 4, .z = 0 }, .scale = .{ .x = -1.5, .y = 1.5 }, .rotation = 0.4 },
+            .{ .translation = .{ .x = 2, .y = -1, .z = 0.1 }, .scale = .{ .x = 1, .y = -2 }, .rotation = 2.3 },
+        },
+        .{
+            .{ .translation = .{ .x = 0, .y = 1, .z = 0 }, .scale = .{ .x = 2, .y = 0.5 }, .rotation = 0.3 },
+            .{ .translation = .{ .x = 1, .y = 1, .z = 0 }, .scale = .{ .x = 1, .y = 3 }, .rotation = std.math.pi / 2.0 },
+        },
+    };
+    const points = [_]Vec2f{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = -0.5 }, .{ .x = -3, .y = 7.25 } };
+    for (pairs) |pair| {
+        const composed = pair[0].compose(pair[1]);
+        for (points) |point| {
+            const expected = applyEach(&pair, point);
+            const actual = composed.apply(point);
+            try std.testing.expectApproxEqAbs(expected.x, actual.x, 1e-4);
+            try std.testing.expectApproxEqAbs(expected.y, actual.y, 1e-4);
+        }
+        // Depth adds.
+        try std.testing.expectApproxEqAbs(pair[0].translation.z + pair[1].translation.z, composed.translation.z, 1e-6);
+    }
+}
+
+test "composition nests: three levels place a point as each does in turn" {
+    const chain = [_]Transform2D{
+        .{ .translation = .{ .x = 5, .y = 0, .z = 1 }, .scale = .{ .x = -2, .y = 2 }, .rotation = 0.5 },
+        .{ .translation = .{ .x = 0, .y = 2, .z = -0.5 }, .scale = .{ .x = 0.5, .y = 0.5 }, .rotation = -1.2 },
+        .{ .translation = .{ .x = 1, .y = 0, .z = 0.25 }, .scale = .{ .x = 1, .y = -1 }, .rotation = 3.0 },
+    };
+    const composed = chain[0].compose(chain[1]).compose(chain[2]);
+    const point = Vec2f{ .x = 0.5, .y = 0.5 };
+    const expected = applyEach(&chain, point);
+    try std.testing.expectApproxEqAbs(expected.x, composed.apply(point).x, 1e-4);
+    try std.testing.expectApproxEqAbs(expected.y, composed.apply(point).y, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.75), composed.translation.z, 1e-6);
+}
+
+test "a turn past a full circle survives composing, and runs the other way under a mirror" {
+    const parent = Transform2D{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0.5 };
+    const local = Transform2D{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 7.0 };
+    try std.testing.expectApproxEqAbs(@as(f32, 7.5), parent.compose(local).rotation, 1e-6);
+    var mirror = parent;
+    mirror.scale.x = -1;
+    try std.testing.expectApproxEqAbs(@as(f32, -6.5), mirror.compose(local).rotation, 1e-6);
+}
+
+test "localize undoes compose, and compose undoes localize" {
+    const parents = [_]Transform2D{
+        .{ .translation = .{ .x = 3, .y = -2, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 }, .rotation = 0.7 },
+        .{ .translation = .{ .x = -1, .y = 4, .z = 0 }, .scale = .{ .x = -1.5, .y = 1.5 }, .rotation = 0.4 },
+        .{ .translation = .{ .x = 0, .y = 1, .z = 0.2 }, .scale = .{ .x = 2, .y = 0.5 }, .rotation = 0.3 },
+    };
+    const local = Transform2D{ .translation = .{ .x = 1, .y = 1, .z = 0.1 }, .scale = .{ .x = 1, .y = -3 }, .rotation = std.math.pi / 2.0 };
+    for (parents) |parent| {
+        try expectSamePlacement(local, parent.localize(parent.compose(local)));
+        const world = parent.compose(local);
+        try expectSamePlacement(world, parent.compose(parent.localize(world)));
     }
 }
 
