@@ -27,8 +27,8 @@ else. If something the sandbox needs isn't reachable through
 - `zig build` — build the engine, the sandbox app and the editor.
 - `zig build sandbox` — build and run the sandbox app.
 - `zig build editor` — build and run the scene editor (`editor/`), which edits the sandbox's scenes
-  in place: the one opened last, or `assets/scenes/level.json` (`-DEditorScene=<path>` picks another
-  to start on), and any other from File → Open scene.
+  in place: the one opened last, or the project's first scene (`sandbox/project.zon`), and any
+  other from File → Open scene.
 - `zig build test` — every test that needs no device, by module:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
     tilemap and font-layout formats round-tripped, the page rules both pages share, the scene envelope
@@ -134,10 +134,14 @@ else. If something the sandbox needs isn't reachable through
   `portable`/`dist` the artifacts are installed beside it. Asset *sources* are not installed for any
   kind. There is deliberately no separate "build the assets" step — installing is what produces
   them, so there is only ever one copy and one location to inspect.
-- `zig build -DSBInstallKind=portable|dist` — build the sandbox for portable/dist installation. The
-  two differ **only on macOS**, where `dist` bundles MoltenVK and `portable` links against a local
-  Vulkan SDK install; on Windows and Linux they produce identical output, since neither bundles a
-  Vulkan library and neither installs sources. `-DEDInstallKind=` is the same choice for the editor.
+- `zig build -Dkind=portable|dist` — build the sandbox for portable/dist installation. The two differ
+  **only on macOS**, where `dist` bundles MoltenVK and `portable` links against a local Vulkan SDK
+  install; on Windows and Linux they produce identical output, since neither bundles a Vulkan library
+  and neither installs sources. `-Deditor-kind=` is the same choice for the editor.
+- `zig build export --prefix <dir>` — the sandbox packaged to ship (`-Dexport-kind`, `dist` on macOS,
+  `portable` elsewhere), the game compiled into the runtime. Every project has the same steps — `run`
+  (here `sandbox`), `install`, `export`, `editor`, `asset-reg` — from `egg9.project.add`
+  (`build/project/project.zig`), the sandbox being a project like any other (`sandbox/project.zon`).
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
 
 There is no lint command configured in `build.zig`. Window, surface, swapchain and input have no
@@ -414,8 +418,9 @@ made, and add a line here with it.
 
 - **`build.zig`** (root) — the package's build-time API. A downstream `build.zig` doing
   `@import("egg_9")` sees this namespace and **nothing else**, so anything a consumer needs must be
-  re-exported here: currently `App`, and an `assets` namespace holding exactly three things —
-  `Tools`, `registryCommand`, `assetNames`.
+  re-exported here: currently `App`, `project` (a project and everything built from it —
+  `build/CLAUDE.md`), and an `assets` namespace holding exactly three things — `Tools`,
+  `registryCommand`, `assetNames`.
   - **`assets` is declared member by member, not forwarded as a file.** `build/assets/assets.zig`
     also holds `createArtifacts`, `createManifest`, `artifact_names` and `manifest_file_name`, which
     are `pub` only because `install.zig` and `internal/modules.zig` import it by relative path and

@@ -4,10 +4,11 @@ The sample app used to exercise engine features, and its own build. The root `CL
 build and smoke-test commands; `src/application/CLAUDE.md` holds the app contract its game
 implements.
 
-- **`sandbox/build.zig`** — the example's own build, beside the code it builds. Every
-  sandbox-specific value lives here and nowhere else: the registry/source paths, the bundle config,
-  the `"Sandbox"` name, `SBInstallKind`. If one of those appears under
-  `build/`, it is in the wrong file.
+- **The sandbox is a project like any other**: `sandbox/project.zon` — its name, bundle identifier,
+  registry, first scene, game and program — and `sandbox/build.zig`, one call to
+  `egg9.project.add` (`build/project/project.zig`), the same a project depending on egg-9 makes. Every
+  sandbox-specific value lives in `project.zon` and nowhere else; if one appears under `build/`, it is
+  in the wrong file. `zig build sandbox` runs it, `-Dkind` installs it, `zig build export` packages it.
 - **`sandbox/` is a game and the platform it runs on, apart** (`application`; design in
   `docs/design/app-is-the-game.md`).
   - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, and `root.zig`

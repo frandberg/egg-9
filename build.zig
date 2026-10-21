@@ -2,15 +2,16 @@
 //!
 //! Its `pub` declarations below are the package's build-time API: a downstream `build.zig` that
 //! does `@import("egg_9")` sees exactly this namespace and nothing else, so anything a consumer
-//! needs must be re-exported here. `sandbox/` is the first consumer — see `sandbox/build.zig`.
+//! needs must be re-exported here. `sandbox/` is a project built through it — see `sandbox/build.zig`.
 
 const std = @import("std");
 const modules = @import("build/internal/modules.zig");
 const sandbox = @import("sandbox/build.zig");
-const editor = @import("editor/build.zig");
 
 /// An application built on the engine, and how it is installed.
 pub const App = @import("build/app/App.zig");
+/// A project — a game made with egg-9 — and everything built from it: the app, its export, its editor.
+pub const project = @import("build/project/project.zig");
 /// The asset pipeline, as a *consumer* sees it.
 ///
 /// Declared member by member rather than re-exporting `build/assets/assets.zig`, because that file
@@ -32,24 +33,21 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const engine_modules = modules.createModules(b, target, optimize);
+    // A project depending on egg-9 runs this too, through `b.dependency`: it gets the engine — its
+    // modules, its tools — and nothing of this repository's own: no tests, no sandbox, no editor built
+    // for the sandbox. Those read files a fetched package does not carry (`tests/assets/`), and
+    // configuring them cost every consumer's configure for nothing.
+    const is_root = b.dep_prefix.len == 0;
+    const engine_modules = modules.createModules(b, target, optimize, is_root);
+    if (!is_root) return;
 
-    const test_step = addTests(b, engine_modules);
+    const test_step = addTests(b, engine_modules, engine_modules.tests.?);
 
-    // The example, built from this same script so engine and app move together. A real project
-    // consumes egg-9 as a package instead — see `sandbox/build.zig`'s header.
-    const sandbox_built = sandbox.add(b, target, optimize, engine_modules);
-
-    // The scene editor, built for the sandbox: it edits the sandbox's authored entities and loads its
-    // assets. See `editor/build.zig` for why an editor is built per game.
-    const editor_tests = editor.add(b, target, optimize, engine_modules, .{
-        .name = sandbox_built.name,
-        .bundle_identifier = sandbox_built.bundle_identifier,
-        .game_module = sandbox_built.game_module,
-        .registry_path = sandbox_built.registry_path,
-        .scene_path = sandbox_built.level_source_path,
-    });
-    test_step.dependOn(editor_tests);
+    // The example, a project built from this same script so engine and app move together — with its
+    // editor, whose tests join `test`. A real project depends on egg-9 instead — see
+    // `build/project/project.zig`.
+    const sandbox_project = sandbox.add(b, engine_modules);
+    test_step.dependOn(sandbox_project.editor_tests);
 }
 
 /// Only the modules that actually have tests today — the rest of the tree is mid-refactor, and a
@@ -59,7 +57,7 @@ pub fn build(b: *std.Build) void {
 /// Each `addTest` root is a *module*, and a module's tests are not collected by a root that merely
 /// imports it — which is why `registry_ops` needs its own line below even though `asset_registry` imports
 /// it. Miss that and the step builds, reports success and runs nothing.
-fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
+fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestRoots) *std.Build.Step {
     const test_step = b.step("test", "Run unit tests (asset formats and registry ops, the asset pipeline on its fixtures, uuids, atlas rects, CLI flags, maths, draw order and culling, scenes, physics, the asset manager, the ImGui integration)");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
     // `utils` for `uuid.zig`, which moved here from `asset` — without this its tests build and
@@ -89,26 +87,26 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.application })).step);
     // The asset manager, headless: everything that does not upload works without a GPU, so this needs
     // no device and belongs in `test` rather than beside the device steps below.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.runtime_tests })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.runtime })).step);
     // The ImGui integration's device-free parts: key and cursor mapping, clip-rect conversion, texture
     // ids, inspector type recognition. Links Dear ImGui through `dear_imgui_zig`.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.imgui })).step);
     // The asset pipeline end to end, on fixtures of its own (`tests/assets/`).
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_pipeline_tests })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.asset_pipeline })).step);
     // The engine's `AssetSet` and scene format against the runtime's real asset manager: tests that
     // cross modules, under `tests/` (root `CLAUDE.md`, Testing).
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_set_tests })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.asset_set })).step);
 
     // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.
     // Without a device they skip with a printed reason rather than fail — see `src/vulkan/tests/harness.zig`.
     const gpu_step = b.step("test-gpu", "Run Vulkan backend tests against a real headless device (needs VULKAN_SDK on macOS)");
-    gpu_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_tests.vulkan })).step);
+    gpu_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.vulkan })).step);
 
     // Not folded into `test-gpu`: the golden test is a different root (the engine sits above
     // `vulkan`, which cannot import it), and it reads and writes reference images on disk.
     const golden_step = b.step("test-golden", "Render fixed scenes headlessly and compare them against tests/rendering/references/ (EGG9_UPDATE_GOLDEN=1 rewrites them)");
-    const golden_run = b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_tests.golden }));
+    const golden_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.golden }));
     // The references are read relative to the working directory, so pin it to the repo root rather
     // than wherever `zig build` happened to be invoked from.
     golden_run.setCwd(b.path("."));
@@ -118,14 +116,14 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules) *std.Build.Step {
     golden_step.dependOn(&golden_run.step);
 
     // The ImGui renderer, same shape: its own root because it needs `imgui_integration`.
-    const imgui_golden_run = b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_tests.imgui_golden }));
+    const imgui_golden_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.imgui_golden }));
     imgui_golden_run.setCwd(b.path("."));
     imgui_golden_run.has_side_effects = true;
     golden_step.dependOn(&imgui_golden_run.step);
 
     // Benchmarks: run on demand, never part of `test`. Timed code is the engine module as configured,
     // so run with `--release=fast`; the benchmark refuses to run otherwise.
-    const bench_physics = b.addExecutable(.{ .name = "bench-physics", .root_module = engine_modules.bench_physics });
+    const bench_physics = b.addExecutable(.{ .name = "bench-physics", .root_module = roots.bench_physics });
     const bench_physics_step = b.step("bench-physics", "Time World.findContacts on static and moving worlds (use --release=fast)");
     bench_physics_step.dependOn(&b.addRunArtifact(bench_physics).step);
 

@@ -1,7 +1,21 @@
 # build/
 
-Build-graph helpers, not runtime code, and **engine-only**: anything specific to an example app
-belongs beside that app (see `sandbox/build.zig`).
+Build-graph helpers, not runtime code, and **engine-only**: anything specific to a game belongs in its
+project (`sandbox/project.zon` for the sandbox).
+
+- **`project/project.zig` — a project, and everything built from it.** `project.add(b, .{ .engine,
+  .description = @import("project.zon") })` makes the game module and its `asset_names`, the program,
+  the app (`run`, `install`, `-Dkind`), the export (`export`, a second app of the same program under
+  `-Dexport-kind`, its install step `export-<name>` since `install-<name>` is the game's — `App`'s
+  `install_step_name`), the project's editor (`editor/build.zig`) and `asset-reg`. The sandbox is
+  built through it as a project depending on egg-9 would be; only its `Engine` differs (the builder
+  and tools at hand, where a project uses `Engine.fromDependency`). The engine's target and mode are
+  read off its modules, which a consumer chose when it asked for the dependency.
+- **A dependency configures the engine and nothing else.** egg-9's `build()` runs for every project
+  depending on it; when it is not the root build (`b.dep_prefix` is not empty) it stops after the
+  engine's modules and tools. The test and benchmark roots (`TestRoots`, `Modules.tests`) read
+  `tests/assets/`, which a fetched package does not carry — a consumer's configure would have
+  panicked — and the sandbox and its editor cost every consumer's configure for nothing.
 
 The root `CLAUDE.md` holds the build commands, the root `build.zig`'s own public-API rules, and the
 `mr_glsl` shader-compilation rationale. `src/assets/CLAUDE.md` holds the formats this graph shares

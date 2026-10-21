@@ -43,6 +43,9 @@ pub const InstallInfo = struct {
     engine_builder: *std.Build,
     exe: *std.Build.Step.Compile,
     app_name: []const u8,
+    /// The top-level step installing it: `install-<app_name>` unless the app says otherwise — a second
+    /// app of one name, as a project's export is of its game, needs a step of its own.
+    step_name: ?[]const u8 = null,
     kind: InstallationKind,
     assets: AssetInfo,
     gfx_backend: ?ConfiguredGpuBackend = null,
@@ -307,7 +310,7 @@ fn generatedInfoPlist(b: *std.Build, info: InstallInfo, config: MacOSBundleConfi
 /// set of tags serialized for the make phase, and a top-level step is the one that only groups.
 fn installStep(info: InstallInfo) *std.Build.Step {
     return info.b.step(
-        info.b.fmt("install-{s}", .{appName(info)}),
+        info.step_name orelse info.b.fmt("install-{s}", .{appName(info)}),
         info.b.fmt("Install the {s} app and its assets", .{appName(info)}),
     );
 }

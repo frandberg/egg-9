@@ -187,7 +187,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
 }
 
 /// The scene to start on: the last one opened, while its file is there, or the one the editor was
-/// built for (`-DEditorScene`).
+/// built for (`project.zon`'s first scene).
 fn findFirstScene(self: *Application) []const u8 {
     for (self.settings.recent_scenes.items) |scene| {
         std.Io.Dir.cwd().access(self.ctx.io, scene, .{}) catch continue;

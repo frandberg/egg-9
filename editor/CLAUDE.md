@@ -56,9 +56,13 @@ integration's rules.
     only, one undo step, undone with the scene clean), a save of the unchanged scene (byte-identical),
     painting then Play (the game's tiles 82 → 83), and Play, pause, step and stop.
 - **`editor/build.zig` owns `Project`, what the editor is built for** — the game's name and bundle
-  identifier, its module, its registry, the scene to open — and the root build assembles one from what
-  the sandbox's build produced (`sandbox/build.zig`'s `Built`). The sandbox used to declare the
-  editor's type itself, field for field. The editor imports the `asset` module for the registry its
+  identifier, its module, its registry, the scene to open, the project's root — and `egg9.project.add`
+  (`build/project/project.zig`) fills it from a project's `project.zon`, for the sandbox here and any
+  project downstream. **It is built through the engine's builder** — the editor's sources, fonts and
+  the engine's modules reached through the builder that ran egg-9's `build()`, never the caller's
+  `b` — so the same call builds an editor in a project depending on egg-9. It took this repository's
+  internal `Modules` once, which no project has, and the sandbox's build handed the root a `Built` to
+  assemble it from. The editor imports the `asset` module for the registry its
   registry index reads, which the engine facade does not re-export.
   - **The editor is named for its game: "<name> Editor"** — its window, its macOS bundle (identifier
     the game's plus `.editor`) and its settings directory, so two games' editors keep their layouts
@@ -71,9 +75,8 @@ integration's rules.
   artifact the game loads.
   - **Which scene is the document's (`Document.scene_path`), not the build's — a reversal.** It was
     `editor_options.scene_path`, baked in at build time and read in eight places. Now the editor starts
-    on the scene opened last, while its file is there, or the one it was built for (`-DEditorScene=…`,
-    default `sandbox/assets/scenes/level.json`, made absolute so the binary finds it from wherever it
-    runs), and opens any other: File → Open scene lists the registry's scenes, File → Recent the last
+    on the scene opened last, while its file is there, or the project's first scene (`project.zon`'s
+    `first_scene`, made absolute so the binary finds it from wherever it runs), and opens any other: File → Open scene lists the registry's scenes, File → Recent the last
     eight opened (`ui/Settings.zig`, beside the layout), and a scene double-clicked in the Assets panel
     opens. Opening asks first while there are unsaved edits — the confirm dialog holds the path —
     resets the history and the selection, which were about the old scene, keeps the painted maps,
@@ -649,7 +652,7 @@ its registry at run time instead of the build's, and is a listed next step.
     (`RegistryIndex.findBySource`) — with its save, taken when Play starts, and pass every other scene to
     what was built. So a scene that cannot be saved does not play either, with the save's diagnostics
     in the status line (`"a scene that cannot be saved does not play, and says where"`), and a scene
-    the game does not load — `-DEditorScene=<other>`, or one the registry lacks, which logs a warning
+    the game does not load — another scene opened, or one the registry lacks, which logs a warning
     — plays as built: **the editor's limit, not the game's contract.** It was handed the scene once (a
     save→parse copy lent to `init`, and before that `Scene.canonicalCopy`); a declared start scene the
     editor would bind was weighed and declined, since a scene is the game's asset to load.

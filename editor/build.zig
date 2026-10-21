@@ -1,20 +1,20 @@
-//! The scene editor's build.
+//! The scene editor's build: an editor for one project's game, made by `egg9.project.add`
+//! (`build/project/project.zig`) — in this repository for the sandbox, downstream for any project.
 //!
-//! Like `sandbox/build.zig`, built by the engine's own `build.zig` and only through its public build
-//! API — `App` and `assets` — plus `Modules` passed in where a consumer would call `b.dependency`.
+//! **Through the engine's builder.** The editor's sources, its fonts and the engine's modules are
+//! reached through `engine_builder` — the builder that ran egg-9's `build()` — never through the
+//! caller's `b`, whose paths are the project's. So the same call builds an editor here and in a project
+//! that depends on egg-9. It took this repository's internal `Modules` once, which no project has.
 //!
 //! **An editor is built per game.** It edits a game's authored components and plays its scenes with
 //! the game's own logic, both of which are Zig code, so the game hands its module in at build time
-//! (`Project.game_module`) — the editor imports it as `game`. A schema-driven editor that could open
-//! any game's scenes without rebuilding is what scene schema export, a listed next step, would allow
-//! (playing them would still need the game). The game's registry is the editor's too, so the editor
-//! loads and draws the same atlases the game does.
+//! (`Project.game_module`) — the editor imports it as `game`. The game's registry is the editor's too,
+//! so the editor loads and draws the same atlases the game does.
 
 const std = @import("std");
 
-const egg9 = @import("../build.zig");
-const App = egg9.App;
-const modules = @import("../build/internal/modules.zig");
+const App = @import("../build/app/App.zig");
+const asset_pipeline = @import("../build/assets/assets.zig");
 
 /// The game the editor is built for.
 pub const Project = struct {
@@ -23,53 +23,54 @@ pub const Project = struct {
     name: []const u8,
     /// The game's bundle identifier; the editor's is it with `.editor` after.
     bundle_identifier: []const u8,
-    /// Exports `Game` — the game, an app, which names its `Components`. See `editor/CLAUDE.md` for the
-    /// contract.
+    /// Exports `Game` — the game, an app. See `editor/CLAUDE.md` for the contract.
     game_module: *std.Build.Module,
+    /// From the build root, as every path here is.
     registry_path: []const u8,
-    /// The scene source file opened at startup, relative to the build root. The editor saves back to
-    /// it, so it is the committed source, not the built artifact.
+    /// The scene source file opened the first time. The editor saves back to it, so it is the
+    /// committed source, not the built artifact.
     scene_path: []const u8,
+    /// The project's directory: where its `build.zig` is, which the editor builds, runs and exports.
+    project_root: []const u8,
+    tools: asset_pipeline.Tools,
 };
 
-/// Adds the editor app and its steps, and returns the step that runs its unit tests, for the root
-/// `test` step to depend on.
-pub fn add(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    engine_modules: modules.Modules,
-    project: Project,
-) *std.Build.Step {
-    const installation_kind = b.option(App.InstallationKind, "EDInstallKind", "How to install the Editor app") orelse .default;
-    const scene_path = b.option([]const u8, "EditorScene", "Scene source file the editor opens") orelse project.scene_path;
+/// Adds the editor app and its steps — `editor` runs it, `-Deditor-kind` says how it is installed —
+/// and returns the step that runs its unit tests.
+pub fn add(b: *std.Build, engine_builder: *std.Build, project: Project) *std.Build.Step {
+    const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
+    const engine = engine_builder.modules.get("egg-9") orelse @panic("egg-9's modules are missing; was its build() run?");
+    const target = engine.resolved_target.?;
+    const optimize = engine.optimize.?;
 
     // What the editor built for this game is called. It was "Editor", with one settings directory and
     // one bundle identifier for every game's editor.
     const editor_name = b.fmt("{s} Editor", .{project.name});
 
-    // Absolute, because the editor is run from wherever `zig-out` is and must still find the source.
+    // Absolute, because the editor is run from wherever `zig-out` is and must still find the sources.
     const editor_options = b.addOptions();
     editor_options.addOption([:0]const u8, "editor_name", b.allocator.dupeSentinel(u8, editor_name, 0) catch @panic("OOM"));
-    editor_options.addOption([:0]const u8, "scene_path", absolutePath(b, scene_path));
+    editor_options.addOption([:0]const u8, "project_name", b.allocator.dupeSentinel(u8, project.name, 0) catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "project_root", absolutePath(b, project.project_root));
+    editor_options.addOption([:0]const u8, "scene_path", absolutePath(b, project.scene_path));
     // The registry's *source*, for asset names: the manifest a build installs knows uuids and files only.
     editor_options.addOption([:0]const u8, "registry_path", absolutePath(b, project.registry_path));
 
     const imports = [_]std.Build.Module.Import{
-        .{ .name = "egg-9", .module = engine_modules.engine },
-        .{ .name = "application", .module = engine_modules.application },
-        .{ .name = "imgui_integration", .module = engine_modules.imgui },
+        .{ .name = "egg-9", .module = engine },
+        .{ .name = "application", .module = engineModule(engine_builder, "application") },
+        .{ .name = "imgui_integration", .module = engineModule(engine_builder, "imgui_integration") },
         .{ .name = "game", .module = project.game_module },
         // The authoring formats — the registry the registry index reads — which the engine facade does
         // not re-export: a game has no use for them.
-        .{ .name = "asset", .module = engine_modules.asset },
+        .{ .name = "asset", .module = engineModule(engine_builder, "asset") },
         // `isBoundedString` and its kin, for carrying an edit across a selection leaf by leaf.
-        .{ .name = "utils", .module = engine_modules.utils },
+        .{ .name = "utils", .module = engineModule(engine_builder, "utils") },
         // The registry's one write path, for registering what the editor makes: a scene, a prefab.
-        .{ .name = "registry_ops", .module = engine_modules.registry },
+        .{ .name = "registry_ops", .module = engineModule(engine_builder, "registry_ops") },
     };
-    const editor_module = b.createModule(.{
-        .root_source_file = b.path("editor/src/root.zig"),
+    const editor_module = engine_builder.createModule(.{
+        .root_source_file = engine_builder.path("editor/src/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &imports,
@@ -78,13 +79,13 @@ pub fn add(
     // The UI font and the icons merged into it (`ui/icons.zig`), embedded. Anonymous imports because
     // `@embedFile` cannot reach outside a module's own directory, and each font sits beside its licence
     // in `editor/fonts/`, not among the sources.
-    editor_module.addAnonymousImport("inter_ttf", .{ .root_source_file = b.path("editor/fonts/Inter-Regular.ttf") });
-    editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = b.path("editor/fonts/Lucide.ttf") });
+    editor_module.addAnonymousImport("inter_ttf", .{ .root_source_file = engine_builder.path("editor/fonts/Inter-Regular.ttf") });
+    editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = engine_builder.path("editor/fonts/Lucide.ttf") });
 
     // The editor's own logic that needs no window or device — viewport mappings, input routing,
     // selection, history. Its own root: `root.zig` is a whole app, which a test binary cannot be.
-    const tests_module = b.createModule(.{
-        .root_source_file = b.path("editor/src/tests.zig"),
+    const tests_module = engine_builder.createModule(.{
+        .root_source_file = engine_builder.path("editor/src/tests.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &imports,
@@ -94,17 +95,10 @@ pub fn add(
 
     const app = App.create(b, .{
         .name = "Editor",
-        .engine_builder = b,
+        .engine_builder = engine_builder,
         .installation_kind = installation_kind,
         .app_module = editor_module,
-        .assets = .{
-            .tools = .{
-                .shader_compiler = engine_modules.shader_compiler,
-                .asset_registry = engine_modules.asset_registry,
-                .asset_baker = engine_modules.asset_baker,
-            },
-            .registry_path = project.registry_path,
-        },
+        .assets = .{ .tools = project.tools, .registry_path = project.registry_path },
         .gfx_backend = .vulkan,
         .macos_info_plist = .{ .generated = .{
             .bundle_identifier = b.fmt("{s}.editor", .{project.bundle_identifier}),
@@ -124,8 +118,12 @@ pub fn add(
     return &tests.step;
 }
 
+fn engineModule(engine_builder: *std.Build, name: []const u8) *std.Build.Module {
+    return engine_builder.modules.get(name) orelse std.debug.panic("egg-9 has no module '{s}'", .{name});
+}
+
 /// `path` as an absolute path: itself when it already is one, from the build root when it is not. It
-/// was always joined onto the root, so `-DEditorScene=/some/scene.json` became a path under the
+/// was always joined onto the root once, so an absolute scene path became a path under the
 /// repository that could not exist, and the editor failed to start.
 fn absolutePath(b: *std.Build, path: []const u8) [:0]const u8 {
     if (std.fs.path.isAbsolute(path)) return b.allocator.dupeSentinel(u8, path, 0) catch @panic("OOM");

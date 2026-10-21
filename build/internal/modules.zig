@@ -30,26 +30,36 @@ pub const Modules = struct {
     /// Exported only so `build.zig` can give it a test step — `Transform.zig`'s test was being
     /// collected by nothing, which is the hazard the comment on `addTests` warns about.
     math: *std.Build.Module,
+    /// Dear ImGui on the engine — `src/imgui/`, with ImGui from `dear_imgui_zig`. What the editor builds its
+    /// UI on; any app can import it.
+    imgui: *std.Build.Module,
+    /// The test and benchmark roots — this repository's own, built only when it is the root build. A
+    /// project depending on egg-9 configures the engine and nothing else: the roots read fixtures
+    /// (`tests/assets/registry.json`) a fetched package does not carry, and building them for every
+    /// consumer's configure would cost it for nothing.
+    tests: ?TestRoots,
+};
+
+/// The roots `build.zig`'s test and benchmark steps run, built here because they need the graph's
+/// private imports.
+pub const TestRoots = struct {
     /// `src/runtime/` under its own module instance, rooted at `tests.zig`, so its headless tests can
     /// run: the real `runtime` module is a per-app template that needs `install_options` and an `app`,
     /// neither of which a test has. Covers what works without a GPU or a window — the asset manager's
     /// scenes, tilemaps and manifest, and the pure pieces the run loop keeps.
-    runtime_tests: *std.Build.Module,
+    runtime: *std.Build.Module,
     /// `tests/assets/pipeline.zig`: the asset pipeline end to end on fixtures of its own
     /// (`tests/assets/`) — the real `createArtifacts` and `createManifest` over a registry that is no
     /// app's, handed to the test as the `fixtures` options.
-    asset_pipeline_tests: *std.Build.Module,
+    asset_pipeline: *std.Build.Module,
     /// `tests/assets/asset_set.zig`: the engine's `AssetSet` and scene format against the runtime's
     /// real asset manager — tests that cross modules, so neither module's own test root holds them.
-    asset_set_tests: *std.Build.Module,
+    asset_set: *std.Build.Module,
     /// `bench/physics.zig`, the physics benchmark's root.
     bench_physics: *std.Build.Module,
-    /// Dear ImGui on the engine — `src/imgui/`, with ImGui from `dear_imgui_zig`. What the editor builds its
-    /// UI on; any app can import it.
-    imgui: *std.Build.Module,
     /// Roots for the device-backed test steps. None links GLFW: the Vulkan backend names no window
     /// system (`vulkan_glfw_integration` does that), so a headless device test has nothing to link.
-    gpu_tests: struct {
+    gpu: struct {
         /// `vulkan_api` itself. It was a second instance, only so a GLFW link it needed would not ride
         /// on the module every app imports.
         vulkan: *std.Build.Module,
@@ -60,7 +70,8 @@ pub const Modules = struct {
     },
 };
 
-pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) Modules {
+/// The engine's modules and tools, and — `with_tests` — this repository's test and benchmark roots.
+pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, with_tests: bool) Modules {
     const math = b.addModule("math", .{
         .root_source_file = b.path("src/math/root.zig"),
         .target = target,
@@ -100,7 +111,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{utils_import},
     });
     const asset_import = std.Build.Module.Import{ .name = "asset", .module = assets };
-    const registry = b.createModule(.{
+    // Published, so a project's editor reaches it through the engine's builder as it reaches the rest.
+    const registry = b.addModule("registry_ops", .{
         .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
         .target = target,
         .optimize = optimize,
@@ -236,78 +248,87 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ vulkan_api_import, glfw_api_import, vulkan_glfw_import, core_import, math_import, asset_import, zigimg_import, application_import, config_import },
     });
 
-    const golden_tests = b.createModule(.{
-        .root_source_file = b.path("tests/rendering/golden.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ engine_import, vulkan_api_import, zigimg_import },
-    });
-
-    const runtime_tests = b.createModule(.{
-        .root_source_file = b.path("src/runtime/tests.zig"),
-        .target = target,
-        .optimize = optimize,
-        // No `egg-9`: the runtime never names the engine, and neither do its tests. What crosses from
-        // the engine into the manager is `asset_set_tests`, under `tests/`.
-        .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
-    });
-
-    // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —
-    // the runtime module itself is a per-app template no test can import.
-    const asset_manager_tests_import = std.Build.Module.Import{ .name = "asset_manager", .module = b.createModule(.{
-        .root_source_file = b.path("src/runtime/asset_manager/manager.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
-    }) };
-    const asset_set_tests = b.createModule(.{
-        .root_source_file = b.path("tests/assets/asset_set.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ engine_import, asset_manager_tests_import },
-    });
-
-    // The pipeline's fixtures, built at configure time by the real pipeline — what an app's install
-    // does — and handed to the test as paths. The fixtures were the sandbox's once: two textures and
-    // two shaders nothing loaded, kept in a sample game so the build had something to compile.
-    const fixture_registry = "tests/assets/registry.json";
-    const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler, asset_baker, fixture_registry, optimize);
-    const fixture_options = b.addOptions();
-    fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
-    fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool, fixture_registry, fixture_artifacts));
-    // The golden test draws text in the fixtures' baked font, read from their artifacts as the
-    // pipeline test reads them.
-    golden_tests.addImport("fixtures", fixture_options.createModule());
-    const asset_pipeline_tests = b.createModule(.{
-        .root_source_file = b.path("tests/assets/pipeline.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ asset_import, zigimg_import, .{ .name = "fixtures", .module = fixture_options.createModule() } },
-    });
-
-    const bench_physics = b.createModule(.{
-        .root_source_file = b.path("bench/physics.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{engine_import},
-    });
-
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import, shader_compiler);
 
-    const imgui_golden_tests = b.createModule(.{
-        .root_source_file = b.path("tests/rendering/imgui.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ engine_import, vulkan_api_import, zigimg_import, .{ .name = "imgui_integration", .module = imgui } },
-    });
+    const tests: ?TestRoots = if (!with_tests) null else tests: {
+        const golden_tests = b.createModule(.{
+            .root_source_file = b.path("tests/rendering/golden.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ engine_import, vulkan_api_import, zigimg_import },
+        });
+
+        const runtime_tests = b.createModule(.{
+            .root_source_file = b.path("src/runtime/tests.zig"),
+            .target = target,
+            .optimize = optimize,
+            // No `egg-9`: the runtime never names the engine, and neither do its tests. What crosses from
+            // the engine into the manager is `asset_set_tests`, under `tests/`.
+            .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
+        });
+
+        // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —
+        // the runtime module itself is a per-app template no test can import.
+        const asset_manager_tests_import = std.Build.Module.Import{ .name = "asset_manager", .module = b.createModule(.{
+            .root_source_file = b.path("src/runtime/asset_manager/manager.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
+        }) };
+        const asset_set_tests = b.createModule(.{
+            .root_source_file = b.path("tests/assets/asset_set.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ engine_import, asset_manager_tests_import },
+        });
+
+        // The pipeline's fixtures, built at configure time by the real pipeline — what an app's install
+        // does — and handed to the test as paths. The fixtures were the sandbox's once: two textures and
+        // two shaders nothing loaded, kept in a sample game so the build had something to compile.
+        const fixture_registry = "tests/assets/registry.json";
+        const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler, asset_baker, fixture_registry, optimize);
+        const fixture_options = b.addOptions();
+        fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
+        fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool, fixture_registry, fixture_artifacts));
+        // The golden test draws text in the fixtures' baked font, read from their artifacts as the
+        // pipeline test reads them.
+        golden_tests.addImport("fixtures", fixture_options.createModule());
+        const asset_pipeline_tests = b.createModule(.{
+            .root_source_file = b.path("tests/assets/pipeline.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ asset_import, zigimg_import, .{ .name = "fixtures", .module = fixture_options.createModule() } },
+        });
+
+        const bench_physics = b.createModule(.{
+            .root_source_file = b.path("bench/physics.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{engine_import},
+        });
+
+        const imgui_golden_tests = b.createModule(.{
+            .root_source_file = b.path("tests/rendering/imgui.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ engine_import, vulkan_api_import, zigimg_import, .{ .name = "imgui_integration", .module = imgui } },
+        });
+        break :tests .{
+            .runtime = runtime_tests,
+            .asset_pipeline = asset_pipeline_tests,
+            .asset_set = asset_set_tests,
+            .bench_physics = bench_physics,
+            .gpu = .{
+                .vulkan = vulkan_api,
+                .golden = golden_tests,
+                .imgui_golden = imgui_golden_tests,
+            },
+        };
+    };
 
     return .{
         .engine = engine,
         .application = application,
-        .runtime_tests = runtime_tests,
-        .asset_pipeline_tests = asset_pipeline_tests,
-        .asset_set_tests = asset_set_tests,
-        .bench_physics = bench_physics,
         .imgui = imgui,
         .asset = assets,
         .utils = utils,
@@ -318,11 +339,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .registry_ops = registry_tool.ops,
         .registry = registry,
         .math = math,
-        .gpu_tests = .{
-            .vulkan = vulkan_api,
-            .golden = golden_tests,
-            .imgui_golden = imgui_golden_tests,
-        },
+        .tests = tests,
     };
 }
 

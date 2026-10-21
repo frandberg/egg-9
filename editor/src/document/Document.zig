@@ -36,7 +36,7 @@ system_clipboard: engine.WindowSystem.Clipboard,
 registry_index: *const RegistryIndex,
 status: *Status,
 /// The scene's source file: what was opened, what Save writes and Revert reads. Owned. The editor
-/// starts on the one it was built for (`-DEditorScene`) or the last one opened, and opens any other
+/// starts on the project's first scene or the last one opened, and opens any other
 /// (`open`).
 scene_path: [:0]u8,
 /// The scene being edited — the single source of truth, each prefab instance as authored: its prefab,

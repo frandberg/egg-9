@@ -20,6 +20,7 @@ exe: *std.Build.Step.Compile,
 /// How it is installed. A property of the app, not of the install call: the executable is compiled
 /// for it (`install_options`), so it is decided when the executable is created.
 installation_kind: InstallationKind,
+install_step_name: ?[]const u8,
 assets: AssetInfo,
 gfx_backend: ?ConfiguredGpuBackend,
 macos_info_plist: ?MacOSInfoPlist,
@@ -34,6 +35,9 @@ pub const Options = struct {
     /// The application's own module — the one implementing the `Application` interface.
     app_module: *std.Build.Module,
     installation_kind: InstallationKind = .default,
+    /// The step installing it, when `install-<name>` is another app's — a project's export is its
+    /// game under the same name.
+    install_step_name: ?[]const u8 = null,
     assets: AssetInfo,
     gfx_backend: ?ConfiguredGpuBackend = null,
     macos_info_plist: ?MacOSInfoPlist = null,
@@ -88,6 +92,7 @@ pub fn create(b: *std.Build, options: Options) App {
             .root_module = runtime_module,
         }),
         .installation_kind = options.installation_kind,
+        .install_step_name = options.install_step_name,
         .assets = options.assets,
         .gfx_backend = options.gfx_backend,
         .macos_info_plist = options.macos_info_plist,
@@ -109,6 +114,7 @@ fn installInfo(self: App) installation.InstallInfo {
         .engine_builder = self.engine_builder,
         .exe = self.exe,
         .app_name = self.name,
+        .step_name = self.install_step_name,
         .kind = self.installation_kind,
         .assets = self.assets,
         .gfx_backend = self.gfx_backend,
