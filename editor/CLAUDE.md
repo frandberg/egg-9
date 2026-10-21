@@ -172,12 +172,18 @@ stopped: what that means is the host's to decide.
   over the game**: a game loaded as a library is known only at run time, so its canvases are names
   (panels titled "Game: <name>"), and what it declares is checked when play starts — its step must be
   the editor's (`error.TimeStepMismatch`), its device and canvases the host's to lend. A game's failure
-  crosses as its error's name (`failure`, shown in the status line). Its tests play fake games through
+  crosses as its error's name, copied into the session when it arrives (`failure`, shown in the status
+  line): nothing the session keeps points into the game's library, which may be closed. Its tests play fake games through
   the same api with no library (`Library(Fake).entry()`). **One `?Playing` holds the game and
   everything lent to it** — the served scene, the primary viewport, the extra panels — since they come
   and go together.
+- **The game's allocations are the play's** (`Playing.heap`, a `utils.TrackingAllocator` over the
+  editor's): not the editor's allocator itself, so what a game forgets to free is counted when it stops
+  (`leaked`, a warning in the Log with the count and bytes) and freed with the play, instead of
+  staying in the editor for the rest of its run. The game's own struct (`GameApi.allocate`) is the
+  editor's, freed after it.
 - **The game is handed the editor's versions of what it declared**: `start` takes the editor's own
-  `application.Context` — its memory, I/O, device and clipboard — plus its assets, with the maps being
+  `application.Context` — its I/O, device and clipboard — plus its assets, with the maps being
   painted and the scene being edited served as they are, and its canvases as viewports of the editor's
   UI. The game's context is built through `Context.init`, which checks the game was given what it
   declared — in the game's library, from the `application.library.Lent` the session builds, its

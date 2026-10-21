@@ -57,7 +57,16 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             extra: std.ArrayList(*imgui.Viewport) = .empty,
             /// The canvases lent, by name: the game reads them for as long as it plays.
             canvases: std.ArrayList(application.library.NamedCanvas) = .empty,
+            /// The game's allocator: what it allocates is the session's, counted and freed when play
+            /// stops, whatever the game forgot.
+            heap: engine.utils.TrackingAllocator,
         };
+
+        /// An error's name, cut at the capacity: names are identifiers, so the cut is a byte boundary.
+        pub const Failure = engine.utils.BoundedString(128);
+
+        /// What a game left allocated when it stopped.
+        pub const Leak = struct { allocations: usize = 0, bytes: usize = 0 };
 
         current: ?Playing = null,
         /// Not updating: each tick idles the game instead, clearing its input's edges all the same.
@@ -77,8 +86,8 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// library when it arrives, so it outlives the library.
         failure: ?Failure = null,
 
-        /// An error's name, cut at the capacity: names are identifiers, so the cut is a byte boundary.
-        pub const Failure = engine.utils.BoundedString(128);
+        /// What the last play's game left allocated when it stopped — freed with it, and logged.
+        leaked: Leak = .{},
 
         pub fn playing(self: *const Self) bool {
             return self.current != null;
@@ -120,11 +129,12 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             try authored.save(&out.writer, diagnostics);
 
             const memory = try api.allocate(ctx.allocator);
-            self.current = .{ .api = api, .memory = memory, .served = .init(ctx.allocator, assets, scene, try out.toOwnedSlice()), .primary = primary };
+            self.current = .{ .api = api, .memory = memory, .served = .init(ctx.allocator, assets, scene, try out.toOwnedSlice()), .primary = primary, .heap = .init(ctx.allocator, ctx.io) };
             const current = &self.current.?;
             errdefer {
                 releaseCanvases(ctx.allocator, current);
                 current.served.deinit();
+                current.heap.deinit();
                 api.free(ctx.allocator, memory);
                 self.current = null;
             }
@@ -142,7 +152,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             }
 
             const lent: application.library.Lent = .{
-                .allocator = ctx.allocator,
+                .allocator = current.heap.allocator(),
                 .assets = current.served.assets(),
                 .environ = ctx.environ,
                 .device = if (comptime host.gpu) ctx.gpu() else null,
@@ -159,10 +169,15 @@ pub fn PlaySession(comptime host: application.Declaration) type {
 
         /// Drop the game and everything it built. Ownership is explicit, so there is nothing to reset by
         /// hand: the authored scene was never the game's, and the assets it loaded are counted, so the
-        /// editor's own outlive it. Its canvases go after it, since it drew into them.
+        /// editor's own outlive it. Its canvases go after it, since it drew into them. What the game
+        /// left allocated is counted into `leaked`, logged, and freed.
         pub fn stop(self: *Self, allocator: std.mem.Allocator) void {
             const current = if (self.current) |*current| current else return;
             current.api.stop(current.memory.ptr);
+            const left = current.heap.count();
+            self.leaked = .{ .allocations = left.allocations, .bytes = left.bytes };
+            if (left.allocations > 0) log.warn("the game left {d} allocations ({d} bytes) unfreed when it stopped; freed with its play", .{ left.allocations, left.bytes });
+            current.heap.deinit();
             releaseCanvases(allocator, current);
             current.served.deinit();
             current.api.free(allocator, current.memory);
@@ -304,7 +319,7 @@ const TestSession = PlaySession(test_host);
 fn testHostContext(environ: *const std.process.Environ.Map) TestSession.HostContext {
     return .init(.{
         .allocator = std.testing.allocator,
-        .io = undefined,
+        .io = std.testing.io,
         .assets = undefined,
         .environ = environ,
         .device = null,
@@ -378,4 +393,29 @@ test "a game's failure is the session's own copy, whatever happens to the librar
     var long: [200:0]u8 = @splat('e');
     session.recordFailure(&long);
     try std.testing.expectEqual(TestSession.Failure.capacity, session.failure.?.text().len);
+}
+
+test "what a game leaves allocated is counted when it stops, and freed with its play" {
+    const Leaky = struct {
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
+        pub fn onInit(_: *@This(), ctx: application.Context(declaration)) !void {
+            _ = try ctx.allocator.alloc(u8, 40);
+            _ = try ctx.allocator.create(u64);
+        }
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+            return .none;
+        }
+    };
+    var authored = TestSession.Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var session: TestSession = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
+    try session.start(testHostContext(&environ), application.library.Library(Leaky).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
+    session.stop(std.testing.allocator);
+    // The testing allocator fails the test if the two allocations outlive the play.
+    try std.testing.expectEqual(@as(usize, 2), session.leaked.allocations);
+    try std.testing.expectEqual(@as(usize, 48), session.leaked.bytes);
 }

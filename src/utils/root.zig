@@ -27,6 +27,9 @@ pub const LogBuffer = @import("log_buffer.zig").LogBuffer;
 /// A dynamic library opened by path, its symbols looked up: the Vulkan loader's, and a game library the
 /// editor loads. `std.DynLib` everywhere but Windows, which `std.DynLib` does not support.
 pub const DynamicLibrary = @import("DynamicLibrary.zig");
+/// An allocator over another that remembers what it handed out, so its owner can count what is left
+/// and free it all at once — memory lent to code whose life the owner ends.
+pub const TrackingAllocator = @import("TrackingAllocator.zig");
 /// A time step as fractional seconds, for per-second rates. See `time.zig`.
 pub const time = @import("time.zig");
 
@@ -39,4 +42,5 @@ test {
     _ = @import("asserts.zig");
     _ = @import("distinct_int.zig");
     _ = @import("DynamicLibrary.zig");
+    _ = @import("TrackingAllocator.zig");
 }
