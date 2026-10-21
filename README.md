@@ -33,7 +33,8 @@ there is to learn here.
 - **The editor** — a dockable scene view with a gizmo, grid, multi-selection, undo, a hierarchy with
   drag-to-reparent, an inspector, a tile brush and prefab placement; play the scene with your game's
   own code without saving; build, run and export the project; and keep it open while you change the
-  game's code — it reloads the game when it is rebuilt.
+  game's code — it reloads the game when it is rebuilt, and a game being played carries on where it
+  was on its new code, unless its state's layout changed.
 - **Projects** — a generator for new ones; each builds its game, its editor, and a packaged app to
   ship.
 
@@ -129,8 +130,8 @@ Then, per area, as a game needs them:
 - **Scenes**: prefabs of several entities, nested prefabs, per-field overrides.
 - **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,
   interpolated rendering between fixed steps, crush reporting.
-- **The editor**: a native folder picker; one installed editor serving any project; keeping a game's
-  state across a code reload; editing a prefab in place; mixed values in a multi-selection; a brush
+- **The editor**: a native folder picker; one installed editor serving any project; editing a prefab
+  in place; mixed values in a multi-selection; a brush
   that grows a map; a free camera during play.
 - **Light**: shadows; spot and area lights.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
@@ -144,7 +145,8 @@ Then, per area, as a game needs them:
 - No audio yet.
 - Folders in the editor's Export and New project dialogs are typed in; there is no file picker.
 - Each project builds its own copy of the editor.
-- Reloading the game's code restarts play rather than keeping its state.
+- Reloading the game's code keeps a playing game's state only while the state's layout is unchanged;
+  a field added or retyped starts play again.
 
 ## Licence
 

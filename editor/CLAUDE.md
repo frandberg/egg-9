@@ -163,10 +163,16 @@ The editor plays its game from the project's `game-library` (`application.librar
   whether or not anything reloads (the GPU driver's), so a footprint is no measure of a reload's cost.
 
 **Reloaded when it is rebuilt** — by Build, or by a terminal: the editor looks at the library's time
-once a second (`Application.watchGame`); play stops, the library is unloaded and the new one loaded,
-and play starts again if it was playing — the scene, its unsaved edits, the history, the selection and
-the panels untouched. Only the game's own state starts afresh: a code reload restarts play. Each build
-is tried once, so a refused one is not retried every second.
+once a second (`Application.watchGame`) and loads the rebuilt one before the running one goes, so one
+that cannot be loaded leaves the game as it was. Each build is tried once, so a refused one is not
+retried every second. **While the game plays, its code is swapped under its state** when the rebuilt
+library lays the state out the same and declares the same canvases, step and device
+(`PlaySession.swap`, `application.library`'s `state_layout`): the game goes on where it was on the new
+code, its `onReload` run once, and the library it ran on is kept loaded until play stops
+(`Application.retired`), since its state may point into it. Otherwise play starts again on the new
+code, and the status line says why. **Restart play** (Ctrl+F5) is the developer's answer to a state
+the new code reads differently. The scene, its unsaved edits, the history, the selection and the
+panels are never touched.
 
 **What the editor edits is not the game's.** A scene holds the engine's components only
 (`engine.scene`, `src/engine/CLAUDE.md`), so editing needs nothing of the game; only Play does. Nor is

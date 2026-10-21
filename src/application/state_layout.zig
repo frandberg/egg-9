@@ -2,11 +2,7 @@
 //! it: a host keeping a game's state across a reload of the game's code (`library.GameApi.state_layout`)
 //! keeps it only when the hash is the same.
 //!
-//! **Every type is walked, the engine's and std's too.** Within one fingerprint (`library.fingerprint`)
-//! those are the same in both builds, so they hash the same; walking them anyway costs about a second
-//! on the platformer example's game library, and buys a check that cannot be fooled. Telling the game's
-//! types apart by name does not work: a file's struct is named for its file alone (`Game`, `Game.Live`),
-//! with no module in the name.
+//! **Every type is walked**, the engine's and std's too (`src/application/CLAUDE.md`).
 //!
 //! **A type is hashed by its shape, not its name**: its kind, size, alignment, and per field its
 //! name, offset and type, recursively — so a field added, removed, reordered, renamed or retyped

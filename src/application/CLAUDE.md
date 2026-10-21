@@ -175,5 +175,26 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
     the editor's Log;
   - **`std.Io`'s** vtable returns error sets of its own, so the game's I/O is a `std.Io.Threaded` made
     in the library at `start`, never the host's. The allocator is the host's: it returns no errors.
+- **A game's state can outlive its code** (`GameApi.state_layout`, `GameApi.reload`, the optional
+  `onReload`). Its memory is the host's from the start — `GameApi.allocate` sizes the library's
+  `Instance`, the game and its own I/O — so a host can hand that memory to a rebuilt library's calls and
+  the game goes on where it was: the editor does, when the game it plays is rebuilt. Three conditions:
+  - **The layout is the same**, by a hash over every type the state reaches (`state_layout.zig`), each
+    by its shape — size, alignment, each field's name, offset and type — through pointers, slices,
+    optionals, arrays and the element types std's byte-backed containers keep. **Not by telling the
+    game's types apart by name and walking only those**: a file's struct is named for its file alone
+    (`Game`, `Game.Live`), with no module, so a field added to `Game` went unseen that way. Walking the
+    engine's and std's types too costs about a second on the platformer's game library.
+  - **The old library stays loaded while the state lives**: a vtable, a literal or a function pointer
+    in the state may point into it. Within one fingerprint the engine's and std's code is the same in
+    both libraries, so only the game's own functions can differ — a function pointer the state keeps
+    calls the old code until play starts again.
+  - **The state is in the game's struct.** A library's globals are its own: a rebuilt library starts
+    with fresh ones, so a game keeping state in a container-level `var` loses it on a reload.
+  `onReload` is a callback only a reloading host calls, for what a game derives from its own code; the
+  runtime never reloads. A layout the same but meaning something else — a field reused for another
+  purpose — is not detected; a host offers a restart for that.
 - Its tests run fake games: started in host memory, stepped, a request and an error carried back (the
-  error as its name), and a start refused, by name, when the host lends no canvas the game declared.
+  error as its name), and a start refused, by name, when the host lends no canvas the game declared;
+  two builds of one state, the second carrying on from the first's count and reloaded once, and a
+  third, a field grown, of another layout.
