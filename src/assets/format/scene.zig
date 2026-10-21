@@ -59,10 +59,11 @@ pub fn checkEnvelope(root: std.json.Value) EnvelopeError![]const std.json.Value 
     return entities.array.items;
 }
 
-/// Every tagged entity in a scene file, in file order; an entity with no tag has no constant and is
-/// left out. Reads the envelope, each entity's uuid and its `tag_component`, nothing else. An empty
-/// tag is `error.EmptyTag`: "no tag" is the component being absent. Everything returned is in `arena`.
-pub fn readEntityTags(arena: std.mem.Allocator, bytes: []const u8) (EnvelopeError || std.mem.Allocator.Error || error{EmptyTag})![]const Tagged {
+/// Every entity in a scene file with its tag, in file order. Reads the envelope, each entity's uuid and
+/// its `tag_component`, nothing else. Every entity of a scene has a tag — it is what code and an editor
+/// know it by — so one without is `error.UntaggedEntity`, and an empty one `error.EmptyTag`. A prefab
+/// file's entity has none, and is never read here. Everything returned is in `arena`.
+pub fn readEntityTags(arena: std.mem.Allocator, bytes: []const u8) (EnvelopeError || std.mem.Allocator.Error || error{ EmptyTag, UntaggedEntity })![]const Tagged {
     const root = std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.SceneMalformed,
@@ -72,9 +73,9 @@ pub fn readEntityTags(arena: std.mem.Allocator, bytes: []const u8) (EnvelopeErro
         if (entity != .object) return error.SceneMalformed;
         const uuid = entity.object.get("uuid") orelse return error.SceneMalformed;
         if (uuid != .string) return error.SceneMalformed;
-        const components = entity.object.get("components") orelse continue;
+        const components = entity.object.get("components") orelse return error.UntaggedEntity;
         if (components != .object) return error.SceneMalformed;
-        const tag = components.object.get(tag_component) orelse continue;
+        const tag = components.object.get(tag_component) orelse return error.UntaggedEntity;
         if (tag != .string) return error.SceneMalformed;
         if (tag.string.len == 0) return error.EmptyTag;
         try tagged.append(arena, .{ .tag = tag.string, .uuid = uuid.string });
@@ -105,16 +106,21 @@ pub fn findTagConflicts(arena: std.mem.Allocator, tags: []const []const u8) std.
     return conflicts.items;
 }
 
-test "a scene's tagged entities are read in file order, and an untagged one is left out" {
+test "a scene's entities are read with their tags in file order, and an untagged one is refused" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const tagged = try readEntityTags(arena.allocator(),
         \\{"format": "egg9.scene", "version": 2, "entities": [
         \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {"tag": "player", "transform": {}}},
-        \\  {"uuid": "22222222-2222-4222-8222-222222222222", "components": {"transform": {}}},
         \\  {"uuid": "33333333-3333-4333-8333-333333333333", "components": {"tag": "saw"}}
         \\]}
     );
+    try std.testing.expectError(error.UntaggedEntity, readEntityTags(arena.allocator(),
+        \\{"format": "egg9.scene", "version": 2, "entities": [
+        \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {"tag": "player", "transform": {}}},
+        \\  {"uuid": "22222222-2222-4222-8222-222222222222", "components": {"transform": {}}}
+        \\]}
+    ));
     try std.testing.expectEqual(@as(usize, 2), tagged.len);
     try std.testing.expectEqualStrings("player", tagged[0].tag);
     try std.testing.expectEqualStrings("11111111-1111-4111-8111-111111111111", tagged[0].uuid);

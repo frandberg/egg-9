@@ -50,8 +50,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     and `checkEnvelope` is the one check of them — the build's reader and `engine.entities`' load both
     call it, and agree on a version kept as text. They disagreed once, over a non-integer version.
     `readEntityTags` reads the envelope and each entity's uuid and `tag` — nothing else — for the
-    build to generate a constant per tagged entity, refusing an empty tag (`error.EmptyTag`: "no tag"
-    is the component being absent). `findTagConflicts` is the one statement of the rule that a tag is
+    build to generate a constant per entity, refusing an empty tag (`error.EmptyTag`) and an entity
+    with none (`error.UntaggedEntity`): every entity of a scene has a tag, since it is what code and an
+    editor know the entity by. A prefab's entity has none, and is never read here. `findTagConflicts` is the one statement of the rule that a tag is
     one entity's, returning every shared tag with every entity using it — values, not an error, which
     carries no payload — and `engine.scene` applies it to a scene in memory. The key `tag_component` is
     checked against the engine's component at compile time.

@@ -12,9 +12,7 @@ pub fn show(document: *Document) !void {
     if (!ig.begin(layout.hierarchy, null, .{})) return;
 
     const allocator = document.allocator;
-    if (ig.button("New")) {
-        try document.selection.set(allocator, try document.scene.create(document.prng.random(), .{}));
-    }
+    if (ig.button("New")) try document.add(.{}, "entity");
     ig.sameLine();
     ig.beginDisabled(document.selection.count() == 0);
     if (ig.button("Duplicate")) try document.duplicateSelection();

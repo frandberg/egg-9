@@ -198,6 +198,9 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     // Loaded with each prefab instance made whole: a coin has the coin prefab's sprite and body.
     var level = try engine.scene.loadAsset(allocator, ctx.assets, asset_names.level);
     defer level.deinit();
+    // Where each entity is in the world: its transform in its parent's, all the way up.
+    var placed = try engine.scene.Hierarchy.build(allocator, &level, .fail);
+    defer placed.deinit();
 
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu(), .{ .clear_color = .{ .float = sky_colour.toArray() } });
     errdefer renderer.deinit();
@@ -230,7 +233,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     // a role, a spin — is decided here, by its tag or its prefab.
     var drawn = level.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |authored| {
-        const transform = engine.entities.WorldTransform.fromRoot(authored.transform.*);
+        const transform = placed.world(authored.uuid);
         const extras = level.entity(authored.uuid).?;
         const quad = try engine.renderer2d.sprite.resolve(&owned, authored.sprite.ref, authored.sprite.placeAt(transform));
         const role = roleOf(authored.uuid, extras);
@@ -265,7 +268,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     var maps = level.constQuery(&.{ .transform, .tilemap });
     while (maps.next()) |authored| {
         const map = try owned.loadTilemap(authored.tilemap.map);
-        const cells = engine.entities.WorldTransform.fromRoot(authored.transform.*).grid(map.cell_size);
+        const cells = placed.world(authored.uuid).grid(map.cell_size);
         const quads = try engine.renderer2d.tilemap.buildQuads(allocator, &owned, map, cells);
         defer allocator.free(quads);
         try tiles.appendSlice(allocator, quads);
@@ -274,7 +277,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     // The words the level writes — the sign under the planks.
     var written = level.constQuery(&.{ .transform, .text });
     while (written.next()) |authored| {
-        const quads = try engine.renderer2d.text.buildQuads(allocator, &owned, authored.text.*, engine.entities.WorldTransform.fromRoot(authored.transform.*));
+        const quads = try engine.renderer2d.text.buildQuads(allocator, &owned, authored.text.*, placed.world(authored.uuid));
         defer allocator.free(quads);
         try lettering.appendSlice(allocator, quads);
     }
@@ -285,12 +288,12 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         const collider = authored.tilemap_collider.*;
         const map = try owned.loadTilemap(collider.map);
         const handle = try world.create(.{ .quad = null, .spin_speed = 0, .body = null, .role = null });
-        const bodies = try engine.physics.tilemap.addBodies(EntityHandle, allocator, &physics, map, collider, engine.entities.WorldTransform.fromRoot(authored.transform.*).grid(map.cell_size), handle);
+        const bodies = try engine.physics.tilemap.addBodies(EntityHandle, allocator, &physics, map, collider, placed.world(authored.uuid).grid(map.cell_size), handle);
         allocator.free(bodies);
     }
 
     // Everything the level draws: where the camera may go, and what falling out of it means.
-    const level_bounds = engine.scene.measureDrawnBounds(&level, &owned);
+    const level_bounds = engine.scene.measureDrawnBounds(&level, &placed, &owned);
     var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = screen_pixels_per_unit } });
     if (player) |p| camera.setTransform(.{ .translation = .{ .x = p.spawn.x, .y = p.spawn.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 

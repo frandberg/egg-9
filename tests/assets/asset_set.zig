@@ -153,15 +153,25 @@ test "what a scene draws over is each tilemap's whole grid, and a sprite that ca
 
     var level: engine.scene.Scene = .init(testing.allocator);
     defer level.deinit();
-    try testing.expect(engine.scene.measureDrawnBounds(&level, &set).isEmpty());
+    {
+        var placed = try engine.scene.Hierarchy.build(testing.allocator, &level, .fail);
+        defer placed.deinit();
+        try testing.expect(engine.scene.measureDrawnBounds(&level, &placed, &set).isEmpty());
+    }
     // The two-cell ground, its first cell's centre at (3, 1): cells 1 wide, from x = 2.5 to 4.5.
     try level.put(try .parse("00000000-0000-4000-8000-000000000021"), .{
         .transform = .{ .position = .{ .x = 3, .y = 1, .z = 0 } },
         .tilemap = .{ .map = ground },
     });
-    // The same map at twice the size: cells 2 wide, centred at x = -10 and -8.
+    // The same map at twice the size: cells 2 wide, centred at x = -10 and -8 — placed there by its
+    // parent, an empty entity at (-13, 0), so the bounds are where the hierarchy puts it, not its
+    // transform's (3, 0) from the world's origin.
+    try level.put(try .parse("00000000-0000-4000-8000-000000000024"), .{
+        .transform = .{ .position = .{ .x = -13, .y = 0, .z = 0 } },
+    });
     try level.put(try .parse("00000000-0000-4000-8000-000000000022"), .{
-        .transform = .{ .position = .{ .x = -10, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 2 } },
+        .parent = try .parse("00000000-0000-4000-8000-000000000024"),
+        .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 2 } },
         .tilemap = .{ .map = ground },
     });
     // A sprite a headless manager cannot draw — its atlas needs a GPU — far outside the rest.
@@ -170,7 +180,9 @@ test "what a scene draws over is each tilemap's whole grid, and a sprite that ca
         .sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("ground") } },
     });
 
-    const bounds = engine.scene.measureDrawnBounds(&level, &set);
+    var placed = try engine.scene.Hierarchy.build(testing.allocator, &level, .fail);
+    defer placed.deinit();
+    const bounds = engine.scene.measureDrawnBounds(&level, &placed, &set);
     try testing.expectEqual(engine.math.Vec2f{ .x = -11, .y = -1 }, bounds.min);
     try testing.expectEqual(engine.math.Vec2f{ .x = 4.5, .y = 1.5 }, bounds.max);
 }

@@ -1082,8 +1082,8 @@ knows only the first:
 
 ## scene/
 
-**A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `prefab`,
-`transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`, `light`,
+**A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `parent`,
+`prefab`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`, `light`,
 `environment`), and `scene.Scene` is
 `entities.Store` of exactly those. It is what an app uses — `engine.scene.Scene`, its queries — and
 was `engine.authoring` until the rename above. Design and what was weighed: `docs/design/closed-scene-format.md`.
@@ -1097,8 +1097,8 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
 - **The set names every system's components, so it sits above them**, a directory of its own — not
   in `entities/`, which the renderer imports for `Transform`, nor at the root, which re-exports and does
   not define. Each component still lives with the system that consumes it.
-- **An entity's tag is what the app finds it by**, as it finds assets: unique within its scene,
-  never empty, optional (`entities.Tag`). The build generates `asset_names.<scene>_entities.<tag>`,
+- **An entity's tag is what the app finds it by**, as it finds assets, and what an editor lists it
+  by: unique within its scene, never empty, and on every entity of a scene (`entities.Tag`). The build generates `asset_names.<scene>_entities.<tag>`,
   each an `asset.EntityUuid` (`src/tools/asset_registry/CLAUDE.md`), so retagging an entity breaks the
   build of the code that named it rather than losing it at run time. It was a free label for people
   that five coins shared, then the `name` component made the tag — and spelled `tag` once that was
@@ -1110,6 +1110,38 @@ was `engine.authoring` until the rename above. Design and what was weighed: `doc
     `entities.Store` reads and writes the tag key (`asset.scene.tag_component`) and fails with
     `error.EmptyTag` there. A compile-time check pins that key to the `entities.Tag` component, so the
     build reads tags under the right key.
+  - **Every entity has one — a reversal.** The tag was optional, and an editor listed an untagged
+    entity by its uuid. A separate display name was weighed and declined by the user: two names for
+    one entity, one of which code cannot find it by. So the tag is the name. A scene with an untagged
+    entity fails the build (`asset.scene.readEntityTags`, `error.UntaggedEntity`) and `loadAsset`, and
+    `findUntagged` is what a tool checks before saving. A prefab's entity has none; its instances
+    have their own.
+- **An entity may have a parent (`parent`, an `EntityUuid`), and its `transform` is then relative to
+  the parent's world placement** — position, turn, scale and depth, so a child keeps its depth
+  relative to its parent. Without one, the transform is relative to the world.
+  - **A relation, not a scene graph.** The root `CLAUDE.md`'s "avoid scene-graph complexity" is kept:
+    nothing owns an entity, nothing traverses the scene each frame on the engine's behalf, and a
+    scene holds only each child's one uuid. `scene.Hierarchy` is computed from it by whoever needs
+    world placements: each entity's `WorldTransform`, its children, a parent-first order (each
+    entity's descendants the run after it), `isAncestor`. An app builds one when it builds its live
+    world, an editor each frame.
+  - **The parent is on the child — one uuid, and the children derived.** A children list on the
+    parent would be a second statement of the same relation. A reparent would then edit three
+    entities, and a child copied without its parent would leave a stale entry in another. With the
+    uuid on the child, `insertCopies` keeps a copied group's structure by its existing remap, and an
+    editor's undo, diffing the scene, sees a reparent as one entity's edit.
+  - **Composition is `math.Transform2D.compose`**, exact whenever the result has no skew: a uniform
+    parent, or a child turned by a multiple of a quarter. Otherwise the skew is dropped, the same
+    limit a quad's `Transform2D` has. Turns add, so a child turned past a circle stays so.
+  - **A parent naming nothing, or a cycle, is `BrokenParent`'s to decide**: `.fail` for a load
+    (`error.UnknownParent`, `error.ParentCycle`), `.as_root` for an editor drawing a scene whatever
+    else is wrong, with each such entity listed in `broken`. `loadAsset` checks it, so a game's load
+    fails on a bad file rather than placing it wrongly.
+  - **Bodies: a body is placed at its entity's world placement when it is added.** A dynamic body is
+    physics' from then on; only a kinematic or a static body follows a moving parent, moved by the
+    app. Following is the app's, as building its live world is.
+  - **A prefab holds no parent** (`error.ParentedPrefab`), and `resolve` never takes one: where an
+    instance is placed is the instance's own, as its tag is.
 - **App data that differs per entity is app code keyed by tag** — the saw's spin speed in the
   sandbox. A kind of entity the app knows without naming each one is a prefab's instances, below.
 - **A prefab is one entity's components without a place, as an asset** (`src/assets/CLAUDE.md`: a

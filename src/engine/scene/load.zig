@@ -10,6 +10,8 @@ const Scene = scene.Scene;
 const Entity = scene.Scene.Entity;
 const Prefabs = @import("Prefabs.zig");
 const prefab = @import("prefab.zig");
+const tags = @import("tags.zig");
+const Hierarchy = @import("hierarchy.zig").Hierarchy;
 
 const log = std.log.scoped(.scene);
 
@@ -17,6 +19,10 @@ const log = std.log.scoped(.scene);
 /// each prefab it names once. What an app builds its live world from: entities as complete as if every
 /// component were written on each, still naming their prefab (`findInstances`). Nothing is spawned — the
 /// scene is authored data, and what each entity becomes is the app's.
+///
+/// A scene that cannot be placed fails here rather than in the app: an entity without a tag
+/// (`error.UntaggedEntity`, `findUntagged`), a parent naming nothing (`error.UnknownParent`) or a cycle
+/// of parents (`error.ParentCycle`). Where each is placed is the app's to ask, of a `Hierarchy`.
 ///
 /// A failure is logged with what it is about — the field and entity for a scene, the prefab and where
 /// in it for a prefab (`Prefabs`) — since a bare `error.MissingField` is useless in a real file. Every
@@ -32,6 +38,15 @@ pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asse
         return err;
     };
     defer authored.deinit();
+    if (tags.findUntagged(&authored)) |uuid| {
+        log.err("scene {f}: entity {f} has no tag; every entity of a scene has one", .{ handle, uuid });
+        return error.UntaggedEntity;
+    }
+    var placed = Hierarchy.build(allocator, &authored, .fail) catch |err| {
+        log.err("scene {f}: {t}: a parent names no entity of the scene, or parents form a cycle", .{ handle, err });
+        return err;
+    };
+    placed.deinit();
     var prefabs: Prefabs = .init(allocator, assets);
     defer prefabs.deinit();
     var whole: Scene = .init(allocator);

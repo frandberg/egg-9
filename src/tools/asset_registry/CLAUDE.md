@@ -19,11 +19,11 @@ writes.
   frame tag, as `<atlas>_sprites` has one per frame, so code plays an animation by a name the build
   checks. Written for every atlas, empty for one with no tags, so naming the namespace never depends on
   the art. `renderAtlasAnimations` is pure over a parsed layout, and its output is pinned by a test.
-- **`names` also writes each scene's tagged entities** (`<scene>_entities`, an `asset.EntityUuid` per
-  tag), from `--scene`/`--scene-source` pairs the build passes as `--atlas`/`--layout` are. It reads
-  a scene through `asset.scene.readEntityTags` — the envelope, the uuids and the tags, never the
-  components, which are `engine.scene`'s — and refuses every tag two entities share
-  (`asset.scene.findTagConflicts`) with every entity's uuid, writing nothing for that scene.
+- **`names` also writes each scene's entities** (`<scene>_entities`, an `asset.EntityUuid` per tag),
+  from `--scene`/`--scene-source` pairs the build passes as `--atlas`/`--layout` are. It reads a scene
+  through `asset.scene.readEntityTags` — the envelope, the uuids and the tags, never the components,
+  which are `engine.scene`'s — refuses an entity without a tag, and refuses every tag two entities
+  share (`asset.scene.findTagConflicts`) with every entity's uuid, writing nothing for that scene.
   `renderSceneEntities` returns the conflicts rather than failing the process, so its tests can see
   them; the output is pinned, and the duplicate test fails with the check removed.
 - **`set` exists so correcting a field does not re-mint the uuid.** The alternative is `remove`

@@ -23,9 +23,14 @@ const lights = @import("../renderer2d/light/lights.zig");
 const physics = @import("../physics/physics.zig");
 
 /// The entity's tag: what code finds it by, as a constant the build generates
-/// (`asset_names.level_entities.player`). One entity's within its scene and never empty
-/// (`entities.Tag`); an entity without one has no constant.
+/// (`asset_names.level_entities.player`), and what an editor lists it by. Every entity of a scene
+/// has one (`findUntagged`), one entity's within its scene and never empty (`entities.Tag`). A
+/// prefab's entity has none: its instances have their own.
 tag: entities.Tag,
+/// The entity this one's `transform` is relative to — where it is placed, turned and scaled from,
+/// depth included. Without one, its transform is relative to the world. Where it ends up is
+/// `Hierarchy`'s to compute; nothing is stored but this uuid.
+parent: asset.EntityUuid,
 /// The prefab this entity is an instance of: every component it does not have itself is the prefab's
 /// (`scene.resolve`), made whole when the scene is loaded. Its own components are its overrides.
 prefab: asset.PrefabHandle,

@@ -26,9 +26,9 @@ pub const prefab_bytes =
 /// A scene of two instances of that prefab: one taking everything from it, one overriding its map.
 pub const placed_bytes =
     \\{"format":"egg9.scene","version":2,"entities":[
-    \\  {"uuid":"00000000-0000-4000-8000-000000000011","components":{
+    \\  {"uuid":"00000000-0000-4000-8000-000000000011","components":{"tag":"first",
     \\    "prefab":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","transform":{"position":{"x":1,"y":0,"z":0}}}},
-    \\  {"uuid":"00000000-0000-4000-8000-000000000012","components":{
+    \\  {"uuid":"00000000-0000-4000-8000-000000000012","components":{"tag":"second",
     \\    "prefab":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","transform":{"position":{"x":2,"y":0,"z":0}},
     \\    "tilemap":{"map":"00000000-0000-4000-8000-0000000000b2"}}}
     \\]}

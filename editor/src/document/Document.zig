@@ -41,6 +41,9 @@ scene: Scene,
 /// rebuilt by `refreshView` once a frame, before any panel reads it. Never edited — an edit to it would
 /// be lost at the next rebuild — and never saved.
 resolved: Scene,
+/// Where each entity of `resolved` is in the world, and which are whose — rebuilt with it by
+/// `refreshView`. A parent naming nothing, or a cycle, is drawn as a root and listed in `broken`.
+hierarchy: engine.scene.Hierarchy,
 /// The prefabs the scene's instances name, parsed once each; one that cannot be had is logged once.
 prefabs: engine.scene.Prefabs,
 selection: Selection = .{},
@@ -80,6 +83,7 @@ pub fn init(
         .status = status,
         .scene = scene,
         .resolved = .init(allocator),
+        .hierarchy = .init(allocator),
         .prefabs = .init(allocator, assets),
         .history = .init(allocator),
         .tile_edits = .init(allocator, assets),
@@ -89,11 +93,14 @@ pub fn init(
     try self.refreshView();
 }
 
-/// `resolved`, rebuilt from `scene` as it is now: by the application once a frame, before any panel,
-/// so what is drawn, picked and outlined is never older than the frame. An edit later in the frame
-/// shows in the next.
+/// `resolved` and its `hierarchy`, rebuilt from `scene` as it is now: by the application once a frame,
+/// before any panel, so what is drawn, picked and outlined is never older than the frame. An edit later
+/// in the frame shows in the next.
 pub fn refreshView(self: *Document) !void {
     try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own);
+    const hierarchy = try engine.scene.Hierarchy.build(self.allocator, &self.resolved, .as_root);
+    self.hierarchy.deinit();
+    self.hierarchy = hierarchy;
 }
 
 pub fn deinit(self: *Document) void {
@@ -101,6 +108,7 @@ pub fn deinit(self: *Document) void {
     self.tile_edits.deinit();
     self.selection.deinit(self.allocator);
     self.history.deinit();
+    self.hierarchy.deinit();
     self.resolved.deinit();
     self.prefabs.deinit();
     self.scene.deinit();
@@ -185,9 +193,22 @@ pub fn redo(self: *Document) !void {
 pub fn save(self: *Document) !void {
     // An edit still in progress is part of what is saved, and of the save point.
     try self.history.commit(&self.scene);
-    // Two entities tagged alike are a scene the build refuses, so it is not written. An empty tag is
-    // refused by the save itself, below.
+    // Two entities tagged alike, or one untagged, are a scene the build refuses, and a parent naming
+    // nothing or a cycle one a game's load does, so none is written. An empty tag is refused by the
+    // save itself, below.
     if (try self.refuseTagConflicts()) return;
+    if (engine.scene.findUntagged(&self.scene)) |uuid| {
+        self.status.set("save refused: entity {f} has no tag", .{uuid});
+        return;
+    }
+    var placed = engine.scene.Hierarchy.build(self.allocator, &self.scene, .fail) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        error.UnknownParent, error.ParentCycle => {
+            self.status.set("save refused: {t}", .{err});
+            return;
+        },
+    };
+    placed.deinit();
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
     var diagnostics: engine.entities.Diagnostics = .{};

@@ -22,6 +22,11 @@ pub const loadAsset = @import("load.zig").loadAsset;
 pub const TagConflict = tags.TagConflict;
 pub const findTagConflicts = tags.findTagConflicts;
 pub const findTagOwner = tags.findTagOwner;
+pub const findUntagged = tags.findUntagged;
+
+/// Which entities are whose, and where each is in the world. See `hierarchy.zig`.
+pub const Hierarchy = @import("hierarchy.zig").Hierarchy;
+pub const BrokenParent = @import("hierarchy.zig").BrokenParent;
 
 /// Prefab instances made whole. See `prefab.zig`.
 pub const Prefabs = @import("Prefabs.zig");
@@ -40,6 +45,7 @@ pub const findEnvironment = @import("environment.zig").findEnvironment;
 test {
     _ = @import("Components.zig");
     _ = @import("tags.zig");
+    _ = @import("hierarchy.zig");
     _ = @import("prefab.zig");
     _ = @import("Prefabs.zig");
     _ = @import("load.zig");

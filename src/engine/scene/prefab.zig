@@ -13,13 +13,15 @@ const Entity = scene.Scene.Entity;
 const Prefabs = @import("Prefabs.zig");
 
 /// A prefab file's one entity: a scene file holding exactly one, which names no prefab itself —
-/// nesting is not built, and is refused rather than half-resolved. What `Prefabs` keeps.
+/// nesting is not built, and is refused rather than half-resolved — and no parent, which is where an
+/// instance is placed and so the instance's own. What `Prefabs` keeps.
 pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*entities.Diagnostics) !Entity {
     var file = try Scene.parse(allocator, bytes, diagnostics);
     defer file.deinit();
     if (file.count() != 1) return error.PrefabNotOneEntity;
     const prefab = file.entity(file.uuids()[0]).?;
     if (prefab.prefab != null) return error.NestedPrefab;
+    if (prefab.parent != null) return error.ParentedPrefab;
     return prefab;
 }
 
@@ -31,15 +33,19 @@ pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics:
 /// could have held written out. It is not `instantiate`, which reads as the engine making live
 /// entities; that stays the app's.
 ///
-/// `tag` and `prefab` are never the prefab's: a tag is one entity's, and an instance names its prefab
-/// itself.
+/// `tag`, `prefab` and `parent` are never the prefab's: a tag is one entity's, an instance names its
+/// prefab itself, and where it is placed is its own.
 pub fn resolve(prefab: Entity, instance: Entity) Entity {
     var whole = instance;
     inline for (@typeInfo(Entity).@"struct".field_names) |name| {
-        if (comptime std.mem.eql(u8, name, "tag") or std.mem.eql(u8, name, "prefab")) continue;
+        if (comptime isInstancesOwn(name)) continue;
         if (@field(whole, name) == null) @field(whole, name) = @field(prefab, name);
     }
     return whole;
+}
+
+fn isInstancesOwn(comptime name: []const u8) bool {
+    return std.mem.eql(u8, name, "tag") or std.mem.eql(u8, name, "prefab") or std.mem.eql(u8, name, "parent");
 }
 
 /// What `resolveInstances` does with an instance whose prefab cannot be had.
@@ -94,9 +100,12 @@ fn testPrefab(n: u8) asset.PrefabHandle {
     return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
 }
 
-test "an instance takes what it lacks from its prefab, keeps its own, and never its prefab's tag" {
+test "an instance takes what it lacks from its prefab, keeps its own, and never its prefab's tag or parent" {
     const prefab: Entity = .{
         .tag = try .fromText("coin"),
+        // A prefab file cannot hold one (`parsePrefab`), but the rule is `resolve`'s, so it is tested
+        // here, where nothing refused it first.
+        .parent = testUuid(7),
         .transform = .{ .position = .{ .x = 9, .y = 9, .z = 9 } },
         .tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a1) },
         .tilemap_collider = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a1) },
@@ -112,12 +121,13 @@ test "an instance takes what it lacks from its prefab, keeps its own, and never 
     try std.testing.expect(whole.tilemap.?.map.eql(instance.tilemap.?.map));
     // The prefab's: what it lacked.
     try std.testing.expect(whole.tilemap_collider.?.map.eql(prefab.tilemap_collider.?.map));
-    // Never the prefab's: a tag, and which prefab.
+    // Never the prefab's: a tag, which prefab, and where it is placed from.
     try std.testing.expect(whole.tag == null);
+    try std.testing.expect(whole.parent == null);
     try std.testing.expect(whole.prefab.?.eql(testPrefab(1)));
 }
 
-test "a prefab file holds exactly one entity, which names no prefab" {
+test "a prefab file holds exactly one entity, which names no prefab and no parent" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const one =
@@ -139,6 +149,12 @@ test "a prefab file holds exactly one entity, which names no prefab" {
         \\]}
     ;
     try std.testing.expectError(error.NestedPrefab, parsePrefab(std.testing.allocator, nested, null));
+    const parented =
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"parent":"00000000-0000-4000-8000-000000000003"}}
+        \\]}
+    ;
+    try std.testing.expectError(error.ParentedPrefab, parsePrefab(std.testing.allocator, parented, null));
 }
 
 test "the instances of one prefab are found, and only those" {

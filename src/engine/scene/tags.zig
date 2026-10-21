@@ -58,8 +58,26 @@ pub fn findTagOwner(authored: *const Scene, tag: []const u8, except: ?asset.Enti
     return null;
 }
 
+/// The first entity of `authored`, in uuid order, with no tag: every entity of a scene has one, since
+/// a tag is what code and an editor know it by. `null` when none lacks one. A scene file holding one
+/// fails the build (`asset.scene.readEntityTags`) and a load (`loadAsset`); a tool checks before saving.
+pub fn findUntagged(authored: *const Scene) ?asset.EntityUuid {
+    for (authored.uuids()) |uuid| if (!authored.has(uuid, .tag)) return uuid;
+    return null;
+}
+
 fn testUuid(n: u8) asset.EntityUuid {
     return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
+}
+
+test "an entity with no tag is found, the first in uuid order" {
+    var authored: Scene = .init(std.testing.allocator);
+    defer authored.deinit();
+    try authored.put(testUuid(1), .{ .tag = try .fromText("player") });
+    try std.testing.expectEqual(@as(?asset.EntityUuid, null), findUntagged(&authored));
+    try authored.put(testUuid(5), .{});
+    try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
+    try std.testing.expect(findUntagged(&authored).?.eql(testUuid(3)));
 }
 
 test "every tag two entities share is found with every entity using it, and a tag's owner is found" {

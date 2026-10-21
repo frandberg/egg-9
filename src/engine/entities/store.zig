@@ -203,6 +203,12 @@ pub fn Store(comptime Components: type) type {
             return self.map(component).getPtr(uuid);
         }
 
+        /// `get` through a `*const Store`, as `constQuery` is `query`'s: one component of a scene
+        /// nothing may change.
+        pub fn constGet(self: *const Self, uuid: EntityUuid, comptime component: Component) ?*const Type(component) {
+            return @field(self.maps, @tagName(component)).getPtr(uuid);
+        }
+
         pub fn has(self: *const Self, uuid: EntityUuid, comptime component: Component) bool {
             return @field(self.maps, @tagName(component)).contains(uuid);
         }
