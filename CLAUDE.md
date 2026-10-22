@@ -73,7 +73,7 @@ At the root:
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
     written back relative to a parent, the commands' two rules and their keys, the palette's matching,
     the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
-    prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles and the tile caches, tile edits and the overlays
+    prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, and the tile caches, tile edits and the overlays
     that serve them, the play session, carrying an edit across a selection, the registry index, text's
     drawing cache, the commands the Project menu runs and the level of a build's line.
 

@@ -507,10 +507,11 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   `Topmost`): nearest `z`, then the higher `sort_order`, then the later-drawn. Every entity is drawn,
   not every one collides, so colliders are the wrong thing to click. Smallest `z` is what is on top,
   since the renderer draws farthest first; a crate standing on the ground is picked over it at the same
-  depth. A tilemap and a text are picked anywhere in the rectangle they cover, gaps included: each is
-  one entity, and selecting it by its gaps would be a hunt for a tile or a stroke. A click in the
-  viewport goes through the image to a target pixel, then `Orthographic.pixelToWorld`; outlines go the
-  other way through `worldToPixel` and the image.
+  depth. A tilemap, a text and a shape are picked anywhere in the rectangle they cover, gaps included —
+  a circle by its square, an outline by its hole: each is one entity, and selecting it by its gaps
+  would be a hunt for a tile or a stroke. A click in the viewport goes through the image to a target
+  pixel, then `Orthographic.pixelToWorld`; outlines go the other way through `worldToPixel` and the
+  image.
 - **The editor opens framed on the scene** (`scene_view/framing.zig`): once the viewport has a size and
   the first draw has loaded what the bounds need, the view is centred on everything the scene draws
   (`engine.scene.measureDrawnBounds`, over the scene as drawn) and zoomed until it fills the view with a
@@ -609,6 +610,9 @@ middle button still pans. Painting is inside the map: it does not grow.
   - **Normal maps need nothing of the editor**: the edit view draws through the same renderer, sprite
     resolution hands each quad its atlas's normal page, and a light's `height` is inspected by
     reflection.
+- **Shapes are drawn as the game draws them** (`renderer2d.shape.draw`, `src/engine/CLAUDE.md`), made
+  afresh each frame — four quads at most, nothing worth a cache — and outlined, picked and framed by
+  their rectangle. A shape is added from "Add component" on any entity; it has no asset to drag.
 - **Text is drawn, picked and placed like any other drawable** (`renderer2d.text`,
   `src/engine/CLAUDE.md`). A text that cannot be drawn (a font the build has not baked) says why under
   the inspector. The Assets panel lists the registry's fonts; one dropped on the viewport is

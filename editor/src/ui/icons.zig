@@ -16,6 +16,7 @@ pub const last: u21 = 0xe5ff;
 pub const sprite = "\u{e0f6}";
 pub const tilemap = "\u{e0e9}";
 pub const text = "\u{e198}";
+pub const shape = "\u{e4b3}";
 pub const light = "\u{e1c2}";
 pub const body = "\u{e061}";
 pub const environment = "\u{e2b2}";

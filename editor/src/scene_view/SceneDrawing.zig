@@ -13,8 +13,8 @@
 //! order, and each kind is walked in scene order — uuid order, which every `Scene` is kept in, as a
 //! game walking its scene does.
 //!
-//! Over the engine's scene (`engine.scene.Scene`): `Sprite`, `Tilemap` and `Text` are drawn, `Light`s
-//! cast, `BodyDesc` and `TilemapCollider` outlined and collided, each placed where its hierarchy puts
+//! Over the engine's scene (`engine.scene.Scene`): `Sprite`, `Tilemap`, `Text` and `Shape` are drawn,
+//! `Light`s cast, `BodyDesc` and `TilemapCollider` outlined and collided, each placed where its hierarchy puts
 //! it in the world (`Drawn`). Assets come from an `AssetSet` the caller passes in on each call.
 
 const std = @import("std");
@@ -29,6 +29,7 @@ const Sprite = engine.renderer2d.sprite.Sprite;
 const SpriteAnimation = engine.renderer2d.sprite.SpriteAnimation;
 const tilemaps = engine.renderer2d.tilemap;
 const texts = engine.renderer2d.text;
+const shapes = engine.renderer2d.shape;
 const physics = engine.physics;
 
 const EntityUuid = engine.asset.EntityUuid;
@@ -43,6 +44,7 @@ const WorldTransform = entities.WorldTransform;
 const TileQuery = Scene.ConstQuery(&.{ .transform, .tilemap });
 const SpriteQuery = Scene.ConstQuery(&.{ .transform, .sprite });
 const TextQuery = Scene.ConstQuery(&.{ .transform, .text });
+const ShapeQuery = Scene.ConstQuery(&.{ .transform, .shape });
 const LightQuery = Scene.ConstQuery(&.{ .transform, .light });
 
 const SceneDrawing = @This();
@@ -116,7 +118,7 @@ pub const Drawn = struct {
     hierarchy: *const Hierarchy,
 };
 
-pub const Kind = enum { tilemap, sprite, text, light };
+pub const Kind = enum { tilemap, sprite, text, shape, light };
 pub const Item = struct { uuid: EntityUuid, kind: Kind };
 
 pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits) SceneDrawing {
@@ -147,7 +149,7 @@ pub fn forgetBuilt(self: *SceneDrawing) void {
     self.writing.clearRetainingCapacity();
 }
 
-/// The entities that draw, each kind in scene order: tilemaps, then sprites, then texts, then lights,
+/// The entities that draw, each kind in scene order: tilemaps, then sprites, texts, shapes and lights,
 /// though which kind comes first decides nothing (`Quad.sort_order` does, and lights add up in any
 /// order). An entity with several is visited for each.
 pub fn walk(of: Drawn) Walk {
@@ -155,6 +157,7 @@ pub fn walk(of: Drawn) Walk {
         .tilemaps = of.scene.constQuery(&.{ .transform, .tilemap }),
         .sprites = of.scene.constQuery(&.{ .transform, .sprite }),
         .texts = of.scene.constQuery(&.{ .transform, .text }),
+        .shapes = of.scene.constQuery(&.{ .transform, .shape }),
         .lights = of.scene.constQuery(&.{ .transform, .light }),
     };
 }
@@ -163,12 +166,14 @@ pub const Walk = struct {
     tilemaps: TileQuery,
     sprites: SpriteQuery,
     texts: TextQuery,
+    shapes: ShapeQuery,
     lights: LightQuery,
 
     pub fn next(self: *Walk) ?Item {
         if (self.tilemaps.next()) |item| return .{ .uuid = item.uuid, .kind = .tilemap };
         if (self.sprites.next()) |item| return .{ .uuid = item.uuid, .kind = .sprite };
         if (self.texts.next()) |item| return .{ .uuid = item.uuid, .kind = .text };
+        if (self.shapes.next()) |item| return .{ .uuid = item.uuid, .kind = .shape };
         if (self.lights.next()) |item| return .{ .uuid = item.uuid, .kind = .light };
         return null;
     }
@@ -189,6 +194,7 @@ pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Render
             const writing = try self.resolveWriting(of, assets, item.uuid);
             for (writing.quads) |quad| try renderer.draw(quad);
         },
+        .shape => try shapes.draw(renderer, placeShape(of, item.uuid).?),
         // Cast whether or not the view is lit: an unlit frame drops them (`Renderer2D.environment`).
         .light => try renderer.drawLight(placeLight(of, item.uuid).?),
     };
@@ -201,6 +207,15 @@ pub fn placeLight(of: Drawn, uuid: EntityUuid) ?PointLight {
     const light = entity.light orelse return null;
     if (entity.transform == null) return null;
     return light.placeAt(of.hierarchy.world(uuid));
+}
+
+/// Where an entity's shape is drawn, placed where it is in the world (`Shape.placeAt`); `null` without
+/// both a transform and a shape. Four quads at most, so made afresh each frame rather than cached.
+pub fn placeShape(of: Drawn, uuid: EntityUuid) ?shapes.Placement {
+    const entity = of.scene.entity(uuid) orelse return null;
+    const shape = entity.shape orelse return null;
+    if (entity.transform == null) return null;
+    return shape.placeAt(of.hierarchy.world(uuid));
 }
 
 /// Drop every cached tilemap, collider and text whose entity no longer has it — deleted, undone, its
@@ -347,12 +362,13 @@ pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?any
     return switch (kind) {
         .tilemap => (self.tiles.get(uuid) orelse return null).failure,
         .text => (self.writing.get(uuid) orelse return null).failure,
-        .sprite, .light => null,
+        .sprite, .shape, .light => null,
     };
 }
 
 /// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, the whole
-/// of its tilemap, empty cells included, what its text covers, or the square its light reaches. `null`
+/// of its tilemap, empty cells included, what its text covers, its shape's rectangle — a circle's
+/// square — or the square its light reaches. `null`
 /// if it draws nothing that resolves.
 pub fn measureBounds(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
     if (of.scene.has(uuid, .sprite)) {
@@ -366,6 +382,7 @@ pub fn measureBounds(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
         const writing = self.resolveWriting(of, assets, uuid) catch return null;
         if (writing.bounds) |covered| return covered;
     }
+    if (placeShape(of, uuid)) |placement| return placement.transform;
     if (placeLight(of, uuid)) |light| {
         const reach = light.measureBounds();
         return .{
@@ -401,6 +418,11 @@ pub fn pick(self: *SceneDrawing, of: Drawn, assets: *AssetSet, point: math.Vec2f
                 const writing = self.resolveWriting(of, assets, item.uuid) catch continue;
                 const covered = writing.bounds orelse continue;
                 topmost.consider(item.uuid, covered, (texts.Placement{}).sort_order, point);
+            },
+            // Anywhere in its rectangle — a circle's square, an outline's hole — as a text is.
+            .shape => {
+                const placement = placeShape(of, item.uuid).?;
+                topmost.consider(item.uuid, placement.transform, placement.sort_order, point);
             },
             // By its handle alone: what it reaches is most of the screen around it.
             .light => {},
@@ -502,6 +524,8 @@ test "each kind is walked in uuid order" {
     try authored.put(testUuid(6), .{ .transform = transform, .text = written });
     try authored.put(testUuid(9), .{ .transform = transform, .light = .{} });
     try authored.put(testUuid(8), .{ .transform = transform, .light = .{} });
+    try authored.put(testUuid(11), .{ .transform = transform, .shape = .{} });
+    try authored.put(testUuid(10), .{ .transform = transform, .shape = .{} });
 
     // Submission order is the tie-break left after depth and `sort_order`, which only ever falls
     // between two of a kind: so each kind must come in the order a game walking the scene meets it.
@@ -513,6 +537,8 @@ test "each kind is walked in uuid order" {
     defer words.deinit(std.testing.allocator);
     var glows: std.ArrayList(u8) = .empty;
     defer glows.deinit(std.testing.allocator);
+    var figures: std.ArrayList(u8) = .empty;
+    defer figures.deinit(std.testing.allocator);
     var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
     defer placed.deinit();
     var walking = SceneDrawing.walk(.{ .scene = &authored, .hierarchy = &placed });
@@ -521,6 +547,7 @@ test "each kind is walked in uuid order" {
             .sprite => &sprites,
             .tilemap => &maps,
             .text => &words,
+            .shape => &figures,
             .light => &glows,
         };
         try list.append(std.testing.allocator, @intCast(item.uuid.value & 0xff));
@@ -529,6 +556,39 @@ test "each kind is walked in uuid order" {
     try std.testing.expectEqualSlices(u8, &.{ 4, 5 }, maps.items);
     try std.testing.expectEqualSlices(u8, &.{ 6, 7 }, words.items);
     try std.testing.expectEqualSlices(u8, &.{ 8, 9 }, glows.items);
+    try std.testing.expectEqualSlices(u8, &.{ 10, 11 }, figures.items);
+}
+
+test "a shape is picked and bounded by its rectangle, where its parent puts it, and the nearer of two" {
+    // Nothing to load: a shape needs no asset.
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {});
+    var owned = AssetSet.init(std.testing.allocator, .{ .ctx = undefined, .vtab = &vtab });
+    defer owned.deinit();
+    var authored = Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    // A circle of radius 1 at (3, 0), by a parent scaled 2 there: radius 2, its square 4 across.
+    try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 } } });
+    try authored.put(testUuid(2), .{ .parent = testUuid(1), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .shape = .{ .kind = .{ .circle = .{ .radius = 1 } } } });
+    // An outlined rectangle 4 by 2 at (-4, 0), and a small one nearer, overlapping its left side.
+    try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = -4, .y = 0, .z = 0.5 } }, .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 4, .y = 2 } } }, .outline = .{} } });
+    try authored.put(testUuid(4), .{ .transform = .{ .position = .{ .x = -5.5, .y = 0, .z = 0.25 } }, .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 0.5, .y = 0.5 } } } } });
+    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    defer placed.deinit();
+    var edits: TileEdits = .init(std.testing.allocator, undefined);
+    defer edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    defer drawing.deinit();
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
+
+    const square = drawing.measureBounds(of, &owned, testUuid(2)).?;
+    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 4 }, square.scale);
+    try std.testing.expectEqual(@as(f32, 3), square.translation.x);
+    // Its square's corner, outside the circle itself: still the circle.
+    try std.testing.expect(drawing.pick(of, &owned, .{ .x = 4.8, .y = 1.8 }, 0.1).?.eql(testUuid(2)));
+    try std.testing.expectEqual(@as(?EntityUuid, null), drawing.pick(of, &owned, .{ .x = 5.2, .y = 0 }, 0.1));
+    // The outline's hole is the rectangle's.
+    try std.testing.expect(drawing.pick(of, &owned, .{ .x = -4, .y = 0 }, 0.1).?.eql(testUuid(3)));
+    try std.testing.expect(drawing.pick(of, &owned, .{ .x = -5.5, .y = 0 }, 0.1).?.eql(testUuid(4)));
 }
 
 test "a light is picked by its handle where it is in the world, over what is drawn, and the nearest of two" {
