@@ -45,18 +45,32 @@ prefabs: []const Prefab = &.{},
 /// By name: what the Assets panel offers to write with, and a text's `font` field's picker.
 fonts: []const Font = &.{},
 
-/// The registry at `registry_path` as an index, or an empty one — with a warning, since the editor
-/// still edits without names, showing uuids where they would be.
+/// The directory the source paths of the registry at `registry_path` are relative to: the one it is
+/// in (`src/assets/CLAUDE.md`, one anchor).
+pub fn anchor(registry_path: []const u8) []const u8 {
+    return std.fs.path.dirname(registry_path) orelse ".";
+}
+
+/// The registry at `registry_path` as an index, or one with no entries — with a warning, since the
+/// editor still edits without names, showing uuids where they would be, and still finds sources
+/// beside the registry.
 pub fn read(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) RegistryIndex {
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, registry_path, allocator, .limited(4 << 20)) catch |err| {
         log.warn("{s}: {t}; assets are shown by uuid", .{ registry_path, err });
-        return .empty(allocator);
+        return .unnamed(allocator, registry_path);
     };
     defer allocator.free(bytes);
-    return RegistryIndex.parse(allocator, std.fs.path.dirname(registry_path) orelse ".", bytes) catch |err| {
+    return RegistryIndex.parse(allocator, anchor(registry_path), bytes) catch |err| {
         log.warn("{s}: {t}; assets are shown by uuid", .{ registry_path, err });
-        return .empty(allocator);
+        return .unnamed(allocator, registry_path);
     };
+}
+
+/// No entries, its sources beside the registry at `registry_path`.
+fn unnamed(allocator: std.mem.Allocator, registry_path: []const u8) RegistryIndex {
+    var registry_index: RegistryIndex = .empty(allocator);
+    registry_index.directory = registry_index.arena.allocator().dupe(u8, anchor(registry_path)) catch ".";
+    return registry_index;
 }
 
 /// Nothing to pick from: the editor still runs, showing handles as uuids.
@@ -137,6 +151,19 @@ fn byName(comptime Entry: type) fn (void, Entry, Entry) bool {
             return std.mem.lessThan(u8, a.name, b.name);
         }
     }.lessThan;
+}
+
+test "a registry that cannot be read names nothing, and its sources are still beside it" {
+    // What the editor writes next to a registry it could not read — a new scene, a prefab — goes into
+    // the project, not the working directory.
+    var registry_index = read(std.testing.allocator, std.testing.io, "/nowhere/game/assets/registry.json");
+    defer registry_index.deinit();
+    try std.testing.expectEqual(@as(usize, 0), registry_index.scenes.len);
+    const path = try registry_index.sourcePath(std.testing.allocator, "scenes/new.json");
+    defer std.testing.allocator.free(path);
+    const expected = try std.fs.path.join(std.testing.allocator, &.{ "/nowhere/game/assets", "scenes/new.json" });
+    defer std.testing.allocator.free(expected);
+    try std.testing.expectEqualStrings(expected, path);
 }
 
 test "a scene is found by its source file, however the path is spelled" {

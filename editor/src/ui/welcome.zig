@@ -7,6 +7,7 @@ const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
 const icons = @import("icons.zig");
 const theme = @import("theme.zig");
+const Status = @import("Status.zig");
 
 const ig = imgui.ig;
 
@@ -22,7 +23,7 @@ pub fn show(app: *Application) !void {
     if (ig.button(icons.new_project ++ "  New project…")) app.project_dialog.begin(.new_project, app);
     ig.sameLine();
     if (ig.button(icons.open_project ++ "  Open project…")) app.project_dialog.begin(.open_project, app);
-    const recent = app.recent_projects.projects.items;
+    const recent = app.recent_projects.projects.paths.items;
     if (recent.len > 0) {
         ig.separatorText("Recent");
         for (recent) |project| {
@@ -39,9 +40,8 @@ pub fn show(app: *Application) !void {
     ig.endDisabled();
     ig.separator();
     if (busy) ig.textColored(theme.playing, icons.busy ++ "  building");
-    var line: [192]u8 = undefined;
-    const said = std.fmt.bufPrintSentinel(&line, "{s}", .{app.status.message.text()}, 0) catch "";
-    ig.textWrapped("%s", said.ptr);
+    var said: [Status.capacity:0]u8 = undefined;
+    ig.textWrapped("%s", imgui.c_string.terminate(&said, app.status.message.text()).ptr);
     // The Log beside it: a build's lines, and why a project could not be opened.
     var log_open = true;
     app.log_panel.show(app.ctx.io, &log_open);

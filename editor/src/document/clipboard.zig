@@ -1,10 +1,6 @@
-//! Copying entities out of a scene and pasting them into one, as text.
-//!
-//! **The clipboard holds a scene file** — the selected entities, saved in the scene format. So copied
-//! entities survive a round trip through any text editor, paste between two editors of the same game,
-//! and are checked on the way in by the same parser as a level: text that is not a scene is refused
-//! with the parser's own error. Pasted entities get fresh uuids (`Scene.insertCopies`), with references
-//! among them following them and references outside kept.
+//! Copying entities out of a scene and pasting them into one, as text: the clipboard holds a scene
+//! file of the copied entities (`editor/CLAUDE.md`, the clipboard). Pasted entities are copies under
+//! fresh uuids (`Scene.insertCopies`).
 
 const std = @import("std");
 const engine = @import("egg-9");

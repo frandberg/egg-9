@@ -15,7 +15,6 @@ const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const grid = @import("grid.zig");
-const Selection = @import("../document/Selection.zig");
 
 const math = engine.math;
 const Transform = engine.entities.Transform;
@@ -101,16 +100,6 @@ pub fn localize(local_before: Transform, world_before: WorldTransform, world_aft
     return after;
 }
 
-/// Whether a drag leaves `uuid` to its ancestor: one of its ancestors is selected too, and moving it
-/// moves `uuid` with it. Moved itself as well, it would go twice as far.
-pub fn movesWithAncestor(hierarchy: *const engine.scene.Hierarchy, selection: *const Selection, uuid: engine.asset.EntityUuid) bool {
-    var at = hierarchy.parent(uuid);
-    while (at) |ancestor| : (at = hierarchy.parent(ancestor)) {
-        if (selection.contains(ancestor)) return true;
-    }
-    return false;
-}
-
 fn ratio(after: f32, before: f32) f32 {
     return if (before == 0) 1 else after / before;
 }
@@ -170,28 +159,4 @@ test "a drag of a child writes its own transform, relative to its parent, and on
     const root = localize(local, WorldTransform.fromRoot(local), .fromRoot(.{ .position = .{ .x = 4, .y = 0, .z = 0.25 }, .rotation = 0.3, .scale = .{ .x = 1.5, .y = 1 } }), null);
     try std.testing.expectEqual(@as(f32, 4), root.position.x);
     try std.testing.expectEqual(@as(f32, 0), root.position.y);
-}
-
-test "a selected entity whose ancestor is selected too is left to move with it" {
-    const allocator = std.testing.allocator;
-    const uuid = struct {
-        fn of(n: u8) engine.asset.EntityUuid {
-            return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
-        }
-    }.of;
-    var scene: engine.scene.Scene = .init(allocator);
-    defer scene.deinit();
-    try scene.put(uuid(1), .{});
-    try scene.put(uuid(2), .{ .parent = uuid(1) });
-    try scene.put(uuid(3), .{ .parent = uuid(2) });
-    try scene.put(uuid(4), .{});
-    var placed = try engine.scene.Hierarchy.build(allocator, &scene, .fail);
-    defer placed.deinit();
-    var selection: Selection = .{};
-    defer selection.deinit(allocator);
-    try selection.setMany(allocator, &.{ uuid(1), uuid(3), uuid(4) }, false);
-    try std.testing.expect(!movesWithAncestor(&placed, &selection, uuid(1)));
-    // Its grandparent is selected: it goes with it.
-    try std.testing.expect(movesWithAncestor(&placed, &selection, uuid(3)));
-    try std.testing.expect(!movesWithAncestor(&placed, &selection, uuid(4)));
 }

@@ -1,16 +1,10 @@
 //! The registry's scenes and prefabs served from their source files: an `Assets` over the runtime's
 //! whose scene and prefab entries read the file the registry names, and pass everything else on —
-//! what the editor draws with, and the game it plays loads through.
+//! what the editor draws with, and the game it plays loads through (`editor/CLAUDE.md`, assets). One
+//! the editor has just written is used at once, with no build.
 //!
-//! **So a scene or a prefab needs no build to be used.** The runtime's manager knows only what the
-//! last build installed, and a scene's or a prefab's artifact is its source copied verbatim
-//! (`build/CLAUDE.md`): read from the source, one the editor has just written or registered — a scene
-//! made new, a selection saved as a prefab — is drawn, resolved and played at once. Textures, atlases
-//! and fonts are built (a page uploaded, a font baked) and still come from the runtime's manager.
-//!
-//! **What the registry does not name is passed on**, and so is everything while the registry index has
-//! no entry for a handle: a scene of another project, a fixture. Loads are counted here as the manager
-//! counts them (`src/core/CLAUDE.md`): the first load reads the file, the last unload frees it.
+//! A handle the registry index does not name is passed on: a scene of another project, a fixture.
+//! Loads are counted as the manager counts them: the first reads the file, the last unload frees it.
 
 const std = @import("std");
 const engine = @import("egg-9");

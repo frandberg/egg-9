@@ -120,10 +120,7 @@ fn pointStrings(self: *MetaDataForm) void {
 
 fn storeString(self: *MetaDataForm, comptime index: usize, value: anytype) void {
     const text: []const u8 = if (@typeInfo(@TypeOf(value)) == .optional) (value orelse "") else value;
-    const buffer = &self.strings[stringIndex(index)];
-    const length = @min(text.len, buffer.len);
-    @memcpy(buffer[0..length], text[0..length]);
-    buffer[length] = 0;
+    _ = imgui.c_string.terminate(&self.strings[stringIndex(index)], text);
 }
 
 /// A field's string buffer: fields are few, so each field's index is its buffer's, and a kind with

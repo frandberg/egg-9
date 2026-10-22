@@ -11,14 +11,10 @@ const engine = @import("egg-9");
 const asset = @import("asset");
 const ops = @import("registry_ops");
 const Document = @import("../document/Document.zig");
+const RegistryIndex = @import("RegistryIndex.zig");
 const Status = @import("../ui/Status.zig");
 
 const Scene = engine.scene.Scene;
-
-/// The directory the source paths of the registry at `registry_path` are relative to.
-pub fn directory(registry_path: []const u8) []const u8 {
-    return std.fs.path.dirname(registry_path) orelse ".";
-}
 
 /// Register the file at `source_path` — relative to the registry's directory — in the registry at
 /// `registry_path`, as an asset of what `metadata` says, named `name` (or after its file). Its handle,
@@ -42,11 +38,10 @@ pub fn register(allocator: std.mem.Allocator, io: std.Io, status: *Status, regis
     return entry.handle();
 }
 
-/// `scene` written as a scene file at `source_path`, relative to the directory of the registry at
-/// `registry_path` — a file that is already there is refused, never overwritten. Its directory is made
-/// if it is missing.
-pub fn writeNewScene(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, source_path: []const u8, scene: *const Scene) !void {
-    const path = try std.fs.path.join(allocator, &.{ directory(registry_path), source_path });
+/// `scene` written as a scene file at `source_path`, as `registry_index`'s registry names a source — a
+/// file that is already there is refused, never overwritten. Its directory is made if it is missing.
+pub fn writeNewScene(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, source_path: []const u8, scene: *const Scene) !void {
+    const path = try registry_index.sourcePath(allocator, source_path);
     defer allocator.free(path);
     if (std.Io.Dir.cwd().access(io, path, .{})) |_| return error.PathAlreadyExists else |_| {}
     if (std.fs.path.dirname(path)) |parent| try std.Io.Dir.cwd().createDirPath(io, parent);

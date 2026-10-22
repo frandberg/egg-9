@@ -97,48 +97,9 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
             if (ig.selectableEx(entry.name, self.atlas == index, .{}, .{ .x = 0, .y = 0 })) self.atlas = index;
         }
         ig.popID();
-        ig.separatorText("Tilemaps");
-        ig.pushID("tilemaps");
-        for (registry_index.tilemaps, 0..) |entry, index| {
-            ig.pushIDInt(@intCast(index));
-            defer ig.popID();
-            _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
-            if (ig.beginDragDropSource(.{})) {
-                imgui.payload.offer(payload_kinds.tilemap, entry.handle);
-                ig.text("%s", entry.name.ptr);
-                ig.endDragDropSource();
-            }
-            ig.setItemTooltip("Drag into the viewport to place it, or onto a tilemap's Map");
-        }
-        ig.popID();
-        ig.separatorText("Prefabs");
-        ig.pushID("prefabs");
-        for (registry_index.prefabs, 0..) |entry, index| {
-            ig.pushIDInt(@intCast(index));
-            defer ig.popID();
-            _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
-            if (ig.beginDragDropSource(.{})) {
-                imgui.payload.offer(payload_kinds.prefab, entry.handle);
-                ig.text("%s", entry.name.ptr);
-                ig.endDragDropSource();
-            }
-            ig.setItemTooltip("Drag into the viewport to place an instance of it");
-        }
-        ig.popID();
-        ig.separatorText("Fonts");
-        ig.pushID("fonts");
-        for (registry_index.fonts, 0..) |entry, index| {
-            ig.pushIDInt(@intCast(index));
-            defer ig.popID();
-            _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
-            if (ig.beginDragDropSource(.{})) {
-                imgui.payload.offer(payload_kinds.font, entry.handle);
-                ig.text("%s", entry.name.ptr);
-                ig.endDragDropSource();
-            }
-            ig.setItemTooltip("Drag into the viewport to write text in it, or onto a text's Font");
-        }
-        ig.popID();
+        listDraggable(RegistryIndex.Tilemap, "Tilemaps", registry_index.tilemaps, payload_kinds.tilemap, "Drag into the viewport to place it, or onto a tilemap's Map");
+        listDraggable(RegistryIndex.Prefab, "Prefabs", registry_index.prefabs, payload_kinds.prefab, "Drag into the viewport to place an instance of it");
+        listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, "Drag into the viewport to write text in it, or onto a text's Font");
         self.listUnregistered();
     }
     ig.endChild();
@@ -150,6 +111,25 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
     }
     ig.endChild();
     return request;
+}
+
+/// A section of `entries` under `title`, each a drag source offering its handle as `kind`.
+fn listDraggable(comptime Entry: type, comptime title: [:0]const u8, entries: []const Entry, comptime kind: [:0]const u8, comptime tooltip: [:0]const u8) void {
+    ig.separatorText(title);
+    // Under an ID of its own, so the rows' indices cannot collide with another section's.
+    ig.pushID(title);
+    defer ig.popID();
+    for (entries, 0..) |entry, index| {
+        ig.pushIDInt(@intCast(index));
+        defer ig.popID();
+        _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
+        if (ig.beginDragDropSource(.{})) {
+            imgui.payload.offer(kind, entry.handle);
+            ig.text("%s", entry.name.ptr);
+            ig.endDragDropSource();
+        }
+        ig.setItemTooltip(tooltip);
+    }
 }
 
 /// The files no entry names, each chosen to be registered; a button to look again.
@@ -225,8 +205,8 @@ fn sprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.Asset
         if (column > 0) ig.sameLine();
         column = (column + 1) % columns;
 
-        var name: [33]u8 = undefined;
-        const text = zeroTerminated(&name, frame.filename);
+        var name: [32:0]u8 = undefined;
+        const text = imgui.c_string.terminate(&name, frame.filename);
         const origin = ig.getCursorScreenPos();
         _ = ig.invisibleButton("##tile", .{ .x = tile, .y = tile + label_height }, .{});
         if (ig.isItemHovered(.{})) draw_list.addRectFilled(origin, .{ .x = origin.x + tile, .y = origin.y + tile + label_height }, ig.getColorU32(.header_hovered));
@@ -252,11 +232,4 @@ fn sprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.Asset
             ig.endTooltip();
         }
     }
-}
-
-fn zeroTerminated(buffer: []u8, text: []const u8) [:0]const u8 {
-    const len = @min(text.len, buffer.len - 1);
-    @memcpy(buffer[0..len], text[0..len]);
-    buffer[len] = 0;
-    return buffer[0..len :0];
 }

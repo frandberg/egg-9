@@ -12,20 +12,20 @@ const imgui = @import("imgui_integration");
 const Document = @import("../document/Document.zig");
 const payload_kinds = @import("../ui/payload_kinds.zig");
 const panels = @import("../ui/panels.zig");
-const Status = @import("../ui/Status.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("../document/TileEdits.zig");
 const gizmo = @import("gizmo.zig");
 const grid = @import("grid.zig");
 const theme = @import("../ui/theme.zig");
 const framing = @import("framing.zig");
+const Brush = @import("Brush.zig");
 
 const ig = imgui.ig;
 const Viewport = imgui.Viewport;
 const math = engine.math;
 
 const EntityUuid = engine.asset.EntityUuid;
-pub const Drawing = @import("SceneDrawing.zig");
+const SceneDrawing = @import("SceneDrawing.zig");
 
 const SceneView = @This();
 
@@ -42,7 +42,6 @@ pub const rotate_snap = 15;
 pub const scale_snap = 0.25;
 
 allocator: std.mem.Allocator,
-status: *Status,
 /// Draws the edit view into the viewport's target.
 renderer: engine.renderer2d.Renderer2D,
 viewport: Viewport,
@@ -69,10 +68,10 @@ snap: bool = false,
 /// The grid's step in world units: where its lines are, and what a move snaps to.
 grid_step: f32 = 0.5,
 /// The tile brush's settings; a stroke under way is the document's.
-brush: TileEdits.Brush = .{},
+brush: Brush = .{},
 /// The scene as it draws — quads in the game's order, drawn rectangles, colliders, picking — with
 /// each tilemap's quads cached (`SceneDrawing.zig`).
-drawing: Drawing,
+drawing: SceneDrawing,
 /// Whether the view has been framed on the scene, which waits for the viewport to have a size.
 framed: bool = false,
 
@@ -84,14 +83,12 @@ pub fn init(
     gpu: engine.Gpu.Context,
     format: engine.Gpu.Format.Color,
     edits: *const TileEdits,
-    status: *Status,
 ) !void {
     // No filter to say: each quad carries its art's own, so the view samples as the game does.
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     errdefer renderer.deinit();
     self.* = .{
         .allocator = allocator,
-        .status = status,
         .renderer = renderer,
         .viewport = Viewport.init(gpu, format),
         // Room to zoom out over a large level and in on one sprite.
@@ -209,7 +206,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     // Each selected entity moves once: one whose ancestor is selected too moves with that ancestor,
     // so it is left alone here — the primary included, whose drag then carries the ancestor.
     for (document.selection.uuids()) |uuid| {
-        if (gizmo.movesWithAncestor(&document.hierarchy, &document.selection, uuid)) continue;
+        if (document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
         const own = document.scene.get(uuid, .transform) orelse continue;
         const before = document.hierarchy.world(uuid);
         const after = if (uuid.eql(primary)) world_after else gizmo.carry(operation, world_before, world_after, before);
@@ -283,7 +280,7 @@ fn viewportInput(self: *SceneView, document: *Document, owned: *engine.AssetSet,
 
 /// The scene as the view draws it: every instance made whole, each entity where its hierarchy places
 /// it in the world.
-pub fn drawnOf(document: *const Document) Drawing.Drawn {
+pub fn drawnOf(document: *const Document) SceneDrawing.Drawn {
     return .{ .scene = &document.resolved, .hierarchy = &document.hierarchy };
 }
 
@@ -314,7 +311,7 @@ fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, own
 fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, owned: *engine.AssetSet) !void {
     var shapes: std.ArrayList(engine.physics.Placed) = .empty;
     defer shapes.deinit(self.allocator);
-    var entities = Drawing.walk(drawnOf(document));
+    var entities = SceneDrawing.walk(drawnOf(document));
     while (entities.next()) |item| {
         const selected = document.selection.contains(item.uuid);
         if (item.kind == .light) {
@@ -338,7 +335,7 @@ fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, 
 /// A light's reach as a circle — in the selection's colour while selected — and its handle, a disc of
 /// its own colour at its centre, which is what picks it (`SceneDrawing.pickLight`).
 fn drawLightOverlay(self: *SceneView, draw_list: *ig.DrawList, document: *const Document, uuid: EntityUuid, selected: bool) void {
-    const light = Drawing.placeLight(drawnOf(document), uuid) orelse return;
+    const light = SceneDrawing.placeLight(drawnOf(document), uuid) orelse return;
     var points: [max_outline_points]math.Vec2f = undefined;
     self.outline(draw_list, math.outlineCircle(light.position, light.radius, &points), if (selected) theme.selection else theme.light, if (selected) outlineWidth(document, uuid) else 1);
     const centre = self.toScreen(light.position);
@@ -413,7 +410,7 @@ fn inBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math
     const box = math.AABB2f.empty.extend(a).extend(b);
     var found: std.ArrayList(EntityUuid) = .empty;
     errdefer found.deinit(self.allocator);
-    var entities = Drawing.walk(drawnOf(document));
+    var entities = SceneDrawing.walk(drawnOf(document));
     while (entities.next()) |item| {
         const drawn = self.drawing.measureBounds(drawnOf(document), owned, item.uuid) orelse continue;
         const centre = self.toScreen(.{ .x = drawn.translation.x, .y = drawn.translation.y });

@@ -1,20 +1,9 @@
-//! The tilemaps the editor draws and paints, each read from its **source** file — and served, edits
-//! included, to whatever the editor hands an `Assets`: its own drawing, and the game it plays.
-//!
-//! **Seeded from the source, not the loaded artifact**, which is whatever the last build made: the
-//! first time the editor draws a map it reads the source, and from then on what the viewport shows,
-//! what the brush paints, what Play runs and what Save writes are the same cells (`editor/CLAUDE.md`,
+//! The tilemaps the editor draws and paints, each read from its source file, and served, edits
+//! included, through `assets` — to the editor's drawing and to the game it plays (`editor/CLAUDE.md`,
 //! the tile brush).
 //!
-//! **Served, not pushed** (`assets`). The editor's drawing and the game it hosts read tilemaps through
-//! an `Assets` over the runtime's whose `tilemap` answers from here for every map read from its source,
-//! and forwards everything else — loads and unloads included, so the counting is the runtime's. A
-//! loaded asset never changes under its holders: the host decides what its game sees, as it does for
-//! input.
-//!
-//! **Each map has a revision**, bumped by every change — a paint, an undo, a re-read — which is how
-//! anything built from its cells (the scene view's tile quads) knows to rebuild, with no notification
-//! to forget.
+//! `seed` reads a map, `paint` and `setCells` change it, and each change bumps the map's `revision`,
+//! which anything built from its cells compares.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -56,15 +45,6 @@ pub const Map = struct {
     pub fn markSaved(self: *Map) void {
         @memcpy(self.saved, self.cells);
     }
-};
-
-/// How the viewport's left button acts on the primary selection's tilemap.
-pub const Brush = struct {
-    /// Painting, rather than picking and moving.
-    painting: bool = false,
-    /// What a left drag paints: `n` for palette entry `n - 1`. A right drag, or Shift, erases. A stroke
-    /// under way is the document's (`Document.stroke`): it is a change to the maps, not a setting.
-    tile: u16 = 1,
 };
 
 allocator: std.mem.Allocator,

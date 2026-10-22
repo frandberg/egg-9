@@ -65,8 +65,8 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// An error's name, cut at the capacity: names are identifiers, so the cut is a byte boundary.
         pub const Failure = engine.utils.BoundedString(128);
 
-        /// What a game left allocated when it stopped.
-        pub const Leak = struct { allocations: usize = 0, bytes: usize = 0 };
+        /// A start, a stop or both, waiting for the next `onUpdate` (`pending`).
+        pub const Transition = enum { play, stop, restart };
 
         current: ?Playing = null,
         /// Not updating: each tick idles the game instead, clearing its input's edges all the same.
@@ -74,20 +74,15 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// While paused, update once at the next tick.
         stepping: bool = false,
         /// Start or stop, asked for by the UI or a failed frame and applied by the editor at the top of
-        /// its next `onUpdate`.
-        ///
-        /// **Never applied where it is asked for.** The UI is built in `onRender`, while this frame is
-        /// being recorded and before it is submitted, and stopping destroys the game's renderer:
-        /// `destroy*` waits only for work already submitted, so this frame would run against destroyed
-        /// pipelines. `onUpdate` is between frames — the last submitted, the next not begun.
-        pending: ?enum { play, stop, restart } = null,
+        /// its next `onUpdate`, between frames, never where it is asked for: stopping destroys the
+        /// game's renderer, which the frame being recorded still uses (`editor/CLAUDE.md`, play).
+        pending: ?Transition = null,
         /// Why the game's last call failed, by the error's name: the game's own numbering is not the
         /// editor's, so an error crosses as its name (`application.library`). Copied out of the game's
         /// library when it arrives, so it outlives the library.
         failure: ?Failure = null,
-
         /// What the last play's game left allocated when it stopped — freed with it, and logged.
-        leaked: Leak = .{},
+        leaked: engine.utils.TrackingAllocator.Count = .{},
 
         pub fn playing(self: *const Self) bool {
             return self.current != null;
@@ -199,9 +194,9 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         pub fn stop(self: *Self, allocator: std.mem.Allocator) void {
             const current = if (self.current) |*current| current else return;
             current.api.stop(current.memory.ptr);
-            const left = current.heap.count();
-            self.leaked = .{ .allocations = left.allocations, .bytes = left.bytes };
-            if (left.allocations > 0) log.warn("the game left {d} allocations ({d} bytes) unfreed when it stopped; freed with its play", .{ left.allocations, left.bytes });
+            self.leaked = current.heap.count();
+
+            if (self.leaked.allocations > 0) log.warn("the game left {d} allocations ({d} bytes) unfreed when it stopped; freed with its play", .{ self.leaked.allocations, self.leaked.bytes });
             current.heap.deinit();
             releaseCanvases(allocator, current);
             current.served.deinit();

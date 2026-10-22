@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const asset = @import("asset");
+const RegistryIndex = @import("RegistryIndex.zig");
 
 const log = std.log.scoped(.editor);
 
@@ -34,7 +35,7 @@ pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8)
     var found: Found = .{ .arena = .init(allocator), .candidates = &.{} };
     errdefer found.deinit();
     const arena = found.arena.allocator();
-    const directory = std.fs.path.dirname(registry_path) orelse ".";
+    const directory = RegistryIndex.anchor(registry_path);
 
     var named: std.StringHashMapUnmanaged(void) = .empty;
     try named.put(arena, std.fs.path.basename(registry_path), {});

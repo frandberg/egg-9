@@ -8,6 +8,7 @@ const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const panels = @import("panels.zig");
 const icons = @import("icons.zig");
 const theme = @import("theme.zig");
+const Status = @import("Status.zig");
 
 const ig = imgui.ig;
 
@@ -87,8 +88,8 @@ fn sceneMenus(self: *Application) !void {
         var recent = self.settings.findScenesIn(self.paths().build_root);
         while (recent.next()) |path| {
             if (std.mem.eql(u8, path, open)) continue;
-            var label: [128]u8 = undefined;
-            const name = std.fmt.bufPrintSentinel(&label, "{s}", .{std.fs.path.basename(path)}, 0) catch continue;
+            var label: [128:0]u8 = undefined;
+            const name = imgui.c_string.terminate(&label, std.fs.path.basename(path));
             if (ig.menuItemEx(name, null, false, true)) {
                 // Copied: opening reorders the list the label points into.
                 const chosen = try self.ctx.allocator.dupe(u8, path);
@@ -103,12 +104,12 @@ fn sceneMenus(self: *Application) !void {
 
 /// File → Recent projects: the projects opened last but this one. Off while the game plays.
 fn projectMenu(self: *Application) !void {
-    const others = for (self.recent_projects.projects.items) |project| {
+    const others = for (self.recent_projects.projects.paths.items) |project| {
         if (!std.mem.eql(u8, project, self.paths().build_root)) break true;
     } else false;
     if (!ig.beginMenuEx("Recent projects", !self.play.playing() and others)) return;
     defer ig.endMenu();
-    for (self.recent_projects.projects.items) |project| {
+    for (self.recent_projects.projects.paths.items) |project| {
         if (std.mem.eql(u8, project, self.paths().build_root)) continue;
         if (ig.menuItemEx(std.fs.path.basename(project).ptr, null, false, true)) {
             // Copied: opening reorders the list the label points into.
@@ -170,8 +171,8 @@ fn separator() void {
 }
 
 /// The answer to an action that would lose unsaved edits — closing the window, reverting the scene,
-/// opening another scene or project — or to leaving for a new project's editor, asked as a modal until
-/// the user gives one.
+/// opening another scene or project, switching to a project built while there were edits — asked as a
+/// modal until the user gives one.
 pub fn confirmDialog(self: *Application) !void {
     const action = self.confirm orelse return;
     // One id, `###confirm`, whatever the title says.
@@ -179,9 +180,8 @@ pub fn confirmDialog(self: *Application) !void {
     if (!ig.isPopupOpen(title, .{})) ig.openPopup(title, .{});
     if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;
     defer ig.endPopup();
-    var name_buffer: [128]u8 = undefined;
-    const named: [:0]const u8 = std.fmt.bufPrintSentinel(&name_buffer, "{s}", .{std.fs.path.basename(self.document.scene_path)}, 0) catch "the scene";
-    const scene_name = named.ptr;
+    var name_buffer: [128:0]u8 = undefined;
+    const scene_name = imgui.c_string.terminate(&name_buffer, std.fs.path.basename(self.document.scene_path)).ptr;
     switch (action) {
         .quit => {
             ig.text("Save the changes to %s before closing?", scene_name);
@@ -279,8 +279,8 @@ pub fn statusBar(self: *Application) void {
     defer ig.endMenuBar();
     ig.textDisabled("%s", self.paths().name.ptr);
     const modified: [*:0]const u8 = if (self.document.history.dirty()) " *" else "";
-    var name_buffer: [128]u8 = undefined;
-    const scene_name: [:0]const u8 = std.fmt.bufPrintSentinel(&name_buffer, "{s}", .{std.fs.path.basename(self.document.scene_path)}, 0) catch "scene";
+    var name_buffer: [128:0]u8 = undefined;
+    const scene_name = imgui.c_string.terminate(&name_buffer, std.fs.path.basename(self.document.scene_path));
     ig.text(icons.scene ++ "  %s%s", scene_name.ptr, modified);
     ig.textDisabled("%d entities", @as(c_int, @intCast(self.document.scene.count())));
     if (self.play.playing()) {
@@ -289,8 +289,6 @@ pub fn statusBar(self: *Application) void {
     }
     if (self.project.isBuilding()) ig.textColored(theme.playing, icons.busy ++ "  building");
     if (self.project.isGameRunning()) ig.textColored(theme.playing, icons.run ++ "  game running");
-    var text: [161]u8 = undefined;
-    @memcpy(text[0..self.status.message.text().len], self.status.message.text());
-    text[self.status.message.text().len] = 0;
-    ig.textDisabled("%s", &text);
+    var said: [Status.capacity:0]u8 = undefined;
+    ig.textDisabled("%s", imgui.c_string.terminate(&said, self.status.message.text()).ptr);
 }

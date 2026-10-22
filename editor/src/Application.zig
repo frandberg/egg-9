@@ -24,7 +24,7 @@ const engine = @import("egg-9");
 const application = @import("application");
 const imgui = @import("imgui_integration");
 const GameLibrary = @import("play/GameLibrary.zig");
-const RecentProjects = @import("project/RecentProjects.zig");
+const RecentProjects = @import("settings/RecentProjects.zig");
 const Document = @import("document/Document.zig");
 const SceneView = @import("scene_view/SceneView.zig");
 const PlaySession = @import("play/play_session.zig").PlaySession;
@@ -39,7 +39,7 @@ const menus = @import("ui/menus.zig");
 const Commands = @import("ui/Commands.zig");
 const Palette = @import("ui/Palette.zig");
 const panels = @import("ui/panels.zig");
-const Settings = @import("ui/Settings.zig");
+const Settings = @import("settings/Settings.zig");
 const Naming = @import("ui/Naming.zig");
 const ProjectDialog = @import("ui/ProjectDialog.zig");
 const welcome = @import("ui/welcome.zig");
@@ -61,8 +61,8 @@ pub const declaration: application.Declaration = .{
     .gpu = true,
     .time_step = application.hertz(60),
     .on_close = .ask,
-    // A build from the Project menu reinstalls the editor's assets too; what it draws is rebuilt when
-    // the revision moves (`watchAssets`).
+    // A build from the Project menu reinstalls the game's assets, which the editor serves; what it
+    // draws is rebuilt when the revision moves (`watchAssets`).
     .reload_assets = true,
 };
 
@@ -201,7 +201,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     errdefer self.recent_projects.deinit(ctx.allocator);
     // The view is the editor's, whatever is open: it reads the document's tile edits only while a
     // project is (`self` is where the document will live, `application`'s in-place init).
-    try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.status);
+    try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits);
     errdefer self.view.deinit();
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
 }
@@ -210,8 +210,8 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
 /// it is still a project. `null` opens on the welcome.
 fn findProjectToOpen(self: *Application) ?[]const u8 {
     if (self.ctx.args.len > 0) return self.ctx.args[0];
-    for (self.recent_projects.projects.items) |directory| {
-        if (RecentProjects.isProject(self.ctx.io, directory)) return directory;
+    for (self.recent_projects.projects.paths.items) |directory| {
+        if (Project.isProject(self.ctx.io, directory)) return directory;
     }
     return null;
 }
@@ -225,16 +225,20 @@ pub fn isOpen(self: *const Application) bool {
 /// meanwhile, when it has never been built (`Project.buildToOpen`).
 fn beginOpen(self: *Application, directory: []const u8) void {
     var opened = Project.read(self.ctx.allocator, self.ctx.io, directory) catch |err| switch (err) {
-        error.NotAProject => return self.status.set("{s} is not a project: it needs a project.zon", .{directory}),
+        error.NotAProject => return self.refuseNotAProject(directory),
         else => return self.status.set("cannot read the project in {s}: {t}", .{ directory, err }),
     };
     if (self.project.open) |open| if (std.mem.eql(u8, open.paths.build_root, opened.paths.build_root)) {
         opened.deinit();
         return self.status.set("{s} is already open", .{open.paths.name});
     };
-    if (Project.isInstalled(self.ctx.io, opened.paths, self.ctx.allocator)) {
+    if (Project.isInstalled(self.ctx.allocator, self.ctx.io, opened.paths)) {
         self.switchTo(opened);
     } else self.project.buildToOpen(self.ctx.allocator, self.ctx.io, &self.status, opened);
+}
+
+fn refuseNotAProject(self: *Application, directory: []const u8) void {
+    self.status.set("{s} is not a project: it needs " ++ Project.requirement, .{directory});
 }
 
 /// Close the project open, if one is, and open `opened` (owned from here) in its place.
@@ -277,7 +281,7 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     self.view.framed = false;
     self.project.open = owned_opened;
     GameLibrary.deleteStaleCopies(allocator, self.ctx.io, self.game_path);
-    self.loadGame();
+    self.game = self.loadBuilt();
     self.recent_projects.remember(allocator, self.ctx.io, opened_paths.build_root);
     self.status.set("opened {s}: {s}", .{ opened_paths.name, self.document.scene_path });
     self.settings.rememberScene(allocator, self.document.scene_path) catch {};
@@ -339,13 +343,13 @@ pub fn createScene(self: *Application, name: []const u8) !void {
     const source = try std.fmt.bufPrint(&path_buffer, "scenes/{s}.json", .{stem});
     var empty: engine.scene.Scene = .init(self.ctx.allocator);
     defer empty.deinit();
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, self.paths().registry_path, source, &empty) catch |err| switch (err) {
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, &self.registry_index, source, &empty) catch |err| switch (err) {
         error.PathAlreadyExists => return self.status.set("{s} is already there; open it instead", .{source}),
         else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
     };
     _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, stem, source, .{ .scene = .{} }) orelse return;
     self.reloadRegistry();
-    const path = try std.fs.path.join(self.ctx.allocator, &.{ registering.directory(self.paths().registry_path), source });
+    const path = try self.registry_index.sourcePath(self.ctx.allocator, source);
     defer self.ctx.allocator.free(path);
     try self.openScene(path, false);
 }
@@ -372,7 +376,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     var file: engine.scene.Scene = .init(self.ctx.allocator);
     defer file.deinit();
     _ = try file.create(document.prng.random(), prefab);
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, self.paths().registry_path, source, &file) catch |err| switch (err) {
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, &self.registry_index, source, &file) catch |err| switch (err) {
         error.PathAlreadyExists => return self.status.set("{s} is already there; pick another name", .{source}),
         else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
     };
@@ -419,11 +423,6 @@ fn watchAssets(self: *Application) void {
         self.stopPlay("the assets changed; playing again", .{});
         self.play.pending = .play;
     } else self.status.set("the assets changed; drawn again", .{});
-}
-
-/// Load the game's library, if it is built; why not, in the status line, if it is and cannot be.
-fn loadGame(self: *Application) void {
-    self.game = self.loadBuilt();
 }
 
 /// The game's library as built now, loaded; `null`, with why in the status line, when it cannot be.
@@ -527,7 +526,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) !void {
 /// first while there are unsaved edits, unless that was `asked`. Not while the game plays.
 pub fn openProject(self: *Application, directory: []const u8, asked: bool) !void {
     if (self.isOpen() and self.play.playing()) return self.status.set("stop the game to open another project", .{});
-    if (!RecentProjects.isProject(self.ctx.io, directory)) return self.status.set("{s} is not a project: it needs a build.zig and a project.zon", .{directory});
+    if (!Project.isProject(self.ctx.io, directory)) return self.refuseNotAProject(directory);
     if (self.isOpen() and self.document.history.dirty() and !asked) {
         self.clearConfirm();
         self.confirm = .{ .open_project = try self.ctx.allocator.dupeSentinel(u8, directory, 0) };

@@ -21,9 +21,7 @@ const title = "Name##naming";
 /// Ask for a name for `purpose`, `suggested` filled in and selected.
 pub fn begin(self: *Naming, purpose: Purpose, suggested: []const u8) void {
     self.purpose = purpose;
-    @memset(&self.text, 0);
-    const length = @min(suggested.len, self.text.len);
-    @memcpy(self.text[0..length], suggested[0..length]);
+    _ = imgui.c_string.terminate(&self.text, suggested);
 }
 
 pub fn show(self: *Naming, app: *Application) !void {

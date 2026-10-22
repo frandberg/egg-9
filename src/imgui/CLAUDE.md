@@ -8,7 +8,8 @@ any app may import it.
 - **Layout.** `Gui.zig` is the app-facing type (context, platform, renderer). `gui/` holds its two
   parts — `Platform.zig` (events and window state in), `Renderer.zig` and its `shaders/` (draw data
   out) — and `dock_flags.zig`. `widgets/` holds what an app builds UI from: `inspector.zig`,
-  `Viewport.zig`, `payload.zig`. `gizmo/` is ImGuizmo: `gizmo.zig` and the C shim beside it.
+  `Viewport.zig`, `payload.zig`, and `c_string.zig`, Zig text copied into a C string ImGui takes,
+  cut at a whole character. `gizmo/` is ImGuizmo: `gizmo.zig` and the C shim beside it.
 - **No stock backends.** Not `imgui_impl_glfw`, because it installs its own callbacks on the native
   window, which would fight the engine's for the same window and tie the UI to GLFW; not
   `imgui_impl_vulkan`, because it wants the raw device, queue and descriptor pool, which `core` does

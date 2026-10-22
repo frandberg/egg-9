@@ -12,6 +12,7 @@ const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const Widgets = @import("widgets.zig").Widgets;
 const panels = @import("../ui/panels.zig");
 const icons = @import("../ui/icons.zig");
+const theme = @import("../ui/theme.zig");
 
 const ig = imgui.ig;
 
@@ -182,17 +183,17 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // prefab's.
     if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
         if (view.drawing.resolveSprite(SceneView.drawnOf(document), owned, primary)) |_| {} else |err| {
-            ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw: %s", @errorName(err).ptr);
+            ig.textColored(theme.error_text, "cannot draw: %s", @errorName(err).ptr);
         }
     }
     if (document.resolved.has(primary, .tilemap) and document.resolved.has(primary, .transform)) {
         if (view.drawing.findFailure(primary, .tilemap)) |err| {
-            ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw tilemap: %s", @errorName(err).ptr);
+            ig.textColored(theme.error_text, "cannot draw tilemap: %s", @errorName(err).ptr);
         }
     }
     if (document.resolved.has(primary, .text) and document.resolved.has(primary, .transform)) {
         if (view.drawing.findFailure(primary, .text)) |err| {
-            ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "cannot draw text: %s", @errorName(err).ptr);
+            ig.textColored(theme.error_text, "cannot draw text: %s", @errorName(err).ptr);
         }
     }
 }
@@ -242,10 +243,10 @@ fn componentIcon(comptime name: []const u8) [:0]const u8 {
 /// each kept where it is (`Document.reparent`). Shows the primary's.
 fn parentPicker(document: *Document, primary: engine.asset.EntityUuid) !void {
     const none = "None (the world)";
-    var preview_buffer: [40]u8 = undefined;
+    var preview_buffer: [engine.entities.Tag.capacity:0]u8 = undefined;
     const current = document.scene.get(primary, .parent);
     const preview: [:0]const u8 = if (current) |above|
-        (if (document.scene.get(above.*, .tag)) |tag| std.fmt.bufPrintSentinel(&preview_buffer, "{s}", .{tag.text()}, 0) catch none else "(an entity the scene lacks)")
+        (if (document.scene.get(above.*, .tag)) |tag| imgui.c_string.terminate(&preview_buffer, tag.text()) else "(an entity the scene lacks)")
     else
         none;
     // Label first, as every field below is, the list filling the rest of the row.
@@ -257,20 +258,13 @@ fn parentPicker(document: *Document, primary: engine.asset.EntityUuid) !void {
     defer ig.endCombo();
     if (ig.selectableEx(none, current == null, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), null);
     for (document.scene.uuids()) |uuid| {
-        if (isSelectedOrBelow(document, uuid)) continue;
+        if (document.selection.contains(uuid) or document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
         var label: [64]u8 = undefined;
         const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "(untagged)";
         const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ tag, uuid }, 0) catch continue;
         const chosen = if (current) |above| above.eql(uuid) else false;
         if (ig.selectableEx(text, chosen, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), uuid);
     }
-}
-
-fn isSelectedOrBelow(document: *const Document, uuid: engine.asset.EntityUuid) bool {
-    for (document.selection.uuids()) |selected| {
-        if (selected.eql(uuid) or document.hierarchy.isAncestor(selected, uuid)) return true;
-    }
-    return false;
 }
 
 /// Under a tag another entity has, or an empty one, say so: the scene will not save until it is
@@ -284,7 +278,7 @@ fn tagWarning(document: *Document, primary: engine.asset.EntityUuid, tag: []cons
         "Another entity has this tag, and a tag is one entity's. The scene will not save."
     else
         return;
-    ig.textColored(.{ .x = 1, .y = 0.4, .z = 0.4, .w = 1 }, "%s", why.ptr);
+    ig.textColored(theme.error_text, "%s", why.ptr);
 }
 
 /// The prefab every selected entity is an instance of, or `null` when they are not all of one.
@@ -335,7 +329,7 @@ fn selectionHas(document: *Document, comptime component: Scene.Component) enum {
 /// so one axis or one channel carries alone. A union whose variant changed, or whose variant the
 /// target does not have, is copied whole; so is an optional turned on or off. Values compare by
 /// `eql`, so an unchanged name with a different undefined tail is no change.
-pub fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) void {
+fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) void {
     if (comptime isLeaf(T)) {
         if (!engine.entities.eql(T, before.*, after.*)) target.* = after.*;
         return;

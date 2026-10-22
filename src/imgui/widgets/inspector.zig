@@ -23,6 +23,7 @@ const math = @import("math");
 const utils = @import("utils");
 const engine = @import("egg-9");
 const ig = @import("dear_imgui");
+const c_string = @import("c_string.zig");
 
 const Transform = engine.entities.Transform;
 const BodyDesc = engine.physics.BodyDesc;
@@ -476,11 +477,9 @@ fn editEnum(comptime T: type, value: *T) bool {
 }
 
 fn editText(comptime T: type, value: *T) bool {
-    var buffer: [T.capacity + 1]u8 = undefined;
-    const current = value.text();
-    @memcpy(buffer[0..current.len], current);
-    buffer[current.len] = 0;
-    if (!ig.inputText("##value", &buffer[0], buffer.len, .{})) return false;
+    var buffer: [T.capacity:0]u8 = undefined;
+    _ = c_string.terminate(&buffer, value.text());
+    if (!ig.inputText("##value", &buffer[0], buffer.len + 1, .{})) return false;
     // Cannot overflow: the buffer holds at most `capacity` bytes plus the terminator.
     value.set(std.mem.sliceTo(&buffer, 0)) catch unreachable;
     return true;
@@ -636,23 +635,20 @@ test "an override may hand the fields it does not draw back to reflection" {
 
 test "the built-in panels and reflection draw every engine component without an override" {
     // Nothing to assert beyond running: every widget path, through a frame, under ImGui's own checks
-    // (an unbalanced ID or tree push asserts in `end`).
+    // (an unbalanced ID or tree push asserts in `end`). Every component a scene may hold, so one the
+    // engine gains is drawn here the day it is added — a type the walk cannot edit is a compile error.
     const Everything = struct {
-        transform: Transform,
-        body: BodyDesc,
-        sprite: engine.renderer2d.sprite.Sprite,
-        tilemap: engine.renderer2d.tilemap.Tilemap,
-        tilemap_collider: engine.physics.tilemap.TilemapCollider,
-        tag: engine.entities.Tag,
+        components: engine.scene.Components,
         list: [2]?math.Vec2f,
         choice: union(enum) { none, value: f32, nested: struct { flag: bool } },
     };
     var value = engine.entities.makeDefault(Everything);
-    value.body.collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
+    // The body's other shape, so both of its panel's branches are drawn.
+    value.components.body.collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
     try testFrame(struct {
         fn draw(v: *Everything) void {
             _ = editFields(Everything, v);
-            _ = editFields(engine.entities.Tag, &v.tag);
+            _ = editFields(engine.entities.Tag, &v.components.tag);
         }
     }.draw, .{&value});
 }

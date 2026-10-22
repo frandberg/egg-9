@@ -11,8 +11,9 @@
 //!
 //! **The project is chosen at run time** (`read`): its directory, its `project.zon` (`asset.Project`),
 //! and where its build installs the game, by the build's own convention (`asset.Project.findInstalled`).
-//! The editor's own are egg-9's root, where `new-project` runs, and the `zig` that built the editor, so a
-//! build from the editor is the one a terminal in the project would run with that compiler.
+//! What is not the project's comes from the editor's build: egg-9's root, where `new-project` runs,
+//! and the `zig` that built the editor, so a build from the editor is the one a terminal in the project
+//! would run with that compiler.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -73,14 +74,28 @@ pub const Paths = struct {
     first_scene: [:0]const u8,
 };
 
+/// What a directory needs to be a project, as a sentence ends: "it needs …".
+pub const requirement = "a build.zig and a " ++ asset.Project.file_name;
+
+/// Whether `directory` is a project the editor can open: its own build, and a `project.zon`.
+pub fn isProject(io: std.Io, directory: []const u8) bool {
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    for ([_][]const u8{ asset.Project.file_name, "build.zig" }) |name| {
+        const path = std.fmt.bufPrint(&buffer, "{s}{s}{s}", .{ directory, std.fs.path.sep_str, name }) catch return false;
+        std.Io.Dir.cwd().access(io, path, .{}) catch return false;
+    }
+    return true;
+}
+
 /// The project in `directory`: its `project.zon` read, and where its build puts the game worked out.
-/// `error.NotAProject` when there is none there; `error.InvalidProjectFile` when it does not parse, the
-/// reason logged.
+/// `error.NotAProject` when it is none (`isProject`); `error.InvalidProjectFile` when its `project.zon`
+/// does not parse, the reason logged.
 pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) !Opened {
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena_state.deinit();
     const arena = arena_state.allocator();
     const cwd = std.Io.Dir.cwd();
+    if (!isProject(io, directory)) return error.NotAProject;
     const root = cwd.realPathFileAlloc(io, directory, arena) catch return error.NotAProject;
     const file = try std.fs.path.join(arena, &.{ root, asset.Project.file_name });
     const source = cwd.readFileAllocOptions(io, file, arena, .limited(1 << 20), .of(u8), 0) catch return error.NotAProject;
@@ -106,7 +121,7 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) !Op
 
 /// Whether `paths`' game has been built and installed where the editor reads it: its library and its
 /// assets' manifest.
-pub fn isInstalled(io: std.Io, paths: Paths, allocator: std.mem.Allocator) bool {
+pub fn isInstalled(allocator: std.mem.Allocator, io: std.Io, paths: Paths) bool {
     const cwd = std.Io.Dir.cwd();
     const library = std.fs.path.join(allocator, &.{ paths.install_prefix, paths.game_library }) catch return false;
     defer allocator.free(library);
@@ -347,7 +362,7 @@ test "a new project is made by the generator's step, its folder and name after t
     try expectArgv(&.{ "/z/zig", "build", "new-project", "--", "/games/Next", "--name=Next" }, try newProjectCommand("/z/zig", &argv, "/games/Next", "Next", &flag));
 }
 
-test "a project is read from its directory: its name, and where its build puts the game, absolute" {
+test "a project is a directory with its build and a project.zon: its name, and where its build puts the game, absolute" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "project.zon", .data =
@@ -355,6 +370,9 @@ test "a project is read from its directory: its name, and where its build puts t
     });
     const directory = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
     defer std.testing.allocator.free(directory);
+    // A `project.zon` alone is not a project: the editor builds it.
+    try std.testing.expectError(error.NotAProject, read(std.testing.allocator, std.testing.io, directory));
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "build.zig", .data = "" });
     var opened = try read(std.testing.allocator, std.testing.io, directory);
     defer opened.deinit();
     const paths = opened.paths;

@@ -49,17 +49,19 @@ the ImGui integration's rules.
   `*Status`, the registry index), which in-place init makes safe (`src/application/CLAUDE.md`).
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
   `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `parenting`,
-  `TileEdits`), `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `gizmo` — the grid snap
-  and carrying a selection, which ImGuizmo's handles hand back), `play/` (`PlaySession`, `ServedScene`,
-  `GameLibrary`), `project/` (`Project`, `Process`, `RecentProjects`), `panels/` (with `widgets`, the
-  inspector's overrides; `MetaDataForm`, the registration form; and `log_sink`, the `logFn` and the
-  ring the Log panel shows). What every part shares has a directory by concern: `assets/` — the
-  `RegistryIndex`, `SourceAssets`, `registering`, `unregistered` and `assets_overlay` (the one way the
-  editor serves an `Assets` over another, for `TileEdits`, `ServedScene` and `SourceAssets` alike) —
-  and `ui/` — `Commands`, `Palette`, `menus`, `layout`, `panels`, `Settings`, `recent`, `theme`,
-  `icons`, the dialogs, the `Status` line and `payload_kinds`, the drag kinds the Assets panel offers
-  and the viewport, the Hierarchy and the inspector accept. The root holds the program alone: `root`,
-  `Application` and the test root.
+  `TileEdits`), `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `Brush` — the tile
+  brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
+  hand back), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`), `project/` (`Project`,
+  `Process`), `panels/` (with `widgets`, the inspector's overrides; `MetaDataForm`, the registration
+  form; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
+  directory by concern: `assets/` — the `RegistryIndex`, `SourceAssets`, `registering`, `unregistered`
+  and `assets_overlay` (the one way the editor serves an `Assets` over another, for `TileEdits`,
+  `ServedScene` and `SourceAssets` alike); `settings/` — what the editor remembers between runs:
+  `Settings`, `RecentProjects`, the recent list's one rule (`Recent`) and the files they are kept in
+  (`file`); and `ui/` — `Commands`, `Palette`, `menus`, `layout`, `panels`, `theme`, `icons`, the
+  dialogs and the welcome, the `Status` line and `payload_kinds`, the drag kinds the Assets panel
+  offers and the viewport, the Hierarchy and the inspector accept. The root holds the program alone:
+  `root`, `Application` and the test root.
   - **`log_sink` is not `panels/log.zig`**, because a case-insensitive disk takes that for `Log.zig`.
 
 ## Built once (`editor/build.zig`)
@@ -123,11 +125,14 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   stops and starts it, since a game builds its quads when it starts.
 - **One build at a time**: Build, Run, Export, New project and Open project are off while one runs; a
   running game can always be stopped. Closing the editor interrupts both and waits.
+- **A project is a directory with a `build.zig` and a `project.zon`** (`Project.isProject`), asked
+  once wherever a directory is offered — the command line, the recent list, Open project — and by
+  `Project.read`.
 - **The projects opened last** are kept in `egg-9/projects.json` in the user's settings directory
-  (`project/RecentProjects.zig`, `layout.findSharedSettingsPath`); a project is remembered when it is
+  (`settings/RecentProjects.zig`, `layout.findSharedSettingsPath`); a project is remembered when it is
   opened. The scene a project reopens on is the newest recent scene inside its directory. The recent
-  list's rule — first, once, the oldest dropped — is written once (`ui/recent.zig`), for recent scenes
-  too.
+  list's rule — first, once, the oldest dropped — is written once (`settings/Recent.zig`), for recent
+  scenes too.
 - **A folder is typed** (`ui/ProjectDialog.zig`): ImGui has no file dialog, and a native one is a
   platform integration of its own.
 
@@ -268,11 +273,12 @@ stopped: what that means is the host's to decide.
   artifact the game loads.
 - **Which scene is the document's (`Document.scene_path`), not the build's.** The editor starts on the
   scene opened last, while its file is there, or the project's first scene (`project.zon`'s
-  `first_scene`), and opens any other: File → Open scene lists the registry's scenes, File → Recent the
-  project's among the last eight opened in any project (`Settings.findScenesIn`, `ui/Settings.zig`,
-  beside the layout), and a scene double-clicked in the Assets panel opens. Opening asks first while there are unsaved edits — the confirm dialog holds the path —
-  resets the history and the selection, which were about the old scene, keeps the painted maps, which
-  are the maps', and frames the view afresh. A file that cannot be read leaves everything as it was,
+  `first_scene`), and opens any other: File → Open scene lists the registry's scenes, File → Recent
+  the project's among the last eight opened in any project (`Settings.findScenesIn`,
+  `settings/Settings.zig`, beside the layout), and a scene double-clicked in the Assets panel opens.
+  Opening asks first while there are unsaved edits — the confirm dialog holds the path — resets the
+  history and the selection, which were about the old scene, keeps the painted maps, which are the
+  maps', and frames the view afresh. A file that cannot be read leaves everything as it was,
   the reason in the status line and the edits still unsaved. Not while the game plays.
 - **Saves are atomic** (`Document.writeAtomically`): the scene and every painted map are written to a
   temporary file beside the source, synced and renamed over it, so a crash or a full disk mid-save
@@ -330,9 +336,9 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
   scene lost — a revert, a cut, an undo of a paste.
 - **Copy, cut and paste carry a scene file (`document/clipboard.zig`)** — the selected entities and
   their descendants saved in the scene format, put on the system clipboard as text. So a copy survives
-  a trip through a text editor, pastes into a second editor of the same game, and is checked on the way
-  in by the parser that loads a level: text that is not a scene is refused with the parser's own error,
-  in the status bar. Not a private clipboard of `Entity` values, which would do none of that.
+  a trip through a text editor, pastes into another scene or another run of the editor, and is checked
+  on the way in by the parser that loads a level: text that is not a scene is refused with the
+  parser's own error, in the status bar. Not a private clipboard of `Entity` values, which would do none of that.
   - **Pasted entities are copies**: fresh uuids (`Scene.insertCopies`), with references among the
     pasted entities following them and references to anything else kept. Pasting twice gives two sets.
   - **Copies land beside their originals** (`Document.copy_offset`, half a unit right and down) and
@@ -523,7 +529,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   the answer back as the entity's own transform: only the parts the drag changed — position, turn or
   scale, compared in the world — so an untouched field keeps its exact value instead of a rounding from
   the world and back. A selected entity whose ancestor is selected is left to move with it
-  (`gizmo.movesWithAncestor`); moved as well, it would go twice as far.
+  (`Selection.containsAncestorOf`); moved as well, it would go twice as far.
 - **Only what the drag changes is written, and never z (`imgui.gizmo.apply`).** ImGuizmo hands back a
   whole matrix; decomposing it would round every field each frame and lose two things a matrix cannot
   hold — a flip, and turns past a circle. Those are ImGuizmo's conventions, so the write-back lives with
@@ -542,7 +548,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   alone. Turns snap to 15° and stretches to 0.25 through ImGuizmo, which counts those from the start, as
   a step of either means. Holding Ctrl or Cmd during a drag inverts the toggle.
 
-### The tile brush (`document/TileEdits.zig`)
+### The tile brush (`document/TileEdits.zig`, `scene_view/Brush.zig`)
 
 Paint in a tilemap's inspector panel, or B, and the left button paints the tile picked from its
 palette's thumbnails, the right button or Shift erases, the cell under the cursor outlined in the colour
@@ -711,7 +717,7 @@ middle button still pans. Painting is inside the map: it does not grow.
     saved by an editor with other panels knows nothing of a window added since, which would then float
     wherever ImGui put it; a new version starts from the default. Computed, so no new panel can forget
     to change it.
-- **Which panels are closed, and the scenes opened last, are remembered** (`ui/Settings.zig`,
+- **Which panels are closed, and the scenes opened last, are remembered** (`settings/Settings.zig`,
   `editor-settings.json` beside the layout file). Closed panels are listed by title, so a panel added
   later opens the first time. Written when one is closed or shown again, and when a scene is opened.
   The viewport is the scene and cannot be closed.

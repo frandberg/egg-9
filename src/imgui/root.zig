@@ -24,6 +24,8 @@ pub const gizmo = @import("gizmo/gizmo.zig");
 pub const Viewport = @import("widgets/Viewport.zig");
 /// Typed drag-and-drop values.
 pub const payload = @import("widgets/payload.zig");
+/// Zig text as the C strings ImGui takes.
+pub const c_string = @import("widgets/c_string.zig");
 
 /// `ImGuiDockNodeFlags_DockSpace`, the DockBuilder flag the bindings lack.
 pub const dockspace_node_flags = @import("gui/dock_flags.zig").dockspace_node_flags;
@@ -36,5 +38,6 @@ test {
     _ = @import("gizmo/gizmo.zig");
     _ = @import("widgets/Viewport.zig");
     _ = @import("widgets/payload.zig");
+    _ = @import("widgets/c_string.zig");
     _ = @import("gui/dock_flags.zig");
 }

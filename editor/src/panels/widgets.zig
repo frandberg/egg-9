@@ -15,6 +15,7 @@ const imgui = @import("imgui_integration");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const payload_kinds = @import("../ui/payload_kinds.zig");
 const TileEdits = @import("../document/TileEdits.zig");
+const Brush = @import("../scene_view/Brush.zig");
 const theme = @import("../ui/theme.zig");
 
 const ig = imgui.ig;
@@ -32,7 +33,7 @@ pub const Widgets = struct {
     /// What is typed into the sprite picker's filter, kept while it is open.
     filter: *[32:0]u8,
     /// The tile brush, which a tilemap's panel turns on and chooses the tile of.
-    brush: *TileEdits.Brush,
+    brush: *Brush,
     tile_edits: *const TileEdits,
     /// The atlas of the entity's sprite, which its animation is named in; `null` with no sprite.
     sprite_atlas: ?engine.asset.AtlasHandle = null,
@@ -90,9 +91,9 @@ pub const Widgets = struct {
 
         inspector.row("Sprite");
         const atlas = self.view(ref.atlas);
-        var name_text: [name_capacity + 1]u8 = undefined;
+        var name_text: [name_capacity:0]u8 = undefined;
         ig.beginDisabled(atlas == null);
-        if (ig.beginCombo("##sprite", zeroTerminated(&name_text, ref.name.text()), .{ .height_large = true })) {
+        if (ig.beginCombo("##sprite", imgui.c_string.terminate(&name_text, ref.name.text()), .{ .height_large = true })) {
             defer ig.endCombo();
             if (atlas) |loaded| changed = self.pickSprite(loaded, ref) or changed;
         }
@@ -113,16 +114,16 @@ pub const Widgets = struct {
         var changed = false;
         inspector.row("Animation");
         const atlas = if (self.sprite_atlas) |handle| self.view(handle) else null;
-        var name_text: [name_capacity + 1]u8 = undefined;
+        var name_text: [name_capacity:0]u8 = undefined;
         ig.beginDisabled(atlas == null);
-        if (ig.beginCombo("##animation", zeroTerminated(&name_text, value.name.text()), .{})) {
+        if (ig.beginCombo("##animation", imgui.c_string.terminate(&name_text, value.name.text()), .{})) {
             defer ig.endCombo();
             if (atlas) |loaded| for (loaded.layout.meta.frameTags, 0..) |tag, index| {
                 ig.pushIDInt(@intCast(index));
                 defer ig.popID();
-                var tag_text: [name_capacity + 1]u8 = undefined;
+                var tag_text: [name_capacity:0]u8 = undefined;
                 const selected = std.mem.eql(u8, tag.name, value.name.text());
-                if (ig.selectableEx(zeroTerminated(&tag_text, tag.name), selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
+                if (ig.selectableEx(imgui.c_string.terminate(&tag_text, tag.name), selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
                     value.name.set(tag.name) catch {};
                     changed = true;
                 }
@@ -159,9 +160,9 @@ pub const Widgets = struct {
             defer ig.popID();
             self.thumbnail(atlas, @intCast(index), size);
             ig.sameLine();
-            var text: [name_capacity + 1]u8 = undefined;
+            var text: [name_capacity:0]u8 = undefined;
             const selected = std.mem.eql(u8, frame.filename, ref.name.text());
-            if (ig.selectableEx(zeroTerminated(&text, frame.filename), selected, .{}, .{ .x = 0, .y = size }) and !selected) {
+            if (ig.selectableEx(imgui.c_string.terminate(&text, frame.filename), selected, .{}, .{ .x = 0, .y = size }) and !selected) {
                 ref.name.set(frame.filename) catch {};
                 changed = true;
             }
@@ -254,8 +255,8 @@ pub const Widgets = struct {
             draw_list.addRectFilled(origin, max, ig.getColorU32(if (ig.isItemHovered(.{})) .frame_bg_hovered else .frame_bg));
             if (atlas) |loaded| if (loaded.find(entry.sprite)) |index_in_atlas| self.gui.drawSprite(draw_list, loaded, index_in_atlas, origin, size);
             if (self.brush.tile == tile) draw_list.addRectEx(origin, max, theme.selection, 0, .{}, 2);
-            var name: [name_capacity + 1]u8 = undefined;
-            ig.setItemTooltip("%s%s%s", zeroTerminated(&name, entry.sprite).ptr, if (entry.solid) " — solid".ptr else "".ptr, if (entry.one_way) ", one-way".ptr else "".ptr);
+            var name: [name_capacity:0]u8 = undefined;
+            ig.setItemTooltip("%s%s%s", imgui.c_string.terminate(&name, entry.sprite).ptr, if (entry.solid) " — solid".ptr else "".ptr, if (entry.one_way) ", one-way".ptr else "".ptr);
         }
     }
 
@@ -285,12 +286,4 @@ fn dropSprite(ref: *engine.renderer2d.sprite.SpriteRef) bool {
 
 fn uuidText(buffer: *[37]u8, uuid: anytype) [:0]const u8 {
     return std.fmt.bufPrintSentinel(buffer, "{f}", .{uuid}, 0) catch unreachable;
-}
-
-/// `text` with a terminator, for ImGui; cut at the buffer, which every caller sizes to fit.
-fn zeroTerminated(buffer: []u8, text: []const u8) [:0]const u8 {
-    const len = @min(text.len, buffer.len - 1);
-    @memcpy(buffer[0..len], text[0..len]);
-    buffer[len] = 0;
-    return buffer[0..len :0];
 }

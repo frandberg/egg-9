@@ -332,9 +332,7 @@ fn refuseTagConflicts(self: *Document) !bool {
 }
 
 /// Replace the file at `path` with `data`, all or nothing: written to a temporary file beside it, synced,
-/// then renamed over it. Not a write into the file itself, which truncates it first: a crash, a full
-/// disk or a failed write mid-save would leave a level half written — the one file the editor exists to
-/// keep. A rename within a directory is atomic, so the old file is whole until the new one is.
+/// then renamed over it, so the old file is whole until the new one is (`editor/CLAUDE.md`, saves).
 pub fn writeAtomically(io: std.Io, path: []const u8, data: []const u8) !void {
     var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
     defer atomic.deinit(io);

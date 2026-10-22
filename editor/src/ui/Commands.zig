@@ -20,6 +20,7 @@ const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
 const icons = @import("icons.zig");
+const SceneView = @import("../scene_view/SceneView.zig");
 
 const ig = imgui.ig;
 
@@ -138,7 +139,7 @@ pub fn spec(id: Id) Spec {
         .scale_tool => .{ .label = "Scale", .icon = icons.scale, .chords = &.{.{ .key = .r }} },
         .local_axes => .{ .label = "Local", .icon = icons.local, .tooltip = "Move and turn along the entity's own axes rather than the world's" },
         .grid => .{ .label = "Grid", .icon = icons.grid, .chords = &.{.{ .key = .g }} },
-        .snap => .{ .label = "Snap", .icon = icons.snap, .tooltip = "Moves land on the grid, turns on 15 degrees, stretches on 0.25. Hold Ctrl or Cmd to do the opposite." },
+        .snap => .{ .label = "Snap", .icon = icons.snap, .tooltip = std.fmt.comptimePrint("Moves land on the grid, turns on {d} degrees, stretches on {d}. Hold Ctrl or Cmd to do the opposite.", .{ SceneView.rotate_snap, SceneView.scale_snap }) },
         .colliders => .{ .label = "Colliders", .icon = icons.colliders },
         .lighting => .{ .label = "Lighting", .icon = icons.lighting, .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
         .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .tooltip = "Paint the selected tilemap" },
@@ -150,8 +151,8 @@ pub fn spec(id: Id) Spec {
         .build_game => .{ .label = "Build", .icon = icons.build, .chords = &.{.{ .key = .b, .ctrl = true }}, .tooltip = "Build the game and its assets, as its install step does" },
         .run_game => .{ .label = "Run", .icon = icons.run, .chords = &.{.{ .key = .r, .ctrl = true }}, .tooltip = "Build the game, then run it as its own program" },
         .export_game => .{ .label = "Export...", .icon = icons.export_game, .tooltip = "Package the game to ship, into a folder" },
-        .new_project => .{ .label = "New project...", .icon = icons.new_project, .tooltip = "Make a project and open it in an editor of its own" },
-        .open_project => .{ .label = "Open project...", .icon = icons.open_project, .tooltip = "Edit another project: its editor is built and opened in this one's place" },
+        .new_project => .{ .label = "New project...", .icon = icons.new_project, .tooltip = "Make a project, build it and open it here" },
+        .open_project => .{ .label = "Open project...", .icon = icons.open_project, .tooltip = "Open another project here, built first if it never was" },
     };
 }
 
@@ -223,47 +224,13 @@ pub fn iconButton(self: *Commands, id: Id) void {
     var keys: [32]u8 = undefined;
     const command = spec(id);
     const chord: []const u8 = if (command.chords.len > 0) command.chords[0].format(&keys) else "";
-    const shown = (if (chord.len > 0)
-        std.fmt.bufPrintSentinel(&tooltip, "{s} ({s})", .{ state.label, chord }, 0)
+    const shown: [:0]const u8 = if (chord.len > 0)
+        std.fmt.bufPrintSentinel(&tooltip, "{s} ({s})", .{ state.label, chord }, 0) catch state.label
     else
-        std.fmt.bufPrintSentinel(&tooltip, "{s}", .{state.label}, 0)) catch state.label;
+        state.label;
     if (command.tooltip) |explained| {
         ig.setItemTooltip("%s\n%s", shown.ptr, explained.ptr);
     } else ig.setItemTooltip("%s", shown.ptr);
-}
-
-/// A button for `id`, drawn pressed while it is checked, its tooltip and key on hover. Pressed, it is
-/// asked.
-pub fn button(self: *Commands, id: Id) void {
-    const state = self.states.get(id);
-    const on = state.checked orelse false;
-    if (on) ig.pushStyleColorImVec4(.button, ig.getStyle().?.colors[@backingInt(ig.Col.button_active)]);
-    ig.beginDisabled(!state.enabled);
-    if (ig.button(state.label)) self.ask(id);
-    ig.endDisabled();
-    if (on) ig.popStyleColor();
-    self.hint(id);
-}
-
-/// A checkbox for a toggle `id`. Clicked, it is asked.
-pub fn checkbox(self: *Commands, id: Id) void {
-    const state = self.states.get(id);
-    var on = state.checked orelse false;
-    ig.beginDisabled(!state.enabled);
-    if (ig.checkbox(state.label, &on)) self.ask(id);
-    ig.endDisabled();
-    self.hint(id);
-}
-
-/// Its tooltip and key, under the last item while it is hovered.
-fn hint(self: *const Commands, id: Id) void {
-    _ = self;
-    const command = spec(id);
-    var keys: [32]u8 = undefined;
-    if (command.chords.len > 0) {
-        const chord = command.chords[0].format(&keys);
-        if (command.tooltip) |tooltip| ig.setItemTooltip("%s (%s)", tooltip.ptr, chord.ptr) else ig.setItemTooltip("%s", chord.ptr);
-    } else if (command.tooltip) |tooltip| ig.setItemTooltip("%s", tooltip.ptr);
 }
 
 /// Ask for every command whose key was pressed, under the two rules (above). Routed globally, so a key
@@ -425,22 +392,13 @@ test "every command's keys are told apart: no chord runs two commands" {
     };
 }
 
-/// `chord` formatted after the stack under it has been used for something else, as it is in a frame.
-fn formatAfterClobber(chord: Chord, buffer: []u8) []const u8 {
-    const name = keyName(chord.key);
-    var noise: [64]u8 = @splat('#');
-    std.mem.doNotOptimizeAway(&noise);
-    _ = name;
-    return chord.format(buffer);
-}
-
 test "a key shows as a menu writes it" {
     var buffer: [32]u8 = undefined;
     const ctrl = if (builtin.os.tag == .macos) "Cmd+" else "Ctrl+";
     try std.testing.expectEqualStrings(ctrl ++ "Shift+Z", (Chord{ .key = .z, .ctrl = true, .shift = true }).format(&buffer));
-    // Every letter, through a buffer written over between the name and its use.
-    try std.testing.expectEqualStrings(ctrl ++ "S", formatAfterClobber(.{ .key = .s, .ctrl = true }, &buffer));
-    try std.testing.expectEqualStrings("W", formatAfterClobber(.{ .key = .w }, &buffer));
+    // A letter capitalised, whatever ImGui calls it.
+    try std.testing.expectEqualStrings(ctrl ++ "S", (Chord{ .key = .s, .ctrl = true }).format(&buffer));
+    try std.testing.expectEqualStrings("W", (Chord{ .key = .w }).format(&buffer));
     try std.testing.expectEqualStrings("F5", (Chord{ .key = .f5 }).format(&buffer));
     try std.testing.expectEqualStrings("Del", (Chord{ .key = .delete }).format(&buffer));
 }

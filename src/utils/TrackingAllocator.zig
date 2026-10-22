@@ -22,11 +22,15 @@ live: std.AutoHashMapUnmanaged(usize, Allocation) = .empty,
 bytes: usize = 0,
 
 /// One allocation not yet freed.
-pub const Allocation = struct {
+const Allocation = struct {
     len: usize,
     alignment: Alignment,
-    /// The address its allocating call returns to — where in the code it was made.
-    return_address: usize,
+};
+
+/// How much is live: how many allocations, and how many bytes they hold.
+pub const Count = struct {
+    allocations: usize = 0,
+    bytes: usize = 0,
 };
 
 pub fn init(backing: Allocator, io: std.Io) TrackingAllocator {
@@ -51,7 +55,7 @@ pub fn allocator(self: *TrackingAllocator) Allocator {
 }
 
 /// How many allocations are live, and how many bytes they hold.
-pub fn count(self: *TrackingAllocator) struct { allocations: usize, bytes: usize } {
+pub fn count(self: *TrackingAllocator) Count {
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
     return .{ .allocations = self.live.count(), .bytes = self.bytes };
@@ -75,7 +79,7 @@ fn alloc(context: *anyopaque, len: usize, alignment: Alignment, return_address: 
     // Room for the entry first, so an allocation is never handed out untracked.
     self.live.ensureUnusedCapacity(self.backing, 1) catch return null;
     const memory = self.backing.rawAlloc(len, alignment, return_address) orelse return null;
-    self.live.putAssumeCapacityNoClobber(@intFromPtr(memory), .{ .len = len, .alignment = alignment, .return_address = return_address });
+    self.live.putAssumeCapacityNoClobber(@intFromPtr(memory), .{ .len = len, .alignment = alignment });
     self.bytes += len;
     return memory;
 }

@@ -1,6 +1,7 @@
 //! An `Assets` over another that answers some entries itself and passes the rest on: how the editor
 //! decides what it and the game it plays see — painted maps (`TileEdits`), the scene being edited
-//! (`play/ServedScene`) — without changing a loaded asset. Written once, for both.
+//! (`play/ServedScene`), scenes and prefabs from their sources (`SourceAssets`) — without changing a
+//! loaded asset.
 
 const std = @import("std");
 const engine = @import("egg-9");

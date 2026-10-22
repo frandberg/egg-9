@@ -1,17 +1,6 @@
-//! The Hierarchy panel: every entity as a tree of parents and children, by tag, and the selection.
-//!
-//! - **The tree is the scene's parents** (`Document.hierarchy`), each entity under its parent, siblings
-//!   in natural tag order (`crate_2` before `crate_10`), since a list position means nothing to the
-//!   game — what draws over what is depth. Each row says what the entity is by an icon, a prefab's
-//!   instances in their own colour.
-//! - **Selecting is a list's**: a click selects one, Ctrl (Cmd) toggles one, Shift the range over the
-//!   rows as shown. A pick in the viewport opens the rows above the picked one and scrolls to it.
-//! - **A drag moves entities under another**: rows dropped on a row become its children, on the empty
-//!   space below the rows, roots — each kept where it is on screen (`Document.reparent`). An asset
-//!   dropped on a row becomes a new child of it.
-//! - **Renaming retags** (double-click, or F2): the tag is the entity's name, and the constant code
-//!   finds it by.
-//! - **Its right-click menu is the commands'**, so it is enabled exactly as the menus are.
+//! The Hierarchy panel: every entity as a tree of parents and children, by tag — siblings in natural
+//! tag order — and the selection over its rows (`editor/CLAUDE.md`, the Hierarchy). A drag reparents,
+//! renaming retags, and its right-click menu is the commands'.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -53,8 +42,7 @@ pub fn deinit(self: *Hierarchy, allocator: std.mem.Allocator) void {
 pub fn beginRename(self: *Hierarchy, uuid: EntityUuid, document: *Document) void {
     self.renaming = uuid;
     self.rename_focus = true;
-    @memset(&self.rename_text, 0);
-    if (document.scene.get(uuid, .tag)) |tag| @memcpy(self.rename_text[0..tag.text().len], tag.text());
+    _ = imgui.c_string.terminate(&self.rename_text, if (document.scene.get(uuid, .tag)) |tag| tag.text() else "");
 }
 
 /// What the frame's rows were, for a range selection over them, and what was clicked among them.

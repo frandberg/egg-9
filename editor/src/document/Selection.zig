@@ -22,6 +22,16 @@ pub fn contains(self: *const Selection, uuid: EntityUuid) bool {
     return self.items.contains(uuid);
 }
 
+/// Whether an ancestor of `uuid` in `hierarchy` — its parent, its parent's parent, and so on — is
+/// selected: what carries it along when the selection moves.
+pub fn containsAncestorOf(self: *const Selection, hierarchy: *const engine.scene.Hierarchy, uuid: EntityUuid) bool {
+    var at = hierarchy.parent(uuid);
+    while (at) |ancestor| : (at = hierarchy.parent(ancestor)) {
+        if (self.contains(ancestor)) return true;
+    }
+    return false;
+}
+
 pub fn count(self: *const Selection) usize {
     return self.items.count();
 }
@@ -99,6 +109,25 @@ fn indexOf(order: []const EntityUuid, uuid: EntityUuid) ?usize {
 
 fn testUuid(n: u8) EntityUuid {
     return EntityUuid.fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
+}
+
+test "an entity whose parent, or its parent's parent, is selected has a selected ancestor" {
+    const allocator = std.testing.allocator;
+    var scene: engine.scene.Scene = .init(allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(1), .{});
+    try scene.put(testUuid(2), .{ .parent = testUuid(1) });
+    try scene.put(testUuid(3), .{ .parent = testUuid(2) });
+    try scene.put(testUuid(4), .{});
+    var placed = try engine.scene.Hierarchy.build(allocator, &scene, .fail);
+    defer placed.deinit();
+    var selection: Selection = .{};
+    defer selection.deinit(allocator);
+    try selection.setMany(allocator, &.{ testUuid(1), testUuid(3), testUuid(4) }, false);
+    try std.testing.expect(!selection.containsAncestorOf(&placed, testUuid(1)));
+    // Its grandparent is selected.
+    try std.testing.expect(selection.containsAncestorOf(&placed, testUuid(3)));
+    try std.testing.expect(!selection.containsAncestorOf(&placed, testUuid(4)));
 }
 
 test "a toggle takes out what was in and hands the primary on" {
