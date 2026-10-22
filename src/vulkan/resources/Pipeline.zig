@@ -11,34 +11,10 @@ layout: Gpu.PipelineLayout.Handle,
 
 const Pipeline = @This();
 
-pub const GraphicsDesc = struct {
-    layout: Gpu.PipelineLayout.Handle,
-    vertex_shader: Gpu.Pipeline.ShaderCode,
-    fragment_shader: Gpu.Pipeline.ShaderCode,
-    vertex_layout: Gpu.Pipeline.VertexLayout,
-    color_formats: []const Gpu.Format.Color,
-    depth_format: ?Gpu.Format.Depth = null,
-    depth_state: ?Gpu.Pipeline.DepthState = null,
-    blend: ?Gpu.Pipeline.BlendState = null,
-
-    pub fn fromGraphicsDesc(desc: Gpu.Pipeline.GraphicsDesc) GraphicsDesc {
-        return .{
-            .layout = desc.layout,
-            .vertex_shader = desc.vertex_shader,
-            .fragment_shader = desc.fragment_shader,
-            .vertex_layout = desc.vertex_layout,
-            .color_formats = desc.color_formats,
-            .depth_format = desc.depth_format,
-            .depth_state = desc.depth_state,
-            .blend = desc.blend,
-        };
-    }
-};
-
 pub fn createGraphics(
     allocator: std.mem.Allocator,
     device: vk.DeviceProxy,
-    desc: GraphicsDesc,
+    desc: Gpu.Pipeline.GraphicsDesc,
     vk_layout: vk.PipelineLayout,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) !Pipeline {

@@ -1,4 +1,4 @@
-pub const CommandBuffer = @import("CommandBuffer.zig");
+const CommandBuffer = @import("CommandBuffer.zig");
 
 const boundary = @import("../boundary/boundary.zig");
 

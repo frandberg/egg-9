@@ -9,7 +9,7 @@ timeline: Timeline,
 
 pub const TransferQueuePreference = enum { dedicated, graphics };
 
-pub const env_transfer_queue = "EGG9_TRANSFER_QUEUE";
+const env_transfer_queue = "EGG9_TRANSFER_QUEUE";
 
 /// Which queue family uploads are submitted on.
 ///
@@ -121,13 +121,8 @@ pub const SubmitDesc = struct {
     signal_binary: []const vk.Semaphore = &.{},
 };
 
-pub const Config = struct {
-    graphics: bool,
-    present: bool,
-    transfer: bool,
-};
-
-pub fn Queues(comptime cfg: Config) type {
+/// One queue per family the roles `cfg` names land on.
+pub fn Queues(comptime cfg: Roles) type {
     const max_queue_count = @as(usize, @intFromBool(cfg.graphics)) +
         @as(usize, @intFromBool(cfg.present)) +
         @as(usize, @intFromBool(cfg.transfer));
@@ -153,11 +148,6 @@ pub fn Queues(comptime cfg: Config) type {
         pub fn graphicsRef(self: *const Self) Ref {
             if (!cfg.graphics) @compileError("graphics queue role is not enabled");
             return self.queues[self.graphics_index].ref();
-        }
-
-        pub fn present(self: *Self) *Queue {
-            if (!cfg.present) @compileError("present queue role is not enabled");
-            return &self.queues[self.present_index];
         }
 
         pub fn presentRef(self: *const Self) Ref {
@@ -265,26 +255,17 @@ pub fn uniqueFamilyIndices(indices: FamilyIndices, required: Roles, allocator: s
 }
 
 pub fn getQueueHandles(
-    comptime cfg: Config,
+    comptime roles: Roles,
     device: Device,
     vk_allocator: ?*const vk.AllocationCallbacks,
     family_indices: FamilyIndices,
-    queue_roles: Roles,
-) !Queues(cfg) {
-    var queues: Queues(cfg) = .{};
+) !Queues(roles) {
+    var queues: Queues(roles) = .{};
     errdefer queues.deinit(device, vk_allocator);
 
-    if (cfg.graphics and queue_roles.graphics) {
-        try queues.addGraphics(device, vk_allocator, family_indices.graphics.?);
-    }
-
-    if (cfg.present and queue_roles.present) {
-        try queues.addPresent(device, vk_allocator, family_indices.present.?);
-    }
-
-    if (cfg.transfer and queue_roles.transfer) {
-        try queues.addTransfer(device, vk_allocator, family_indices.transfer.?);
-    }
+    if (roles.graphics) try queues.addGraphics(device, vk_allocator, family_indices.graphics.?);
+    if (roles.present) try queues.addPresent(device, vk_allocator, family_indices.present.?);
+    if (roles.transfer) try queues.addTransfer(device, vk_allocator, family_indices.transfer.?);
     return queues;
 }
 

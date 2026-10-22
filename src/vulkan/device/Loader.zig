@@ -28,13 +28,13 @@ getInstanceProcAddr: vk.PfnGetInstanceProcAddr,
 /// bundles only MoltenVK, so it is exactly that case — see `openVulkanLibrary`.
 has_loader: bool,
 
-pub const InstallMode = struct {
-    portable: bool,
-    dist: bool,
-};
+/// How the program is installed, which on macOS says where its Vulkan library is: `default` opens the
+/// one in `$VULKAN_SDK`, `portable` the loader bundled beside it, `dist` the bundled MoltenVK alone,
+/// with no loader. Elsewhere the system's loader, whatever the kind.
+pub const InstallationKind = enum { default, portable, dist };
 
-pub fn init(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !Loader {
-    var opened = try openVulkanLibrary(mode, allocator, sdk_root);
+pub fn init(kind: InstallationKind, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !Loader {
+    var opened = try openVulkanLibrary(kind, allocator, sdk_root);
     errdefer opened.lib.close();
 
     const getInstanceProcAddr = opened.lib.lookup(vk.PfnGetInstanceProcAddr, "vkGetInstanceProcAddr") orelse return error.LoaderFnNotFound;
@@ -51,24 +51,22 @@ const OpenedLibrary = struct {
     has_loader: bool,
 };
 
-fn openVulkanLibrary(mode: InstallMode, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !OpenedLibrary {
+fn openVulkanLibrary(kind: InstallationKind, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !OpenedLibrary {
     if (builtin.os.tag == .macos) {
-        // No system Vulkan here: the library comes from the SDK or out of the bundle.
-        if (!mode.portable) {
-            const root = sdk_root orelse return error.VulkanSdkNotSet;
-            const path = try std.fs.path.join(allocator, &.{ root, sdk_subdir, bare_lib_filename });
-            defer allocator.free(path);
-            return .{ .lib = try DynamicLibrary.open(allocator, path), .has_loader = true };
-        }
-
-        // `install.zig` bundles `libvulkan.1.dylib` and `libMoltenVK.dylib` together for a portable
-        // build and only `libMoltenVK.dylib` for a dist one, so the mode says which is there; no
-        // probing.
-        if (mode.dist) {
+        // No system Vulkan here: the library comes from the SDK or out of the bundle. `install.zig`
+        // bundles `libvulkan.1.dylib` and `libMoltenVK.dylib` together for a portable build and only
+        // `libMoltenVK.dylib` for a dist one, so the kind says which is there; no probing.
+        switch (kind) {
+            .default => {
+                const root = sdk_root orelse return error.VulkanSdkNotSet;
+                const path = try std.fs.path.join(allocator, &.{ root, sdk_subdir, bare_lib_filename });
+                defer allocator.free(path);
+                return .{ .lib = try DynamicLibrary.open(allocator, path), .has_loader = true };
+            },
+            .portable => return .{ .lib = try DynamicLibrary.open(allocator, "@rpath/" ++ bare_lib_filename), .has_loader = true },
             // MoltenVK is an ICD, not a loader: no layers, no portability enumeration.
-            return .{ .lib = try DynamicLibrary.open(allocator, "@rpath/" ++ moltenvk_filename), .has_loader = false };
+            .dist => return .{ .lib = try DynamicLibrary.open(allocator, "@rpath/" ++ moltenvk_filename), .has_loader = false },
         }
-        return .{ .lib = try DynamicLibrary.open(allocator, "@rpath/" ++ bare_lib_filename), .has_loader = true };
     }
 
     // Windows and Linux: the loader is a system component, opened by bare name so the OS search

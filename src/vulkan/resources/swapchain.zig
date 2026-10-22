@@ -330,27 +330,9 @@ pub fn Swapchain(comptime frames: u32) type {
                 core_handles.device.destroyImageView(created.view, core_handles.vk_allocator);
             };
             for (images[0..actual_image_count], 0..) |image, i| {
-                const view_create_info: vk.ImageViewCreateInfo = .{
-                    .image = image,
-                    .view_type = .@"2d",
-                    .format = surface_format.format,
-                    .components = .{
-                        .r = .identity,
-                        .g = .identity,
-                        .b = .identity,
-                        .a = .identity,
-                    },
-                    .subresource_range = .{
-                        .aspect_mask = .{ .color = true },
-                        .base_mip_level = 0,
-                        .level_count = 1,
-                        .base_array_layer = 0,
-                        .layer_count = 1,
-                    },
-                };
                 attachments[i] = .{
                     .handle = image,
-                    .view = try core_handles.device.createImageView(&view_create_info, core_handles.vk_allocator),
+                    .view = try Image.createView(core_handles, image, surface_format.format, 1),
                     .format = surface_format.format,
                     .size = .{ .width = extent.width, .height = extent.height },
                     .last_usage = .undefined,

@@ -86,12 +86,10 @@ pub fn Slots(comptime frames: u32) type {
 
         const Self = @This();
 
-        pub const Kind = enum { static, dynamic };
-
         pub fn create(
             core_handles: *const device.Handles,
             create_info: *const CreateInfo,
-            kind: Kind,
+            kind: std.meta.Tag(Self),
         ) !Self {
             switch (kind) {
                 .static => return .{ .static = try Buffer.create(core_handles, create_info) },

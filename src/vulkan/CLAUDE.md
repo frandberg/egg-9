@@ -54,8 +54,9 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     Writing `comptime max_frames_in_flight: u32 = 3` would pin it to the default and no app could
     choose 1, 2 or 4, which is the whole point of the field. Do not "tidy" the keyword in.
   - Parameterized on `comptime frames: u32`, not on `VulkanConfig`: one number is all any of them
-    needs, and it matches `Queue.Queues(comptime cfg: Queue.Config)` taking a subsystem-local
-    config translated by `queueConfig`. Seven types carry it —
+    needs, and it matches `Queue.Queues(comptime roles: Queue.Roles)` taking only the roles
+    `queueRoles` reads off the config — the same roles device selection requires. Seven types carry
+    it —
     `Buffer.Slots`, `PerFrameCommandPool`, `OffscreenTarget`, `Swapchain`,
     `ResourceManager`, `RenderContext` and `RenderPass`. The last three are generic only because they
     *hold* the others — `RenderPass` purely for its `*const ResourceManager` field. `FrameContext`

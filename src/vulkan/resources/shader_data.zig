@@ -116,7 +116,7 @@ pub const SetPool = struct {
     pub fn allocate(self: *SetPool, core_handles: *const device.Handles, layout: *const Layout, cost: Gpu.ShaderData.SetPoolCapacity) !vk.DescriptorSet {
         if (!hasCapacity(self.capacity, self.used, cost)) return error.ShaderDataSetPoolFull;
         const set = try allocateDescriptorSet(core_handles, self.pool, layout.handle);
-        self.used.add(cost);
+        addCost(&self.used, cost);
         return set;
     }
 
@@ -128,7 +128,7 @@ pub const SetPool = struct {
             log.err("freeing a descriptor set failed: {t}", .{err});
             return;
         };
-        self.used.sub(cost);
+        subtractCost(&self.used, cost);
     }
 };
 
@@ -146,11 +146,29 @@ pub fn layoutCost(layout: *const Layout) Gpu.ShaderData.SetPoolCapacity {
     return cost;
 }
 
-fn hasCapacity(capacity: Gpu.ShaderData.SetPoolCapacity, used: Gpu.ShaderData.SetPoolCapacity, cost: Gpu.ShaderData.SetPoolCapacity) bool {
+const Capacity = Gpu.ShaderData.SetPoolCapacity;
+
+fn hasCapacity(capacity: Capacity, used: Capacity, cost: Capacity) bool {
     var remaining = capacity;
-    if (!remaining.contains(used)) return false;
-    remaining.sub(used);
-    return remaining.contains(cost);
+    if (!contains(remaining, used)) return false;
+    subtractCost(&remaining, used);
+    return contains(remaining, cost);
+}
+
+/// Whether `capacity` has room for `cost` in every kind.
+fn contains(capacity: Capacity, cost: Capacity) bool {
+    inline for (@typeInfo(Capacity).@"struct".field_names) |name| {
+        if (@field(capacity, name) < @field(cost, name)) return false;
+    }
+    return true;
+}
+
+fn addCost(total: *Capacity, cost: Capacity) void {
+    inline for (@typeInfo(Capacity).@"struct".field_names) |name| @field(total, name) += @field(cost, name);
+}
+
+fn subtractCost(total: *Capacity, cost: Capacity) void {
+    inline for (@typeInfo(Capacity).@"struct".field_names) |name| @field(total, name) -= @field(cost, name);
 }
 
 fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const device.Handles, capacity: Gpu.ShaderData.SetPoolCapacity, flags: vk.DescriptorPoolCreateFlags) !vk.DescriptorPool {

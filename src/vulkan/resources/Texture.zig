@@ -5,7 +5,6 @@ const device = @import("../device/device.zig");
 const vk_format = @import("format.zig");
 const Image = @import("Image.zig");
 const vma = @import("vma");
-const memory_usage = @import("memory_usage.zig");
 
 const Gpu = core.Gpu;
 const Texture = @This();
@@ -42,50 +41,14 @@ pub fn create(core_handles: *const device.Handles, desc: Gpu.Texture.Desc) !Text
         .initial_layout = .undefined,
     };
 
-    const result = try core_handles.memory_allocator.createImage(
-        &create_info,
-        memory_usage.allocationInfo(.device_local),
-    );
-    errdefer core_handles.memory_allocator.destroyImage(result.image, result.allocation);
-    const handle = result.image;
-
-    const view_create_info = vk.ImageViewCreateInfo{
-        .image = handle,
-        .view_type = .@"2d",
-        .format = format,
-        .components = .{
-            .r = .identity,
-            .g = .identity,
-            .b = .identity,
-            .a = .identity,
-        },
-        .subresource_range = .{
-            .aspect_mask = .{ .color = true },
-            .base_mip_level = 0,
-            .level_count = desc.mip_levels,
-            .base_array_layer = 0,
-            .layer_count = 1,
-        },
-    };
-
-    const view = try core_handles.device.createImageView(&view_create_info, core_handles.vk_allocator);
-    errdefer core_handles.device.destroyImageView(view, core_handles.vk_allocator);
-
+    const created = try Image.createAllocated(core_handles, &create_info);
     return .{
-        .image = .{
-            .handle = handle,
-            .view = view,
-            .format = format,
-            .size = desc.size,
-            .mip_levels = desc.mip_levels,
-            .last_usage = .undefined,
-        },
-        .allocation = result.allocation,
+        .image = created.image,
+        .allocation = created.allocation,
         .format = desc.format,
     };
 }
 
 pub fn destroy(self: *const Texture, core_handles: *const device.Handles) void {
-    core_handles.device.destroyImageView(self.image.view, core_handles.vk_allocator);
-    core_handles.memory_allocator.destroyImage(self.image.handle, self.allocation);
+    self.image.destroyAllocated(core_handles, self.allocation);
 }

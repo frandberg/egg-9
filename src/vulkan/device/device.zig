@@ -83,7 +83,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
         physical_device: vk.PhysicalDevice,
         device: Device,
         memory_allocator: vma.Allocator,
-        queues: Queue.Queues(queueConfig(gpu_config)),
+        queues: Queue.Queues(queueRoles(gpu_config)),
         /// Queried once, in `init`: the device's limits cannot change.
         device_limits: Limits,
 
@@ -171,7 +171,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             errdefer device.destroyDevice(vk_allocator);
             log.info("Logical device created", .{});
 
-            var queues = try Queue.getQueueHandles(queueConfig(gpu_config), device, vk_allocator, device_info.queue_family_indices, requirements.queue_roles);
+            var queues = try Queue.getQueueHandles(queueRoles(gpu_config), device, vk_allocator, device_info.queue_family_indices);
             errdefer queues.deinit(device, vk_allocator);
 
             log.info("queue families: graphics={}, transfer={} ({s})", .{
@@ -253,11 +253,6 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             return self.queues.graphics();
         }
 
-        pub fn presentQueue(self: *VulkanCore) ?*Queue {
-            if (!gpu_config.presentation) return null;
-            return self.queues.present();
-        }
-
         pub fn transferQueue(self: *VulkanCore) *Queue {
             return self.queues.transfer();
         }
@@ -307,12 +302,14 @@ fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice) Limits {
     };
 }
 
-fn queueConfig(comptime gpu_config: GpuConfig) Queue.Config {
+/// The queue roles `gpu_config` needs: what device selection requires and what `Queues` holds.
+fn queueRoles(gpu_config: GpuConfig) Queue.Roles {
     return .{
         .graphics = true,
         .present = gpu_config.presentation,
-        // Always requested. Where no dedicated family exists it resolves to the graphics family,
-        // and uploads still submit on their own schedule — just without the parallelism.
+        // Always: every device has a transfer-capable family, so this rules none out. Where no
+        // dedicated family exists it resolves to the graphics family, and uploads still submit on
+        // their own schedule — just without the parallelism.
         .transfer = true,
     };
 }
@@ -376,13 +373,7 @@ fn createInstance(
 
 fn requirementsFromConfig(gpu_config: GpuConfig) DeviceRequirements {
     return .{
-        .queue_roles = .{
-            .graphics = true,
-            .present = gpu_config.presentation,
-            // Every Vulkan device has at least one transfer-capable family, so this never rules a
-            // device out; it decides which family uploads land on.
-            .transfer = true,
-        },
+        .queue_roles = queueRoles(gpu_config),
         .features = .{
             .dynamic_rendering = gpu_config.rendering,
             .synchronization_2 = true,

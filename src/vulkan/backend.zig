@@ -248,6 +248,26 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return &self.render_ctx;
         }
 
+        /// Destroy what `handle` names once no unsubmitted upload can copy into it: an open batch is
+        /// submitted first, and the destroy's device-idle wait covers the copy. A batch that cannot be
+        /// submitted leaks the resource rather than racing the copy.
+        fn destroyAfterUploads(
+            self: *VulkanBackend,
+            handle: anytype,
+            comptime destroy: fn (*ResourceManager(frames), @TypeOf(handle)) void,
+        ) void {
+            self.lockUploads();
+            defer self.unlockUploads();
+
+            if (self.transfer_ctx.hasPendingBatch()) {
+                self.transfer_ctx.submit(self.core.transferQueue()) catch |err| {
+                    log.err("could not submit pending uploads before destroying {f}: {t}; leaking it rather than racing the copy", .{ handle, err });
+                    return;
+                };
+            }
+            destroy(&self.resource_manager, handle);
+        }
+
         fn lockUploads(self: *VulkanBackend) void {
             while (!self.upload_lock.tryLock()) {
                 std.atomic.spinLoopHint();
@@ -319,19 +339,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn destroyBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.lockUploads();
-            defer self.unlockUploads();
-
-            // An unsubmitted batch may hold a copy into this buffer, and the destroy must not race it. A
-            // caller can reach this legitimately — stage an upload, fail, unwind — so it is handled,
-            // not asserted: submit the batch, and the device-idle wait inside the destroy covers it.
-            if (self.transfer_ctx.hasPendingBatch()) {
-                self.transfer_ctx.submit(self.core.transferQueue()) catch |err| {
-                    log.err("could not submit pending uploads before destroying buffer {f}: {t}; leaking it rather than racing the copy", .{ buffer_handle, err });
-                    return;
-                };
-            }
-            self.resource_manager.destroyBuffer(buffer_handle);
+            self.destroyAfterUploads(buffer_handle, ResourceManager(frames).destroyBuffer);
         }
 
         fn createReadbackBuffer(ctx: *anyopaque, size: usize) anyerror!Gpu.Buffer.Handle {
@@ -384,19 +392,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn destroyTexture(ctx: *anyopaque, texture_handle: Gpu.Texture.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.lockUploads();
-            defer self.unlockUploads();
-
-            // An unsubmitted batch may hold a copy into this texture, and the destroy must not race it. A
-            // caller can reach this legitimately — stage an upload, fail, unwind — so it is handled,
-            // not asserted: submit the batch, and the device-idle wait inside the destroy covers it.
-            if (self.transfer_ctx.hasPendingBatch()) {
-                self.transfer_ctx.submit(self.core.transferQueue()) catch |err| {
-                    log.err("could not submit pending uploads before destroying texture {f}: {t}; leaking it rather than racing the copy", .{ texture_handle, err });
-                    return;
-                };
-            }
-            self.resource_manager.destroyTexture(texture_handle);
+            self.destroyAfterUploads(texture_handle, ResourceManager(frames).destroyTexture);
         }
 
         fn createSampler(ctx: *anyopaque, desc: Gpu.Sampler.Desc) anyerror!Gpu.Sampler.Handle {

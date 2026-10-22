@@ -1,6 +1,9 @@
 const vk = @import("vulkan");
+const vma = @import("vma");
 const math = @import("math");
+const device = @import("../device/device.zig");
 const vk_format = @import("format.zig");
+const memory_usage = @import("memory_usage.zig");
 
 handle: vk.Image,
 view: vk.ImageView,
@@ -30,6 +33,52 @@ pub const Usage = enum {
 
     present,
 };
+
+/// An image of device-local memory from VMA, described by `create_info`, with a view of all its
+/// levels: a texture, or one slot of an offscreen target. Destroyed with `destroyAllocated`.
+pub fn createAllocated(core_handles: *const device.Handles, create_info: *const vk.ImageCreateInfo) !Allocated {
+    const result = try core_handles.memory_allocator.createImage(create_info, memory_usage.allocationInfo(.device_local));
+    errdefer core_handles.memory_allocator.destroyImage(result.image, result.allocation);
+
+    return .{
+        .image = .{
+            .handle = result.image,
+            .view = try createView(core_handles, result.image, create_info.format, create_info.mip_levels),
+            .format = create_info.format,
+            .size = .{ .width = create_info.extent.width, .height = create_info.extent.height },
+            .mip_levels = create_info.mip_levels,
+            .last_usage = .undefined,
+        },
+        .allocation = result.allocation,
+    };
+}
+
+pub const Allocated = struct {
+    image: Image,
+    allocation: vma.Allocation,
+};
+
+pub fn destroyAllocated(self: *const Image, core_handles: *const device.Handles, allocation: vma.Allocation) void {
+    core_handles.device.destroyImageView(self.view, core_handles.vk_allocator);
+    core_handles.memory_allocator.destroyImage(self.handle, allocation);
+}
+
+/// A 2D view of `levels` levels of `handle`, of every aspect `format` has.
+pub fn createView(core_handles: *const device.Handles, handle: vk.Image, format: vk.Format, levels: u32) !vk.ImageView {
+    return core_handles.device.createImageView(&.{
+        .image = handle,
+        .view_type = .@"2d",
+        .format = format,
+        .components = .{ .r = .identity, .g = .identity, .b = .identity, .a = .identity },
+        .subresource_range = .{
+            .aspect_mask = vk_format.aspectMask(format),
+            .base_mip_level = 0,
+            .level_count = levels,
+            .base_array_layer = 0,
+            .layer_count = 1,
+        },
+    }, core_handles.vk_allocator);
+}
 
 /// The frame recording is submitted: what it recorded will run.
 pub fn commitUsage(self: *Image) void {

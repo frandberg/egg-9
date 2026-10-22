@@ -16,14 +16,15 @@ pub const Bootstrap = union(config.GpuApi) {
         allocator: std.mem.Allocator,
         environ: *std.process.Environ.Map,
     ) !Bootstrap {
-        const install_mode = vulkan.Loader.InstallMode{
-            .portable = install_options.portable,
-            .dist = install_options.dist,
+        const installation: vulkan.Loader.InstallationKind = switch (install_options.kind) {
+            .default => .default,
+            .portable => .portable,
+            .dist => .dist,
         };
         const sdk_root = environ.get("VULKAN_SDK");
 
         return switch (api) {
-            .vulkan => .{ .vulkan = try vulkan.Loader.init(install_mode, allocator, sdk_root) },
+            .vulkan => .{ .vulkan = try vulkan.Loader.init(installation, allocator, sdk_root) },
         };
     }
 

@@ -852,7 +852,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             layout.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
         }
 
-        fn createBuffer(self: *Self, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo, kind: Buffer.Slots(frames).Kind) !void {
+        fn createBuffer(self: *Self, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo, kind: std.meta.Tag(Buffer.Slots(frames))) !void {
             if (self.buffers.contains(buffer_handle)) return error.BufferAlreadyExists;
 
             // Host-visible buffers come back from VMA already mapped, so there is nothing to map here.
@@ -967,8 +967,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             if (self.pipelines.contains(pipeline_handle)) return error.PipelineAlreadyExists;
 
             const layout = self.getPipelineLayout(desc.layout) orelse return error.PipelineLayoutNotFound;
-            const pipeline_desc = Pipeline.GraphicsDesc.fromGraphicsDesc(desc);
-            const pipeline = try Pipeline.createGraphics(self.allocator, self.core_handles.device, pipeline_desc, layout.handle, self.core_handles.vk_allocator);
+            const pipeline = try Pipeline.createGraphics(self.allocator, self.core_handles.device, desc, layout.handle, self.core_handles.vk_allocator);
             errdefer pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator);
 
             try self.pipelines.put(self.allocator, pipeline_handle, pipeline);

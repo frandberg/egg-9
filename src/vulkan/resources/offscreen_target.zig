@@ -6,7 +6,6 @@ const device = @import("../device/device.zig");
 const vk_format = @import("format.zig");
 const Image = @import("Image.zig");
 const vma = @import("vma");
-const memory_usage = @import("memory_usage.zig");
 const utils = @import("utils");
 
 const Gpu = core.Gpu;
@@ -47,18 +46,16 @@ pub fn OffscreenTarget(comptime frames: u32) type {
             }
 
             const format = vk_format.attachmentToVulkan(desc.format);
-            const aspect_mask = vk_format.attachmentAspectMask(desc.format);
 
             var images: [frames]Image = undefined;
             var allocations: [frames]vma.Allocation = undefined;
             var initialized: u32 = 0;
             errdefer for (images[0..initialized], allocations[0..initialized]) |image, allocation| {
-                core_handles.device.destroyImageView(image.view, core_handles.vk_allocator);
-                core_handles.memory_allocator.destroyImage(image.handle, allocation);
+                image.destroyAllocated(core_handles, allocation);
             };
 
             while (initialized < frames) : (initialized += 1) {
-                const created = try createImage(core_handles, desc, format, aspect_mask);
+                const created = try createImage(core_handles, desc, format);
                 images[initialized] = created.image;
                 allocations[initialized] = created.allocation;
             }
@@ -74,10 +71,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
         }
 
         pub fn destroy(self: *const Self, core_handles: *const device.Handles) void {
-            for (self.images, self.allocations) |image, allocation| {
-                core_handles.device.destroyImageView(image.view, core_handles.vk_allocator);
-                core_handles.memory_allocator.destroyImage(image.handle, allocation);
-            }
+            for (&self.images, self.allocations) |*image, allocation| image.destroyAllocated(core_handles, allocation);
         }
 
         /// The image this target uses for the frame occupying slot `frame_index`.
@@ -100,17 +94,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
     };
 }
 
-const CreatedImage = struct {
-    image: Image,
-    allocation: vma.Allocation,
-};
-
-fn createImage(
-    core_handles: *const device.Handles,
-    desc: Gpu.OffscreenTarget.Desc,
-    format: vk.Format,
-    aspect_mask: vk.ImageAspectFlags,
-) !CreatedImage {
+fn createImage(core_handles: *const device.Handles, desc: Gpu.OffscreenTarget.Desc, format: vk.Format) !Image.Allocated {
     var usage: vk.ImageUsageFlags = switch (desc.format) {
         .color => .{ .color_attachment = true },
         .depth => .{ .depth_stencil_attachment = true },
@@ -119,7 +103,7 @@ fn createImage(
     if (desc.sampled) usage.sampled = true;
     if (desc.readable) usage.transfer_src = true;
 
-    const create_info = vk.ImageCreateInfo{
+    return Image.createAllocated(core_handles, &.{
         .image_type = .@"2d",
         .format = format,
         .extent = .{ .width = desc.size.width, .height = desc.size.height, .depth = 1 },
@@ -130,40 +114,5 @@ fn createImage(
         .usage = usage,
         .sharing_mode = .exclusive,
         .initial_layout = .undefined,
-    };
-
-    const result = try core_handles.memory_allocator.createImage(
-        &create_info,
-        memory_usage.allocationInfo(.device_local),
-    );
-    errdefer core_handles.memory_allocator.destroyImage(result.image, result.allocation);
-    const handle = result.image;
-
-    const view_create_info = vk.ImageViewCreateInfo{
-        .image = handle,
-        .view_type = .@"2d",
-        .format = format,
-        .components = .{ .r = .identity, .g = .identity, .b = .identity, .a = .identity },
-        .subresource_range = .{
-            .aspect_mask = aspect_mask,
-            .base_mip_level = 0,
-            .level_count = 1,
-            .base_array_layer = 0,
-            .layer_count = 1,
-        },
-    };
-
-    const view = try core_handles.device.createImageView(&view_create_info, core_handles.vk_allocator);
-    errdefer core_handles.device.destroyImageView(view, core_handles.vk_allocator);
-
-    return .{
-        .image = .{
-            .handle = handle,
-            .view = view,
-            .format = format,
-            .size = desc.size,
-            .last_usage = .undefined,
-        },
-        .allocation = result.allocation,
-    };
+    });
 }

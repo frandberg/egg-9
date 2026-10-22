@@ -34,6 +34,7 @@ pub const Error = Gpu.Context.Error || error{
     ShaderConstantsNotCovered,
     BufferIsNotHostVisible,
     PipelineNotFound,
+    SetZeroIsTheGlobalTables,
 };
 
 ctx: *anyopaque,

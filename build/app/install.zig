@@ -82,8 +82,7 @@ pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
 /// by any other step — a test, a consumer's own run step — must already have it.
 pub fn addInstallOptions(info: InstallInfo) void {
     const install_options = info.b.addOptions();
-    install_options.addOption(bool, "portable", info.kind != .default);
-    install_options.addOption(bool, "dist", info.kind == .dist);
+    install_options.addOption(InstallationKind, "kind", info.kind);
     // Resolved against the executable's own directory at startup (`runtime/asset_manager/install_root.zig:rootPath`),
     // so the layout is defined only here and a copied install still finds its assets. Not an absolute
     // path, which would point into this machine's build cache.

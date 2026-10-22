@@ -52,33 +52,6 @@ pub const SetPoolCapacity = struct {
     textures: u32 = 0,
     samplers: u32 = 0,
     texture_samplers: u32 = 0,
-
-    pub fn contains(self: SetPoolCapacity, cost: SetPoolCapacity) bool {
-        return self.sets >= cost.sets and
-            self.uniform_buffers >= cost.uniform_buffers and
-            self.storage_buffers >= cost.storage_buffers and
-            self.textures >= cost.textures and
-            self.samplers >= cost.samplers and
-            self.texture_samplers >= cost.texture_samplers;
-    }
-
-    pub fn add(self: *SetPoolCapacity, cost: SetPoolCapacity) void {
-        self.sets += cost.sets;
-        self.uniform_buffers += cost.uniform_buffers;
-        self.storage_buffers += cost.storage_buffers;
-        self.textures += cost.textures;
-        self.samplers += cost.samplers;
-        self.texture_samplers += cost.texture_samplers;
-    }
-
-    pub fn sub(self: *SetPoolCapacity, cost: SetPoolCapacity) void {
-        self.sets -= cost.sets;
-        self.uniform_buffers -= cost.uniform_buffers;
-        self.storage_buffers -= cost.storage_buffers;
-        self.textures -= cost.textures;
-        self.samplers -= cost.samplers;
-        self.texture_samplers -= cost.texture_samplers;
-    }
 };
 
 pub const SetPoolDesc = struct {
