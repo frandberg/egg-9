@@ -15,7 +15,8 @@ there is to learn here.
 ## What's in it
 
 - **Rendering** — depth-sorted sprites with per-quad filtering, view culling and growing capacity;
-  tiled parallax backgrounds; tilemaps; lines; a screen layer for HUDs in the output's pixels;
+  tiled parallax backgrounds; tilemaps; lines; rectangles and circles, filled or outlined, their
+  edges smooth at any size; a screen layer for HUDs in the output's pixels;
   sprite animation from Aseprite frame tags.
 - **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
   and Reinhard or ACES tonemapping. Off by default, and exact when off.
@@ -24,7 +25,7 @@ there is to learn here.
 - **Physics** — circles and boxes, sort-and-sweep and SAT, a sequential-impulse solver with
   sub-steps and speculative contacts, sensors, one-way platforms, a `moveAndSlide` character
   controller, rays and shape casts, and a debug view.
-- **Scenes** — entities as components (transform, sprite, body, tilemap, text, light…) saved as
+- **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light…) saved as
   readable JSON; tags that name entities for your code, checked at build time; prefabs with
   per-component overrides; parents.
 - **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs and fonts, built

@@ -683,11 +683,11 @@ live`).
   of textures and samplers, mip chains, readback.
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — tiled parallax background
   layers, then immediate-mode depth-sorted sprites (per-quad filter and `sort_order`, view culling,
-  growing capacity, solid quads, lines, distance-field quads), into scene images it owns, blitted to
-  whatever output it is handed, then a screen layer over it in the output's pixels (a HUD). Sprites
-  animate by their atlas's Aseprite frame tags (a
-  `SpriteAnimation` component, a `Playback` clock). Cameras in `camera/`: `Orthographic`, `PanZoom`,
-  `Follow`.
+  growing capacity, solid quads, lines, distance-field quads, quads cut to an ellipse), into scene
+  images it owns, blitted to whatever output it is handed, then a screen layer over it in the output's
+  pixels (a HUD). Sprites animate by their atlas's Aseprite frame tags (a `SpriteAnimation`
+  component, a `Playback` clock); plain shapes — a rectangle or a circle, filled or outlined — are a
+  `Shape` component. Cameras in `camera/`: `Orthographic`, `PanZoom`, `Follow`.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
   exposure, a Reinhard or ACES tonemap, bloom — and point `Light`s added into a light image the scene
   is multiplied by; unlit quads kept at their colour by a mask; normal-mapped sprites, an atlas's
