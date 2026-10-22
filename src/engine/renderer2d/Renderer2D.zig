@@ -171,17 +171,15 @@ pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) !void {
 /// Anything recorded into `frame` after this lands on top — command buffers are submitted in the
 /// order they were vended — which is how an overlay (a debug UI) draws to the same output.
 ///
-/// An output with no area (a minimised window) draws nothing, and the recorded draws are dropped
-/// with the frame as they would have been after drawing.
+/// What was recorded is dropped on every path, as after drawing: an output with no area (a
+/// minimised window) draws nothing, and a frame that fails leaves nothing for the next.
 pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: rendering.RenderTarget) !void {
+    // A pass that rendered has forgotten its draws already; one that never ran would keep them, and
+    // the next frame would draw them again beside its own.
+    defer self.discard();
+
     const size = try output.getSize(self.gpu);
-    if (size.width == 0 or size.height == 0) {
-        self.background.discard();
-        self.sprites.discard();
-        self.screen.discard();
-        self.lights.discard();
-        return;
-    }
+    if (size.width == 0 or size.height == 0) return;
     const scene = try self.fitScene(size);
 
     // Each records its own command buffer, and the order is the dependency: the sprites composite
@@ -201,10 +199,7 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         const image = try self.fitLightImage(size);
         try self.lights.render(frame, camera, image, scene.normals, size, ambient);
         break :lit image;
-    } else unlit: {
-        self.lights.discard();
-        break :unlit null;
-    };
+    } else null;
     // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.
     const bloom: ?PostPass.Bloom = if (self.environment.bloom) |settings| .{
         .image = try self.bloom.render(frame, scene, light, settings.threshold),
@@ -222,6 +217,14 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         // An sRGB output encodes on write, as the post pass relies on; any other must be encoded here.
         .encode_srgb = !output_format.isSrgb(),
     });
+}
+
+/// Drops what every pass has recorded.
+fn discard(self: *Renderer2D) void {
+    self.background.discard();
+    self.sprites.discard();
+    self.lights.discard();
+    self.screen.discard();
 }
 
 const LightImage = struct {

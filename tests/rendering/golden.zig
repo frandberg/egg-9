@@ -360,6 +360,35 @@ test "a screen quad lands on the output's pixels whatever the camera does, encod
     }
 }
 
+test "a frame that fails draws nothing it recorded in the next" {
+    // A screen quad recorded, then a `render` onto a depth output, which fails at the output's format
+    // — after the world's passes ran, before the screen layer's. The next frame records nothing, so
+    // where the quad was is the clear, (89, 89, 89); the tint's (152, 109, 92) there is a failed
+    // frame's draw surviving into the next.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
+    var renderer = try engine.renderer2d.Renderer2D.init(std.testing.allocator, gpu, .{});
+    defer renderer.deinit();
+    try renderer.drawScreen(.{ .transform = quad(6, 6, 0, 4), .texture = null, .tint = .{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 } });
+
+    const depth_output = try gpu.createOffscreenTarget(.{ .size = filter_size, .format = .{ .depth = .d32_sfloat } });
+    defer gpu.destroyOffscreenTarget(depth_output);
+    {
+        const frame = try backend.beginRendering();
+        errdefer vulkan.testing.abandonFrame(backend);
+        try std.testing.expectError(error.UnsupportedRenderTargetFormat, renderer.render(frame, camera, .{ .offscreen = depth_output }));
+    }
+    try backend.endRendering();
+    try backend.submit();
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, camera, &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 4, .row = 11, .rgba = .{ 89, 89, 89, 255 }, .what = "where the failed frame's screen quad was" },
+    });
+}
+
 test "the environment's exposure and tonemap shape what reaches the output, and their defaults nothing" {
     // A white quad over the 0.1 clear, through each setting. By hand, then encoded:
     // - Reinhard, x / (1 + x): the quad 0.5 → 188, the clear 0.1 / 1.1 = 0.0909 → 85;

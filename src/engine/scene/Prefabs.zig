@@ -2,7 +2,7 @@
 //! entity: what `scene.resolveInstances` makes instances whole from, whether it runs once at load or
 //! every frame over a scene being edited.
 //!
-//! **A failure is kept too**, as the error it was, and logged once — at the first ask, with where in
+//! **A failure is kept too** — the prefab's own, not running out of memory — as the error it was, and logged once — at the first ask, with where in
 //! the file it failed. Whoever asks again gets the same error without the file being read again, so a
 //! scene redrawn every frame does not repeat the failure every frame.
 
@@ -32,13 +32,20 @@ pub fn deinit(self: *Prefabs) void {
 }
 
 /// The prefab `handle`'s one entity, loaded the first time it is asked for. A prefab that cannot be
-/// loaded or parsed fails with its error every time, and is logged the first.
+/// loaded or parsed fails with its error every time, and is logged the first. Running out of memory
+/// says nothing of the prefab, so it is not kept: the next `get` loads it again.
 pub fn get(self: *Prefabs, handle: PrefabHandle) !Entity {
     const slot = try self.loaded.getOrPut(self.allocator, handle);
     if (!slot.found_existing) {
         var diagnostics: entities.Diagnostics = .{};
         slot.value_ptr.* = self.load(handle, &diagnostics);
-        if (slot.value_ptr.*) |_| {} else |err| log.warn("prefab {f}: {t} {f}", .{ handle, err, diagnostics });
+        if (slot.value_ptr.*) |_| {} else |err| {
+            if (err == error.OutOfMemory) {
+                _ = self.loaded.swapRemove(handle);
+                return err;
+            }
+            log.warn("prefab {f}: {t} {f}", .{ handle, err, diagnostics });
+        }
     }
     return slot.value_ptr.*;
 }

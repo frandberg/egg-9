@@ -135,8 +135,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     per call.
   - **The scene clear is the first pass's.** The sprite pass loads (`clear_color = null`) and the
     background pass clears, even with no layers.
-  - **An output with no area draws nothing** (a minimised window), and the recorded draws are dropped
-    as they would have been after drawing.
+  - **`render` drops every pass's recordings on every path**, by a `defer` at its top. Each pass
+    forgets its own when it renders, but a failure before a pass runs — the scene images not made,
+    an output with a depth format — would leave that pass's draws for the next frame, drawn again
+    beside its own and growing without end. An output with no area (a minimised window) draws
+    nothing and drops them the same way. `"a frame that fails draws nothing it recorded in the
+    next"` drives `render` itself on the real device, since the renderer is made only on one.
   - **The output's colour format is read once a frame**, by the renderer, and handed to the post pass
     and the screen layer.
   - **The screen layer draws in the output's pixels, over everything** (`drawScreen`): a second

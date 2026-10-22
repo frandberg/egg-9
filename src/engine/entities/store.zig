@@ -17,7 +17,7 @@ const format_version = asset.scene.format_version;
 /// The key a tag is stored under, which the build reads from the file.
 const tag_component = asset.scene.tag_component;
 
-pub const SaveError = serialize.WriteError || std.mem.Allocator.Error || error{EmptyTag};
+pub const SaveError = serialize.WriteError || error{EmptyTag};
 
 /// Authored entities: a set of uuids, and one sparse map per component type keyed by uuid.
 ///
@@ -310,16 +310,11 @@ pub fn Store(comptime Components: type) type {
 
         /// Write every entity as a scene file. Does not flush `writer`.
         ///
-        /// Entities are written **sorted by uuid**, not in insertion order, and each entity's
-        /// components **in `Components`' declaration order**, so an unchanged scene always saves to
-        /// the same bytes: load-then-save is byte-identical, and a version-control diff shows only
-        /// what an edit touched.
+        /// Entities are written **in uuid order**, the order the store keeps them in, not insertion
+        /// order, and each entity's components **in `Components`' declaration order**, so an
+        /// unchanged scene always saves to the same bytes: load-then-save is byte-identical, and a
+        /// version-control diff shows only what an edit touched.
         pub fn save(self: *const Self, writer: *std.Io.Writer, diagnostics: ?*Diagnostics) SaveError!void {
-            const order = try self.allocator.alloc(u32, self.count());
-            defer self.allocator.free(order);
-            for (order, 0..) |*slot, index| slot.* = @intCast(index);
-            std.mem.sort(u32, order, self.uuids(), byUuid);
-
             var jws: std.json.Stringify = .{ .writer = writer, .options = .{ .whitespace = .indent_2 } };
             try jws.beginObject();
             try jws.objectField("format");
@@ -328,8 +323,7 @@ pub fn Store(comptime Components: type) type {
             try jws.write(format_version);
             try jws.objectField("entities");
             try jws.beginArray();
-            for (order) |index| {
-                const uuid = self.uuids()[index];
+            for (self.uuids()) |uuid| {
                 try jws.beginObject();
                 try jws.objectField("uuid");
                 try jws.write(uuid);
@@ -389,10 +383,6 @@ pub fn Store(comptime Components: type) type {
                 d.path = "components." ++ name;
             };
             return error.EmptyTag;
-        }
-
-        fn byUuid(keys: []const EntityUuid, lhs: u32, rhs: u32) bool {
-            return keys[lhs].value < keys[rhs].value;
         }
 
         /// `load` over bytes already in memory — a scene asset's `Assets.sceneBytes`. The result

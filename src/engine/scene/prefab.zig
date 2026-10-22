@@ -264,3 +264,19 @@ test "a prefab that cannot be had fails the resolution, or leaves the instance i
     try std.testing.expect(kept.prefab.?.eql(testPrefab(2)));
     try std.testing.expect(whole.entity(testUuid(2)).?.tilemap != null);
 }
+
+test "running out of memory while loading a prefab is not kept as the prefab's answer" {
+    var served: TestPrefabAssets = .{};
+    // The first allocation is the cache's entry; the second, the parse's, fails.
+    var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = 1 });
+    var prefabs: Prefabs = .init(failing.allocator(), served.assets());
+    defer prefabs.deinit();
+
+    try std.testing.expectError(error.OutOfMemory, prefabs.get(TestPrefabAssets.coin));
+    // Asked again with memory to spare, the prefab is loaded and had; a kept failure would answer
+    // `OutOfMemory` again without reading the file.
+    failing.fail_index = std.math.maxInt(usize);
+    const coin = try prefabs.get(TestPrefabAssets.coin);
+    try std.testing.expect(coin.tilemap != null);
+    try std.testing.expectEqual(@as(u32, 2), served.loads);
+}

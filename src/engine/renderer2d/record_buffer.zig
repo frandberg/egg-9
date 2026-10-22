@@ -33,8 +33,7 @@ pub fn RecordBuffer(comptime Record: type) type {
         // may still be reading its slots. Nothing holds the old addresses; a pass asks each frame.
         pub fn reserve(self: *Self, gpu: Gpu.Context, needed: u32) !void {
             if (needed <= self.capacity) return;
-            var next = self.capacity;
-            while (next < needed) next = std.math.mul(u32, next, 2) catch needed;
+            const next = growCapacity(self.capacity, needed);
             const buffer = try create(gpu, next);
             gpu.destroyBuffer(self.handle);
             self.handle = buffer;
@@ -45,4 +44,22 @@ pub fn RecordBuffer(comptime Record: type) type {
             return gpu.createDynamicBuffer(.storage, @as(usize, capacity) * @sizeOf(Record));
         }
     };
+}
+
+/// `capacity` doubled until it holds `needed` — from 1 when it is 0, which doubling never leaves —
+/// or `needed` itself where doubling would overflow.
+fn growCapacity(capacity: u32, needed: u32) u32 {
+    var next = @max(capacity, 1);
+    while (next < needed) next = std.math.mul(u32, next, 2) catch needed;
+    return next;
+}
+
+test "a capacity grows by doubling, from nothing too, and to exactly what is needed past a u32" {
+    try std.testing.expectEqual(@as(u32, 64), growCapacity(16, 33));
+    try std.testing.expectEqual(@as(u32, 16), growCapacity(16, 16));
+    // Catches a growth that starts from 0, which doubles to 0 for ever.
+    try std.testing.expectEqual(@as(u32, 8), growCapacity(0, 5));
+    // Catches a doubling that overflows rather than taking what is needed.
+    const past_half = std.math.maxInt(u32) / 2 + 2;
+    try std.testing.expectEqual(past_half, growCapacity(std.math.maxInt(u32) / 2 + 1, past_half));
 }
