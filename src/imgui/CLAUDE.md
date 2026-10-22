@@ -106,7 +106,7 @@ any app may import it.
   - **A widget comes from a type, never from a field's name.** Not a name guess (a `Vec4f` called
     `tint` is a colour), because a guess is wrong for every name it did not foresee, and the type
     already says what the value is: a `math.Color` is a colour, a `Vec4f` four floats whatever it is
-    called. `special` is the one classifier for these.
+    called. `classify` is the one classifier for these.
   - **The engine's components have panels of their own**, recognised by type like the colour:
     `entities.Transform` and `physics.BodyDesc`. Not reflection, because it shows the rotation in
     radians, the shape as a union with a zero-sized payload on every switch, and a full mask as

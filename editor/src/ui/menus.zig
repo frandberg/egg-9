@@ -12,17 +12,17 @@ const Status = @import("Status.zig");
 
 const ig = imgui.ig;
 
-pub fn menuBar(self: *Application) !void {
+pub fn showMenuBar(self: *Application) !void {
     if (!ig.beginMainMenuBar()) return;
     defer ig.endMainMenuBar();
     const commands = &self.commands;
     if (ig.beginMenu("File")) {
         defer ig.endMenu();
         commands.menuItem(.new_scene);
-        try sceneMenus(self);
+        try showSceneMenus(self);
         ig.separator();
         commands.menuItem(.open_project);
-        try projectMenu(self);
+        try showProjectMenu(self);
         ig.separator();
         inline for (.{ .save, .revert }) |id| commands.menuItem(id);
     }
@@ -63,7 +63,7 @@ pub fn menuBar(self: *Application) !void {
 
 /// File → Open scene, every scene the registry lists, and File → Recent, the project's scenes opened
 /// last but the one open. Off while the game plays.
-fn sceneMenus(self: *Application) !void {
+fn showSceneMenus(self: *Application) !void {
     const playing = self.play.playing();
     if (ig.beginMenuEx(icons.scene ++ "  Open scene", !playing)) {
         defer ig.endMenu();
@@ -103,7 +103,7 @@ fn sceneMenus(self: *Application) !void {
 }
 
 /// File → Recent projects: the projects opened last but this one. Off while the game plays.
-fn projectMenu(self: *Application) !void {
+fn showProjectMenu(self: *Application) !void {
     const others = for (self.recent_projects.projects.paths.items) |project| {
         if (!std.mem.eql(u8, project, self.paths().build_root)) break true;
     } else false;
@@ -125,7 +125,7 @@ fn projectMenu(self: *Application) !void {
 /// Under the menu: play controls, the gizmo's handles, the grid and its step, what the viewport shows,
 /// undo and redo, Build and Run, and the palette — each a command's glyph, its name, key and purpose
 /// on hover, pressed while it is on.
-pub fn toolbar(self: *Application) void {
+pub fn showToolbar(self: *Application) void {
     defer ig.end();
     if (!ig.internal.beginViewportSideBar("##toolbar", ig.getMainViewport().?, .up, ig.getFrameHeight() + 8, .{ .no_scrollbar = true, .no_saved_settings = true })) return;
     const commands = &self.commands;
@@ -133,12 +133,12 @@ pub fn toolbar(self: *Application) void {
         commands.iconButton(id);
         ig.sameLine();
     }
-    separator();
+    drawSeparator();
     inline for (.{ .move_tool, .rotate_tool, .scale_tool, .local_axes }) |id| {
         commands.iconButton(id);
         ig.sameLine();
     }
-    separator();
+    drawSeparator();
     inline for (.{ .grid, .snap }) |id| {
         commands.iconButton(id);
         ig.sameLine();
@@ -147,17 +147,17 @@ pub fn toolbar(self: *Application) void {
     _ = ig.dragFloatEx("##step", &self.view.grid_step, 0.05, 0.05, 64, "step %.2f", .{ .clamp_on_input = true });
     ig.setItemTooltip("The grid's step in world units");
     ig.sameLine();
-    separator();
+    drawSeparator();
     inline for (.{ .colliders, .lighting }) |id| {
         commands.iconButton(id);
         ig.sameLine();
     }
-    separator();
+    drawSeparator();
     inline for (.{ .undo, .redo }) |id| {
         commands.iconButton(id);
         ig.sameLine();
     }
-    separator();
+    drawSeparator();
     inline for (.{ .build_game, .run_game }) |id| {
         commands.iconButton(id);
         ig.sameLine();
@@ -165,7 +165,7 @@ pub fn toolbar(self: *Application) void {
     commands.iconButton(.command_palette);
 }
 
-fn separator() void {
+fn drawSeparator() void {
     ig.textDisabled("|");
     ig.sameLine();
 }
@@ -173,7 +173,7 @@ fn separator() void {
 /// The answer to an action that would lose unsaved edits — closing the window, reverting the scene,
 /// opening another scene or project, switching to a project built while there were edits — asked as a
 /// modal until the user gives one.
-pub fn confirmDialog(self: *Application) !void {
+pub fn showConfirmDialog(self: *Application) !void {
     const action = self.confirm orelse return;
     // One id, `###confirm`, whatever the title says.
     const title = "Unsaved changes###confirm";
@@ -189,7 +189,7 @@ pub fn confirmDialog(self: *Application) !void {
             if (ig.button("Save")) {
                 try self.document.save();
                 // A failed save keeps the editor open, with the reason in the status bar and the log.
-                if (!self.document.history.dirty()) self.quit = true;
+                if (!self.document.history.isDirty()) self.quit = true;
                 closeConfirm(self);
             }
             ig.sameLine();
@@ -212,7 +212,7 @@ pub fn confirmDialog(self: *Application) !void {
             ig.separator();
             if (ig.button("Save")) {
                 try self.document.save();
-                if (!self.document.history.dirty()) {
+                if (!self.document.history.isDirty()) {
                     // Answered: the confirm goes without dropping what it was about.
                     self.confirm = null;
                     ig.closeCurrentPopup();
@@ -233,7 +233,7 @@ pub fn confirmDialog(self: *Application) !void {
             ig.separator();
             if (ig.button("Save")) {
                 try self.document.save();
-                if (!self.document.history.dirty()) try openProjectConfirmed(self, path);
+                if (!self.document.history.isDirty()) try openProjectConfirmed(self, path);
             }
             ig.sameLine();
             if (ig.button("Don't save")) try openProjectConfirmed(self, path);
@@ -243,7 +243,7 @@ pub fn confirmDialog(self: *Application) !void {
             ig.separator();
             if (ig.button("Save")) {
                 try self.document.save();
-                if (!self.document.history.dirty()) try openConfirmed(self, path);
+                if (!self.document.history.isDirty()) try openConfirmed(self, path);
             }
             ig.sameLine();
             if (ig.button("Don't save")) try openConfirmed(self, path);
@@ -272,13 +272,13 @@ fn openConfirmed(self: *Application, path: [:0]u8) !void {
     closeConfirm(self);
 }
 
-pub fn statusBar(self: *Application) void {
+pub fn showStatusBar(self: *Application) void {
     defer ig.end();
     if (!ig.internal.beginViewportSideBar("##status", ig.getMainViewport().?, .down, ig.getFrameHeight(), .{ .no_scrollbar = true, .no_saved_settings = true, .menu_bar = true })) return;
     if (!ig.beginMenuBar()) return;
     defer ig.endMenuBar();
     ig.textDisabled("%s", self.paths().name.ptr);
-    const modified: [*:0]const u8 = if (self.document.history.dirty()) " *" else "";
+    const modified: [*:0]const u8 = if (self.document.history.isDirty()) " *" else "";
     var name_buffer: [128:0]u8 = undefined;
     const scene_name = imgui.c_string.terminate(&name_buffer, std.fs.path.basename(self.document.scene_path));
     ig.text(icons.scene ++ "  %s%s", scene_name.ptr, modified);

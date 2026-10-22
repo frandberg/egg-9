@@ -53,7 +53,7 @@ pub fn writeNewScene(allocator: std.mem.Allocator, io: std.Io, registry_index: *
 
 /// `name` as the stem of a file name: what a person types, kept to letters, digits, `_` and `-`, with
 /// anything else made `_`. Empty when nothing is left.
-pub fn fileStem(buffer: []u8, name: []const u8) []const u8 {
+pub fn makeFileStem(buffer: []u8, name: []const u8) []const u8 {
     const trimmed = std.mem.trim(u8, name, " ");
     const length = @min(trimmed.len, buffer.len);
     for (trimmed[0..length], buffer[0..length]) |char, *out| {
@@ -64,7 +64,7 @@ pub fn fileStem(buffer: []u8, name: []const u8) []const u8 {
 
 test "a typed name becomes a file's stem: spaces and separators made safe" {
     var buffer: [32]u8 = undefined;
-    try std.testing.expectEqualStrings("level_2", fileStem(&buffer, "level 2"));
-    try std.testing.expectEqualStrings("a_b_c", fileStem(&buffer, " a/b.c "));
-    try std.testing.expectEqualStrings("", fileStem(&buffer, "   "));
+    try std.testing.expectEqualStrings("level_2", makeFileStem(&buffer, "level 2"));
+    try std.testing.expectEqualStrings("a_b_c", makeFileStem(&buffer, " a/b.c "));
+    try std.testing.expectEqualStrings("", makeFileStem(&buffer, "   "));
 }

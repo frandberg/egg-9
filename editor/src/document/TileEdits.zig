@@ -24,7 +24,7 @@ pub const Map = struct {
     /// As parsed from its source, with its `cells` the brush's: the map as it is now.
     parsed: Tilemap,
     cells: []u16,
-    /// The cells as last read from or written to the source — what `modified` measures against.
+    /// The cells as last read from or written to the source — what `isModified` measures against.
     saved: []u16,
     /// The source file, absolute.
     source_path: []const u8,
@@ -37,7 +37,7 @@ pub const Map = struct {
         return &self.parsed;
     }
 
-    pub fn modified(self: *const Map) bool {
+    pub fn isModified(self: *const Map) bool {
         return !std.mem.eql(u16, self.cells, self.saved);
     }
 
@@ -100,7 +100,7 @@ pub fn revision(self: *const TileEdits, handle: Handle) u32 {
 }
 
 /// Whether `handle` has been seeded or tried.
-pub fn known(self: *const TileEdits, handle: Handle) bool {
+pub fn isKnown(self: *const TileEdits, handle: Handle) bool {
     return self.maps.contains(handle);
 }
 
@@ -201,7 +201,7 @@ test "an unpainted map writes back to its source byte for byte" {
     var edits = try testEdits();
     defer edits.deinit();
     const map = edits.get(test_handle).?;
-    try std.testing.expect(!map.modified());
+    try std.testing.expect(!map.isModified());
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     try map.current().write(&out.writer);
@@ -214,11 +214,11 @@ test "a painted cell shows in the map and makes it modified, until saved" {
     const map = edits.get(test_handle).?;
     try std.testing.expect(edits.paint(test_handle, 1, 0, 1));
     try std.testing.expect(map.current().tile(1, 0) != null);
-    try std.testing.expect(map.modified());
+    try std.testing.expect(map.isModified());
     // The same value again is no change.
     try std.testing.expect(!edits.paint(test_handle, 1, 0, 1));
     map.markSaved();
-    try std.testing.expect(!map.modified());
+    try std.testing.expect(!map.isModified());
 }
 
 test "a tile the palette lacks, or a cell off the map, paints nothing" {
@@ -226,7 +226,7 @@ test "a tile the palette lacks, or a cell off the map, paints nothing" {
     defer edits.deinit();
     try std.testing.expect(!edits.paint(test_handle, 1, 0, 2));
     try std.testing.expect(!edits.paint(test_handle, 3, 0, 1));
-    try std.testing.expect(!edits.get(test_handle).?.modified());
+    try std.testing.expect(!edits.get(test_handle).?.isModified());
 }
 
 test "every change bumps the revision: a paint, a set and a re-read" {

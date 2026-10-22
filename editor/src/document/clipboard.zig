@@ -10,7 +10,7 @@ const Scene = engine.scene.Scene;
 
 /// The entities `uuids` of `scene` as a scene file, zero-terminated for the system clipboard. Caller
 /// owns it.
-pub fn fragment(allocator: std.mem.Allocator, scene: *const Scene, uuids: []const EntityUuid) ![:0]u8 {
+pub fn writeFragment(allocator: std.mem.Allocator, scene: *const Scene, uuids: []const EntityUuid) ![:0]u8 {
     var copied = Scene.init(allocator);
     defer copied.deinit();
     for (uuids) |uuid| try copied.put(uuid, scene.entity(uuid) orelse continue);
@@ -40,7 +40,7 @@ test "copied entities paste back as copies: the same values under fresh uuids" {
     try scene.put(testUuid(2), .{ .tag = try .fromText("bush") });
     try scene.put(testUuid(3), .{ .tag = try .fromText("not me") });
 
-    const text = try fragment(gpa, &scene, &.{ testUuid(1), testUuid(2) });
+    const text = try writeFragment(gpa, &scene, &.{ testUuid(1), testUuid(2) });
     defer gpa.free(text);
 
     var prng = std.Random.DefaultPrng.init(9);

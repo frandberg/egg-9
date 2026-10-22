@@ -88,7 +88,7 @@ pub fn unload(self: *GameLibrary, allocator: std.mem.Allocator, io: std.Io) void
 
 /// When the library at `path` was last built, as its file says, or `null` while there is none: what the
 /// editor compares to see a rebuild.
-pub fn findBuild(io: std.Io, path: []const u8) ?std.Io.Timestamp {
+pub fn readBuildTime(io: std.Io, path: []const u8) ?std.Io.Timestamp {
     const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch return null;
     return stat.mtime;
 }

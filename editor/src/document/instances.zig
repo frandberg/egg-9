@@ -23,14 +23,14 @@ const Prefabs = engine.scene.Prefabs;
 
 /// Whether `component` on the instance `uuid` comes from its prefab: the prefab has one and the
 /// instance does not. What the inspector shows read-only, with "Override".
-pub fn fromPrefab(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, comptime component: Scene.Component) bool {
+pub fn isFromPrefab(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, comptime component: Scene.Component) bool {
     const prefab = findPrefab(scene, prefabs, uuid) orelse return false;
     return @field(prefab, @tagName(component)) != null and !scene.has(uuid, component);
 }
 
 /// Whether the instance `uuid`'s own `component` overrides one its prefab has. What the inspector marks
 /// with "Revert to prefab".
-pub fn overrides(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, comptime component: Scene.Component) bool {
+pub fn isOverride(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, comptime component: Scene.Component) bool {
     const prefab = findPrefab(scene, prefabs, uuid) orelse return false;
     return @field(prefab, @tagName(component)) != null and scene.has(uuid, component);
 }
@@ -39,7 +39,7 @@ pub fn overrides(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, compt
 /// override, which it keeps whatever the prefab later holds.
 pub fn override(scene: *Scene, prefabs: *Prefabs, uuids: []const EntityUuid, comptime component: Scene.Component) !void {
     for (uuids) |uuid| {
-        if (!fromPrefab(scene, prefabs, uuid, component)) continue;
+        if (!isFromPrefab(scene, prefabs, uuid, component)) continue;
         const prefab = findPrefab(scene, prefabs, uuid).?;
         try scene.add(uuid, component, @field(prefab, @tagName(component)).?);
     }
@@ -49,7 +49,7 @@ pub fn override(scene: *Scene, prefabs: *Prefabs, uuids: []const EntityUuid, com
 /// prefab's shows again. A component the prefab does not have is the instance's alone, and stays.
 pub fn revert(scene: *Scene, prefabs: *Prefabs, uuids: []const EntityUuid, comptime component: Scene.Component) void {
     for (uuids) |uuid| {
-        if (overrides(scene, prefabs, uuid, component)) _ = scene.remove(uuid, component);
+        if (isOverride(scene, prefabs, uuid, component)) _ = scene.remove(uuid, component);
     }
 }
 
@@ -99,16 +99,16 @@ test "an override copies the prefab's component in, and a revert drops it again"
     try authored.put(testUuid(2), .{});
     const both = [_]EntityUuid{ testUuid(1), testUuid(2) };
 
-    try std.testing.expect(fromPrefab(&authored, &prefabs, testUuid(1), .tilemap));
+    try std.testing.expect(isFromPrefab(&authored, &prefabs, testUuid(1), .tilemap));
     try override(&authored, &prefabs, &both, .tilemap);
     try std.testing.expect(authored.get(testUuid(1), .tilemap).?.map.eql(OnePrefab.map));
-    try std.testing.expect(overrides(&authored, &prefabs, testUuid(1), .tilemap));
+    try std.testing.expect(isOverride(&authored, &prefabs, testUuid(1), .tilemap));
     // Not an instance: nothing to override from.
     try std.testing.expect(!authored.has(testUuid(2), .tilemap));
 
     revert(&authored, &prefabs, &both, .tilemap);
     try std.testing.expect(!authored.has(testUuid(1), .tilemap));
-    try std.testing.expect(fromPrefab(&authored, &prefabs, testUuid(1), .tilemap));
+    try std.testing.expect(isFromPrefab(&authored, &prefabs, testUuid(1), .tilemap));
 }
 
 test "a component the prefab does not have is the instance's own, and a revert keeps it" {
@@ -117,7 +117,7 @@ test "a component the prefab does not have is the instance's own, and a revert k
     var authored: Scene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{ .prefab = OnePrefab.handle, .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0 } } });
-    try std.testing.expect(!overrides(&authored, &prefabs, testUuid(1), .transform));
+    try std.testing.expect(!isOverride(&authored, &prefabs, testUuid(1), .transform));
     revert(&authored, &prefabs, &.{testUuid(1)}, .transform);
     try std.testing.expect(authored.has(testUuid(1), .transform));
 }

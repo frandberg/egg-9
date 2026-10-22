@@ -38,8 +38,8 @@ pub const Operation = enum {
 /// `after` — a move's answer from `gizmo.apply` — with the axes it moved put on the grid of `step`.
 pub fn snap(before: WorldTransform, after: WorldTransform, step: f32) WorldTransform {
     var snapped = after;
-    if (after.position.x != before.position.x) snapped.position.x = grid.snapped(after.position.x, step);
-    if (after.position.y != before.position.y) snapped.position.y = grid.snapped(after.position.y, step);
+    if (after.position.x != before.position.x) snapped.position.x = grid.snap(after.position.x, step);
+    if (after.position.y != before.position.y) snapped.position.y = grid.snap(after.position.y, step);
     return snapped;
 }
 

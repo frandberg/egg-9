@@ -4,7 +4,7 @@
 //! A session (`begin`, then `commit`) records everything that differs between the scene at its start
 //! and at its end as one command — created, destroyed or edited, compared by `engine.entities.eql` —
 //! and nothing when nothing does. A stroke's cells before and after (`recordTiles`) join the open
-//! session. Whether the scene is saved is a place in the history (`dirty`).
+//! session. Whether the scene is saved is a place in the history (`isDirty`).
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -182,7 +182,7 @@ pub fn markSaved(self: *History) void {
 
 /// Whether the scene differs from what was last saved — undoing back to the save point makes it
 /// clean again, which a flag set on every edit could not tell.
-pub fn dirty(self: *const History) bool {
+pub fn isDirty(self: *const History) bool {
     return self.saved_at != self.done;
 }
 
@@ -263,7 +263,7 @@ test "a session that changed nothing records nothing" {
     tag.bytes.buffer[6] = 'z';
     try history.commit(&scene);
     try std.testing.expect(!history.canUndo());
-    try std.testing.expect(!history.dirty());
+    try std.testing.expect(!history.isDirty());
 }
 
 test "a new edit after an undo ends the redo" {
@@ -306,14 +306,14 @@ test "undoing back to the save point makes the scene clean, and past it dirty ag
     try history.begin(&scene);
     scene.get(testUuid(1), .transform).?.position.x = 2;
     try history.commit(&scene);
-    try std.testing.expect(history.dirty());
+    try std.testing.expect(history.isDirty());
 
     try history.undo(&scene, &tiles);
-    try std.testing.expect(!history.dirty());
+    try std.testing.expect(!history.isDirty());
     try history.undo(&scene, &tiles);
-    try std.testing.expect(history.dirty());
+    try std.testing.expect(history.isDirty());
     try history.redo(&scene, &tiles);
-    try std.testing.expect(!history.dirty());
+    try std.testing.expect(!history.isDirty());
 }
 
 test "a stroke is one step back, and forward again" {
@@ -342,10 +342,10 @@ test "a stroke is one step back, and forward again" {
     try history.undo(&scene, &tiles);
     try std.testing.expectEqualSlices(u16, &.{ 1, 0, 1 }, edited.cells);
     try std.testing.expect(!history.canUndo());
-    try std.testing.expect(!history.dirty());
+    try std.testing.expect(!history.isDirty());
     try history.redo(&scene, &tiles);
     try std.testing.expectEqualSlices(u16, &.{ 0, 1, 1 }, edited.cells);
-    try std.testing.expect(history.dirty());
+    try std.testing.expect(history.isDirty());
 }
 
 /// Two gestures, one with a stroke, recorded, undone and redone, all through `allocator`.

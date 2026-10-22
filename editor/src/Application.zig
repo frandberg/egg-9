@@ -268,7 +268,7 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
         self.registry_index.deinit();
         self.registry_index = .empty(allocator);
     }
-    self.registry_changed = self.findRegistryChange(opened_paths.registry_path);
+    self.registry_changed = self.readRegistryTime(opened_paths.registry_path);
     self.sources = .init(allocator, self.ctx.io, self.ctx.assets, &self.registry_index);
     errdefer self.sources.deinit();
     try self.document.init(allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, &self.status, self.findFirstScene(opened_paths));
@@ -337,7 +337,7 @@ pub fn paths(self: *const Application) Project.Paths {
 /// refused, never overwritten.
 pub fn createScene(self: *Application, name: []const u8) !void {
     var stem_buffer: [64]u8 = undefined;
-    const stem = registering.fileStem(&stem_buffer, name);
+    const stem = registering.makeFileStem(&stem_buffer, name);
     if (stem.len == 0) return self.status.set("a scene needs a name", .{});
     var path_buffer: [96]u8 = undefined;
     const source = try std.fmt.bufPrint(&path_buffer, "scenes/{s}.json", .{stem});
@@ -369,7 +369,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     prefab.transform = null;
     if (engine.entities.eql(engine.scene.Scene.Entity, prefab, .{})) return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{});
     var stem_buffer: [64]u8 = undefined;
-    const stem = registering.fileStem(&stem_buffer, name);
+    const stem = registering.makeFileStem(&stem_buffer, name);
     if (stem.len == 0) return self.status.set("a prefab needs a name", .{});
     var path_buffer: [96]u8 = undefined;
     const source = try std.fmt.bufPrint(&path_buffer, "prefabs/{s}.json", .{stem});
@@ -395,7 +395,7 @@ pub fn reloadRegistry(self: *Application) void {
     const fresh = RegistryIndex.read(self.ctx.allocator, self.ctx.io, self.paths().registry_path);
     self.registry_index.deinit();
     self.registry_index = fresh;
-    self.registry_changed = self.findRegistryChange(self.paths().registry_path);
+    self.registry_changed = self.readRegistryTime(self.paths().registry_path);
 }
 
 /// Once a second: the registry reread when its file changed — written by `asset-reg`, by hand, or by
@@ -404,7 +404,7 @@ fn watchRegistry(self: *Application) void {
     self.registry_watch += 1;
     if (self.registry_watch < 60) return;
     self.registry_watch = 0;
-    const changed = self.findRegistryChange(self.paths().registry_path) orelse return;
+    const changed = self.readRegistryTime(self.paths().registry_path) orelse return;
     if (self.registry_changed) |seen| if (seen.nanoseconds == changed.nanoseconds) return;
     self.reloadRegistry();
     self.status.set("the registry changed; reread", .{});
@@ -427,7 +427,7 @@ fn watchAssets(self: *Application) void {
 
 /// The game's library as built now, loaded; `null`, with why in the status line, when it cannot be.
 fn loadBuilt(self: *Application) ?GameLibrary {
-    self.game_built = GameLibrary.findBuild(self.ctx.io, self.game_path);
+    self.game_built = GameLibrary.readBuildTime(self.ctx.io, self.game_path);
     const loaded = GameLibrary.load(self.ctx.allocator, self.ctx.io, self.game_path) catch |err| {
         if (err == error.LibraryNotBuilt) {
             log.info("{s} is not built yet: Build (Ctrl+B) makes it", .{self.game_path});
@@ -448,7 +448,7 @@ fn watchGame(self: *Application) void {
     self.game_watch += 1;
     if (self.game_watch < 60) return;
     self.game_watch = 0;
-    const built = GameLibrary.findBuild(self.ctx.io, self.game_path) orelse return;
+    const built = GameLibrary.readBuildTime(self.ctx.io, self.game_path) orelse return;
     if (self.game_built) |tried| if (tried.nanoseconds == built.nanoseconds) return;
     const fresh = self.loadBuilt() orelse return;
     var old = self.game;
@@ -497,7 +497,7 @@ fn releaseRetired(self: *Application) void {
     self.retired.clearRetainingCapacity();
 }
 
-fn findRegistryChange(self: *Application, registry_path: []const u8) ?std.Io.Timestamp {
+fn readRegistryTime(self: *Application, registry_path: []const u8) ?std.Io.Timestamp {
     const stat = std.Io.Dir.cwd().statFile(self.ctx.io, registry_path, .{}) catch return null;
     return stat.mtime;
 }
@@ -509,7 +509,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) !void {
         self.status.set("stop the game to open another scene", .{});
         return;
     }
-    if (self.document.history.dirty() and !asked) {
+    if (self.document.history.isDirty() and !asked) {
         self.clearConfirm();
         self.confirm = .{ .open = try self.ctx.allocator.dupeSentinel(u8, path, 0) };
         return;
@@ -527,7 +527,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) !void {
 pub fn openProject(self: *Application, directory: []const u8, asked: bool) !void {
     if (self.isOpen() and self.play.playing()) return self.status.set("stop the game to open another project", .{});
     if (!Project.isProject(self.ctx.io, directory)) return self.refuseNotAProject(directory);
-    if (self.isOpen() and self.document.history.dirty() and !asked) {
+    if (self.isOpen() and self.document.history.isDirty() and !asked) {
         self.clearConfirm();
         self.confirm = .{ .open_project = try self.ctx.allocator.dupeSentinel(u8, directory, 0) };
         return;
@@ -538,7 +538,7 @@ pub fn openProject(self: *Application, directory: []const u8, asked: bool) !void
 /// A project built to be opened: opened now, unless the one open has unsaved edits made since the
 /// build began — then asked about first (`Confirm.switch_project`).
 fn arrive(self: *Application, opened: Project.Opened) void {
-    if (self.isOpen() and self.document.history.dirty()) {
+    if (self.isOpen() and self.document.history.isDirty()) {
         if (self.built_to_open) |*waiting| waiting.deinit();
         self.built_to_open = opened;
         self.clearConfirm();
@@ -640,8 +640,8 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     self.play.route(event);
     switch (event) {
         // Not at once with unsaved edits: closing is only a request (`on_close = .ask`), and the editor
-        // answers it once the user has (`menus.confirmDialog`).
-        .window_quit => if (self.document.history.dirty()) {
+        // answers it once the user has (`menus.showConfirmDialog`).
+        .window_quit => if (self.document.history.isDirty()) {
             self.confirm = .quit;
         } else {
             self.quit = true;
@@ -664,10 +664,10 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     // whatever the menus and panels ask once they are drawn.
     self.commands.refresh(self);
     self.commands.readKeys(self);
-    try menus.menuBar(self);
+    try menus.showMenuBar(self);
     // The bars before the dockspace, which fills what they leave of the window.
-    menus.toolbar(self);
-    menus.statusBar(self);
+    menus.showToolbar(self);
+    menus.showStatusBar(self);
     const main_viewport = ig.getMainViewport().?;
     const dockspace = layout.dockspaceId();
     if (self.reset_layout) {
@@ -696,7 +696,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
         // Closed by its own button: remembered.
         if (!open.*) self.settings.save(self.ctx.allocator, self.ctx.io);
     }
-    try menus.confirmDialog(self);
+    try menus.showConfirmDialog(self);
     try self.palette.show(self);
     try self.naming.show(self);
     try self.project_dialog.show(self);
@@ -740,7 +740,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
             },
         },
         .log => self.log_panel.show(self.ctx.io, open),
-        .viewport => try self.view.window(self.gui, &self.document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
+        .viewport => try self.view.showWindow(self.gui, &self.document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
     }
 }
 

@@ -106,8 +106,8 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
     ig.sameLine();
     if (ig.beginChild("##sprites", .{ .x = 0, .y = 0 }, .{}, .{})) {
         if (self.registering) |index| {
-            if (self.registrationForm(index)) |asked| request = asked;
-        } else if (self.atlas < registry_index.atlases.len) self.sprites(registry_index.atlases[self.atlas], owned, gui);
+            if (self.showRegistrationForm(index)) |asked| request = asked;
+        } else if (self.atlas < registry_index.atlases.len) self.showSprites(registry_index.atlases[self.atlas], owned, gui);
     }
     ig.endChild();
     return request;
@@ -153,7 +153,7 @@ fn listUnregistered(self: *AssetBrowser) void {
 }
 
 /// The form for registering `index`: its kind, its name and its metadata, and the button that asks.
-fn registrationForm(self: *AssetBrowser, index: usize) ?Request {
+fn showRegistrationForm(self: *AssetBrowser, index: usize) ?Request {
     const found = self.found orelse return null;
     if (index >= found.candidates.len) return null;
     const candidate = found.candidates[index];
@@ -179,7 +179,7 @@ fn registrationForm(self: *AssetBrowser, index: usize) ?Request {
 }
 
 /// One atlas's sprites as a grid of thumbnails, each a drag source.
-fn sprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.AssetSet, gui: *imgui.Gui) void {
+fn showSprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.AssetSet, gui: *imgui.Gui) void {
     const atlas = owned.loadAtlas(entry.handle) catch |err| {
         ig.textDisabled("cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
         return;

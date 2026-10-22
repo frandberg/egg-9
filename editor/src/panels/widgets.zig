@@ -49,30 +49,30 @@ pub const Widgets = struct {
         if (!inspector.beginGroup(label)) return false;
         defer inspector.endGroup(label);
         return switch (T) {
-            engine.renderer2d.sprite.Sprite => self.sprite(value),
-            engine.renderer2d.sprite.SpriteRef => self.spriteRef(value),
-            engine.renderer2d.tilemap.Tilemap => self.tilemap(value),
-            engine.physics.tilemap.TilemapCollider => self.tilemapCollider(value),
+            engine.renderer2d.sprite.Sprite => self.editSprite(value),
+            engine.renderer2d.sprite.SpriteRef => self.editSpriteRef(value),
+            engine.renderer2d.tilemap.Tilemap => self.editTilemap(value),
+            engine.physics.tilemap.TilemapCollider => self.editTilemapCollider(value),
             engine.asset.PrefabHandle => pickAsset(RegistryIndex.Prefab, "Prefab", self.registry_index.prefabs, payload_kinds.prefab, value),
             engine.asset.FontHandle => pickAsset(RegistryIndex.Font, "Font", self.registry_index.fonts, payload_kinds.font, value),
-            engine.renderer2d.sprite.SpriteAnimation => self.spriteAnimation(value),
+            engine.renderer2d.sprite.SpriteAnimation => self.editSpriteAnimation(value),
             else => comptime unreachable,
         };
     }
 
     /// The engine's sprite component flat — the picker's rows, then the tint — rather than the
     /// picker folded under a row called "Ref".
-    fn sprite(self: *Self, value: *engine.renderer2d.sprite.Sprite) bool {
-        const changed = self.spriteRef(&value.ref);
+    fn editSprite(self: *Self, value: *engine.renderer2d.sprite.Sprite) bool {
+        const changed = self.editSpriteRef(&value.ref);
         return inspector.edit(math.Color, "Tint", &value.tint) or changed;
     }
 
-    fn spriteRef(self: *Self, ref: *engine.renderer2d.sprite.SpriteRef) bool {
+    fn editSpriteRef(self: *Self, ref: *engine.renderer2d.sprite.SpriteRef) bool {
         var changed = false;
         inspector.row("Atlas");
         var uuid_text: [37]u8 = undefined;
         const atlas_entry = RegistryIndex.find(RegistryIndex.Atlas, self.registry_index.atlases, ref.atlas);
-        const atlas_preview = if (atlas_entry) |entry| entry.name else uuidText(&uuid_text, ref.atlas);
+        const atlas_preview = if (atlas_entry) |entry| entry.name else formatUuid(&uuid_text, ref.atlas);
         if (ig.beginCombo("##atlas", atlas_preview, .{})) {
             defer ig.endCombo();
             for (self.registry_index.atlases) |entry| {
@@ -81,7 +81,7 @@ pub const Widgets = struct {
                     ref.atlas = entry.handle;
                     changed = true;
                     // A name the new atlas lacks would draw nothing; its first sprite at least draws.
-                    if (self.view(ref.atlas)) |atlas| if (atlas.find(ref.name.text()) == null and atlas.layout.frames.len > 0) {
+                    if (self.loadListedAtlas(ref.atlas)) |atlas| if (atlas.find(ref.name.text()) == null and atlas.layout.frames.len > 0) {
                         ref.name.set(atlas.layout.frames[0].filename) catch {};
                     };
                 }
@@ -90,7 +90,7 @@ pub const Widgets = struct {
         changed = dropSprite(ref) or changed;
 
         inspector.row("Sprite");
-        const atlas = self.view(ref.atlas);
+        const atlas = self.loadListedAtlas(ref.atlas);
         var name_text: [name_capacity:0]u8 = undefined;
         ig.beginDisabled(atlas == null);
         if (ig.beginCombo("##sprite", imgui.c_string.terminate(&name_text, ref.name.text()), .{ .height_large = true })) {
@@ -102,7 +102,7 @@ pub const Widgets = struct {
 
         if (atlas) |loaded| if (loaded.find(ref.name.text())) |index| {
             inspector.row("Preview");
-            self.thumbnail(loaded, index, 4 * ig.getFrameHeight());
+            self.drawThumbnail(loaded, index, 4 * ig.getFrameHeight());
             changed = dropSprite(ref) or changed;
         };
         return changed;
@@ -110,10 +110,10 @@ pub const Widgets = struct {
 
     /// An animation, picked from the frame tags of its sprite's atlas, then its speed and whether it
     /// plays; a preview playing it as the edit view does.
-    fn spriteAnimation(self: *Self, value: *engine.renderer2d.sprite.SpriteAnimation) bool {
+    fn editSpriteAnimation(self: *Self, value: *engine.renderer2d.sprite.SpriteAnimation) bool {
         var changed = false;
         inspector.row("Animation");
-        const atlas = if (self.sprite_atlas) |handle| self.view(handle) else null;
+        const atlas = if (self.sprite_atlas) |handle| self.loadListedAtlas(handle) else null;
         var name_text: [name_capacity:0]u8 = undefined;
         ig.beginDisabled(atlas == null);
         if (ig.beginCombo("##animation", imgui.c_string.terminate(&name_text, value.name.text()), .{})) {
@@ -137,7 +137,7 @@ pub const Widgets = struct {
             // Started and advanced by the time the UI has run, as the edit view plays it by its clock.
             var playback = start;
             playback.advance(@floatCast(ig.getTime()));
-            self.thumbnail(loaded, playback.findFrame(loaded).?.index, 4 * ig.getFrameHeight());
+            self.drawThumbnail(loaded, playback.findFrame(loaded).?.index, 4 * ig.getFrameHeight());
         };
         return changed;
     }
@@ -158,7 +158,7 @@ pub const Widgets = struct {
             if (filter.len > 0 and std.ascii.findIgnoreCase(frame.filename, filter) == null) continue;
             ig.pushIDInt(@intCast(index));
             defer ig.popID();
-            self.thumbnail(atlas, @intCast(index), size);
+            self.drawThumbnail(atlas, @intCast(index), size);
             ig.sameLine();
             var text: [name_capacity:0]u8 = undefined;
             const selected = std.mem.eql(u8, frame.filename, ref.name.text());
@@ -172,17 +172,17 @@ pub const Widgets = struct {
 
     /// The drawn map: which one, and the brush that paints it. A cell's size is the map's own
     /// (`cell_size` in its file), not the component's.
-    fn tilemap(self: *Self, value: *engine.renderer2d.tilemap.Tilemap) bool {
+    fn editTilemap(self: *Self, value: *engine.renderer2d.tilemap.Tilemap) bool {
         var changed = pickAsset(RegistryIndex.Tilemap, "Map", self.registry_index.tilemaps, payload_kinds.tilemap, &value.map);
         changed = inspector.editOtherFields(engine.renderer2d.tilemap.Tilemap, value, &.{"map"}) or changed;
-        self.brushRows(value.map);
+        self.showBrushRows(value.map);
         return changed;
     }
 
     /// What a map collides as: which map, and its friction drawn here for its range, which reflection
     /// does not have — never negative. The collision layers, and whatever the component gains, are
     /// reflection's.
-    fn tilemapCollider(self: *Self, value: *engine.physics.tilemap.TilemapCollider) bool {
+    fn editTilemapCollider(self: *Self, value: *engine.physics.tilemap.TilemapCollider) bool {
         var changed = pickAsset(RegistryIndex.Tilemap, "Map", self.registry_index.tilemaps, payload_kinds.tilemap, &value.map);
         inspector.row("Friction");
         changed = ig.dragFloatEx("##friction", &value.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
@@ -204,7 +204,7 @@ pub const Widgets = struct {
         inspector.row(label);
         var uuid_text: [37]u8 = undefined;
         const entry = RegistryIndex.find(Entry, entries, handle.*);
-        if (ig.beginCombo("##" ++ label, if (entry) |found| found.name else uuidText(&uuid_text, handle.*), .{})) {
+        if (ig.beginCombo("##" ++ label, if (entry) |found| found.name else formatUuid(&uuid_text, handle.*), .{})) {
             defer ig.endCombo();
             for (entries) |candidate| {
                 const selected = candidate.handle.eql(handle.*);
@@ -226,7 +226,7 @@ pub const Widgets = struct {
 
     /// The brush: on or off (B), and which palette entry it paints, picked from thumbnails. The
     /// cells it paints are the map's, not the component's, so none of this is a change to it.
-    fn brushRows(self: *Self, handle: engine.asset.TilemapHandle) void {
+    fn showBrushRows(self: *Self, handle: engine.asset.TilemapHandle) void {
         inspector.row("Paint");
         const map = self.tile_edits.get(handle) orelse {
             ig.textDisabled("its source could not be read; see the log");
@@ -239,7 +239,7 @@ pub const Widgets = struct {
         inspector.row("Tile");
         const palette = map.parsed.palette;
         const atlas_handle = engine.asset.AtlasHandle.parse(map.parsed.atlas) catch null;
-        const atlas = if (atlas_handle) |found| self.view(found) else null;
+        const atlas = if (atlas_handle) |found| self.loadListedAtlas(found) else null;
         const size = 2 * ig.getFrameHeight();
         const spacing = ig.getStyle().?.item_spacing.x;
         const per_row: usize = @max(1, @as(usize, @intFromFloat((ig.getContentRegionAvail().x + spacing) / (size + spacing))));
@@ -263,13 +263,13 @@ pub const Widgets = struct {
     /// The atlas behind `handle`, loaded if this is the first look — or `null` for one the registry
     /// does not list, which is never loaded: the editor would only be told it does not exist, every
     /// frame.
-    fn view(self: *Self, handle: engine.asset.AtlasHandle) ?engine.Assets.Atlas {
+    fn loadListedAtlas(self: *Self, handle: engine.asset.AtlasHandle) ?engine.Assets.Atlas {
         _ = RegistryIndex.find(RegistryIndex.Atlas, self.registry_index.atlases, handle) orelse return null;
         return self.owned.loadAtlas(handle) catch null;
     }
 
     /// Sprite `index` of `atlas` as an item of `size` points square at the cursor.
-    fn thumbnail(self: *Self, atlas: engine.Assets.Atlas, index: u32, size: f32) void {
+    fn drawThumbnail(self: *Self, atlas: engine.Assets.Atlas, index: u32, size: f32) void {
         const origin = ig.getCursorScreenPos();
         ig.dummy(.{ .x = size, .y = size });
         self.gui.drawSprite(ig.getWindowDrawList().?, atlas, index, origin, size);
@@ -284,6 +284,6 @@ fn dropSprite(ref: *engine.renderer2d.sprite.SpriteRef) bool {
     return true;
 }
 
-fn uuidText(buffer: *[37]u8, uuid: anytype) [:0]const u8 {
+fn formatUuid(buffer: *[37]u8, uuid: anytype) [:0]const u8 {
     return std.fmt.bufPrintSentinel(buffer, "{f}", .{uuid}, 0) catch unreachable;
 }

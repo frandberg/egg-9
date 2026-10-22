@@ -274,7 +274,7 @@ fn find(app: *Application, id: Id) State {
     const playing = app.play.playing();
     const label = spec(id).label;
     return switch (id) {
-        .revert => .{ .enabled = document.history.dirty(), .label = label },
+        .revert => .{ .enabled = document.history.isDirty(), .label = label },
         .undo => .{ .enabled = document.history.canUndo(), .label = label },
         .redo => .{ .enabled = document.history.canRedo(), .label = label },
         .cut, .copy, .duplicate, .delete, .frame_selection => .{ .enabled = selected, .label = label },

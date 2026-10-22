@@ -540,8 +540,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   not a pick (`gizmo.isOver`), and the gesture ends when the handle is let go (`gizmo.isUsing`) as well
   as when no widget is held — ImGuizmo is not an ImGui item, so `isAnyItemActive` cannot see it.
 - **The grid is drawn at the snapping step, and thinned by doubling** as the view zooms out
-  (`grid.spacing`: lines at least ten points apart), so every line shown is one a move can land on. The
-  lines through the origin are in the axis colours. G toggles it.
+  (`grid.findLineGap`: lines at least ten points apart), so every line shown is one a move can land
+  on. The lines through the origin are in the axis colours. G toggles it.
 - **Snapping puts a move on the grid, not a step from where it started.** ImGuizmo's own snapping counts
   steps from the drag's start, so an entity at 0.3 would go to 0.8 — never onto a line the grid shows.
   Moves are handed to it unsnapped and snapped here, on the axes they moved: a drag along X leaves Y

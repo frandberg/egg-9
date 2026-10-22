@@ -137,7 +137,7 @@ pub fn add(self: *Document, entity: Entity, label: []const u8) !void {
 
 /// The selection with every descendant of each selected entity: what a copy carries and a delete
 /// takes, since a child goes where its parent goes. Caller owns it.
-fn selectWithDescendants(self: *Document) ![]EntityUuid {
+fn collectSelectedWithDescendants(self: *Document) ![]EntityUuid {
     return parenting.collectWithDescendants(self.allocator, &self.scene, self.selection.uuids());
 }
 
@@ -170,9 +170,9 @@ pub fn addAsset(self: *Document, asset: Asset, label: []const u8, transform: eng
 
 pub fn copySelection(self: *Document) !void {
     if (self.selection.count() == 0) return;
-    const copied = try self.selectWithDescendants();
+    const copied = try self.collectSelectedWithDescendants();
     defer self.allocator.free(copied);
-    const text = try clipboard.fragment(self.allocator, &self.scene, copied);
+    const text = try clipboard.writeFragment(self.allocator, &self.scene, copied);
     defer self.allocator.free(text);
     self.system_clipboard.setText(text);
     self.status.set("copied {d} entities", .{copied.len});
@@ -192,9 +192,9 @@ pub fn pasteClipboard(self: *Document) !void {
 /// Copies of the selection beside it, without going through — or disturbing — the system clipboard.
 pub fn duplicateSelection(self: *Document) !void {
     if (self.selection.count() == 0) return;
-    const copied = try self.selectWithDescendants();
+    const copied = try self.collectSelectedWithDescendants();
     defer self.allocator.free(copied);
-    const text = try clipboard.fragment(self.allocator, &self.scene, copied);
+    const text = try clipboard.writeFragment(self.allocator, &self.scene, copied);
     defer self.allocator.free(text);
     try self.insertFragment(text, "duplicated");
 }
@@ -240,7 +240,7 @@ pub fn selectAll(self: *Document) !void {
 
 /// Every selected entity and its descendants: a child goes with its parent.
 pub fn deleteSelection(self: *Document) !void {
-    const doomed = try self.selectWithDescendants();
+    const doomed = try self.collectSelectedWithDescendants();
     defer self.allocator.free(doomed);
     for (doomed) |uuid| _ = self.scene.destroy(uuid);
     self.selection.clear();
@@ -296,7 +296,7 @@ pub fn save(self: *Document) !void {
     var maps_saved: usize = 0;
     for (self.tile_edits.maps.values()) |held| {
         const map = held orelse continue;
-        if (!map.modified()) continue;
+        if (!map.isModified()) continue;
         var map_out: std.Io.Writer.Allocating = .init(self.allocator);
         defer map_out.deinit();
         try map.current().write(&map_out.writer);
@@ -398,7 +398,7 @@ fn seedMapsOf(self: *Document, comptime component: Scene.Component) void {
     var maps = self.resolved.constQuery(&.{component});
     while (maps.next()) |item| {
         const map = @field(item, @tagName(component)).map;
-        if (!self.tile_edits.known(map)) self.seedTiles(map);
+        if (!self.tile_edits.isKnown(map)) self.seedTiles(map);
     }
 }
 

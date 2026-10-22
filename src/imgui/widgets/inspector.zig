@@ -58,7 +58,7 @@ pub fn Inspector(comptime Overrides: type) type {
         /// All of `value` as a table of its fields — a component under its header. Returns whether
         /// anything changed this frame.
         pub fn editFields(self: Self, comptime T: type, value: *T) bool {
-            if (comptime oneWidget(T)) {
+            if (comptime isOneWidget(T)) {
                 // One widget — a name, a colour — needs no label beside the header that names it.
                 ig.setNextItemWidth(fill_width);
                 return self.widget(T, value);
@@ -82,25 +82,25 @@ pub fn Inspector(comptime Overrides: type) type {
             var changed = false;
             inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
                 if (attrs.@"comptime") continue;
-                if (comptime named(skip, field_name)) continue;
+                if (comptime isNamed(skip, field_name)) continue;
                 changed = self.field(FieldType, comptime title(field_name), &@field(value, field_name)) or changed;
             }
             return changed;
         }
 
-        fn overridden(comptime T: type) bool {
+        fn isOverridden(comptime T: type) bool {
             return Overrides != void and Overrides.handles(T);
         }
 
         /// Drawn as one widget in one row, as opposed to fields of its own. Never an overridden type,
         /// nor an optional of one: the app's widget draws its own rows, so it cannot sit after a
         /// checkbox on one line.
-        fn oneWidget(comptime T: type) bool {
-            if (overridden(T)) return false;
-            if (special(T) != .none) return true;
+        fn isOneWidget(comptime T: type) bool {
+            if (isOverridden(T)) return false;
+            if (classify(T) != .none) return true;
             return switch (@typeInfo(T)) {
                 .bool, .float, .int, .@"enum" => true,
-                .optional => |info| oneWidget(info.child),
+                .optional => |info| isOneWidget(info.child),
                 else => false,
             };
         }
@@ -109,10 +109,10 @@ pub fn Inspector(comptime Overrides: type) type {
             if (label) |text| ig.pushID(text);
             defer if (label != null) ig.popID();
 
-            if (comptime overridden(T)) return self.overrides.edit(T, label, value);
+            if (comptime isOverridden(T)) return self.overrides.edit(T, label, value);
             if (T == Transform) return editTransform(label, value);
             if (T == BodyDesc) return editBody(label, value);
-            if (comptime oneWidget(T)) {
+            if (comptime isOneWidget(T)) {
                 row(label orelse "Value");
                 return self.widget(T, value);
             }
@@ -157,7 +157,7 @@ pub fn Inspector(comptime Overrides: type) type {
                                 defer ig.unindent();
                                 // A payload that is one value is labelled by its variant; one with
                                 // fields shows them.
-                                const payload_label: ?[:0]const u8 = if (comptime oneWidget(Payload)) comptime title(@tagName(tag)) else null;
+                                const payload_label: ?[:0]const u8 = if (comptime isOneWidget(Payload)) comptime title(@tagName(tag)) else null;
                                 changed = self.field(Payload, payload_label, payload) or changed;
                             }
                         },
@@ -196,12 +196,12 @@ pub fn Inspector(comptime Overrides: type) type {
 
         /// The one widget of a row type, in the cell `row` left the cursor in.
         fn widget(self: Self, comptime T: type, value: *T) bool {
-            switch (comptime special(T)) {
+            switch (comptime classify(T)) {
                 .text => return editText(T, value),
                 .uuid => return editUuid(T, value),
                 .color => return editColor(value),
                 .layers => return editLayers("##value", value),
-                .vector => return axes(comptime vectorLength(T).?, @ptrCast(value), 0, 0.01),
+                .vector => return editAxes(comptime vectorLength(T).?, @ptrCast(value), 0, 0.01),
                 .none => {},
             }
             switch (@typeInfo(T)) {
@@ -251,7 +251,7 @@ pub fn editOtherFields(comptime T: type, value: *T, comptime skip: []const []con
     return plain.editOtherFields(T, value, skip);
 }
 
-fn named(comptime names: []const []const u8, comptime name: []const u8) bool {
+fn isNamed(comptime names: []const []const u8, comptime name: []const u8) bool {
     for (names) |candidate| if (std.mem.eql(u8, candidate, name)) return true;
     return false;
 }
@@ -321,13 +321,13 @@ fn editTransform(label: ?[:0]const u8, transform: *Transform) bool {
     var changed = false;
     row("Position");
     ig.pushID("position");
-    changed = axes(3, @ptrCast(&transform.position), 0, 0.01) or changed;
+    changed = editAxes(3, @ptrCast(&transform.position), 0, 0.01) or changed;
     ig.popID();
     row("Rotation");
     changed = editDegrees("##rotation", &transform.rotation) or changed;
     row("Scale");
     ig.pushID("scale");
-    changed = axes(2, @ptrCast(&transform.scale), 1, 0.01) or changed;
+    changed = editAxes(2, @ptrCast(&transform.scale), 1, 0.01) or changed;
     ig.popID();
     return changed;
 }
@@ -374,13 +374,13 @@ fn editBody(label: ?[:0]const u8, body: *BodyDesc) bool {
         .box => |*box| {
             row("Half extents");
             ig.pushID("half_extents");
-            changed = axes(2, @ptrCast(&box.half_extents), 0.5, 0.01) or changed;
+            changed = editAxes(2, @ptrCast(&box.half_extents), 0.5, 0.01) or changed;
             ig.popID();
         },
     }
     row("Offset");
     ig.pushID("offset");
-    changed = axes(2, @ptrCast(&collider.offset), 0, 0.01) or changed;
+    changed = editAxes(2, @ptrCast(&collider.offset), 0, 0.01) or changed;
     ig.popID();
     row("Sensor");
     changed = ig.checkbox("##sensor", &body.sensor) or changed;
@@ -426,7 +426,7 @@ const axis_colours = [_]ig.Vec4{
 };
 
 /// `n` floats side by side, each behind a button in its axis's colour that sets it to `reset`.
-fn axes(comptime n: comptime_int, values: *[n]f32, reset: f32, speed: f32) bool {
+fn editAxes(comptime n: comptime_int, values: *[n]f32, reset: f32, speed: f32) bool {
     const spacing = ig.getStyle().?.item_inner_spacing.x;
     const button = ig.getFrameHeight();
     const available = ig.getContentRegionAvail().x;
@@ -500,7 +500,7 @@ fn editUuid(comptime T: type, value: *T) bool {
 /// a struct, and would otherwise be edited field by field.
 const Special = enum { none, text, uuid, color, vector, layers };
 
-fn special(comptime T: type) Special {
+fn classify(comptime T: type) Special {
     if (utils.isBoundedString(T)) return .text;
     if (utils.isUuid(T)) return .uuid;
     if (T == math.Color) return .color;
@@ -535,7 +535,7 @@ fn dataType(comptime T: type) ig.DataType {
 test "vectors are recognised by type, and their components are consecutive" {
     try std.testing.expectEqual(@as(?comptime_int, 3), comptime vectorLength(math.Vec3f));
     try std.testing.expectEqual(@as(?comptime_int, null), comptime vectorLength(struct { x: f32, y: f32 }));
-    // The `[*]f32` cast in `axes` is only sound if the fields sit back to back.
+    // The `[*]f32` cast in `editAxes` is only sound if the fields sit back to back.
     try std.testing.expectEqual(@as(usize, 12), @offsetOf(math.Vec4f, "w"));
     try std.testing.expectEqual(@as(usize, 4), @offsetOf(math.Vec2f, "y"));
 }
@@ -543,9 +543,9 @@ test "vectors are recognised by type, and their components are consecutive" {
 test "a colour is a `Color`, not a four-vector with a colour's name" {
     // A `Vec4f` stays a vector whatever its field is called, and a struct shaped like a colour is not
     // one. The picker is handed a `Color` as the `[4]f32` it takes, so the layout is pinned too.
-    try std.testing.expectEqual(Special.color, comptime special(math.Color));
-    try std.testing.expectEqual(Special.vector, comptime special(math.Vec4f));
-    try std.testing.expectEqual(Special.none, comptime special(struct { r: f32, g: f32, b: f32, a: f32 }));
+    try std.testing.expectEqual(Special.color, comptime classify(math.Color));
+    try std.testing.expectEqual(Special.vector, comptime classify(math.Vec4f));
+    try std.testing.expectEqual(Special.none, comptime classify(struct { r: f32, g: f32, b: f32, a: f32 }));
     try std.testing.expectEqual(@as(usize, 16), @sizeOf(math.Color));
     try std.testing.expectEqual(@as(usize, 12), @offsetOf(math.Color, "a"));
 }

@@ -107,7 +107,7 @@ pub fn deinit(self: *SceneView) void {
 /// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays, and
 /// the camera and picking, all through the image's rectangle. `dt` is the last update's step, for the
 /// camera's controls.
-pub fn window(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, dt: f32, playing: bool) !void {
+pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, dt: f32, playing: bool) !void {
     ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
     ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
     const open = ig.begin(panels.title(.viewport), null, Viewport.window_flags);
@@ -158,12 +158,12 @@ pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
 fn place(self: *SceneView, document: *Document, asset: *const Document.Asset, label: []const u8) !void {
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
-    if (self.snapping()) at = .{ .x = grid.snapped(at.x, self.grid_step), .y = grid.snapped(at.y, self.grid_step) };
+    if (self.isSnapping()) at = .{ .x = grid.snap(at.x, self.grid_step), .y = grid.snap(at.y, self.grid_step) };
     try document.addAsset(asset.*, label, .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } }, null);
 }
 
 /// Whether a move or a drop snaps: the toolbar's toggle, inverted while Ctrl or Cmd is held.
-fn snapping(self: *const SceneView) bool {
+fn isSnapping(self: *const SceneView) bool {
     const io = ig.getIO().?;
     return self.snap != (io.key_ctrl or io.key_super);
 }
@@ -180,7 +180,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     // The handles are where the entity is drawn: in the world, its parent's placement and its own.
     const world_before = document.hierarchy.world(primary);
 
-    const snap_on = self.snapping();
+    const snap_on = self.isSnapping();
     const operation = self.gizmo_operation;
     // A move is snapped to the grid by `gizmo.snap`, not by ImGuizmo, which counts steps from where
     // the drag began.
@@ -215,14 +215,14 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     }
 }
 
-/// World-aligned lines on the grid's step, thinned as the view zooms out (`grid.spacing`), with the
+/// World-aligned lines on the grid's step, thinned as the view zooms out (`grid.findLineGap`), with the
 /// lines through the origin in the axis colours.
 fn drawGrid(self: *SceneView, draw_list: *ig.DrawList) void {
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const bounds = self.camera.worldBounds(self.viewport.size);
-    const gap = grid.spacing(self.grid_step, self.measurePixelsPerUnit());
-    const columns = grid.lines(bounds.min.x, bounds.max.x, gap);
-    const rows = grid.lines(bounds.min.y, bounds.max.y, gap);
+    const gap = grid.findLineGap(self.grid_step, self.measurePixelsPerUnit());
+    const columns = grid.findLines(bounds.min.x, bounds.max.x, gap);
+    const rows = grid.findLines(bounds.min.y, bounds.max.y, gap);
     var index = columns.first;
     while (index <= columns.last) : (index += 1) {
         const x = @as(f32, @floatFromInt(index)) * gap;
@@ -387,7 +387,7 @@ fn selectInput(self: *SceneView, document: *Document, owned: *engine.AssetSet, m
     defer self.select_drag = null;
     const modified = io.key_ctrl or io.key_super or io.key_shift;
     if (drag.boxing) {
-        const boxed = self.inBox(document, owned, drag.start, mouse) catch return;
+        const boxed = self.findInBox(document, owned, drag.start, mouse) catch return;
         defer allocator.free(boxed);
         document.selection.setMany(allocator, boxed, modified) catch {};
         return;
@@ -406,7 +406,7 @@ fn selectInput(self: *SceneView, document: *Document, owned: *engine.AssetSet, m
 
 /// Every entity whose centre — on screen, as drawn — lies in the box between two points of ImGui's
 /// coordinates. Caller owns the slice.
-fn inBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math.Vec2f, b: math.Vec2f) ![]EntityUuid {
+fn findInBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math.Vec2f, b: math.Vec2f) ![]EntityUuid {
     const box = math.AABB2f.empty.extend(a).extend(b);
     var found: std.ArrayList(EntityUuid) = .empty;
     errdefer found.deinit(self.allocator);
@@ -432,7 +432,7 @@ fn pick(self: *SceneView, document: *Document, owned: *engine.AssetSet, cursor: 
 /// painting the brush's tile, a right drag or Shift erasing. A stroke — press to release — is one undo
 /// step. Returns whether the brush has the mouse this frame.
 fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !bool {
-    const target = self.paintTarget(document) orelse {
+    const target = self.findPaintTarget(document) orelse {
         try document.endStroke();
         return false;
     };
@@ -463,7 +463,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
 }
 
 /// The tilemap the brush paints: the primary selection's, while painting is on and it can be painted.
-fn paintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, world: engine.entities.WorldTransform } {
+fn findPaintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, world: engine.entities.WorldTransform } {
     if (!self.brush.painting) return null;
     const primary = document.selection.primary orelse return null;
     // The map as drawn — an instance's may be its prefab's — where it is drawn in the world.
