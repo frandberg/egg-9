@@ -310,7 +310,8 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
     ig.setNextItemWidth(-std.math.floatMin(f32));
     if (!ig.beginCombo("##parent", preview.ptr, .{})) return;
     defer ig.endCombo();
-    if (ig.selectableEx(none, current == null, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), null);
+    // A prefab has one root, so nothing in it hangs from the world.
+    if (document.kind == .scene and ig.selectableEx(none, current == null, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), null);
     for (document.scene.uuids()) |uuid| {
         if (document.selection.contains(uuid) or document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
         // Override entries are not entities.

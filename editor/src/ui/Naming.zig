@@ -5,6 +5,7 @@ const std = @import("std");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
 const icons = @import("icons.zig");
+const theme = @import("theme.zig");
 
 const ig = imgui.ig;
 
@@ -31,8 +32,14 @@ pub fn show(self: *Naming, app: *Application) !void {
     defer ig.endPopup();
     ig.text("%s", @as([*:0]const u8, switch (purpose) {
         .new_scene => icons.scene ++ "  A new scene, registered and opened",
-        .prefab => icons.prefab ++ "  The selected entity as a prefab, registered, the entity its instance",
+        .prefab => icons.prefab ++ "  The selected entity and what is under it as a prefab, registered, the entity its instance",
     }));
+    // What is under it stops being the scene's own: code naming those entities by the scene's names
+    // will not build until it names them through the prefab.
+    if (purpose == .prefab) if (app.document.selection.primary) |primary| {
+        const under = app.document.hierarchy.descendants(primary).len;
+        if (under > 0) ig.textColored(theme.log_warning, "%d entities under it become its definitions: code naming them by the scene's names will name them through the prefab.", @as(c_int, @intCast(under)));
+    };
     if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
     ig.setNextItemWidth(24 * ig.getFontSize());
     const entered = ig.inputText("##name", &self.text[0], self.text.len + 1, .{ .enter_returns_true = true, .auto_select_all = true });

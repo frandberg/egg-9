@@ -10,8 +10,8 @@
 //!
 //! **Three rules decide when, and nothing else** (`editor/CLAUDE.md`, commands). An action that edits
 //! the scene (`Spec.edits`) is off while the game plays, wherever it is offered. An action that is a
-//! scene's alone (`Spec.scene_only`) — adding, removing, retagging or reparenting entities, playing — is
-//! off while a prefab is edited, which is one entity with no place. And while the game plays, or a text
+//! scene's alone (`Spec.scene_only`) — moving to the top, making a prefab or a scene, playing, painting,
+//! opening a project — is off while a prefab is edited, whose definitions hang from one root. And while the game plays, or a text
 //! field has the keyboard, a key reaches an action only if it says so (`Spec.keys_in_play`,
 //! `Spec.keys_in_text`): otherwise those keys are the game's, or the field's own undo, clipboard and
 //! letters.
@@ -108,8 +108,8 @@ pub const Spec = struct {
     chords: []const Chord = &.{},
     /// Changes the scene, so it is off while the game plays.
     edits: bool = false,
-    /// A scene's alone, so it is off while a prefab is edited: it adds, removes, retags or reparents
-    /// entities, of which a prefab has one, or plays the scene.
+    /// A scene's alone, so it is off while a prefab is edited: it moves an entity to the top, where a
+    /// prefab has only its root, makes a prefab or a scene, plays, paints, or opens another project.
     scene_only: bool = false,
     /// Its keys work while the game plays: the play keys, and Save.
     keys_in_play: bool = false,
@@ -125,16 +125,16 @@ pub fn spec(id: Id) Spec {
         .revert => .{ .label = "Revert", .icon = icons.revert, .edits = true, .tooltip = "Throw away the changes and reload the scene" },
         .undo => .{ .label = "Undo", .icon = icons.undo, .chords = &.{.{ .key = .z, .ctrl = true }}, .edits = true },
         .redo => .{ .label = "Redo", .icon = icons.redo, .chords = &.{ .{ .key = .z, .ctrl = true, .shift = true }, .{ .key = .y, .ctrl = true } }, .edits = true },
-        .cut => .{ .label = "Cut", .icon = icons.cut, .chords = &.{.{ .key = .x, .ctrl = true }}, .edits = true, .scene_only = true },
+        .cut => .{ .label = "Cut", .icon = icons.cut, .chords = &.{.{ .key = .x, .ctrl = true }}, .edits = true },
         .copy => .{ .label = "Copy", .icon = icons.copy, .chords = &.{.{ .key = .c, .ctrl = true }} },
-        .paste => .{ .label = "Paste", .icon = icons.paste, .chords = &.{.{ .key = .v, .ctrl = true }}, .edits = true, .scene_only = true },
-        .duplicate => .{ .label = "Duplicate", .icon = icons.duplicate, .chords = &.{.{ .key = .d, .ctrl = true }}, .edits = true, .scene_only = true },
-        .delete => .{ .label = "Delete", .icon = icons.delete, .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true, .scene_only = true, .tooltip = "Delete the selection and everything under it" },
+        .paste => .{ .label = "Paste", .icon = icons.paste, .chords = &.{.{ .key = .v, .ctrl = true }}, .edits = true },
+        .duplicate => .{ .label = "Duplicate", .icon = icons.duplicate, .chords = &.{.{ .key = .d, .ctrl = true }}, .edits = true },
+        .delete => .{ .label = "Delete", .icon = icons.delete, .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true, .tooltip = "Delete the selection and everything under it" },
         .select_all => .{ .label = "Select all", .chords = &.{.{ .key = .a, .ctrl = true }} },
         .frame_selection => .{ .label = "Frame selection", .icon = icons.frame, .chords = &.{.{ .key = .f }}, .tooltip = "Centre the view on the selection, zooming out until it fits" },
-        .new_entity => .{ .label = "New entity", .icon = icons.add, .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true, .scene_only = true },
-        .new_child => .{ .label = "New child", .icon = icons.add, .edits = true, .scene_only = true, .tooltip = "A new entity under the selected one" },
-        .rename => .{ .label = "Rename", .icon = icons.tag, .chords = &.{.{ .key = .f2 }}, .edits = true, .scene_only = true, .tooltip = "Retag the selected entity: the name code finds it by" },
+        .new_entity => .{ .label = "New entity", .icon = icons.add, .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true },
+        .new_child => .{ .label = "New child", .icon = icons.add, .edits = true, .tooltip = "A new entity under the selected one" },
+        .rename => .{ .label = "Rename", .icon = icons.tag, .chords = &.{.{ .key = .f2 }}, .edits = true, .tooltip = "Retag the selected entity: the name code finds it by" },
         .unparent => .{ .label = "Move to the top", .icon = icons.unparent, .edits = true, .scene_only = true, .tooltip = "Take the selection out of its parents, keeping it where it is" },
         .play => .{ .label = "Play", .icon = icons.play, .chords = &.{.{ .key = .f5 }}, .keys_in_play = true, .keys_in_text = true, .scene_only = true },
         .pause => .{ .label = "Pause", .icon = icons.pause, .chords = &.{.{ .key = .f6 }}, .keys_in_play = true, .keys_in_text = true },
@@ -279,6 +279,7 @@ fn find(app: *Application, id: Id) State {
     const document = app.editing();
     const selected = document.selection.count() > 0;
     const made = document.hasInstanceEntitySelected();
+    const root = document.hasPrefabRootSelected();
     const playing = app.play.playing();
     const label = spec(id).label;
     return switch (id) {
@@ -287,8 +288,10 @@ fn find(app: *Application, id: Id) State {
         .redo => .{ .enabled = document.history.canRedo(), .label = label },
         .frame_selection => .{ .enabled = selected, .label = label },
         // An instance's entities are its prefab's: copied, moved or deleted only with their instance.
-        .cut, .copy, .duplicate, .delete => .{ .enabled = selected and !made, .label = label },
-        .new_child, .rename => .{ .enabled = document.selection.count() == 1 and !made, .label = label },
+        // A prefab's root is the prefab: not copied, deleted or renamed.
+        .cut, .copy, .duplicate, .delete => .{ .enabled = selected and !made and !root, .label = label },
+        .new_child => .{ .enabled = document.selection.count() == 1 and !made, .label = label },
+        .rename => .{ .enabled = document.selection.count() == 1 and !made and !root, .label = label },
         // One entity, not already an instance: a prefab whose root is another's instance is a variant,
         // not built.
         .save_as_prefab => .{ .enabled = document.selection.count() == 1 and !made and !document.scene.has(document.selection.primary.?, .prefab), .label = label },
@@ -426,14 +429,14 @@ test "an edit is never offered while the game plays, and other commands are as t
     try std.testing.expect(!isOffered(spec(.copy), false, false, false));
 }
 
-test "a prefab, one entity with no place, is offered nothing that adds, removes, retags or reparents entities, or plays" {
-    for ([_]Id{ .new_entity, .new_child, .paste, .duplicate, .cut, .delete, .rename, .unparent, .save_as_prefab, .new_scene, .play, .restart_play, .brush, .new_project, .open_project }) |id| {
+test "a prefab, definitions under one root with no place, is offered nothing that moves to the top, makes, plays or paints" {
+    for ([_]Id{ .unparent, .save_as_prefab, .new_scene, .play, .restart_play, .brush, .new_project, .open_project }) |id| {
         try std.testing.expect(!isOffered(spec(id), true, false, true));
         // The scene offers each.
         try std.testing.expect(isOffered(spec(id), true, false, false));
     }
-    // What edits the one entity, saves it and goes back.
-    for ([_]Id{ .save, .revert, .undo, .redo, .copy, .select_all, .frame_selection, .back_to_scene, .grid, .colliders, .build_game }) |id| {
+    // What edits its definitions, saves them and goes back.
+    for ([_]Id{ .save, .revert, .undo, .redo, .new_entity, .new_child, .copy, .cut, .paste, .duplicate, .delete, .rename, .select_all, .frame_selection, .back_to_scene, .grid, .colliders, .build_game }) |id| {
         try std.testing.expect(isOffered(spec(id), true, false, true));
     }
 }

@@ -433,15 +433,19 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   applies (`engine.scene.parsePrefab`). **The file is not the history's**: an undo brings the override
   back and the prefab keeps what was applied, as for Save as prefab below.
 - **A selection is saved as a prefab** (Edit → Save as prefab, or the Hierarchy's menu): one entity, not
-  already an instance, named in a dialog (`ui/Naming.zig`). Its components but its tag, parent and
-  transform are written as `prefabs/<name>.json`, registered (`assets/registering.zig`), and the entity
-  made its first instance — those components dropped and the prefab named in their place, so it looks
-  the same and now follows the prefab; one undo step for the scene, though the file and its registry
-  entry stay. A name whose file is there is refused, never overwritten. Its children stay children.
+  already an instance — that would be a variant — named in a dialog (`ui/Naming.zig`). It and
+  everything under it become `prefabs/<name>.json` (`Document.makePrefabFile`): its components but its
+  tag, parent and transform the root, what is under it definitions under fresh uuids, their tags their
+  names, an instance among them a nested instance with its override entries. The file is registered
+  (`assets/registering.zig`) and the entity made its first instance in their place
+  (`Document.replaceWithInstance`), so it looks the same and now follows the prefab; one undo step for
+  the scene, though the file and its registry entry stay. The dialog says how many entities become
+  definitions: code naming them by the scene's names names them through the prefab from then on. A name
+  whose file is there is refused, never overwritten.
 - **A prefab is edited over its scene** (Edit prefab: a double-click on it in the Assets panel, its
   context menu, or the button under "From <prefab>"): its file opened as a document of its own
-  (`Document.kind`, `Application.prefab_document`), the one entity drawn, framed and picked at the
-  world's origin, which only `resolved` holds, and saved to the prefab's file by a prefab's rules
+  (`Document.kind`, `Application.prefab_document`), its root drawn, framed and picked at the world's
+  origin, which only `resolved` holds, its definitions under it, and saved to the prefab's file by a prefab's rules
   (`writePrefab`, the same write Apply makes). **The scene stays open behind it**, its unsaved edits,
   selection and undo as they were and its camera put back on Back; `Application.editing` is the
   document in front, which the panels, the commands, the palette and the frame's history are about,
@@ -451,12 +455,17 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     in the scene's cache, so its instances show the file as saved; with unsaved prefab edits, Back
     and opening another prefab ask first (`Confirm.leave_prefab`, `.open_prefab`), and closing asks
     once for everything open and saves both (`saveAll`).
-  - **A prefab is one entity with no place, so its document refuses what would break that**: the
-    commands that add, remove, retag or reparent entities, and Play, are a scene's alone
-    (`Spec.scene_only`, below), a drop on the viewport or the Hierarchy is refused
-    (`Document.add`), and the inspector has no Parent picker. Opening another scene or project waits
-    for Back. Instances do not follow while the prefab is unsaved: the scene is behind it, unseen.
-- **Not built:** prefabs of several entities.
+  - **A prefab is definitions under one root with no place, so its document keeps that**: an entity
+    added, pasted or dropped is a definition, under the root when it names no parent
+    (`Document.add`, `findPrefabRoot`); a prefab dropped in is a nested instance, refused when it
+    would include the prefab itself (`engine.scene.includesPrefab`); the root is the prefab — never
+    copied, deleted, renamed or moved — and nothing moves beside it, so Move to the top, Save as
+    prefab, New scene, Play, the brush and the project commands are a scene's alone
+    (`Spec.scene_only`, below) and the Parent picker offers no "None". Opening another scene or
+    project waits for Back. Instances do not follow while the prefab is unsaved: the scene is behind
+    it, unseen.
+- **Not built:** variants (a prefab whose root is another's instance), and structural overrides — an
+  entity added, removed or moved in one instance.
 
 ## Assets
 
@@ -732,7 +741,8 @@ middle button still pans. Painting is inside the map: it does not grow.
 - **Three rules, and nothing else** (`isOffered`, `isKeyLive`, each tested): an action that edits the
   scene is off while the game plays, wherever it is offered — an edit mid-play would be recorded
   against a scene the player cannot see; an action that is a scene's alone (`Spec.scene_only`) — one
-  that adds, removes, retags or reparents entities, or plays — is off while a prefab is edited; and a
+  that moves an entity to the top, makes a prefab or a scene, plays, paints or opens a project — is off
+  while a prefab is edited; and a
   key reaches its command during play, or while a text field has the keyboard
   (`io.want_text_input`), only if the command says so — Save and the play keys do; the rest are the
   game's, or the field's own undo, clipboard and letters.

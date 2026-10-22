@@ -377,38 +377,36 @@ pub fn createScene(self: *Application, name: []const u8) !void {
     try self.openScene(path, false);
 }
 
-/// The selected entity's components as a prefab named `name` (`prefabs/<name>.json`), registered,
-/// and the entity made its first instance: those components dropped from it and the prefab named in
-/// their place, so it looks the same and now follows the prefab. One undo step for the scene. Its tag,
-/// parent and transform stay its own — what an instance's always are — and its children stay
-/// children: a prefab of several entities is not built.
+/// The selected entity and everything under it as a prefab named `name` (`prefabs/<name>.json`,
+/// `Document.makePrefabFile`), registered, and the entity made its first instance in their place
+/// (`Document.replaceWithInstance`), so it looks the same and now follows the prefab. One undo step for
+/// the scene; the file and its registry entry stay. An entity that is itself an instance would make a
+/// variant, which is not built (the command is off for one).
 pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     const document = &self.document;
     const uuid = document.selection.primary orelse return;
-    const entity = document.scene.entity(uuid) orelse return;
-    var prefab: engine.scene.Scene.Entity = entity;
-    prefab.tag = null;
-    prefab.parent = null;
-    prefab.transform = null;
-    if (engine.entities.eql(engine.scene.Scene.Entity, prefab, .{})) return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{});
+    const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "the entity";
+    var made = try document.makePrefabFile(uuid);
+    defer made.file.deinit();
+    const root = engine.scene.checkPrefab(&made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
+    if (made.definitions == 0 and engine.entities.eql(engine.scene.Scene.Entity, made.file.entity(root).?, .{})) {
+        return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{});
+    }
     var stem_buffer: [64]u8 = undefined;
     const stem = registering.makeFileStem(&stem_buffer, name);
     if (stem.len == 0) return self.status.set("a prefab needs a name", .{});
     var path_buffer: [96]u8 = undefined;
     const source = try std.fmt.bufPrint(&path_buffer, "prefabs/{s}.json", .{stem});
-    var file: engine.scene.Scene = .init(self.ctx.allocator);
-    defer file.deinit();
-    _ = try file.create(document.prng.random(), prefab);
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, &self.registry_index, source, &file) catch |err| switch (err) {
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, &self.registry_index, source, &made.file) catch |err| switch (err) {
         error.PathAlreadyExists => return self.status.set("{s} is already there; pick another name", .{source}),
         else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
     };
     const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, stem, source, .{ .prefab = .{} }) orelse return;
     self.reloadRegistry();
-    // The instance: its own tag, parent and place, and everything else the prefab's.
-    try document.scene.replace(uuid, .{ .tag = entity.tag, .parent = entity.parent, .transform = entity.transform, .prefab = handle.prefab });
-    document.prefabs.forget(handle.prefab);
-    self.status.set("saved {s} as the prefab {s}", .{ if (entity.tag) |t| t.text() else "the entity", stem });
+    try document.replaceWithInstance(uuid, handle.prefab);
+    if (made.definitions > 0) {
+        self.status.set("saved {s} and {d} entities under it as the prefab {s}: code naming them now names its definitions", .{ tag, made.definitions, stem });
+    } else self.status.set("saved {s} as the prefab {s}", .{ tag, stem });
 }
 
 /// Read the registry again, in place — everything that holds the index holds a pointer to this field —
