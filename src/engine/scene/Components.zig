@@ -12,6 +12,7 @@ const entities = @import("../entities/entities.zig");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const tilemaps = @import("../renderer2d/tilemap/tilemaps.zig");
 const texts = @import("../renderer2d/text/texts.zig");
+const shapes = @import("../renderer2d/shape/shapes.zig");
 const lights = @import("../renderer2d/light/lights.zig");
 const physics = @import("../physics/physics.zig");
 
@@ -42,7 +43,37 @@ tilemap: tilemaps.Tilemap,
 tilemap_collider: physics.tilemap.TilemapCollider,
 /// Words it writes, in a font, placed by the transform: its position is the first line's baseline.
 text: texts.Text,
+/// A plain shape — a rectangle or a circle, filled or outlined — centred on the transform.
+shape: shapes.Shape,
 /// A light at its position — a point light, the one kind there is (`Light.kind`).
 light: lights.Light,
 /// How the scene is lit and its light reaches the screen. One per scene: the first is used.
 environment: lights.Environment,
+
+test "a shape of either kind, filled or outlined, is saved and read back as it was" {
+    const std = @import("std");
+    const Scene = @import("scene.zig").Scene;
+    var authored: Scene = .init(std.testing.allocator);
+    defer authored.deinit();
+    const box = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000001");
+    const ring = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000002");
+    try authored.put(box, .{
+        .tag = try .fromText("box"),
+        .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0 } },
+        .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 2, .y = 0.5 } } }, .color = .{ .r = 0.25, .g = 0.5, .b = 1, .a = 0.75 }, .unlit = true },
+    });
+    try authored.put(ring, .{
+        .tag = try .fromText("ring"),
+        .transform = .{ .position = .{ .x = -1, .y = 0, .z = 0 } },
+        .shape = .{ .kind = .{ .circle = .{ .radius = 3 } }, .outline = .{ .width = 0.125 } },
+    });
+
+    var written: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer written.deinit();
+    try authored.save(&written.writer, null);
+    var loaded = try Scene.parse(std.testing.allocator, written.written(), null);
+    defer loaded.deinit();
+    for ([_]asset.EntityUuid{ box, ring }) |uuid| {
+        try std.testing.expect(entities.eql(Scene.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
+    }
+}

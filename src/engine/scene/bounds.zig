@@ -1,6 +1,6 @@
 //! What a scene draws over, as one box: what a camera that frames a level, or keeps to it, needs.
-//! It reads the renderer's components — `Sprite`, `Tilemap` and `Text` — and asks each how it is
-//! drawn, so the box is what the renderer draws, not a guess around each position.
+//! It reads the renderer's components — `Sprite`, `Tilemap`, `Text` and `Shape` — and asks each how it
+//! is drawn, so the box is what the renderer draws, not a guess around each position.
 
 const math = @import("math");
 const scene = @import("scene.zig");
@@ -11,7 +11,8 @@ const texts = @import("../renderer2d/text/texts.zig");
 
 /// The box around everything `authored` draws, each entity where `placed` (its hierarchy) puts it in
 /// the world: each sprite's quad as the renderer draws it — sized by its art, turned and scaled — each
-/// tilemap's whole grid, empty cells included, and each text's glyphs as they are written.
+/// tilemap's whole grid, empty cells included, each text's glyphs as they are written, and each
+/// shape's square or rectangle.
 /// `empty` (`isEmpty`) for a scene that draws nothing. What it draws is loaded through `assets`; what
 /// cannot be — a sprite its atlas lacks, a map that will not load — draws nothing and is left out, as
 /// the renderer would leave it.
@@ -32,6 +33,10 @@ pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy
         const font = assets.loadFont(entity.text.font) catch continue;
         const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placeAt(placed.world(entity.uuid))) catch continue;
         if (covered) |rectangle| bounds = bounds.merge(rectangle.bounds());
+    }
+    var shaped = authored.constQuery(&.{ .transform, .shape });
+    while (shaped.next()) |entity| {
+        bounds = bounds.merge(entity.shape.placeAt(placed.world(entity.uuid)).transform.bounds());
     }
     return bounds;
 }

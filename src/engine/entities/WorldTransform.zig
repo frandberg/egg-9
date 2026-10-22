@@ -1,8 +1,8 @@
 //! Where an entity is in the world, which way it turns there and how large it is: its authored
 //! `Transform` placed in its parent's world transform, all the way up. Computed, never stored — what
-//! every system that places a component takes (`Sprite.placeAt`, `Text.placeAt`, `Light.placeAt`, a
-//! tilemap's `grid`), so an authored transform handed to one is a compile error rather than a child
-//! drawn at its offset from the world's origin. `scene.Hierarchy` computes one per entity; an entity
+//! every system that places a component takes (`Sprite.placeAt`, `Text.placeAt`, `Shape.placeAt`,
+//! `Light.placeAt`, a tilemap's `grid`), so an authored transform handed to one is a compile error
+//! rather than a child drawn at its offset from the world's origin. `scene.Hierarchy` computes one per entity; an entity
 //! with no parent has `fromRoot(transform)`.
 
 const math = @import("math");

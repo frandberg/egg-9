@@ -389,6 +389,44 @@ test "an ellipse quad covers the ellipse inscribed in it, its edge over a pixel,
     });
 }
 
+test "an outlined rectangle is a band inside its edge, each pixel of it drawn once" {
+    // A 16x16 rectangle with a 3-wide stroke through `shape.draw`, on columns 0..15 and rows 0..15:
+    // its band columns 0..2 and 13..15 and rows 0..2 and 13..15, its hole between. Drawn at half alpha,
+    // so a pixel two of its quads both cover would show: the tint (0.314, 0.153, 0.107) at 0.5 over the
+    // clear's 0.1 is linear (0.207, 0.127, 0.104), (126, 100, 91); over itself again (140, 104, 91).
+    // Probes, by hand: each side and each corner the band, once; inside the stroke's inner edge and
+    // outside its outer edge the clear, (89, 89, 89).
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    try engine.renderer2d.shape.draw(&renderer, .{
+        .transform = quad(-8, 0, 0.5, 16),
+        .color = .{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 0.5 },
+        .outline = 3,
+    });
+
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    const band = [4]u8{ 126, 100, 91, 255 };
+    const clear = [4]u8{ 89, 89, 89, 255 };
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 7, .row = 1, .rgba = band, .what = "the top side" },
+        .{ .column = 7, .row = 14, .rgba = band, .what = "the bottom side" },
+        .{ .column = 1, .row = 7, .rgba = band, .what = "the left side" },
+        .{ .column = 14, .row = 7, .rgba = band, .what = "the right side" },
+        .{ .column = 0, .row = 0, .rgba = band, .what = "the top-left corner, once" },
+        .{ .column = 2, .row = 13, .rgba = band, .what = "the bottom-left corner's inner pixel, once" },
+        .{ .column = 15, .row = 15, .rgba = band, .what = "the bottom-right corner, once" },
+        .{ .column = 3, .row = 7, .rgba = clear, .what = "just inside the stroke" },
+        .{ .column = 7, .row = 3, .rgba = clear, .what = "just below the top side" },
+        .{ .column = 7, .row = 7, .rgba = clear, .what = "the hole's middle" },
+        .{ .column = 16, .row = 7, .rgba = clear, .what = "just outside the edge" },
+    });
+}
+
 test "a screen quad lands on the output's pixels whatever the camera does, encoded once" {
     // A 4x4 solid quad in the screen layer centred on (6, 6) — pixels 4..7 from the bottom-left of a
     // 32x16 output, so columns 4..7 and rows 8..11 counted from the top — and a world quad the camera

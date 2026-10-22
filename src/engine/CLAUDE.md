@@ -11,7 +11,8 @@ beside them `Lines`, background layers made from texture assets (`background.zig
 layer's space (`screen.zig`) — and under it the components it draws, each a directory: `sprite/`,
 the `Sprite` component, `SpriteRef`, turning one into a quad and `SpriteAnimation` with its
 `Playback` clock; `tilemap/`, the `Tilemap` component and the quads a map
-makes; `text/`, the `Text` component, laying a string out and its distance-field quads; and `light/`,
+makes; `text/`, the `Text` component, laying a string out and its distance-field quads; `shape/`, the
+`Shape` component and the quads a rectangle or a circle makes; and `light/`,
 the `Light` and `Environment` components; `entities/`, authored entities — components — stored and
 saved in the scene file format, generic over the set; `physics/`, 2D physics, with its components —
 `BodyDesc`, and under `tilemap/` the `TilemapCollider` and the merged bodies a map's solid cells make;
@@ -38,13 +39,13 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   clear and load among them has to agree; so they are private, and the renderer's own API is
   `Renderer2D` (with its value types `Quad`, `BackgroundLayer`, `PointLight`, `Lines`, `Options`).
   One layout: the passes are parts, at the directory's root beside the renderer — bloom among them,
-  since it is not light's — and the components it draws — sprites, tilemaps, text, lights — sit under
-  it, each in a directory of its own.
+  since it is not light's — and the components it draws — sprites, tilemaps, text, shapes, lights — sit
+  under it, each in a directory of its own.
   - **The facade groups them as `engine.renderer2d`** (`.Renderer2D`, `.sprite`, `.tilemap`, `.text`,
-    `.light`, `.background`, `.screen`) in `root.zig` itself, not in a namespace file in the
+    `.shape`, `.light`, `.background`, `.screen`) in `root.zig` itself, not in a namespace file in the
     directory: that file would be `renderer2d.zig` beside `Renderer2D.zig`, which a
     case-insensitive disk takes for one file, and writing it overwrites the renderer.
-    `sprite/sprites.zig` and `text/texts.zig` are plural for the same reason.
+    `sprite/sprites.zig`, `text/texts.zig` and `shape/shapes.zig` are plural for the same reason.
   - An app wanting a different frame is a different renderer, written against the same interface —
     the device's global tables, `Frame`, `CommandBuffer`. `root.zig` exports `rendering =
     Core.rendering`, the frame-scoped recording namespace, which is one reason the directory is not
@@ -502,6 +503,27 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   renderer's section): placed in the output's pixels, so a HUD needs nothing of its own.
 - **Not built**: the README's Roadmap lists it, once (Text).
 
+## Shapes: `renderer2d/shape/`
+
+- **The `Shape` component is a plain shape in one colour**: a `kind` — a rectangle of a size or a
+  circle of a radius — filled, or outlined by a stroke inside its edge (`outline`). One component with
+  a kind, as a light is: an entity draws one shape, and a new kind is a variant and an arm of
+  `placeAt`'s switch. Placed by its entity's world placement, a rectangle stretched per axis, a
+  circle and a stroke by the larger axis — a circle stays round, as a collider's and a light's do.
+- **Solid quads through the sprite pass, no pass of its own**, so shapes sort, cull and blend with the
+  frame's sprites. `quads.zig` is the drawing: `Placement` — a unit square placed, a `form`, a colour,
+  a stroke — is what a game hands `draw` for a shape with no entity behind it, and `makeQuads` the
+  pure half that the unit tests drive.
+  - **A circle is one quad cut to its ellipse** (the sprite pass's `.ellipse` coverage), its stroke the
+    ellipse's hole; on an ellipse the stroke is exact only at the ends of its shorter axis.
+  - **An outlined rectangle is four quads**, its sides, tiling the band inside its edge: top and bottom
+    across the whole width, the sides between, so nothing is drawn twice — what a translucent outline
+    needs, and what the golden test `"an outlined rectangle is a band inside its edge…"` checks at
+    half alpha. Not a rectangle cut by a coverage like the ellipse's: its band is exact on four quads,
+    and a second coverage would take another flag and two more words of the record.
+  - **The stroke is inside the edge**, so an outlined and a filled shape of one size cover the same
+    rectangle: what bounds, picking and framing read is the placement's transform either way.
+
 ## Light: `renderer2d/light/`
 
 - **The `Environment` component says how a scene is lit and how its light reaches the screen**: an
@@ -673,7 +695,7 @@ can — which is why there is no `instantiate`, and why the authored → live lo
   below) — a loader that did not would be a second, wrong way to load a scene.
 - **`scene.measureDrawnBounds(scene, *const Hierarchy, *AssetSet)` is the box around what a scene
   draws** — each sprite's quad as the renderer draws it, each tilemap's whole grid, each text's
-  glyphs, each where its hierarchy places it — for a camera that frames a level or keeps to it. Built
+  glyphs, each shape's rectangle, each where its hierarchy places it — for a camera that frames a level or keeps to it. Built
   by hand, it is a guess (a sprite as a unit square around its position); asking each system how its
   own is drawn makes it exact. What cannot be resolved draws nothing and is left out. Tested against
   the real manager headless (`tests/assets/asset_set.zig`).
@@ -1071,7 +1093,8 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
   `pixels_per_unit`, the entity's `scale` on top of it), `renderer2d.sprite.SpriteAnimation`,
   `physics.BodyDesc` (physics' section), a tilemap's two — `renderer2d.tilemap.Tilemap` and
-  `physics.tilemap.TilemapCollider` (below) — `renderer2d.text.Text` and the light's two,
+  `physics.tilemap.TilemapCollider` (below) — `renderer2d.text.Text`, `renderer2d.shape.Shape` and the
+  light's two,
   `renderer2d.light.Light` and `Environment`.
   - **Scale is the entity's own, beside two sizes that are not.** A sprite's size is its art (an
     atlas's `pixels_per_unit`) and a collider's its own extents; scale is a third thing, an authored
@@ -1081,8 +1104,8 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 - **Components are placed by `entities.WorldTransform`, never by the authored `Transform`.** A
   `Transform` is relative to the entity's parent, or to the world when it has none. Where it is in the
   world is computed from it and never stored, as `WorldTransform` (marked `live_only`, so a component
-  holding one is a compile error). Every component's `placeAt` takes one: `Sprite`, `Text`, `Light`,
-  and a tilemap's grid (`WorldTransform.grid`). So an authored transform handed to a placement is a
+  holding one is a compile error). Every component's `placeAt` takes one: `Sprite`, `Text`, `Shape`,
+  `Light`, and a tilemap's grid (`WorldTransform.grid`). So an authored transform handed to a placement is a
   compile error, not a child drawn at its offset from the world's origin.
   - **A type, not a flag on `Transform`.** Whether a transform is relative to a parent is what the
     entity's parent says. A `local`/`world` flag beside it would be a second statement of that, able
@@ -1175,7 +1198,7 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 ## scene/
 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `parent`,
-`prefab`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`, `light`,
+`prefab`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`, `shape`, `light`,
 `environment`), and `scene.Scene` is `entities.Store` of exactly those. It is what an app uses —
 `engine.scene.Scene`, its queries, `loadAsset` — while `entities` is the storage under it.
 

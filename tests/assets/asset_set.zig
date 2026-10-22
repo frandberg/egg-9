@@ -140,7 +140,7 @@ test "a load that fails takes no reference, so the set gives back none" {
     try testing.expect(manager.tilemap(ground) != null);
 }
 
-test "what a scene draws over is each tilemap's whole grid, and a sprite that cannot be drawn is left out" {
+test "what a scene draws over is each tilemap's whole grid and each shape, and a sprite that cannot be drawn is left out" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
@@ -180,9 +180,21 @@ test "what a scene draws over is each tilemap's whole grid, and a sprite that ca
         .sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("ground") } },
     });
 
+    // A circle of radius 1 at (6, 0), past the ground's right end: x to 7. And a rectangle 2 by 1 turned
+    // a quarter at (0, -3): 1 wide and 2 tall once turned, y down to -4 — -3.5, were it left unturned.
+    try level.put(try .parse("00000000-0000-4000-8000-000000000025"), .{
+        .transform = .{ .position = .{ .x = 6, .y = 0, .z = 0 } },
+        .shape = .{ .kind = .{ .circle = .{ .radius = 1 } } },
+    });
+    try level.put(try .parse("00000000-0000-4000-8000-000000000026"), .{
+        .transform = .{ .position = .{ .x = 0, .y = -3, .z = 0 }, .rotation = std.math.pi / 2.0 },
+        .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 2, .y = 1 } } }, .outline = .{} },
+    });
+
     var placed = try engine.scene.Hierarchy.build(testing.allocator, &level, .fail);
     defer placed.deinit();
     const bounds = engine.scene.measureDrawnBounds(&level, &placed, &set);
-    try testing.expectEqual(engine.math.Vec2f{ .x = -11, .y = -1 }, bounds.min);
-    try testing.expectEqual(engine.math.Vec2f{ .x = 4.5, .y = 1.5 }, bounds.max);
+    try testing.expectEqual(@as(f32, -11), bounds.min.x);
+    try testing.expectApproxEqAbs(@as(f32, -4), bounds.min.y, 1e-6);
+    try testing.expectEqual(engine.math.Vec2f{ .x = 7, .y = 1.5 }, bounds.max);
 }

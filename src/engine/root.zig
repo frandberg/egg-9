@@ -68,8 +68,8 @@ pub const AssetSet = @import("assets/AssetSet.zig");
 pub const camera = @import("camera/camera.zig");
 // Grouped here, not in a namespace file in the directory: `renderer2d.zig` beside `Renderer2D.zig`
 // is one file on a case-insensitive disk.
-/// The 2D renderer, the components it draws — sprites, tilemaps, text and lights — and its background
-/// layers and screen layer.
+/// The 2D renderer, the components it draws — sprites, tilemaps, text, shapes and lights — and its
+/// background layers and screen layer.
 pub const renderer2d = struct {
     /// The renderer: background layers, then depth-sorted sprites, into scene images it owns; lit,
     /// bloomed and tonemapped onto whatever output `render` is handed; a screen layer over that.
@@ -83,6 +83,8 @@ pub const renderer2d = struct {
     /// Text: the `Text` component, laying a string out in a font, and drawing it as distance-field
     /// quads.
     pub const text = @import("renderer2d/text/texts.zig");
+    /// Shapes: the `Shape` component — a rectangle or a circle, filled or outlined — and drawing one.
+    pub const shape = @import("renderer2d/shape/shapes.zig");
     /// Background layers drawn from texture assets, sized and sampled as each texture says.
     pub const background = @import("renderer2d/background.zig");
     /// The screen layer's space — pixels of the output, from its bottom-left — and placing against
@@ -123,6 +125,7 @@ test {
     _ = @import("renderer2d/sprite/sprites.zig");
     _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("renderer2d/text/texts.zig");
+    _ = @import("renderer2d/shape/shapes.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("camera/PanZoom.zig");
