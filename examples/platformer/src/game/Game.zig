@@ -236,8 +236,9 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     errdefer shapes.deinit(allocator);
 
     // Building the live world is game code: what an authored entity becomes is this game's
-    // decision. Each is placed where the hierarchy puts it; which is whose is linked after, once
-    // every drawn entity has its live handle — a glow's uuid sorts before its coin's.
+    // decision. Each is placed where the hierarchy puts it — a coin's glow, which its prefab puts under
+    // it, among them; which is whose is linked after, once every drawn entity has its live handle,
+    // since a child's uuid may sort before its parent's.
     //
     // Every drawn entity is a transform and a sprite, and may have a body. What it is to the game —
     // a role, a spin — is decided here, by its tag or its prefab.

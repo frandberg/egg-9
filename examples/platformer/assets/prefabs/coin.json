@@ -3,6 +3,38 @@
   "version": 2,
   "entities": [
     {
+      "uuid": "af5e6919-8c85-4464-a313-e6d3bcce06e7",
+      "components": {
+        "tag": "glow",
+        "parent": "af6f18cb-6b0f-4405-8b32-96147c27228d",
+        "transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 0.05
+          },
+          "rotation": 0,
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        },
+        "sprite": {
+          "ref": {
+            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+            "name": "glow"
+          },
+          "tint": {
+            "r": 1,
+            "g": 1,
+            "b": 1,
+            "a": 0.75
+          },
+          "unlit": true
+        }
+      }
+    },
+    {
       "uuid": "af6f18cb-6b0f-4405-8b32-96147c27228d",
       "components": {
         "sprite": {

@@ -53,7 +53,9 @@ At the root:
     controllers, collision, dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
-    loaded and every rule of what a scene may hold, tags, prefab resolution and its cache, a
+    loaded and every rule of what a scene may hold, tags, prefab resolution and its cache — a prefab's
+    rules, an instance's entities under derived uuids, nesting and its cycles, each file's override
+    entries and the stale ones — a
     hierarchy's world placements, order and broken parents, and the recipe for following a moving
     parent; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
@@ -71,7 +73,7 @@ At the root:
     mapping, viewports' mapping, drag payloads, the gizmo's matrices;
   - **the editor** (`editor/src/tests.zig`): selection, history, the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
-    written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file and a prefab document drawn at the origin and saved by a prefab's rules, the palette's matching,
+    written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its definitions under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
     the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, and the tile caches, tile edits and the overlays
     that serve them, the play session, carrying an edit across a selection, the registry index, text's
@@ -700,7 +702,8 @@ live`).
 - **Entities and scenes** (`src/engine/CLAUDE.md`, `entities/`, `scene/`): authored entities as
   components in a uuid-keyed `entities.Store`, saved as JSON by reflection; a scene holds the engine's
   components only. Every entity has a tag, which names it for code and in the editor, and a transform;
-  prefabs share components with whole-component overrides, resolved at load. An entity may have a parent, its
+  prefabs are trees of definitions, nested in each other, an instance's entities made under it at
+  load and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
   is what components are placed by. Live entities are the app's (`utils.SlotMap`).
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'

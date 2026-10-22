@@ -26,8 +26,9 @@ there is to learn here.
   sub-steps and speculative contacts, sensors, one-way platforms, a `moveAndSlide` character
   controller, rays and shape casts, and a debug view.
 - **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light…) saved as
-  readable JSON; tags that name entities for your code, checked at build time; prefabs with
-  per-component overrides; parents.
+  readable JSON; tags that name entities for your code, checked at build time; prefabs of several
+  entities, nested in each other, with per-component overrides on any entity of an instance;
+  parents.
 - **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs and fonts, built
   into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
   rename breaks the build instead of the game.
@@ -138,7 +139,8 @@ In the order the pieces unblock each other:
 
 Then, per area, as a game needs them:
 
-- **Scenes**: prefabs of several entities, nested prefabs, per-field overrides.
+- **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field
+  overrides.
 - **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,
   interpolated rendering between fixed steps, crush reporting.
 - **The editor**: a native folder picker; mixed values in a multi-selection; a brush that grows a

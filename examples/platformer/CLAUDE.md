@@ -98,8 +98,9 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     (`asset_names.level_entities.player`, `saw`, which the game reads as `tagged`), and the saw turns
     at `saw_spin_speed`, a constant in game code.
   - **Kinds by prefab:** the five coins and four crates are instances of `prefabs/coin.json` and
-    `prefabs/crate.json`, their sprite and body there once — and the coin's `animation` and `light`, so
-    every coin spins and glows with no game code. A coin is a coin by being an instance of
+    `prefabs/crate.json`, their sprite and body there once — and the coin's `animation` and `light`, and
+    its `glow`, a definition under its root, so every coin spins, lights and glows with no game code,
+    and a coin placed in the editor has its glow. A coin is a coin by being an instance of
     `asset_names.coin`, so one placed in the editor is one. `crate_4`, tinted blue, keeps its own
     sprite: an override.
   - **Scenery has no role**: an entity the game does not name is drawn and collides, and touching it
@@ -119,7 +120,7 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     re-exported in another order.
   - **One spawn pass, then a link.** Each drawn entity is placed where the level's hierarchy puts it
     (`engine.scene.Hierarchy`) and gets its live handle; a second walk then gives each one whose parent
-    is drawn its parent's handle, since a glow's uuid sorts before its coin's. Taking a coin destroys
+    is drawn its parent's handle, since a child's uuid may sort before its parent's. Taking a coin destroys
     what is placed under it (`destroyWithChildren`). Nothing with children moves, so nothing follows a
     parent each frame; `"a live world follows a moving parent: the recipe"` in
     `src/engine/scene/hierarchy.zig` is what to copy the day something does.
@@ -150,8 +151,10 @@ page, so the whole level is one bound texture and one draw.
   tie-break is the order quads are handed over, which is the scene's **uuid order** — the right bush's
   uuid sorts after the left's, so the right bush must be in front. Give either a new uuid and check the
   pair still overlaps the same way.
-- **`glow` behind each of the first three coins**, each the coin's child at its centre and `0.05`
-  farther (`z = 0.45` in the world against the coin's `0.4`, tint alpha 0.75): blending. The glow is a
+- **A `glow` behind every coin**, the coin prefab's definition under its root, at its centre and `0.05`
+  farther (`z = 0.45` in the world against the coin's `0.4`, tint alpha 0.75): blending, and a prefab
+  of several entities — each coin's glow an entity its instance makes, with no tag of its own
+  (`asset_names.coin_entities.glow` names the definition). The glow is a
   soft alpha falloff, so the background shows through it and the coin composites over it; a
   hard-edged square there would mean blending never reached the pipeline, and a glow *over* the coin
   would mean the depth sort did not.
@@ -173,7 +176,7 @@ page, so the whole level is one bound texture and one draw.
 - **The level is at dusk** — the engine's lighting exercised through data, as its other features are:
   an `environment` entity (a blueish ambient of 0.3/0.32/0.48, ACES, bloom above 0.9 at 0.4), a warm
   `light` on every coin through its prefab, a lantern on the player and a red light on the saw, the
-  three glows and the sign `unlit`. The game hands the renderer the scene's environment
+  coins' glows and the sign `unlit`. The game hands the renderer the scene's environment
   (`scene.findEnvironment`) and draws each entity's light, following it as it moves; the coin counter
   is on the screen layer, past the light. Every light is at the default height, one unit. **How it
   looks is for a person to judge**: no test pins it.
