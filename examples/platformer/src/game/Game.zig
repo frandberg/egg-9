@@ -555,11 +555,11 @@ fn drawGroundRay(self: *Game) !void {
     const lines = self.renderer.lines(.{ .width = 0.03 });
     const down = math.Vec2f{ .x = 0, .y = -ground_ray_length };
     const hit = self.physics.castRay(body.position, down, .{ .exclude = player.body }) orelse {
-        try lines.line(body.position, .{ .x = body.position.x, .y = body.position.y - ground_ray_length }, .red);
+        try lines.drawLine(body.position, .{ .x = body.position.x, .y = body.position.y - ground_ray_length }, .red);
         return;
     };
-    try lines.line(body.position, hit.point, .yellow);
-    try lines.arrow(hit.point, .{ .x = hit.point.x + hit.normal.x * 0.5, .y = hit.point.y + hit.normal.y * 0.5 }, .yellow);
+    try lines.drawLine(body.position, hit.point, .yellow);
+    try lines.drawArrow(hit.point, .{ .x = hit.point.x + hit.normal.x * 0.5, .y = hit.point.y + hit.normal.y * 0.5 }, .yellow);
 }
 
 /// The coin counter, in the screen layer: in the output's pixels, so it keeps to the top-left corner

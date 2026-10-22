@@ -467,7 +467,7 @@ made, and add a line here with it.
 
 - **The engine is a library shared by games and the editor; nothing in it is editor-specific.** A
   helper the editor motivated belongs in the engine only if another app would plausibly call it too —
-  `math.Grid.cellAt` (the tile under the player), `PanZoom`'s anchor (a map view's zoom),
+  `math.Grid.cellAt` (the tile under the player), `PanZoom`'s pivot (a map view's zoom),
   `Store.insertCopies` (copies of a group under fresh uuids). Editor behaviour stays in `editor/` even when it looks
   generic: drawing an authored scene without its game, picking rules, carrying an edit across a
   selection, pausing and stepping a hosted game, serving a hosted game edited assets. Engine docs
@@ -508,7 +508,7 @@ made, and add a line here with it.
   - **An assertion that restates the implementation in different arithmetic**, which passes forever.
   - **A test that reaches past the function its name promises** to the helper underneath: a test
     named for `render` dropping its draws must drive `render` (through its error path, with a `Frame`
-    that refuses to vend a command buffer), not call `reset` itself.
+    that refuses to vend a command buffer), not call `discard` itself.
   - **A one-sided property**: a bound tested only for containing what it bounds is satisfied by one
     returning ±1e9; test that it is tight as well.
 

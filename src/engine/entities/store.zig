@@ -44,7 +44,7 @@ pub fn Store(comptime Components: type) type {
     }
     // Every rule the file format keeps, here rather than at the first `save`: a component that can
     // never be saved fails where the scene type is made, with the field's path.
-    if (comptime serialize.unsupportedReason(Components, "components")) |reason| @compileError(reason);
+    if (comptime serialize.findUnsupportedReason(Components, "components")) |reason| @compileError(reason);
     // The build reads a tag from the file as a string under this key, and the store refuses an empty
     // one there, so a set that uses the key uses it for a tag.
     if (@hasField(Components, tag_component) and !utils.isBoundedString(@FieldType(Components, tag_component))) {

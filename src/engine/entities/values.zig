@@ -88,16 +88,16 @@ pub fn remapEntityUuids(comptime T: type, value: *T, renamed: *const std.AutoHas
 /// where it declares one, the first variant of a union, `null`, and zero for the rest — an empty
 /// string, 0.0, `false`. Not `std.mem.zeroes`, which refuses a tagged union, and a component often
 /// holds one (a collider's shape).
-pub fn defaultValue(comptime T: type) T {
+pub fn makeDefault(comptime T: type) T {
     switch (@typeInfo(T)) {
         .@"struct" => |info| {
             var value: T = undefined;
             inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
-                @field(value, field_name) = if (comptime attrs.defaultValue(FieldType)) |default| default else defaultValue(FieldType);
+                @field(value, field_name) = if (comptime attrs.defaultValue(FieldType)) |default| default else makeDefault(FieldType);
             }
             return value;
         },
-        .@"union" => |info| return @unionInit(T, info.field_names[0], defaultValue(info.field_types[0])),
+        .@"union" => |info| return @unionInit(T, info.field_names[0], makeDefault(info.field_types[0])),
         .optional => return null,
         .@"enum" => |info| return @field(T, info.field_names[0]),
         else => return std.mem.zeroes(T),
@@ -109,7 +109,7 @@ const TestVec = struct { x: f32, y: f32 };
 test "a default value takes declared defaults and the first union variant" {
     const Shape = union(enum) { circle: struct { radius: f32 = 1 }, box: struct { w: f32 } };
     const Thing = struct { shape: Shape, offset: TestVec = .{ .x = 3, .y = 4 }, name: utils.BoundedString(4) };
-    const thing = defaultValue(Thing);
+    const thing = makeDefault(Thing);
     try std.testing.expectEqual(@as(f32, 1), thing.shape.circle.radius);
     try std.testing.expectEqual(@as(f32, 3), thing.offset.x);
     try std.testing.expectEqualStrings("", thing.name.text());

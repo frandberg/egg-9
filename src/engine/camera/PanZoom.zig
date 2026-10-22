@@ -38,11 +38,11 @@ pub const Intent = struct {
     scroll: f32 = 0,
     /// Zoom about this point rather than the view's centre, so what is under the cursor stays under
     /// it — how every editor and map zooms. `null` zooms about the centre.
-    anchor: ?Anchor = null,
+    pivot: ?Pivot = null,
 };
 
 /// A point on the render target, in pixels from its top-left, and the target's size.
-pub const Anchor = struct {
+pub const Pivot = struct {
     pixel: math.Vec2f,
     target_size: math.Size2Du,
 };
@@ -58,7 +58,7 @@ pub fn update(self: PanZoom, camera: *Orthographic, input: core.Input, dt: f32) 
 }
 
 /// Move `camera` by an already-read intent: pan, zoom, clamp to `zoom_range`, then keep the
-/// anchor's world point under its pixel at the zoom that resulted.
+/// pivot's world point under its pixel at the zoom that resulted.
 ///
 /// Amends the camera's own transform, so whatever else moved the camera this frame is kept.
 pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void {
@@ -68,7 +68,7 @@ pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void
         panned.translation.y += intent.pan.y * self.pan_speed * dt;
         camera.setTransform(panned);
     }
-    const anchored = if (intent.anchor) |anchor| camera.pixelToWorld(anchor.pixel, anchor.target_size) else null;
+    const pivoted = if (intent.pivot) |pivot| camera.pixelToWorld(pivot.pixel, pivot.target_size) else null;
     if (intent.scroll != 0) {
         // `pow`, not `1 + scroll * speed`: scroll is summed over the frame, and the linear factor
         // is 0 at four notches out and negative past it — a scale `visibleExtent` divides by. A power
@@ -79,12 +79,12 @@ pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void
     // outside it takes hold immediately.
     if (self.zoom_range) |range| camera.clampZoom(range[0], range[1]);
     // After the clamp, so the correction is for the zoom that actually happened: move the camera by
-    // however far the anchored world point drifted from under its pixel.
-    if (intent.anchor) |anchor| {
-        const drifted = camera.pixelToWorld(anchor.pixel, anchor.target_size);
+    // however far the world point under the pivot drifted from under its pixel.
+    if (intent.pivot) |pivot| {
+        const drifted = camera.pixelToWorld(pivot.pixel, pivot.target_size);
         var moved = camera.transform();
-        moved.translation.x += anchored.?.x - drifted.x;
-        moved.translation.y += anchored.?.y - drifted.y;
+        moved.translation.x += pivoted.?.x - drifted.x;
+        moved.translation.y += pivoted.?.y - drifted.y;
         camera.setTransform(moved);
     }
 }
@@ -144,16 +144,16 @@ test "a burst of scroll never drives the zoom to zero or below" {
     try std.testing.expectApproxEqAbs(100 * std.math.pow(f32, 1.25, -8), camera.zoomScalar(), 1e-3);
 }
 
-test "zooming about an anchor keeps the world point under it in place" {
+test "zooming about a pivot keeps the world point under it in place" {
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100 } });
     const size = math.Size2Du{ .width = 800, .height = 600 };
-    const anchor = PanZoom.Anchor{ .pixel = .{ .x = 700, .y = 100 }, .target_size = size };
-    const before = camera.pixelToWorld(anchor.pixel, size);
+    const pivot = PanZoom.Pivot{ .pixel = .{ .x = 700, .y = 100 }, .target_size = size };
+    const before = camera.pixelToWorld(pivot.pixel, size);
 
     // Held at the range's top, so the correction has to follow the clamped zoom, not the asked-for one.
-    (PanZoom{ .zoom_range = .{ 50, 140 } }).apply(&camera, .{ .scroll = 3, .anchor = anchor }, 0);
+    (PanZoom{ .zoom_range = .{ 50, 140 } }).apply(&camera, .{ .scroll = 3, .pivot = pivot }, 0);
     try std.testing.expectEqual(@as(f32, 140), camera.zoomScalar());
-    const after = camera.pixelToWorld(anchor.pixel, size);
+    const after = camera.pixelToWorld(pivot.pixel, size);
     try std.testing.expectApproxEqAbs(before.x, after.x, 1e-4);
     try std.testing.expectApproxEqAbs(before.y, after.y, 1e-4);
 }

@@ -20,8 +20,8 @@
 //! enums, tuples, a type with only one of the two JSON hooks, and any type declaring
 //! `pub const live_only` — a sentence saying why it cannot be saved. `SlotHandle` and `DistinctInt`
 //! declare it, so no live entity, body, GPU or window handle reaches a file; an app may mark its own
-//! types the same way. `unsupportedReason` is the one statement of these rules, which the writer and
-//! the reader repeat for a type that skipped it (`src/engine/CLAUDE.md`, entities).
+//! types the same way. `findUnsupportedReason` is the one statement of these rules, which the writer
+//! and the reader repeat for a type that skipped it (`src/engine/CLAUDE.md`, entities).
 //!
 //! **Fields are matched by name**, so a component can change under existing files: a field the file
 //! lacks takes its default (or fails with `error.MissingField` if it has none), and a field the type
@@ -70,11 +70,11 @@ pub const Diagnostics = struct {
 /// use instead — or `null` if it can. Every rule the writer and the reader keep, in the order they keep
 /// them: a live handle first (it may have JSON hooks of its own, and must still be refused), then the
 /// inline containers, whose elements are walked here too, then leaves, then the type's shape.
-pub fn unsupportedReason(comptime T: type, comptime path: []const u8) ?[]const u8 {
+pub fn findUnsupportedReason(comptime T: type, comptime path: []const u8) ?[]const u8 {
     @setEvalBranchQuota(100_000);
     if (comptime isLiveOnly(T)) return path ++ ": " ++ @typeName(T) ++ " cannot be saved in a scene — " ++ T.live_only;
     if (comptime utils.isBoundedString(T)) return null;
-    if (comptime utils.isBoundedArray(T)) return unsupportedReason(T.Element, path ++ "[]");
+    if (comptime utils.isBoundedArray(T)) return findUnsupportedReason(T.Element, path ++ "[]");
     const writes = std.meta.hasFn(T, "jsonStringify");
     const reads = std.meta.hasFn(T, "jsonParseFromValue");
     // The writer keys on one hook and the reader on the other, so a type with only one would be
@@ -85,13 +85,13 @@ pub fn unsupportedReason(comptime T: type, comptime path: []const u8) ?[]const u
     switch (@typeInfo(T)) {
         .bool, .int, .float => return null,
         .@"enum" => |info| return if (info.mode == .exhaustive) null else unsupported(T, path, "a non-exhaustive enum has values with no name"),
-        .optional => |info| return unsupportedReason(info.child, path),
-        .array => |info| return unsupportedReason(info.child, path ++ "[]"),
+        .optional => |info| return findUnsupportedReason(info.child, path),
+        .array => |info| return findUnsupportedReason(info.child, path ++ "[]"),
         .@"struct" => |info| {
             if (info.is_tuple) return unsupported(T, path, "tuples have no field names to key on");
             inline for (info.field_names, info.field_types, info.field_attrs) |field_name, FieldType, attrs| {
                 if (attrs.@"comptime") continue;
-                if (unsupportedReason(FieldType, path ++ "." ++ field_name)) |reason| return reason;
+                if (findUnsupportedReason(FieldType, path ++ "." ++ field_name)) |reason| return reason;
             }
             return null;
         },
@@ -99,7 +99,7 @@ pub fn unsupportedReason(comptime T: type, comptime path: []const u8) ?[]const u
             if (info.tag_type == null) return unsupported(T, path, "an untagged union cannot say which field is live");
             inline for (info.field_names, info.field_types) |field_name, FieldType| {
                 if (FieldType == void) continue;
-                if (unsupportedReason(FieldType, path ++ "." ++ field_name)) |reason| return reason;
+                if (findUnsupportedReason(FieldType, path ++ "." ++ field_name)) |reason| return reason;
             }
             return null;
         },
@@ -108,10 +108,10 @@ pub fn unsupportedReason(comptime T: type, comptime path: []const u8) ?[]const u
     }
 }
 
-/// A compile error with `unsupportedReason`'s sentence, for the writer's and reader's arms that a type
-/// checked by it never reaches.
+/// A compile error with `findUnsupportedReason`'s sentence, for the writer's and reader's arms
+/// that a type checked by it never reaches.
 fn refuse(comptime T: type, comptime path: []const u8) noreturn {
-    @compileError(unsupportedReason(T, path) orelse "serialize: " ++ path ++ ": " ++ @typeName(T) ++ " passed the scene's type check but has no case here");
+    @compileError(findUnsupportedReason(T, path) orelse "serialize: " ++ path ++ ": " ++ @typeName(T) ++ " passed the scene's type check but has no case here");
 }
 
 fn isLiveOnly(comptime T: type) bool {
@@ -121,7 +121,7 @@ fn isLiveOnly(comptime T: type) bool {
     };
 }
 
-/// A type the writer and reader hand to its own hooks, as `unsupportedReason` allows only with both.
+/// A type the writer and reader hand to its own hooks, as `findUnsupportedReason` allows only with both.
 fn isLeaf(comptime T: type) bool {
     return std.meta.hasFn(T, "jsonStringify") and std.meta.hasFn(T, "jsonParseFromValue");
 }
@@ -335,7 +335,7 @@ fn unsupported(comptime T: type, comptime path: []const u8, comptime why: []cons
 }
 
 fn expectRefused(comptime T: type, comptime needles: []const []const u8) !void {
-    const refusal = comptime unsupportedReason(T, "components");
+    const refusal = comptime findUnsupportedReason(T, "components");
     const reason = refusal orelse return error.TestExpectedRefusal;
     inline for (needles) |needle| {
         if (std.mem.indexOf(u8, reason, needle) == null) {
@@ -408,5 +408,5 @@ test "every kind of value a scene holds passes" {
         list: utils.BoundedArray(EntityUuid, 4),
         target: ?EntityUuid,
     };
-    try std.testing.expectEqual(@as(?[]const u8, null), comptime unsupportedReason(Everything, "components"));
+    try std.testing.expectEqual(@as(?[]const u8, null), comptime findUnsupportedReason(Everything, "components"));
 }

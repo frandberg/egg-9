@@ -258,7 +258,7 @@ fn viewportInput(self: *SceneView, document: *Document, owned: *engine.AssetSet,
     if (self.viewport.hovered) {
         if (io.mouse_wheel != 0) self.camera_control.apply(&self.camera, .{
             .scroll = io.mouse_wheel,
-            .anchor = .{ .pixel = self.viewport.pixelAt(mouse), .target_size = self.viewport.size },
+            .pivot = .{ .pixel = self.viewport.pixelAt(mouse), .target_size = self.viewport.size },
         }, dt);
         if (ig.isMouseClicked(.middle) or (!painting and ig.isMouseClicked(.right))) self.panning = true;
     }

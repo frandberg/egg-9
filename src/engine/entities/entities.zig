@@ -41,7 +41,7 @@ pub const Diagnostics = serialize.Diagnostics;
 pub const eql = @import("values.zig").eql;
 /// A starting value for a type: each field's own default, a union's first variant — what a component
 /// added at run time, or a variant switched to, starts as.
-pub const defaultValue = @import("values.zig").defaultValue;
+pub const makeDefault = @import("values.zig").makeDefault;
 
 test {
     _ = @import("Transform.zig");

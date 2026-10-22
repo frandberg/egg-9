@@ -28,13 +28,13 @@ pub const Style = struct {
 };
 
 /// A line from `from` to `to`, in world units, ending square at each end.
-pub fn line(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) !void {
+pub fn drawLine(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) !void {
     try self.renderer.draw(lineQuad(from, to, self.style, color));
 }
 
 /// Lines through `points` in order, back to the first when `closed`. Each segment runs half the width
 /// past its ends, so corners meet square rather than notched.
-pub fn polyline(self: Lines, points: []const Vec2f, closed: bool, color: math.Color) !void {
+pub fn drawPolyline(self: Lines, points: []const Vec2f, closed: bool, color: math.Color) !void {
     if (points.len < 2) return;
     const segments = if (closed) points.len else points.len - 1;
     for (0..segments) |index| {
@@ -43,18 +43,18 @@ pub fn polyline(self: Lines, points: []const Vec2f, closed: bool, color: math.Co
         const length = std.math.hypot(to.x - from.x, to.y - from.y);
         if (length == 0) continue;
         const extend = Vec2f{ .x = (to.x - from.x) / length * self.style.width / 2, .y = (to.y - from.y) / length * self.style.width / 2 };
-        try self.line(.{ .x = from.x - extend.x, .y = from.y - extend.y }, .{ .x = to.x + extend.x, .y = to.y + extend.y }, color);
+        try self.drawLine(.{ .x = from.x - extend.x, .y = from.y - extend.y }, .{ .x = to.x + extend.x, .y = to.y + extend.y }, color);
     }
 }
 
 /// A line from `from` to `to` with a head at `to`: two strokes back from the tip at 30° either side,
 /// a quarter of the arrow long.
-pub fn arrow(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) !void {
-    try self.line(from, to, color);
+pub fn drawArrow(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) !void {
+    try self.drawLine(from, to, color);
     const back = Vec2f{ .x = (from.x - to.x) / 4, .y = (from.y - to.y) / 4 };
     for ([_]f32{ std.math.pi / 6.0, -std.math.pi / 6.0 }) |angle| {
         const stroke = math.rotate(back, angle);
-        try self.line(to, .{ .x = to.x + stroke.x, .y = to.y + stroke.y }, color);
+        try self.drawLine(to, .{ .x = to.x + stroke.x, .y = to.y + stroke.y }, color);
     }
 }
 

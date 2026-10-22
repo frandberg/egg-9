@@ -124,7 +124,7 @@ pub fn Inspector(comptime Overrides: type) type {
                     var present = value.* != null;
                     var changed = false;
                     if (ig.checkbox("##present", &present)) {
-                        value.* = if (present) engine.entities.defaultValue(info.child) else null;
+                        value.* = if (present) engine.entities.makeDefault(info.child) else null;
                         changed = true;
                     }
                     if (value.*) |*inner| {
@@ -143,7 +143,7 @@ pub fn Inspector(comptime Overrides: type) type {
                         inline for (info.field_names, info.field_types) |field_name, FieldType| {
                             const selected = std.meta.activeTag(value.*) == @field(info.tag_type.?, field_name);
                             if (ig.selectableEx(comptime title(field_name), selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                                value.* = @unionInit(T, field_name, engine.entities.defaultValue(FieldType));
+                                value.* = @unionInit(T, field_name, engine.entities.makeDefault(FieldType));
                                 changed = true;
                             }
                         }
@@ -216,7 +216,7 @@ pub fn Inspector(comptime Overrides: type) type {
                     var present = value.* != null;
                     var changed = false;
                     if (ig.checkbox("##present", &present)) {
-                        value.* = if (present) engine.entities.defaultValue(info.child) else null;
+                        value.* = if (present) engine.entities.makeDefault(info.child) else null;
                         changed = true;
                     }
                     if (value.*) |*inner| {
@@ -591,9 +591,9 @@ test "an app's widget is used wherever its type is, not only at the top" {
     // on its own: an inspector that asks its overrides only at the top counts one, not three.
     const Pickup = struct { icon: struct { sprite: engine.renderer2d.sprite.SpriteRef, scale: f32 = 1 }, sound: ?u32 = null };
     var overrides: Overrides = .{};
-    var pickup = engine.entities.defaultValue(Pickup);
-    var sprite = engine.entities.defaultValue(engine.renderer2d.sprite.Sprite);
-    var ref = engine.entities.defaultValue(engine.renderer2d.sprite.SpriteRef);
+    var pickup = engine.entities.makeDefault(Pickup);
+    var sprite = engine.entities.makeDefault(engine.renderer2d.sprite.Sprite);
+    var ref = engine.entities.makeDefault(engine.renderer2d.sprite.SpriteRef);
     const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
     try testFrame(struct {
         fn draw(i: Inspector(Overrides), p: *Pickup, s: *engine.renderer2d.sprite.Sprite, r: *engine.renderer2d.sprite.SpriteRef) void {
@@ -622,7 +622,7 @@ test "an override may hand the fields it does not draw back to reflection" {
     // A skip list that is ignored counts two.
     const Pair = struct { first: engine.renderer2d.sprite.SpriteRef, second: engine.renderer2d.sprite.SpriteRef };
     var overrides: Overrides = .{};
-    var pair = engine.entities.defaultValue(Pair);
+    var pair = engine.entities.makeDefault(Pair);
     const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
     try testFrame(struct {
         fn draw(i: Inspector(Overrides), p: *Pair) void {
@@ -647,7 +647,7 @@ test "the built-in panels and reflection draw every engine component without an 
         list: [2]?math.Vec2f,
         choice: union(enum) { none, value: f32, nested: struct { flag: bool } },
     };
-    var value = engine.entities.defaultValue(Everything);
+    var value = engine.entities.makeDefault(Everything);
     value.body.collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
     try testFrame(struct {
         fn draw(v: *Everything) void {

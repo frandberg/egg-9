@@ -6,8 +6,8 @@
 //! It draws through a `drawer`, anything with:
 //!
 //! ```zig
-//! fn polyline(drawer, points: []const math.Vec2f, closed: bool, color: math.Color) !void
-//! fn arrow(drawer, from: math.Vec2f, to: math.Vec2f, color: math.Color) !void
+//! fn drawPolyline(drawer, points: []const math.Vec2f, closed: bool, color: math.Color) !void
+//! fn drawArrow(drawer, from: math.Vec2f, to: math.Vec2f, color: math.Color) !void
 //! ```
 //!
 //! which `renderer2d.Renderer2D.Lines` is — so physics names no renderer (`src/engine/CLAUDE.md`).
@@ -47,13 +47,13 @@ pub fn draw(comptime User: type, world: *const World(User), contacts: []const Wo
         }
         const b = world.get(contact.b) orelse continue;
         const tip = Vec2f{ .x = b.position.x + contact.normal.x * style.normal_length, .y = b.position.y + contact.normal.y * style.normal_length };
-        try drawer.arrow(b.position, tip, style.normal);
+        try drawer.drawArrow(b.position, tip, style.normal);
     }
 }
 
 fn outline(body: anytype, buffer: []Vec2f, drawer: anytype, color: math.Color) !void {
     const placed = body.placed();
-    try drawer.polyline(placed.outline(buffer), true, color);
+    try drawer.drawPolyline(placed.outline(buffer), true, color);
 }
 
 /// A drawer that keeps what it was asked to draw.
@@ -66,11 +66,11 @@ const Recorder = struct {
         self.arrows.deinit(std.testing.allocator);
     }
 
-    pub fn polyline(self: *Recorder, points: []const Vec2f, closed: bool, color: math.Color) !void {
+    pub fn drawPolyline(self: *Recorder, points: []const Vec2f, closed: bool, color: math.Color) !void {
         try self.outlines.append(std.testing.allocator, .{ .corners = points.len, .closed = closed, .color = color });
     }
 
-    pub fn arrow(self: *Recorder, from: Vec2f, to: Vec2f, _: math.Color) !void {
+    pub fn drawArrow(self: *Recorder, from: Vec2f, to: Vec2f, _: math.Color) !void {
         try self.arrows.append(std.testing.allocator, .{ .from = from, .to = to });
     }
 };

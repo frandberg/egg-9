@@ -1,5 +1,5 @@
 //! The static bodies a map's solid cells make: merged into rectangles that cover them exactly
-//! (`solidRects`), one box per rectangle (`bodies`), added to a world (`addBodies`).
+//! (`mergeSolidCells`), one box per rectangle (`describeBodies`), added to a world (`addBodies`).
 
 const std = @import("std");
 const math = @import("math");
@@ -21,7 +21,7 @@ pub const CellRect = struct {
     h: u32,
     one_way: bool = false,
     /// The collider's inset from the rectangle's edges, in cells. A rectangle wider than one cell has no
-    /// side inset and one taller no top or bottom inset, since those never merge (`solidRects`).
+    /// side inset and one taller no top or bottom inset, since those never merge (`mergeSolidCells`).
     inset: Map.Inset = .{},
 };
 
@@ -33,13 +33,13 @@ pub const CellRect = struct {
 /// inset a gap between rows. One-way cells never merge downward either — stacked planks are separate
 /// ledges, each passable from below, and one tall one-way box would let a body through the lower ledge
 /// and stand it on the upper.
-pub fn solidRects(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
+pub fn mergeSolidCells(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
     var covered = try std.DynamicBitSetUnmanaged.initEmpty(allocator, map.cells.len);
     defer covered.deinit(allocator);
     var rects: std.ArrayList(CellRect) = .empty;
     errdefer rects.deinit(allocator);
 
-    const free = struct {
+    const isFree = struct {
         fn at(m: *const Map, done: *const std.DynamicBitSetUnmanaged, x: u32, y: u32, like: Map.Tile) bool {
             const index = @as(usize, y) * m.width + x;
             const tile = m.tile(x, y) orelse return false;
@@ -51,16 +51,16 @@ pub fn solidRects(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
         const x: u32 = @intCast(column);
         const y: u32 = @intCast(row);
         const start = map.tile(x, y) orelse continue;
-        if (!free(map, &covered, x, y, start)) continue;
+        if (!isFree(map, &covered, x, y, start)) continue;
         // The widest run along this row, then as many rows below as match it all the way across.
         var w: u32 = 1;
         if (start.inset.left == 0 and start.inset.right == 0) {
-            while (x + w < map.width and free(map, &covered, x + w, y, start)) w += 1;
+            while (x + w < map.width and isFree(map, &covered, x + w, y, start)) w += 1;
         }
         var h: u32 = 1;
         if (start.inset.top == 0 and start.inset.bottom == 0 and !start.one_way) {
             extend: while (y + h < map.height) : (h += 1) {
-                for (x..x + w) |i| if (!free(map, &covered, @intCast(i), y + h, start)) break :extend;
+                for (x..x + w) |i| if (!isFree(map, &covered, @intCast(i), y + h, start)) break :extend;
             }
         }
         for (y..y + h) |cy| covered.setRangeValue(.{ .start = cy * map.width + x, .end = cy * map.width + x + w }, true);
@@ -83,8 +83,8 @@ pub const TileBody = struct {
 /// slice.
 ///
 /// `cells` is where the map lies: `entities.WorldTransform.grid(map.cell_size)` for an entity's.
-pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: TilemapCollider, cells: math.Grid) ![]TileBody {
-    const rects = try solidRects(allocator, map);
+pub fn describeBodies(allocator: std.mem.Allocator, map: *const Map, component: TilemapCollider, cells: math.Grid) ![]TileBody {
+    const rects = try mergeSolidCells(allocator, map);
     defer allocator.free(rects);
     const result = try allocator.alloc(TileBody, rects.len);
     for (rects, result) |rect, *body| {
@@ -116,8 +116,8 @@ pub fn bodies(allocator: std.mem.Allocator, map: *const Map, component: TilemapC
     return result;
 }
 
-/// One static body per merged rectangle of solid tiles (`bodies`), each carrying `user` so a contact
-/// names the tilemap's entity. Caller owns the returned handles.
+/// One static body per merged rectangle of solid tiles (`describeBodies`), each carrying `user` so a
+/// contact names the tilemap's entity. Caller owns the returned handles.
 pub fn addBodies(
     comptime User: type,
     allocator: std.mem.Allocator,
@@ -127,7 +127,7 @@ pub fn addBodies(
     cells: math.Grid,
     user: User,
 ) ![]BodyHandle {
-    const descs = try bodies(allocator, map, component, cells);
+    const descs = try describeBodies(allocator, map, component, cells);
     defer allocator.free(descs);
     const handles = try allocator.alloc(BodyHandle, descs.len);
     errdefer allocator.free(handles);
@@ -199,20 +199,20 @@ fn expectExactCover(map: *const Map, rects: []const CellRect) !void {
 
 test "a solid block is one rectangle, an L two, and holes and decoration stay uncovered" {
     const block = testMap(&.{ "####", "####", "####" });
-    const block_rects = try solidRects(std.testing.allocator, &block);
+    const block_rects = try mergeSolidCells(std.testing.allocator, &block);
     defer std.testing.allocator.free(block_rects);
     try std.testing.expectEqual(@as(usize, 1), block_rects.len);
     try expectExactCover(&block, block_rects);
 
     const ell = testMap(&.{ "#...", "#...", "####" });
-    const ell_rects = try solidRects(std.testing.allocator, &ell);
+    const ell_rects = try mergeSolidCells(std.testing.allocator, &ell);
     defer std.testing.allocator.free(ell_rects);
     try std.testing.expectEqual(@as(usize, 2), ell_rects.len);
     try expectExactCover(&ell, ell_rects);
 
     // A hole, and grass (drawn, not solid) on top: neither is covered.
     const holed = testMap(&.{ "~~~~", "####", "#.##", "####" });
-    const holed_rects = try solidRects(std.testing.allocator, &holed);
+    const holed_rects = try mergeSolidCells(std.testing.allocator, &holed);
     defer std.testing.allocator.free(holed_rects);
     try expectExactCover(&holed, holed_rects);
 }
@@ -230,7 +230,7 @@ test "random maps are covered exactly" {
             .palette = &test_palette,
             .cells = &cells,
         };
-        const rects = try solidRects(std.testing.allocator, &map);
+        const rects = try mergeSolidCells(std.testing.allocator, &map);
         defer std.testing.allocator.free(rects);
         try expectExactCover(&map, rects);
     }
@@ -238,7 +238,7 @@ test "random maps are covered exactly" {
 
 test "planks merge along a row only, and side-inset posts only downward" {
     const map = testMap(&.{ "====", "====", "|||.", "|||." });
-    const rects = try solidRects(std.testing.allocator, &map);
+    const rects = try mergeSolidCells(std.testing.allocator, &map);
     defer std.testing.allocator.free(rects);
     try expectExactCover(&map, rects);
     // Two plank rows, not one block: stacked planks are separate ledges. Three posts, each two tall:
@@ -259,7 +259,7 @@ test "whole one-way cells merge along a row but never down" {
     // No inset to stop it, yet two rows of one-way cells are two ledges: one tall one-way box would let
     // a body up through the lower and stand it on the upper.
     const map = testMap(&.{ "^^^", "^^^" });
-    const rects = try solidRects(std.testing.allocator, &map);
+    const rects = try mergeSolidCells(std.testing.allocator, &map);
     defer std.testing.allocator.free(rects);
     try expectExactCover(&map, rects);
     try std.testing.expectEqual(@as(usize, 2), rects.len);
@@ -268,7 +268,7 @@ test "whole one-way cells merge along a row but never down" {
 
 test "a plank's body is the top of its cell and lets things up through it" {
     const map = testMap(&.{"=="});
-    const descs = try bodies(std.testing.allocator, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, .{ .placement = .identity });
+    const descs = try describeBodies(std.testing.allocator, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, .{ .placement = .identity });
     defer std.testing.allocator.free(descs);
     try std.testing.expectEqual(@as(usize, 1), descs.len);
     const collider = descs[0].desc.collider;

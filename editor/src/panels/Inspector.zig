@@ -159,7 +159,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             {
                 for (document.selection.uuids()) |uuid| {
                     if (document.scene.has(uuid, component)) continue;
-                    document.scene.add(uuid, component, engine.entities.defaultValue(T)) catch |err| {
+                    document.scene.add(uuid, component, engine.entities.makeDefault(T)) catch |err| {
                         document.status.set("cannot add {s}: {t}", .{ name, err });
                         break;
                     };
@@ -209,7 +209,7 @@ fn headerMenu(self: *Inspector, comptime T: type, comptime component: Scene.Comp
     const shared = component != .tag;
     if (ig.menuItemEx("Reset to defaults", null, false, shared)) {
         for (document.selection.uuids()) |uuid| if (document.scene.get(uuid, component)) |value| {
-            value.* = engine.entities.defaultValue(T);
+            value.* = engine.entities.makeDefault(T);
         };
     }
     if (ig.menuItemEx("Copy values", null, false, true)) @field(self.copied, name) = document.scene.get(primary, component).?.*;

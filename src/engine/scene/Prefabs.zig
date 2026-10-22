@@ -2,9 +2,10 @@
 //! entity: what `scene.resolveInstances` makes instances whole from, whether it runs once at load or
 //! every frame over a scene being edited.
 //!
-//! **A failure is kept too** — the prefab's own, not running out of memory — as the error it was, and logged once — at the first ask, with where in
-//! the file it failed. Whoever asks again gets the same error without the file being read again, so a
-//! scene redrawn every frame does not repeat the failure every frame.
+//! **A failure is kept too** — the prefab's own, not running out of memory — as the error it was,
+//! and logged once — at the first ask, with where in the file it failed. Whoever asks again gets the
+//! same error without the file being read again, so a scene redrawn every frame does not repeat the
+//! failure every frame.
 
 const std = @import("std");
 const core = @import("core");

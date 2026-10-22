@@ -70,10 +70,10 @@ fn sweepCircle(center: Vec2f, radius: f32, motion: Vec2f, other: Placed) ?Cast {
             const local_motion = box.toLocal(motion);
             const half = box.half_extents;
             var best: ?Cast = null;
-            best = earlier(best, castRayBox(local_origin, local_motion, .{ .x = half.x + radius, .y = half.y }));
-            best = earlier(best, castRayBox(local_origin, local_motion, .{ .x = half.x, .y = half.y + radius }));
+            best = pickEarlier(best, castRayBox(local_origin, local_motion, .{ .x = half.x + radius, .y = half.y }));
+            best = pickEarlier(best, castRayBox(local_origin, local_motion, .{ .x = half.x, .y = half.y + radius }));
             if (radius > 0) for ([4][2]f32{ .{ 1, 1 }, .{ -1, 1 }, .{ -1, -1 }, .{ 1, -1 } }) |sign| {
-                best = earlier(best, castRayCircle(local_origin, local_motion, .{ .x = half.x * sign[0], .y = half.y * sign[1] }, radius));
+                best = pickEarlier(best, castRayCircle(local_origin, local_motion, .{ .x = half.x * sign[0], .y = half.y * sign[1] }, radius));
             };
             const hit = best orelse return null;
             return .{ .fraction = hit.fraction, .normal = box.toWorld(hit.normal) };
@@ -157,7 +157,7 @@ const Slabs = struct {
     }
 };
 
-fn earlier(best: ?Cast, candidate: ?Cast) ?Cast {
+fn pickEarlier(best: ?Cast, candidate: ?Cast) ?Cast {
     const found = candidate orelse return best;
     const current = best orelse return found;
     return if (found.fraction < current.fraction) found else current;

@@ -144,7 +144,7 @@ pub fn projectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4
     const half_width = extent.width * 0.5;
     const half_height = extent.height * 0.5;
 
-    return orthographic(
+    return makeOrthographic(
         -half_width,
         half_width,
         -half_height,
@@ -240,7 +240,7 @@ pub fn viewProjectionMatrix(self: Orthographic, target_size: math.Size2Du) math.
     return math.Matrix.mulMat(self.projectionMatrix(target_size), self.view_matrix);
 }
 
-fn orthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) math.Mat4f {
+fn makeOrthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) math.Mat4f {
     const width = right - left;
     const height = top - bottom;
     const depth = far - near;

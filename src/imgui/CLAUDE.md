@@ -131,7 +131,7 @@ any app may import it.
     a `SpriteRef` inside the engine's `Sprite` or an app's own component.
   - **What is not about widgets is not here.** `copyChanged` (one edit carried across a selection,
     leaf by leaf) is editor behaviour and lives in its inspector panel
-    (`editor/src/panels/Inspector.zig`); `defaultValue` (a starting value for a component added or a
+    (`editor/src/panels/Inspector.zig`); `makeDefault` (a starting value for a component added or a
     variant switched to) is a walk over authored values and is `engine.entities`'; the
     `BoundedString`/`BoundedArray`/`Uuid` identity checks are `utils`', one copy for the serializer,
     the value walks and this file.

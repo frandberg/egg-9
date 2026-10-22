@@ -35,8 +35,8 @@ pub fn update(self: Follow, camera: *Orthographic, target: math.Vec2f, target_si
     // Where the camera must be for the target to sit on the dead zone's edge, per axis; unchanged
     // while the target is inside it.
     const desired = math.Vec2f{
-        .x = toward(centre.x, target.x, self.dead_zone.x),
-        .y = toward(centre.y, target.y, self.dead_zone.y),
+        .x = keepInDeadZone(centre.x, target.x, self.dead_zone.x),
+        .y = keepInDeadZone(centre.y, target.y, self.dead_zone.y),
     };
     const blend: f32 = if (self.rate) |rate| 1 - @exp(-rate * dt) else 1;
     var next = math.Vec2f{
@@ -57,7 +57,7 @@ pub fn update(self: Follow, camera: *Orthographic, target: math.Vec2f, target_si
 
 /// The camera coordinate that puts `target` on the edge of a dead zone of half-width `half`, or
 /// `centre` if it is already inside.
-fn toward(centre: f32, target: f32, half: f32) f32 {
+fn keepInDeadZone(centre: f32, target: f32, half: f32) f32 {
     if (target > centre + half) return target - half;
     if (target < centre - half) return target + half;
     return centre;

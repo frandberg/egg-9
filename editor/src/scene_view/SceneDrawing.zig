@@ -6,7 +6,7 @@
 //! time, beside the game's own interpretation, and the picking, outlining and caching on top are
 //! editor choices. It is built on the per-component engine functions every host shares —
 //! `renderer2d.sprite` resolution, `renderer2d.tilemap.buildQuads`, `renderer2d.text.buildQuads`,
-//! `physics.tilemap.bodies`, `math.Grid`, `BodyDesc.placeAt`.
+//! `physics.tilemap.describeBodies`, `math.Grid`, `BodyDesc.placeAt`.
 //!
 //! **Stacked as a game stacks them.** Which of two things at one depth is on top is the renderer's key
 //! (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below a sprite), then submission
@@ -78,7 +78,7 @@ pub const Tiles = struct {
 pub const TileBodies = struct {
     component: TilemapCollider,
     transform: WorldTransform,
-    /// Where the bodies the game would make for it collide (`physics.tilemap.bodies`).
+    /// Where the bodies the game would make for it collide (`physics.tilemap.describeBodies`).
     bodies: []physics.Placed = &.{},
     failure: ?anyerror = null,
     revision: u32,
@@ -298,7 +298,7 @@ fn resolveTileBodies(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
 
 fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet) !void {
     const map = try assets.loadTilemap(tile_bodies.component.map);
-    const bodies = try physics.tilemap.bodies(self.allocator, map, tile_bodies.component, tile_bodies.transform.grid(map.cell_size));
+    const bodies = try physics.tilemap.describeBodies(self.allocator, map, tile_bodies.component, tile_bodies.transform.grid(map.cell_size));
     defer self.allocator.free(bodies);
     tile_bodies.bodies = try self.allocator.alloc(physics.Placed, bodies.len);
     for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placeAt(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);

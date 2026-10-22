@@ -696,7 +696,7 @@ can — which is why there is no `instantiate`, and why the authored → live lo
   scene a second time, imitating the game, and its picking, outlining and caching are editor choices,
   so it is the editor's (`editor/src/scene_view/SceneDrawing.zig`), as is drawing an animated sprite
   at a time with no live state (`SceneDrawing.resolveSprite`). The pieces any host shares are here,
-  per component — `sprite` resolution, `tilemap.buildQuads`, `physics.tilemap.bodies`,
+  per component — `sprite` resolution, `tilemap.buildQuads`, `physics.tilemap.describeBodies`,
   `WorldTransform.grid`, `BodyDesc.placeAt`, `Transform2D.contains`.
 - **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
@@ -710,7 +710,7 @@ can — which is why there is no `instantiate`, and why the authored → live lo
   It clamps every frame, not only after a zoom, so a range set while out of range takes hold at once.
   - **Zoom is a power of the notch count, not `1 + scroll·speed`**: scroll is summed over a frame,
     and the linear factor reaches zero at four notches out and goes negative past it.
-  - **`Intent.anchor` zooms about a point** — what is under the cursor stays under it, as in every
+  - **`Intent.pivot` zooms about a point** — what is under the cursor stays under it, as in every
     editor and map. The correction is applied *after* the clamp, so it follows the zoom that happened,
     not the one asked for; the test holds the zoom at the range's top. **`drag`** moves the camera so
     the world point under one pixel ends under another — the view follows the mouse — through
@@ -732,9 +732,9 @@ can — which is why there is no `instantiate`, and why the authored → live lo
 - **The debug view is physics' own, drawn through a drawer it declares** (`debug_draw.zig`,
   `World.debugDraw(contacts, drawer, style)`). What to draw — the shapes the narrow phase tests, the
   contacts the step returned — is physics' knowledge; how to draw a line is a renderer's. So the view
-  lives here and takes anything with `polyline` and `arrow` — `renderer2d.Renderer2D.Lines` is one —
-  and physics names no renderer and the renderer no physics (root `CLAUDE.md`, Structure: subsystems
-  do not import sideways); Box2D's `b2DebugDraw` is the same shape. The outlines are `Placed.outline`,
+  lives here and takes anything with `drawPolyline` and `drawArrow` — `renderer2d.Renderer2D.Lines`
+  is one — and physics names no renderer and the renderer no physics (root `CLAUDE.md`, Structure:
+  subsystems do not import sideways); Box2D's `b2DebugDraw` is the same shape. The outlines are `Placed.outline`,
   so a debug view and an editor trace what the narrow phase tests. It is tested headless with a
   recording drawer.
 - **Detection first, then dynamics on exactly those contacts.** `findContacts` reports every
@@ -976,11 +976,11 @@ can — which is why there is no `instantiate`, and why the authored → live lo
   cells included, as a unit-quad transform), through a moved, turned, scaled or flipped map. Drawing,
   collision, a brush and an app all place cells, so the grid is the maths below them, answered once,
   not the tilemap file's.
-- **`physics.tilemap.solidRects` merges solid cells into rectangles covering each exactly once**: the
-  widest run along a row, extended down while the rows below match. Not minimal (that is hard in
-  general), but exact, deterministic, and one box for a flat floor however long. Not a body per tile,
-  which puts a seam between every pair for a sliding body to catch on; merging removes them at the
-  source, and the narrow phase's internal-face culling still covers seams between separate bodies,
+- **`physics.tilemap.mergeSolidCells` merges solid cells into rectangles covering each exactly
+  once**: the widest run along a row, extended down while the rows below match. Not minimal (that is
+  hard in general), but exact, deterministic, and one box for a flat floor however long. Not a body
+  per tile, which puts a seam between every pair for a sliding body to catch on; merging removes them
+  at the source, and the narrow phase's internal-face culling still covers seams between separate bodies,
   such as two tilemaps side by side.
   - Tested by painting the rectangles and checking every solid cell is covered once and nothing else
     is — on fixed maps and 200 random ones — rather than by restating the algorithm.
@@ -991,11 +991,12 @@ can — which is why there is no `instantiate`, and why the authored → live lo
   through the lower and stand it on the upper. So a plank row is one box and two plank rows two. The
   whole-cell one-way case has a test of its own (`"whole one-way cells merge along a row but never
   down"`), since a plank's inset already stops it merging down.
-- **`physics.tilemap.bodies` describes the boxes; `addBodies` adds them.** One static box per
+- **`physics.tilemap.describeBodies` describes the boxes; `addBodies` adds them.** One static box per
   rectangle, inset and one-way as its tiles are, every body carrying the app's `user` so a contact
-  names the tilemap's entity, its layer, mask and friction the collider component's. `bodies` is
-  separate so an editor outlines exactly what physics collides with. Its collider is in the map's own
-  frame and unscaled; `addFromDesc` applies the grid's scale and turn as for any entity.
+  names the tilemap's entity, its layer, mask and friction the collider component's.
+  `describeBodies` is separate so an editor outlines exactly what physics collides with. Its
+  collider is in the map's own frame and unscaled; `addFromDesc` applies the grid's scale and turn
+  as for any entity.
 - **`renderer2d.tilemap.buildQuads`** resolves each palette entry once through an `AssetSet` and places
   a copy per cell — one lookup per tile kind rather than per cell, and an unknown sprite name logged
   once. Tiles are drawn at their atlas's scale (`pixels_per_unit`), like every other sprite, and behind
@@ -1064,7 +1065,7 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   anything outside it alone: a copied door still opens the switch it was wired to unless the switch
   was copied with it. All or nothing. The remap is `values.remapEntityUuids`, a walk over the same
   type vocabulary as the serializer.
-- **`entities.defaultValue` is a walk over authored values, beside `eql`**: a starting value for a
+- **`entities.makeDefault` is a walk over authored values, beside `eql`**: a starting value for a
   component added at run time or a union variant switched to (each field's own default, the first
   variant — `std.mem.zeroes` refuses a tagged union).
 - **Editor-only walks stay in the editor**, by the shared-library rule (root `CLAUDE.md`): handing play
@@ -1159,7 +1160,7 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   made**, not silent skips and not at the first `save`: live handles, pointers and slices, untagged
   unions, non-exhaustive enums, tuples, and a type with only one of `jsonStringify` and
   `jsonParseFromValue` (the writer keys on one, the reader on the other). **One comptime walk,
-  `serialize.unsupportedReason`, returns the sentence or `null`**, rather than compile errors spread
+  `serialize.findUnsupportedReason`, returns the sentence or `null`**, rather than compile errors spread
   through the writer and the reader: a test cannot expect a compile error, but it can check a
   returned sentence, so each rule has a unit test. The writer and the reader raise the same sentence
   for a type that skipped the walk.

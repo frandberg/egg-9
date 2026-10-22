@@ -501,7 +501,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   quarter's margin. The scene, not a game's starting zoom, which describes the game's camera and leaves
   an off-centre level half out of view. An empty scene opens at `SceneView.default_scale`, which the
   zoom range is relative to. F frames the selection the same way, but only ever zooms out.
-- **The camera is the viewport's**: the wheel zooms about the cursor (`PanZoom`'s anchor), a middle- or
+- **The camera is the viewport's**: the wheel zooms about the cursor (`PanZoom`'s pivot), a middle- or
   right-button drag carries the view with the cursor (`PanZoom.drag`), the arrow keys pan while the
   viewport window has the keyboard, a left click picks. Not WASD: W, E and R choose the gizmo's
   handles, as in every editor that has them. Read from ImGui's own state while the window is current —
@@ -600,7 +600,7 @@ middle button still pans. Painting is inside the map: it does not grow.
   the integration's panels for `Transform` (X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection
   for the rest, so a new component or field is editable with no editor change. Closing a header removes
   the component; "Add component", with a filter, lists the absent ones and fills a new one with
-  `engine.entities.defaultValue`. The tag's and the transform's headers have no close button and are
+  `engine.entities.makeDefault`. The tag's and the transform's headers have no close button and are
   not in "Add component": every entity has both.
 - **It heads with the entity's tag** (its uuid on hover), then the Parent picker — None, or any entity
   but a selected one or one below it, which would close a cycle — then the headers, each with its
