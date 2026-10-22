@@ -97,9 +97,23 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                 }
                 if (component == .tag) warnOfTag(document, primary, value.text());
                 // An instance's own component that its prefab also has is an override: dropping it
-                // shows the prefab's again. Last, since it removes what `value` points at.
-                if (isAllOverride(document, component) and ig.smallButton("Revert to prefab")) {
-                    instances.revert(&document.scene, &document.prefabs, document.selection.uuids(), component);
+                // shows the prefab's again, and applying it makes it the prefab's, for every instance.
+                // Last, since either removes what `value` points at.
+                if (isAllOverride(document, component)) {
+                    const reverting = ig.smallButton("Revert to prefab");
+                    // One instance's value: which of several would become the prefab's is not a
+                    // question to guess at.
+                    var applying = false;
+                    if (document.selection.count() == 1) {
+                        ig.sameLine();
+                        applying = ig.smallButton("Apply to prefab");
+                        ig.setItemTooltip("Write this component into the prefab's file: every instance that does not override it follows");
+                    }
+                    if (reverting) {
+                        instances.revert(&document.scene, &document.prefabs, document.selection.uuids(), component);
+                    } else if (applying) {
+                        document.applyToPrefab(primary, component) catch |err| document.status.set("cannot apply {s}: {t}", .{ name, err });
+                    }
                 }
             }
             if (!keep) for (document.selection.uuids()) |uuid| {

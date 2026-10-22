@@ -403,6 +403,13 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   has carries "Revert to prefab". Only while every selected entity is an instance of one prefab. "Add
   component" offers neither `prefab` — an instance is made by placing — nor what the prefab gives,
   which is "Override". The `prefab` field is a registry picker.
+- **An override is applied to its prefab** ("Apply to prefab", beside "Revert to prefab", with one
+  instance selected; `Document.applyToPrefab`): the component written into the prefab's source file,
+  which keeps its uuid and every other component, and the instance's override dropped, now equal to
+  what it inherits — so every instance without an override of its own follows, at once and in play,
+  since prefabs are served from source. What is written is checked by the rules a prefab's load
+  applies (`engine.scene.parsePrefab`). **The file is not the history's**: an undo brings the override
+  back and the prefab keeps what was applied, as for Save as prefab below.
 - **A selection is saved as a prefab** (Edit → Save as prefab, or the Hierarchy's menu): one entity, not
   already an instance, named in a dialog (`ui/Naming.zig`). Its components but its tag, parent and
   transform are written as `prefabs/<name>.json`, registered (`assets/registering.zig`), and the entity

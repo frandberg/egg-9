@@ -12,6 +12,7 @@ const Selection = @import("Selection.zig");
 const History = @import("History.zig");
 const clipboard = @import("clipboard.zig");
 const parenting = @import("parenting.zig");
+const instances = @import("instances.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("TileEdits.zig");
 const Status = @import("../ui/Status.zig");
@@ -312,6 +313,70 @@ pub fn save(self: *Document) !void {
     self.status.set("saved {d} entities and {d} tilemaps", .{ self.scene.count(), maps_saved });
 }
 
+/// The instance `uuid`'s own `component` written into its prefab's source file, and its override
+/// dropped, now equal to what it inherits: every instance that does not override `component` follows,
+/// with no build (`SourceAssets` serves the file). The file keeps its uuid and every other component,
+/// so its diff is this one. Dropping the override is a scene edit, one undo step; the file is not the
+/// history's, so an undo brings the override back and the prefab keeps what was applied. A prefab
+/// that cannot be read or written is a sentence in the status line, and nothing changes.
+pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scene.Component) !void {
+    const handle = (self.scene.get(uuid, .prefab) orelse return).*;
+    const value = (self.scene.get(uuid, component) orelse return).*;
+    const entry = RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, handle) orelse {
+        self.status.set("cannot apply: the registry has no prefab {f}", .{handle});
+        return;
+    };
+    const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
+    defer self.allocator.free(path);
+    var file = readScene(self.allocator, self.io, path) catch |err| {
+        self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
+        return;
+    };
+    defer file.deinit();
+    if (file.count() != 1) {
+        self.status.set("cannot apply to {s}: {t}", .{ entry.name, error.PrefabNotOneEntity });
+        return;
+    }
+    try file.set(file.uuids()[0], component, value);
+    if (!try self.writePrefab(path, &file)) return;
+    self.prefabs.forget(handle);
+    instances.revert(&self.scene, &self.prefabs, &.{uuid}, component);
+
+    var following: usize = 0;
+    var keeping: usize = 0;
+    var others = engine.scene.findInstances(&self.scene, handle);
+    while (others.next()) |other| {
+        if (other.eql(uuid)) continue;
+        if (self.scene.has(other, component)) keeping += 1 else following += 1;
+    }
+    self.status.set("applied {t} to {s}: {d} other instances follow, {d} keep their own", .{ component, entry.name, following, keeping });
+}
+
+/// `file`, a prefab's one entity, written to `path` — checked first by the rules a prefab's load
+/// applies (`engine.scene.parsePrefab`), so nothing a load would refuse is written. Whether it was; the
+/// reason it was not is in the status line.
+fn writePrefab(self: *Document, path: []const u8, file: *const Scene) !bool {
+    var out: std.Io.Writer.Allocating = .init(self.allocator);
+    defer out.deinit();
+    var diagnostics: engine.entities.Diagnostics = .{};
+    file.save(&out.writer, &diagnostics) catch |err| {
+        self.status.set("cannot write {s}: {t} {f}", .{ std.fs.path.basename(path), err, diagnostics });
+        return false;
+    };
+    _ = engine.scene.parsePrefab(self.allocator, out.written(), null) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            self.status.set("cannot write {s}: {t}", .{ std.fs.path.basename(path), err });
+            return false;
+        },
+    };
+    utils.file.writeAtomically(self.io, path, out.written()) catch |err| {
+        self.status.set("cannot write {s}: {t}", .{ std.fs.path.basename(path), err });
+        return false;
+    };
+    return true;
+}
+
 /// Whether the scene has tags two entities share, saying which in the status line and the log.
 fn refuseTagConflicts(self: *Document) !bool {
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
@@ -492,4 +557,145 @@ test "a document that cannot be opened, or open another scene, frees what it hol
             try std.testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
         }
     }
+}
+
+/// A project in a temporary directory: a registry naming one prefab, `lamp.json` — a light and a
+/// shape — and a scene of three of its instances, the first and third overriding its light. Served
+/// as the editor serves them (`SourceAssets`), so a test goes through the files.
+const PrefabFixture = struct {
+    tmp: std.testing.TmpDir,
+    directory: []u8,
+    prefab_path: []u8,
+    registry_index: RegistryIndex,
+    sources: SourceAssets,
+    status: Status,
+    document: Document,
+
+    const SourceAssets = @import("../assets/SourceAssets.zig");
+    const prefab: engine.asset.PrefabHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
+    const definition: EntityUuid = .fromInt(0x00000000_0000_4000_8000_0000000000d1);
+    const inner = @import("../assets/assets_overlay.zig").fake(struct {});
+
+    fn init(self: *PrefabFixture, prefab_file: *const Scene) !void {
+        const allocator = std.testing.allocator;
+        const io = std.testing.io;
+        self.tmp = std.testing.tmpDir(.{});
+        errdefer self.tmp.cleanup();
+        self.directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &self.tmp.sub_path });
+        errdefer allocator.free(self.directory);
+        self.prefab_path = try std.fs.path.join(allocator, &.{ self.directory, "lamp.json" });
+        errdefer allocator.free(self.prefab_path);
+        try writeTestScene(self.tmp.dir, "lamp.json", prefab_file);
+        var scene: Scene = .init(allocator);
+        defer scene.deinit();
+        for ([_]u8{ 1, 2, 3 }, [_]?f32{ 3, null, 5 }) |n, intensity| {
+            var tag: [8]u8 = undefined;
+            try scene.put(testUuid(n), .{
+                .tag = try .fromText(try std.fmt.bufPrint(&tag, "lamp_{d}", .{n})),
+                .transform = .{ .position = .{ .x = @floatFromInt(n), .y = 0, .z = 0 } },
+                .prefab = prefab,
+                .light = if (intensity) |value| .{ .intensity = value } else null,
+            });
+        }
+        try writeTestScene(self.tmp.dir, "level.json", &scene);
+        self.registry_index = try .parse(allocator, self.directory,
+            \\[{"name": "lamp", "uuid": "00000000-0000-4000-8000-0000000000c1", "source_path": "lamp.json", "metadata": {"prefab": {}}}]
+        );
+        errdefer self.registry_index.deinit();
+        self.sources = .init(allocator, io, .{ .ctx = undefined, .vtab = &inner }, &self.registry_index);
+        errdefer self.sources.deinit();
+        self.status = .{};
+        const level = try std.fs.path.join(allocator, &.{ self.directory, "level.json" });
+        defer allocator.free(level);
+        try self.document.init(allocator, io, undefined, self.sources.assets(), &self.registry_index, &self.status, level);
+    }
+
+    fn deinit(self: *PrefabFixture) void {
+        self.document.deinit();
+        self.sources.deinit();
+        self.registry_index.deinit();
+        std.testing.allocator.free(self.prefab_path);
+        std.testing.allocator.free(self.directory);
+        self.tmp.cleanup();
+    }
+
+    /// The prefab file as it is on disk now.
+    fn readPrefab(self: *const PrefabFixture) !Scene {
+        return readScene(std.testing.allocator, std.testing.io, self.prefab_path);
+    }
+
+    /// The lamp: a light of intensity 1 and a shape.
+    fn lamp() !Scene {
+        var file: Scene = .init(std.testing.allocator);
+        errdefer file.deinit();
+        try file.put(definition, .{ .light = .{ .intensity = 1 }, .shape = .{} });
+        return file;
+    }
+};
+
+fn writeTestScene(dir: std.Io.Dir, name: []const u8, scene: *const Scene) !void {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try scene.save(&out.writer, null);
+    try dir.writeFile(std.testing.io, .{ .sub_path = name, .data = out.written() });
+}
+
+fn testUuid(n: u8) EntityUuid {
+    return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
+}
+
+test "a component applied to its prefab is written there, and every instance but one overriding it follows" {
+    var lamp = try PrefabFixture.lamp();
+    defer lamp.deinit();
+    var fixture: PrefabFixture = undefined;
+    try fixture.init(&lamp);
+    defer fixture.deinit();
+    const document = &fixture.document;
+
+    try document.history.begin(&document.scene);
+    try document.applyToPrefab(testUuid(1), .light);
+    try document.history.commit(&document.scene);
+
+    // The file: the applied light, the shape as it was, the same uuid.
+    {
+        var file = try fixture.readPrefab();
+        defer file.deinit();
+        try std.testing.expectEqual(1, file.count());
+        try std.testing.expect(file.uuids()[0].eql(PrefabFixture.definition));
+        try std.testing.expectEqual(@as(f32, 3), file.get(PrefabFixture.definition, .light).?.intensity);
+        try std.testing.expect(file.has(PrefabFixture.definition, .shape));
+    }
+    // The override gone, now what it inherits; the instance that had none follows; the one with its own
+    // keeps it.
+    try std.testing.expect(!document.scene.has(testUuid(1), .light));
+    try document.refreshView();
+    try std.testing.expectEqual(@as(f32, 3), document.resolved.get(testUuid(1), .light).?.intensity);
+    try std.testing.expectEqual(@as(f32, 3), document.resolved.get(testUuid(2), .light).?.intensity);
+    try std.testing.expectEqual(@as(f32, 5), document.resolved.get(testUuid(3), .light).?.intensity);
+    try std.testing.expect(std.mem.find(u8, fixture.status.message.text(), "1 other instances follow, 1 keep their own") != null);
+
+    // Undo brings the override back; the file keeps what was applied.
+    try document.undo();
+    try std.testing.expectEqual(@as(f32, 3), document.scene.get(testUuid(1), .light).?.intensity);
+    var file = try fixture.readPrefab();
+    defer file.deinit();
+    try std.testing.expectEqual(@as(f32, 3), file.get(PrefabFixture.definition, .light).?.intensity);
+}
+
+test "a prefab file that is not one entity is not applied to, and nothing changes" {
+    var two = try PrefabFixture.lamp();
+    defer two.deinit();
+    try two.put(testUuid(9), .{ .shape = .{} });
+    var fixture: PrefabFixture = undefined;
+    try fixture.init(&two);
+    defer fixture.deinit();
+    const before = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, fixture.prefab_path, std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(before);
+
+    try fixture.document.applyToPrefab(testUuid(1), .light);
+    try std.testing.expect(std.mem.startsWith(u8, fixture.status.message.text(), "cannot apply to lamp"));
+    try std.testing.expectEqual(@as(f32, 3), fixture.document.scene.get(testUuid(1), .light).?.intensity);
+    const after = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, fixture.prefab_path, std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(after);
+    try std.testing.expectEqualStrings(before, after);
 }
