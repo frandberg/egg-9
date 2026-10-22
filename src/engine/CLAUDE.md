@@ -276,19 +276,20 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     `Features.buffer_device_address` is required for it, as `descriptor_indexing` is for the table.
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere.
-  - **The flags ride in the texture word's top five bits** — unlit in bit 27, distance in 28, nearest
-    in 29, solid in 30, rotated in 31 — and `render` rejects a texture index that would reach them
-    (`error.TextureIndexTooLarge`); 27 bits of index is far past any device's table (a million
-    entries is 20 bits). A normal map's index has a word of its own (`normal_index`), since the texture
-    word has no bit to spare, and a distance field's range takes another; the record is 80 B, five
-    16-byte rows. The shaders read the same bits from `shaders/quad_flags.glsl`, and `"the texture
+  - **The flags ride in the texture word's top six bits** — ellipse in bit 26, unlit in 27, distance
+    in 28, nearest in 29, solid in 30, rotated in 31 — and `render` rejects a texture index that would
+    reach them (`error.TextureIndexTooLarge`); 26 bits of index is far past any device's table (a
+    million entries is 20 bits). A normal map's index has a word of its own (`normal_index`), since the
+    texture word has no bit to spare, a distance field's range takes another and an ellipse's hole a
+    third; the record is 80 B, five 16-byte rows. The shaders read the same bits from `shaders/quad_flags.glsl`, and `"the texture
     word's bits are the ones the shaders read"` reads that header and compares, so a bit moved on one
     side alone fails a test rather than drawing the wrong flag. Each flag has a packing test of its
     own, against the index and the other flags.
-- **A quad's texel is a colour or a distance (`Quad.coverage`)** — `.distance_field` for a font's
-  glyph: red is the distance, 0.5 on the edge, and the quad is its tint where the distance is past
-  the edge. A flag bit, not a second pipeline: the record and the draw are the sprite's, only the
-  fragment's last step differs, and a frame of text and sprites stays one draw in one depth order.
+- **What covers a quad is its texel's colour, a distance, or an ellipse (`Quad.coverage`)** —
+  `.distance_field` for a font's glyph: red is the distance, 0.5 on the edge, and the quad is its tint
+  where the distance is past the edge. A flag bit, not a second pipeline: the record and the draw are
+  the sprite's, only the fragment's last step differs, and a frame of text and sprites stays one draw
+  in one depth order.
   - **Drawn at its texels' size or larger, the edge is spread over one screen pixel from the field's
     own gradient** (`smoothstep` across the derivatives in `sprite.glsl`), so it is equally sharp at
     any size. The golden test `"a distance-field quad is its tint inside the edge…"` checks it on a
@@ -307,6 +308,15 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - The golden test `"a distance-field quad drawn smaller than its texels…"` checks it on a hand-made
     straight edge four texels to a pixel: a pixel three quarters inside covered three quarters, one
     wholly outside the clear, one inside the tint; the text reference covers the curves.
+  - **`.ellipse` cuts a quad to the ellipse inscribed in it**, worked out in the fragment shader — a
+    circle on a square quad, solid or textured, a ring with a `hole` — its edge spread over one screen
+    pixel from the gradient of the distance, as a field's is. **Worked out, not a disc texture**: a
+    texture is sharp only near the size it was made at, and a ring's every width would be another one.
+    It is cut by the fragment's place in the quad's own square (`batch.vert`'s `out_local`), never the
+    texcoords, which are the source rect's — an atlas sprite cut to a circle is the quad's circle. The
+    golden test `"an ellipse quad covers the ellipse inscribed in it…"` checks a disc, a ring and a
+    textured quad drawn from part of its texture: the tint inside and the clear outside exactly, a
+    pixel on the edge between.
 - **Capacity grows; it is not a cap.** `Desc.max_quads` (default 1024) sizes the quad buffer, and
   `render` doubles it when a frame submits more (`record_buffer.zig`'s `reserve`) rather than failing.
   `draw` grows its own columns, so the only fixed size was ever the GPU buffer's. 100k quads render

@@ -327,6 +327,68 @@ test "a distance-field quad drawn smaller than its texels covers each pixel by h
     });
 }
 
+test "an ellipse quad covers the ellipse inscribed in it, its edge over a pixel, and leaves its hole" {
+    // Two 16x16 solid quads cut to their ellipses, one world unit a pixel: a disc on columns 0..15 and
+    // a ring of hole 0.5 on columns 16..31, rows 0..15, each centred on a pixel corner — (8, 8) and
+    // (24, 8) — radius 8, so `d` is a pixel centre's distance over 8 and moves 1/8 a pixel: the edge
+    // spans d 0.9375..1.0625, the ring's inner edge 0.4375..0.5625. Probes, by hand:
+    // - (7, 7), d = 0.09: the disc's tint exactly, (152, 109, 92) — and the ring's hole at (23, 7), and
+    //   at (26, 7), d = 0.32, the clear exactly, (89, 89, 89);
+    // - (14, 7) and (30, 7), d = 0.82: inside both, the tint exactly;
+    // - (0, 0), d = 1.33, and (15, 2), d = 1.16: the quad's corners outside the disc, the clear — a quad
+    //   drawn square would be the tint there;
+    // - (15, 10), d = 0.99, on the edge: covered about two thirds, linear (0.24, 0.13, 0.10), near
+    //   (134, 102, 90) — checked as strictly between, the exact share being the device's derivatives'.
+    // Then a textured quad, a 1x1 magenta texture drawn from half its source rect, cut to its ellipse:
+    // the texel inside and the clear in its corner. The ellipse is the quad's own whatever its source:
+    // (19, 3), d = 0.8 up and left of the centre, is inside it, where an ellipse cut by the texcoords —
+    // centred on the quad's bottom-right corner by this source — would leave it clear.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const tint = engine.math.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
+    try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = tint, .coverage = .{ .ellipse = .{} } });
+    try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = null, .tint = tint, .coverage = .{ .ellipse = .{ .hole = 0.5 } } });
+
+    const camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSmall(backend, &renderer, camera, &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 7, .row = 7, .rgba = .{ 152, 109, 92, 255 }, .what = "the disc's centre, the tint" },
+        .{ .column = 14, .row = 7, .rgba = .{ 152, 109, 92, 255 }, .what = "inside the disc's edge, the tint" },
+        .{ .column = 0, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "the disc's corner, the clear" },
+        .{ .column = 15, .row = 2, .rgba = .{ 89, 89, 89, 255 }, .what = "outside the disc's edge, the clear" },
+        .{ .column = 23, .row = 7, .rgba = .{ 89, 89, 89, 255 }, .what = "the ring's centre, the clear" },
+        .{ .column = 26, .row = 7, .rgba = .{ 89, 89, 89, 255 }, .what = "inside the ring's hole, the clear" },
+        .{ .column = 30, .row = 7, .rgba = .{ 152, 109, 92, 255 }, .what = "the ring's band, the tint" },
+    });
+    const edge = pixels[(10 * filter_size.width + 15) * 4 ..][0..4];
+    if (!(edge[0] > 89 + 10 and edge[0] < 152 - 10 and edge[1] > 89 + 3 and edge[1] < 109 - 3)) {
+        std.debug.print("on the disc's edge at (15, 10): got {any}, expected between the clear and the tint\n", .{edge.*});
+        return error.ProbeMismatch;
+    }
+
+    const magenta = try Fixtures.texture(gpu, 1, 1, struct {
+        fn at(_: usize, _: usize) [4]u8 {
+            return Fixtures.magenta;
+        }
+    }.at);
+    defer gpu.destroyTexture(magenta);
+    try Fixtures.waitForUploads(gpu);
+    const half = math.Rectf{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 0.5, .height = 0.5 } };
+    try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = magenta, .source = half, .coverage = .{ .ellipse = .{} } });
+    try renderSmall(backend, &renderer, camera, &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 23, .row = 7, .rgba = Fixtures.magenta, .what = "a textured ellipse's centre, the texel" },
+        .{ .column = 30, .row = 7, .rgba = Fixtures.magenta, .what = "inside a textured ellipse's edge, the texel" },
+        .{ .column = 16, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "a textured ellipse's corner, the clear" },
+        .{ .column = 19, .row = 3, .rgba = Fixtures.magenta, .what = "a textured ellipse, the quad's own whatever its source" },
+    });
+}
+
 test "a screen quad lands on the output's pixels whatever the camera does, encoded once" {
     // A 4x4 solid quad in the screen layer centred on (6, 6) — pixels 4..7 from the bottom-left of a
     // 32x16 output, so columns 4..7 and rows 8..11 counted from the top — and a world quad the camera

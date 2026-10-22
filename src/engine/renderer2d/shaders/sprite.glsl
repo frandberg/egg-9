@@ -11,6 +11,9 @@ layout(location = 4) in flat uint v_normal_index;
 layout(location = 5) in flat vec4 v_axes;
 // A distance field's range in texels (`batch.vert`).
 layout(location = 6) in flat float v_field_range;
+// Where the fragment is in the quad's own square, and an ellipse's hole (`batch.vert`).
+layout(location = 7) in vec2 v_local;
+layout(location = 8) in flat float v_ellipse_hole;
 
 #include "quad_flags.glsl"
 
@@ -90,7 +93,21 @@ float coverDistance(uint sampler_index) {
   return 0.25 * coverage;
 }
 
-vec4 shadeSprite() {
+// How much of the pixel the ellipse inscribed in the quad covers, less its hole: the same ellipse
+// shrunk to `v_ellipse_hole` of its size. `d` is 1 on the edge, in the quad's own half-sizes, so the
+// ellipse fills the quad whatever its proportions, and the edge is spread over one screen pixel from
+// how fast `d` moves across it, as a distance field's is. Where `d` is flat — the centre, never an
+// edge — a floor keeps `smoothstep`'s edges apart.
+float coverEllipse() {
+  float d = length(2.0 * v_local);
+  float width = max(0.5 * length(vec2(dFdx(d), dFdy(d))), 1e-4);
+  float coverage = 1.0 - smoothstep(1.0 - width, 1.0 + width, d);
+  if (v_ellipse_hole > 0.0) coverage *= smoothstep(v_ellipse_hole - width, v_ellipse_hole + width, d);
+  return coverage;
+}
+
+// The quad's colour before an ellipse cuts it.
+vec4 findColor() {
   // A solid quad is its tint. Per primitive, so a 2x2 shading quad never mixes the two branches and
   // the sample below keeps its derivatives.
   if ((v_flags & solid_bit) != 0u) return v_color;
@@ -106,4 +123,11 @@ vec4 shadeSprite() {
   // invocation group and the wrong texture is sampled for some of them.
   vec4 texel = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), v_tex_coords);
   return texel * v_color;
+}
+
+vec4 shadeSprite() {
+  vec4 color = findColor();
+  // Per primitive, as `findColor`'s branches are, so the derivatives `coverEllipse` takes are its own.
+  if ((v_flags & ellipse_bit) != 0u) color.a *= coverEllipse();
+  return color;
 }

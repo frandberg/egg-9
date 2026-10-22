@@ -139,8 +139,9 @@ pub const Quad = struct {
     /// and the lights passing it by. It covers what is beneath it as its colour does, so a lit quad
     /// in front is lit again.
     unlit: bool = false,
-    /// What the texel says about the quad: its colour (`.texture`), or how far each point is from an
-    /// edge (`.distance_field`, a font's glyph). A solid quad samples nothing, so ignores it.
+    /// What covers the quad: its texel's colour (`.texture`), how far each point is from an edge
+    /// (`.distance_field`, a font's glyph), or the ellipse inscribed in it (`.ellipse`, a circle on a
+    /// square quad). A solid quad samples nothing, so a distance field is meaningless on one.
     coverage: Coverage = .texture,
     /// The texture's normal map, sampled where the texture is — an atlas's normal page
     /// (`Assets.Atlas.normal_page`), which `sprite.resolve` copies here — or `null` for a quad lit
@@ -158,12 +159,23 @@ pub const Quad = struct {
         /// texels, each pixel is covered by how much of it is inside. Sample it `.linear`: the edge is
         /// found between texels.
         distance_field: DistanceField,
+        /// The quad cut to the ellipse inscribed in it — a circle when the quad is square — the edge
+        /// spread over one screen pixel at any size. Its colour is the texel's times `tint`, or `tint`
+        /// for a solid quad.
+        ellipse: Ellipse,
     };
 
     pub const DistanceField = struct {
         /// How many texels the distance takes to run from 0 to 1 — `asset.FontLayout.distance_range`.
         /// With the draw's scale it says how far the distance moves across one screen pixel.
         range: f32,
+    };
+
+    pub const Ellipse = struct {
+        /// How much of the ellipse is left out at its centre, as a fraction of its size: 0 fills it, and
+        /// above 0 it is a ring, its inner edge the same ellipse shrunk by this much — a circle's
+        /// `1 - width / radius` for a stroke `width` wide.
+        hole: f32 = 0,
     };
 };
 
@@ -202,11 +214,12 @@ const GpuQuad = extern struct {
     /// Columns 0 and 1 of `Transform2D.mat4`, xy only: `(axis_x.x, axis_x.y, axis_y.x, axis_y.y)`.
     axes: [4]f32,
     origin: [3]f32,
-    /// The table index in the low 27 bits (`index_mask`) and five flags above it: `unlit_bit` for a
-    /// quad the light does not reach (`Quad.unlit`), `distance_bit` for a texel that is a distance
+    /// The table index in the low 26 bits (`index_mask`) and six flags above it: `ellipse_bit` for a
+    /// quad cut to its ellipse (`Quad.Coverage.ellipse`), `unlit_bit` for a quad the light does not
+    /// reach (`Quad.unlit`), `distance_bit` for a texel that is a distance
     /// (`Quad.Coverage.distance_field`), `nearest_bit` for a quad sampled nearest, `solid_bit` for one
     /// that samples nothing (index 0, unread), and `rotated_bit` for a source rect holding the sprite
-    /// turned clockwise — the shaders' `quad_flags.glsl`, which a test reads. 27 bits of index is far
+    /// turned clockwise — the shaders' `quad_flags.glsl`, which a test reads. 26 bits of index is far
     /// beyond any device's table (a million entries is 20 bits).
     texture_and_flags: u32,
     /// `(u, v, width, height)` of the source rect, top-left origin.
@@ -217,10 +230,13 @@ const GpuQuad = extern struct {
     normal_index: u32,
     /// A distance field's `Quad.DistanceField.range`, or 0 for any other quad, unread.
     field_range: f32,
-    _padding: [2]u32 = .{ 0, 0 },
+    /// An ellipse's `Quad.Ellipse.hole`, or 0 for any other quad, unread.
+    ellipse_hole: f32,
+    _padding: u32 = 0,
 
     const no_normal_map: u32 = std.math.maxInt(u32);
-    const index_mask: u32 = (1 << 27) - 1;
+    const index_mask: u32 = (1 << 26) - 1;
+    const ellipse_bit: u32 = 1 << 26;
     const unlit_bit: u32 = 1 << 27;
     const distance_bit: u32 = 1 << 28;
     const nearest_bit: u32 = 1 << 29;
@@ -238,6 +254,7 @@ const GpuQuad = extern struct {
         std.debug.assert(@offsetOf(GpuQuad, "tint") == 48);
         std.debug.assert(@offsetOf(GpuQuad, "normal_index") == 64);
         std.debug.assert(@offsetOf(GpuQuad, "field_range") == 68);
+        std.debug.assert(@offsetOf(GpuQuad, "ellipse_hole") == 72);
     }
 };
 
@@ -468,14 +485,19 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQua
             (if (texture_index == null) GpuQuad.solid_bit else 0) |
             (if (quad_data.filter == .nearest) GpuQuad.nearest_bit else 0) |
             (if (quad_data.coverage == .distance_field) GpuQuad.distance_bit else 0) |
+            (if (quad_data.coverage == .ellipse) GpuQuad.ellipse_bit else 0) |
             (if (quad_data.unlit) GpuQuad.unlit_bit else 0) |
             (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
         .tint = quad_data.tint.toArray(),
         .normal_index = normal_index orelse GpuQuad.no_normal_map,
         .field_range = switch (quad_data.coverage) {
-            .texture => 0,
+            .texture, .ellipse => 0,
             .distance_field => |field| field.range,
+        },
+        .ellipse_hole = switch (quad_data.coverage) {
+            .texture, .distance_field => 0,
+            .ellipse => |ellipse| ellipse.hole,
         },
     };
 }
@@ -792,12 +814,29 @@ test "a distance-field quad sets its own bit, apart from the index and every oth
     try std.testing.expectEqual(@as(f32, 6), all.field_range);
 }
 
+test "an ellipse quad sets its own bit, apart from the index and every other flag, and carries its hole" {
+    const ring = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .ellipse = .{ .hole = 0.75 } } }, GpuQuad.index_mask, null);
+    try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.ellipse_bit, ring.texture_and_flags);
+    try std.testing.expectEqual(@as(f32, 0.75), ring.ellipse_hole);
+    try std.testing.expectEqual(@as(f32, 0), ring.field_range);
+    // A solid one with every other flag but the distance's, which is a coverage of its own: each reads
+    // back alone.
+    const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .unlit = true, .coverage = .{ .ellipse = .{} } }, null, null);
+    try std.testing.expectEqual(GpuQuad.ellipse_bit | GpuQuad.solid_bit | GpuQuad.nearest_bit | GpuQuad.unlit_bit | GpuQuad.rotated_bit, all.texture_and_flags);
+    try std.testing.expectEqual(@as(f32, 0), all.ellipse_hole);
+    // Any other coverage leaves it clear.
+    const field = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .distance_field = .{ .range = 4 } } }, GpuQuad.index_mask, null);
+    try std.testing.expectEqual(@as(u32, 0), field.texture_and_flags & GpuQuad.ellipse_bit);
+    try std.testing.expectEqual(@as(f32, 0), field.ellipse_hole);
+}
+
 test "the texture word's bits are the ones the shaders read" {
     // `quad_flags.glsl` is the shaders' half of the agreement; read it, so a bit moved on one side
     // alone fails here rather than drawing the wrong flag with no error anywhere.
     const header = @embedFile("shaders/quad_flags.glsl");
     const bits = .{
         .{ "index_mask", GpuQuad.index_mask },
+        .{ "ellipse_bit", GpuQuad.ellipse_bit },
         .{ "unlit_bit", GpuQuad.unlit_bit },
         .{ "distance_bit", GpuQuad.distance_bit },
         .{ "nearest_bit", GpuQuad.nearest_bit },

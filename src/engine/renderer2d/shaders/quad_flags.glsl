@@ -1,7 +1,9 @@
 // `GpuQuad.texture_and_flags` in `SpritePass.zig`: the texture's index in the device's global table in
-// the low 27 bits, the flags above it. The Zig constants of the same names are the other half of this
+// the low 26 bits, the flags above it. The Zig constants of the same names are the other half of this
 // agreement, and a test in `SpritePass.zig` reads this file to compare them.
-const uint index_mask = 0x07FFFFFFu;
+const uint index_mask = 0x03FFFFFFu;
+// Cut to the ellipse inscribed in the quad (`Quad.coverage`).
+const uint ellipse_bit = 0x04000000u;
 // The light does not reach it (`Quad.unlit`).
 const uint unlit_bit = 0x08000000u;
 // The texel is a distance — a font's glyph (`Quad.coverage`).
