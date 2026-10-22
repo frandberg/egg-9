@@ -175,6 +175,9 @@ tiles: std.ArrayList(engine.renderer2d.Renderer2D.Quad),
 /// Every text's glyphs, built once in `onInit` and drawn every frame, as tiles are: a sign does not
 /// move.
 lettering: std.ArrayList(engine.renderer2d.Renderer2D.Quad),
+/// Every shape's quads, built once in `onInit` and drawn every frame, as text is: a shape here does not
+/// move.
+shapes: std.ArrayList(engine.renderer2d.Renderer2D.Quad),
 /// One body per sprite that has a collider. Physics owns the positions of what it moves — the player
 /// through `moveAndSlide`, crates through `step` — and `syncSprites` copies them back each update.
 physics: Physics,
@@ -229,6 +232,8 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
     errdefer tiles.deinit(allocator);
     var lettering: std.ArrayList(engine.renderer2d.Renderer2D.Quad) = .empty;
     errdefer lettering.deinit(allocator);
+    var shapes: std.ArrayList(engine.renderer2d.Renderer2D.Quad) = .empty;
+    errdefer shapes.deinit(allocator);
 
     // Building the live world is game code: what an authored entity becomes is this game's
     // decision. Each is placed where the hierarchy puts it; which is whose is linked after, once
@@ -296,6 +301,13 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         try lettering.appendSlice(allocator, quads);
     }
 
+    // The plain shapes the level draws.
+    var shaped = level.constQuery(&.{ .transform, .shape });
+    while (shaped.next()) |authored| {
+        var buffer: [engine.renderer2d.shape.max_quads]engine.renderer2d.Renderer2D.Quad = undefined;
+        try shapes.appendSlice(allocator, engine.renderer2d.shape.makeQuads(authored.shape.placeAt(placed.world(authored.uuid)), &buffer));
+    }
+
     // What a tilemap collides as: its solid cells' merged bodies, all naming its one live entity.
     var solid_maps = level.constQuery(&.{ .transform, .tilemap_collider });
     while (solid_maps.next()) |authored| {
@@ -327,6 +339,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
         .world = world,
         .tiles = tiles,
         .lettering = lettering,
+        .shapes = shapes,
         .physics = physics,
         .player = player,
         .kill_y = level_bounds.min.y - 4,
@@ -341,6 +354,7 @@ pub fn onDeinit(self: *Game) void {
     self.physics.deinit();
     self.tiles.deinit(allocator);
     self.lettering.deinit(allocator);
+    self.shapes.deinit(allocator);
     self.world.deinit();
     self.owned.deinit();
     self.renderer.deinit();
@@ -530,6 +544,7 @@ pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
     // (`tilemap.backdrop_sort_order`): a crate on the ground, both at 0.5, is drawn over it.
     for (self.tiles.items) |tile| try self.renderer.draw(tile);
     for (self.lettering.items) |glyph| try self.renderer.draw(glyph);
+    for (self.shapes.items) |quad| try self.renderer.draw(quad);
     var it = self.world.constIterator();
     while (it.next()) |entry| {
         if (entry.value.quad) |quad| try self.renderer.draw(quad);

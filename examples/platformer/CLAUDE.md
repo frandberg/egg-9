@@ -108,8 +108,9 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
   any other; the editor serves its unsaved edits under the same handle while it plays. `onInit` is the
   full example of the authored → live pattern (`src/engine/CLAUDE.md`, `entities/`): components in the
   file, and whatever shape the game likes at run time — here `Sprite`, a fat live struct of a resolved
-  quad, a body, a role and what else the frame needs, in a `SlotMap`. Tilemaps' quads and text's
-  glyphs are built once and kept in lists of their own, since they never move.
+  quad, a body, a role and what else the frame needs, in a `SlotMap`. Tilemaps' quads, text's glyphs
+  and shapes' quads are built once and kept in lists of their own, since they never move — the level
+  has no shapes, but one placed in the editor is drawn in play.
   - **No `onSceneLoad` callback.** The game asks for the scene and has it on the next line, because
     loading a scene is synchronous; a callback fired from inside that call would hand back what it just
     asked for. A load callback belongs with *asynchronous* scene requests, where only the host knows
