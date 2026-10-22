@@ -12,7 +12,7 @@ const vk_format = @import("../resources/format.zig");
 pub const AcquiredAttachment = struct {
     image: *Image,
     /// What to transition into for this pass. Derived from the target's own format rather than from
-    /// which attachment slot it was named in, so a stencil-only target is not transitioned as depth.
+    /// which attachment slot it was named in, so a target named in the wrong slot is refused by name.
     attachment_usage: Image.Usage,
     final_usage: Image.Usage,
 };
@@ -38,37 +38,46 @@ pub fn RenderPass(comptime frames: u32) type {
             desc: rendering.RenderPass.Desc,
         ) !Self {
             const allocator = frame.allocator();
-            const color_attachments = try allocator.alloc(vk.RenderingAttachmentInfo, desc.color_attachments.len);
+
+            // Every reason to refuse the pass is checked before anything is recorded, so a refused pass
+            // leaves the targets it named as they were.
+            for (desc.sampled_targets) |target_handle| {
+                if (attachmentUsesTarget(desc, target_handle)) return error.TargetIsBothAttachmentAndSampled;
+                if (resource_manager.getOffscreenTarget(target_handle) == null) return error.OffscreenTargetNotFound;
+            }
+
+            const color_images = try allocator.alloc(*Image, desc.color_attachments.len);
+            for (desc.color_attachments, color_images) |attachment, *image| {
+                const acquired = (try acquireAttachment(resource_manager, attachment.target, frame_index)) orelse
+                    return error.FailedToAcquireAttachment;
+                // An acquired swapchain image is owed back in its present layout at frame end, whether or
+                // not this pass goes ahead. An offscreen image keeps its layout, and the next pass that
+                // touches it emits the barrier from `last_usage`.
+                if (acquired.final_usage != .undefined) try frame.addTarget(acquired.image, acquired.final_usage);
+                if (acquired.attachment_usage != .color_attachment) return error.NotAColorAttachment;
+                if (!acquired.image.size.eql(desc.size)) return error.InvalidRenderPassSize;
+                image.* = acquired.image;
+            }
+
+            const depth_image: ?*Image = if (desc.depth_stencil_attachment) |attachment| blk: {
+                const acquired = (try acquireAttachment(resource_manager, attachment.target, frame_index)) orelse
+                    return error.FailedToAcquireAttachment;
+                if (acquired.attachment_usage != .depth_attachment) return error.NotADepthStencilAttachment;
+                if (!acquired.image.size.eql(desc.size)) return error.InvalidRenderPassSize;
+                break :blk acquired.image;
+            } else null;
 
             // Targets this pass samples must reach `shader_read` before rendering opens: dynamic rendering
             // forbids layout transitions between `beginRendering` and `endRendering`.
             for (desc.sampled_targets) |target_handle| {
-                if (attachmentUsesTarget(desc, target_handle)) return error.TargetIsBothAttachmentAndSampled;
-                const target = resource_manager.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
-                target.imageForFrame(frame_index).transition(cmd_buffer, .shader_read);
+                resource_manager.getOffscreenTarget(target_handle).?.imageForFrame(frame_index).transition(cmd_buffer, .shader_read);
             }
 
-            for (desc.color_attachments, 0..) |attachment, i| {
-                const acquired_attachment = (try acquireAttachment(
-                    resource_manager,
-                    attachment.target,
-                    frame_index,
-                )) orelse return error.FailedToAcquireAttachment;
-
-                if (acquired_attachment.image.size.width != desc.size.width or acquired_attachment.image.size.height != desc.size.height) {
-                    return error.InvalidRenderPassSize;
-                }
-
-                // Only swapchain images need restoring at frame end; an offscreen image keeps its layout and
-                // the next pass that touches it emits the barrier from `last_usage`.
-                if (acquired_attachment.final_usage != .undefined) {
-                    try frame.addTarget(acquired_attachment.image, acquired_attachment.final_usage);
-                }
-                if (acquired_attachment.attachment_usage != .color_attachment) return error.NotAColorAttachment;
-                acquired_attachment.image.transition(cmd_buffer, acquired_attachment.attachment_usage);
-
-                color_attachments[i] = vk.RenderingAttachmentInfo{
-                    .image_view = acquired_attachment.image.view,
+            const color_attachments = try allocator.alloc(vk.RenderingAttachmentInfo, desc.color_attachments.len);
+            for (desc.color_attachments, color_images, color_attachments) |attachment, image, *info| {
+                image.transition(cmd_buffer, .color_attachment);
+                info.* = .{
+                    .image_view = image.view,
                     .image_layout = .color_attachment_optimal,
                     .resolve_mode = .{},
                     .resolve_image_layout = .undefined,
@@ -79,33 +88,18 @@ pub fn RenderPass(comptime frames: u32) type {
             }
 
             var depth_aspects: vk.ImageAspectFlags = .{};
-            const depth_attachment: ?vk.RenderingAttachmentInfo = if (desc.depth_stencil_attachment) |attachment| blk: {
-                const acquired = (try acquireAttachment(
-                    resource_manager,
-                    attachment.target,
-                    frame_index,
-                )) orelse return error.FailedToAcquireAttachment;
-
-                if (acquired.image.size.width != desc.size.width or acquired.image.size.height != desc.size.height) {
-                    return error.InvalidRenderPassSize;
-                }
-
-                switch (acquired.attachment_usage) {
-                    .depth_attachment, .stencil_attachment => {},
-                    else => return error.NotADepthStencilAttachment,
-                }
-                acquired.image.transition(cmd_buffer, acquired.attachment_usage);
-                // Which attachment slots it fills: depth, stencil, or both.
-                depth_aspects = vk_format.aspectMask(acquired.image.format);
-
-                break :blk vk.RenderingAttachmentInfo{
-                    .image_view = acquired.image.view,
+            const depth_attachment: ?vk.RenderingAttachmentInfo = if (depth_image) |image| blk: {
+                image.transition(cmd_buffer, .depth_attachment);
+                // Which attachment slots it fills.
+                depth_aspects = vk_format.aspectMask(image.format);
+                break :blk .{
+                    .image_view = image.view,
                     .image_layout = .depth_stencil_attachment_optimal,
                     .resolve_mode = .{},
                     .resolve_image_layout = .undefined,
-                    .load_op = loadOpFor(attachment.clear_value),
+                    .load_op = loadOpFor(desc.depth_stencil_attachment.?.clear_value),
                     .store_op = .store,
-                    .clear_value = depthStencilClearValueToVk(attachment.clear_value),
+                    .clear_value = depthStencilClearValueToVk(desc.depth_stencil_attachment.?.clear_value),
                 };
             } else null;
 
@@ -195,7 +189,7 @@ pub fn RenderPass(comptime frames: u32) type {
             if (bytes.len == 0) return;
             const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;
             const size: u32 = @intCast(bytes.len);
-            const stages = try layout.shaderConstantStages(offset, size);
+            const stages = try layout.findShaderConstantStages(offset, size);
             self.cmd_buffer.pushConstants(layout.handle, stages, offset, size, bytes.ptr);
         }
 

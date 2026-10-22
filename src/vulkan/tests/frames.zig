@@ -1,7 +1,9 @@
-//! The frame loop, headless: offscreen-only frames across every slot, validation-clean.
+//! The frame loop, headless: offscreen-only frames across every slot, validation-clean, and what a
+//! cancelled frame or a refused pass leaves behind.
 
 const std = @import("std");
 const math = @import("math");
+const core = @import("core");
 const harness = @import("harness.zig");
 
 /// Enough frames to wrap every slot twice, each clearing a colour and a depth target — no window,
@@ -68,4 +70,70 @@ test "a scissor is accepted inside a render pass and a negative origin is reject
     try backend.endRendering();
     try backend.submit();
     try backend.waitIdle();
+}
+
+test "a cancelled frame leaves its targets as the last submitted frame left them" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+
+    const size = math.Size2Du{ .width = 16, .height = 16 };
+    const color = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_unorm } });
+    defer gpu.destroyOffscreenTarget(color);
+    const pass: core.rendering.RenderPass.Desc = .{
+        .color_attachments = &.{.{ .target = .{ .offscreen = color }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
+        .depth_stencil_attachment = null,
+        .size = size,
+    };
+
+    {
+        const frame = try backend.beginRendering();
+        errdefer harness.abandonFrame(backend);
+        const cmd = try frame.commandBuffer();
+        try cmd.beginRenderPass(pass);
+        cmd.endRenderPass();
+        try backend.endRendering();
+    }
+    const slot = backend.render_ctx.frame_index % 3;
+    backend.cancelFrame();
+    // Nothing the cancelled frame recorded ran, so the image is still in no layout at all.
+    try std.testing.expectEqual(.undefined, backend.resource_manager.getOffscreenTarget(color).?.imageForFrame(slot).last_usage);
+
+    // The next frame lands on the same slot and must transition from what the device really holds;
+    // tracked as an attachment, it would skip the barrier and the validation layer would see a pass
+    // over an image still in an undefined layout.
+    const frame = try backend.beginRendering();
+    errdefer harness.abandonFrame(backend);
+    const cmd = try frame.commandBuffer();
+    try cmd.beginRenderPass(pass);
+    cmd.endRenderPass();
+    try backend.endRendering();
+    try backend.submit();
+    try backend.waitIdle();
+}
+
+test "a refused render pass records nothing for the targets it named" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+
+    const size = math.Size2Du{ .width = 16, .height = 16 };
+    const sampled = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_unorm }, .sampled = true });
+    defer gpu.destroyOffscreenTarget(sampled);
+    const color = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_unorm }, .sampled = true });
+    defer gpu.destroyOffscreenTarget(color);
+
+    const frame = try backend.beginRendering();
+    defer harness.abandonFrame(backend);
+    const slot = backend.render_ctx.frame_ctx_idx.?;
+    const cmd = try frame.commandBuffer();
+
+    // `sampled` is listed first, so a pass that transitions as it checks would move it to
+    // `shader_read` before finding that `color` is both read and written.
+    try std.testing.expectError(error.TargetIsBothAttachmentAndSampled, cmd.beginRenderPass(.{
+        .color_attachments = &.{.{ .target = .{ .offscreen = color }, .clear_value = null }},
+        .depth_stencil_attachment = null,
+        .size = size,
+        .sampled_targets = &.{ sampled, color },
+    }));
+    try std.testing.expectEqual(.undefined, backend.resource_manager.getOffscreenTarget(sampled).?.imageForFrame(slot).last_usage);
+    try std.testing.expectEqual(.undefined, backend.resource_manager.getOffscreenTarget(color).?.imageForFrame(slot).last_usage);
 }

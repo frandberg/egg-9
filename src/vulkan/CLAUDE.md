@@ -72,6 +72,14 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     count, so `attachments` and `render_finished` semaphores are per swapchain *image* with a live
     `image_count` behind them, while `image_available` and submission tickets are per frame slot.
     That asymmetry is why `Swapchain` keeps one of each.
+- **A cancelled frame takes back its transitions.** An image's `last_usage` is what the frame being
+  recorded leaves it in; `submitted_usage` is what the last submitted frame does. `Backend.submit`
+  commits one to the other for every offscreen and swapchain image (`ResourceManager.commitFrameUsages`),
+  and `Backend.cancelFrame` — what a failed submit and `harness.abandonFrame` call — restores it, since
+  nothing recorded in a dropped frame runs. Without it the next frame on that slot skips the barrier
+  out of a layout the device never reached. `RenderPass.begin` checks everything it can refuse before
+  recording a transition, so a refused pass leaves its targets alone too. Textures are not in it: they
+  are transitioned on the transfer queue, never in a frame. `tests/frames.zig` covers both.
 - **The app never learns how many frames are in flight at run time**: a per-frame resource is **one
   object whose N-fold multiplication is backend-internal** (`RenderContext`'s one
   `PerFrameCommandPool` → N `VkCommandPool`s; one `createDynamicBuffer` handle → N `VkBuffer`s; one
@@ -118,8 +126,9 @@ instance extensions and a presentation-support query) and surfaces arrive made (
 - **Device selection requires descriptor indexing and buffer device addresses**; a device without
   them is not selected (`device/device.zig`, `Features`). Not optional with a fallback: there is no
   non-bindless drawing path and no vertex-buffer path for `Renderer2D`'s quads, and a fallback would
-  never run on a machine that offers these, so it would rot. `buffer_device_address` is required
-  even headless, because addresses are a property of buffers, not of drawing.
+  never run on a machine that offers these, so it would rot. Both are required headless too: the
+  global tables are made with the device whether or not anything draws, and addresses are a property
+  of buffers, not of drawing.
 - **Uploads are not tied to frames.** Staged copies go to a *transfer queue* on their own
   timeline, submitted by `TransferContext.submit` whenever a batch is ready — never as part of a
   frame. `Backend.submit` is therefore just render work plus presentation sync. This is the
@@ -144,11 +153,18 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     transfer-only family is separate DMA hardware; the graphics family always *supports* transfer,
     so capability is never the question. Forcing `graphics` on hardware that has a dedicated family
     is the only way to exercise the shared path there — and conversely, a machine with no dedicated
-    family (MoltenVK, most integrated GPUs) never exercises concurrent sharing at all.
+    family (MoltenVK, most integrated GPUs) never exercises concurrent sharing at all. Under
+    `dedicated` a family that neither renders nor computes ranks first, a compute family next and the
+    graphics family last (`Queue.scoreFamily`); under `graphics` the graphics family ranks first, so
+    neither depends on the order the driver lists families in.
     **The runtime reads it; the backend is handed it** (`Backend.init`'s `transfer_preference`,
     parsed by `readTransferQueuePreference`): the application contract makes what is decided from
     the environment the runtime's, and the backend never sees the environment. The device-test
     harness reads it the same way.
+  - **A texture is written once** (`src/core/CLAUDE.md`): `ResourceManager.beginTextureWrite` refuses
+    an image whose `last_usage` has left `undefined`, or one with a write open. A second copy would
+    have to transition from `shader_read`, whose stages a transfer-only family does not have, and could
+    not be ordered against the frames sampling it.
   - **A texture's mip levels go up in one copy, with a region per level**, after one transition of
     the whole image (`Image.mip_levels`; every barrier covers all its levels, so one `last_usage`
     describes them). The levels are made on the CPU by the loader. Not `vkCmdBlitImage` on the
@@ -185,11 +201,12 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     per-copy ticket to wait on, and a readback is a screenshot or a test, not a per-frame operation.
     The copy also ends with a transfer → host barrier, because a fence or idle wait does not on its own
     make device writes visible to the host.
-- **Seven `destroy*` calls wait for device idle** — buffer, texture, sampler, shader data set pool,
-  offscreen target, surface and pipeline — because there is no deferred-destruction queue and an
-  in-flight frame or a submitted copy may still refer to what they free. On MoltenVK, destroying a
-  pipeline under a pending frame loses the device ("Invalid Resource"); a layout is the exception,
-  since nothing reads through it after recording. A destroy that finds an unsubmitted upload batch
+- **Seven `destroy*` calls and `freeShaderDataSet` wait for device idle** — buffer, texture, sampler,
+  shader data set pool, offscreen target, surface, pipeline and set — because there is no
+  deferred-destruction queue and an in-flight frame or a submitted copy may still refer to what they
+  free. `writeShaderData` waits too when it writes a binding that is not update-after-bind. On
+  MoltenVK, destroying a pipeline under a pending frame loses the device ("Invalid Resource"); a
+  layout is the exception, since nothing reads through it after recording. A destroy that finds an unsubmitted upload batch
   submits it first (`backend.zig`), and a buffer or texture with an open write is refused with a
   logged error.
   - This is affordable because every caller is teardown, a resize, a load error path or `unload` —

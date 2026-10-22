@@ -91,26 +91,20 @@ pub fn Swapchain(comptime frames: u32) type {
                 self.semaphores.image_available[self.frame_slot],
                 .null_handle,
             ) catch |err| switch (err) {
-                // The resize signal, and expected. Anything else is not, so it is logged rather than
-                // swallowed with it — a lost device would otherwise look like a silently skipped frame.
+                // The resize signal, and expected: this frame skips the surface. Anything else — a
+                // lost device or surface — is returned, never mistaken for a skipped frame.
                 error.OutOfDateKHR => {
                     self.dirty = true;
                     return null;
                 },
-                else => {
-                    log.err("failed to acquire swapchain image: {}", .{err});
-                    self.dirty = true;
-                    return null;
-                },
+                else => return err,
             };
 
             switch (result.result) {
                 .success => {},
                 .suboptimal_khr => self.dirty = true,
-                else => {
-                    self.dirty = true;
-                    return null;
-                },
+                // `timeout` and `not_ready`, which an unbounded wait cannot produce.
+                else => return error.SwapchainImageUnavailable,
             }
             self.acquired_image = result.image_index;
 
@@ -166,28 +160,20 @@ pub fn Swapchain(comptime frames: u32) type {
 
             const result = present_queue.handle.presentKHR(&present_info) catch |err| switch (err) {
                 // Not a failure: this is how the driver asks for the swapchain to be rebuilt, and it is the
-                // ordinary path while a window is being resized. `dirty` already schedules that, so logging
-                // it as an error only produces noise during every drag. Windows reports it promptly here
-                // where MoltenVK tends to report `suboptimal_khr` below instead.
+                // ordinary path while a window is being resized. `dirty` already schedules that. Windows
+                // reports it promptly here where MoltenVK tends to report `suboptimal_khr` below instead.
                 error.OutOfDateKHR => {
                     self.dirty = true;
                     return;
                 },
-                else => {
-                    log.err("failed to present swapchain image: {}", .{err});
-                    self.dirty = true;
-                    return;
-                },
+                // A lost device or surface: nothing presents again, so the caller hears of it.
+                else => return err,
             };
 
             switch (result) {
                 .success => {},
                 .suboptimal_khr => self.dirty = true,
-                else => {
-                    log.err("failed to present swapchain image: {}", .{result});
-                    self.dirty = true;
-                    return error.PresentFailed;
-                },
+                else => unreachable, // The binding returns no other success code.
             }
         }
 

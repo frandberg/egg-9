@@ -38,21 +38,27 @@ Key pieces:
     ReleaseFast, and worse on the wrong-kind arms: those skip handing the staging allocation back, so
     a release build would leak staging memory silently. The write store is
     `utils.SlotMap(.gpu_write, …)`, so a write ended or cancelled twice is `error.StaleHandle`.
-  - **Destroying resources** (`Gpu.Context`'s doc lists which calls wait): six `destroy*` calls wait
-    for device idle, and the runtime's destruction of a surface is a seventh. The split is Vulkan's
+  - **Destroying resources** (`Gpu.Context`'s doc lists which calls wait): six `destroy*` calls and
+    `freeShaderDataSet` wait for device idle, the runtime's destruction of a surface is an eighth, and
+    `writeShaderData` waits when it writes a binding that is not `bindless`. The split is Vulkan's
     rule — anything a submitted command can still refer to must outlive it, and with no
-    deferred-destruction queue the only way to be sure is to wait. Pipelines, samplers and set pools
-    are on the waiting side even though nothing *reads through* them after recording: their commands
-    name them, and on MoltenVK destroying a pipeline under a pending frame loses the device. Layouts
-    are consumed at recording, so `destroyPipelineLayout`/`destroyShaderDataLayout` do not wait.
-    Every caller destroys at load and teardown boundaries; evicting per frame needs a
+    deferred-destruction queue the only way to be sure is to wait. Pipelines, samplers, set pools and
+    sets are on the waiting side even though nothing *reads through* them after recording: their
+    commands name them, and on MoltenVK destroying a pipeline under a pending frame loses the device.
+    Layouts are consumed at recording, so `destroyPipelineLayout`/`destroyShaderDataLayout` do not
+    wait. Every caller destroys at load and teardown boundaries; evicting per frame needs a
     deferred-destruction queue keyed on frame completion instead (root `CLAUDE.md`, Next).
   - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
     pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
     right one, so two frames never write the same image. `Desc.format` decides depth vs colour — and
-    decides the *attachment usage* too, so a stencil-only target is a stencil attachment, and a
-    target named in the wrong slot of `RenderPass.Desc` is
+    decides the *attachment usage* too, so a target named in the wrong slot of `RenderPass.Desc` is
     `error.NotAColorAttachment`/`NotADepthStencilAttachment`.
+    - **Stencil is refused at creation, by name** (`error.StencilNotSupported` for a `.stencil` or
+      `.depth_stencil` format). No pipeline declares a stencil format or stencil state
+      (`Pipeline.GraphicsDesc.depth_format` is depth only), so a pass attaching a stencil-bearing
+      target could draw nothing legal, and a sampled depth-stencil target would need a view per
+      aspect. Supporting stencil is those three together — a format and state on `GraphicsDesc`, the
+      stencil attachment, an aspect-specific view — not any one of them.
   - **`Limits` holds only what a consumer could act on, not a transcription of
     `VkPhysicalDeviceLimits`.** Vulkan's `_per_stage`/`_per_pipeline_layout`/`_per_shader_set` triple
     per descriptor type is its own accounting split and translates to nothing on a Metal argument
@@ -101,6 +107,11 @@ Key pieces:
       less than its texture, cannot be asked for — not a struct of a size, a pitch and a level count,
       whose bad combinations the backend would have to refuse by name. The levels are a
       `utils.BoundedArray`, not an array and a count beside it.
+  - **A texture is written once** (`error.TextureAlreadyWritten` for a second write, or a second
+    begun while one is open). Its copy runs on the transfer queue, and a later one there cannot be
+    ordered against frames already sampling the texture — nor, on a transfer-only family, name the
+    shader stages they read it in. Changing what a texture holds is making a new one, as the ImGui
+    renderer's texture updates and an asset reload do.
   - **A sampler blends between levels by `mipmap_filter`, and reaches every level a texture has.**
     No LOD fields: a texture of one level clamps itself, and a `max_lod` pinned to 0 would hide every
     level a loader makes.

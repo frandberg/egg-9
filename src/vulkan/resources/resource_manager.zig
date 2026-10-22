@@ -456,6 +456,9 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         pub fn beginTextureWrite(self: *Self, transfer_ctx: *TransferContext, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.UploadDesc) !Gpu.Texture.WriteDesc {
             const texture = self.getTexture(texture_handle) orelse return error.TextureNotFound;
+            // Written once: a later copy on the transfer queue could not be ordered against the frames
+            // sampling the texture by then.
+            if (texture.image.last_usage != .undefined or self.hasOpenTextureWrite(texture_handle)) return error.TextureAlreadyWritten;
             const transfer_write = try transfer_ctx.beginTextureWrite(texture, desc);
             const handle = self.active_writes.create(.{ .staged_texture = .{
                 .texture_handle = texture_handle,
@@ -639,6 +642,13 @@ pub fn ResourceManager(comptime frames: u32) type {
                 });
             }
 
+            // A binding that is not bindless must not change while a submitted frame may bind the set.
+            for (writes) |write| {
+                const binding = layout.binding(write.binding) orelse continue; // `writeSet` refuses it.
+                if (binding.bindless) continue;
+                try self.core_handles.device.deviceWaitIdle();
+                break;
+            }
             try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved.items);
         }
 
@@ -712,6 +722,10 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
             _ = self.shader_data_sets.swapRemove(set_handle);
 
+            // A submitted frame may still bind it (`VUID-vkFreeDescriptorSets-pDescriptorSets-00309`).
+            self.core_handles.device.deviceWaitIdle() catch |err| {
+                log.err("failed to wait for device idle before freeing shader data set: {}", .{err});
+            };
             const pool = self.shader_data_set_pools.getPtr(set.pool_handle) orelse {
                 log.err("Trying to free shader data set {f} from missing pool: {f}", .{ set_handle, set.pool_handle });
                 return;
@@ -767,6 +781,25 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         pub fn getOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle) ?*Target.OffscreenTarget(frames) {
             return self.offscreen_targets.getPtr(target_handle);
+        }
+
+        /// The frame recording was submitted: every image a frame transitions — offscreen targets'
+        /// and swapchains' — keeps the usage it recorded.
+        pub fn commitFrameUsages(self: *Self) void {
+            self.forEachFrameImage(Image.commitUsage);
+        }
+
+        /// The frame recording was cancelled: every image a frame transitions goes back to the usage
+        /// the last submitted frame left it in.
+        pub fn restoreFrameUsages(self: *Self) void {
+            self.forEachFrameImage(Image.restoreUsage);
+        }
+
+        fn forEachFrameImage(self: *Self, comptime apply: fn (*Image) void) void {
+            var targets = self.offscreen_targets.valueIterator();
+            while (targets.next()) |target| for (&target.images) |*image| apply(image);
+            var swapchains = self.swapchains.valueIterator();
+            while (swapchains.next()) |swapchain| for (swapchain.attachments[0..swapchain.image_count]) |*image| apply(image);
         }
 
         /// Drop every set the pool owned.

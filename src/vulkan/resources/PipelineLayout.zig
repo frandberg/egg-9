@@ -58,25 +58,71 @@ pub fn destroy(self: PipelineLayout, allocator: std.mem.Allocator, device: vk.De
     allocator.free(self.shader_constants);
 }
 
-pub fn shaderConstantStages(self: *const PipelineLayout, offset: u32, size: u32) !vk.ShaderStageFlags {
-    const end = offset + size;
-    var stages: vk.ShaderStageFlags = .{};
-    var found = false;
-
-    for (self.shader_constants) |range| {
-        const range_end = range.offset + range.size;
-        if (offset < range.offset or end > range_end) continue;
-        stages = mergeStages(stages, shaderStages(range.visibility));
-        found = true;
-    }
-
-    if (!found) return error.ShaderConstantsRangeNotFound;
-    return stages;
+/// The stages a push of `size` bytes at `offset` names: every stage of every range it overlaps, as
+/// `vkCmdPushConstants` requires — and each of those stages' ranges must cover the whole push.
+pub fn findShaderConstantStages(self: *const PipelineLayout, offset: u32, size: u32) !vk.ShaderStageFlags {
+    return findStages(self.shader_constants, offset, size);
 }
 
-fn mergeStages(lhs: vk.ShaderStageFlags, rhs: vk.ShaderStageFlags) vk.ShaderStageFlags {
-    return .{
-        .vertex = lhs.vertex or rhs.vertex,
-        .fragment = lhs.fragment or rhs.fragment,
+fn findStages(ranges: []const Gpu.ShaderConstants.Range, offset: u32, size: u32) !vk.ShaderStageFlags {
+    const start: u64 = offset;
+    const end: u64 = start + size;
+    var visibility: Gpu.ShaderData.Visibility = .{};
+    for (ranges) |range| {
+        const range_end = @as(u64, range.offset) + range.size;
+        if (range.offset >= end or range_end <= start) continue;
+        visibility.vertex = visibility.vertex or range.visibility.vertex;
+        visibility.fragment = visibility.fragment or range.visibility.fragment;
+    }
+    if (!visibility.vertex and !visibility.fragment) return error.ShaderConstantsRangeNotFound;
+
+    if (visibility.vertex and !isCovered(ranges, .vertex, start, end)) return error.ShaderConstantsNotCovered;
+    if (visibility.fragment and !isCovered(ranges, .fragment, start, end)) return error.ShaderConstantsNotCovered;
+    return shaderStages(visibility);
+}
+
+/// Whether the ranges visible to `stage` cover every byte of `[start, end)` between them.
+fn isCovered(ranges: []const Gpu.ShaderConstants.Range, comptime stage: std.meta.FieldEnum(Gpu.ShaderData.Visibility), start: u64, end: u64) bool {
+    var covered_to = start;
+    while (covered_to < end) {
+        var reach = covered_to;
+        for (ranges) |range| {
+            if (!@field(range.visibility, @tagName(stage))) continue;
+            const range_end = @as(u64, range.offset) + range.size;
+            if (range.offset <= covered_to and range_end > reach) reach = range_end;
+        }
+        if (reach == covered_to) return false;
+        covered_to = reach;
+    }
+    return true;
+}
+
+test "a push names every stage it overlaps, and each of those stages must cover all of it" {
+    const vertex: Gpu.ShaderData.Visibility = .{ .vertex = true };
+    const fragment: Gpu.ShaderData.Visibility = .{ .fragment = true };
+    const both: Gpu.ShaderData.Visibility = .{ .vertex = true, .fragment = true };
+
+    // Inside one range: its stages.
+    const one = [_]Gpu.ShaderConstants.Range{.{ .offset = 0, .size = 16, .visibility = vertex }};
+    try std.testing.expectEqual(vk.ShaderStageFlags{ .vertex = true }, try findStages(&one, 4, 8));
+
+    // Inside one range that another overlaps: both stages, when the other covers the push too.
+    const nested = [_]Gpu.ShaderConstants.Range{
+        .{ .offset = 0, .size = 32, .visibility = vertex },
+        .{ .offset = 8, .size = 8, .visibility = fragment },
     };
+    try std.testing.expectEqual(vk.ShaderStageFlags{ .vertex = true, .fragment = true }, try findStages(&nested, 8, 8));
+    // ...and refused when it does not: the fragment range covers only part of this push.
+    try std.testing.expectError(error.ShaderConstantsNotCovered, findStages(&nested, 4, 8));
+
+    // Across two ranges of the same stages: covered between them.
+    const adjacent = [_]Gpu.ShaderConstants.Range{
+        .{ .offset = 0, .size = 8, .visibility = both },
+        .{ .offset = 8, .size = 8, .visibility = both },
+    };
+    try std.testing.expectEqual(vk.ShaderStageFlags{ .vertex = true, .fragment = true }, try findStages(&adjacent, 4, 8));
+
+    // Past the last range, and outside every one.
+    try std.testing.expectError(error.ShaderConstantsNotCovered, findStages(&one, 8, 16));
+    try std.testing.expectError(error.ShaderConstantsRangeNotFound, findStages(&one, 16, 4));
 }

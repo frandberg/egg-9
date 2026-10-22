@@ -92,3 +92,24 @@ test "a chain longer than the texture's, or of no levels, is refused by name" {
     try std.testing.expectError(error.InvalidMipLevels, gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 3 } }));
     try std.testing.expectError(error.InvalidMipLevels, gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 0 } }));
 }
+
+test "a texture is written once, and a second write is refused by name" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+    const size: @import("math").Size2Du = .{ .width = 2, .height = 2 };
+
+    const texture = try gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm });
+    defer gpu.destroyTexture(texture);
+
+    // Two writes begun together would both copy into it.
+    const write = try gpu.beginTextureWrite(texture, .{ .region = .{ .size = size } });
+    errdefer gpu.cancelTextureWrite(write);
+    try std.testing.expectError(error.TextureAlreadyWritten, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size } }));
+    @memset(write.levels.constSlice()[0].bytes, 0x80);
+    try gpu.endTextureWrite(write);
+    try upload(gpu);
+
+    // After the first, a second would transition a texture frames may be sampling, on a queue that
+    // cannot name their stages.
+    try std.testing.expectError(error.TextureAlreadyWritten, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size } }));
+}

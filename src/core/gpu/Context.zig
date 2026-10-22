@@ -4,13 +4,17 @@
 //!
 //! # Destroying resources
 //!
-//! **Six `destroy*` calls wait for the device to go idle**, because a submitted command may still
+//! **Seven calls that destroy wait for the device to go idle**, because a submitted command may still
 //! refer to what they destroy: `destroyBuffer`, `destroyTexture` and `destroyOffscreenTarget` free
-//! memory an in-flight frame may be reading, and `destroyPipeline`, `destroySampler` and
-//! `destroyShaderDataSetPool` (whose sets that frame binds) are named by its commands.
-//! `destroyPipelineLayout` and `destroyShaderDataLayout` do not wait: a layout is consumed when
-//! commands are recorded. A wait costs a full pipeline drain, so destroy at load and teardown
+//! memory an in-flight frame may be reading, and `destroyPipeline`, `destroySampler`,
+//! `destroyShaderDataSetPool` and `freeShaderDataSet` (the sets that frame binds) are named by its
+//! commands. `destroyPipelineLayout` and `destroyShaderDataLayout` do not wait: a layout is consumed
+//! when commands are recorded. A wait costs a full pipeline drain, so destroy at load and teardown
 //! boundaries, not every frame.
+//!
+//! `writeShaderData` waits too when it writes a binding that is not `bindless`, which must not change
+//! under a submitted frame binding its set. Neither wait covers the frame still being recorded: a set
+//! it has bound is not written or freed until it is submitted.
 //!
 //! None of them fail. A resource that was never created, or was already destroyed, is logged as an
 //! error and ignored. Handles are never reused, so a stale one misses rather than aliasing something
@@ -67,6 +71,7 @@ pub const Error = error{
     TextureAlreadyExists,
     TextureNotFound,
     TextureTableFull,
+    TextureAlreadyWritten,
     InvalidMipLevels,
     InvalidTextureRowPitch,
     InvalidTextureSize,
@@ -103,6 +108,7 @@ pub const Error = error{
     OffscreenTargetAlreadyExists,
     OffscreenTargetNotFound,
     InvalidOffscreenTargetSize,
+    StencilNotSupported,
     ReadbackFormatUnsupported,
     MissingSurface,
     Unexpected,
@@ -198,6 +204,13 @@ pub fn createTexture(self: Context, desc: Texture.Desc) !Texture.Handle {
     return self.vtab.createTexture(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
+/// Begin the staged write that fills a texture: fill each level's `bytes`, then `endTextureWrite`, or
+/// `cancelTextureWrite` on a failure in between. The copy runs on the transfer queue, not tied to a
+/// frame; the texture is safe to sample once `completedUploads` reaches the ticket that covers it.
+///
+/// **A texture is written once.** A second write, or a second begun while the first is open, is
+/// `error.TextureAlreadyWritten`: by then frames may be sampling it, and a copy on the transfer queue
+/// cannot be ordered against them. To change what a texture holds, create another.
 pub fn beginTextureWrite(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc) !Texture.WriteDesc {
     return self.vtab.beginTextureWrite(self.ctx, texture_handle, desc) catch |err| return boundary.receive(Error, err);
 }
@@ -266,10 +279,15 @@ pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandl
     return self.vtab.allocateShaderDataSet(self.ctx, pool_handle, layout_handle) catch |err| return boundary.receive(Error, err);
 }
 
+/// Write `writes` into a set. **Waits for the device to go idle** when any of them names a binding
+/// that is not `bindless` (see Destroying resources); a bindless element may be written while frames
+/// use the set, as long as none of them samples that element.
 pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: []const ShaderData.Write) !void {
     self.vtab.writeShaderData(self.ctx, set_handle, writes) catch |err| return boundary.receive(Error, err);
 }
 
+/// Give a set back to its pool. **Waits for the device to go idle**, like the stalling `destroy*`
+/// calls.
 pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
     self.vtab.freeShaderDataSet(self.ctx, set_handle);
 }

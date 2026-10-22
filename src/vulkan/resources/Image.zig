@@ -10,6 +10,9 @@ size: math.Size2Du,
 /// all of them: a texture's levels are uploaded in one write, and a target has one.
 mip_levels: u32 = 1,
 last_usage: Usage,
+/// The usage the last submitted frame leaves the image in. `last_usage` runs ahead of it while a frame
+/// records and falls back to it when the frame is cancelled, since nothing recorded in it runs.
+submitted_usage: Usage = .undefined,
 
 const CommandBuffer = vk.CommandBufferProxy;
 
@@ -20,7 +23,6 @@ pub const Usage = enum {
 
     color_attachment,
     depth_attachment,
-    stencil_attachment,
 
     transfer_src,
     transfer_dst,
@@ -28,6 +30,16 @@ pub const Usage = enum {
 
     present,
 };
+
+/// The frame recording is submitted: what it recorded will run.
+pub fn commitUsage(self: *Image) void {
+    self.submitted_usage = self.last_usage;
+}
+
+/// The frame recording is cancelled: what it recorded never runs.
+pub fn restoreUsage(self: *Image) void {
+    self.last_usage = self.submitted_usage;
+}
 
 pub fn transition(self: *Image, cmd_buffer: CommandBuffer, new_usage: Usage) void {
     self.transitionInner(cmd_buffer, new_usage, .consumed_here);
@@ -128,7 +140,7 @@ fn stateFromUsage(usage: Usage) State {
             },
             .stage = .{ .color_attachment_output = true },
         },
-        .depth_attachment, .stencil_attachment => .{
+        .depth_attachment => .{
             .layout = .depth_stencil_attachment_optimal,
             .access = .{
                 .depth_stencil_attachment_read = true,

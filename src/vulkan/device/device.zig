@@ -5,15 +5,12 @@ const vma = @import("vma");
 const Loader = @import("Loader.zig");
 
 const Wsi = @import("Wsi.zig");
-const utils = @import("utils");
 const core = @import("core");
 const config = @import("config");
 const GpuConfig = config.GpuConfig;
 
 const Queue = @import("Queue.zig");
 const Limits = core.Gpu.Limits;
-
-const assert = utils.assert;
 
 pub const Handles = struct {
     vk_allocator: ?*const vk.AllocationCallbacks,
@@ -139,7 +136,8 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             errdefer instance.destroyInstance(vk_allocator);
             log.info("Vulkan instance created", .{});
 
-            assert(vki.dispatch.vkGetDeviceProcAddr != null, "failed to locate vulkan getProcAddr function", .{});
+            // The driver's to provide, so its absence is an error, not an assertion.
+            if (vki.dispatch.vkGetDeviceProcAddr == null) return error.DeviceProcAddrNotFound;
 
             const debug_messenger: ?vk.DebugUtilsMessengerEXT = if (enable_debug_messenger)
                 try createDebugMessenger(instance, vk_allocator)
@@ -389,7 +387,9 @@ fn requirementsFromConfig(gpu_config: GpuConfig) DeviceRequirements {
             .dynamic_rendering = gpu_config.rendering,
             .synchronization_2 = true,
             .timeline_semaphore = true,
-            .descriptor_indexing = gpu_config.rendering,
+            // Always, headless included: the global tables are made with the device, and are
+            // update-after-bind whether or not anything draws.
+            .descriptor_indexing = true,
             .buffer_device_address = true,
         },
     };
@@ -656,7 +656,8 @@ pub const Features = struct {
     /// the table is capped by `maxPerStageDescriptorSampledImages` — 256 on an M4 Pro — rather than
     /// by `maxPerStageDescriptorUpdateAfterBindSampledImages`, which is 1,000,000 there.
     ///
-    /// Required whenever rendering is: a device without them is not selected (`src/vulkan/CLAUDE.md`).
+    /// Required always, headless included — the global tables are made with the device: a device
+    /// without them is not selected (`src/vulkan/CLAUDE.md`).
     descriptor_indexing: bool = true,
     /// `bufferDeviceAddress`, which is how per-frame data reaches a shader: a storage buffer's
     /// address pushed as a constant, read through `GL_EXT_buffer_reference`. Core in Vulkan 1.2 and

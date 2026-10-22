@@ -408,13 +408,13 @@ pub fn findFamilyIndices(
     wsi: ?Wsi,
     transfer_preference: TransferQueuePreference,
 ) !FamilyIndices {
-    const family_queue_roles = try getQueueFamilyRoles(
+    const family_capabilities = try findFamilyCapabilities(
         allocator,
         instance,
         physical_device,
         wsi,
     );
-    defer allocator.free(family_queue_roles);
+    defer allocator.free(family_capabilities);
 
     var best_indices: FamilyIndices = .{
         .graphics = null,
@@ -427,8 +427,8 @@ pub fn findFamilyIndices(
         .transfer = 0,
     };
 
-    for (family_queue_roles, 0..) |queue_roles, i| {
-        const score = calculateQueueFamilyScore(queue_roles, transfer_preference);
+    for (family_capabilities, 0..) |capabilities, i| {
+        const score = scoreFamily(capabilities, transfer_preference);
         const index: u32 = @intCast(i);
         if (score.graphics > best_score.graphics) {
             best_score.graphics = score.graphics;
@@ -446,45 +446,50 @@ pub fn findFamilyIndices(
     return best_indices;
 }
 
-fn getQueueFamilyRoles(
+/// What a queue family can do, as the scoring reads it.
+const FamilyCapabilities = struct {
+    graphics: bool,
+    compute: bool,
+    /// The transfer bit, or graphics or compute, which imply it.
+    transfer: bool,
+    present: bool,
+};
+
+fn findFamilyCapabilities(
     allocator: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
     wsi: ?Wsi,
-) ![]const Roles {
-    var family_roles: std.ArrayList(Roles) = .empty;
-
+) ![]const FamilyCapabilities {
     const queue_family_properties =
         try instance.getPhysicalDeviceQueueFamilyPropertiesAlloc(physical_device, allocator);
     defer allocator.free(queue_family_properties);
 
-    for (queue_family_properties, 0..) |properties, index| {
-        var roles: Roles = .{
-            .graphics = false,
-            .present = false,
-            .transfer = false,
+    const capabilities = try allocator.alloc(FamilyCapabilities, queue_family_properties.len);
+    for (queue_family_properties, capabilities, 0..) |properties, *out, index| {
+        const flags = properties.queue_flags;
+        out.* = .{
+            .graphics = flags.graphics,
+            .compute = flags.compute,
+            // Graphics and compute families implicitly support transfer even without the bit set.
+            .transfer = flags.transfer or flags.graphics or flags.compute,
+            .present = if (wsi) |window_system|
+                window_system.presentationSupport(instance.handle, physical_device, @intCast(index))
+            else
+                false,
         };
-        if (properties.queue_flags.graphics) {
-            roles.graphics = true;
-        }
-        // Graphics and compute families implicitly support transfer even without the bit set.
-        if (properties.queue_flags.transfer or
-            properties.queue_flags.graphics or
-            properties.queue_flags.compute)
-        {
-            roles.transfer = true;
-        }
-        if (wsi) |window_system| {
-            if (window_system.presentationSupport(instance.handle, physical_device, @intCast(index))) {
-                roles.present = true;
-            }
-        }
-        try family_roles.append(allocator, roles);
     }
-    return family_roles.toOwnedSlice(allocator);
+    return capabilities;
 }
 
-fn calculateQueueFamilyScore(capabilities: Roles, transfer_preference: TransferQueuePreference) FamilyScore {
+/// How well a family suits each role; the highest-scoring family takes it.
+///
+/// For uploads under `.dedicated`, a family that transfers and neither renders nor computes is the
+/// DMA engine, copying in parallel with rendering, and ranks first; a compute family ranks next, apart
+/// from rendering though it shares the shader cores; the graphics family last. Under `.graphics` the
+/// graphics family ranks first. Where no family but graphics transfers (MoltenVK, many integrated
+/// GPUs) both settings land on it.
+fn scoreFamily(capabilities: FamilyCapabilities, transfer_preference: TransferQueuePreference) FamilyScore {
     var score = FamilyScore{
         .graphics = 0,
         .present = 0,
@@ -502,14 +507,30 @@ fn calculateQueueFamilyScore(capabilities: Roles, transfer_preference: TransferQ
     }
     if (capabilities.transfer) {
         score.transfer += 1;
-        // A family that transfers but does not render is the dedicated DMA engine: it copies in
-        // parallel with rendering instead of contending for it. Without this bonus every
-        // transfer-capable family ties and the first listed wins — the graphics family, where drivers
-        // list it first. Where no dedicated family exists at all (MoltenVK, many integrated GPUs)
-        // both settings land on graphics anyway.
-        if (!capabilities.graphics and transfer_preference == .dedicated) {
-            score.transfer += 2;
+        switch (transfer_preference) {
+            .dedicated => if (!capabilities.graphics) {
+                score.transfer += if (capabilities.compute) 1 else 2;
+            },
+            .graphics => if (capabilities.graphics) {
+                score.transfer += 2;
+            },
         }
     }
     return score;
+}
+
+test "uploads prefer a transfer-only family, then a compute one, then graphics — or graphics when asked" {
+    const graphics: FamilyCapabilities = .{ .graphics = true, .compute = true, .transfer = true, .present = true };
+    const compute: FamilyCapabilities = .{ .graphics = false, .compute = true, .transfer = true, .present = false };
+    const transfer_only: FamilyCapabilities = .{ .graphics = false, .compute = false, .transfer = true, .present = false };
+
+    const dedicated_dma = scoreFamily(transfer_only, .dedicated).transfer;
+    const dedicated_compute = scoreFamily(compute, .dedicated).transfer;
+    const dedicated_graphics = scoreFamily(graphics, .dedicated).transfer;
+    try std.testing.expect(dedicated_dma > dedicated_compute);
+    try std.testing.expect(dedicated_compute > dedicated_graphics);
+
+    // Listed in any order, `.graphics` must still land on the graphics family.
+    try std.testing.expect(scoreFamily(graphics, .graphics).transfer > scoreFamily(compute, .graphics).transfer);
+    try std.testing.expect(scoreFamily(graphics, .graphics).transfer > scoreFamily(transfer_only, .graphics).transfer);
 }

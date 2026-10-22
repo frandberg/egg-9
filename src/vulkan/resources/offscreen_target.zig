@@ -34,6 +34,12 @@ pub fn OffscreenTarget(comptime frames: u32) type {
 
         pub fn create(core_handles: *const device.Handles, desc: Gpu.OffscreenTarget.Desc) !Self {
             if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidOffscreenTargetSize;
+            switch (desc.format) {
+                .color, .depth => {},
+                // No pipeline declares a stencil format or stencil state, so nothing could draw into
+                // a pass attaching one, and a sampled one would need a view per aspect.
+                .stencil, .depth_stencil => return error.StencilNotSupported,
+            }
             // Checked here, at creation, rather than at the copy: a target that can never be read
             // back should not be creatable as one.
             if (desc.readable and Gpu.OffscreenTarget.readbackSize(desc.size, desc.format) == null) {
@@ -88,8 +94,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
             return switch (self.format) {
                 .color => .color_attachment,
                 .depth => .depth_attachment,
-                .stencil => .stencil_attachment,
-                .depth_stencil => .depth_attachment,
+                .stencil, .depth_stencil => unreachable, // Refused by `create`.
             };
         }
     };
@@ -108,7 +113,8 @@ fn createImage(
 ) !CreatedImage {
     var usage: vk.ImageUsageFlags = switch (desc.format) {
         .color => .{ .color_attachment = true },
-        .depth, .stencil, .depth_stencil => .{ .depth_stencil_attachment = true },
+        .depth => .{ .depth_stencil_attachment = true },
+        .stencil, .depth_stencil => unreachable, // Refused by `create`.
     };
     if (desc.sampled) usage.sampled = true;
     if (desc.readable) usage.transfer_src = true;

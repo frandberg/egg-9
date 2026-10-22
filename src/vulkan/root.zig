@@ -49,5 +49,6 @@ test {
     _ = @import("tests/frames.zig");
     _ = @import("tests/limits.zig");
     _ = @import("tests/readback.zig");
+    _ = @import("tests/targets.zig");
     _ = @import("tests/textures.zig");
 }

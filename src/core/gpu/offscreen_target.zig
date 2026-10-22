@@ -8,8 +8,12 @@ pub const Handle = utils.DistinctInt(.offscreen_target, u32);
 /// A render target the engine owns, as opposed to a swapchain image it acquires.
 ///
 /// Covers both depth buffers and render-to-texture colour: neither is ever presented, which is what
-/// "offscreen" means here. `format` picks which — a `.depth`/`.stencil`/`.depth_stencil` format gets
-/// a depth-stencil attachment, a `.color` format gets a colour attachment.
+/// "offscreen" means here. `format` picks which — a `.depth` format gets a depth attachment, a
+/// `.color` format a colour attachment.
+///
+/// **Stencil is not supported.** No pipeline declares a stencil format or stencil state
+/// (`Pipeline.GraphicsDesc.depth_format` is depth only), so a `.stencil` or `.depth_stencil` format is
+/// `error.StencilNotSupported` at creation rather than a target nothing could draw into.
 ///
 /// One handle stands for one image *per frame in flight*; the backend picks the right one for the
 /// frame recording into it. So no descriptor can name one: a target created `sampled` holds one

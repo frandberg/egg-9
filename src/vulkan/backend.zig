@@ -145,7 +145,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         /// The frame submission: render work plus presentation sync. Uploads are deliberately not
         /// part of it — they go to the transfer queue on their own schedule (`flushUploads`).
         pub fn submit(self: *VulkanBackend) !void {
-            errdefer if (gpu_config.rendering) self.renderContext().cancelFrame();
+            errdefer self.cancelFrame();
 
             if (!gpu_config.rendering) return;
 
@@ -194,9 +194,18 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             // Only after the submit succeeded does anything get a ticket; a failed submit leaves
             // every slot as it was, with nothing to un-cancel.
             self.renderContext().finishFrame(ticket);
+            self.resource_manager.commitFrameUsages();
             if (gpu_config.presentation) {
                 self.resource_manager.setSwapchainSubmissionTicket(ticket);
             }
+        }
+
+        /// Drop the open frame, as a failed `submit` does: nothing recorded in it runs, so every image
+        /// it transitioned goes back to the usage the last submitted frame left it in.
+        pub fn cancelFrame(self: *VulkanBackend) void {
+            if (!gpu_config.rendering) return;
+            self.renderContext().cancelFrame();
+            self.resource_manager.restoreFrameUsages();
         }
 
         /// Submit any staged uploads to the transfer queue now. Independent of frames.

@@ -15,6 +15,7 @@ const CommandBuffer = @This();
 /// crosses a binary boundary by name (`core.boundary`).
 pub const Error = Gpu.Context.Error || error{
     FailedToAcquireAttachment,
+    SwapchainImageUnavailable,
     FrameAlreadyActive,
     NoActiveFrame,
     InvalidRenderPassSize,
@@ -30,6 +31,7 @@ pub const Error = Gpu.Context.Error || error{
     OffscreenTargetNotSampled,
     ReadbackBufferTooSmall,
     ShaderConstantsRangeNotFound,
+    ShaderConstantsNotCovered,
     BufferIsNotHostVisible,
     PipelineNotFound,
 };
@@ -132,6 +134,12 @@ pub fn setScissor(self: CommandBuffer, rect: math.Recti) !void {
     self.vtab.setScissor(self.ctx, rect) catch |err| return boundary.receive(Error, err);
 }
 
+/// Push `bytes` at `offset` into `layout`'s shader constants, for the draws that follow.
+///
+/// The push reaches every stage of every `PipelineLayout.Desc.shader_constants` range it overlaps, so
+/// for each of those stages the ranges visible to it must cover all of it:
+/// `error.ShaderConstantsNotCovered` otherwise, and `error.ShaderConstantsRangeNotFound` for a push
+/// that overlaps no range.
 pub fn setShaderConstants(self: CommandBuffer, layout: PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
     self.vtab.setShaderConstants(self.ctx, layout, offset, bytes) catch |err| return boundary.receive(Error, err);
 }
