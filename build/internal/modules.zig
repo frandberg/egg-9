@@ -297,6 +297,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler, asset_baker, fixture_registry, optimize);
         const fixture_options = b.addOptions();
         fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
+        // Where the fixtures' sources are, relative to the build root the test runs in: what a copied
+        // artifact is compared with.
+        fixture_options.addOption([]const u8, "source_root", std.fs.path.dirname(fixture_registry).?);
         fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool, fixture_registry, fixture_artifacts));
         // The golden test draws text in the fixtures' baked font, read from their artifacts as the
         // pipeline test reads them.

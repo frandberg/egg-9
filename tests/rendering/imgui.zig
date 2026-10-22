@@ -178,7 +178,26 @@ fn expectImage(comptime frames: u32) !void {
     });
 }
 
-test "an app image is sampled with the app's filter, and nearest keeps a texel boundary hard" {
+test "an app image is sampled with the app's filter: nearest keeps a texel boundary hard, linear blends it" {
+    // Column 22 samples u = 14.5 / 32, a texel coordinate of 0.906 — under linear, 41% of the way to
+    // the blue texel's centre, so purple. Nearest keeps it red, and column 25 blue.
+    const nearest = try drawTwoTexels(.nearest);
+    defer std.testing.allocator.free(nearest);
+    try expectPixels(nearest, &.{
+        .{ .column = 22, .row = 16, .rgba = .{ 255, 0, 0, 255 }, .what = "red, right up to the boundary" },
+        .{ .column = 25, .row = 16, .rgba = .{ 0, 0, 255, 255 }, .what = "blue, right after it" },
+    });
+    // The default, so a renderer that ignored the option and always sampled nearest fails here.
+    const linear = try drawTwoTexels(.linear);
+    defer std.testing.allocator.free(linear);
+    const blended = linear[(16 * size.width + 22) * 4 ..][0..4];
+    try std.testing.expect(blended[0] > 0 and blended[0] < 255);
+    try std.testing.expect(blended[2] > 0 and blended[2] < 255);
+}
+
+/// A 2x1 texture, red then blue, drawn 16 px a texel through a renderer sampling app images with
+/// `filter`: the output's pixels, owned.
+fn drawTwoTexels(filter: Gpu.Sampler.Filter) ![]u8 {
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
@@ -202,7 +221,7 @@ test "an app image is sampled with the app's filter, and nearest keeps a texel b
     defer gpu.destroyTexture(texture);
     try gpu.uploadTextureSlice(texture, .{ .width = 2, .height = 1 }, &.{ 255, 0, 0, 255, 0, 0, 255, 255 });
 
-    var renderer = try imgui.Renderer.init(allocator, gpu, output_desc.format.color, .{ .image_filter = .nearest });
+    var renderer = try imgui.Renderer.init(allocator, gpu, output_desc.format.color, .{ .image_filter = filter });
     defer renderer.deinit();
 
     ig.newFrame();
@@ -225,13 +244,7 @@ test "an app image is sampled with the app's filter, and nearest keeps a texel b
     try backend.endRendering();
     try backend.submit();
 
-    const pixels = try gpu.readbackBytes(readback);
-    // Column 22 samples u = 14.5 / 32, a texel coordinate of 0.906 — under linear, 41% of the way to
-    // the blue texel's centre, so purple. Nearest keeps it red, and column 25 blue.
-    try expectPixels(pixels, &.{
-        .{ .column = 22, .row = 16, .rgba = .{ 255, 0, 0, 255 }, .what = "red, right up to the boundary" },
-        .{ .column = 25, .row = 16, .rgba = .{ 0, 0, 255, 255 }, .what = "blue, right after it" },
-    });
+    return allocator.dupe(u8, try gpu.readbackBytes(readback));
 }
 
 test "an output the UI is told to clear is cleared before it is drawn" {

@@ -18,7 +18,6 @@ const fixtures = @import("fixtures");
 
 /// SPIR-V's magic number, as the first word of the module, little-endian on disk.
 const spirv_magic = [4]u8{ 0x03, 0x02, 0x23, 0x07 };
-const png_signature = [8]u8{ 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
 
 test "every manifest entry names an artifact the pipeline made, of its kind" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
@@ -52,7 +51,11 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
                 shaders += 1;
             },
             .texture => {
-                try std.testing.expect(std.mem.startsWith(u8, bytes, &png_signature));
+                // Byte for byte the source of its own name: the fixtures' two textures differ, so one
+                // copied in the other's place fails too.
+                const source_path = try std.fs.path.join(arena, &.{ fixtures.source_root, "textures", std.fs.path.basename(entry.artifact_path) });
+                const source = try std.Io.Dir.cwd().readFileAlloc(io, source_path, arena, .limited(16 << 20));
+                try std.testing.expectEqualSlices(u8, source, bytes);
                 textures += 1;
             },
             .font => {

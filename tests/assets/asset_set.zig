@@ -19,7 +19,7 @@ const asset = engine.asset;
 
 const testing = std.testing;
 
-test "what the manager hands back is what Scene.parse reads, and the scene outlives the bytes" {
+test "what the manager hands back is what Store.parse reads, and the store outlives the bytes" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
@@ -35,7 +35,7 @@ test "what the manager hands back is what Scene.parse reads, and the scene outli
     defer level.deinit();
     manager.unload(.{ .scene = demo });
 
-    // `parse` copied what it needed, so the scene outlives the bytes.
+    // `parse` copied what it needed, so the store outlives the bytes.
     try testing.expectEqual(null, manager.sceneBytes(demo));
     try testing.expectEqual(@as(usize, 1), level.count());
     try testing.expectEqual(@as(u8, 7), level.all(.health).values[0].hp);
