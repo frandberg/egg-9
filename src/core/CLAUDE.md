@@ -93,7 +93,7 @@ Key pieces:
   - **Readback is `CommandBuffer.copyOffscreenTargetToBuffer` plus `Context.readbackBytes`.** The copy
     is on the recorder for the slot reason above; the read is on `Context` and stalls the device, like
     the stalling `destroy*` calls. `OffscreenTarget.Desc.readable` is opt-in (it adds `transfer_src`
-    usage), and `OffscreenTarget.readbackSize` says which formats it supports — colour formats with a
+    usage), and `OffscreenTarget.computeReadbackSize` says which formats it supports — colour formats with a
     whole number of bytes per texel (`Format.Color.texelSize`, the one table of texel sizes, which the
     backend's uploads read too) — checked at target creation, so an unsupported format fails when the
     target is made rather than at the first screenshot. Exists for screenshots and for

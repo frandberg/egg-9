@@ -70,7 +70,7 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = output_format }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
-    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
     var renderer = try imgui.Renderer.init(allocator, gpu, output_desc.format.color, .{});
@@ -135,7 +135,7 @@ fn expectImage(comptime frames: u32) !void {
     // In the output's encoding, as an image shown on it must be.
     const image = try gpu.createOffscreenTarget(.{ .size = .{ .width = 8, .height = 8 }, .format = .{ .color = .r8g8b8a8_srgb }, .sampled = true });
     defer gpu.destroyOffscreenTarget(image);
-    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
     var renderer = try imgui.Renderer.init(allocator, gpu, output_desc.format.color, .{});
@@ -194,7 +194,7 @@ test "an app image is sampled with the app's filter, and nearest keeps a texel b
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
-    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
     // Two texels, red then blue.
@@ -250,7 +250,7 @@ test "an output the UI is told to clear is cleared before it is drawn" {
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
-    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
     // Linear (0, 0.2158, 1), which encodes to (0, 128, 255).

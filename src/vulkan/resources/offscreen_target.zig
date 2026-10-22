@@ -41,7 +41,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
             }
             // Checked here, at creation, rather than at the copy: a target that can never be read
             // back should not be creatable as one.
-            if (desc.readable and Gpu.OffscreenTarget.readbackSize(desc.size, desc.format) == null) {
+            if (desc.readable and Gpu.OffscreenTarget.computeReadbackSize(desc.size, desc.format) == null) {
                 return error.ReadbackFormatUnsupported;
             }
 

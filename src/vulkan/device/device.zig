@@ -81,7 +81,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
         physical_device: vk.PhysicalDevice,
         device: Device,
         memory_allocator: vma.Allocator,
-        queues: Queue.Queues(queueRoles(gpu_config)),
+        queues: Queue.Queues(deriveQueueRoles(gpu_config)),
         /// Queried once, in `init`: the device's limits cannot change.
         device_limits: Limits,
 
@@ -107,7 +107,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             const vki = try gpa.create(vk.InstanceWrapper);
             errdefer gpa.destroy(vki);
             const vk_allocator: ?*const vk.AllocationCallbacks = null;
-            const requirements = requirementsFromConfig(gpu_config);
+            const requirements = deriveRequirements(gpu_config);
 
             // Validation layers are loaded by the Khronos loader; a dist build talks to MoltenVK
             // directly, so requesting them there fails instance creation with `LayerNotPresent`
@@ -164,13 +164,13 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             errdefer device.destroyDevice(vk_allocator);
             log.info("Logical device created", .{});
 
-            var queues = try Queue.getQueueHandles(queueRoles(gpu_config), device, vk_allocator, device_info.queue_family_indices);
+            var queues = try Queue.getQueueHandles(deriveQueueRoles(gpu_config), device, vk_allocator, device_info.queue_family_indices);
             errdefer queues.deinit(device, vk_allocator);
 
             log.info("queue families: graphics={}, transfer={} ({s})", .{
                 queues.graphicsRef().family_index,
                 queues.transferRef().family_index,
-                if (queues.transferIsDedicated()) "dedicated" else "shared with graphics",
+                if (queues.isTransferDedicated()) "dedicated" else "shared with graphics",
             });
 
             // After the device, destroyed before it. VMA resolves its own entry points from these
@@ -181,7 +181,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
                 .physical_device = physical_device,
                 .device = device.handle,
                 .api_version = vk.API_VERSION_1_3,
-                // Must agree with the device feature, which `requirementsFromConfig` always asks
+                // Must agree with the device feature, which `deriveRequirements` always asks
                 // for: VMA then allocates addressable buffers from memory flagged for it, and
                 // without this flag `vkGetBufferDeviceAddress` on one of them is a validation error.
                 .flags = .{ .buffer_device_address = true },
@@ -237,7 +237,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
                 .memory_allocator = self.memory_allocator,
                 .graphics_queue = self.queues.graphicsRef(),
                 .transfer_queue = self.queues.transferRef(),
-                .transfer_is_dedicated = self.queues.transferIsDedicated(),
+                .transfer_is_dedicated = self.queues.isTransferDedicated(),
                 .present_queue = if (gpu_config.presentation) self.queues.presentRef() else null,
             };
         }
@@ -296,7 +296,7 @@ fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice) Limits {
 }
 
 /// The queue roles `gpu_config` needs: what device selection requires and what `Queues` holds.
-fn queueRoles(gpu_config: GpuConfig) Queue.Roles {
+fn deriveQueueRoles(gpu_config: GpuConfig) Queue.Roles {
     return .{
         .graphics = true,
         .present = gpu_config.presentation,
@@ -364,9 +364,9 @@ fn createInstance(
     return vk.InstanceProxy.init(instance_raw, vki);
 }
 
-fn requirementsFromConfig(gpu_config: GpuConfig) DeviceRequirements {
+fn deriveRequirements(gpu_config: GpuConfig) DeviceRequirements {
     return .{
-        .queue_roles = queueRoles(gpu_config),
+        .queue_roles = deriveQueueRoles(gpu_config),
         .features = .{
             .dynamic_rendering = gpu_config.rendering,
             .synchronization_2 = true,
@@ -498,7 +498,7 @@ fn scorePhysicalDevice(
     device_candidate: PhysicalDeviceInfo,
     requirements: DeviceRequirements,
 ) !u32 {
-    if (!Queue.familyIsComplete(device_candidate.queue_family_indices, requirements.queue_roles)) {
+    if (!Queue.hasEveryRole(device_candidate.queue_family_indices, requirements.queue_roles)) {
         return 0;
     }
 
@@ -507,7 +507,7 @@ fn scorePhysicalDevice(
     }
 
     if (requirements.queue_roles.present and
-        !try deviceHasExtension(arena, instance, physical_device, vk.extensions.khr_swapchain.name))
+        !try hasDeviceExtension(arena, instance, physical_device, vk.extensions.khr_swapchain.name))
     {
         return 0;
     }
@@ -526,7 +526,7 @@ fn scorePhysicalDevice(
     return score;
 }
 
-fn deviceHasExtension(
+fn hasDeviceExtension(
     arena: std.mem.Allocator,
     instance: Instance,
     physical_device: vk.PhysicalDevice,
@@ -578,7 +578,7 @@ fn createLogicalDevice(
     const supported_extensions = try instance.enumerateDeviceExtensionPropertiesAlloc(physical_device, null, allocator);
     defer allocator.free(supported_extensions);
 
-    const features = try requirements.features.features2(allocator);
+    const features = try requirements.features.makeFeatures2(allocator);
 
     for (supported_extensions) |extension| {
         const extension_name = std.mem.span(@as([*:0]const u8, @ptrCast(&extension.extension_name)));
@@ -710,7 +710,7 @@ pub const Features = struct {
         return true;
     }
 
-    fn features2(self: Features, arena: std.mem.Allocator) !vk.PhysicalDeviceFeatures2 {
+    fn makeFeatures2(self: Features, arena: std.mem.Allocator) !vk.PhysicalDeviceFeatures2 {
         var features12 = try arena.create(vk.PhysicalDeviceVulkan12Features);
         features12.* = .{};
 

@@ -442,7 +442,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     `y = -1`, which is the top in Vulkan, and samples texel row 0, which is also the top. The quad
     path needs its V inversion because `Orthographic` negates Y so world +y is up; the triangle writes
     NDC directly and needs none.
-  - **`FailedToAcquireAttachment` is the only error that skips a frame** — a swapchain out of date
+  - **`AttachmentUnavailable` is the only error that skips a frame** — a swapchain out of date
     mid-resize, which rebuilds itself. Anything else is a fault and returns: swallowed, it would be a
     silently successful `render`.
 

@@ -37,7 +37,7 @@ pub fn init(kind: InstallationKind, allocator: std.mem.Allocator, sdk_root: ?[]c
     var opened = try openVulkanLibrary(kind, allocator, sdk_root);
     errdefer opened.lib.close();
 
-    const getInstanceProcAddr = opened.lib.lookup(vk.PfnGetInstanceProcAddr, "vkGetInstanceProcAddr") orelse return error.LoaderFnNotFound;
+    const getInstanceProcAddr = opened.lib.lookup(vk.PfnGetInstanceProcAddr, "vkGetInstanceProcAddr") orelse return error.InstanceProcAddrNotFound;
 
     return .{
         .lib = opened.lib,

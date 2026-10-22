@@ -62,17 +62,17 @@ pub const SubmissionTicket = struct {
     semaphore: vk.Semaphore,
     value: u64,
 
-    pub fn completedValue(self: SubmissionTicket, device: Device) !u64 {
+    pub fn queryCompletedValue(self: SubmissionTicket, device: Device) !u64 {
         return try device.getSemaphoreCounterValue(self.semaphore);
     }
 
-    pub fn state(self: SubmissionTicket, device: Device) !SubmissionState {
+    pub fn queryState(self: SubmissionTicket, device: Device) !SubmissionState {
         if (self.semaphore == .null_handle) return .completed;
-        return if (try self.completedValue(device) >= self.value) .completed else .in_flight;
+        return if (try self.queryCompletedValue(device) >= self.value) .completed else .in_flight;
     }
 
     pub fn isBlocking(self: SubmissionTicket, device: Device) !bool {
-        return try self.state(device) == .in_flight;
+        return try self.queryState(device) == .in_flight;
     }
 
     pub fn wait(self: SubmissionTicket, device: Device, timeout_ns: u64) !void {
@@ -90,7 +90,7 @@ pub const SubmissionTicket = struct {
         switch (result) {
             .success => {},
             .timeout => return error.TimelineWaitTimeout,
-            else => return error.TimelineWaitFailed,
+            else => unreachable, // The binding returns no other success code.
         }
     }
 };
@@ -167,7 +167,7 @@ pub fn Queues(comptime cfg: Roles) type {
 
         /// Whether transfers land on a different family than graphics. Decides whether staged
         /// resources need concurrent sharing, and whether a cross-queue dependency is real.
-        pub fn transferIsDedicated(self: *const Self) bool {
+        pub fn isTransferDedicated(self: *const Self) bool {
             if (!cfg.transfer or !cfg.graphics) return false;
             return self.queues[self.transfer_index].family_index != self.queues[self.graphics_index].family_index;
         }
@@ -229,7 +229,7 @@ const Instance = vk.InstanceProxy;
 const Device = vk.DeviceProxy;
 const Queue = @This();
 
-pub fn familyIsComplete(indices: FamilyIndices, required: Roles) bool {
+pub fn hasEveryRole(indices: FamilyIndices, required: Roles) bool {
     inline for (comptime std.meta.fieldNames(Roles)) |field| {
         if (@field(required, field) and @field(indices, field) == null) {
             return false;
@@ -299,7 +299,7 @@ pub fn submit(self: *Queue, allocator: std.mem.Allocator, desc: SubmitDesc) !Sub
 
 /// The value this queue's timeline has reached. Everything submitted with a value at or below this
 /// has finished on the GPU.
-pub fn completedValue(self: *const Queue, device: Device) !u64 {
+pub fn queryCompletedValue(self: *const Queue, device: Device) !u64 {
     return try device.getSemaphoreCounterValue(self.timeline.semaphore);
 }
 

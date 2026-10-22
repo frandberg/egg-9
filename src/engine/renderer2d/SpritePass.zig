@@ -398,7 +398,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
     self.beginRenderPass(cmd_buffer, target) catch |err| switch (err) {
         // A surface whose swapchain went out of date mid-resize: the frame is skipped and the next
         // one draws. The scene images are offscreen and always resolve, so for them this is real.
-        error.FailedToAcquireAttachment => return,
+        error.AttachmentUnavailable => return,
         else => return err,
     };
     defer cmd_buffer.endRenderPass();

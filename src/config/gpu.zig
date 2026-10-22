@@ -20,14 +20,6 @@ pub const GpuConfig = struct {
     pub const Backend = union(GpuApi) {
         vulkan: VulkanConfig,
     };
-
-    pub fn enableRendering(self: GpuConfig) bool {
-        return self.rendering;
-    }
-
-    pub fn enablePresentation(self: GpuConfig) bool {
-        return self.presentation;
-    }
 };
 
 /// The Vulkan backend's tuning — what only Vulkan has an opinion on. What the app *needs* of a GPU,

@@ -204,7 +204,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
             if (!target.readable) return error.OffscreenTargetNotReadable;
             // `readable` targets are rejected at creation unless their format has a size.
-            const needed = Gpu.OffscreenTarget.readbackSize(target.size, target.format).?;
+            const needed = Gpu.OffscreenTarget.computeReadbackSize(target.size, target.format).?;
 
             const buffer = (try self.getBuffer(buffer_handle, null)) orelse return error.BufferNotFound;
             if (!buffer.host_readable) return error.BufferNotReadable;
@@ -218,7 +218,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             image.transition(cmd_buffer, .transfer_src);
             // An earlier frame's copy into the same buffer is a write-after-write that `transition`
             // would skip, since the usage is unchanged.
-            if (buffer.currentUsageIsTransferDst()) {
+            if (buffer.wasLastCopiedInto()) {
                 buffer.barrierBetweenTransfers(cmd_buffer);
             } else {
                 try buffer.transition(cmd_buffer, .transfer_dst);
@@ -226,7 +226,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
             const region = vk.BufferImageCopy{
                 .buffer_offset = 0,
-                // Zero means tightly packed, which is what `readbackSize` promises.
+                // Zero means tightly packed, which is what `computeReadbackSize` promises.
                 .buffer_row_length = 0,
                 .buffer_image_height = 0,
                 .image_subresource = .{
@@ -372,7 +372,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const offset_usize: usize = @intCast(offset);
             if (offset_usize > buffer.size or size > buffer.size - offset_usize) return error.UploadOutOfBounds;
 
-            const mapped_memory = buffer.mapped_data orelse return error.BufferIsNotHostVisible;
+            const mapped_memory = buffer.mapped_data orelse return error.BufferNotHostVisible;
 
             const handle = try self.active_writes.create(.{ .mapped_buffer = buffer_handle });
 
@@ -584,7 +584,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             if (self.shader_data_sets.contains(set_handle)) return error.ShaderDataSetAlreadyExists;
             const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
             const pool = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
-            const cost = ShaderData.layoutCost(layout);
+            const cost = ShaderData.computeLayoutCost(layout);
 
             const descriptor_set = try pool.allocate(&self.core_handles, layout, cost);
             errdefer pool.free(&self.core_handles, descriptor_set, cost);
@@ -824,7 +824,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn destroyPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle) void {
-            if (self.pipelineLayoutInUse(layout_handle)) {
+            if (self.isPipelineLayoutInUse(layout_handle)) {
                 log.err("cannot destroy pipeline layout {f} while pipelines still reference it; destroy them first", .{layout_handle});
                 return;
             }
@@ -976,7 +976,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator);
         }
 
-        fn pipelineLayoutInUse(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle) bool {
+        fn isPipelineLayoutInUse(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle) bool {
             var it = self.pipelines.iterator();
             while (it.next()) |kv| {
                 if (kv.value_ptr.layout.eql(layout_handle)) return true;

@@ -128,7 +128,7 @@ pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: St
 
     // Already staged into once: `transition` would no-op, so order this copy after the last one
     // explicitly. Without it two writes to the same buffer in one batch would race.
-    if (dst.currentUsageIsTransferDst()) {
+    if (dst.wasLastCopiedInto()) {
         dst.barrierBetweenTransfers(slot.cmd_buffer);
     } else {
         try dst.transition(slot.cmd_buffer, .transfer_dst);
@@ -162,7 +162,7 @@ pub const TextureLevel = struct {
 };
 
 /// One staging allocation for every level a write fills, each level's rows tight and its offset
-/// aligned as a copy region requires (`textureCopyAlignment`).
+/// aligned as a copy region requires (`computeCopyAlignment`).
 pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDesc) !TextureWrite {
     // A chain is the texture's whole size, tight: what a region may say differently is checked here.
     const size: math.Size2Du, const level_count: u32, const pitch: ?usize = switch (desc) {
@@ -174,7 +174,7 @@ pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDes
     if (level_count == 0 or level_count > dst.image.mip_levels) return error.InvalidMipLevels;
 
     const texel_size = dst.format.texelSize() orelse return error.UnsupportedTextureUploadFormat;
-    const alignment = textureCopyAlignment(texel_size);
+    const alignment = computeCopyAlignment(texel_size);
     var write: TextureWrite = .{ .allocation = undefined, .levels = .{}, .texel_size = texel_size };
     var upload_size: usize = 0;
     for (0..level_count) |level| {
@@ -197,7 +197,7 @@ pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDes
 /// queue without graphics or compute — a dedicated transfer family is one. Their least common multiple
 /// satisfies both on any queue. Staging is shared with buffer writes of any size, so an allocation
 /// that did not align would land a texture's rows wherever the last buffer write ended.
-fn textureCopyAlignment(texel_size: usize) usize {
+fn computeCopyAlignment(texel_size: usize) usize {
     return texel_size / std.math.gcd(texel_size, 4) * 4;
 }
 
@@ -247,7 +247,7 @@ pub fn cancelWrite(self: *Self, allocation: StagingAllocation) void {
 ///
 /// Uploads are *not* scheduled by frames: this goes straight to the transfer queue on its own
 /// timeline, so a load never waits for a frame and a frame never waits for a load. What ties the
-/// two together is `Queue.completedValue` — see `Queue.pendingValue`.
+/// two together is `Queue.queryCompletedValue` — see `Queue.pendingValue`.
 pub fn submit(self: *Self, queue: *Queue) !void {
     const slot_index = self.current_batch_slot_index orelse return;
     const slot = &self.batch_slots[slot_index];
@@ -408,7 +408,7 @@ const StagingPool = struct {
             return self.allocateFromPage(page_index, size, alignment);
         }
 
-        const page_index = try self.createPage(allocator, core_handles, pageSizeFor(self.config, size));
+        const page_index = try self.createPage(allocator, core_handles, computePageSize(self.config, size));
         return self.allocateFromPage(page_index, size, alignment);
     }
 
@@ -572,7 +572,7 @@ fn validateConfig(config: Config) !void {
     if (config.min_resident_pages > config.max_resident_bytes / config.default_page_size) return error.InvalidTransferConfig;
 }
 
-fn pageSizeFor(config: Config, size: usize) usize {
+fn computePageSize(config: Config, size: usize) usize {
     var page_size = config.default_page_size;
     while (page_size < size) {
         if (page_size > std.math.maxInt(usize) / 2) return size;

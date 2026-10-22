@@ -22,9 +22,10 @@ pub fn push(self: *EventQueue, event: Event) void {
     self.events.append(self.allocator, event) catch @panic("OOM queueing a window system event");
 }
 
-pub fn getEvents(self: *EventQueue, allocator: std.mem.Allocator) []const Event {
-    const events = self.events.toOwnedSlice(self.allocator) catch @panic("OOM");
-    const duped_events = allocator.dupe(Event, events) catch @panic("OOM");
-    self.allocator.free(events);
-    return duped_events;
+/// Every event queued since the last take, in a slice `allocator` owns. On failure the events stay
+/// queued for the next take.
+pub fn takeEvents(self: *EventQueue, allocator: std.mem.Allocator) ![]const Event {
+    const events = try allocator.dupe(Event, self.events.items);
+    self.events.clearRetainingCapacity();
+    return events;
 }

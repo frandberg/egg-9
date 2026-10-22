@@ -80,7 +80,7 @@ pub const Event = union(enum) {
 
     /// The same event about `id` instead — for a host passing its own window's events to what it shows
     /// in that window, under the id it gave it. `window_quit` names no window and is returned as it is.
-    pub fn about(self: Event, id: WindowHandle) Event {
+    pub fn retarget(self: Event, id: WindowHandle) Event {
         var moved = self;
         switch (moved) {
             .window_quit => {},

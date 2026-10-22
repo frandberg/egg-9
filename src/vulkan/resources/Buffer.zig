@@ -196,7 +196,7 @@ pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: U
 
     if (usageEql(self.current_usage, new_usage)) return;
 
-    const pipeline_barrier = self.pipelineBarrier(0, self.size, stateFromUsage(new_usage));
+    const pipeline_barrier = self.makeBarrier(0, self.size, stateFromUsage(new_usage));
 
     const dep_info = vk.DependencyInfo{
         .buffer_memory_barrier_count = 1,
@@ -209,7 +209,7 @@ pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: U
 
 /// Whether the last recorded use of this buffer is as a copy's destination — when a further copy
 /// into it needs `barrierBetweenTransfers` rather than `transition`.
-pub fn currentUsageIsTransferDst(self: *const Buffer) bool {
+pub fn wasLastCopiedInto(self: *const Buffer) bool {
     return self.current_usage == .transfer_dst;
 }
 
@@ -219,7 +219,7 @@ pub fn currentUsageIsTransferDst(self: *const Buffer) bool {
 /// command buffer have no implicit memory dependency. Both sides are transfer stages, so this is
 /// legal on a transfer-only queue — unlike naming the buffer's binding usage.
 pub fn barrierBetweenTransfers(self: *const Buffer, cmd_buffer: vk.CommandBufferProxy) void {
-    const pipeline_barrier = self.pipelineBarrier(0, self.size, State.transfer_dst);
+    const pipeline_barrier = self.makeBarrier(0, self.size, State.transfer_dst);
 
     const dep_info = vk.DependencyInfo{
         .buffer_memory_barrier_count = 1,
@@ -229,7 +229,7 @@ pub fn barrierBetweenTransfers(self: *const Buffer, cmd_buffer: vk.CommandBuffer
     cmd_buffer.pipelineBarrier2(&dep_info);
 }
 
-fn pipelineBarrier(
+fn makeBarrier(
     self: *const Buffer,
     offset: u64,
     size: u64,

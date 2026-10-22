@@ -27,10 +27,10 @@ pub fn Runtime(comptime desc: application.Desc) type {
     const CanvasName = application.CanvasName(declaration);
     const has_canvases = declaration.canvases.len > 0;
     const draws = @hasDecl(App, "onRender");
-    if (has_canvases and !(config.hasWindowSystem() and config.enablePresentation())) {
+    if (has_canvases and !(config.hasWindowSystem() and config.hasPresentation())) {
         @compileError(@typeName(App) ++ " declares canvases, so the program's platform needs a window system and a GPU with presentation");
     }
-    if ((declaration.gpu or draws) and !config.enableRendering()) {
+    if ((declaration.gpu or draws) and !config.hasRendering()) {
         @compileError(@typeName(App) ++ " is handed the device or draws, so the program's platform needs a GPU with rendering");
     }
 
@@ -203,7 +203,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                     try self.gpuBackend().flushUploads();
                     try self.gpuBackend().submit();
                 }
-                if (config.gpu != null and comptime config.gpu.?.enablePresentation()) {
+                if (comptime config.hasPresentation()) {
                     try self.gpuBackend().present();
                 }
 
@@ -230,9 +230,12 @@ pub fn Runtime(comptime desc: application.Desc) type {
         fn processEvents(self: *Self) void {
             // From the frame arena, which was just reset — input makes this path busy enough that
             // a per-frame alloc/free through the general allocator is not worth it.
-            const events = self.windowSystemBackend().pollEvents(self.frame_arena.allocator());
+            const events = self.windowSystemBackend().pollEvents(self.frame_arena.allocator()) catch |err| {
+                log.warn("polling events: {t}; they are kept for the next frame", .{err});
+                return;
+            };
             for (events) |event| {
-                if (comptime config.enablePresentation()) self.resizeSurfaces(event);
+                if (comptime config.hasPresentation()) self.resizeSurfaces(event);
                 const hosted = self.hosted orelse continue;
                 hosted.feed(event) catch |err| log.err("application event failed: {}", .{err});
                 if (event == .window_quit and declaration.on_close == .quit) self.quit_requested = true;

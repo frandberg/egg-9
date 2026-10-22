@@ -20,7 +20,7 @@ fn expectReadbackOfEachFrame(comptime frames: u32) !void {
     const format = Gpu.Format{ .color = .r8g8b8a8_unorm };
     const target = try gpu.createOffscreenTarget(.{ .size = size, .format = format, .readable = true });
     defer gpu.destroyOffscreenTarget(target);
-    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(size, format).?);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(size, format).?);
     defer gpu.destroyBuffer(readback);
 
     const palette = [_][4]u8{ .{ 255, 0, 51, 255 }, .{ 0, 153, 255, 0 }, .{ 51, 51, 204, 255 }, .{ 102, 0, 0, 153 } };
@@ -76,7 +76,7 @@ test "a readback refuses what it cannot copy" {
     defer gpu.destroyOffscreenTarget(target);
     const small = try gpu.createReadbackBuffer(4);
     defer gpu.destroyBuffer(small);
-    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(size, format).?);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(size, format).?);
     defer gpu.destroyBuffer(readback);
     const not_readback = try gpu.createStaticBuffer(.vertex, 64);
     defer gpu.destroyBuffer(not_readback);

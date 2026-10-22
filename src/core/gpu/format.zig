@@ -276,7 +276,7 @@ pub const Format = union(enum) {
         /// Bytes per texel, or `null` for a format without a whole number of bytes per texel — a
         /// compressed one, or one this list does not know: what a staged copy sizes its buffer by, and
         /// a readback its rows. The one place a texel's size is answered; the backend's uploads and
-        /// `OffscreenTarget.readbackSize` both ask it.
+        /// `OffscreenTarget.computeReadbackSize` both ask it.
         pub fn texelSize(format: Color) ?usize {
             return switch (format) {
                 .r4g4_unorm_pack8, .a8_unorm_khr => 1,

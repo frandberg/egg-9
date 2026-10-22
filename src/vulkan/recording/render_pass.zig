@@ -42,14 +42,14 @@ pub fn RenderPass(comptime frames: u32) type {
             // Every reason to refuse the pass is checked before anything is recorded, so a refused pass
             // leaves the targets it named as they were.
             for (desc.sampled_targets) |target_handle| {
-                if (attachmentUsesTarget(desc, target_handle)) return error.TargetIsBothAttachmentAndSampled;
+                if (isAttachment(desc, target_handle)) return error.TargetIsBothAttachmentAndSampled;
                 if (resource_manager.getOffscreenTarget(target_handle) == null) return error.OffscreenTargetNotFound;
             }
 
             const color_images = try allocator.alloc(*Image, desc.color_attachments.len);
             for (desc.color_attachments, color_images) |attachment, *image| {
                 const acquired = (try acquireAttachment(resource_manager, attachment.target, frame_index)) orelse
-                    return error.FailedToAcquireAttachment;
+                    return error.AttachmentUnavailable;
                 // An acquired swapchain image is owed back in its present layout at frame end, whether or
                 // not this pass goes ahead. An offscreen image keeps its layout, and the next pass that
                 // touches it emits the barrier from `last_usage`.
@@ -61,7 +61,7 @@ pub fn RenderPass(comptime frames: u32) type {
 
             const depth_image: ?*Image = if (desc.depth_stencil_attachment) |attachment| blk: {
                 const acquired = (try acquireAttachment(resource_manager, attachment.target, frame_index)) orelse
-                    return error.FailedToAcquireAttachment;
+                    return error.AttachmentUnavailable;
                 if (acquired.attachment_usage != .depth_attachment) return error.NotADepthStencilAttachment;
                 if (!acquired.image.size.eql(desc.size)) return error.InvalidRenderPassSize;
                 break :blk acquired.image;
@@ -238,7 +238,7 @@ pub fn RenderPass(comptime frames: u32) type {
             };
         }
 
-        fn attachmentUsesTarget(desc: rendering.RenderPass.Desc, target_handle: Gpu.OffscreenTarget.Handle) bool {
+        fn isAttachment(desc: rendering.RenderPass.Desc, target_handle: Gpu.OffscreenTarget.Handle) bool {
             for (desc.color_attachments) |attachment| {
                 if (attachment.target == .offscreen and attachment.target.offscreen.eql(target_handle)) return true;
             }

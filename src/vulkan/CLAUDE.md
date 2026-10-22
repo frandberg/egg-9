@@ -55,16 +55,17 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     choose 1, 2 or 4, which is the whole point of the field. Do not "tidy" the keyword in.
   - Parameterized on `comptime frames: u32`, not on `VulkanConfig`: one number is all any of them
     needs, and it matches `Queue.Queues(comptime roles: Queue.Roles)` taking only the roles
-    `queueRoles` reads off the config — the same roles device selection requires. Seven types carry
+    `deriveQueueRoles` reads off the config — the same roles device selection requires. Seven types carry
     it —
     `Buffer.Slots`, `PerFrameCommandPool`, `OffscreenTarget`, `Swapchain`,
     `ResourceManager`, `RenderContext` and `RenderPass`. The last three are generic only because they
     *hold* the others — `RenderPass` purely for its `*const ResourceManager` field. `FrameContext`
     is not generic: it has no per-frame arrays.
   - **A `frame_index` parameter is a *slot*, already reduced to `0..frames`.** `RenderContext` is the
-    only thing that holds the frame counter and it reduces once; `Buffer.Slots.forFrame` and
-    `OffscreenTarget.imageForFrame` both assert the range rather than either applying a second
-    `% frames`, so a caller handing one a raw counter fails loudly instead of aliasing a slot.
+    only thing that holds the frame counter (`frames_submitted`) and it reduces once;
+    `Buffer.Slots.forFrame` and `OffscreenTarget.imageForFrame` both assert the range rather than
+    either applying a second `% frames`, so a caller handing one a raw counter fails loudly instead of
+    aliasing a slot.
   - **An out-of-range depth is a `@compileError`** in `Backend(cfg)`, range 1..8. The arrays are
     exact, so a typo'd `30` would create 30 `VkCommandPool`s, 30 images per offscreen target and 30
     whole allocations per dynamic buffer. Depths above 4 are also already pathological for input

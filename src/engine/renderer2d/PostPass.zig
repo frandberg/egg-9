@@ -92,7 +92,7 @@ pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: render
         // A swapchain out of date mid-resize cannot hand its image over; it rebuilds itself and the
         // next frame draws. The only error that means "skip this frame": anything else is a fault,
         // and swallowing it would make it a silently successful `render`.
-        error.FailedToAcquireAttachment => return,
+        error.AttachmentUnavailable => return,
         else => return err,
     };
     defer cmd_buffer.endRenderPass();

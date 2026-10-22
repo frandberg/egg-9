@@ -264,7 +264,7 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: re
         .size = size,
     }) catch |err| switch (err) {
         // A surface out of date mid-resize, as in the post pass (`renderer2d/PostPass.zig`): skip the frame, it rebuilds.
-        error.FailedToAcquireAttachment => return,
+        error.AttachmentUnavailable => return,
         else => return err,
     };
     defer cmd.endRenderPass();
@@ -320,7 +320,7 @@ fn clearOnly(self: *Renderer, frame: Frame, output: rendering.RenderTarget) !voi
         .depth_stencil_attachment = null,
         .size = try output.getSize(self.gpu),
     }) catch |err| switch (err) {
-        error.FailedToAcquireAttachment => return,
+        error.AttachmentUnavailable => return,
         else => return err,
     };
     cmd.endRenderPass();

@@ -14,7 +14,7 @@ gpu: ?gpu_config.GpuConfig = null,
 
 pub fn validate(comptime self: Config) void {
     if (self.gpu) |gfx| {
-        if (comptime gfx.enablePresentation() and self.window_system == null) {
+        if (comptime gfx.presentation and self.window_system == null) {
             @compileError("Presentation requires a window system to be configured.");
         }
     }
@@ -28,16 +28,14 @@ pub fn hasWindowSystem(comptime self: Config) bool {
     return self.window_system != null;
 }
 
-pub fn enableRendering(comptime self: Config) bool {
-    if (self.gpu) |gfx| {
-        return gfx.enableRendering();
-    }
-    return false;
+/// Whether a GPU is configured and records frames.
+pub fn hasRendering(comptime self: Config) bool {
+    const gfx = self.gpu orelse return false;
+    return gfx.rendering;
 }
 
-pub fn enablePresentation(comptime self: Config) bool {
-    if (self.gpu) |gfx| {
-        return gfx.enablePresentation();
-    }
-    return false;
+/// Whether a GPU is configured and presents to windows.
+pub fn hasPresentation(comptime self: Config) bool {
+    const gfx = self.gpu orelse return false;
+    return gfx.presentation;
 }

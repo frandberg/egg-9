@@ -27,7 +27,8 @@ pub fn RenderContext(comptime frames: u32) type {
         frame_ctxs: [frames]FrameContext,
         frame_ctx_idx: ?usize = null,
         recorders: std.ArrayList(*Recorder) = .empty,
-        frame_index: usize = 0,
+        /// Frames submitted so far; the next frame's slot is this modulo `frames`.
+        frames_submitted: usize = 0,
         /// The pool every command buffer this frame is vended from, one `VkCommandPool` per frame slot.
         /// Owned here because only this type knows the slot (`src/vulkan/CLAUDE.md`). It vends as many
         /// buffers as a frame asks for — `acquire` grows lazily and `reset` rewinds.
@@ -108,7 +109,7 @@ pub fn RenderContext(comptime frames: u32) type {
         pub fn begin(self: *Self) !void {
             if (self.frame_ctx_idx != null) return error.FrameAlreadyActive;
 
-            const frame_ctx_idx = self.frame_index % frames;
+            const frame_ctx_idx = self.frames_submitted % frames;
 
             const frame_ctx = &self.frame_ctxs[frame_ctx_idx];
 
@@ -181,7 +182,7 @@ pub fn RenderContext(comptime frames: u32) type {
 
         /// The command buffers recorded this frame, in the order they were vended. Valid until the frame
         /// ends; the caller composes them into its own submission.
-        pub fn commandBuffers(self: *Self, out: *std.ArrayList(vk.CommandBuffer), allocator: std.mem.Allocator) !void {
+        pub fn collectCommandBuffers(self: *Self, out: *std.ArrayList(vk.CommandBuffer), allocator: std.mem.Allocator) !void {
             for (self.recorders.items) |recorder| {
                 try out.append(allocator, recorder.cmd_buffer.handle);
             }
@@ -193,7 +194,7 @@ pub fn RenderContext(comptime frames: u32) type {
             if (self.currentFrameContext()) |frame_context| {
                 frame_context.ticket = ticket;
             }
-            self.frame_index += 1;
+            self.frames_submitted += 1;
             self.frame_ctx_idx = null;
             self.recorders = .empty;
         }

@@ -116,7 +116,7 @@ fn transitionInner(self: *Image, cmd_buffer: CommandBuffer, new_usage: Usage, co
 
     if (old_usage == new_usage) return;
 
-    const pipeline_barrier = self.barrier(old_usage, new_usage, consumer);
+    const pipeline_barrier = self.makeBarrier(old_usage, new_usage, consumer);
 
     const dep_info = vk.DependencyInfo{
         .image_memory_barrier_count = 1,
@@ -134,7 +134,7 @@ const State = struct {
     stage: vk.PipelineStageFlags2,
 };
 
-fn barrier(
+fn makeBarrier(
     self: *const Image,
     old_usage: Usage,
     new_usage: Usage,

@@ -27,7 +27,7 @@ pub const Desc = struct {
     sampled: bool = false,
     /// Adds `transfer_src` usage so `CommandBuffer.copyOffscreenTargetToBuffer` can copy it to the
     /// CPU — a screenshot, or a golden-image test. Colour formats only, and only those
-    /// `readbackSize` knows.
+    /// `computeReadbackSize` knows.
     readable: bool = false,
 };
 
@@ -37,7 +37,7 @@ pub const Desc = struct {
 ///
 /// `null` for a format readback does not support: depth and stencil, and any colour format without a
 /// whole number of bytes per texel (`Format.Color.texelSize`), such as a compressed one.
-pub fn readbackSize(size: math.Size2Du, format: Format) ?usize {
+pub fn computeReadbackSize(size: math.Size2Du, format: Format) ?usize {
     const texel = switch (format) {
         .color => |color| color.texelSize() orelse return null,
         .depth, .stencil, .depth_stencil => return null,

@@ -181,7 +181,7 @@ pub fn uploadBufferSlice(self: Context, comptime T: type, buffer_handle: Buffer.
 }
 
 /// A buffer `CommandBuffer.copyOffscreenTargetToBuffer` copies into, for the CPU to read with
-/// `readbackBytes`. Size it with `OffscreenTarget.readbackSize`. Destroyed with `destroyBuffer`.
+/// `readbackBytes`. Size it with `OffscreenTarget.computeReadbackSize`. Destroyed with `destroyBuffer`.
 pub fn createReadbackBuffer(self: Context, size: usize) !Buffer.Handle {
     return self.vtab.createReadbackBuffer(self.ctx, size) catch |err| return boundary.receive(Error, err);
 }

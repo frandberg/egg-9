@@ -155,7 +155,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             var wait_binary: std.ArrayList(Queue.BinaryWait) = .empty;
             var signal_binary: std.ArrayList(vk.Semaphore) = .empty;
 
-            try self.renderContext().commandBuffers(&command_buffers, arena);
+            try self.renderContext().collectCommandBuffers(&command_buffers, arena);
 
             if (gpu_config.presentation) {
                 try self.resource_manager.collectSwapchainSync(arena, &wait_binary, &signal_binary);
@@ -164,7 +164,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             // A wait on what the transfer queue has already completed: free, and what makes its writes
             // visible to this queue — do not remove it (`src/vulkan/CLAUDE.md`, uploads).
             const transfer_queue = self.core.transferQueue();
-            const completed = try transfer_queue.completedValue(self.core.device);
+            const completed = try transfer_queue.queryCompletedValue(self.core.device);
             var wait_timeline: [1]Queue.TimelineWait = undefined;
             var timeline_waits: []const Queue.TimelineWait = &.{};
             if (completed > 0) {
@@ -498,7 +498,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn completedUploads(ctx: *anyopaque) anyerror!u64 {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            return try self.core.transferQueue().completedValue(self.core.device);
+            return try self.core.transferQueue().queryCompletedValue(self.core.device);
         }
 
         fn offscreenTargetFormat(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle) anyerror!Gpu.Format {

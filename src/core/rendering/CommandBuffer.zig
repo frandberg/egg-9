@@ -14,7 +14,7 @@ const CommandBuffer = @This();
 /// What recording can fail with: the device's errors, and the recorder's own. One set, so an error
 /// crosses a binary boundary by name (`core.boundary`).
 pub const Error = Gpu.Context.Error || error{
-    FailedToAcquireAttachment,
+    AttachmentUnavailable,
     SwapchainImageUnavailable,
     FrameAlreadyActive,
     NoActiveFrame,
@@ -32,7 +32,7 @@ pub const Error = Gpu.Context.Error || error{
     ReadbackBufferTooSmall,
     ShaderConstantsRangeNotFound,
     ShaderConstantsNotCovered,
-    BufferIsNotHostVisible,
+    BufferNotHostVisible,
     PipelineNotFound,
     SetZeroIsTheGlobalTables,
 };
@@ -95,7 +95,7 @@ pub fn gpuAddress(self: CommandBuffer, buffer: Buffer.Handle) !u64 {
 /// Begin writing `size` bytes at `offset` into the recording frame's slot of a dynamic buffer: fill
 /// the returned `bytes` directly — they are the slot's mapped memory — then `endBufferWrite`, or
 /// `cancelBufferWrite` on a failure in between. A buffer with no host mapping is
-/// `error.BufferIsNotHostVisible`.
+/// `error.BufferNotHostVisible`.
 ///
 /// Only the recorder knows which slot is recording, so a dynamic buffer is written here and nowhere
 /// else; an earlier frame may still be reading the other slots. Static buffers are written through
@@ -113,7 +113,7 @@ pub fn cancelBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) void {
 }
 
 /// Copy `target`'s image for this frame into a readback buffer, for `Context.readbackBytes` once the
-/// frame has been submitted. Rows tightly packed, top row first — see `OffscreenTarget.readbackSize`.
+/// frame has been submitted. Rows tightly packed, top row first — see `OffscreenTarget.computeReadbackSize`.
 ///
 /// Outside a render pass: a copy is a transfer, and dynamic rendering forbids one between begin and
 /// end. The target must have been created `readable` and rendered to earlier in this frame or before.

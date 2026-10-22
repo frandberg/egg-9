@@ -93,7 +93,7 @@ test "a cancelled frame leaves its targets as the last submitted frame left them
         cmd.endRenderPass();
         try backend.endRendering();
     }
-    const slot = backend.render_ctx.frame_index % 3;
+    const slot = backend.render_ctx.frames_submitted % 3;
     backend.cancelFrame();
     // Nothing the cancelled frame recorded ran, so the image is still in no layout at all.
     try std.testing.expectEqual(.undefined, backend.resource_manager.getOffscreenTarget(color).?.imageForFrame(slot).last_usage);

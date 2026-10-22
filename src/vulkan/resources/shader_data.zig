@@ -132,7 +132,7 @@ pub const SetPool = struct {
     }
 };
 
-pub fn layoutCost(layout: *const Layout) Gpu.ShaderData.SetPoolCapacity {
+pub fn computeLayoutCost(layout: *const Layout) Gpu.ShaderData.SetPoolCapacity {
     var cost = Gpu.ShaderData.SetPoolCapacity{ .sets = 1 };
     for (layout.bindings) |binding| {
         switch (binding.kind) {
@@ -172,7 +172,7 @@ fn subtractCost(total: *Capacity, cost: Capacity) void {
 }
 
 fn createDescriptorPool(allocator: std.mem.Allocator, core_handles: *const device.Handles, capacity: Gpu.ShaderData.SetPoolCapacity, flags: vk.DescriptorPoolCreateFlags) !vk.DescriptorPool {
-    const pool_sizes = try descriptorPoolSizes(allocator, capacity);
+    const pool_sizes = try makeDescriptorPoolSizes(allocator, capacity);
     defer allocator.free(pool_sizes);
 
     const pool_create_info = vk.DescriptorPoolCreateInfo{
@@ -318,7 +318,7 @@ pub fn shaderStages(visibility: Gpu.ShaderData.Visibility) vk.ShaderStageFlags {
     };
 }
 
-fn descriptorPoolSizes(allocator: std.mem.Allocator, capacity: Gpu.ShaderData.SetPoolCapacity) ![]vk.DescriptorPoolSize {
+fn makeDescriptorPoolSizes(allocator: std.mem.Allocator, capacity: Gpu.ShaderData.SetPoolCapacity) ![]vk.DescriptorPoolSize {
     var sizes: std.ArrayList(vk.DescriptorPoolSize) = .empty;
     defer sizes.deinit(allocator);
 

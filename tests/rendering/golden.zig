@@ -646,7 +646,7 @@ fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, camera
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = output_size, .format = .{ .color = output_format }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
-    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
     const frame = try backend.beginRendering();
@@ -692,7 +692,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = size, .format = .{ .color = .r8g8b8a8_srgb }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
-    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
     var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
@@ -761,7 +761,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const output = try gpu.createOffscreenTarget(output_desc);
     defer gpu.destroyOffscreenTarget(output);
 
-    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.readbackSize(output_desc.size, output_desc.format).?);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
     // One world unit per pixel, so every quad edge below falls on a pixel boundary and every texel

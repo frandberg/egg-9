@@ -128,7 +128,7 @@ pub fn releaseCursor(self: *Viewport) void {
 /// An event from the host's window as the app shown here sees it: about this canvas, with a cursor
 /// position from the image's top-left in screen coordinates (`Input`'s units), wherever the window is.
 pub fn mapEvent(self: *const Viewport, event: WindowSystem.Event) WindowSystem.Event {
-    var mapped = event.about(self.id);
+    var mapped = event.retarget(self.id);
     switch (mapped) {
         .cursor_moved => |*moved| {
             const pixel = self.pixelAt(moved.position);

@@ -62,9 +62,10 @@ pub fn windowSystemContext(self: *Backend) WindowSystem.Context {
 }
 
 /// Every event since the last poll, in the order GLFW reported them, in a slice `allocator` owns.
-pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) []const Event {
+/// When that allocation fails the events are kept for the next poll.
+pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) ![]const Event {
     glfw.pollEvents();
-    return self.event_queue.getEvents(allocator);
+    return self.event_queue.takeEvents(allocator);
 }
 
 /// The GLFW window behind a handle, for what must call GLFW itself — making a Vulkan surface.
@@ -155,18 +156,18 @@ fn setClipboardText(ctx: *anyopaque, handle: WindowHandle, text: [:0]const u8) v
 
 const EventCallbacks = struct {
     fn setUp(window: *glfw.Window) void {
-        _ = window.setCloseCallback(&onQuit);
-        _ = window.setFramebufferSizeCallback(&onFramebufferResize);
-        _ = window.setKeyCallback(&onKey);
-        _ = window.setCharCallback(&onChar);
-        _ = window.setMouseButtonCallback(&onMouseButton);
-        _ = window.setCursorPosCallback(&onCursorPos);
-        _ = window.setScrollCallback(&onScroll);
-        _ = window.setFocusCallback(&onFocus);
-        _ = window.setContentScaleCallback(&onContentScale);
+        _ = window.setCloseCallback(&pushQuit);
+        _ = window.setFramebufferSizeCallback(&pushFramebufferResize);
+        _ = window.setKeyCallback(&pushKey);
+        _ = window.setCharCallback(&pushChar);
+        _ = window.setMouseButtonCallback(&pushMouseButton);
+        _ = window.setCursorPosCallback(&pushCursorPos);
+        _ = window.setScrollCallback(&pushScroll);
+        _ = window.setFocusCallback(&pushFocus);
+        _ = window.setContentScaleCallback(&pushContentScale);
     }
 
-    fn onContentScale(window: *glfw.Window, x: f32, y: f32) callconv(.c) void {
+    fn pushContentScale(window: *glfw.Window, x: f32, y: f32) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
         const handle = self.window_manager.handleForWindow(window) orelse return;
         self.event_queue.push(Event{ .window_content_scale_changed = .{
@@ -175,7 +176,7 @@ const EventCallbacks = struct {
         } });
     }
 
-    fn onFocus(window: *glfw.Window, focused: glfw.Bool) callconv(.c) void {
+    fn pushFocus(window: *glfw.Window, focused: glfw.Bool) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
         const handle = self.window_manager.handleForWindow(window) orelse return;
         self.event_queue.push(Event{ .window_focus_changed = .{
@@ -184,7 +185,7 @@ const EventCallbacks = struct {
         } });
     }
 
-    fn onKey(window: *glfw.Window, key: glfw.Key, scancode: c_int, action: glfw.Action, mods: glfw.Mods) callconv(.c) void {
+    fn pushKey(window: *glfw.Window, key: glfw.Key, scancode: c_int, action: glfw.Action, mods: glfw.Mods) callconv(.c) void {
         // The scancode is the raw platform code; `key` is already the portable position, which is
         // what this engine exposes.
         _ = scancode;
@@ -198,7 +199,7 @@ const EventCallbacks = struct {
         } });
     }
 
-    fn onChar(window: *glfw.Window, codepoint: u32) callconv(.c) void {
+    fn pushChar(window: *glfw.Window, codepoint: u32) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
         const handle = self.window_manager.handleForWindow(window) orelse return;
         // GLFW only ever reports scalar values, but the cast has to be total.
@@ -206,7 +207,7 @@ const EventCallbacks = struct {
         self.event_queue.push(Event{ .char_input = .{ .window = handle, .codepoint = scalar } });
     }
 
-    fn onMouseButton(window: *glfw.Window, button: glfw.MouseButton, action: glfw.Action, mods: glfw.Mods) callconv(.c) void {
+    fn pushMouseButton(window: *glfw.Window, button: glfw.MouseButton, action: glfw.Action, mods: glfw.Mods) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
         const handle = self.window_manager.handleForWindow(window) orelse return;
         self.event_queue.push(Event{ .mouse_button = .{
@@ -217,7 +218,7 @@ const EventCallbacks = struct {
         } });
     }
 
-    fn onCursorPos(window: *glfw.Window, x: f64, y: f64) callconv(.c) void {
+    fn pushCursorPos(window: *glfw.Window, x: f64, y: f64) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
         const handle = self.window_manager.handleForWindow(window) orelse return;
         self.event_queue.push(Event{ .cursor_moved = .{
@@ -226,7 +227,7 @@ const EventCallbacks = struct {
         } });
     }
 
-    fn onScroll(window: *glfw.Window, x: f64, y: f64) callconv(.c) void {
+    fn pushScroll(window: *glfw.Window, x: f64, y: f64) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
         const handle = self.window_manager.handleForWindow(window) orelse return;
         self.event_queue.push(Event{ .scrolled = .{
@@ -235,12 +236,12 @@ const EventCallbacks = struct {
         } });
     }
 
-    fn onQuit(window: *glfw.Window) callconv(.c) void {
+    fn pushQuit(window: *glfw.Window) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
         self.event_queue.push(Event{ .window_quit = {} });
     }
 
-    fn onFramebufferResize(window: *glfw.Window, width: c_int, height: c_int) callconv(.c) void {
+    fn pushFramebufferResize(window: *glfw.Window, width: c_int, height: c_int) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
         const handle = self.window_manager.handleForWindow(window) orelse return;
         self.event_queue.push(Event{ .window_resized = .{

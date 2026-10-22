@@ -18,9 +18,9 @@ pub const WindowSystemBackend = union(config.WindowSystemApi) {
         }
     }
 
-    pub fn pollEvents(self: *WindowSystemBackend, frame_allocator: std.mem.Allocator) []const WindowSystem.Event {
+    pub fn pollEvents(self: *WindowSystemBackend, frame_allocator: std.mem.Allocator) ![]const WindowSystem.Event {
         return switch (self.*) {
-            .glfw => |*glfw_backend| glfw_backend.pollEvents(frame_allocator),
+            .glfw => |*glfw_backend| try glfw_backend.pollEvents(frame_allocator),
         };
     }
 
