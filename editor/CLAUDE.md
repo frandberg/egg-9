@@ -124,6 +124,12 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   drops what was built from assets — the drawing's map and text quads and map bodies
   (`SceneDrawing.forgetBuilt`), the parsed prefabs (`Prefabs.forgetAll`) — and, if the game plays,
   stops and starts it, since a game builds its quads when it starts.
+- **A project's first build takes about a minute**, most of it the GLSL compiler's C++ (glslang,
+  SPIRV-Tools): each project unpacks its dependencies into its own `zig-pkg/`, and compiled C++ is
+  cached by its source's path, so nothing another project compiled is reused. Later builds take
+  seconds. Not `--system <egg-9>/zig-pkg` with a shared `--cache-dir`, which cuts it to seconds,
+  because `--system` turns fetching off: a project with a dependency of its own would no longer build
+  from the editor.
 - **One build at a time**: Build, Run, Export, New project and Open project are off while one runs; a
   running game can always be stopped. Closing the editor interrupts both and waits.
 - **A project is a directory with a `build.zig` and a `project.zon`** (`Project.isProject`), asked
