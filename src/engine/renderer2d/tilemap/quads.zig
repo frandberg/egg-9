@@ -49,9 +49,8 @@ fn tileQuads(allocator: std.mem.Allocator, palette: []const Renderer2D.Quad, map
     var quads: std.ArrayList(Renderer2D.Quad) = .empty;
     errdefer quads.deinit(allocator);
     for (0..map.height) |y| for (0..map.width) |x| {
-        const cell = map.cells[y * map.width + x];
-        if (cell == 0) continue;
-        var quad = placeTile(palette[cell - 1], cells, @intCast(x), @intCast(y));
+        const index = map.findPaletteIndex(@intCast(x), @intCast(y)) orelse continue;
+        var quad = placeTile(palette[index], cells, @intCast(x), @intCast(y));
         quad.sort_order = backdrop_sort_order;
         try quads.append(allocator, quad);
     };

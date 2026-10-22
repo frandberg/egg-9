@@ -90,8 +90,14 @@ cells: []const u16,
 
 /// The tile at column `x` of row `y` (row 0 at the top), or `null` for an empty cell.
 pub fn tile(self: Tilemap, x: u32, y: u32) ?Tile {
+    return self.palette[self.findPaletteIndex(x, y) orelse return null];
+}
+
+/// Where in `palette` the tile at column `x` of row `y` is, or `null` for an empty cell: for a caller
+/// keeping something per palette entry, as a renderer keeps each tile's quad.
+pub fn findPaletteIndex(self: Tilemap, x: u32, y: u32) ?usize {
     const cell = self.cells[@as(usize, y) * self.width + x];
-    return if (cell == 0) null else self.palette[cell - 1];
+    return if (cell == 0) null else cell - 1;
 }
 
 /// Every string is owned by `allocator` — pass an arena. Parsed through `std.json.Value` first, so
@@ -259,6 +265,8 @@ test "a tilemap parses, reads by cell, and writes back byte for byte" {
     try std.testing.expectEqualStrings("flower \"quoted\"", map.tile(1, 0).?.sprite);
     try std.testing.expectEqual(null, map.tile(2, 0));
     try std.testing.expectEqual(null, map.tile(0, 1));
+    try std.testing.expectEqual(@as(?usize, 1), map.findPaletteIndex(1, 0));
+    try std.testing.expectEqual(null, map.findPaletteIndex(0, 1));
     try std.testing.expect(map.tile(2, 1).?.solid);
     try std.testing.expect(map.tile(2, 1).?.one_way);
     try std.testing.expectEqual(@as(f32, 0.625), map.tile(2, 1).?.inset.bottom);
