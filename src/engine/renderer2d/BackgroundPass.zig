@@ -39,7 +39,8 @@ pub const Desc = struct {
 };
 
 /// One background layer: a texture repeated across the world on a grid of `tile_size`, behind every
-/// quad. A texture's world size at its own `pixels_per_unit` is `Assets.Texture.worldSize`.
+/// quad. `renderer2d.background.resolve` makes one from a texture asset, its tile and filter the
+/// texture's own.
 pub const Layer = struct {
     texture: Gpu.Texture.Handle,
     /// The world size of one repeat of the texture, in world units. Its aspect need not match the

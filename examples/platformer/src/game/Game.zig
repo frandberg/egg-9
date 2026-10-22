@@ -128,31 +128,12 @@ const screen_pixels_per_unit: f32 = 48;
 const sky_colour = math.Color.fromSrgb8(74, 128, 214, 255);
 
 /// The background layers, back to front. The sky barely moves and stops at the horizon (`repeat_y`);
-/// the hills are bands scrolling at a quarter and half the camera's speed. `texture` and `tile_size`
-/// are filled in each frame from the resident texture (`onRender`): each tile is its texture at the
-/// texture's own scale (`worldSize`), 16 px to a world unit as the sprites are.
-const backgrounds = [_]struct { texture: engine.asset.TextureHandle, layer: engine.renderer2d.Renderer2D.BackgroundLayer }{
-    .{ .texture = asset_names.bg_sky, .layer = .{
-        .texture = undefined,
-        .tile_size = undefined,
-        .parallax = .{ .x = 0.05, .y = 0.05 },
-        .offset = .{ .x = 0, .y = -3 },
-        .repeat_y = false,
-    } },
-    .{ .texture = asset_names.bg_hills_far, .layer = .{
-        .texture = undefined,
-        .tile_size = undefined,
-        .parallax = .{ .x = 0.25, .y = 0.25 },
-        .offset = .{ .x = 0, .y = -3 },
-        .repeat_y = false,
-    } },
-    .{ .texture = asset_names.bg_hills_near, .layer = .{
-        .texture = undefined,
-        .tile_size = undefined,
-        .parallax = .{ .x = 0.5, .y = 0.5 },
-        .offset = .{ .x = 0, .y = -4.5 },
-        .repeat_y = false,
-    } },
+/// the hills are bands scrolling at a quarter and half the camera's speed. Each tile is its texture
+/// at the texture's own scale, 16 px to a world unit as the sprites are (`background.resolve`).
+const backgrounds = [_]struct { texture: engine.asset.TextureHandle, placement: engine.renderer2d.background.Placement }{
+    .{ .texture = asset_names.bg_sky, .placement = .{ .parallax = .{ .x = 0.05, .y = 0.05 }, .offset = .{ .x = 0, .y = -3 }, .repeat_y = false } },
+    .{ .texture = asset_names.bg_hills_far, .placement = .{ .parallax = .{ .x = 0.25, .y = 0.25 }, .offset = .{ .x = 0, .y = -3 }, .repeat_y = false } },
+    .{ .texture = asset_names.bg_hills_near, .placement = .{ .parallax = .{ .x = 0.5, .y = 0.5 }, .offset = .{ .x = 0, .y = -4.5 }, .repeat_y = false } },
 };
 
 const Game = @This();
@@ -181,6 +162,9 @@ follow: engine.camera.Follow,
 /// Everything this game loaded — the scene's atlases, tilemaps and font, the background layers — one
 /// reference each, given back together in `onDeinit`.
 owned: engine.AssetSet,
+/// The background layers, resolved once in `onInit` from `backgrounds` and drawn every frame, back
+/// first.
+layers: [backgrounds.len]engine.renderer2d.Renderer2D.BackgroundLayer,
 /// The live world: one `Sprite` per entity in the scene, built in `onInit`. `Renderer2D` keeps
 /// nothing between frames, so this is the single source of truth and `onRender` walks it.
 world: engine.utils.SlotMap(.entity, Sprite),
@@ -229,7 +213,8 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
 
     var owned: engine.AssetSet = .init(allocator, ctx.assets);
     errdefer owned.deinit();
-    for (backgrounds) |background| _ = try owned.loadTexture(background.texture);
+    var layers: [backgrounds.len]engine.renderer2d.Renderer2D.BackgroundLayer = undefined;
+    for (&layers, backgrounds) |*layer, background| layer.* = try engine.renderer2d.background.resolve(&owned, background.texture, background.placement);
     // The HUD's font, as the sign's: loaded here so the counter is drawn from the first frame.
     _ = try owned.loadFont(asset_names.inter);
 
@@ -338,6 +323,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
             .max = .{ .x = level_bounds.max.x, .y = level_bounds.max.y + 6 },
         } },
         .owned = owned,
+        .layers = layers,
         .world = world,
         .tiles = tiles,
         .lettering = lettering,
@@ -538,16 +524,7 @@ fn syncSprites(self: *Game) void {
 }
 
 pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
-    // Back to front. Resolved every frame, as assets are meant to be (see `Assets`); a layer that is
-    // not resident is skipped rather than holding up the frame.
-    for (backgrounds) |background| {
-        const texture = self.owned.texture(background.texture) orelse continue;
-        var layer = background.layer;
-        layer.texture = texture.handle;
-        layer.tile_size = texture.worldSize();
-        layer.filter = texture.filter;
-        try self.renderer.drawBackground(layer);
-    }
+    for (self.layers) |layer| try self.renderer.drawBackground(layer);
     // `render` sorts by depth, then `sort_order`, and culls against the camera, so the order quads
     // are handed over in matters only where both tie. Tiles are the backdrop at their depth
     // (`tilemap.backdrop_sort_order`): a crate on the ground, both at 0.5, is drawn over it.

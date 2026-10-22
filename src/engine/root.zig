@@ -68,7 +68,8 @@ pub const AssetSet = @import("assets/AssetSet.zig");
 pub const camera = @import("camera/camera.zig");
 // Grouped here, not in a namespace file in the directory: `renderer2d.zig` beside `Renderer2D.zig`
 // is one file on a case-insensitive disk.
-/// The 2D renderer and the components it draws: sprites, tilemaps, text and lights.
+/// The 2D renderer, the components it draws — sprites, tilemaps, text and lights — and its background
+/// layers and screen layer.
 pub const renderer2d = struct {
     /// The renderer: background layers, then depth-sorted sprites, into scene images it owns; lit,
     /// bloomed and tonemapped onto whatever output `render` is handed; a screen layer over that.
@@ -82,6 +83,8 @@ pub const renderer2d = struct {
     /// Text: the `Text` component, laying a string out in a font, and drawing it as distance-field
     /// quads.
     pub const text = @import("renderer2d/text/texts.zig");
+    /// Background layers drawn from texture assets, sized and sampled as each texture says.
+    pub const background = @import("renderer2d/background.zig");
     /// The screen layer's space — pixels of the output, from its bottom-left — and placing against
     /// its corners and edges.
     pub const screen = @import("renderer2d/screen.zig");
@@ -115,6 +118,7 @@ test {
     _ = @import("renderer2d/SceneImages.zig");
     _ = @import("renderer2d/Lines.zig");
     _ = @import("renderer2d/screen.zig");
+    _ = @import("renderer2d/background.zig");
     _ = @import("renderer2d/light/lights.zig");
     _ = @import("renderer2d/sprite/sprites.zig");
     _ = @import("renderer2d/tilemap/tilemaps.zig");

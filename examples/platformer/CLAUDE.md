@@ -219,9 +219,10 @@ page, so the whole level is one bound texture and one draw.
 - **The game owns its `Renderer2D` and renders to its canvas's target, asked for each frame** — the
   window's surface under the runtime, the editor's viewport while it plays; the renderer sizes itself
   from that target, and the camera follows within the canvas's `framebufferSize`.
-- **The background is three `Renderer2D` background layers**, loaded in `onInit` and resolved every
-  frame: a sky that barely moves and stops at the horizon, and two hill bands at a quarter and half the
-  camera's speed. The scene clear is the sky's own top colour, so the sky has no visible top edge.
+- **The background is three `Renderer2D` background layers**, made once in `onInit` from their
+  textures (`renderer2d.background.resolve`, each tile its texture at the art's own scale and filter)
+  and drawn every frame: a sky that barely moves and stops at the horizon, and two hill bands at a
+  quarter and half the camera's speed. The scene clear is the sky's own top colour, so the sky has no visible top edge.
   Running through the level, with the camera following, is the parallax check.
 - **F1 is the physics view, `physics.World.debugDraw` through the renderer's `Lines`**: every collider
   outlined, those touching in red, and an arrow from the second body along each contact's normal — so

@@ -7,9 +7,10 @@ component lives under the system that consumes it, and the root holds `root.zig`
 The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and `Follow`
 controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
 `SpritePass`, `LightPass`, `BloomPass`, `PostPass`), its `SceneImages` and its shaders private, and
-beside them `Lines` and the screen layer's space (`screen.zig`) — and under it the components it
-draws, each a directory: `sprite/`, the `Sprite` component, `SpriteRef`, turning one into a quad and
-`SpriteAnimation` with its `Playback` clock; `tilemap/`, the `Tilemap` component and the quads a map
+beside them `Lines`, background layers made from texture assets (`background.zig`) and the screen
+layer's space (`screen.zig`) — and under it the components it draws, each a directory: `sprite/`,
+the `Sprite` component, `SpriteRef`, turning one into a quad and `SpriteAnimation` with its
+`Playback` clock; `tilemap/`, the `Tilemap` component and the quads a map
 makes; `text/`, the `Text` component, laying a string out and its distance-field quads; and `light/`,
 the `Light` and `Environment` components; `entities/`, authored entities — components — stored and
 saved in the scene file format, generic over the set; `physics/`, 2D physics, with its components —
@@ -40,10 +41,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   since it is not light's — and the components it draws — sprites, tilemaps, text, lights — sit under
   it, each in a directory of its own.
   - **The facade groups them as `engine.renderer2d`** (`.Renderer2D`, `.sprite`, `.tilemap`, `.text`,
-    `.light`, `.screen`) in `root.zig` itself, not in a namespace file in the directory: that file
-    would be `renderer2d.zig` beside `Renderer2D.zig`, which a case-insensitive disk takes for one
-    file, and writing it overwrites the renderer. `sprite/sprites.zig` and `text/texts.zig` are
-    plural for the same reason.
+    `.light`, `.background`, `.screen`) in `root.zig` itself, not in a namespace file in the
+    directory: that file would be `renderer2d.zig` beside `Renderer2D.zig`, which a
+    case-insensitive disk takes for one file, and writing it overwrites the renderer.
+    `sprite/sprites.zig` and `text/texts.zig` are plural for the same reason.
   - An app wanting a different frame is a different renderer, written against the same interface —
     the device's global tables, `Frame`, `CommandBuffer`. `root.zig` exports `rendering =
     Core.rendering`, the frame-scoped recording namespace, which is one reason the directory is not
@@ -599,7 +600,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   — a neighbour lifted well above the clear, the far corner less and close to it, nothing without
   bloom — since its exact shape is the filter's.
 
-## Helpers an app would otherwise write: `AssetSet`, `SpriteRef`, `PanZoom`, `Follow`
+## Helpers an app would otherwise write: `AssetSet`, `SpriteRef`, `background`, `PanZoom`, `Follow`
 
 The platformer example is the check on these: its `game/Game.zig` is meant to be engine calls plus
 game logic, and each of these is code that would otherwise be plumbing there
@@ -631,8 +632,8 @@ can — which is why there is no `instantiate`, and why the authored → live lo
   `nearest`). Not a world-per-pixel number every caller passes, which would make one property of the
   art a contract between programs — a game declaring it and an editor copying it to draw the scene as
   the game does. On the asset, a sprite (`makeQuad`), a tile (`buildQuads`) and a background tile
-  (`Texture.worldSize`) are sized the same in every program with nothing to restate, and sampled the
-  same (the sprite pass's filter bullet).
+  (`background.makeLayer`, by `Texture.worldSize`) are sized the same in every program with nothing
+  to restate, and sampled the same (the sprite pass's filter bullet).
 - **`engine.renderer2d.sprite` turns a named sprite into something drawable.** `lookup(set, ref)`
   loads the atlas through the set, finds the name and logs an unknown one (the error alone cannot say
   which); `resolve(set, ref, placement)` is `lookup` plus `makeQuad`: size from the **untrimmed**
@@ -646,6 +647,19 @@ can — which is why there is no `instantiate`, and why the authored → live lo
     `lookup` and `resolve` need a loaded atlas and so a device, and log at `.err` on an unknown name,
     which a unit test cannot (it would fail the test); both compose tested parts — the set's loads and
     `Atlas.find`.
+- **`engine.renderer2d.background` turns a texture asset into a background layer**, as `sprite` does
+  a named sprite into a quad: `resolve(set, texture, placement)` loads the texture through the set
+  and is `makeLayer`, which takes the tile's size (`Texture.worldSize`) and its filter from the
+  texture and the rest from a `Placement` — parallax, offset, `repeat_y`, tint. Admitted by the rule
+  above: every game with a background copies a handle, a size and a filter out of the resident
+  texture into each layer, and a tile sized by pixels or filtered by the layer's default draws a
+  wrong background with no error.
+  - **`Placement` is what the app decides, not a second layer type**: it holds none of what the
+    texture decides, so a layer cannot be written with a size or filter its art disagrees with, and
+    `resolve` returns `Renderer2D.BackgroundLayer` itself, as `sprite.resolve` returns a quad.
+  - **A file beside `screen.zig`, not a directory**: a background layer is a renderer value, not a
+    component an entity holds, and the helper is one file. `makeLayer` is what the unit test drives,
+    with a hand-built `Assets.Texture`; `resolve` composes it with the set's load.
 - **`renderer2d/sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
   `placeAt(world)` the `Placement` that `sprite.resolve` takes. **Tints are `math.Color` throughout**
   — quads, background layers, placements — not `Vec4f`, so a reflected editor knows a colour by its
