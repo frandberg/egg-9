@@ -78,16 +78,13 @@ fn showSceneMenus(self: *Application) !void {
         }
     }
     const open = self.document.scene_path;
-    const others = others: {
-        var recent = self.settings.findScenesIn(self.paths().build_root);
-        while (recent.next()) |path| if (!std.mem.eql(u8, path, open)) break :others true;
-        break :others false;
-    };
-    if (ig.beginMenuEx("Recent", !playing and others)) {
+    if (ig.beginMenuEx("Recent", !playing)) {
         defer ig.endMenu();
+        var listed = false;
         var recent = self.settings.findScenesIn(self.paths().build_root);
         while (recent.next()) |path| {
             if (std.mem.eql(u8, path, open)) continue;
+            listed = true;
             var label: [128:0]u8 = undefined;
             const name = imgui.c_string.terminate(&label, std.fs.path.basename(path));
             if (ig.menuItemEx(name, null, false, true)) {
@@ -99,18 +96,18 @@ fn showSceneMenus(self: *Application) !void {
             }
             ig.setItemTooltip("%s", path.ptr);
         }
+        if (!listed) ig.textDisabled("No other scene of this project opened yet.");
     }
 }
 
 /// File → Recent projects: the projects opened last but this one. Off while the game plays.
 fn showProjectMenu(self: *Application) !void {
-    const others = for (self.recent_projects.projects.paths.items) |project| {
-        if (!std.mem.eql(u8, project, self.paths().build_root)) break true;
-    } else false;
-    if (!ig.beginMenuEx("Recent projects", !self.play.playing() and others)) return;
+    if (!ig.beginMenuEx("Recent projects", !self.play.playing())) return;
     defer ig.endMenu();
+    var listed = false;
     for (self.recent_projects.projects.paths.items) |project| {
         if (std.mem.eql(u8, project, self.paths().build_root)) continue;
+        listed = true;
         if (ig.menuItemEx(std.fs.path.basename(project).ptr, null, false, true)) {
             // Copied: opening reorders the list the label points into.
             const chosen = try self.ctx.allocator.dupe(u8, project);
@@ -120,6 +117,7 @@ fn showProjectMenu(self: *Application) !void {
         }
         ig.setItemTooltip("%s", project.ptr);
     }
+    if (!listed) ig.textDisabled("No other project opened yet.");
 }
 
 /// Under the menu: play controls, the gizmo's handles, the grid and its step, what the viewport shows,
