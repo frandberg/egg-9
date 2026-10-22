@@ -41,6 +41,7 @@ pub const nameFromSourcePath = spec.nameFromSourcePath;
 
 /// Where a source asset's artifact lives, relative to the artifact root. See `artifact_path.zig`.
 pub const artifactPath = artifact_path.artifactPath;
+pub const isSameArtifact = artifact_path.isSameArtifact;
 pub const pagePath = artifact_path.pagePath;
 pub const fontPageName = artifact_path.fontPageName;
 

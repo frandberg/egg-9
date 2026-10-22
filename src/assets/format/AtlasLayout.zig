@@ -50,7 +50,7 @@ pub const Size = pages.Size;
 /// One packed sprite.
 pub const Frame = struct {
     /// The sprite's name, and the identifier generated for it. Exporters often write a path with an
-    /// extension here ("player 0.png"); that is fine, `writeIdentifier` quotes whatever it gets.
+    /// extension here ("player 0.png"); that is fine, the generated names quote whatever they get.
     filename: []const u8,
     /// Where the sprite sits in the page.
     ///

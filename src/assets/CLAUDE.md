@@ -272,8 +272,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **Prefer ownership to reference.** An atlas owns its page, and a font its page, for the reasons
     under `AtlasLayout.zig` above. A reference is right only when two entries genuinely *share* a
     third — several materials and one normal map is the canonical case, and no asset yet is one.
-  - What is missing is **validation, not expressiveness**: `validate` checks only duplicate names
-    and uuids and each kind's own metadata. When the first reference arrives, declare it with the
+  - What is missing is **validation, not expressiveness**: `validate` checks only duplicate names,
+    uuids and artifact paths and each kind's own metadata. When the first reference arrives, declare it with the
     **kind-typed handles that already exist** (`TextureHandle` is `Uuid(.texture_asset)`, hooks
     included) rather than a bare `Uuid`, so validation derives the expected kind from the field's
     type instead of being told — then extend `validate` to check it resolves, is the right kind, and
@@ -291,6 +291,11 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   definition**, called both when writing `manifest.json` and when deciding where the build writes
   artifacts, so the two cannot drift. It sits in `format/` rather than here because the build needs
   it and cannot import this file.
+  - **Only the basename counts, so two sources of one kind with one basename are refused**
+    (`DuplicateArtifactPath`, by `Registry.parse` and `write`): they would be one artifact, and the
+    build's merged directory keeps whichever it copied last, with nothing saying so.
+    `format.isSameArtifact` asks it of the scheme itself, allocating nothing, so `write` needs no
+    allocator; `findSharedArtifact` names the pair for the tool's sentence.
   - `pagePath` (an atlas's or a font's page) is in the same file for the same reason, and because the
     rule it encodes — the page image sits beside its layout, named by `meta.image` — has three callers
     that must agree: the build copying the page beside the layout artifact, the build resolving the

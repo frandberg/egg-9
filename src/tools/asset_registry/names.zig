@@ -9,7 +9,7 @@ const asset = @import("asset");
 const ops = @import("registry_ops");
 
 const Context = ops.Context;
-const fail = ops.fail;
+const fail = @import("command_line.zig").fail;
 
 /// A generated Zig file naming every asset in the registry, for the app to `@import`:
 ///
@@ -19,6 +19,10 @@ const fail = ops.fail;
 /// failing with `AssetNotFound` at run time. Handles are kind-typed rather than the `Handle` union,
 /// so they pass straight into `Assets.texture`/`shaderCode` and using a shader name where a texture
 /// is wanted is a compile error.
+///
+/// Names are free-form in the registry, an atlas's layout and a scene, so one that cannot be a bare
+/// declaration name — a space, a keyword, a primitive such as `type`, `u8` or `null`, or `_` — is
+/// written quoted (`std.zig.fmtId`): `@"my asset"` is referenced as `names.@"my asset"`.
 pub fn renderNames(
     ctx: Context,
     writer: *std.Io.Writer,
@@ -47,7 +51,7 @@ pub fn renderNames(
             .font => "FontHandle",
         };
         try writer.writeAll("pub const ");
-        try writeIdentifier(writer, entry.name);
+        try writer.print("{f}", .{std.zig.fmtId(entry.name)});
         // `fromInt` asserts the v4 bits, and these are comptime-evaluated container-level consts,
         // so a malformed uuid in the registry becomes a compile error rather than a bad handle.
         try writer.print(": asset.{s} = .fromInt(0x{x:0>32});\n", .{ type_name, entry.uuid.value });
@@ -117,12 +121,12 @@ fn renderSceneEntities(
     try writer.writeAll("pub const ");
     const namespace = try std.fmt.allocPrint(allocator, "{s}_entities", .{name});
     defer allocator.free(namespace);
-    try writeIdentifier(writer, namespace);
+    try writer.print("{f}", .{std.zig.fmtId(namespace)});
     try writer.writeAll(" = struct {\n");
     for (tagged) |entity| {
         const uuid = try asset.EntityUuid.parse(entity.uuid);
         try writer.writeAll("    pub const ");
-        try writeIdentifier(writer, entity.tag);
+        try writer.print("{f}", .{std.zig.fmtId(entity.tag)});
         try writer.print(": asset.EntityUuid = .fromInt(0x{x:0>32});\n", .{uuid.value});
     }
     try writer.writeAll("};\n");
@@ -148,13 +152,13 @@ fn renderAtlasSprites(
     try writer.print("/// Sprite indices for `{s}`, in the order its layout lists them.\n", .{name});
     try writer.writeAll("pub const ");
     const namespace = try std.fmt.allocPrint(ctx.allocator, "{s}_sprites", .{name});
-    try writeIdentifier(writer, namespace);
+    try writer.print("{f}", .{std.zig.fmtId(namespace)});
     try writer.writeAll(" = struct {\n");
     for (layout.frames, 0..) |frame, index| {
         try writer.writeAll("    pub const ");
         // Exporters commonly write a filename with an extension here ("player 0.png"), which is not
-        // a bare identifier — `writeIdentifier` quotes it rather than mangling it.
-        try writeIdentifier(writer, frame.filename);
+        // a bare identifier — `fmtId` quotes it rather than mangling it.
+        try writer.print("{f}", .{std.zig.fmtId(frame.filename)});
         try writer.print(": u32 = {d};\n", .{index});
     }
     try writer.writeAll("};\n");
@@ -175,26 +179,14 @@ fn renderAtlasAnimations(
     try writer.writeAll("pub const ");
     const namespace = try std.fmt.allocPrint(allocator, "{s}_animations", .{name});
     defer allocator.free(namespace);
-    try writeIdentifier(writer, namespace);
+    try writer.print("{f}", .{std.zig.fmtId(namespace)});
     try writer.writeAll(" = struct {\n");
     for (layout.meta.frameTags, 0..) |tag, index| {
         try writer.writeAll("    pub const ");
-        try writeIdentifier(writer, tag.name);
+        try writer.print("{f}", .{std.zig.fmtId(tag.name)});
         try writer.print(": u32 = {d};\n", .{index});
     }
     try writer.writeAll("};\n");
-}
-
-/// Asset names are free-form in the registry, so anything that isn't already a legal bare
-/// identifier is emitted as a quoted one. `@"my asset"` is still referenced as `names.@"my asset"`.
-fn writeIdentifier(writer: *std.Io.Writer, name: []const u8) !void {
-    if (std.zig.isValidId(name)) {
-        try writer.writeAll(name);
-        return;
-    }
-    try writer.writeAll("@\"");
-    try std.zig.stringEscape(name, writer);
-    try writer.writeAll("\"");
 }
 
 test "a scene's tagged entities become uuid constants, quoted where they are not identifiers" {
@@ -212,6 +204,31 @@ test "a scene's tagged entities become uuid constants, quoted where they are not
         \\pub const level_entities = struct {
         \\    pub const player: asset.EntityUuid = .fromInt(0x11111111111141118111111111111111);
         \\    pub const @"coin 1": asset.EntityUuid = .fromInt(0x22222222222242228222222222222222);
+        \\};
+        \\
+    , out.written());
+}
+
+test "a name that is a primitive or `_` is quoted, as a bare one would not compile as a declaration" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    _ = try renderSceneEntities(arena.allocator(), &out.writer, "level", &.{
+        .{ .tag = "type", .uuid = "11111111-1111-4111-8111-111111111111" },
+        .{ .tag = "u8", .uuid = "22222222-2222-4222-8222-222222222222" },
+        .{ .tag = "null", .uuid = "33333333-3333-4333-8333-333333333333" },
+        .{ .tag = "true", .uuid = "44444444-4444-4444-8444-444444444444" },
+        .{ .tag = "_", .uuid = "55555555-5555-4555-8555-555555555555" },
+    });
+    try std.testing.expectEqualStrings(
+        \\/// The tagged entities of the scene `level`, each its uuid.
+        \\pub const level_entities = struct {
+        \\    pub const @"type": asset.EntityUuid = .fromInt(0x11111111111141118111111111111111);
+        \\    pub const @"u8": asset.EntityUuid = .fromInt(0x22222222222242228222222222222222);
+        \\    pub const @"null": asset.EntityUuid = .fromInt(0x33333333333343338333333333333333);
+        \\    pub const @"true": asset.EntityUuid = .fromInt(0x44444444444444448444444444444444);
+        \\    pub const @"_": asset.EntityUuid = .fromInt(0x55555555555545558555555555555555);
         \\};
         \\
     , out.written());

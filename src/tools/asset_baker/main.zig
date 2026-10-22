@@ -48,7 +48,7 @@ fn bakeFont(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
         .diagnostic = &diag,
     }) catch |err| {
         var buffer: [512]u8 = undefined;
-        var stderr = std.Io.File.stderr().writer(init.io, &buffer);
+        var stderr = std.Io.File.stderr().writerStreaming(init.io, &buffer);
         diag.report(&stderr.interface, err) catch {};
         stderr.interface.flush() catch {};
         return fail("see `font --help`", .{});

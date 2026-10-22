@@ -42,7 +42,8 @@ entries: std.ArrayList(Entry) = .empty,
 
 /// Every string in the returned registry is owned by `allocator` and lives exactly as long as it
 /// does — pass an arena. Unknown fields are refused (`error.UnknownField`), as are a name or uuid used
-/// twice (`DuplicateAssetName`, `DuplicateAssetUuid`) and metadata its kind's `validate` refuses.
+/// twice (`DuplicateAssetName`, `DuplicateAssetUuid`), two sources building to one artifact
+/// (`DuplicateArtifactPath`, `findSharedArtifact`) and metadata its kind's `validate` refuses.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Registry {
     const parsed = try std.json.parseFromSliceLeaky([]Entry, allocator, bytes, .{});
 
@@ -101,6 +102,26 @@ pub fn remove(self: *Registry, name: []const u8) bool {
     return false;
 }
 
+/// Two entries whose sources build to one artifact file (`format.isSameArtifact`): the same kind and
+/// the same basename, in two directories.
+pub const SharedArtifact = struct {
+    first: *const Entry,
+    second: *const Entry,
+};
+
+/// The first two entries, in file order, that build to one artifact, or `null` when every entry has its
+/// own. A registry holding such a pair is refused (`error.DuplicateArtifactPath`); this names them.
+pub fn findSharedArtifact(self: *const Registry) ?SharedArtifact {
+    for (self.entries.items, 0..) |*entry, index| {
+        for (self.entries.items[index + 1 ..]) |*other| {
+            if (entry.kind() == other.kind() and format.isSameArtifact(entry.kind(), entry.source_path, other.source_path)) {
+                return .{ .first = entry, .second = other };
+            }
+        }
+    }
+    return null;
+}
+
 fn validate(self: *const Registry) !void {
     for (self.entries.items, 0..) |entry, index| {
         switch (entry.metadata) {
@@ -111,6 +132,7 @@ fn validate(self: *const Registry) !void {
             if (entry.uuid.eql(other.uuid)) return error.DuplicateAssetUuid;
         }
     }
+    if (self.findSharedArtifact() != null) return error.DuplicateArtifactPath;
 }
 
 const test_registry_json =
@@ -292,6 +314,38 @@ test "registry rejects unknown kinds, bad uuids and duplicates" {
         \\ {"name": "b", "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
         \\  "source_path": "textures/b.png", "metadata": {"texture": {}}}]
     ));
+}
+
+test "two sources building to one artifact are refused on read and on write, and named" {
+    const allocator = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const shared =
+        \\[{"name": "hero", "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
+        \\  "source_path": "textures/hero.png", "metadata": {"texture": {}}},
+        \\ {"name": "old_hero", "uuid": "5c2744fa-966e-4b3f-8b59-897b7f30f16c",
+        \\  "source_path": "textures/old/hero.png", "metadata": {"texture": {}}}]
+    ;
+    try std.testing.expectError(error.DuplicateArtifactPath, Registry.parse(arena.allocator(), shared));
+
+    // One basename of two kinds is two artifacts, in two directories.
+    const apart =
+        \\[{"name": "hero", "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
+        \\  "source_path": "art/hero.json", "metadata": {"atlas": {}}},
+        \\ {"name": "hero_level", "uuid": "5c2744fa-966e-4b3f-8b59-897b7f30f16c",
+        \\  "source_path": "scenes/hero.json", "metadata": {"scene": {}}}]
+    ;
+    var registry = try Registry.parse(arena.allocator(), apart);
+    try std.testing.expectEqual(null, registry.findSharedArtifact());
+
+    // Moved onto the other's artifact, it is named with the entry it collides with, and not written.
+    registry.find("hero_level").?.metadata = .{ .atlas = .{} };
+    const found = registry.findSharedArtifact().?;
+    try std.testing.expectEqualStrings("hero", found.first.name);
+    try std.testing.expectEqualStrings("hero_level", found.second.name);
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    try std.testing.expectError(error.DuplicateArtifactPath, registry.write(&out.writer));
 }
 
 test "add and remove preserve file order" {

@@ -14,75 +14,76 @@ const kind = @import("kind.zig");
 pub const manifest_file_name = "manifest.json";
 
 /// `source_path`'s artifact, relative to the artifact root: `<kind's directory>/<basename>`, a shader
-/// gaining `.spv` unless it has it and a font named for its stem, `.json`. Only the basename counts, so two sources of
-/// one kind with one basename collide. The caller owns the result.
+/// gaining `.spv` unless it has it and a font named for its stem, `.json`. Only the basename counts, so
+/// two sources of one kind with one basename build to one file — which `Registry` refuses
+/// (`isSameArtifact`). The caller owns the result.
 pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) ![]u8 {
+    const name = artifactName(asset_kind, source_path);
+    const file_name = try std.mem.concat(allocator, u8, &.{ name.base, name.suffix });
+    defer allocator.free(file_name);
+    return std.fs.path.join(allocator, &.{ kindDirectory(asset_kind), file_name });
+}
+
+/// Whether `a` and `b`, two sources of `asset_kind`, build to the same artifact (`artifactPath`).
+/// Sources of two kinds never do: each kind has a directory of its own.
+pub fn isSameArtifact(asset_kind: kind.Kind, a: []const u8, b: []const u8) bool {
+    return artifactName(asset_kind, a).eql(artifactName(asset_kind, b));
+}
+
+/// An artifact's file name in two parts: what it keeps of the source's basename, and what its kind
+/// appends.
+const ArtifactName = struct {
+    base: []const u8,
+    suffix: []const u8,
+
+    /// Whether the two spell one file name once joined: `a.vert.spv` kept as it is and `a.vert` given
+    /// `.spv` are one.
+    fn eql(a: ArtifactName, b: ArtifactName) bool {
+        const len = a.base.len + a.suffix.len;
+        if (len != b.base.len + b.suffix.len) return false;
+        for (0..len) |index| {
+            if (a.byteAt(index) != b.byteAt(index)) return false;
+        }
+        return true;
+    }
+
+    fn byteAt(self: ArtifactName, index: usize) u8 {
+        return if (index < self.base.len) self.base[index] else self.suffix[index - self.base.len];
+    }
+};
+
+fn artifactName(asset_kind: kind.Kind, source_path: []const u8) ArtifactName {
     const basename = std.fs.path.basename(source_path);
     return switch (asset_kind) {
-        .shader => shaderArtifactPath(allocator, basename),
-        .texture => textureArtifactPath(allocator, basename),
-        .atlas => atlasArtifactPath(allocator, basename),
-        .scene => sceneArtifactPath(allocator, basename),
-        .tilemap => tilemapArtifactPath(allocator, basename),
-        .prefab => prefabArtifactPath(allocator, basename),
-        .font => fontArtifactPath(allocator, basename),
+        // An already-compiled shader keeps its name rather than gaining a second `.spv`.
+        .shader => .{ .base = basename, .suffix = if (std.mem.endsWith(u8, basename, ".spv")) "" else ".spv" },
+        // The *layout* the baker writes: the artifact is not the TrueType file but what was baked from
+        // it. The page sits beside it, named by `fontPageName`.
+        .font => .{ .base = std.fs.path.stem(basename), .suffix = ".json" },
+        // A texture, a scene, a prefab and a tilemap are copied as authored (a tilemap once the build
+        // has parsed it). An atlas's is its *layout*: its page is named by `meta.image` inside the
+        // layout rather than derived here, and sits beside it, where the loader looks for it.
+        .texture, .atlas, .scene, .tilemap, .prefab => .{ .base = basename, .suffix = "" },
     };
 }
 
-fn shaderArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    if (std.mem.endsWith(u8, basename, ".spv")) {
-        return std.fs.path.join(allocator, &.{ "shaders", basename });
-    }
-
-    const artifact_name = try std.fmt.allocPrint(allocator, "{s}.spv", .{basename});
-    defer allocator.free(artifact_name);
-    return std.fs.path.join(allocator, &.{ "shaders", artifact_name });
-}
-
-fn textureArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    return std.fs.path.join(allocator, &.{ "textures", basename });
-}
-
-/// The *layout* file. An atlas installs a second artifact — its page image — but that one is named
-/// by `meta.image` inside the layout rather than derived here, so there is no second path scheme to
-/// keep in step. The page sits beside the layout, which is where the loader looks for it.
-fn atlasArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    return std.fs.path.join(allocator, &.{ "atlases", basename });
-}
-
-/// Copied verbatim, like a texture: a scene is read by the app as it was authored.
-fn sceneArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    return std.fs.path.join(allocator, &.{ "scenes", basename });
-}
-
-/// Copied verbatim, as a scene is.
-fn prefabArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    return std.fs.path.join(allocator, &.{ "prefabs", basename });
-}
-
-/// Copied as authored, after the build has parsed and validated it.
-fn tilemapArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    return std.fs.path.join(allocator, &.{ "tilemaps", basename });
-}
-
-/// The *layout* the baker writes, named for the source's stem — the artifact is not the TrueType file
-/// but what was baked from it. The page sits beside it, named by `fontPageName`.
-fn fontArtifactPath(allocator: std.mem.Allocator, basename: []const u8) ![]u8 {
-    const name = try std.fmt.allocPrint(allocator, "{s}.json", .{stem(basename)});
-    defer allocator.free(name);
-    return std.fs.path.join(allocator, &.{ "fonts", name });
+fn kindDirectory(asset_kind: kind.Kind) []const u8 {
+    return switch (asset_kind) {
+        .shader => "shaders",
+        .texture => "textures",
+        .atlas => "atlases",
+        .scene => "scenes",
+        .tilemap => "tilemaps",
+        .prefab => "prefabs",
+        .font => "fonts",
+    };
 }
 
 /// The page image a font's source bakes to, as its layout names it: the source's stem, as a PNG. The
 /// build passes it to the baker, which writes it into the layout, so the layout and the file beside it
 /// agree by construction.
 pub fn fontPageName(allocator: std.mem.Allocator, source_path: []const u8) ![]u8 {
-    return std.fmt.allocPrint(allocator, "{s}.png", .{stem(std.fs.path.basename(source_path))});
-}
-
-fn stem(basename: []const u8) []const u8 {
-    const dot = std.mem.lastIndexOfScalar(u8, basename, '.') orelse basename.len;
-    return basename[0..dot];
+    return std.fmt.allocPrint(allocator, "{s}.png", .{std.fs.path.stem(source_path)});
 }
 
 /// Where a page image sits — an atlas's or a font's — given the path of the layout that names it.
@@ -136,6 +137,29 @@ test "artifact paths follow the per-kind scheme" {
     const nested = try artifactPath(allocator, .texture, "a/b/c/deep.png");
     defer allocator.free(nested);
     try std.testing.expectEqualStrings("textures/deep.png", nested);
+}
+
+test "two sources build to one artifact exactly when their artifact paths are equal" {
+    const allocator = std.testing.allocator;
+    const cases = [_]struct { kind.Kind, []const u8, []const u8, bool }{
+        // One basename in two directories, of one kind.
+        .{ .texture, "textures/hero.png", "art/hero.png", true },
+        .{ .texture, "textures/hero.png", "textures/hero2.png", false },
+        // A source named as its artifact, and one the kind's suffix makes so.
+        .{ .shader, "shaders/post.frag", "prebuilt/post.frag.spv", true },
+        .{ .shader, "shaders/post.frag", "shaders/post.vert", false },
+        // A font is its stem: two faces of one name in two formats.
+        .{ .font, "fonts/Inter.ttf", "fonts/Inter.otf", true },
+        .{ .font, "fonts/Inter.ttf", "fonts/Inter-Bold.ttf", false },
+    };
+    for (cases) |case| {
+        const a = try artifactPath(allocator, case[0], case[1]);
+        defer allocator.free(a);
+        const b = try artifactPath(allocator, case[0], case[2]);
+        defer allocator.free(b);
+        try std.testing.expectEqual(std.mem.eql(u8, a, b), case[3]);
+        try std.testing.expectEqual(case[3], isSameArtifact(case[0], case[1], case[2]));
+    }
 }
 
 test "an already-compiled shader keeps its .spv name rather than gaining a second one" {

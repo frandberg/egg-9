@@ -11,7 +11,8 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
 - `add`, `set`, `remove` and `list` **are** meant to be typed, through `zig build asset-reg -- …`.
   `manifest` and `names` are not — each is driven by a cached `Run` in `build/assets/assets.zig`.
 - **Files by concern**: `main.zig` parses the command line and dispatches, `args.zig` derives `add`'s
-  flags, `ops.zig` is the one write path, and `names.zig` generates `asset_names.zig`.
+  flags, `command_line.zig` is the command line's failure and its registry lookup, `ops.zig` is the
+  one write path, and `names.zig` generates `asset_names.zig`.
 - **`names` writes each atlas's animations beside its sprites**: `<atlas>_animations`, an index per
   frame tag, as `<atlas>_sprites` has one per frame, so code plays an animation by a name the build
   checks. Written for every atlas, empty for one with no tags, so naming the namespace never depends on
@@ -36,14 +37,15 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   - `--source-path` moves an asset that has moved on disk, keeping its identity. Validated through
     the same `ops.requireSource` as `add`, so the anchor rule holds.
 - **`--registry` is optional on every subcommand**, falling back to the nearest `registry.json` at
-  or above the working directory (`ops.resolveRegistryPath`). The build step always passes it, so
-  this matters only for the installed binary — but it is what makes that binary self-sufficient
+  or above the working directory (`command_line.resolveRegistryPath`). The build step always passes
+  it, so this matters only for the installed binary — but it is what makes that binary self-sufficient
   rather than failing on a missing flag, and running it from inside the asset tree is the one way
   to get shell completion on the anchor-relative paths it stores. Upward rather than a downward
   scan: it cannot pick the wrong registry when a project has several.
 - **`ops.zig` is the one write path**, exposed as the `registry_ops` module. Everything that reads or
-  writes `registry.json`, validates a source path or prints an entry lives there, so `main.zig` is
-  argument parsing and nothing else. **The editor writes through it too** — a scene made new, a
+  writes `registry.json`, validates a source path or formats an entry lives there, so `main.zig` is
+  argument parsing and nothing else. It holds no stdout and no state of its own: the editor links it,
+  so the command line hands `echoEntry` the writer it prints to. **The editor writes through it too** — a scene made new, a
   selection saved as a prefab — through a second instance built for the app's target
   (`Modules.registry`; `build/CLAUDE.md` on mismatched targets).
   - **An operation fails with an error and a sentence, never by ending the process.** Each returns
@@ -51,8 +53,8 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
     `error.AssetSourceMissing`) and writes what a person needs into the context's `Problem`; the
     command line prints it and exits, and the editor shows it in its status line. Not `fail`, which
     exits — right for a build tool, and it would close an editor over a typo. `fail` is the command
-    line's own, for its parsing and `resolveRegistryPath`. A test on a temporary registry pins that a
-    failed operation leaves the file as it was.
+    line's own (`command_line.zig`), for its parsing and `resolveRegistryPath`. A test on a temporary
+    registry pins that a failed operation leaves the file as it was.
   - **Writes are atomic**: beside the file, synced, renamed over it. A registry half written by a
     crash or a full disk would be the one file every build reads.
   - `ops.add` takes an already-built `asset.MetaData` union, so it is not generic over `Kind` and the
@@ -95,8 +97,8 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   Against a terminal that is invisible; with stdout redirected it is data loss:
   `asset-reg -- list > out.txt` would hold only the last line printed, over the stale tail of a
   longer earlier one. Streaming appends at the shared file offset, which is the only correct mode
-  for a stdio stream. `echoEntry` and `listAssets` additionally take one writer and flush once
-  rather than per line.
+  for a stdio stream. Every tool's stdout and stderr is streaming. `main.zig` makes one writer for a
+  command's output and flushes it once the command succeeds, rather than per line.
 - **`add` prints the whole entry it wrote**, every metadata field included. The point is the
   defaults: `color_space` defaults to `.linear`, which is right for data and wrong for colour art,
   and colour shipped as linear goes unnoticed easily (`src/runtime/CLAUDE.md`, the colour-space

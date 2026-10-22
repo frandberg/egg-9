@@ -67,15 +67,13 @@ fn copyDebugInfo(allocator: std.mem.Allocator, io: std.Io, built_directory: []co
     const cwd = std.Io.Dir.cwd();
     const image = cwd.readFileAlloc(io, copy, allocator, .limited(1 << 30)) catch |err| return log.warn("cannot read {s} for its debug info: {t}", .{ copy, err });
     defer allocator.free(image);
-    const original = allocator.dupe(u8, image) catch return;
-    defer allocator.free(original);
-    const name = (engine.utils.pe.stripDebugInfoPath(image) catch |err| return log.warn("{s}: {t}; its debug info is not copied", .{ copy, err })) orelse return;
-    if (!std.mem.eql(u8, original, image)) {
+    const pdb = (engine.utils.pe.stripDebugInfoPath(image) catch |err| return log.warn("{s}: {t}; its debug info is not copied", .{ copy, err })) orelse return;
+    if (pdb.rewritten) {
         cwd.writeFile(io, .{ .sub_path = copy, .data = image }) catch |err| return log.warn("cannot rewrite {s}: {t}", .{ copy, err });
     }
-    const from = std.fs.path.join(allocator, &.{ built_directory, name }) catch return;
+    const from = std.fs.path.join(allocator, &.{ built_directory, pdb.name }) catch return;
     defer allocator.free(from);
-    const to = std.fs.path.join(allocator, &.{ directory, name }) catch return;
+    const to = std.fs.path.join(allocator, &.{ directory, pdb.name }) catch return;
     defer allocator.free(to);
     cwd.copyFile(from, cwd, to, io, .{}) catch |err| log.warn("cannot copy {s} beside the loaded game: {t}; no symbols for it", .{ from, err });
 }

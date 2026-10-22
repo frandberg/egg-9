@@ -9,6 +9,8 @@ test "a Windows DLL Zig built names its pdb by file name, which stripping leaves
     const built = @embedFile("windows_dll_fixture");
     const image = try std.testing.allocator.dupe(u8, built);
     defer std.testing.allocator.free(image);
-    try std.testing.expectEqualStrings("fixture.pdb", (try utils.pe.stripDebugInfoPath(image)).?);
+    const stripped = (try utils.pe.stripDebugInfoPath(image)).?;
+    try std.testing.expectEqualStrings("fixture.pdb", stripped.name);
+    try std.testing.expect(!stripped.rewritten);
     try std.testing.expectEqualSlices(u8, built, image);
 }

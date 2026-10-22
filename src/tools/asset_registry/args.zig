@@ -9,7 +9,6 @@
 
 const std = @import("std");
 const asset = @import("asset");
-const ops = @import("registry_ops");
 
 const Kind = asset.Kind;
 
@@ -282,7 +281,7 @@ fn tagList(comptime T: type) []const u8 {
 }
 
 /// One exit policy and one message prefix, shared with every other failure in the tool.
-const fail = ops.fail;
+const fail = @import("command_line.zig").fail;
 
 test "flag names kebab-case the field name" {
     try std.testing.expectEqualStrings("entry-point", flagName("entry_point"));

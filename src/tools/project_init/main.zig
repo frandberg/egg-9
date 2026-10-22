@@ -32,7 +32,7 @@ pub fn main(init: std.process.Init) !void {
         .diagnostic = &diag,
     }) catch |err| {
         var buffer: [512]u8 = undefined;
-        var stderr = std.Io.File.stderr().writer(io, &buffer);
+        var stderr = std.Io.File.stderr().writerStreaming(io, &buffer);
         diag.report(&stderr.interface, err) catch {};
         stderr.interface.flush() catch {};
         fail("see --help", .{});

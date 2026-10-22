@@ -14,8 +14,8 @@ const names = @import("names.zig");
 const ops = @import("registry_ops");
 
 const Context = ops.Context;
-const fail = ops.fail;
-const print = ops.print;
+const command_line = @import("command_line.zig");
+const fail = command_line.fail;
 
 const Command = enum { add, set, remove, list, manifest, names };
 
@@ -51,7 +51,7 @@ fn run(
         .diagnostic = &diag,
     }) catch |err| {
         var buffer: [512]u8 = undefined;
-        var stderr = std.Io.File.stderr().writer(init.io, &buffer);
+        var stderr = std.Io.File.stderr().writerStreaming(init.io, &buffer);
         diag.report(&stderr.interface, err) catch {};
         stderr.interface.flush() catch {};
         return fail("see `{s} --help`", .{@tagName(command)});
@@ -66,15 +66,21 @@ fn run(
         .io = init.io,
         // Optional: without it the nearest `registry.json` at or above the working directory wins,
         // which is what lets the installed binary be run directly from inside the asset tree.
-        .registry_path = try ops.resolveRegistryPath(init.io, allocator, res.args.registry),
+        .registry_path = try command_line.resolveRegistryPath(init.io, allocator, res.args.registry),
         .problem = &problem,
     };
 
+    // Streaming, never `writer`: a positional writer writes from offset 0 of a redirected stdout
+    // (`CLAUDE.md`). One writer for a command's output, flushed once it succeeded.
+    var stdout_buffer: [4096]u8 = undefined;
+    var stdout = std.Io.File.stdout().writerStreaming(init.io, &stdout_buffer);
+    const out = &stdout.interface;
+
     const done = switch (command) {
-        .add => addAsset(ctx, res.args),
-        .set => setAsset(ctx, res.args),
-        .remove => removeAsset(ctx, res.args),
-        .list => listAssets(ctx),
+        .add => addAsset(ctx, out, res.args),
+        .set => setAsset(ctx, out, res.args),
+        .remove => removeAsset(ctx, out, res.args),
+        .list => listAssets(ctx, out),
         .manifest => writeManifest(ctx, res.args),
         .names => writeNames(ctx, res.args),
     };
@@ -83,6 +89,7 @@ fn run(
         if (problem.len > 0) return fail("{s}", .{problem.text()});
         return fail("{t}", .{err});
     };
+    try out.flush();
 }
 
 /// Each subcommand's clap usage: the shared parameters plus its own. `add`'s are generated from
@@ -118,7 +125,7 @@ const common_usage =
 
 fn printHelp(io: std.Io, comptime command: Command, params: []const clap.Param(clap.Help)) !void {
     var buffer: [4096]u8 = undefined;
-    var out = std.Io.File.stdout().writer(io, &buffer);
+    var out = std.Io.File.stdout().writerStreaming(io, &buffer);
     try out.interface.print("usage: asset_registry {s} [options]\n\n", .{@tagName(command)});
     try clap.help(&out.interface, clap.Help, params, .{});
     try out.interface.flush();
@@ -126,7 +133,7 @@ fn printHelp(io: std.Io, comptime command: Command, params: []const clap.Param(c
 
 /// Collects an asset from the parsed flags and hands it to `ops.add`. The per-kind `inline for`
 /// lives here because `metaDataFor` is generic over the kind; `ops.add` takes the built union.
-fn addAsset(ctx: Context, parsed: anytype) !void {
+fn addAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
     const chosen = try args_mod.chooseKind(parsed);
 
     const metadata = switch (chosen.kind) {
@@ -142,13 +149,13 @@ fn addAsset(ctx: Context, parsed: anytype) !void {
         .source_path = chosen.path,
         .metadata = metadata,
     });
-    try ops.echoEntry(ctx, entry, "added");
+    try ops.echoEntry(out, entry, "added");
 }
 
 /// Changes an existing asset in place, keeping its uuid — where `remove` then `add` would mint a new
 /// one and churn every generated constant for a one-field correction. Fields whose flags are absent
 /// keep their current values rather than reverting to defaults; see `args.metaDataPatch`.
-fn setAsset(ctx: Context, parsed: anytype) !void {
+fn setAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
     const name = parsed.name orelse return fail("set needs --name", .{});
     if (!args_mod.anyChangeGiven(parsed)) {
         return fail("set needs something to change; one of {s}", .{comptime args_mod.changeFlagList()});
@@ -173,24 +180,19 @@ fn setAsset(ctx: Context, parsed: anytype) !void {
 
     const updated = entry.*;
     try ops.write(ctx, registry);
-    try ops.echoEntry(ctx, updated, "updated");
+    try ops.echoEntry(out, updated, "updated");
 }
 
-fn removeAsset(ctx: Context, parsed: anytype) !void {
+fn removeAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
     const name = parsed.name orelse return fail("remove needs --name", .{});
     try ops.remove(ctx, name);
-    try print(ctx, "removed {s}\n", .{name});
+    try out.print("removed {s}\n", .{name});
 }
 
-fn listAssets(ctx: Context) !void {
+fn listAssets(ctx: Context, out: *std.Io.Writer) !void {
     const registry = try ops.load(ctx);
-
-    // One writer for the whole listing, flushed once.
-    var out = ops.stdout(ctx);
-    defer out.interface.flush() catch {};
-
     for (registry.entries.items) |entry| {
-        try out.interface.print("{s: <24} {s: <8} {s}\n", .{
+        try out.print("{s: <24} {s: <8} {s}\n", .{
             entry.name,
             entry.kind().toString(),
             entry.source_path,
@@ -199,7 +201,7 @@ fn listAssets(ctx: Context) !void {
 }
 
 fn writeManifest(ctx: Context, parsed: anytype) !void {
-    const out = parsed.output orelse return fail("manifest needs --output", .{});
+    const output = parsed.output orelse return fail("manifest needs --output", .{});
 
     const registry = try ops.load(ctx);
     const root = if (parsed.@"artifact-root") |dir| try ops.absolute(ctx, dir) else null;
@@ -210,11 +212,11 @@ fn writeManifest(ctx: Context, parsed: anytype) !void {
     var rendered: std.Io.Writer.Allocating = .init(ctx.allocator);
     try rendered_manifest.write(&rendered.writer);
     try rendered.writer.writeByte('\n');
-    try ops.writeFile(ctx, out, rendered.written());
+    try ops.writeFile(ctx, output, rendered.written());
 }
 
 fn writeNames(ctx: Context, parsed: anytype) !void {
-    const out = parsed.output orelse return fail("names needs --output", .{});
+    const output = parsed.output orelse return fail("names needs --output", .{});
     if (parsed.atlas.len != parsed.layout.len) {
         return fail("each --atlas needs exactly one --layout ({d} vs {d})", .{
             parsed.atlas.len,
@@ -233,7 +235,7 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
 
     var rendered: std.Io.Writer.Allocating = .init(ctx.allocator);
     try names.renderNames(ctx, &rendered.writer, registry, parsed.atlas, parsed.layout, parsed.scene, parsed.@"scene-source");
-    try ops.writeFile(ctx, out, rendered.written());
+    try ops.writeFile(ctx, output, rendered.written());
 }
 
 const usage =
@@ -253,4 +255,5 @@ const usage =
 test {
     _ = @import("args.zig");
     _ = @import("names.zig");
+    _ = @import("command_line.zig");
 }

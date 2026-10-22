@@ -1,6 +1,6 @@
 //! The registry operations, and the IO they need. **The one write path** — for the command line and
 //! for the editor, which registers what it makes (a scene, a prefab) through the same calls.
-//! Everything that reads or writes `registry.json`, validates a source path, or prints an entry lives
+//! Everything that reads or writes `registry.json`, validates a source path, or formats an entry lives
 //! here.
 //!
 //! **An operation fails with an error and a sentence, never by ending the process.** Each names what
@@ -60,32 +60,6 @@ pub const Problem = struct {
     }
 };
 
-/// The registry this invocation acts on: `--registry=<path>` when given, else the nearest
-/// `registry.json` at or above the working directory.
-///
-/// The upward search is what makes the installed binary usable on its own — `cd` into the asset tree
-/// and every command finds the registry with no flag, and asset paths tab-complete, since the shell
-/// stands in the anchor the stored paths are relative to. Upward, not a scan downward, so it cannot
-/// pick the wrong registry when a project has several: the first match is the one you are standing in.
-pub fn resolveRegistryPath(io: std.Io, allocator: std.mem.Allocator, given: ?[]const u8) ![]const u8 {
-    if (given) |path| return path;
-
-    var dir: []const u8 = std.process.currentPathAlloc(io, allocator) catch |err| {
-        return fail("unable to read the working directory: {t}", .{err});
-    };
-
-    while (true) {
-        const candidate = try std.fs.path.join(allocator, &.{ dir, "registry.json" });
-        if (std.Io.Dir.cwd().access(io, candidate, .{})) |_| return candidate else |_| {}
-        dir = std.fs.path.dirname(dir) orelse break;
-    }
-
-    return fail(
-        \\no registry.json at or above the working directory
-        \\  run this from inside the asset directory, or pass --registry=<path>
-    , .{});
-}
-
 /// What a caller has collected, however it collected it. `name` is `null` when the caller wants the
 /// default derived from the source path.
 pub const NewAsset = struct {
@@ -139,9 +113,20 @@ pub fn load(ctx: Context) !asset.Registry {
     };
 }
 
+/// `registry` as the file at the context's path, all or nothing — refused, with the file as it was,
+/// when the registry is one `parse` would refuse.
 pub fn write(ctx: Context, registry: asset.Registry) !void {
+    if (registry.findSharedArtifact()) |shared| {
+        return ctx.report(
+            error.DuplicateArtifactPath,
+            "'{s}' ({s}) and '{s}' ({s}) would be built to one file\n  two assets of a kind need sources of two file names",
+            .{ shared.first.name, shared.first.source_path, shared.second.name, shared.second.source_path },
+        );
+    }
     var rendered: std.Io.Writer.Allocating = .init(ctx.allocator);
-    try registry.write(&rendered.writer);
+    registry.write(&rendered.writer) catch |err| {
+        return ctx.report(err, "unable to write registry '{s}': {t}", .{ ctx.registry_path, err });
+    };
     try rendered.writer.writeByte('\n');
     try writeFile(ctx, ctx.registry_path, rendered.written());
 }
@@ -159,18 +144,13 @@ pub fn requireSource(ctx: Context, source_path: []const u8) !void {
     };
 }
 
-/// Prints the whole entry, every metadata field included.
+/// The whole entry, every metadata field included, one per line, to `w`. Does not flush.
 ///
 /// The point is the defaults: `texture.MetaData.color_space` defaults to `.linear`, which is right
 /// for data (normal maps, masks) and wrong for colour art, and colour shipped as linear goes unnoticed
 /// easily. Echoing what was written makes an unintended default visible, with no per-field special
 /// case.
-pub fn echoEntry(ctx: Context, entry: asset.Registry.Entry, verb: []const u8) !void {
-    // One writer for the whole entry, flushed once, not `print`'s write per line.
-    var out = stdout(ctx);
-    const w = &out.interface;
-    defer out.interface.flush() catch {};
-
+pub fn echoEntry(w: *std.Io.Writer, entry: asset.Registry.Entry, verb: []const u8) !void {
     var buffer: [36]u8 = undefined;
     try w.print("{s} {s}\n", .{ verb, entry.name });
     try w.print("  {s: <16} {s}\n", .{ "kind", entry.kind().toString() });
@@ -242,38 +222,6 @@ pub fn absolute(ctx: Context, path: []const u8) ![]const u8 {
     return std.fs.path.resolve(ctx.allocator, &.{ cwd, path });
 }
 
-/// A buffered stdout writer.
-///
-/// **`writerStreaming`, not `writer`.** `writer` initialises in *positional* mode — the returned
-/// value carries `pos = 0` and writes with `fileWritePositional` — so each new writer starts at byte
-/// offset 0 of the target. Against a terminal that is invisible, but with stdout redirected to a
-/// file every writer overwrites from the start: `asset-reg -- list > out.txt` would hold only the
-/// last line printed, over the stale tail of a longer earlier one. Streaming appends at the shared
-/// file offset, which is the only correct mode for a stdio stream.
-///
-/// The buffer is a field of the returned value, so the caller must keep it alive while writing —
-/// hence `var out = stdout(ctx)` rather than a bare writer.
-pub fn stdout(ctx: Context) std.Io.File.Writer {
-    return std.Io.File.stdout().writerStreaming(ctx.io, &stdout_buffer);
-}
-var stdout_buffer: [4096]u8 = undefined;
-
-/// One line, written and flushed. Multi-line output should take a writer from `stdout` and flush
-/// once — see `echoEntry`.
-pub fn print(ctx: Context, comptime fmt: []const u8, fmt_args: anytype) !void {
-    var out = stdout(ctx);
-    try out.interface.print(fmt, fmt_args);
-    try out.interface.flush();
-}
-
-/// The command line's failure: the message, and the process ends — an authoring or build-script error,
-/// surfaced rather than recovered from. Never called by an operation (above), only by the command
-/// line's own parsing and by `resolveRegistryPath`, which only it calls.
-pub fn fail(comptime fmt: []const u8, fmt_args: anytype) noreturn {
-    std.debug.print("asset_registry: " ++ fmt ++ "\n", fmt_args);
-    std.process.exit(1);
-}
-
 test "the anchor is the directory the registry lives in" {
     // The single-anchor rule: every asset path, typed or stored, is relative to this directory and
     // nothing relativises against anything else. `anchor` reads neither field below it.
@@ -324,4 +272,12 @@ test "an operation that cannot be done returns an error and says why, and writes
     try std.testing.expectEqualStrings("level", added.name);
     try std.testing.expectEqual(@as(usize, 1), (try load(ctx)).entries.items.len);
     try std.testing.expectError(error.DuplicateAssetName, add(ctx, .{ .source_path = "scenes/level.json", .metadata = .{ .scene = .{} } }));
+
+    // A second source of one basename would be built over the first's artifact: refused, both named.
+    try tmp.dir.createDirPath(std.testing.io, "scenes/old");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/old/level.json", .data = "{}" });
+    const one = try readFile(ctx, ctx.registry_path);
+    try std.testing.expectError(error.DuplicateArtifactPath, add(ctx, .{ .name = "old_level", .source_path = "scenes/old/level.json", .metadata = .{ .scene = .{} } }));
+    try std.testing.expect(std.mem.indexOf(u8, problem.text(), "'level' (scenes/level.json) and 'old_level' (scenes/old/level.json)") != null);
+    try std.testing.expectEqualStrings(one, try readFile(ctx, ctx.registry_path));
 }
