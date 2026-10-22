@@ -1,7 +1,7 @@
 const std = @import("std");
 const application = @import("application");
 const Application = @import("Application.zig");
-const layout = @import("ui/layout.zig");
+const options = @import("editor_options");
 const log = @import("panels/log_sink.zig");
 
 /// The editor keeps what the program logs for its Log panel, as well as writing it to stderr. The
@@ -15,6 +15,6 @@ pub const app_desc: application.Desc = .{
         .gpu = .{ .rendering = true, .presentation = true },
     },
     .windows = &.{
-        .{ .canvas = .main, .spec = .{ .title = layout.editor_name, .size = .{ .width = 1280, .height = 800 } } },
+        .{ .canvas = .main, .spec = .{ .title = options.name, .size = .{ .width = 1280, .height = 800 } } },
     },
 };

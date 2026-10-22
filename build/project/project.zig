@@ -16,7 +16,7 @@
 //!   `zig build install`, `-Dkind` choosing how it is installed;
 //! - the export — `zig build export`, the app packaged to ship (`-Dexport-kind`, `dist` on macOS,
 //!   where MoltenVK is bundled, `portable` elsewhere) under `--prefix`, the game compiled in;
-//! - the project's editor — `zig build editor` (`editor/build.zig`);
+//! - `zig build editor` — egg-9's editor (`editor/build.zig`), run on the project;
 //! - `zig build asset-reg -- …`, the registry tool on the project's registry;
 //! - `zig build game-library` — the game as a dynamic library, for an editor to load and reload as its
 //!   code changes (`application.library`); never what `run`, `install` or `export` ship.
@@ -173,7 +173,7 @@ pub fn add(b: *std.Build, options: Options) Added {
 
     // The editor, the same for every project, run on this one: its game and its library installed first,
     // where the editor reads them (`asset.Project.findInstalled`).
-    const editor = editor_build.add(b, engine.builder, registry, tools);
+    const editor = editor_build.add(b, engine.builder, tools);
     const editor_install = editor.install();
     b.getInstallStep().dependOn(editor_install);
     b.getInstallStep().dependOn(&library_install.step);

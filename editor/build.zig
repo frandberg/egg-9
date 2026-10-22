@@ -15,16 +15,18 @@ const asset_pipeline = @import("../build/assets/assets.zig");
 /// The editor's name: its window, its settings directory, its bundle.
 pub const name = "egg-9 Editor";
 
-/// The editor app, built with `b`, and its install (`-Deditor-kind` says how). Its own manifest is
-/// built from `registry_path`, `b`'s — whatever registry it is built beside: the editor serves the
-/// manifest of the project it opens instead (`Assets.openRoot`), so its own only has to exist.
-pub fn add(b: *std.Build, engine_builder: *std.Build, registry_path: []const u8, tools: asset_pipeline.Tools) App {
+/// The editor app, built with `b`, and its install (`-Deditor-kind` says how). Its own registry,
+/// `editor/assets/registry.json`, is empty: the editor serves the assets of the project it opens
+/// (`Assets.openRoot`), and its own manifest only has to exist.
+pub fn add(b: *std.Build, engine_builder: *std.Build, tools: asset_pipeline.Tools) App {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
     const engine = engineModule(engine_builder, "egg-9");
 
-    // What the editor runs builds with — egg-9's root, for New project, and the `zig` that built it, so a
-    // project's game library carries the editor's fingerprint — the editor's own, whatever it opens.
+    // Its name, and what it runs builds with — egg-9's root, for New project, and the `zig` that built
+    // it, so a project's game library carries the editor's fingerprint — the editor's own, whatever it
+    // opens.
     const editor_options = b.addOptions();
+    editor_options.addOption([:0]const u8, "name", name);
     editor_options.addOption([:0]const u8, "engine_root", engine_builder.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "zig_exe", b.allocator.dupeSentinel(u8, b.graph.zig_exe, 0) catch @panic("OOM"));
 
@@ -47,7 +49,7 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, registry_path: []const u8,
         .engine_builder = engine_builder,
         .installation_kind = installation_kind,
         .app_module = editor_module,
-        .assets = .{ .tools = tools, .registry_path = registry_path },
+        .assets = .{ .tools = tools, .registry_path = "editor/assets/registry.json", .registry_builder = engine_builder },
         .gfx_backend = .vulkan,
         .macos_info_plist = .{ .generated = .{ .bundle_identifier = "dev.egg9.editor", .bundle_name = name } },
     });
@@ -55,11 +57,11 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, registry_path: []const u8,
 
 /// The editor's unit tests, as a step: its logic that needs no window or device — viewport mappings,
 /// input routing, selection, history. A root of their own, since `root.zig` is a whole app, which a
-/// test binary cannot be. The options are what the editor is built with for a project; the tests
-/// need them to compile and read none, so they are fixed here and no project is involved.
+/// test binary cannot be. The options are fixed here: the tests need them to compile and read none.
 pub fn addTests(b: *std.Build) *std.Build.Step {
     const engine = engineModule(b, "egg-9");
     const options = b.addOptions();
+    options.addOption([:0]const u8, "name", name);
     inline for (.{ "engine_root", "zig_exe" }) |option| options.addOption([:0]const u8, option, "test-" ++ option);
     const imports = editorImports(b);
     const tests_module = b.createModule(.{

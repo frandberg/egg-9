@@ -1,10 +1,33 @@
-//! A settings file read and written whole: what the editor remembers is never worth stopping for, so a
-//! file that cannot be read or written is a warning, and the editor goes on without it.
+//! A settings file: where it is kept, and read and written whole. What the editor remembers is never
+//! worth stopping for, so a file that cannot be read or written is a warning, and the editor goes on
+//! without it.
+//!
+//! **One settings directory, named for the editor** (`editor_options.name`), whatever project is open:
+//! its settings, the projects opened last and ImGui's layout.
 
 const std = @import("std");
+const application = @import("application");
+const options = @import("editor_options");
+const Application = @import("../Application.zig");
 const Document = @import("../document/Document.zig");
 
 const log = std.log.scoped(.editor);
+
+/// `file_name` in the editor's settings directory, made if it is missing. `null`, with a warning, when
+/// there is no such directory: the editor then remembers nothing between runs rather than writing
+/// somewhere arbitrary, like its working directory. Caller owns the path.
+pub fn findPath(ctx: application.Context(Application.declaration), file_name: []const u8) ?[:0]u8 {
+    const dir = ctx.userConfigDir(ctx.allocator, options.name) catch |err| {
+        log.warn("no settings directory ({t}); nothing will be remembered between runs", .{err});
+        return null;
+    };
+    defer ctx.allocator.free(dir);
+    std.Io.Dir.cwd().createDirPath(ctx.io, dir) catch |err| {
+        log.warn("cannot create {s} ({t}); nothing will be remembered between runs", .{ dir, err });
+        return null;
+    };
+    return std.fs.path.joinZ(ctx.allocator, &.{ dir, file_name }) catch null;
+}
 
 /// The bytes at `path`, owned, or `null` when there are none to read: no file yet, silently, or one
 /// that cannot be read, with a warning.

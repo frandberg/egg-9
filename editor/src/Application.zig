@@ -40,6 +40,7 @@ const Commands = @import("ui/Commands.zig");
 const Palette = @import("ui/Palette.zig");
 const panels = @import("ui/panels.zig");
 const Settings = @import("settings/Settings.zig");
+const settings_file = @import("settings/file.zig");
 const Naming = @import("ui/Naming.zig");
 const ProjectDialog = @import("ui/ProjectDialog.zig");
 const welcome = @import("ui/welcome.zig");
@@ -161,7 +162,7 @@ pub const Confirm = union(enum) {
 pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     const ini_path = layout.findLayoutFile(ctx);
     errdefer if (ini_path) |path| ctx.allocator.free(path);
-    var settings = Settings.load(ctx.allocator, ctx.io, layout.findSettingsPath(ctx, "editor-settings.json"));
+    var settings = Settings.load(ctx.allocator, ctx.io, settings_file.findPath(ctx, "editor-settings.json"));
     errdefer settings.deinit(ctx.allocator);
 
     // The only thing drawing to the canvas, so it clears it; the scene is an image in a window.
@@ -196,7 +197,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
         .owned = undefined,
         .document = undefined,
         .view = undefined,
-        .recent_projects = .load(ctx.allocator, ctx.io, layout.findSharedSettingsPath(ctx, "projects.json")),
+        .recent_projects = .load(ctx.allocator, ctx.io, settings_file.findPath(ctx, "projects.json")),
     };
     errdefer self.recent_projects.deinit(ctx.allocator);
     // The view is the editor's, whatever is open: it reads the document's tile edits only while a

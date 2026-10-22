@@ -71,15 +71,16 @@ the ImGui integration's rules.
   `editor` step running it on that project's directory. **It is built through the engine's builder** —
   the editor's sources, fonts and the engine's modules reached through the builder that ran egg-9's
   `build()`, never the caller's `b` — so the same call builds it anywhere.
-- **What the build tells the editor** (`editor_options`) is the editor's own alone: egg-9's root, where
-  New project runs the generator, and the `zig` that built it, which every build of a project runs,
+- **What the build tells the editor** (`editor_options`) is the editor's own alone: its name, egg-9's
+  root, where New project runs the generator, and the `zig` that built it, which every build of a project runs,
   so the game library it builds carries the editor's fingerprint. Nothing of a project.
-- **Its own manifest is whatever registry it is built beside** — egg-9's empty one at the root
-  (`editor/assets/registry.json`), a project's own in a project — and is only read at startup: the
-  editor serves the manifest of the project it opens (`Assets.openRoot`) from then on. Every app has a
-  manifest; the editor's needs only to exist.
-- **"egg-9 Editor"**: its window, its settings directory (the layout, the panels, the recent scenes) and
-  its bundle, whatever it has open. The executable is `Editor`.
+- **Its own manifest is built from its own empty registry** (`editor/assets/registry.json`), wherever
+  it is built (`build/CLAUDE.md`), and is only read at startup: the editor serves the manifest of the
+  project it opens (`Assets.openRoot`) from then on. Every app has a manifest; the editor's needs only
+  to exist.
+- **"egg-9 Editor"** (`editor/build.zig`'s `name`, passed as `editor_options.name`): its window, its
+  one settings directory (the layout, the panels, the recent scenes and projects) and its bundle,
+  whatever it has open. The executable is `Editor`.
 - **It imports three modules the engine facade does not re-export**: `asset`, for the registry the
   index reads and a project's `project.zon`; `utils`, for the leaf tests that carry an edit across a
   selection; and `registry_ops`, the registry's one write path.
@@ -128,8 +129,8 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
 - **A project is a directory with a `build.zig` and a `project.zon`** (`Project.isProject`), asked
   once wherever a directory is offered — the command line, the recent list, Open project — and by
   `Project.read`.
-- **The projects opened last** are kept in `egg-9/projects.json` in the user's settings directory
-  (`settings/RecentProjects.zig`, `layout.findSharedSettingsPath`); a project is remembered when it is
+- **The projects opened last** are kept in `projects.json` in the editor's settings directory
+  (`settings/RecentProjects.zig`, `settings/file.zig`'s `findPath`); a project is remembered when it is
   opened. The scene a project reopens on is the newest recent scene inside its directory. The recent
   list's rule — first, once, the oldest dropped — is written once (`settings/Recent.zig`), for recent
   scenes too.

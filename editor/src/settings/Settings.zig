@@ -1,6 +1,6 @@
 //! What the editor remembers between runs beside its window layout, which ImGui keeps itself: which
 //! panels are closed, and the scenes opened last. Kept as JSON in the editor's settings directory
-//! (`layout.findSettingsPath`), read once and written whenever it changes, so a crash loses nothing
+//! (`file.findPath`), read once and written whenever it changes, so a crash loses nothing
 //! chosen before it.
 //!
 //! **Closed panels are listed, not open ones**, by title: a panel added later is open the first time,

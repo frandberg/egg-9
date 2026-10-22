@@ -1,6 +1,6 @@
 //! The projects opened last: what File → Recent projects and the welcome list, and what the editor
-//! opens on when it is named none. Kept as JSON in a settings directory of its own
-//! (`layout.findSharedSettingsPath`), read once and written whenever a project is opened.
+//! opens on when it is named none. Kept as JSON in the editor's settings directory
+//! (`file.findPath`), read once and written whenever a project is opened.
 
 const std = @import("std");
 const Recent = @import("Recent.zig");

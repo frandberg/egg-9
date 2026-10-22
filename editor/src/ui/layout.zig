@@ -14,6 +14,7 @@ const application = @import("application");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
 const panels = @import("panels.zig");
+const settings_file = @import("../settings/file.zig");
 const ig = imgui.ig;
 
 const log = std.log.scoped(.editor);
@@ -22,36 +23,7 @@ const log = std.log.scoped(.editor);
 /// other windows saved is never read back.
 pub fn findLayoutFile(ctx: application.Context(Application.declaration)) ?[:0]u8 {
     var name: [64]u8 = undefined;
-    return findSettingsPath(ctx, std.fmt.bufPrint(&name, "editor-layout-{x:0>8}.ini", .{panels.layout_version}) catch unreachable);
-}
-
-/// `file_name` in the editor's settings directory, made if it is missing. `null`, with a warning, when
-/// there is no such directory: the editor then remembers nothing between runs rather than writing
-/// somewhere arbitrary, like its working directory. Caller owns the path.
-pub fn findSettingsPath(ctx: application.Context(Application.declaration), file_name: []const u8) ?[:0]u8 {
-    return findPathIn(ctx, editor_name, file_name);
-}
-
-/// The editor's name: its window's title and its settings directory, whatever project it has open.
-pub const editor_name = "egg-9 Editor";
-
-/// `file_name` in the settings directory every project's editor shares — what is not one project's,
-/// as the projects opened last. As `findSettingsPath`.
-pub fn findSharedSettingsPath(ctx: application.Context(Application.declaration), file_name: []const u8) ?[:0]u8 {
-    return findPathIn(ctx, "egg-9", file_name);
-}
-
-fn findPathIn(ctx: application.Context(Application.declaration), app: []const u8, file_name: []const u8) ?[:0]u8 {
-    const dir = ctx.userConfigDir(ctx.allocator, app) catch |err| {
-        log.warn("no settings directory ({t}); nothing will be remembered between runs", .{err});
-        return null;
-    };
-    defer ctx.allocator.free(dir);
-    std.Io.Dir.cwd().createDirPath(ctx.io, dir) catch |err| {
-        log.warn("cannot create {s} ({t}); nothing will be remembered between runs", .{ dir, err });
-        return null;
-    };
-    return std.fmt.allocPrintSentinel(ctx.allocator, "{s}/{s}", .{ dir, file_name }, 0) catch null;
+    return settings_file.findPath(ctx, std.fmt.bufPrint(&name, "editor-layout-{x:0>8}.ini", .{panels.layout_version}) catch unreachable);
 }
 
 /// The dockspace's id, fixed so the layout can be built before the dockspace is submitted each frame.

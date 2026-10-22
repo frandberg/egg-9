@@ -43,8 +43,8 @@ pub fn build(b: *std.Build) void {
     test_step.dependOn(editor_build.addTests(b));
 
     // The editor, for no project: it opens the one named on its command line, else the one opened
-    // last, else its welcome. Its own manifest is empty (`editor/assets/registry.json`).
-    const editor = editor_build.add(b, b, "editor/assets/registry.json", .{
+    // last, else its welcome.
+    const editor = editor_build.add(b, b, .{
         .shader_compiler = engine_modules.shader_compiler,
         .asset_registry = engine_modules.asset_registry,
         .asset_baker = engine_modules.asset_baker,

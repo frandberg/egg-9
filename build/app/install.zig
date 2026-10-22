@@ -64,6 +64,9 @@ pub const AssetInfo = struct {
     /// The only asset path an app declares: every `source_path` in it is relative to its directory,
     /// so that directory is the asset source tree.
     registry_path: []const u8,
+    /// The builder `registry_path` is in, when it is not the app's own: an app a package builds into
+    /// another's graph, whose registry is the package's (the editor's, in a project).
+    registry_builder: ?*std.Build = null,
 };
 
 pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
@@ -329,7 +332,7 @@ fn createAssetArtifacts(info: InstallInfo) std.Build.LazyPath {
     // path, so shaders are always built for the binary's mode.
     const optimize = info.exe.root_module.optimize orelse .debug;
     return assets.createArtifacts(
-        info.b,
+        info.assets.registry_builder orelse info.b,
         info.assets.tools.shader_compiler,
         info.assets.tools.asset_baker,
         info.assets.registry_path,
@@ -353,7 +356,7 @@ fn installAssetManifest(
     artifact_root: ?std.Build.LazyPath,
 ) void {
     const manifest = assets.createManifest(
-        b,
+        asset_info.registry_builder orelse b,
         asset_info.tools.asset_registry,
         asset_info.registry_path,
         artifact_root,
