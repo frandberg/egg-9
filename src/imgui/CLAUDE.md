@@ -111,11 +111,15 @@ any app may import it.
     `entities.Transform` and `physics.BodyDesc`. Not reflection, because it shows the rotation in
     radians, the shape as a union with a zero-sized payload on every switch, and a full mask as
     4294967295. Switching a body's shape keeps its size (a circle becomes the box around it).
-  - **A colour is edited as the four linear floats it holds, unclamped above 1** (`editColor`): what
-    the scene file stores, and what lets a tint or a light be brighter than white — an emissive
-    sprite reaching the bloom's threshold. Not ImGui's default bytes, which clamp to 0..1 and show 255
-    for 1.0, so an HDR value could not be typed or kept. ImGui's swatch treats the values as display
-    colours, so it shows a linear colour darker than it renders, and clamped.
+  - **A colour is edited as a colour and an intensity** (`editColor`): the colour in 0..1, picked
+    and shown as sRGB display values, and an intensity in stops under it, each doubling the colour;
+    stored as their product, the linear floats the scene file holds, so a tint or a light can be
+    brighter than white and reach the bloom's threshold. Not ImGui's HDR flag on the linear floats,
+    because its picker's square sets brightness within 0..1, so picking undoes the intensity, and
+    its swatch shows linear values as display colours, darker than they render and clamped. A colour
+    splits with its brightest channel at 1; the intensity being edited is kept in ImGui's state
+    storage while the colour is the one it made, or a darker pick reads back as less intensity and
+    a drag in the square collapses it.
   - **Collision layers are hex, by their type, `physics.Layers`** — wherever one is, in the body
     panel or by reflection in any component.
   - **An override can draw some of a value's fields and hand the rest back** (`editOtherFields`,

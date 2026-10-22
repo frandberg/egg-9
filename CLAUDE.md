@@ -70,7 +70,8 @@ At the root:
     its page and its normal map), and the
     engine's `AssetSet`, scene loading and drawn bounds against the real manager;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
-    mapping, viewports' mapping, drag payloads, the gizmo's matrices;
+    mapping, viewports' mapping, drag payloads, the gizmo's matrices, a colour split into a picker's
+    sRGB colour and its intensity in stops and joined back;
   - **the editor** (`editor/src/tests.zig`): selection, history, the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
     written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its definitions under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,

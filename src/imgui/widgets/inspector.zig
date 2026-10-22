@@ -472,12 +472,65 @@ fn lighter(colour: ig.Vec4, amount: f32) ig.Vec4 {
     return .{ .x = @min(1, colour.x + amount), .y = @min(1, colour.y + amount), .z = @min(1, colour.z + amount), .w = colour.w };
 }
 
-/// R, G, B and A, with an alpha bar in the picker and a checkerboard behind the half that shows it.
-/// A colour as the four linear floats it holds — what a scene file stores — unclamped above 1, so a
-/// tint or a light can be brighter than white and an emissive sprite reach the bloom's threshold. The
-/// swatch shows it clamped, and as display values: a linear colour looks darker there than it renders.
+/// A colour as an ordinary colour and an intensity beside it: the colour in 0..1, picked and shown as
+/// it looks (sRGB), with an alpha bar and a checkerboard behind the half that shows it; the intensity
+/// in stops, each doubling the colour, so a tint or a light can be brighter than white and an emissive
+/// sprite reach the bloom's threshold. What is stored is their product, the linear floats a scene
+/// file holds; alpha is not scaled.
 fn editColor(value: *math.Color) bool {
-    return ig.colorEdit4("##colour", @ptrCast(value), .{ .alpha_bar = true, .alpha_preview_half = true, .float = true, .hdr = true });
+    // The intensity being edited is kept while the colour is the one it made: a colour alone splits
+    // with its brightest channel at 1, and a darker pick would otherwise be read back as less intensity.
+    const storage = ig.getStateStorage().?;
+    const kept_stops = ig.getID("##kept_stops");
+    const kept_peak = ig.getID("##kept_peak");
+    var stops = if (storage.getFloat(kept_peak, -1) == peakOf(value.*)) storage.getFloat(kept_stops, 0) else findStops(value.*);
+
+    // The width the caller set is the colour's; the intensity, on the line under it, fills the same.
+    const width = ig.calcItemWidth();
+    var display = toDisplay(value.*, stops);
+    var changed = false;
+    if (ig.colorEdit4("##colour", &display, .{ .alpha_bar = true, .alpha_preview_half = true, .float = true })) {
+        value.* = fromDisplay(display, stops);
+        changed = true;
+    }
+    ig.setNextItemWidth(width);
+    const before = stops;
+    if (ig.dragFloatEx("##stops", &stops, 0.05, 0, max_stops, "%.2f stops", .{ .clamp_on_input = true })) {
+        const scale = std.math.exp2(stops - before);
+        value.* = .{ .r = value.r * scale, .g = value.g * scale, .b = value.b * scale, .a = value.a };
+        changed = true;
+    }
+    ig.setItemTooltip("Intensity: each stop doubles the colour, past white for bloom");
+    if (changed) {
+        storage.setFloat(kept_stops, stops);
+        storage.setFloat(kept_peak, peakOf(value.*));
+    }
+    return changed;
+}
+
+/// The most stops a colour's intensity is given: 2^16, about the largest half float.
+const max_stops = 16;
+
+fn peakOf(colour: math.Color) f32 {
+    return @max(colour.r, colour.g, colour.b);
+}
+
+/// The fewest stops that bring a colour's brightest channel to 1 or below.
+fn findStops(colour: math.Color) f32 {
+    const peak = peakOf(colour);
+    return if (peak > 1) @min(std.math.log2(peak), max_stops) else 0;
+}
+
+/// A linear colour, divided by its intensity, as the sRGB values a colour picker shows.
+fn toDisplay(colour: math.Color, stops: f32) [4]f32 {
+    const scale = std.math.exp2(-stops);
+    return .{ math.linearToSrgb(colour.r * scale), math.linearToSrgb(colour.g * scale), math.linearToSrgb(colour.b * scale), colour.a };
+}
+
+/// A picker's sRGB values, at an intensity, as the linear colour they are: `toDisplay`'s inverse.
+fn fromDisplay(display: [4]f32, stops: f32) math.Color {
+    const scale = std.math.exp2(stops);
+    return .{ .r = math.srgbToLinear(display[0]) * scale, .g = math.srgbToLinear(display[1]) * scale, .b = math.srgbToLinear(display[2]) * scale, .a = display[3] };
 }
 
 fn editEnum(comptime T: type, value: *T) bool {
@@ -561,12 +614,33 @@ test "vectors are recognised by type, and their components are consecutive" {
 
 test "a colour is a `Color`, not a four-vector with a colour's name" {
     // A `Vec4f` stays a vector whatever its field is called, and a struct shaped like a colour is not
-    // one. The picker is handed a `Color` as the `[4]f32` it takes, so the layout is pinned too.
+    // one.
     try std.testing.expectEqual(Special.color, comptime classify(math.Color));
     try std.testing.expectEqual(Special.vector, comptime classify(math.Vec4f));
     try std.testing.expectEqual(Special.none, comptime classify(struct { r: f32, g: f32, b: f32, a: f32 }));
-    try std.testing.expectEqual(@as(usize, 16), @sizeOf(math.Color));
-    try std.testing.expectEqual(@as(usize, 12), @offsetOf(math.Color, "a"));
+}
+
+test "a colour brighter than white splits into a picker's colour and the stops that bring it there" {
+    // (4, 2, 1) is two stops above (1, 0.5, 0.25): its brightest channel shows as white, the rest as
+    // their sRGB encodes (0.5 encodes as 188 of 255), and alpha untouched.
+    const bright: math.Color = .{ .r = 4, .g = 2, .b = 1, .a = 0.75 };
+    try std.testing.expectApproxEqAbs(@as(f32, 2), findStops(bright), 1e-6);
+    const display = toDisplay(bright, findStops(bright));
+    try std.testing.expectApproxEqAbs(@as(f32, 1), display[0], 1e-6);
+    try std.testing.expectEqual(@as(f32, 188), @round(display[1] * 255));
+    try std.testing.expectEqual(@as(f32, 0.75), display[3]);
+    // And joined back, the same linear floats.
+    const back = fromDisplay(display, findStops(bright));
+    inline for (.{ "r", "g", "b", "a" }) |channel| try std.testing.expectApproxEqAbs(@field(bright, channel), @field(back, channel), 1e-4);
+}
+
+test "a colour within white has no intensity, and is shown as its own sRGB encode" {
+    // Stops of 0 for anything up to 1, so an ordinary colour is never divided; and the display is the
+    // encode, not the linear value, so mid-grey (0.214 linear) shows as half.
+    try std.testing.expectEqual(@as(f32, 0), findStops(.{ .r = 1, .g = 0.5, .b = 0, .a = 1 }));
+    try std.testing.expectEqual(@as(f32, 0), findStops(.black));
+    const grey = toDisplay(.{ .r = 0.214, .g = 0.214, .b = 0.214, .a = 1 }, 0);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), grey[0], 1e-3);
 }
 
 test "a field name reads as a label" {
