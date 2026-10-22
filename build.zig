@@ -186,7 +186,11 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.
     // Without a device they skip with a printed reason rather than fail — see `src/vulkan/tests/harness.zig`.
     const gpu_step = b.step("test-gpu", "Run Vulkan backend tests against a real headless device (needs VULKAN_SDK on macOS)");
-    gpu_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.vulkan })).step);
+    const gpu_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.vulkan }));
+    // Always run: the device, its driver and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot see,
+    // so a cached "passed" may be another queue's.
+    gpu_run.has_side_effects = true;
+    gpu_step.dependOn(&gpu_run.step);
 
     // Not folded into `test-gpu`: the golden test is a different root (the engine sits above
     // `vulkan`, which cannot import it), and it reads and writes reference images on disk.
