@@ -274,10 +274,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            // A dynamic buffer is one allocation per frame slot, and up to `frames` submissions may
-            // still be reading them. There is no deferred-destruction queue, so this is the same blunt
-            // instrument `destroyOffscreenTarget` and `destroySurface` use, for the same reason: buffers
-            // are destroyed on teardown and when a renderer outgrows one, never per frame.
+            // Up to `frames` submissions may still read it.
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying buffer: {}", .{err});
             };
@@ -434,13 +431,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            // The same blunt instrument `destroyBuffer`, `destroyOffscreenTarget` and `destroySurface`
-            // use, and for the same reason: there is no deferred-destruction queue, and a texture may be
-            // named by an in-flight frame's bindless descriptor or be the destination of a copy that has
-            // been submitted but not finished. The refusal above covers only an *open* write and the
-            // backend's `hasPendingBatch` only an *unsubmitted* batch; neither covers either of those.
-            // Affordable because every caller is teardown, a load error path or `unload` — never a
-            // frame. Eviction is what breaks that (`src/vulkan/CLAUDE.md`).
+            // An in-flight frame may sample it, or a submitted copy still write it (`src/vulkan/CLAUDE.md`).
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying texture: {}", .{err});
             };
@@ -534,9 +525,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            // Vulkan requires every submitted command that refers to a sampler to have completed
-            // before it is destroyed (`VUID-vkDestroySampler-sampler-01082`): the bindless set that
-            // holds it is read by in-flight frames. See `destroyPipeline`.
+            // In-flight frames read the table holding it (`VUID-vkDestroySampler-sampler-01082`).
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying sampler: {}", .{err});
             };
@@ -583,9 +572,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            // Destroying a pool frees its sets, and Vulkan requires every submitted command that refers
-            // to one of them to have completed first (`VUID-vkDestroyDescriptorPool-descriptorPool-00303`).
-            // See `destroyPipeline`.
+            // Its sets may be bound by a submitted frame (`VUID-vkDestroyDescriptorPool-descriptorPool-00303`).
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying shader data set pool: {}", .{err});
             };
@@ -761,9 +748,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            // Its images may still be in flight, and there is no deferred-destruction queue. Same blunt
-            // instrument `destroySurface` uses for swapchain images, and for the same reason: this happens
-            // on resize and teardown, not per frame.
+            // Its images may still be in flight.
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying offscreen target: {}", .{err});
             };
@@ -983,11 +968,8 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
 
-            // **This waits.** Nothing reads through a *layout* after recording, but a pipeline is
-            // different: Vulkan requires every submitted command that refers to it to have completed
-            // (`VUID-vkDestroyPipeline-pipeline-00765`), and on MoltenVK destroying one under a pending
-            // frame loses the device ("Invalid Resource"). The same blunt instrument as
-            // `destroyTexture`, for the same reason: there is no deferred-destruction queue.
+            // A submitted frame may still name it (`VUID-vkDestroyPipeline-pipeline-00765`); on MoltenVK
+            // destroying one under a pending frame loses the device.
             self.core_handles.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before destroying pipeline: {}", .{err});
             };

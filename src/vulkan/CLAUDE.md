@@ -15,8 +15,8 @@ The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root
   engine's interface module as `core`), `Queue` (queue families — chosen by
   `TransferQueuePreference` — queues, timelines and tickets), and `Wsi` (what a window system hands
   the device to present).
-- **`recording/`** — the frame side: `RenderContext`, `FrameContext`, `RenderPass`, and the per-frame
-  `CommandPool` only they use.
+- **`recording/`** — the frame side: `RenderContext`, `FrameContext`, `RenderPass`, and the
+  `PerFrameCommandPool` only they use.
 - **`transfer/`** — the upload side, apart from frames: `TransferContext`.
 - **`resources/`** — what the resource manager creates and tracks, the global tables, and `format`,
   the core ↔ Vulkan conversions: each Vulkan format question, such as an image's aspects, is

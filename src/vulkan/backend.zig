@@ -33,9 +33,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         @compileError("Vulkan presentation requires rendering to be enabled. Set config.gpu.rendering = true.");
     }
     const cfg = gpu_config.backend.vulkan;
-    // The depth multiplies real resources — `n` command pools, `n` images per offscreen target, `n`
-    // whole allocations per dynamic buffer — so the bound stops a typo costing GPU memory. Depths
-    // above 4 are already pathological for input latency.
+    // Every slot is real GPU memory (`src/vulkan/CLAUDE.md`, frame pacing).
     if (cfg.max_frames_in_flight < 1 or cfg.max_frames_in_flight > 8) {
         @compileError("VulkanConfig.max_frames_in_flight must be between 1 and 8.");
     }
@@ -163,15 +161,8 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
                 try self.resource_manager.collectSwapchainSync(arena, &wait_binary, &signal_binary);
             }
 
-            // Uploads are gated per-resource: a frame only ever references resources whose transfers
-            // have already completed. But "already completed" is not by itself a dependency the
-            // device knows about — a semaphore signal makes writes available, and only a matching
-            // wait makes them visible to another queue. So the frame waits on the transfer
-            // timeline's completed value.
-            //
-            // It costs nothing: that value is signalled before the wait is even submitted, so the
-            // wait is satisfied immediately. This is the correctness half of the residency gate,
-            // not a scheduling dependency — do not remove it.
+            // A wait on what the transfer queue has already completed: free, and what makes its writes
+            // visible to this queue — do not remove it (`src/vulkan/CLAUDE.md`, uploads).
             const transfer_queue = self.core.transferQueue();
             const completed = try transfer_queue.completedValue(self.core.device);
             var wait_timeline: [1]Queue.TimelineWait = undefined;
@@ -278,7 +269,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.upload_lock.unlock();
         }
 
-        //############ Context interface ################################################3
+        //############ Context interface ##########################################################################
 
         fn limits(ctx: *anyopaque) Gpu.Limits {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));

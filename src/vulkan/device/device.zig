@@ -72,10 +72,8 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
     return struct {
         gpa: std.mem.Allocator,
         vk_allocator: ?*const vk.AllocationCallbacks,
-        /// Heap-allocated, not inline: `instance`/`device` are proxies holding a pointer to their
-        /// dispatch table, and this struct is returned by value and copied into `VulkanBackend` and
-        /// on into whatever holds that. An inline table would leave the proxies pointing at a dead
-        /// stack slot — which Debug survives on stale memory and Release does not.
+        // Heap-allocated: the proxies point at their tables, and this struct is copied by value
+        // (`src/vulkan/CLAUDE.md`).
         vki: *vk.InstanceWrapper,
         vkd: *vk.DeviceWrapper,
         instance: Instance,
@@ -98,13 +96,8 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             if (gpu_config.presentation and wsi == null) {
                 return error.PresentationRequiresWindowSystemIntegration;
             }
-            // Scratch for device enumeration and creation, all released when this returns. Nothing
-            // allocated from it escapes — `PhysicalDeviceInfo` is value types only.
-            //
-            // Not a fixed buffer: `vk.ExtensionProperties` is 260 bytes and a real driver reports
-            // 200+ device extensions, so one device's list runs to ~50 KB, and `scorePhysicalDevice`
-            // builds one per candidate. A `FixedBufferAllocator` reclaims only its latest allocation,
-            // so those lists would accumulate. MoltenVK's much shorter list hides this on macOS.
+            // Scratch for device enumeration and creation, released when this returns. An arena, not a
+            // fixed buffer: a real driver's extension list alone runs to ~50 KB per candidate.
             var arena_state = std.heap.ArenaAllocator.init(gpa);
             defer arena_state.deinit();
             const allocator = arena_state.allocator();

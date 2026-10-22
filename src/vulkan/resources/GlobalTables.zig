@@ -1,5 +1,5 @@
 //! The device's bindless tables: one sampler array and one texture array, in one descriptor set that
-//! lives as long as the device and sits at set 0 of every pipeline layout that asks for it.
+//! lives as long as the device and sits at set 0 of every pipeline layout.
 //!
 //! A texture gets one index when it is created and keeps it until it is destroyed, and anything may
 //! sample it by that number; a sampler likewise. Nothing above the backend sees the layout, the pool

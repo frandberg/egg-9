@@ -190,7 +190,7 @@ automated coverage; those are verified by building and smoke-testing the platfor
 
 The rules that come with it:
 
-- **Don't fake `Gpu.Context` or `CommandBuffer`.** They are 40 and 16 non-optional vtable
+- **Don't fake `Gpu.Context` or `CommandBuffer`.** They are 39 and 16 non-optional vtable
   entries, so a fake is a compile error after every interface change; a fake must mint and keep
   handles the way the backend does before a second call means anything; and the subtle parts — which `destroy*` calls stall, which writes need a frame slot — are
   invisible to a fake by construction. A fake verifies agreement with the fake. The real device is

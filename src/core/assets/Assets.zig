@@ -124,7 +124,8 @@ pub fn loadFont(self: Assets, handle: asset.FontHandle) !void {
 }
 
 /// The loaded font, or `null` until its page is resident. Never loads, never fails. Borrows the
-/// manager's layout, valid until the font is unloaded — resolve it per use, as an atlas.
+/// manager's layout, valid until the font is unloaded or reloaded (`revision`) — resolve it per use,
+/// as an atlas.
 pub fn font(self: Assets, handle: asset.FontHandle) ?Font {
     return self.vtab.font(self.ctx, handle);
 }
@@ -134,8 +135,9 @@ pub fn loadShader(self: Assets, handle: ShaderHandle) !void {
     return self.vtab.loadShader(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
-/// The GPU texture for a loaded asset, or `null` if it isn't loaded. Never loads, never
-/// fails — safe to call every frame.
+/// The loaded texture, or `null` until it is resident — not loaded, or its copy not finished. Never
+/// loads, never fails — safe to call every frame. Valid until the texture is unloaded or reloaded
+/// (`revision`).
 pub fn texture(self: Assets, handle: TextureHandle) ?Texture {
     return self.vtab.texture(self.ctx, handle);
 }

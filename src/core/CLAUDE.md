@@ -47,7 +47,7 @@ Key pieces:
     commands name them, and on MoltenVK destroying a pipeline under a pending frame loses the device.
     Layouts are consumed at recording, so `destroyPipelineLayout`/`destroyShaderDataLayout` do not
     wait. Every caller destroys at load and teardown boundaries; evicting per frame needs a
-    deferred-destruction queue keyed on frame completion instead (root `CLAUDE.md`, Next).
+    deferred-destruction queue keyed on frame completion instead (`README.md`, Roadmap).
   - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
     pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
     right one, so two frames never write the same image. `Desc.format` decides depth vs colour — and
@@ -286,7 +286,7 @@ Key pieces:
     (`src/application/CLAUDE.md`). The runtime implements it over a window and its surface
     (`src/runtime/presentation/CanvasWindow.zig`); a host showing an app inside its own UI implements
     it over a panel. That is a second real implementation, as the editor's `Assets` overlay is, not
-    the test fake `Gpu.Context` must never have — and six entries, not forty. **Each entry takes only
+    the test fake `Gpu.Context` must never have — and six entries, not thirty-nine. **Each entry takes only
     its context**, which is the canvas: a window handle beside it would be ignored by a host with a
     context per canvas and looked up by one with a single context for every window. `imgui.Gui` draws
     on one, so the UI works on whatever it is handed.

@@ -279,6 +279,39 @@ pub const Format = union(enum) {
         /// `OffscreenTarget.readbackSize` both ask it.
         pub fn texelSize(format: Color) ?usize {
             return switch (format) {
+                .r4g4_unorm_pack8, .a8_unorm_khr => 1,
+                .r4g4b4a4_unorm_pack16,
+                .b4g4r4a4_unorm_pack16,
+                .a4r4g4b4_unorm_pack16,
+                .a4b4g4r4_unorm_pack16,
+                .r5g6b5_unorm_pack16,
+                .b5g6r5_unorm_pack16,
+                .r5g5b5a1_unorm_pack16,
+                .b5g5r5a1_unorm_pack16,
+                .a1r5g5b5_unorm_pack16,
+                .a1b5g5r5_unorm_pack16_khr,
+                .r10x6_unorm_pack16,
+                .r12x4_unorm_pack16,
+                => 2,
+                .a2r10g10b10_unorm_pack32,
+                .a2r10g10b10_snorm_pack32,
+                .a2r10g10b10_uscaled_pack32,
+                .a2r10g10b10_sscaled_pack32,
+                .a2r10g10b10_uint_pack32,
+                .a2r10g10b10_sint_pack32,
+                .a2b10g10r10_unorm_pack32,
+                .a2b10g10r10_snorm_pack32,
+                .a2b10g10r10_uscaled_pack32,
+                .a2b10g10r10_sscaled_pack32,
+                .a2b10g10r10_uint_pack32,
+                .a2b10g10r10_sint_pack32,
+                .b10g11r11_ufloat_pack32,
+                .e5b9g9r9_ufloat_pack32,
+                .r10x6g10x6_unorm_2pack16,
+                .r12x4g12x4_unorm_2pack16,
+                .r16g16_sfixed5_nv,
+                => 4,
+                .r10x6g10x6b10x6a10x6_unorm_4pack16, .r12x4g12x4b12x4a12x4_unorm_4pack16 => 8,
                 .r8_unorm, .r8_snorm, .r8_uscaled, .r8_sscaled, .r8_uint, .r8_sint, .r8_srgb => 1,
                 .r8g8_unorm, .r8g8_snorm, .r8g8_uscaled, .r8g8_sscaled, .r8g8_uint, .r8g8_sint, .r8g8_srgb => 2,
                 .r8g8b8_unorm,
@@ -326,6 +359,12 @@ pub const Format = union(enum) {
                 .r32g32_uint, .r32g32_sint, .r32g32_sfloat => 8,
                 .r32g32b32_uint, .r32g32b32_sint, .r32g32b32_sfloat => 12,
                 .r32g32b32a32_uint, .r32g32b32a32_sint, .r32g32b32a32_sfloat => 16,
+                .r64_uint, .r64_sint, .r64_sfloat => 8,
+                .r64g64_uint, .r64g64_sint, .r64g64_sfloat => 16,
+                .r64g64b64_uint, .r64g64b64_sint, .r64g64b64_sfloat => 24,
+                .r64g64b64a64_uint, .r64g64b64a64_sint, .r64g64b64a64_sfloat => 32,
+                // Block-compressed, subsampled (`_422`) and multi-planar formats: a texel is not a
+                // whole number of bytes on its own.
                 else => null,
             };
         }
@@ -360,7 +399,7 @@ test "sRGB formats are recognised wherever the segment falls in the name" {
 
     try std.testing.expect(!Format.Color.b8g8r8a8_unorm.isSrgb());
     try std.testing.expect(!Format.Color.r16g16b16a16_sfloat.isSrgb());
-    // `srgb` must match as a whole segment: this is the engine's own scene format and is linear.
+    // The linear twin of a format that is sRGB: a test answering `true` for every format fails here.
     try std.testing.expect(!Format.Color.r8g8b8a8_unorm.isSrgb());
 }
 
@@ -370,4 +409,17 @@ test "a texel's size is its channels' bytes, and a compressed format has none" {
     try std.testing.expectEqual(@as(?usize, 8), Format.Color.r16g16b16a16_sfloat.texelSize());
     try std.testing.expectEqual(@as(?usize, 12), Format.Color.r32g32b32_sfloat.texelSize());
     try std.testing.expectEqual(@as(?usize, null), Format.Color.bc1_rgba_srgb_block.texelSize());
+}
+
+test "a packed format's texel is its pack's bytes" {
+    try std.testing.expectEqual(@as(?usize, 1), Format.Color.r4g4_unorm_pack8.texelSize());
+    try std.testing.expectEqual(@as(?usize, 2), Format.Color.r5g6b5_unorm_pack16.texelSize());
+    try std.testing.expectEqual(@as(?usize, 2), Format.Color.a1b5g5r5_unorm_pack16_khr.texelSize());
+    try std.testing.expectEqual(@as(?usize, 4), Format.Color.a2b10g10r10_unorm_pack32.texelSize());
+    try std.testing.expectEqual(@as(?usize, 4), Format.Color.b10g11r11_ufloat_pack32.texelSize());
+    try std.testing.expectEqual(@as(?usize, 8), Format.Color.r12x4g12x4b12x4a12x4_unorm_4pack16.texelSize());
+    try std.testing.expectEqual(@as(?usize, 32), Format.Color.r64g64b64a64_sfloat.texelSize());
+    // Two texels share a block, and a planar format's texel spans planes: neither has a size.
+    try std.testing.expectEqual(@as(?usize, null), Format.Color.g8b8g8r8_422_unorm.texelSize());
+    try std.testing.expectEqual(@as(?usize, null), Format.Color.g8_b8r8_2plane_420_unorm.texelSize());
 }
