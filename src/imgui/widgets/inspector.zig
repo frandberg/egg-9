@@ -473,8 +473,11 @@ fn lighter(colour: ig.Vec4, amount: f32) ig.Vec4 {
 }
 
 /// R, G, B and A, with an alpha bar in the picker and a checkerboard behind the half that shows it.
+/// A colour as the four linear floats it holds — what a scene file stores — unclamped above 1, so a
+/// tint or a light can be brighter than white and an emissive sprite reach the bloom's threshold. The
+/// swatch shows it clamped, and as display values: a linear colour looks darker there than it renders.
 fn editColor(value: *math.Color) bool {
-    return ig.colorEdit4("##colour", @ptrCast(value), .{ .alpha_bar = true, .alpha_preview_half = true });
+    return ig.colorEdit4("##colour", @ptrCast(value), .{ .alpha_bar = true, .alpha_preview_half = true, .float = true, .hdr = true });
 }
 
 fn editEnum(comptime T: type, value: *T) bool {
