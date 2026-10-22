@@ -82,6 +82,32 @@ pub fn rememberScene(self: *Settings, allocator: std.mem.Allocator, scene: []con
     try recent.remember(allocator, &self.recent_scenes, scene, recent_kept);
 }
 
+/// The recent scenes in `directory` or below it — a project's — most recent first.
+pub fn findScenesIn(self: *const Settings, directory: []const u8) ScenesIn {
+    return .{ .scenes = self.recent_scenes.items, .directory = directory };
+}
+
+pub const ScenesIn = struct {
+    scenes: []const [:0]u8,
+    directory: []const u8,
+    index: usize = 0,
+
+    pub fn next(self: *ScenesIn) ?[:0]const u8 {
+        while (self.index < self.scenes.len) {
+            const scene = self.scenes[self.index];
+            self.index += 1;
+            if (isInside(scene, self.directory)) return scene;
+        }
+        return null;
+    }
+};
+
+/// Whether `path` is in `directory` or below it.
+fn isInside(path: []const u8, directory: []const u8) bool {
+    if (!std.mem.startsWith(u8, path, directory)) return false;
+    return path.len > directory.len and std.fs.path.isSep(path[directory.len]);
+}
+
 /// Write it back, all or nothing; a failure is logged and forgotten — the editor works on.
 pub fn save(self: *const Settings, allocator: std.mem.Allocator, io: std.Io) void {
     const file_path = self.path orelse return;
@@ -154,4 +180,19 @@ test "a scene opened again goes first, once, and the oldest goes past what is ke
     try read.parse(allocator, out.written());
     try std.testing.expectEqualStrings("/s/5.json", read.recent_scenes.items[0]);
     try std.testing.expectEqualStrings("/s/9.json", read.recent_scenes.items[1]);
+}
+
+test "a project's recent scenes are the ones in its directory, most recent first" {
+    const allocator = std.testing.allocator;
+    var settings: Settings = .{ .path = null };
+    defer settings.deinit(allocator);
+    // Remembered oldest first: `/games/hop/b.json` is the most recent. `/games/hopper` is another
+    // project whose name begins with this one's.
+    for ([_][]const u8{ "/games/hop/scenes/a.json", "/games/hopper/scenes/c.json", "/elsewhere/d.json", "/games/hop/b.json" }) |scene| {
+        try settings.rememberScene(allocator, scene);
+    }
+    var found = settings.findScenesIn("/games/hop");
+    try std.testing.expectEqualStrings("/games/hop/b.json", found.next().?);
+    try std.testing.expectEqualStrings("/games/hop/scenes/a.json", found.next().?);
+    try std.testing.expectEqual(@as(?[:0]const u8, null), found.next());
 }

@@ -51,9 +51,12 @@ pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8)
     var candidates: std.ArrayList(Candidate) = .empty;
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file or entry.basename[0] == '.') continue;
-        if (named.contains(entry.path)) continue;
-        const kind = guessKind(entry.path) orelse continue;
-        try candidates.append(arena, .{ .source_path = try arena.dupeSentinel(u8, entry.path, 0), .kind = kind });
+        // As the registry spells a source path: `/` between directories, on Windows too.
+        const source_path = try arena.dupeSentinel(u8, entry.path, 0);
+        if (std.fs.path.sep != '/') std.mem.replaceScalar(u8, source_path, std.fs.path.sep, '/');
+        if (named.contains(source_path)) continue;
+        const kind = guessKind(source_path) orelse continue;
+        try candidates.append(arena, .{ .source_path = source_path, .kind = kind });
     }
     std.mem.sort(Candidate, candidates.items, {}, struct {
         fn lessThan(_: void, a: Candidate, b: Candidate) bool {
@@ -64,27 +67,34 @@ pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8)
     return found;
 }
 
-/// The files `entry` names: its source, and for an atlas its page and its normal map, which its layout
-/// and its metadata name relative to the layout.
+/// The files `entry` names, as source paths — `/` between directories: its source, and for an atlas
+/// its page and its normal map, which its layout and its metadata name relative to the layout.
 fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8, entry: asset.Registry.Entry, named: *std.StringHashMapUnmanaged(void)) !void {
     try named.put(arena, entry.source_path, {});
     switch (entry.metadata) {
         .atlas => |metadata| {
-            const beside = std.fs.path.dirname(entry.source_path) orelse "";
-            if (metadata.normal_map) |normal_map| try named.put(arena, try std.fs.path.join(arena, &.{ beside, normal_map }), {});
+            const beside = std.fs.path.dirnamePosix(entry.source_path) orelse "";
+            if (metadata.normal_map) |normal_map| try named.put(arena, try joinSource(arena, beside, normal_map), {});
             const layout_path = try std.fs.path.join(arena, &.{ directory, entry.source_path });
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, layout_path, arena, .limited(asset.max_source_bytes)) catch return;
             const layout = asset.AtlasLayout.parse(arena, bytes) catch return;
-            try named.put(arena, try std.fs.path.join(arena, &.{ beside, layout.meta.image }), {});
+            try named.put(arena, try joinSource(arena, beside, layout.meta.image), {});
         },
         else => {},
     }
 }
 
+/// `name` in the source directory `directory`, as the registry spells a source path.
+fn joinSource(arena: std.mem.Allocator, directory: []const u8, name: []const u8) ![]const u8 {
+    if (directory.len == 0) return name;
+    return std.fmt.allocPrint(arena, "{s}/{s}", .{ directory, name });
+}
+
 /// What a file looks like it is, by its extension and, for JSON, the directory each kind keeps to.
+/// `source_path` is spelled as the registry spells one, `/` between directories.
 pub fn guessKind(source_path: []const u8) ?asset.Kind {
     const extension = std.fs.path.extension(source_path);
-    const first = if (std.mem.indexOfScalar(u8, source_path, std.fs.path.sep)) |end| source_path[0..end] else "";
+    const first = if (std.mem.indexOfScalar(u8, source_path, '/')) |end| source_path[0..end] else "";
     const is = struct {
         fn any(text: []const u8, options: []const []const u8) bool {
             for (options) |option| if (std.ascii.eqlIgnoreCase(text, option)) return true;

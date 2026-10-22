@@ -60,8 +60,8 @@ pub fn menuBar(self: *Application) !void {
     }
 }
 
-/// File → Open scene, every scene the registry lists, and File → Recent, the ones opened last. Off
-/// while the game plays.
+/// File → Open scene, every scene the registry lists, and File → Recent, the project's scenes opened
+/// last but the one open. Off while the game plays.
 fn sceneMenus(self: *Application) !void {
     const playing = self.play.playing();
     if (ig.beginMenuEx(icons.scene ++ "  Open scene", !playing)) {
@@ -76,10 +76,17 @@ fn sceneMenus(self: *Application) !void {
             }
         }
     }
-    if (ig.beginMenuEx("Recent", !playing and self.settings.recent_scenes.items.len > 1)) {
+    const open = self.document.scene_path;
+    const others = others: {
+        var recent = self.settings.findScenesIn(self.paths().build_root);
+        while (recent.next()) |path| if (!std.mem.eql(u8, path, open)) break :others true;
+        break :others false;
+    };
+    if (ig.beginMenuEx("Recent", !playing and others)) {
         defer ig.endMenu();
-        // The first is the one open.
-        for (self.settings.recent_scenes.items[1..]) |path| {
+        var recent = self.settings.findScenesIn(self.paths().build_root);
+        while (recent.next()) |path| {
+            if (std.mem.eql(u8, path, open)) continue;
             var label: [128]u8 = undefined;
             const name = std.fmt.bufPrintSentinel(&label, "{s}", .{std.fs.path.basename(path)}, 0) catch continue;
             if (ig.menuItemEx(name, null, false, true)) {

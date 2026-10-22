@@ -125,14 +125,16 @@ pub fn commit(self: *History, scene: *const Scene) !void {
         try changes.append(self.allocator, .{ .uuid = uuid, .before = null, .after = scene.entity(uuid).? });
     }
     if (changes.items.len == 0 and self.pending_tiles.items.len == 0) return;
+    // Room first, so nothing below fails once the command owns what it records.
+    try self.commands.ensureUnusedCapacity(self.allocator, 1);
     const owned = try changes.toOwnedSlice(self.allocator);
     errdefer self.allocator.free(owned);
     const tiles = try self.pending_tiles.toOwnedSlice(self.allocator);
-    try self.push(.{ .changes = owned, .tiles = tiles });
+    self.push(.{ .changes = owned, .tiles = tiles });
 }
 
-fn push(self: *History, command: Command) !void {
-    errdefer self.free(command);
+/// Record `command` after the commands applied. The room for it is the caller's to make.
+fn push(self: *History, command: Command) void {
     // A new command ends every redo: those states can no longer be reached.
     for (self.commands.items[self.done..]) |dropped| self.free(dropped);
     self.commands.shrinkRetainingCapacity(self.done);
@@ -144,7 +146,7 @@ fn push(self: *History, command: Command) !void {
         self.done -= 1;
         if (self.saved_at) |saved| self.saved_at = if (saved == 0) null else saved - 1;
     }
-    try self.commands.append(self.allocator, command);
+    self.commands.appendAssumeCapacity(command);
     self.done += 1;
 }
 
@@ -331,9 +333,9 @@ test "a stroke is one step back, and forward again" {
     defer scene.deinit();
     var history = History.init(gpa);
     defer history.deinit();
-    var tiles = try TileEdits.testEdits();
+    var tiles = try TileEdits.testing.edits(gpa);
     defer tiles.deinit();
-    const map = TileEdits.test_handle;
+    const map = TileEdits.testing.handle;
     const edited = tiles.get(map).?;
 
     // A stroke over two frames' sessions, as the brush makes one: painted across both, recorded when
@@ -355,4 +357,36 @@ test "a stroke is one step back, and forward again" {
     try history.redo(&scene, &tiles);
     try std.testing.expectEqualSlices(u16, &.{ 0, 1, 1 }, edited.cells);
     try std.testing.expect(history.dirty());
+}
+
+/// Two gestures, one with a stroke, recorded, undone and redone, all through `allocator`.
+fn recordUndoRedo(allocator: std.mem.Allocator) !void {
+    var scene = Scene.init(allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(1), .{ .transform = at(0) });
+    var history = History.init(allocator);
+    defer history.deinit();
+    var tiles = try TileEdits.testing.edits(allocator);
+    defer tiles.deinit();
+    const map = TileEdits.testing.handle;
+    const edited = tiles.get(map).?;
+
+    try history.begin(&scene);
+    scene.get(testUuid(1), .transform).?.position.x = 1;
+    try scene.put(testUuid(2), .{});
+    try history.commit(&scene);
+    try history.begin(&scene);
+    const before = try allocator.dupe(u16, edited.cells);
+    defer allocator.free(before);
+    _ = tiles.paint(map, 1, 0, 1);
+    try history.recordTiles(map, before, edited.cells);
+    try history.commit(&scene);
+    try history.undo(&scene, &tiles);
+    try history.redo(&scene, &tiles);
+}
+
+test "a command that cannot be recorded frees what it holds, once, wherever memory runs out" {
+    // Every allocation made to fail in turn: a commit that frees a command's changes twice, or loses
+    // them, fails here.
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, recordUndoRedo, .{});
 }

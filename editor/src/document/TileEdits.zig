@@ -17,6 +17,7 @@
 //! to forget.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const engine = @import("egg-9");
 const assets_overlay = @import("../assets/assets_overlay.zig");
 
@@ -177,6 +178,21 @@ fn destroy(self: *TileEdits, map: *Map) void {
     self.allocator.destroy(map);
 }
 
+/// A map of three cells, `1, 0, 1`, for the tests of what holds tile edits: this store's, the
+/// history's and the document's.
+pub const testing = if (builtin.is_test) struct {
+    pub const source = test_source;
+    pub const handle = test_handle;
+
+    /// A store holding `source` as `handle`. Its `inner` is never reached by a map's own calls.
+    pub fn edits(allocator: std.mem.Allocator) !TileEdits {
+        var held = TileEdits.init(allocator, undefined);
+        errdefer held.deinit();
+        try held.seed(handle, "/nowhere/ground.json", source);
+        return held;
+    }
+} else @compileError("TileEdits.testing is for test builds");
+
 const test_source =
     \\{
     \\  "format": "egg9.tilemap",
@@ -195,15 +211,10 @@ const test_source =
     \\
 ;
 
-pub const test_handle: Handle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2a3b4c5d);
+const test_handle: Handle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2a3b4c5d);
 
-/// A store holding `test_source` as `test_handle`, for the history's tests too. Its `inner` is never
-/// reached by them.
-pub fn testEdits() !TileEdits {
-    var edits = TileEdits.init(std.testing.allocator, undefined);
-    errdefer edits.deinit();
-    try edits.seed(test_handle, "/nowhere/ground.json", test_source);
-    return edits;
+fn testEdits() !TileEdits {
+    return testing.edits(std.testing.allocator);
 }
 
 test "an unpainted map writes back to its source byte for byte" {

@@ -360,9 +360,13 @@ test "a project is read from its directory: its name, and where its build puts t
     const paths = opened.paths;
     try std.testing.expectEqualStrings("Game", paths.name);
     try std.testing.expect(std.fs.path.isAbsolute(paths.build_root));
-    try std.testing.expect(std.mem.endsWith(u8, paths.first_scene, "/assets/scenes/level.json"));
-    try std.testing.expect(std.mem.endsWith(u8, paths.registry_path, "/assets/registry.json"));
-    try std.testing.expect(std.mem.endsWith(u8, paths.assets_root, "/zig-out/Resources/Game/Assets"));
+    // Below the project as the platform joins a directory to what `project.zon` and the build's
+    // convention spell with `/`.
+    const sep = std.fs.path.sep_str;
+    for ([_][]const u8{ paths.first_scene, paths.registry_path, paths.assets_root }) |path| try std.testing.expect(std.mem.startsWith(u8, path, paths.build_root));
+    try std.testing.expectEqualStrings(sep ++ "assets/scenes/level.json", paths.first_scene[paths.build_root.len..]);
+    try std.testing.expectEqualStrings(sep ++ "assets/registry.json", paths.registry_path[paths.build_root.len..]);
+    try std.testing.expectEqualStrings(sep ++ "zig-out" ++ sep ++ "Resources/Game/Assets", paths.assets_root[paths.build_root.len..]);
     try std.testing.expectEqualStrings("install-Game", paths.game_install_step);
     try std.testing.expectError(error.NotAProject, read(std.testing.allocator, std.testing.io, "/nowhere/at/all"));
 }

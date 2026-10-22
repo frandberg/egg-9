@@ -77,9 +77,10 @@ pub fn init(
     scene_path: []const u8,
 ) !void {
     const path = try allocator.dupeSentinel(u8, scene_path, 0);
-    errdefer allocator.free(path);
-    var scene = try readScene(allocator, io, path);
-    errdefer scene.deinit();
+    const scene = readScene(allocator, io, path) catch |err| {
+        allocator.free(path);
+        return err;
+    };
     var seed: [8]u8 = undefined;
     io.random(&seed);
     self.* = .{
@@ -97,6 +98,7 @@ pub fn init(
         .tile_edits = .init(allocator, assets),
         .prng = .init(std.mem.readInt(u64, &seed, .little)),
     };
+    // From here the document owns the path and the scene.
     errdefer self.deinit();
     try self.refreshView();
 }
@@ -365,13 +367,16 @@ pub fn revert(self: *Document) !void {
 /// the maps' and not the scene's. A file that cannot be read or parsed leaves everything as it was,
 /// the reason in the status line.
 pub fn open(self: *Document, path: []const u8) !void {
-    var opened = readScene(self.allocator, self.io, path) catch |err| {
-        self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err });
-        return;
-    };
-    errdefer opened.deinit();
-    const owned = try self.allocator.dupeSentinel(u8, path, 0);
     try self.endStroke();
+    const opened, const owned = read: {
+        var scene = readScene(self.allocator, self.io, path) catch |err| {
+            self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err });
+            return;
+        };
+        errdefer scene.deinit();
+        break :read .{ scene, try self.allocator.dupeSentinel(u8, path, 0) };
+    };
+    // From here the document owns both.
     self.scene.deinit();
     self.scene = opened;
     self.allocator.free(self.scene_path);
@@ -442,7 +447,7 @@ pub fn endStroke(self: *Document) !void {
 
 /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
 /// `zig build` turns it into the artifact the game loads.
-pub fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Scene {
+fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Scene {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
     defer allocator.free(bytes);
     var diagnostics: engine.entities.Diagnostics = .{};
@@ -450,4 +455,54 @@ pub fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Sc
         log.warn("{s}: {t} {f}", .{ path, err, diagnostics });
         return err;
     };
+}
+
+/// A document opened on `first`, a stroke under way on a map, and `second` opened over it, all
+/// through `allocator`.
+fn openTwice(allocator: std.mem.Allocator, first: []const u8, second: []const u8) !void {
+    var status: Status = .{};
+    var registry_index: RegistryIndex = .empty(allocator);
+    defer registry_index.deinit();
+    var document: Document = undefined;
+    try document.init(allocator, std.testing.io, undefined, undefined, &registry_index, &status, first);
+    defer document.deinit();
+    const map = TileEdits.testing.handle;
+    try document.tile_edits.seed(map, "/nowhere/ground.json", TileEdits.testing.source);
+    try document.beginStroke(map);
+    document.paint(1, 0, 1);
+    try document.open(second);
+    // A scene that cannot be read is said in the status line and the old one kept: under a failed
+    // allocation, that is this run's failure.
+    if (!std.mem.eql(u8, document.scene_path, second)) return error.OutOfMemory;
+}
+
+test "a document that cannot be opened, or open another scene, frees what it holds, once" {
+    // Every allocation made to fail in turn, through `init` and `open`: freeing the scene or its path
+    // twice, or leaking the path read while a stroke cannot be ended, fails here.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var scene = Scene.init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("crate"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try scene.save(&out.writer, null);
+    for ([_][]const u8{ "first.json", "second.json" }) |name| try tmp.dir.writeFile(std.testing.io, .{ .sub_path = name, .data = out.written() });
+    const first = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "first.json" });
+    defer std.testing.allocator.free(first);
+    const second = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "second.json" });
+    defer std.testing.allocator.free(second);
+    // Not `checkAllAllocationFailures`: a list's growth is a remap in place or a new allocation as the
+    // backing allocator finds room, so the count of allocations differs by one between runs.
+    var unlimited = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    try openTwice(unlimited.allocator(), first, second);
+    for (0..unlimited.alloc_index + 1) |fail_index| {
+        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = fail_index });
+        if (openTwice(failing.allocator(), first, second)) |_| {
+            try std.testing.expect(!failing.has_induced_failure);
+        } else |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            try std.testing.expectEqual(failing.allocated_bytes, failing.freed_bytes);
+        }
+    }
 }

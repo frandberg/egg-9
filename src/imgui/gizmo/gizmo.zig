@@ -121,10 +121,15 @@ pub fn apply(operation: Operation, before: engine.entities.WorldTransform, hande
     }
     if (operation.rotate_z) after.rotation = before.rotation + turn(handed, returned);
     if (operation.scale_x or operation.scale_y) {
-        after.scale.x = std.math.copysign(axisLength(returned, 0), before.scale.x);
-        after.scale.y = std.math.copysign(axisLength(returned, 1), before.scale.y);
+        if (!isColumnSame(handed, returned, 0)) after.scale.x = std.math.copysign(axisLength(returned, 0), before.scale.x);
+        if (!isColumnSame(handed, returned, 1)) after.scale.y = std.math.copysign(axisLength(returned, 1), before.scale.y);
     }
     return after;
+}
+
+/// Whether the drag left `axis`'s column as it was handed.
+fn isColumnSame(handed: Matrix, returned: Matrix, axis: usize) bool {
+    return returned[axis * 4] == handed[axis * 4] and returned[axis * 4 + 1] == handed[axis * 4 + 1];
 }
 
 /// The angle the drag turned the matrix through, in (−π, π]: a frame's drag never turns half a circle.
@@ -274,6 +279,19 @@ test "a stretch keeps the sign of a flip" {
     try std.testing.expectApproxEqAbs(@as(f32, -3), after.scale.x, tolerance);
     try std.testing.expectApproxEqAbs(@as(f32, 1), after.scale.y, tolerance);
     try std.testing.expectEqual(before.rotation, after.rotation);
+}
+
+test "a stretch along one axis leaves the other exactly as it was" {
+    // A turned axis's length read back from the matrix is the scale give or take a rounding: an
+    // untouched axis written back from it drifts a little with every drag.
+    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = 1, .y = 3.7 } });
+    const handed = compose(before);
+    try std.testing.expect(axisLength(handed, 1) != before.scale.y);
+    var returned = handed;
+    returned[0] *= 2;
+    returned[1] *= 2;
+    const after = apply(.scale, before, handed, returned);
+    try std.testing.expectEqual(before.scale.y, after.scale.y);
 }
 
 test "a turn continues past a full circle rather than wrapping" {

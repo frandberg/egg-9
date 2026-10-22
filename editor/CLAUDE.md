@@ -269,8 +269,8 @@ stopped: what that means is the host's to decide.
 - **Which scene is the document's (`Document.scene_path`), not the build's.** The editor starts on the
   scene opened last, while its file is there, or the project's first scene (`project.zon`'s
   `first_scene`), and opens any other: File → Open scene lists the registry's scenes, File → Recent the
-  last eight opened (`ui/Settings.zig`, beside the layout), and a scene double-clicked in the Assets
-  panel opens. Opening asks first while there are unsaved edits — the confirm dialog holds the path —
+  project's among the last eight opened in any project (`Settings.findScenesIn`, `ui/Settings.zig`,
+  beside the layout), and a scene double-clicked in the Assets panel opens. Opening asks first while there are unsaved edits — the confirm dialog holds the path —
   resets the history and the selection, which were about the old scene, keeps the painted maps, which
   are the maps', and frames the view afresh. A file that cannot be read leaves everything as it was,
   the reason in the status line and the edits still unsaved. Not while the game plays.
@@ -483,7 +483,10 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   - **Each drawn map's quads, each colliding map's bodies and each text's glyph quads are cached per
     entity** and rebuilt only when that component or its world placement changes, or the map's revision,
     so a bad tileset name is reported once (in the inspector) rather than logged every frame. A string
-    being typed rebuilds per keystroke, a few dozen quads. The caches are pruned with their entities.
+    being typed rebuilds per keystroke, a few dozen quads. A sprite is resolved afresh each frame, but
+    one that fails keeps its failure (`SceneDrawing.refused`) until its sprite or animation changes or
+    the assets reload, for the same reason: the engine logs a name its atlas lacks each time it is
+    asked. The caches are pruned with their entities.
   - **Every collider is outlined through its shape's own outline** (`physics.Placed.outline`), as a
     game's debug view draws it, but on the UI's draw list so it stays a hairline at any zoom; a
     `TilemapCollider`'s merged rectangles are outlined like any body.

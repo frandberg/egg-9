@@ -26,6 +26,7 @@ const entities = engine.entities;
 const AssetSet = engine.AssetSet;
 const Renderer2D = engine.renderer2d.Renderer2D;
 const Sprite = engine.renderer2d.sprite.Sprite;
+const SpriteAnimation = engine.renderer2d.sprite.SpriteAnimation;
 const tilemaps = engine.renderer2d.tilemap;
 const texts = engine.renderer2d.text;
 const physics = engine.physics;
@@ -63,6 +64,10 @@ tile_bodies: std.AutoHashMapUnmanaged(EntityUuid, TileBodies) = .empty,
 /// changes — a string being typed is a rebuild per keystroke, a few dozen quads — and pruned as tiles
 /// are.
 writing: std.AutoHashMapUnmanaged(EntityUuid, Writing) = .empty,
+/// Each sprite that could not be resolved as authored, with the components it failed with: asked
+/// again only once either changes or the assets are reloaded, so a name its atlas lacks is logged
+/// once rather than every frame. Pruned as tiles are.
+refused: std.AutoHashMapUnmanaged(EntityUuid, Refused) = .empty,
 
 pub const Tiles = struct {
     component: Tilemap,
@@ -93,6 +98,17 @@ pub const Writing = struct {
     failure: ?anyerror = null,
 };
 
+pub const Refused = struct {
+    sprite: Sprite,
+    animation: ?SpriteAnimation,
+    /// Why the sprite draws nothing; `null` when it draws standing, its animation the atlas's to lack.
+    failure: ?anyerror,
+
+    fn isFor(self: Refused, sprite: Sprite, animation: ?SpriteAnimation) bool {
+        return entities.eql(Sprite, self.sprite, sprite) and entities.eql(?SpriteAnimation, self.animation, animation);
+    }
+};
+
 /// A scene as drawn: its entities, each where its hierarchy places it in the world — the scene as
 /// the game will load it (`Document.resolved`) and that scene's `Document.hierarchy`.
 pub const Drawn = struct {
@@ -112,11 +128,14 @@ pub fn deinit(self: *SceneDrawing) void {
     self.tiles.deinit(self.allocator);
     self.tile_bodies.deinit(self.allocator);
     self.writing.deinit(self.allocator);
+    self.refused.deinit(self.allocator);
 }
 
-/// Drop everything built from assets — maps' and texts' quads, maps' bodies — so the next `draw` builds
-/// them again: the assets were reloaded, and a quad names a page that is gone.
+/// Drop everything built from assets — maps' and texts' quads, maps' bodies, the sprites refused — so
+/// the next `draw` builds them again: the assets were reloaded, a quad names a page that is gone, and a
+/// sprite refused may be there now.
 pub fn forgetBuilt(self: *SceneDrawing) void {
+    self.refused.clearRetainingCapacity();
     var cached = self.tiles.valueIterator();
     while (cached.next()) |tiles| self.allocator.free(tiles.quads);
     self.tiles.clearRetainingCapacity();
@@ -200,26 +219,44 @@ fn prune(self: *SceneDrawing, of: Drawn) !void {
     var written = self.writing.iterator();
     while (written.next()) |cached| if (!of.scene.has(cached.key_ptr.*, .text)) try gone.append(self.allocator, cached.key_ptr.*);
     for (gone.items) |uuid| self.allocator.free(self.writing.fetchRemove(uuid).?.value.quads);
+    gone.clearRetainingCapacity();
+    var refused = self.refused.keyIterator();
+    while (refused.next()) |uuid| if (!of.scene.has(uuid.*, .sprite)) try gone.append(self.allocator, uuid.*);
+    for (gone.items) |uuid| _ = self.refused.remove(uuid);
 }
 
 /// The quad an entity's sprite draws — as its animation shows at `clock`, if it has one, with no live
 /// state kept: a playback started and advanced by the clock each time. An animation its atlas lacks is
-/// logged, and the sprite drawn standing. It must have a transform and a sprite.
-pub fn resolveSprite(self: *const SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
+/// logged, and the sprite drawn standing. A sprite that cannot be resolved fails as it did the first
+/// time, logged once, until its components change or `forgetBuilt`. It must have a transform and a
+/// sprite.
+pub fn resolveSprite(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
     const sprites = engine.renderer2d.sprite;
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
     const authored = entity.sprite orelse return error.NoSprite;
     const placement = authored.placeAt(of.hierarchy.world(uuid));
-    const animation = entity.animation orelse return sprites.resolve(assets, authored.ref, placement);
-    var playback = sprites.lookupAnimation(assets, authored.ref, animation) catch |err| switch (err) {
-        error.UnknownAtlasAnimation => return sprites.resolve(assets, authored.ref, placement),
-        else => return err,
+    const known = if (self.refused.get(uuid)) |refused| (if (refused.isFor(authored, entity.animation)) refused else null) else null;
+    if (known) |refused| if (refused.failure) |failure| return failure;
+    const standing = known != null or entity.animation == null;
+    if (standing) return sprites.resolve(assets, authored.ref, placement) catch |err| return self.refuse(uuid, entity, err);
+    var playback = sprites.lookupAnimation(assets, authored.ref, entity.animation.?) catch |err| switch (err) {
+        error.UnknownAtlasAnimation => {
+            try self.refused.put(self.allocator, uuid, .{ .sprite = authored, .animation = entity.animation, .failure = null });
+            return sprites.resolve(assets, authored.ref, placement) catch |failure| return self.refuse(uuid, entity, failure);
+        },
+        else => return self.refuse(uuid, entity, err),
     };
     playback.advance(self.clock);
     const atlas = try assets.loadAtlas(authored.ref.atlas);
     const frame = playback.findFrame(atlas) orelse return error.UnknownAtlasAnimation;
     return sprites.resolveFrame(atlas, frame.index, placement) orelse error.UnknownAtlasSprite;
+}
+
+/// `failure`, kept as `entity`'s sprite's answer until its components change.
+fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene.Entity, failure: anyerror) anyerror {
+    self.refused.put(self.allocator, uuid, .{ .sprite = entity.sprite.?, .animation = entity.animation, .failure = failure }) catch return error.OutOfMemory;
+    return failure;
 }
 
 /// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
@@ -537,6 +574,47 @@ test "a text's cache goes when its entity or component does, and only then" {
     _ = authored.remove(testUuid(2), .text);
     try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });
     try std.testing.expect(!drawing.writing.contains(testUuid(1)) and !drawing.writing.contains(testUuid(2)) and drawing.writing.contains(testUuid(3)));
+}
+
+test "a sprite that cannot be resolved is asked again only once it changes or the assets are reloaded" {
+    // An atlas that is never there, its loads counted: each load is a resolution the engine logs,
+    // so a sprite asked about every frame — drawn, picked, outlined, inspected — would flood the Log.
+    const Missing = struct {
+        loads: u32 = 0,
+        fn loadAtlas(ctx: *anyopaque, _: engine.asset.AtlasHandle) anyerror!void {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            self.loads += 1;
+            return error.AssetNotFound;
+        }
+    };
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
+        pub const loadAtlas = Missing.loadAtlas;
+    });
+    var missing: Missing = .{};
+    var owned = AssetSet.init(std.testing.allocator, .{ .ctx = &missing, .vtab = &vtab });
+    defer owned.deinit();
+    var authored = Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    const sprite: Sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("crate") } };
+    try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .sprite = sprite });
+    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    defer placed.deinit();
+    var edits: TileEdits = .init(std.testing.allocator, undefined);
+    defer edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    defer drawing.deinit();
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
+
+    for (0..3) |_| try std.testing.expectError(error.AssetNotFound, drawing.resolveSprite(of, &owned, testUuid(1)));
+    try std.testing.expectEqual(@as(u32, 1), missing.loads);
+    // Another name is another question.
+    try authored.get(testUuid(1), .sprite).?.ref.name.set("barrel");
+    try std.testing.expectError(error.AssetNotFound, drawing.resolveSprite(of, &owned, testUuid(1)));
+    try std.testing.expectEqual(@as(u32, 2), missing.loads);
+    // A reload may have brought the atlas.
+    drawing.forgetBuilt();
+    try std.testing.expectError(error.AssetNotFound, drawing.resolveSprite(of, &owned, testUuid(1)));
+    try std.testing.expectEqual(@as(u32, 3), missing.loads);
 }
 
 test "a tilemap's cache goes when its entity or component does, and only then" {

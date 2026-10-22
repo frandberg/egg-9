@@ -248,7 +248,8 @@ fn switchTo(self: *Application, opened: Project.Opened) void {
 }
 
 /// Open `opened` (owned from here): its assets served, its registry read, its last or first scene
-/// opened, its game loaded. With none open before. On failure nothing of it stays open.
+/// opened, its game loaded. With none open before. On failure none is open, and the editor shows its
+/// welcome.
 fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     var owned_opened = opened;
     errdefer owned_opened.deinit();
@@ -259,6 +260,10 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     self.assets_revision = self.ctx.assets.revision();
     self.registry_index.deinit();
     self.registry_index = RegistryIndex.read(allocator, self.ctx.io, opened_paths.registry_path);
+    errdefer {
+        self.registry_index.deinit();
+        self.registry_index = .empty(allocator);
+    }
     self.registry_changed = self.findRegistryChange(opened_paths.registry_path);
     self.sources = .init(allocator, self.ctx.io, self.ctx.assets, &self.registry_index);
     errdefer self.sources.deinit();
@@ -310,18 +315,12 @@ fn closeProject(self: *Application) void {
 /// The scene to start a project on: the last one opened in it, while its file is there, or the
 /// project's first scene (`project.zon`'s).
 fn findFirstScene(self: *Application, project: Project.Paths) []const u8 {
-    for (self.settings.recent_scenes.items) |scene| {
-        if (!isInside(scene, project.build_root)) continue;
+    var recent = self.settings.findScenesIn(project.build_root);
+    while (recent.next()) |scene| {
         std.Io.Dir.cwd().access(self.ctx.io, scene, .{}) catch continue;
         return scene;
     }
     return project.first_scene;
-}
-
-/// Whether `path` is in `directory` or below it.
-fn isInside(path: []const u8, directory: []const u8) bool {
-    if (!std.mem.startsWith(u8, path, directory)) return false;
-    return path.len > directory.len and std.fs.path.isSep(path[directory.len]);
 }
 
 /// The open project's paths. Only while one is open.
@@ -582,8 +581,7 @@ pub fn onDeinit(self: *Application) void {
     if (self.built_to_open) |*waiting| waiting.deinit();
     self.recent_projects.deinit(self.ctx.allocator);
     self.view.deinit();
-    self.hierarchy_panel.deinit(self.ctx.allocator);
-    self.asset_browser.deinit();
+    // Empty since `closeProject`, which left the panels a project fills empty too.
     self.registry_index.deinit();
     self.settings.deinit(self.ctx.allocator);
     // ImGui writes the layout file as it goes, so the path outlives the context.
