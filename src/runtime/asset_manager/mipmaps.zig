@@ -9,6 +9,7 @@ const asset = @import("asset");
 const core = @import("core");
 
 const computeLevelSize = core.Gpu.Texture.computeLevelSize;
+const quantizeChannel = @import("image_loader.zig").quantizeChannel;
 
 /// What an image's texels are, which decides how four of them average into one.
 pub const Texels = union(enum) {
@@ -91,7 +92,7 @@ fn downsample(parent: []const u8, parent_size: math.Size2Du, child: []u8, child_
             // Fully transparent: no colour to keep, and none to divide by.
             channel.* = if (alpha == 0) 0 else encode(sum / alpha, color_space);
         }
-        out[3] = toByte(alpha / 4);
+        out[3] = quantizeChannel(alpha / 4);
     };
 }
 
@@ -103,7 +104,7 @@ fn downsampleDistance(parent: []const u8, parent_size: math.Size2Du, child: []u8
             const py = @min(y * 2 + dy, parent_size.height - 1);
             sum += @floatFromInt(parent[py * parent_size.width + px]);
         };
-        child[y * child_size.width + x] = toByte(sum / 4 / 255);
+        child[y * child_size.width + x] = quantizeChannel(sum / 4 / 255);
     };
 }
 
@@ -116,14 +117,10 @@ fn decode(channel: u8, color_space: asset.texture.ColorSpace) f32 {
 }
 
 fn encode(value: f32, color_space: asset.texture.ColorSpace) u8 {
-    return toByte(switch (color_space) {
+    return quantizeChannel(switch (color_space) {
         .srgb => math.linearToSrgb(value),
         .linear => value,
     });
-}
-
-fn toByte(value: f32) u8 {
-    return @intFromFloat(@round(@min(@max(value, 0), 1) * 255));
 }
 
 test "a sRGB checker averages to half its light, encoded 188; the same bytes as linear average to 128" {

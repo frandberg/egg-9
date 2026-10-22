@@ -30,7 +30,7 @@ pub const Project = @import("Project.zig");
 
 /// The generated manifest's filename, beside the artifacts it names. See `artifact_path.zig`.
 pub const manifest_file_name = artifact_path.manifest_file_name;
-/// A sanity bound on reading a source file the build reads. See `spec.zig`.
+/// A sanity bound on reading one of the pipeline's JSON files. See `spec.zig`.
 pub const max_source_bytes = spec.max_source_bytes;
 
 pub const Kind = kind.Kind;
@@ -60,4 +60,5 @@ test {
     _ = @import("FontLayout.zig");
     _ = @import("pages.zig");
     _ = @import("Project.zig");
+    _ = @import("envelope.zig");
 }

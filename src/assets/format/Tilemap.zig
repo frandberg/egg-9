@@ -38,6 +38,7 @@
 //! writes back byte for byte. Why the format is shaped so is in `src/assets/CLAUDE.md`.
 
 const std = @import("std");
+const envelope = @import("envelope.zig");
 
 pub const format_name = "egg9.tilemap";
 pub const format_version = 1;
@@ -98,14 +99,10 @@ pub fn tile(self: Tilemap, x: u32, y: u32) ?Tile {
 /// format, `UnsupportedTilemapVersion` for another version, then `validate`'s errors.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
-    const object = switch (root) {
-        .object => |object| object,
-        else => return error.NotATilemapFile,
+    _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
+        error.OtherFormat => error.NotATilemapFile,
+        error.UnsupportedVersion => error.UnsupportedTilemapVersion,
     };
-    const format = object.get("format") orelse return error.NotATilemapFile;
-    if (format != .string or !std.mem.eql(u8, format.string, format_name)) return error.NotATilemapFile;
-    const version = object.get("version") orelse return error.NotATilemapFile;
-    if (version != .integer or version.integer != format_version) return error.UnsupportedTilemapVersion;
 
     const File = struct {
         atlas: []const u8,

@@ -98,11 +98,55 @@ pub fn add(ctx: Context, spec: NewAsset) !asset.Registry.Entry {
     return entry;
 }
 
+/// The entry named `name`, as the registry holds it.
+pub fn find(ctx: Context, name: []const u8) !asset.Registry.Entry {
+    var registry = try load(ctx);
+    const entry = registry.find(name) orelse return reportUnknown(ctx, name);
+    return entry.*;
+}
+
+/// What `set` changes of an asset: whichever is given.
+pub const Change = struct {
+    /// Where the source has moved to, validated as `add` validates one (`requireSource`).
+    source_path: ?[]const u8 = null,
+    /// The whole metadata, of the asset's own kind (`error.AssetKindMismatch` otherwise).
+    metadata: ?asset.MetaData = null,
+};
+
+/// Changes the asset named `name` in place and writes the registry back, keeping its uuid — where
+/// `remove` then `add` would mint a new one and churn every generated constant for a one-field
+/// correction. Returns the entry as written, so the caller can echo it.
+pub fn set(ctx: Context, name: []const u8, change: Change) !asset.Registry.Entry {
+    var registry = try load(ctx);
+    const entry = registry.find(name) orelse return reportUnknown(ctx, name);
+    if (change.source_path) |source_path| {
+        try requireSource(ctx, source_path);
+        entry.source_path = source_path;
+    }
+    if (change.metadata) |metadata| {
+        if (std.meta.activeTag(metadata) != entry.kind()) {
+            return ctx.report(error.AssetKindMismatch, "'{s}' is a {s}, so its metadata cannot be a {s}'s", .{
+                name,
+                entry.kind().toString(),
+                std.meta.activeTag(metadata).toString(),
+            });
+        }
+        entry.metadata = metadata;
+    }
+    const updated = entry.*;
+    try write(ctx, registry);
+    return updated;
+}
+
+fn reportUnknown(ctx: Context, name: []const u8) error{UnknownAsset} {
+    return ctx.report(error.UnknownAsset, "no asset named '{s}' in the registry", .{name});
+}
+
 /// Removes one asset by name and writes the registry back. A name that was not there is an error
 /// rather than a silent no-op — it almost always means a typo.
 pub fn remove(ctx: Context, name: []const u8) !void {
     var registry = try load(ctx);
-    if (!registry.remove(name)) return ctx.report(error.UnknownAsset, "no asset named '{s}' in the registry", .{name});
+    if (!registry.remove(name)) return reportUnknown(ctx, name);
     try write(ctx, registry);
 }
 
@@ -181,7 +225,7 @@ fn echoValue(w: *std.Io.Writer, comptime T: type, value: T) !void {
         .bool => try w.print("{}", .{value}),
         .int, .float => try w.print("{d}", .{value}),
         .pointer => try w.print("{s}", .{value}),
-        .optional => |optional| if (value) |set| try echoValue(w, optional.child, set) else try w.writeAll("none"),
+        .optional => |optional| if (value) |child| try echoValue(w, optional.child, child) else try w.writeAll("none"),
         else => @compileError("unsupported metadata field type: " ++ @typeName(T)),
     }
 }
@@ -280,4 +324,38 @@ test "an operation that cannot be done returns an error and says why, and writes
     try std.testing.expectError(error.DuplicateArtifactPath, add(ctx, .{ .name = "old_level", .source_path = "scenes/old/level.json", .metadata = .{ .scene = .{} } }));
     try std.testing.expect(std.mem.indexOf(u8, problem.text(), "'level' (scenes/level.json) and 'old_level' (scenes/old/level.json)") != null);
     try std.testing.expectEqualStrings(one, try readFile(ctx, ctx.registry_path));
+}
+
+test "set changes an asset in place under its uuid, and refuses what add would" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var problem: Problem = .{};
+    const ctx: Context = .{
+        .allocator = arena,
+        .io = std.testing.io,
+        .registry_path = try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path, "registry.json" }),
+        .problem = &problem,
+    };
+    try write(ctx, .{});
+    try tmp.dir.createDirPath(std.testing.io, "art");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "hero.png", .data = "" });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "art/hero.png", .data = "" });
+    const added = try add(ctx, .{ .source_path = "hero.png", .metadata = .{ .texture = .{} } });
+
+    const moved = try set(ctx, "hero", .{ .source_path = "art/hero.png", .metadata = .{ .texture = .{ .color_space = .srgb } } });
+    try std.testing.expect(moved.uuid.eql(added.uuid));
+    const read_back = try find(ctx, "hero");
+    try std.testing.expect(read_back.uuid.eql(added.uuid));
+    try std.testing.expectEqualStrings("art/hero.png", read_back.source_path);
+    try std.testing.expectEqual(.srgb, read_back.metadata.texture.color_space);
+
+    const before = try readFile(ctx, ctx.registry_path);
+    try std.testing.expectError(error.UnknownAsset, set(ctx, "villain", .{ .source_path = "hero.png" }));
+    try std.testing.expectError(error.AssetSourceMissing, set(ctx, "hero", .{ .source_path = "nowhere.png" }));
+    try std.testing.expectError(error.AssetKindMismatch, set(ctx, "hero", .{ .metadata = .{ .scene = .{} } }));
+    try std.testing.expect(std.mem.indexOf(u8, problem.text(), "'hero' is a texture") != null);
+    try std.testing.expectEqualStrings(before, try readFile(ctx, ctx.registry_path));
 }

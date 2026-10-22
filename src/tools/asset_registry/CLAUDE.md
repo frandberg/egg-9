@@ -26,8 +26,8 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   them; both its output and the refusal are pinned by tests.
 - **`set` exists so correcting a field does not re-mint the uuid.** The alternative is `remove`
   then `add`, which gives the same asset a new identity and churns every constant in the generated
-  `asset_names.zig` for a one-field fix. `Registry.find` returns `?*Entry`, so the whole command is
-  find, overwrite, write.
+  `asset_names.zig` for a one-field fix. `ops.set` is find, overwrite, write, through `Registry.find`'s
+  `?*Entry`; `main.zig` makes the patch against the entry `ops.find` returns.
   - **A field whose flag is absent keeps its current value**, rather than reverting to the struct
     default — `args.metaDataPatch` versus `metaDataFor`, which differ only in whether they start
     from the existing metadata or from defaults. Rebuilding from defaults would make
@@ -45,9 +45,9 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
 - **`ops.zig` is the one write path**, exposed as the `registry_ops` module. Everything that reads or
   writes `registry.json`, validates a source path or formats an entry lives there, so `main.zig` is
   argument parsing and nothing else. It holds no stdout and no state of its own: the editor links it,
-  so the command line hands `echoEntry` the writer it prints to. **The editor writes through it too** — a scene made new, a
-  selection saved as a prefab — through a second instance built for the app's target
-  (`Modules.registry`; `build/CLAUDE.md` on mismatched targets).
+  so the command line hands `echoEntry` the writer it prints to. **The editor writes through it
+  too** — a scene made new, a selection saved as a prefab — through a second instance built for the
+  app's target (the published `registry_ops` module; `build/CLAUDE.md` on mismatched targets).
   - **An operation fails with an error and a sentence, never by ending the process.** Each returns
     what is wrong as an error (`error.DuplicateAssetName`, `error.UnknownAsset`,
     `error.AssetSourceMissing`) and writes what a person needs into the context's `Problem`; the

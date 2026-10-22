@@ -2,9 +2,10 @@ const std = @import("std");
 
 const kind = @import("kind.zig");
 
-/// A sanity bound on reading a registry or an atlas layout — small, hand-authored or
-/// exporter-written files. One constant because the build reads `registry.json` at configure time
-/// and `asset_registry` reads the same file at make time; `format/` is the only place both can see.
+/// A sanity bound on reading one of the pipeline's JSON files — a registry, a manifest, an atlas's,
+/// a font's or a tilemap's layout: small, hand-authored or tool-written. One constant because the build
+/// reads them at configure time, `asset_registry` at make time and the asset manager at load, and
+/// `format/` is the only place all three can see.
 pub const max_source_bytes = 16 * 1024 * 1024;
 
 /// A registry entry as the build graph sees it: everything but the identity.
@@ -43,8 +44,7 @@ pub fn nameFromSourcePath(
             return name;
         },
         .texture, .atlas, .scene, .tilemap, .prefab, .font => {
-            const dot = std.mem.lastIndexOfScalar(u8, basename, '.') orelse basename.len;
-            return allocator.dupe(u8, basename[0..dot]);
+            return allocator.dupe(u8, std.fs.path.stem(basename));
         },
     }
 }

@@ -29,10 +29,6 @@ pub const Modules = struct {
     /// it a test step: a module's tests are not collected by a root that merely imports it, so
     /// `asset_registry`'s step does not cover this one.
     registry_ops: *std.Build.Module,
-    /// The same registry operations built for the app's target on the public `asset`, for an app that
-    /// registers what it makes — the editor. The host instance above is the tool's: handing a
-    /// compilation a module of another target miscompiles quietly (`HostModules`).
-    registry: *std.Build.Module,
     /// Exported only so `build.zig` can give it a test step: `engine` merely imports it, and a
     /// module's tests are not collected by a root that merely imports it.
     math: *std.Build.Module,
@@ -118,8 +114,11 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{utils_import},
     });
     const asset_import = std.Build.Module.Import{ .name = "asset", .module = assets };
-    // Published, so a project's editor reaches it through the engine's builder as it reaches the rest.
-    const registry = b.addModule("registry_ops", .{
+    // The registry operations for the app's target, on the public `asset`, for an app that registers
+    // what it makes — the editor, which resolves it by name through the engine's builder as it reaches
+    // the rest. The host instance in `createAssetRegistry` is the tool's: handing a compilation a module
+    // of another target miscompiles quietly (`HostModules`).
+    _ = b.addModule("registry_ops", .{
         .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
         .target = target,
         .optimize = optimize,
@@ -316,7 +315,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .root_module = b.createModule(.{
                 .root_source_file = b.addWriteFiles().add("fixture.zig", "export fn add(a: i32, b: i32) i32 {\n    return a + b;\n}\n"),
                 .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows }),
-                .optimize = .Debug,
+                .optimize = .debug,
             }),
         });
         const windows_debug_info_tests = b.createModule(.{
@@ -366,7 +365,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .asset_baker = asset_baker,
         .project_init = project_init,
         .registry_ops = registry_tool.ops,
-        .registry = registry,
         .math = math,
         .tests = tests,
     };

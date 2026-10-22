@@ -152,34 +152,24 @@ fn addAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
     try ops.echoEntry(out, entry, "added");
 }
 
-/// Changes an existing asset in place, keeping its uuid — where `remove` then `add` would mint a new
-/// one and churn every generated constant for a one-field correction. Fields whose flags are absent
-/// keep their current values rather than reverting to defaults; see `args.metaDataPatch`.
+/// Collects a change from the parsed flags and hands it to `ops.set`. Fields whose flags are absent
+/// keep their current values rather than reverting to defaults (`args.metaDataPatch`), so the patch is
+/// made against the entry as it is; the per-kind `inline for` lives here, as `addAsset`'s does.
 fn setAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
     const name = parsed.name orelse return fail("set needs --name", .{});
     if (!args_mod.anyChangeGiven(parsed)) {
         return fail("set needs something to change; one of {s}", .{comptime args_mod.changeFlagList()});
     }
 
-    var registry = try ops.load(ctx);
-    const entry = registry.find(name) orelse
-        return fail("no asset named '{s}' in the registry", .{name});
-
-    if (parsed.@"source-path") |source_path| {
-        try ops.requireSource(ctx, source_path);
-        entry.source_path = source_path;
-    }
-
-    entry.metadata = switch (entry.metadata) {
-        inline else => |current, kind| @unionInit(
+    const current = try ops.find(ctx, name);
+    const metadata = switch (current.metadata) {
+        inline else => |values, kind| @unionInit(
             asset.MetaData,
             @tagName(kind),
-            try args_mod.metaDataPatch(kind, ctx.allocator, parsed, current),
+            try args_mod.metaDataPatch(kind, ctx.allocator, parsed, values),
         ),
     };
-
-    const updated = entry.*;
-    try ops.write(ctx, registry);
+    const updated = try ops.set(ctx, name, .{ .source_path = parsed.@"source-path", .metadata = metadata });
     try ops.echoEntry(out, updated, "updated");
 }
 

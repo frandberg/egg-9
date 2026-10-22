@@ -10,6 +10,7 @@
 //! registry entry is one asset with one lifetime.
 
 const std = @import("std");
+const envelope = @import("envelope.zig");
 const pages = @import("pages.zig");
 
 pub const format_name = "egg9.font";
@@ -62,14 +63,10 @@ kerning: []const Pair = &.{},
 /// Every string and slice is owned by `allocator` — pass an arena.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !FontLayout {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
-    const object = switch (root) {
-        .object => |object| object,
-        else => return error.NotAFontFile,
+    _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
+        error.OtherFormat => error.NotAFontFile,
+        error.UnsupportedVersion => error.UnsupportedFontVersion,
     };
-    const format = object.get("format") orelse return error.NotAFontFile;
-    if (format != .string or !std.mem.eql(u8, format.string, format_name)) return error.NotAFontFile;
-    const version = object.get("version") orelse return error.NotAFontFile;
-    if (version != .integer or version.integer != format_version) return error.UnsupportedFontVersion;
 
     const layout = try std.json.parseFromValueLeaky(FontLayout, allocator, root, .{ .ignore_unknown_fields = true });
     try layout.validate();
@@ -81,26 +78,22 @@ pub fn validate(self: FontLayout) !void {
     if (!pages.isBeside(self.page)) return error.FontPageEscapesLayout;
     if (self.page_size.w == 0 or self.page_size.h == 0) return error.FontEmptyPage;
     if (self.bake_size == 0 or self.distance_range == 0) return error.FontBakeInvalid;
-    if (!isFinite(self.ascent) or !isFinite(self.descent) or !(self.line_height > 0) or !isFinite(self.line_height)) return error.FontMetricsInvalid;
+    if (!std.math.isFinite(self.ascent) or !std.math.isFinite(self.descent) or !(self.line_height > 0) or !std.math.isFinite(self.line_height)) return error.FontMetricsInvalid;
 
     for (self.glyphs, 0..) |glyph, index| {
         if (index > 0 and self.glyphs[index - 1].codepoint >= glyph.codepoint) return error.FontGlyphsUnsorted;
-        if (!isFinite(glyph.advance)) return error.FontMetricsInvalid;
+        if (!std.math.isFinite(glyph.advance)) return error.FontMetricsInvalid;
         const ink = glyph.ink orelse continue;
         const plane = ink.plane;
-        if (!isFinite(plane.left) or !isFinite(plane.bottom) or !isFinite(plane.right) or !isFinite(plane.top)) return error.FontMetricsInvalid;
+        if (!std.math.isFinite(plane.left) or !std.math.isFinite(plane.bottom) or !std.math.isFinite(plane.right) or !std.math.isFinite(plane.top)) return error.FontMetricsInvalid;
         if (!(plane.left < plane.right) or !(plane.bottom < plane.top)) return error.FontMetricsInvalid;
         if (ink.rect.w == 0 or ink.rect.h == 0) return error.FontEmptyGlyph;
         if (ink.rect.x + ink.rect.w > self.page_size.w or ink.rect.y + ink.rect.h > self.page_size.h) return error.FontGlyphOutOfBounds;
     }
     for (self.kerning, 0..) |pair, index| {
         if (index > 0 and !pairBefore(self.kerning[index - 1], pair)) return error.FontKerningUnsorted;
-        if (!isFinite(pair.advance) or pair.advance == 0) return error.FontMetricsInvalid;
+        if (!std.math.isFinite(pair.advance) or pair.advance == 0) return error.FontMetricsInvalid;
     }
-}
-
-fn isFinite(value: f32) bool {
-    return std.math.isFinite(value);
 }
 
 fn pairBefore(a: Pair, b: Pair) bool {

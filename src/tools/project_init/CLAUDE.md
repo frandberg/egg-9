@@ -25,7 +25,8 @@ The root `CLAUDE.md` holds the commands (`new-project`, `test-project`); `build/
   placeholder with no value, or one never closed, fails the render — a project that compiled with
   `{{name}}` in a string would ship it. The test renders every template and parses each `.zig` and
   `.zon` with `std.zig.Ast`, reads the scene's tags through `asset.scene.readEntityTags` and the
-  registry through `asset.Registry.parse`; that a project *builds* is `test-project`'s, which no unit
+  registry through `asset.Registry.parse`, and parses `project.zon` as `asset.Project`, each path it
+  names one of the files made; that a project *builds* is `test-project`'s, which no unit
   test could check.
 - **Names, refused rather than repaired.** The name is the executable's, the bundle's and the window's:
   letters, digits, `_` and `-`, starting with a letter, at most 32 characters (Zig's limit on a package

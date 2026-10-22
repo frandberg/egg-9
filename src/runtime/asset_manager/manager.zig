@@ -98,11 +98,7 @@ fn samplerFilter(filter: asset.texture.Filter) Gpu.Sampler.Filter {
     };
 }
 
-const max_manifest_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
 const max_shader_bytes: usize = 16 * 1024 * 1024;
-/// Atlas and font layouts are JSON listing a few hundred frames or glyphs at most; this is a sanity
-/// bound.
-const max_atlas_layout_bytes: std.Io.Limit = .limited(16 * 1024 * 1024);
 /// A sanity bound, not a budget: a scene is a list of authored entities, a few hundred bytes each,
 /// so 64 MB is hundreds of thousands of them. A file past it is far more likely the wrong file. A
 /// prefab is a scene file too.
@@ -168,7 +164,7 @@ pub fn Manager(comptime config: Config) type {
         /// The manifest at `path`, or why not — logged by the caller, at its own level: fatal at
         /// startup, a warning for a reload, which may have caught an install half written.
         fn readManifest(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !asset.Manifest {
-            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, max_manifest_bytes) catch
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset.max_source_bytes)) catch
                 return error.AssetManifestUnreadable;
             return asset.Manifest.parse(allocator, bytes) catch error.AssetManifestInvalid;
         }
@@ -309,18 +305,18 @@ pub fn Manager(comptime config: Config) type {
             };
             defer image.deinit(self.allocator);
 
-            const full = Gpu.Texture.countLevels(image.size());
+            const full = Gpu.Texture.countLevels(image.size);
             const levels = switch (mips) {
                 .none => 1,
                 .full => full,
                 .atlas => |layout| layout.countMipLevels(full),
                 .font => |layout| layout.countMipLevels(full),
             };
-            const below = try mipmaps.buildLevels(self.allocator, image.bytes(), image.size(), texels, levels);
+            const below = try mipmaps.buildLevels(self.allocator, image.pixels, image.size, texels, levels);
             defer mipmaps.freeLevels(self.allocator, below);
 
             const gpu_texture = try self.gpu.createTexture(.{
-                .size = image.size(),
+                .size = image.size,
                 .format = switch (texels) {
                     .color => |color_space| switch (color_space) {
                         .srgb => .r8g8b8a8_srgb,
@@ -336,7 +332,7 @@ pub fn Manager(comptime config: Config) type {
 
             // Staged, not yet copied. The ticket names the batch this upload rides in, so access can tell
             // whether the GPU has actually finished with it.
-            return .{ .handle = gpu_texture, .size = image.size(), .upload_ticket = self.gpu.pendingUploadTicket() };
+            return .{ .handle = gpu_texture, .size = image.size, .upload_ticket = self.gpu.pendingUploadTicket() };
         }
 
         /// Reads an atlas's layout and uploads the page image the layout names. Counted, like
@@ -358,7 +354,7 @@ pub fn Manager(comptime config: Config) type {
             const layout_path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(layout_path);
 
-            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), max_atlas_layout_bytes) catch |err| {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
                 log.err("atlas layout '{s}': {t}", .{ layout_path, err });
                 return error.AtlasLayoutUnreadable;
             };
@@ -436,7 +432,7 @@ pub fn Manager(comptime config: Config) type {
 
             const layout_path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(layout_path);
-            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), max_atlas_layout_bytes) catch |err| {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
                 log.err("font layout '{s}': {t}", .{ layout_path, err });
                 return error.FontLayoutUnreadable;
             };
@@ -508,7 +504,7 @@ pub fn Manager(comptime config: Config) type {
             errdefer self.gpu.cancelTextureWrite(write);
 
             for (write.levels.constSlice(), 0..) |level, index| {
-                const source = if (index == 0) image.bytes() else below[index - 1].pixels;
+                const source = if (index == 0) image.pixels else below[index - 1].pixels;
                 const source_pitch: usize = @as(usize, level.size.width) * image.texel_bytes;
                 for (0..level.size.height) |row| {
                     @memcpy(level.bytes[row * level.bytes_per_row ..][0..source_pitch], source[row * source_pitch ..][0..source_pitch]);

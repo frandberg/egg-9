@@ -256,3 +256,30 @@ test "a new project's sources parse, its scene holds one tagged entity, and its 
     }
     try std.testing.expect(seen_registry);
 }
+
+test "a new project's project.zon names the files the project is made with" {
+    // The template writes its paths out, and the scaffold places the files: a path changed on one side
+    // alone is a project whose build or editor looks for a file that is not there.
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var prng: std.Random.DefaultPrng = .init(1);
+    const names = try deriveNames(a, "Probe", "org.me.probe");
+    const files = try makeFiles(a, prng.random(), names, "../egg-9");
+
+    const zon = for (files) |file| {
+        if (std.mem.eql(u8, file.path, asset.Project.file_name)) break file.bytes;
+    } else return error.TestUnexpectedResult;
+    var diagnostics: std.zon.parse.Diagnostics = .{ .errors = &.{} };
+    const project = try asset.Project.parse(std.testing.allocator, a, try a.dupeSentinel(u8, zon, 0), &diagnostics);
+    try std.testing.expectEqualStrings("Probe", project.name);
+    try std.testing.expectEqualStrings("org.me.probe", project.bundle_identifier);
+    for ([_][]const u8{ project.registry, project.first_scene, project.game, project.program }) |named| {
+        for (files) |file| {
+            if (std.mem.eql(u8, file.path, named)) break;
+        } else {
+            std.debug.print("project.zon names {s}, which the project is not made with\n", .{named});
+            return error.TestUnexpectedResult;
+        }
+    }
+}

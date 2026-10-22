@@ -37,14 +37,13 @@ pub fn uninstall(state: *State, running: *std.atomic.Value(bool)) void {
     }
 }
 
-fn installTarget(running: *std.atomic.Value(bool)) InstallError!usize {
+fn installTarget(running: *std.atomic.Value(bool)) InstallError!void {
     const target = @intFromPtr(running);
     const previous = running_target.swap(target, .monotonic);
     if (previous != 0 and previous != target) {
         running_target.store(previous, .monotonic);
         return error.SignalHandlerAlreadyInstalled;
     }
-    return target;
 }
 
 fn uninstallTarget(running: *std.atomic.Value(bool)) bool {
@@ -65,7 +64,7 @@ fn requestShutdown() void {
 
 fn installPosix(running: *std.atomic.Value(bool)) InstallError!State {
     var state = State{};
-    _ = try installTarget(running);
+    try installTarget(running);
 
     const action: posix.Sigaction = .{
         .handler = .{ .handler = handleSignal },
@@ -111,7 +110,7 @@ const WindowsShutdown = if (is_windows) struct {
 
 fn installWindows(running: *std.atomic.Value(bool)) InstallError!State {
     var state = State{};
-    _ = try installTarget(running);
+    try installTarget(running);
 
     if (!WindowsShutdown.SetConsoleCtrlHandler(handleConsoleCtrl, .TRUE).toBool()) {
         _ = uninstallTarget(running);

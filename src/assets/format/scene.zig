@@ -9,6 +9,7 @@
 //! `Scene.parse`, where `Diagnostics` names the field and the entity.
 
 const std = @import("std");
+const envelope = @import("envelope.zig");
 
 /// What `registry.json` stores for a scene: nothing (`src/assets/CLAUDE.md`).
 pub const MetaData = struct {};
@@ -38,18 +39,13 @@ pub const EnvelopeError = error{ NotASceneFile, UnsupportedSceneVersion, SceneMa
 ///
 /// A version is read whether the JSON was parsed with numbers or with numbers as strings: missing, or
 /// not an integer, it is not this format's envelope (`error.NotASceneFile`); an integer that is not
-/// `format_version` is `error.UnsupportedSceneVersion`.
+/// `format_version` is `error.UnsupportedSceneVersion` (`envelope.checkEnvelope`).
 pub fn checkEnvelope(root: std.json.Value) EnvelopeError![]const std.json.Value {
-    if (root != .object) return error.NotASceneFile;
-    const format = root.object.get("format") orelse return error.NotASceneFile;
-    if (format != .string or !std.mem.eql(u8, format.string, format_name)) return error.NotASceneFile;
-    const version: i64 = switch (root.object.get("version") orelse return error.NotASceneFile) {
-        .integer => |integer| integer,
-        .number_string => |text| std.fmt.parseInt(i64, text, 10) catch return error.NotASceneFile,
-        else => return error.NotASceneFile,
+    const object = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
+        error.OtherFormat => error.NotASceneFile,
+        error.UnsupportedVersion => error.UnsupportedSceneVersion,
     };
-    if (version != format_version) return error.UnsupportedSceneVersion;
-    const entities = root.object.get("entities") orelse return error.SceneMalformed;
+    const entities = object.get("entities") orelse return error.SceneMalformed;
     if (entities != .array) return error.SceneMalformed;
     return entities.array.items;
 }

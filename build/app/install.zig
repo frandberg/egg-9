@@ -71,7 +71,7 @@ pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
 
     switch (info.kind) {
         .default => installDefaultApp(step, info),
-        .portable, .dist => installPortableApp(step, info, info.kind),
+        .portable, .dist => installPortableApp(step, info),
     }
     return step;
 }
@@ -86,7 +86,7 @@ pub fn addInstallOptions(info: InstallInfo) void {
     // Resolved against the executable's own directory at startup (`runtime/asset_manager/install_root.zig:rootPath`),
     // so the layout is defined only here and a copied install still finds its assets. Not an absolute
     // path, which would point into this machine's build cache.
-    install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info, info.kind));
+    install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info));
     info.exe.root_module.addOptions("install_options", install_options);
 }
 
@@ -100,10 +100,10 @@ fn targetOs(info: InstallInfo) std.Target.Os.Tag {
 }
 
 /// The path from the installed executable's directory to its assets.
-fn assetsSubpath(info: InstallInfo, kind: InstallationKind) []const u8 {
-    return switch (kind) {
+fn assetsSubpath(info: InstallInfo) []const u8 {
+    return switch (info.kind) {
         // `zig-out/bin/<exe>` against `zig-out/Resources/<app>/Assets`.
-        .default => info.b.fmt("../{s}", .{assetsDir(info, kind)}),
+        .default => info.b.fmt("../{s}", .{assetsDir(info)}),
         // macOS puts the exe in `Contents/MacOS/`; Linux/Windows put it at the install root.
         .portable, .dist => if (targetOs(info) == .macos) "../" ++ paths.assets else paths.assets,
     };
@@ -114,8 +114,8 @@ fn assetsSubpath(info: InstallInfo, kind: InstallationKind) []const u8 {
 /// **Per app for a `.default` install**: every app in one build graph shares `zig-out`, and one
 /// `Resources/Assets/manifest.json` would be whichever app installed last. Packaged kinds install each
 /// app into its own root (a `.app` bundle, or a directory named for the app), so they keep the plain path.
-fn assetsDir(info: InstallInfo, kind: InstallationKind) []const u8 {
-    return switch (kind) {
+fn assetsDir(info: InstallInfo) []const u8 {
+    return switch (info.kind) {
         .default => info.b.fmt("{s}/{s}/Assets", .{ paths.resources, info.app_name }),
         .portable, .dist => paths.assets,
     };
@@ -133,17 +133,16 @@ fn installDefaultApp(step: *std.Build.Step, info: InstallInfo) void {
     // (`Declaration.reload_assets`) — reinstalling its executable then would write over a running
     // program for nothing.
     const artifacts = assetArtifacts(info);
-    const assets_step = b.step(b.fmt("{s}-assets", .{stepName(info)}), b.fmt("Install the {s} app's assets alone", .{appName(info)}));
-    installAssetManifest(assets_step, b, .prefix, assetsDir(info, .default), info.assets, artifacts);
+    const assets_step = b.step(b.fmt("{s}-assets", .{stepName(info)}), b.fmt("Install the {s} app's assets alone", .{info.app_name}));
+    installAssetManifest(assets_step, b, .prefix, assetsDir(info), info.assets, artifacts);
     step.dependOn(assets_step);
 }
 
-fn installPortableApp(step: *std.Build.Step, info: InstallInfo, kind: InstallationKind) void {
+fn installPortableApp(step: *std.Build.Step, info: InstallInfo) void {
     switch (targetOs(info)) {
         .macos => return installMacOsAppBundle(
             step,
             info,
-            kind,
             info.macos_info_plist orelse @panic("Info.plist config is required for macOS distribution"),
         ),
         .windows, .linux => return installPortableAppWindowsLinux(step, info),
@@ -151,8 +150,8 @@ fn installPortableApp(step: *std.Build.Step, info: InstallInfo, kind: Installati
     }
 }
 
-fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, kind: InstallationKind, macos_info_plist: MacOSInfoPlist) void {
-    const is_dist = kind == .dist;
+fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, macos_info_plist: MacOSInfoPlist) void {
+    const is_dist = info.kind == .dist;
     const b = info.b;
     const app_name = appNameFromInfoPlist(info, macos_info_plist);
     const install_root = std.Build.InstallDir{
@@ -209,13 +208,11 @@ fn installSdkFile(step: *std.Build.Step, b: *std.Build, sdk_root: std.Build.Lazy
 /// Bundles no Vulkan library at all: on Windows the driver's runtime puts `vulkan-1.dll` in
 /// System32, and on Linux the distro provides `libvulkan.so.1`.
 ///
-/// It takes no `kind`: `.portable` and `.dist` produce identical output on these platforms. They
-/// differ only on macOS, where `is_dist` chooses MoltenVK over the local Vulkan SDK.
+/// `.portable` and `.dist` produce identical output on these platforms. They differ only on macOS,
+/// where `.dist` chooses MoltenVK over the local Vulkan SDK.
 fn installPortableAppWindowsLinux(step: *std.Build.Step, info: InstallInfo) void {
     const b = info.b;
-    const install_root = std.Build.InstallDir{
-        .custom = b.fmt("{s}", .{appName(info)}),
-    };
+    const install_root = std.Build.InstallDir{ .custom = info.app_name };
 
     const install_exe = b.addInstallArtifact(info.exe, .{
         .dest_dir = .{ .override = install_root },
@@ -308,21 +305,17 @@ fn generatedInfoPlist(b: *std.Build, info: InstallInfo, config: MacOSBundleConfi
 /// The step everything installing one app hangs off, exposed as `zig build install-<app>` — a
 /// top-level step, since Zig 0.17 has no custom step kind to group with (`build/CLAUDE.md`).
 fn installStep(info: InstallInfo) *std.Build.Step {
-    return info.b.step(stepName(info), info.b.fmt("Install the {s} app and its assets", .{appName(info)}));
+    return info.b.step(stepName(info), info.b.fmt("Install the {s} app and its assets", .{info.app_name}));
 }
 
 fn stepName(info: InstallInfo) []const u8 {
-    return info.step_name orelse info.b.fmt("install-{s}", .{appName(info)});
-}
-
-fn appName(info: InstallInfo) []const u8 {
-    return info.app_name;
+    return info.step_name orelse info.b.fmt("install-{s}", .{info.app_name});
 }
 
 fn appNameFromInfoPlist(info: InstallInfo, info_plist: MacOSInfoPlist) []const u8 {
     return switch (info_plist) {
         .generated => |config| config.bundle_name,
-        .custom => appName(info),
+        .custom => info.app_name,
     };
 }
 

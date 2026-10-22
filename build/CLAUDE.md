@@ -60,13 +60,16 @@ by relative path.
   `bloom_*`, `background_frag_shader`) to `egg-9`, **because that module does not compile without
   them** — completing it anywhere else means handing out a broken module. `Modules` carries only
   fields with readers — `runtime` is absent, since `App.create` resolves it by name the way a
-  consumer would. Besides the modules an app links (`engine`, `application`, `asset`, `utils`,
-  `core`, `imgui`), it holds the `shader_compiler`, `asset_registry` and `asset_baker` the asset
-  pipeline drives, the `project_init` generator, `registry` — the registry's operations built for the
-  app's target, which the editor writes through — and every test and benchmark root, which need
-  `createModules`' private imports (`registry_ops`, `math`, `runtime_tests`, `asset_pipeline_tests`,
-  `asset_set_tests`, `bench_physics`, `gpu_tests`). **Roots are built here; `build.zig` only wires
-  steps to them** — the pipeline's fixture module and the benchmark's root included.
+  consumer would, and so is the published `registry_ops` (the registry's operations for the app's
+  target, which the editor writes through), which `editor/build.zig` resolves by name the same way.
+  Besides the modules an app links (`engine`, `application`, `asset`, `utils`, `core`, `imgui`), it
+  holds the `shader_compiler`, `asset_registry` and `asset_baker` the asset pipeline drives, the
+  `project_init` generator, the host instance of the registry's operations and `math`, each only for
+  a test step of its own, and `tests` — `TestRoots`, every test and benchmark root, which need
+  `createModules`' private imports: `runtime`, `asset_pipeline`, `asset_set`, `windows_debug_info`,
+  `bench_physics` and `gpu` (`vulkan`, `golden`, `imgui_golden`). **Roots are built here;
+  `build.zig` only wires steps to them** — the pipeline's fixture module and the benchmark's root
+  included.
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
   input packaging needs (exe, name, asset tree, bundle config) is already a property of the app,
   so `app.install()` is a method rather than a second namespace re-describing the same thing.
