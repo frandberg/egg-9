@@ -310,9 +310,9 @@ pub fn assetNames(
     run.addArg("names");
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
 
-    // Each atlas layout and each scene's source is passed as a *file* argument, not resolved by the
-    // tool from the anchor: that makes it a content-hashed input of this `Run`, so editing a layout,
-    // or retagging an entity in a scene, regenerates the constants.
+    // Each atlas layout and each scene's and prefab's source is passed as a *file* argument, not
+    // resolved by the tool from the anchor: that makes it a content-hashed input of this `Run`, so
+    // editing a layout, or retagging an entity or a definition, regenerates the constants.
     for (readRegistry(b, registry_path)) |spec| {
         const source = b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path }));
         switch (spec.metadata) {
@@ -323,6 +323,10 @@ pub fn assetNames(
             .scene => {
                 run.addArg(b.fmt("--scene={s}", .{spec.name}));
                 run.addPrefixedFileArg("--scene-source=", source);
+            },
+            .prefab => {
+                run.addArg(b.fmt("--prefab={s}", .{spec.name}));
+                run.addPrefixedFileArg("--prefab-source=", source);
             },
             else => {},
         }

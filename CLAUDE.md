@@ -31,7 +31,7 @@ At the root:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
     tilemap and font-layout formats round-tripped, the page rules both pages share, the scene envelope
     and tag rule, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
-    flags and their optionals, an atlas's normal map named and left out, the generated entity constants,
+    flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's definitions, override entries skipped —
     the registry's operations failing with an error and a sentence and writing nothing;
     the baker's packer and its GPOS kerning reader;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package

@@ -80,7 +80,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     entity's uuid and `tag` — nothing else — for the build to generate a constant per entity, refusing
     an empty tag (`error.EmptyTag`) and an entity with none (`error.UntaggedEntity`): every entity of a
     scene has a tag, since it is what code and an editor know the entity by. An override entry is not
-    an entity and has none; a prefab is not a scene, and is never read here. `findTagConflicts` is the one statement of the rule that a tag is
+    an entity and has none (`override_component`, checked against the engine's like the tag's key).
+    `readDefinitionNames` reads a prefab the same way for its definitions' names, skipping its root and
+    its entries, which have none. `findTagConflicts` is the one statement of the rule that a tag is
     one entity's, returning every shared tag with every entity using it — values, not an error, which
     carries no payload — and `engine.scene` applies it to a scene in memory. The key `tag_component`
     is checked against the engine's component at compile time.

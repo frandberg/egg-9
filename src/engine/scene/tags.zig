@@ -16,6 +16,11 @@ comptime {
     if (!@hasField(Components, key) or @FieldType(Components, key) != entities.Tag) {
         @compileError("the build reads an entity's tag under \"" ++ key ++ "\" (`asset.scene.tag_component`), so that must be the `entities.Tag` component");
     }
+    // And skips override entries by the key of their component.
+    const entry = asset.scene.override_component;
+    if (!@hasField(Components, entry) or @FieldType(Components, entry) != @import("InstanceEntity.zig")) {
+        @compileError("the build skips override entries by \"" ++ entry ++ "\" (`asset.scene.override_component`), so that must be the `InstanceEntity` component");
+    }
 }
 
 /// A tag more than one entity of a scene has: the tag, and every entity using it, in uuid order.

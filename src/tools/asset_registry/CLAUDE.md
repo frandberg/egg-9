@@ -22,8 +22,14 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   through `asset.scene.readEntityTags` — the envelope, the uuids and the tags, never the components,
   which are `engine.scene`'s — refuses an entity without a tag, and refuses every tag two entities
   share (`asset.scene.findTagConflicts`) with every entity's uuid, writing nothing for that scene.
-  `renderSceneEntities` returns the conflicts rather than failing the process, so its tests can see
+  `renderEntityNames` returns the conflicts rather than failing the process, so its tests can see
   them; both its output and the refusal are pinned by tests.
+- **And each prefab's named definitions** (`<prefab>_entities`, an `asset.EntityUuid` per definition),
+  from `--prefab`/`--prefab-source` pairs, read through `asset.scene.readDefinitionNames` — its root
+  and override entries skipped, being unnamed. What an app finds an instance's entity by, with
+  `engine.scene.deriveInstanceEntity`, so renaming a definition breaks the build as retagging an
+  entity does. One namespace per prefab, not one per instance's entity, which would repeat the
+  prefab's names in every scene that places it.
 - **`set` exists so correcting a field does not re-mint the uuid.** The alternative is `remove`
   then `add`, which gives the same asset a new identity and churns every constant in the generated
   `asset_names.zig` for a one-field fix. `ops.set` is find, overwrite, write, through `Registry.find`'s

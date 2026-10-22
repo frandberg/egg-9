@@ -1,6 +1,7 @@
 //! `names`: the generated `asset_names.zig` — every registry asset as a kind-typed handle, every
-//! atlas's sprites as indices, and every scene's named entities as uuids — which an app `@import`s so
-//! a renamed or removed asset, sprite or entity breaks its build.
+//! atlas's sprites as indices, every scene's named entities and every prefab's named definitions as
+//! uuids — which an app `@import`s so a renamed or removed asset, sprite, entity or definition breaks
+//! its build.
 //!
 //! Its own file, apart from `main.zig`, which is the command line: this is a generator.
 
@@ -23,15 +24,7 @@ const fail = @import("command_line.zig").fail;
 /// Names are free-form in the registry, an atlas's layout and a scene, so one that cannot be a bare
 /// declaration name — a space, a keyword, a primitive such as `type`, `u8` or `null`, or `_` — is
 /// written quoted (`std.zig.fmtId`): `@"my asset"` is referenced as `names.@"my asset"`.
-pub fn renderNames(
-    ctx: Context,
-    writer: *std.Io.Writer,
-    registry: asset.Registry,
-    atlas_names: []const []const u8,
-    layout_paths: []const []const u8,
-    scene_names: []const []const u8,
-    scene_paths: []const []const u8,
-) !void {
+pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registry, sources: Sources) !void {
     try writer.writeAll(
         \\//! Generated from registry.json — do not edit.
         \\
@@ -58,18 +51,22 @@ pub fn renderNames(
 
         switch (entry.kind()) {
             .atlas => {
-                const layout_path = findPath(atlas_names, layout_paths, entry.name) orelse
+                const layout_path = sources.atlases.find(entry.name) orelse
                     return fail("no --layout given for atlas '{s}'", .{entry.name});
                 try renderAtlasSprites(ctx, writer, entry.name, layout_path);
             },
-            .scene => {
-                const scene_path = findPath(scene_names, scene_paths, entry.name) orelse
-                    return fail("no --scene-source given for scene '{s}'", .{entry.name});
-                const tagged = asset.scene.readEntityTags(ctx.allocator, try ops.readFile(ctx, scene_path)) catch |err| {
-                    return fail("unable to read the entities of scene '{s}' ({s}): {t}", .{ entry.name, scene_path, err });
+            inline .scene, .prefab => |kind| {
+                const what = @tagName(kind);
+                const pairs = if (kind == .scene) sources.scenes else sources.prefabs;
+                const path = pairs.find(entry.name) orelse
+                    return fail("no --" ++ what ++ "-source given for " ++ what ++ " '{s}'", .{entry.name});
+                const bytes = try ops.readFile(ctx, path);
+                const read = if (kind == .scene) asset.scene.readEntityTags(ctx.allocator, bytes) else asset.scene.readDefinitionNames(ctx.allocator, bytes);
+                const tagged = read catch |err| {
+                    return fail("unable to read the entities of " ++ what ++ " '{s}' ({s}): {t}", .{ entry.name, path, err });
                 };
-                const conflicts = renderSceneEntities(ctx.allocator, writer, entry.name, tagged) catch |err| {
-                    return fail("scene '{s}' ({s}): {t}", .{ entry.name, scene_path, err });
+                const conflicts = renderEntityNames(ctx.allocator, writer, entry.name, tagged, if (kind == .scene) .scene else .prefab) catch |err| {
+                    return fail(what ++ " '{s}' ({s}): {t}", .{ entry.name, path, err });
                 };
                 if (conflicts.len != 0) {
                     var message: std.Io.Writer.Allocating = .init(ctx.allocator);
@@ -77,7 +74,7 @@ pub fn renderNames(
                         try message.writer.print("\n  '{s}' is the tag of", .{conflict.tag});
                         for (conflict.entities) |index| try message.writer.print(" {s}", .{tagged[index].uuid});
                     }
-                    return fail("scene '{s}' ({s}): a tag is one entity's, and these are shared:{s}", .{ entry.name, scene_path, message.written() });
+                    return fail(what ++ " '{s}' ({s}): a tag is one entity's, and these are shared:{s}", .{ entry.name, path, message.written() });
                 }
             },
             else => {},
@@ -85,39 +82,55 @@ pub fn renderNames(
     }
 }
 
-/// The path given for the asset `name`, from the build's `--atlas`/`--layout` or
-/// `--scene`/`--scene-source` pairs.
-fn findPath(
-    asset_names: []const []const u8,
-    paths: []const []const u8,
-    name: []const u8,
-) ?[]const u8 {
-    for (asset_names, paths) |asset_name, path| {
-        if (std.mem.eql(u8, asset_name, name)) return path;
-    }
-    return null;
-}
+/// The files the build hands over, each paired with its asset's name: every atlas's layout, every
+/// scene's and every prefab's source.
+pub const Sources = struct {
+    atlases: Pairs = .{},
+    scenes: Pairs = .{},
+    prefabs: Pairs = .{},
 
-/// A namespace of entity uuids per scene, one per tagged entity, so an app finds its player the way it
-/// finds an asset and retagging the entity breaks the build rather than losing it at run time:
+    /// Asset names and their files, by index: `--atlas`/`--layout`, `--scene`/`--scene-source`,
+    /// `--prefab`/`--prefab-source`.
+    pub const Pairs = struct {
+        names: []const []const u8 = &.{},
+        paths: []const []const u8 = &.{},
+
+        /// The file given for the asset `name`.
+        pub fn find(self: Pairs, name: []const u8) ?[]const u8 {
+            for (self.names, self.paths) |asset_name, path| {
+                if (std.mem.eql(u8, asset_name, name)) return path;
+            }
+            return null;
+        }
+    };
+};
+
+/// A namespace of uuids per scene or prefab, one per tagged entity or named definition, so an app finds
+/// its player the way it finds an asset and retagging the entity breaks the build rather than losing it
+/// at run time:
 ///
 ///     pub const level_entities = struct { pub const player: asset.EntityUuid = .fromInt(0x…); };
 ///
-/// Returns the scene's tag conflicts instead, writing nothing, when a tag is used twice
-/// (`asset.scene.findTagConflicts`) — the caller names the entities. Empty when it wrote the namespace.
-/// What it returns is in `allocator`, freed with the arena the tool runs in.
-fn renderSceneEntities(
+/// A prefab's are its definitions, which an app finds an instance's entity by
+/// (`engine.scene.deriveInstanceEntity`). Returns the tag conflicts instead, writing nothing, when a tag
+/// is used twice (`asset.scene.findTagConflicts`) — the caller names the entities. Empty when it wrote
+/// the namespace. What it returns is in `allocator`, freed with the arena the tool runs in.
+fn renderEntityNames(
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,
     name: []const u8,
     tagged: []const asset.scene.Tagged,
+    of: enum { scene, prefab },
 ) ![]const asset.scene.TagConflict {
     const tags = try allocator.alloc([]const u8, tagged.len);
     for (tagged, tags) |entity, *tag| tag.* = entity.tag;
     const conflicts = try asset.scene.findTagConflicts(allocator, tags);
     if (conflicts.len != 0) return conflicts;
 
-    try writer.print("/// The tagged entities of the scene `{s}`, each its uuid.\n", .{name});
+    switch (of) {
+        .scene => try writer.print("/// The tagged entities of the scene `{s}`, each its uuid.\n", .{name}),
+        .prefab => try writer.print("/// The named definitions of the prefab `{s}`, each its uuid: what an instance's entity is found by.\n", .{name}),
+    }
     try writer.writeAll("pub const ");
     const namespace = try std.fmt.allocPrint(allocator, "{s}_entities", .{name});
     defer allocator.free(namespace);
@@ -194,10 +207,10 @@ test "a scene's tagged entities become uuid constants, quoted where they are not
     defer arena.deinit();
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    const conflicts = try renderSceneEntities(arena.allocator(), &out.writer, "level", &.{
+    const conflicts = try renderEntityNames(arena.allocator(), &out.writer, "level", &.{
         .{ .tag = "player", .uuid = "11111111-1111-4111-8111-111111111111" },
         .{ .tag = "coin 1", .uuid = "22222222-2222-4222-8222-222222222222" },
-    });
+    }, .scene);
     try std.testing.expectEqual(@as(usize, 0), conflicts.len);
     try std.testing.expectEqualStrings(
         \\/// The tagged entities of the scene `level`, each its uuid.
@@ -214,13 +227,13 @@ test "a name that is a primitive or `_` is quoted, as a bare one would not compi
     defer arena.deinit();
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    _ = try renderSceneEntities(arena.allocator(), &out.writer, "level", &.{
+    _ = try renderEntityNames(arena.allocator(), &out.writer, "level", &.{
         .{ .tag = "type", .uuid = "11111111-1111-4111-8111-111111111111" },
         .{ .tag = "u8", .uuid = "22222222-2222-4222-8222-222222222222" },
         .{ .tag = "null", .uuid = "33333333-3333-4333-8333-333333333333" },
         .{ .tag = "true", .uuid = "44444444-4444-4444-8444-444444444444" },
         .{ .tag = "_", .uuid = "55555555-5555-4555-8555-555555555555" },
-    });
+    }, .scene);
     try std.testing.expectEqualStrings(
         \\/// The tagged entities of the scene `level`, each its uuid.
         \\pub const level_entities = struct {
@@ -234,16 +247,34 @@ test "a name that is a primitive or `_` is quoted, as a bare one would not compi
     , out.written());
 }
 
+test "a prefab's named definitions become uuid constants, said to be what an instance's entity is found by" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const conflicts = try renderEntityNames(arena.allocator(), &out.writer, "coin", &.{
+        .{ .tag = "glow", .uuid = "11111111-1111-4111-8111-111111111111" },
+    }, .prefab);
+    try std.testing.expectEqual(@as(usize, 0), conflicts.len);
+    try std.testing.expectEqualStrings(
+        \\/// The named definitions of the prefab `coin`, each its uuid: what an instance's entity is found by.
+        \\pub const coin_entities = struct {
+        \\    pub const glow: asset.EntityUuid = .fromInt(0x11111111111141118111111111111111);
+        \\};
+        \\
+    , out.written());
+}
+
 test "a scene tagging two entities alike writes nothing and says which" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
-    const conflicts = try renderSceneEntities(arena.allocator(), &out.writer, "level", &.{
+    const conflicts = try renderEntityNames(arena.allocator(), &out.writer, "level", &.{
         .{ .tag = "coin", .uuid = "11111111-1111-4111-8111-111111111111" },
         .{ .tag = "saw", .uuid = "22222222-2222-4222-8222-222222222222" },
         .{ .tag = "coin", .uuid = "33333333-3333-4333-8333-333333333333" },
-    });
+    }, .scene);
     try std.testing.expectEqual(@as(usize, 1), conflicts.len);
     try std.testing.expectEqualStrings("coin", conflicts[0].tag);
     try std.testing.expectEqualSlices(usize, &.{ 0, 2 }, conflicts[0].entities);
