@@ -15,6 +15,7 @@
 
 const std = @import("std");
 const asset = @import("asset");
+const utils = @import("utils");
 
 /// Shared with the build graph, which bounds reads of the same `registry.json` at configure time.
 const max_input_bytes: std.Io.Limit = .limited(asset.max_source_bytes);
@@ -239,17 +240,9 @@ pub fn readFile(ctx: Context, path: []const u8) ![]u8 {
 /// `bytes` as the file at `path`, all or nothing: written beside it, synced and renamed over it. A
 /// registry half written by a crash or a full disk would be the one file every build reads.
 pub fn writeFile(ctx: Context, path: []const u8, bytes: []const u8) !void {
-    writeAtomically(ctx.io, path, bytes) catch |err| {
+    utils.file.writeAtomically(ctx.io, path, bytes) catch |err| {
         return ctx.report(err, "unable to write '{s}': {t}", .{ path, err });
     };
-}
-
-fn writeAtomically(io: std.Io, path: []const u8, bytes: []const u8) !void {
-    var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
-    defer atomic.deinit(io);
-    try atomic.file.writeStreamingAll(io, bytes);
-    try atomic.file.sync(io);
-    try atomic.replace(io);
 }
 
 /// Resolves a path against the working directory when it is not already absolute.

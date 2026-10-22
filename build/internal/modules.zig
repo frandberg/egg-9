@@ -123,7 +123,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{asset_import},
+        .imports = &.{ asset_import, utils_import },
     });
 
     const host_modules = createHostModules(b, optimize);
@@ -391,7 +391,7 @@ fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode, host: 
         .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
         .target = b.graph.host,
         .optimize = optimize,
-        .imports = &.{asset_import},
+        .imports = &.{ asset_import, .{ .name = "utils", .module = host.utils } },
     });
 
     return .{
@@ -418,6 +418,7 @@ fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode, host: 
 /// miscompiles quietly on a cross-compile (`build/CLAUDE.md`, known hazards).
 const HostModules = struct {
     asset: *std.Build.Module,
+    utils: *std.Build.Module,
     clap: *std.Build.Module,
     zigimg: *std.Build.Module,
 };
@@ -435,6 +436,7 @@ fn createHostModules(b: *std.Build, optimize: std.builtin.OptimizeMode) HostModu
             .optimize = optimize,
             .imports = &.{.{ .name = "utils", .module = utils }},
         }),
+        .utils = utils,
         // Argument parsing. A host-tool dependency only — nothing at runtime uses it.
         .clap = b.dependency("clap", .{ .target = b.graph.host, .optimize = optimize }).module("clap"),
         // The baker writes a font's page as a PNG with the decoder the runtime reads it with.

@@ -6,6 +6,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const utils = @import("utils");
 const tags = @import("tags.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig");
@@ -288,7 +289,7 @@ pub fn save(self: *Document) !void {
         self.status.set("save failed: {t} {f}", .{ err, diagnostics });
         return;
     };
-    writeAtomically(self.io, self.scene_path, out.written()) catch |err| {
+    utils.file.writeAtomically(self.io, self.scene_path, out.written()) catch |err| {
         self.status.set("save failed: {t}", .{err});
         return;
     };
@@ -300,7 +301,7 @@ pub fn save(self: *Document) !void {
         var map_out: std.Io.Writer.Allocating = .init(self.allocator);
         defer map_out.deinit();
         try map.current().write(&map_out.writer);
-        writeAtomically(self.io, map.source_path, map_out.written()) catch |err| {
+        utils.file.writeAtomically(self.io, map.source_path, map_out.written()) catch |err| {
             self.status.set("save failed: {s}: {t}", .{ map.source_path, err });
             return;
         };
@@ -329,18 +330,6 @@ fn refuseTagConflicts(self: *Document) !bool {
         if (conflicts.len > 1) ", and other tags are shared (see the log)" else "",
     });
     return true;
-}
-
-/// Replace the file at `path` with `data`, all or nothing: written to a temporary file beside it, synced,
-/// then renamed over it, so the old file is whole until the new one is (`editor/CLAUDE.md`, saves).
-pub fn writeAtomically(io: std.Io, path: []const u8, data: []const u8) !void {
-    var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
-    defer atomic.deinit(io);
-    try atomic.file.writeStreamingAll(io, data);
-    // On disk before the rename makes it the file, or a power cut could leave the new name on an
-    // empty file.
-    try atomic.file.sync(io);
-    try atomic.replace(io);
 }
 
 pub fn revert(self: *Document) !void {

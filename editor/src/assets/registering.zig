@@ -10,7 +10,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const asset = @import("asset");
 const ops = @import("registry_ops");
-const Document = @import("../document/Document.zig");
+const utils = @import("utils");
 const RegistryIndex = @import("RegistryIndex.zig");
 const Status = @import("../ui/Status.zig");
 
@@ -48,7 +48,7 @@ pub fn writeNewScene(allocator: std.mem.Allocator, io: std.Io, registry_index: *
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
     try scene.save(&out.writer, null);
-    try Document.writeAtomically(io, path, out.written());
+    try utils.file.writeAtomically(io, path, out.written());
 }
 
 /// `name` as the stem of a file name: what a person types, kept to letters, digits, `_` and `-`, with

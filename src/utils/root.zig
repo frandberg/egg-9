@@ -33,6 +33,8 @@ pub const DynamicLibrary = @import("DynamicLibrary.zig");
 pub const TrackingAllocator = @import("TrackingAllocator.zig");
 /// What a Windows image says about its debug information: the `.pdb` its CodeView record names.
 pub const pe = @import("pe.zig");
+/// Files written whole: `writeAtomically`.
+pub const file = @import("file.zig");
 /// A time step as fractional seconds, for per-second rates. See `time.zig`.
 pub const time = @import("time.zig");
 
@@ -47,4 +49,5 @@ test {
     _ = @import("DynamicLibrary.zig");
     _ = @import("TrackingAllocator.zig");
     _ = @import("pe.zig");
+    _ = @import("file.zig");
 }

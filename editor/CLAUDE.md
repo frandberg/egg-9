@@ -281,7 +281,7 @@ stopped: what that means is the host's to decide.
   history and the selection, which were about the old scene, keeps the painted maps, which are the
   maps', and frames the view afresh. A file that cannot be read leaves everything as it was,
   the reason in the status line and the edits still unsaved. Not while the game plays.
-- **Saves are atomic** (`Document.writeAtomically`): the scene and every painted map are written to a
+- **Saves are atomic** (`utils.file.writeAtomically`): the scene and every painted map are written to a
   temporary file beside the source, synced and renamed over it, so a crash or a full disk mid-save
   never leaves a level half written. Across files it is one file at a time: a map that fails to save
   after the scene did is named in the status line.

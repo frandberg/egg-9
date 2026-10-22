@@ -9,7 +9,7 @@ const std = @import("std");
 const application = @import("application");
 const options = @import("editor_options");
 const Application = @import("../Application.zig");
-const Document = @import("../document/Document.zig");
+const utils = @import("utils");
 
 const log = std.log.scoped(.editor);
 
@@ -41,10 +41,10 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, path: []const u8) ?[]u8 {
     };
 }
 
-/// `value` as JSON at `path`, all or nothing (`Document.writeAtomically`); a failure is a warning.
+/// `value` as JSON at `path`, all or nothing (`utils.file.writeAtomically`); a failure is a warning.
 pub fn write(allocator: std.mem.Allocator, io: std.Io, path: []const u8, value: anytype) void {
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
     std.json.Stringify.value(value, .{ .whitespace = .indent_2 }, &out.writer) catch return;
-    Document.writeAtomically(io, path, out.written()) catch |err| log.warn("cannot write {s} ({t})", .{ path, err });
+    utils.file.writeAtomically(io, path, out.written()) catch |err| log.warn("cannot write {s} ({t})", .{ path, err });
 }
