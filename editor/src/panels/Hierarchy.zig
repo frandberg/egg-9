@@ -132,7 +132,8 @@ fn drawRow(self: *Hierarchy, frame: *Frame, uuid: EntityUuid) !void {
     const children = try sortedChildren(allocator, document, uuid);
     defer allocator.free(children);
     const selected = document.selection.contains(uuid);
-    const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "(untagged)";
+    // A prefab's one entity has no tag: it is the prefab.
+    const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else if (document.kind == .prefab) document.findName() else "(untagged)";
 
     // The uuid's bytes are the row's id: its tag may change under a rename, and two rows' tags may
     // read alike while one is being retagged.
@@ -268,7 +269,7 @@ fn applyClick(frame: *Frame) !void {
 /// what a person would call it.
 fn iconOf(document: *const Document, uuid: EntityUuid) [:0]const u8 {
     const drawn = document.resolved.entity(uuid) orelse return icons.entity;
-    if (drawn.prefab != null) return icons.prefab;
+    if (drawn.prefab != null or document.kind == .prefab) return icons.prefab;
     if (drawn.tilemap != null) return icons.tilemap;
     if (drawn.text != null) return icons.text;
     if (drawn.sprite != null) return icons.sprite;

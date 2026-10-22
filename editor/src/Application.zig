@@ -123,7 +123,17 @@ game_built: ?std.Io.Timestamp = null,
 /// through `document.tile_edits.assets()`, so a map being painted is drawn as painted.
 owned: engine.AssetSet,
 asset_browser: AssetBrowser = .{},
+/// The scene being edited: what the project's parts are about — the view's tile edits, `owned`, play.
 document: Document,
+/// A prefab edited over the scene, while one is (`openPrefab`): what the panels, the commands and the
+/// frame's history are about until Back (`editing`). The scene stays as it was behind it, its unsaved
+/// edits and its undo included.
+prefab_document: ?Document = null,
+/// The scene's camera while a prefab is edited over it, put back on leaving.
+scene_camera: ?engine.camera.Orthographic = null,
+/// A prefab to open over the scene, or leaving the one open: asked for this frame and done at the top of
+/// the next (`applyPrefabChange`), so a frame's history is begun and committed on one document.
+prefab_change: ?PrefabChange = null,
 view: SceneView,
 /// The game playing the scene, while it is. Its input is its own: the runtime's events routed to it
 /// as to a consumer with the keyboard while the viewport window is focused and the pointer while its
@@ -150,13 +160,21 @@ recent_projects: RecentProjects,
 built_to_open: ?Project.Opened = null,
 
 /// What waits on the user's answer: closing, reverting, or opening the scene or the project at a path,
-/// which it owns, with unsaved edits; or switching to a project built to be opened (`built_to_open`).
+/// which it owns, with unsaved edits; switching to a project built to be opened (`built_to_open`); or
+/// opening another prefab over, or leaving, a prefab with unsaved edits.
 pub const Confirm = union(enum) {
     quit,
     revert,
     open: [:0]u8,
     open_project: [:0]u8,
     switch_project,
+    open_prefab: engine.asset.PrefabHandle,
+    leave_prefab,
+};
+
+pub const PrefabChange = union(enum) {
+    open: engine.asset.PrefabHandle,
+    leave,
 };
 
 pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
@@ -272,7 +290,7 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     self.registry_changed = self.readRegistryTime(opened_paths.registry_path);
     self.sources = .init(allocator, self.ctx.io, self.ctx.assets, &self.registry_index);
     errdefer self.sources.deinit();
-    try self.document.init(allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, &self.status, self.findFirstScene(opened_paths));
+    try self.document.init(allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, &self.status, self.findFirstScene(opened_paths), .scene);
     errdefer self.document.deinit();
     // Through the tile edits, as the game it plays will be: the maps being painted are served as
     // painted.
@@ -309,6 +327,10 @@ fn closeProject(self: *Application) void {
     self.asset_browser = .{};
     // The references before the edits they are served through.
     self.owned.deinit();
+    if (self.prefab_document) |*prefab| prefab.deinit();
+    self.prefab_document = null;
+    self.scene_camera = null;
+    self.prefab_change = null;
     self.document.deinit();
     self.sources.deinit();
     self.registry_index.deinit();
@@ -510,6 +532,10 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) !void {
         self.status.set("stop the game to open another scene", .{});
         return;
     }
+    if (self.prefab_document != null) {
+        self.status.set("go back to the scene to open another", .{});
+        return;
+    }
     if (self.document.history.isDirty() and !asked) {
         self.clearConfirm();
         self.confirm = .{ .open = try self.ctx.allocator.dupeSentinel(u8, path, 0) };
@@ -565,7 +591,7 @@ pub fn clearConfirm(self: *Application) void {
             waiting.deinit();
             self.built_to_open = null;
         },
-        .quit, .revert => {},
+        .quit, .revert, .open_prefab, .leave_prefab => {},
     }
     self.confirm = null;
 }
@@ -642,7 +668,7 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     switch (event) {
         // Not at once with unsaved edits: closing is only a request (`on_close = .ask`), and the editor
         // answers it once the user has (`menus.showConfirmDialog`).
-        .window_quit => if (self.document.history.isDirty()) {
+        .window_quit => if (self.hasUnsavedEdits()) {
             self.confirm = .quit;
         } else {
             self.quit = true;
@@ -659,8 +685,10 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
         return self.gui.render(frame);
     }
     imgui.gizmo.beginFrame();
+    try self.applyPrefabChange();
+    const editing_document = self.editing();
     // Every edit this frame — and on until no widget is held — is one session of the history.
-    try self.document.history.begin(&self.document.scene);
+    try editing_document.history.begin(&editing_document.scene);
     // What each command can do this frame, found once, then the keys pressed: asked, and run with
     // whatever the menus and panels ask once they are drawn.
     self.commands.refresh(self);
@@ -684,8 +712,8 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     // The scene as drawn, rebuilt here before any panel reads it rather than by the viewport, which
     // draws nothing while the game plays or its tab is hidden. After the menus, whose shortcuts edit;
     // an edit a panel makes below shows the next frame.
-    try self.document.refreshView();
-    self.document.seedTilemaps();
+    try editing_document.refreshView();
+    editing_document.seedTilemaps();
     // The frame after the default layout is built, the panels declared `front` are focused.
     const bringing_front = self.bring_front == 1;
     if (self.bring_front > 0) self.bring_front -= 1;
@@ -707,7 +735,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
 
     // A gesture ends when nothing is held — no widget, no handle: a drag is one step back, not one per
     // frame. ImGuizmo is not an ImGui item, so its drag is asked about separately.
-    if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try self.document.history.commit(&self.document.scene);
+    if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try editing_document.history.commit(&editing_document.scene);
 
     if (self.play.playing()) {
         // The game draws itself, through its own camera, into its canvases — the viewport and any panels.
@@ -726,14 +754,17 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
 /// its entry in `panels` and an arm here.
 fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
     switch (id) {
-        .hierarchy => try self.hierarchy_panel.show(&self.document, &self.commands, &self.registry_index, open),
-        .inspector => self.inspector.show(self.gui, &self.document, &self.view, &self.registry_index, &self.owned, open),
+        .hierarchy => try self.hierarchy_panel.show(self.editing(), &self.commands, &self.registry_index, open),
+        .inspector => if (self.inspector.show(self.gui, self.editing(), &self.view, &self.registry_index, &self.owned, open)) |request| switch (request) {
+            .edit_prefab => |handle| self.openPrefab(handle, false),
+        },
         .assets => if (self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.owned, self.gui, open)) |request| switch (request) {
             .open_scene => |scene| {
                 const path = try self.registry_index.sourcePath(self.ctx.allocator, scene.source_path);
                 defer self.ctx.allocator.free(path);
                 try self.openScene(path, false);
             },
+            .edit_prefab => |prefab| self.openPrefab(prefab.handle, false),
             .register => |file| {
                 _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, file.name, file.source_path, file.metadata) orelse return;
                 self.reloadRegistry();
@@ -741,8 +772,105 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
             },
         },
         .log => self.log_panel.show(self.ctx.io, open),
-        .viewport => try self.view.showWindow(self.gui, &self.document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
+        .viewport => try self.view.showWindow(self.gui, self.editing(), &self.owned, &self.registry_index, self.dt, self.play.playing()),
     }
+}
+
+/// What is edited: the prefab open over the scene, or the scene.
+pub fn editing(self: *Application) *Document {
+    if (self.prefab_document) |*prefab| return prefab;
+    return &self.document;
+}
+
+/// Whether anything open has edits not saved: the scene, or a prefab over it.
+pub fn hasUnsavedEdits(self: *Application) bool {
+    if (self.prefab_document) |*prefab| if (prefab.history.isDirty()) return true;
+    return self.document.history.isDirty();
+}
+
+/// Save everything open with unsaved edits — the prefab over the scene, then the scene — for closing.
+pub fn saveAll(self: *Application) !void {
+    if (self.prefab_document) |*prefab| if (prefab.history.isDirty()) try prefab.save();
+    if (self.document.history.isDirty()) try self.document.save();
+}
+
+/// Edit the prefab `handle` over the scene — asking first while a prefab open has unsaved edits, unless
+/// that was `asked`. Not while the game plays, whose view the viewport is.
+pub fn openPrefab(self: *Application, handle: engine.asset.PrefabHandle, asked: bool) void {
+    if (self.play.playing()) return self.status.set("stop the game to edit a prefab", .{});
+    if (self.prefab_document) |*open| {
+        if (open.kind.prefab.eql(handle)) return;
+        if (open.history.isDirty() and !asked) {
+            self.clearConfirm();
+            self.confirm = .{ .open_prefab = handle };
+            return;
+        }
+    }
+    self.prefab_change = .{ .open = handle };
+}
+
+/// Back to the scene from the prefab over it — asking first while the prefab has unsaved edits, unless
+/// that was `asked`.
+pub fn leavePrefab(self: *Application, asked: bool) void {
+    const open = if (self.prefab_document) |*prefab| prefab else return;
+    if (open.history.isDirty() and !asked) {
+        self.clearConfirm();
+        self.confirm = .leave_prefab;
+        return;
+    }
+    self.prefab_change = .leave;
+}
+
+/// The prefab change asked for, done before the frame's history session begins: the prefab open, if
+/// any, closed — its unsaved edits dropped, the asking done — and the scene's cache told it may have
+/// changed, so its instances show the file as saved; then the scene's camera put back, or the new
+/// prefab opened.
+fn applyPrefabChange(self: *Application) !void {
+    const change = self.prefab_change orelse return;
+    self.prefab_change = null;
+    if (self.prefab_document) |*open| {
+        self.document.prefabs.forget(open.kind.prefab);
+        open.deinit();
+        self.prefab_document = null;
+    }
+    switch (change) {
+        .leave => {
+            self.restoreSceneCamera();
+            self.status.set("back to {s}", .{self.document.findName()});
+        },
+        .open => |handle| self.openPrefabNow(handle),
+    }
+}
+
+/// Open the prefab `handle` over the scene, its file read from source and framed; the scene's camera
+/// kept for Back. One that cannot be read leaves the scene in front, with why in the status line.
+fn openPrefabNow(self: *Application, handle: engine.asset.PrefabHandle) void {
+    const entry = RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, handle) orelse {
+        self.restoreSceneCamera();
+        return self.status.set("cannot edit prefab {f}: the registry does not name it", .{handle});
+    };
+    const path = self.registry_index.sourcePath(self.ctx.allocator, entry.source_path) catch |err| {
+        self.restoreSceneCamera();
+        return self.status.set("cannot edit {s}: {t}", .{ entry.name, err });
+    };
+    defer self.ctx.allocator.free(path);
+    self.prefab_document = @as(Document, undefined);
+    self.prefab_document.?.init(self.ctx.allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, &self.status, path, .{ .prefab = handle }) catch |err| {
+        self.prefab_document = null;
+        self.restoreSceneCamera();
+        return self.status.set("cannot edit {s}: {t}", .{ entry.name, err });
+    };
+    if (self.scene_camera == null) self.scene_camera = self.view.camera;
+    self.view.framed = false;
+    self.status.set("editing prefab {s}: every instance follows when it is saved", .{entry.name});
+}
+
+/// The scene's view as it was before a prefab was opened over it.
+fn restoreSceneCamera(self: *Application) void {
+    const camera = self.scene_camera orelse return;
+    self.view.camera = camera;
+    self.view.framed = true;
+    self.scene_camera = null;
 }
 
 /// Start the game with the scene as it is now served as its asset, unsaved edits included

@@ -1,6 +1,9 @@
 //! What the editor edits, and what changes it as a whole: the scene, the selection, the history, the
 //! tilemaps being painted — and the clipboard, undo and redo, saving, reverting, a brush stroke.
 //!
+//! **A scene, or one prefab** (`kind`): a prefab's file is a scene file of one entity, edited the same
+//! way — drawn at the world's origin, since it has no place of its own, and saved by a prefab's rules.
+//!
 //! **An owner, not a namespace**: this is the state those operations are about, so a panel that edits
 //! the scene takes a `*Document` and nothing else of the editor's.
 
@@ -35,8 +38,11 @@ system_clipboard: engine.WindowSystem.Clipboard,
 /// Where each tilemap's source is: the game's registry.
 registry_index: *const RegistryIndex,
 status: *Status,
-/// The scene's source file: what was opened, what Save writes and Revert reads. Owned. The editor
-/// starts on the last scene opened or the project's first, and opens any other (`open`).
+/// What the document is: a scene, or the prefab it is the file of.
+kind: Kind,
+/// The scene's source file, or the prefab's: what was opened, what Save writes and Revert reads.
+/// Owned. The editor starts on the last scene opened or the project's first, and opens any other
+/// (`open`).
 scene_path: [:0]u8,
 /// The scene being edited — the single source of truth, each prefab instance as authored: its prefab,
 /// its place, its overrides. What is saved, diffed for undo and copied. Every frame redraws from it, so
@@ -62,12 +68,19 @@ tile_edits: TileEdits,
 stroke: ?struct { map: TilemapHandle, before: []u16 } = null,
 prng: std.Random.DefaultPrng,
 
+pub const Kind = union(enum) {
+    scene,
+    /// One prefab's file: exactly one entity, with no tag, place or parent — what an instance's
+    /// components come from.
+    prefab: engine.asset.PrefabHandle,
+};
+
 /// Where a pasted or duplicated entity lands relative to its original: off to one side, so the copy
 /// is seen rather than hidden exactly on top.
 pub const copy_offset = math.Vec2f{ .x = 0.5, .y = -0.5 };
 
-/// Read the scene source at `scene_path` and start editing it. `assets` is what the tile edits serve
-/// their maps over: the runtime's.
+/// Read the scene source at `scene_path` — or, for a prefab, its file — and start editing it. `assets`
+/// is what the tile edits serve their maps over: the runtime's.
 pub fn init(
     self: *Document,
     allocator: std.mem.Allocator,
@@ -77,6 +90,7 @@ pub fn init(
     registry_index: *const RegistryIndex,
     status: *Status,
     scene_path: []const u8,
+    kind: Kind,
 ) !void {
     const path = try allocator.dupeSentinel(u8, scene_path, 0);
     const scene = readScene(allocator, io, path) catch |err| {
@@ -91,6 +105,7 @@ pub fn init(
         .system_clipboard = system_clipboard,
         .registry_index = registry_index,
         .status = status,
+        .kind = kind,
         .scene_path = path,
         .scene = scene,
         .resolved = .init(allocator),
@@ -110,6 +125,10 @@ pub fn init(
 /// in the frame shows in the next.
 pub fn refreshView(self: *Document) !void {
     try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own);
+    // A prefab has no place: it is drawn, framed and picked at the world's origin, which is never saved.
+    if (self.kind == .prefab) for (self.resolved.uuids()) |uuid| {
+        if (!self.resolved.has(uuid, .transform)) try self.resolved.set(uuid, .transform, .{ .position = .{ .x = 0, .y = 0, .z = 0 } });
+    };
     const hierarchy = try Hierarchy.build(self.allocator, &self.resolved, .as_root);
     self.hierarchy.deinit();
     self.hierarchy = hierarchy;
@@ -130,11 +149,28 @@ pub fn deinit(self: *Document) void {
 /// A new entity, selected, tagged after what it came from — `label`, numbered past any entity already
 /// tagged that (`tags.free`), since a tag is one entity's.
 pub fn add(self: *Document, entity: Entity, label: []const u8) !void {
+    if (try self.refuseInPrefab("add an entity")) return;
     var tagged = entity;
     tagged.tag = tags.free(&self.scene, label, null);
     const uuid = try self.scene.create(self.prng.random(), tagged);
     try self.selection.set(self.allocator, uuid);
     self.status.set("placed {s}", .{tagged.tag.?.text()});
+}
+
+/// What the document is called: a prefab's registry name, or its file's name.
+pub fn findName(self: *const Document) []const u8 {
+    return switch (self.kind) {
+        .scene => std.fs.path.basename(self.scene_path),
+        .prefab => |handle| if (RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, handle)) |entry| entry.name else std.fs.path.basename(self.scene_path),
+    };
+}
+
+/// Whether `action` is refused because this is a prefab, which is one entity: saying so in the status
+/// line. Commands that would are off in a prefab already; this is for a drop, which is not a command.
+fn refuseInPrefab(self: *Document, comptime action: []const u8) !bool {
+    if (self.kind == .scene) return false;
+    self.status.set("cannot " ++ action ++ " to a prefab: it is one entity", .{});
+    return true;
 }
 
 /// The selection with every descendant of each selected entity: what a copy carries and a delete
@@ -263,6 +299,7 @@ pub fn redo(self: *Document) !void {
 pub fn save(self: *Document) !void {
     // An edit still in progress is part of what is saved, and of the save point.
     try self.history.commit(&self.scene);
+    if (self.kind == .prefab) return self.savePrefab();
     // Two entities tagged alike, or one untagged, are a scene the build refuses, and a parent naming
     // nothing or a cycle one a game's load does, so none is written. An empty tag is refused by the
     // save itself, below.
@@ -311,6 +348,21 @@ pub fn save(self: *Document) !void {
     }
     self.history.markSaved();
     self.status.set("saved {d} entities and {d} tilemaps", .{ self.scene.count(), maps_saved });
+}
+
+/// A prefab document's one entity to its file, by a prefab's rules (`writePrefab`): no tag, place or
+/// parent to check, and at least one component, or there would be nothing for an instance to have.
+fn savePrefab(self: *Document) !void {
+    if (self.scene.count() == 1) {
+        const entity = self.scene.entity(self.scene.uuids()[0]).?;
+        if (engine.entities.eql(Entity, entity, .{})) {
+            self.status.set("save refused: the prefab has no component left", .{});
+            return;
+        }
+    }
+    if (!try self.writePrefab(self.scene_path, &self.scene)) return;
+    self.history.markSaved();
+    self.status.set("saved {s}", .{self.findName()});
 }
 
 /// The instance `uuid`'s own `component` written into its prefab's source file, and its override
@@ -516,7 +568,7 @@ fn openTwice(allocator: std.mem.Allocator, first: []const u8, second: []const u8
     var registry_index: RegistryIndex = .empty(allocator);
     defer registry_index.deinit();
     var document: Document = undefined;
-    try document.init(allocator, std.testing.io, undefined, undefined, &registry_index, &status, first);
+    try document.init(allocator, std.testing.io, undefined, undefined, &registry_index, &status, first, .scene);
     defer document.deinit();
     const map = TileEdits.testing.handle;
     try document.tile_edits.seed(map, "/nowhere/ground.json", TileEdits.testing.source);
@@ -607,7 +659,7 @@ const PrefabFixture = struct {
         self.status = .{};
         const level = try std.fs.path.join(allocator, &.{ self.directory, "level.json" });
         defer allocator.free(level);
-        try self.document.init(allocator, io, undefined, self.sources.assets(), &self.registry_index, &self.status, level);
+        try self.document.init(allocator, io, undefined, self.sources.assets(), &self.registry_index, &self.status, level, .scene);
     }
 
     fn deinit(self: *PrefabFixture) void {
@@ -617,6 +669,16 @@ const PrefabFixture = struct {
         std.testing.allocator.free(self.prefab_path);
         std.testing.allocator.free(self.directory);
         self.tmp.cleanup();
+    }
+
+    /// A document of the prefab's own file, as Edit prefab opens it.
+    fn openPrefab(self: *PrefabFixture, document: *Document) !void {
+        try document.init(std.testing.allocator, std.testing.io, undefined, self.sources.assets(), &self.registry_index, &self.status, self.prefab_path, .{ .prefab = prefab });
+    }
+
+    /// The prefab file's bytes as they are on disk now.
+    fn readPrefabBytes(self: *const PrefabFixture) ![]u8 {
+        return std.Io.Dir.cwd().readFileAlloc(std.testing.io, self.prefab_path, std.testing.allocator, .unlimited);
     }
 
     /// The prefab file as it is on disk now.
@@ -696,6 +758,74 @@ test "a prefab file that is not one entity is not applied to, and nothing change
     try std.testing.expect(std.mem.startsWith(u8, fixture.status.message.text(), "cannot apply to lamp"));
     try std.testing.expectEqual(@as(f32, 3), fixture.document.scene.get(testUuid(1), .light).?.intensity);
     const after = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, fixture.prefab_path, std.testing.allocator, .unlimited);
+    defer std.testing.allocator.free(after);
+    try std.testing.expectEqualStrings(before, after);
+}
+
+test "a prefab document is drawn at the world's origin, and saved as its file with no place" {
+    var lamp = try PrefabFixture.lamp();
+    defer lamp.deinit();
+    var fixture: PrefabFixture = undefined;
+    try fixture.init(&lamp);
+    defer fixture.deinit();
+    var prefab: Document = undefined;
+    try fixture.openPrefab(&prefab);
+    defer prefab.deinit();
+
+    // Drawn, framed and picked where it can be: at the origin, which only `resolved` holds.
+    try std.testing.expect(!prefab.scene.has(PrefabFixture.definition, .transform));
+    const placed = prefab.resolved.get(PrefabFixture.definition, .transform).?;
+    try std.testing.expectEqual(engine.math.Vec3f{ .x = 0, .y = 0, .z = 0 }, placed.position);
+    try std.testing.expectEqualStrings("lamp", prefab.findName());
+
+    // Saved untouched, it is the file byte for byte.
+    const before = try fixture.readPrefabBytes();
+    defer std.testing.allocator.free(before);
+    try prefab.save();
+    const unchanged = try fixture.readPrefabBytes();
+    defer std.testing.allocator.free(unchanged);
+    try std.testing.expectEqualStrings(before, unchanged);
+
+    // An edit is written, the uuid kept and no place added; and it is saved.
+    try prefab.history.begin(&prefab.scene);
+    prefab.scene.get(PrefabFixture.definition, .light).?.intensity = 7;
+    try prefab.save();
+    try std.testing.expect(!prefab.history.isDirty());
+    var file = try fixture.readPrefab();
+    defer file.deinit();
+    try std.testing.expect(file.uuids()[0].eql(PrefabFixture.definition));
+    try std.testing.expectEqual(@as(f32, 7), file.get(PrefabFixture.definition, .light).?.intensity);
+    try std.testing.expect(!file.has(PrefabFixture.definition, .transform));
+
+    // The scene's instances follow once the scene's cache forgets the prefab, as leaving it does.
+    try fixture.document.refreshView();
+    try std.testing.expectEqual(@as(f32, 1), fixture.document.resolved.get(testUuid(2), .light).?.intensity);
+    fixture.document.prefabs.forget(PrefabFixture.prefab);
+    try fixture.document.refreshView();
+    try std.testing.expectEqual(@as(f32, 7), fixture.document.resolved.get(testUuid(2), .light).?.intensity);
+}
+
+test "a prefab is one entity: nothing is added to it, and it is not saved with no component left" {
+    var lamp = try PrefabFixture.lamp();
+    defer lamp.deinit();
+    var fixture: PrefabFixture = undefined;
+    try fixture.init(&lamp);
+    defer fixture.deinit();
+    var prefab: Document = undefined;
+    try fixture.openPrefab(&prefab);
+    defer prefab.deinit();
+
+    try prefab.addAsset(.{ .prefab = PrefabFixture.prefab }, "lamp", .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, null);
+    try std.testing.expectEqual(1, prefab.scene.count());
+    try std.testing.expect(std.mem.startsWith(u8, fixture.status.message.text(), "cannot add an entity to a prefab"));
+
+    const before = try fixture.readPrefabBytes();
+    defer std.testing.allocator.free(before);
+    _ = prefab.scene.remove(PrefabFixture.definition, .light);
+    _ = prefab.scene.remove(PrefabFixture.definition, .shape);
+    try prefab.save();
+    try std.testing.expect(std.mem.startsWith(u8, fixture.status.message.text(), "save refused"));
+    const after = try fixture.readPrefabBytes();
     defer std.testing.allocator.free(after);
     try std.testing.expectEqualStrings(before, after);
 }

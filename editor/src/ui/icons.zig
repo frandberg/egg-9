@@ -39,6 +39,7 @@ pub const duplicate = "\u{e2d0}";
 pub const delete = "\u{e18e}";
 pub const add = "\u{e13d}";
 pub const unparent = "\u{e45a}";
+pub const back = "\u{e048}";
 pub const frame = "\u{e29e}";
 pub const play = "\u{e13c}";
 pub const stop = "\u{e167}";

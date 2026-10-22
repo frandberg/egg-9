@@ -8,9 +8,11 @@
 //! (`runAsked`), inside the frame's history session, so an action from a context menu is one undo step
 //! like any other edit.
 //!
-//! **Two rules decide when, and nothing else** (`editor/CLAUDE.md`, commands). An action that edits the
-//! scene (`Spec.edits`) is off while the game plays, wherever it is offered. And while the game plays,
-//! or a text field has the keyboard, a key reaches an action only if it says so (`Spec.keys_in_play`,
+//! **Three rules decide when, and nothing else** (`editor/CLAUDE.md`, commands). An action that edits
+//! the scene (`Spec.edits`) is off while the game plays, wherever it is offered. An action that is a
+//! scene's alone (`Spec.scene_only`) — adding, removing, retagging or reparenting entities, playing — is
+//! off while a prefab is edited, which is one entity with no place. And while the game plays, or a text
+//! field has the keyboard, a key reaches an action only if it says so (`Spec.keys_in_play`,
 //! `Spec.keys_in_text`): otherwise those keys are the game's, or the field's own undo, clipboard and
 //! letters.
 
@@ -63,6 +65,7 @@ pub const Id = enum {
     command_palette,
     new_scene,
     save_as_prefab,
+    back_to_scene,
     reset_layout,
     imgui_demo,
     build_game,
@@ -105,6 +108,9 @@ pub const Spec = struct {
     chords: []const Chord = &.{},
     /// Changes the scene, so it is off while the game plays.
     edits: bool = false,
+    /// A scene's alone, so it is off while a prefab is edited: it adds, removes, retags or reparents
+    /// entities, of which a prefab has one, or plays the scene.
+    scene_only: bool = false,
     /// Its keys work while the game plays: the play keys, and Save.
     keys_in_play: bool = false,
     /// Its keys work while a text field has the keyboard — only keys no field uses.
@@ -119,21 +125,21 @@ pub fn spec(id: Id) Spec {
         .revert => .{ .label = "Revert", .icon = icons.revert, .edits = true, .tooltip = "Throw away the changes and reload the scene" },
         .undo => .{ .label = "Undo", .icon = icons.undo, .chords = &.{.{ .key = .z, .ctrl = true }}, .edits = true },
         .redo => .{ .label = "Redo", .icon = icons.redo, .chords = &.{ .{ .key = .z, .ctrl = true, .shift = true }, .{ .key = .y, .ctrl = true } }, .edits = true },
-        .cut => .{ .label = "Cut", .icon = icons.cut, .chords = &.{.{ .key = .x, .ctrl = true }}, .edits = true },
+        .cut => .{ .label = "Cut", .icon = icons.cut, .chords = &.{.{ .key = .x, .ctrl = true }}, .edits = true, .scene_only = true },
         .copy => .{ .label = "Copy", .icon = icons.copy, .chords = &.{.{ .key = .c, .ctrl = true }} },
-        .paste => .{ .label = "Paste", .icon = icons.paste, .chords = &.{.{ .key = .v, .ctrl = true }}, .edits = true },
-        .duplicate => .{ .label = "Duplicate", .icon = icons.duplicate, .chords = &.{.{ .key = .d, .ctrl = true }}, .edits = true },
-        .delete => .{ .label = "Delete", .icon = icons.delete, .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true, .tooltip = "Delete the selection and everything under it" },
+        .paste => .{ .label = "Paste", .icon = icons.paste, .chords = &.{.{ .key = .v, .ctrl = true }}, .edits = true, .scene_only = true },
+        .duplicate => .{ .label = "Duplicate", .icon = icons.duplicate, .chords = &.{.{ .key = .d, .ctrl = true }}, .edits = true, .scene_only = true },
+        .delete => .{ .label = "Delete", .icon = icons.delete, .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true, .scene_only = true, .tooltip = "Delete the selection and everything under it" },
         .select_all => .{ .label = "Select all", .chords = &.{.{ .key = .a, .ctrl = true }} },
         .frame_selection => .{ .label = "Frame selection", .icon = icons.frame, .chords = &.{.{ .key = .f }}, .tooltip = "Centre the view on the selection, zooming out until it fits" },
-        .new_entity => .{ .label = "New entity", .icon = icons.add, .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true },
-        .new_child => .{ .label = "New child", .icon = icons.add, .edits = true, .tooltip = "A new entity under the selected one" },
-        .rename => .{ .label = "Rename", .icon = icons.tag, .chords = &.{.{ .key = .f2 }}, .edits = true, .tooltip = "Retag the selected entity: the name code finds it by" },
-        .unparent => .{ .label = "Move to the top", .icon = icons.unparent, .edits = true, .tooltip = "Take the selection out of its parents, keeping it where it is" },
-        .play => .{ .label = "Play", .icon = icons.play, .chords = &.{.{ .key = .f5 }}, .keys_in_play = true, .keys_in_text = true },
+        .new_entity => .{ .label = "New entity", .icon = icons.add, .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true, .scene_only = true },
+        .new_child => .{ .label = "New child", .icon = icons.add, .edits = true, .scene_only = true, .tooltip = "A new entity under the selected one" },
+        .rename => .{ .label = "Rename", .icon = icons.tag, .chords = &.{.{ .key = .f2 }}, .edits = true, .scene_only = true, .tooltip = "Retag the selected entity: the name code finds it by" },
+        .unparent => .{ .label = "Move to the top", .icon = icons.unparent, .edits = true, .scene_only = true, .tooltip = "Take the selection out of its parents, keeping it where it is" },
+        .play => .{ .label = "Play", .icon = icons.play, .chords = &.{.{ .key = .f5 }}, .keys_in_play = true, .keys_in_text = true, .scene_only = true },
         .pause => .{ .label = "Pause", .icon = icons.pause, .chords = &.{.{ .key = .f6 }}, .keys_in_play = true, .keys_in_text = true },
         .step => .{ .label = "Step", .icon = icons.step, .chords = &.{.{ .key = .f10 }}, .keys_in_play = true, .keys_in_text = true, .tooltip = "One update of the paused game" },
-        .restart_play => .{ .label = "Restart play", .icon = icons.restart, .chords = &.{.{ .key = .f5, .ctrl = true }}, .keys_in_play = true, .keys_in_text = true, .tooltip = "Stop and play again: the game's state from its start, on its current code" },
+        .restart_play => .{ .label = "Restart play", .icon = icons.restart, .chords = &.{.{ .key = .f5, .ctrl = true }}, .keys_in_play = true, .keys_in_text = true, .scene_only = true, .tooltip = "Stop and play again: the game's state from its start, on its current code" },
         .move_tool => .{ .label = "Move", .icon = icons.move, .chords = &.{.{ .key = .w }} },
         .rotate_tool => .{ .label = "Rotate", .icon = icons.rotate, .chords = &.{.{ .key = .e }} },
         .scale_tool => .{ .label = "Scale", .icon = icons.scale, .chords = &.{.{ .key = .r }} },
@@ -142,17 +148,18 @@ pub fn spec(id: Id) Spec {
         .snap => .{ .label = "Snap", .icon = icons.snap, .tooltip = std.fmt.comptimePrint("Moves land on the grid, turns on {d} degrees, stretches on {d}. Hold Ctrl or Cmd to do the opposite.", .{ SceneView.rotate_snap, SceneView.scale_snap }) },
         .colliders => .{ .label = "Colliders", .icon = icons.colliders },
         .lighting => .{ .label = "Lighting", .icon = icons.lighting, .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
-        .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .tooltip = "Paint the selected tilemap" },
+        .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .scene_only = true, .tooltip = "Paint the selected tilemap" },
         .command_palette => .{ .label = "Command palette", .icon = icons.palette, .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
-        .new_scene => .{ .label = "New scene", .icon = icons.scene, .edits = true, .tooltip = "Make a scene file, register it and open it" },
-        .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .tooltip = "Make the selected entity's components a prefab, registered, the entity its first instance" },
+        .new_scene => .{ .label = "New scene", .icon = icons.scene, .edits = true, .scene_only = true, .tooltip = "Make a scene file, register it and open it" },
+        .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .scene_only = true, .tooltip = "Make the selected entity's components a prefab, registered, the entity its first instance" },
+        .back_to_scene => .{ .label = "Back to the scene", .icon = icons.back, .tooltip = "Leave the prefab for the scene it was opened over" },
         .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
         .imgui_demo => .{ .label = "ImGui demo" },
         .build_game => .{ .label = "Build", .icon = icons.build, .chords = &.{.{ .key = .b, .ctrl = true }}, .tooltip = "Build the game and its assets, as its install step does" },
         .run_game => .{ .label = "Run", .icon = icons.run, .chords = &.{.{ .key = .r, .ctrl = true }}, .tooltip = "Build the game, then run it as its own program" },
         .export_game => .{ .label = "Export...", .icon = icons.export_game, .tooltip = "Package the game to ship, into a folder" },
-        .new_project => .{ .label = "New project...", .icon = icons.new_project, .tooltip = "Make a project, build it and open it here" },
-        .open_project => .{ .label = "Open project...", .icon = icons.open_project, .tooltip = "Open another project here, built first if it never was" },
+        .new_project => .{ .label = "New project...", .icon = icons.new_project, .scene_only = true, .tooltip = "Make a project, build it and open it here" },
+        .open_project => .{ .label = "Open project...", .icon = icons.open_project, .scene_only = true, .tooltip = "Open another project here, built first if it never was" },
     };
 }
 
@@ -171,7 +178,7 @@ pub fn refresh(self: *Commands, app: *Application) void {
     self.asked.len = 0;
     for (std.enums.values(Id)) |id| {
         var state = find(app, id);
-        state.enabled = isOffered(spec(id), state.enabled, app.play.playing());
+        state.enabled = isOffered(spec(id), state.enabled, app.play.playing(), app.prefab_document != null);
         self.states.set(id, state);
     }
 }
@@ -247,10 +254,10 @@ pub fn readKeys(self: *Commands, app: *Application) void {
     }
 }
 
-/// Whether a command is offered: what the editor's state allows, and never an edit while the game
-/// plays.
-fn isOffered(command: Spec, allowed: bool, playing: bool) bool {
-    return allowed and !(command.edits and playing);
+/// Whether a command is offered: what the editor's state allows, never an edit while the game plays,
+/// and never a scene's alone while a prefab is edited.
+fn isOffered(command: Spec, allowed: bool, playing: bool, editing_prefab: bool) bool {
+    return allowed and !(command.edits and playing) and !(command.scene_only and editing_prefab);
 }
 
 /// Whether a command's keys reach it: while the game plays they are the game's, and while a text field
@@ -269,7 +276,7 @@ pub fn runAsked(self: *Commands, app: *Application) !void {
 
 /// The state of `id` in the editor as it is: the one place each command's condition is written.
 fn find(app: *Application, id: Id) State {
-    const document = &app.document;
+    const document = app.editing();
     const selected = document.selection.count() > 0;
     const playing = app.play.playing();
     const label = spec(id).label;
@@ -303,18 +310,20 @@ fn find(app: *Application, id: Id) State {
             .label = if (app.project.isGameRunning()) "Stop game" else label,
             .checked = app.project.isGameRunning(),
         },
+        .back_to_scene => .{ .enabled = app.prefab_document != null, .label = label },
         .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .reset_layout => .{ .enabled = true, .label = label },
     };
 }
 
 fn hasParented(app: *Application) bool {
-    for (app.document.selection.uuids()) |uuid| if (app.document.scene.has(uuid, .parent)) return true;
+    const document = app.editing();
+    for (document.selection.uuids()) |uuid| if (document.scene.has(uuid, .parent)) return true;
     return false;
 }
 
 /// What `id` does: the one place each command's effect is written.
 fn run(app: *Application, id: Id) !void {
-    const document = &app.document;
+    const document = app.editing();
     switch (id) {
         .save => try document.save(),
         .revert => app.confirm = .revert,
@@ -354,6 +363,7 @@ fn run(app: *Application, id: Id) !void {
             const tag = document.scene.get(document.selection.primary.?, .tag);
             app.naming.begin(.prefab, if (tag) |t| t.text() else "");
         },
+        .back_to_scene => app.leavePrefab(false),
         .reset_layout => app.reset_layout = true,
         .imgui_demo => app.show_demo = !app.show_demo,
         .build_game => app.project.buildGame(app.ctx.allocator, app.ctx.io, &app.status),
@@ -404,12 +414,24 @@ test "a key shows as a menu writes it" {
 }
 
 test "an edit is never offered while the game plays, and other commands are as the editor allows" {
-    try std.testing.expect(!isOffered(spec(.undo), true, true));
-    try std.testing.expect(!isOffered(spec(.revert), true, true));
-    try std.testing.expect(isOffered(spec(.undo), true, false));
+    try std.testing.expect(!isOffered(spec(.undo), true, true, false));
+    try std.testing.expect(!isOffered(spec(.revert), true, true, false));
+    try std.testing.expect(isOffered(spec(.undo), true, false, false));
     // Copying changes nothing, so the menu offers it during play.
-    try std.testing.expect(isOffered(spec(.copy), true, true));
-    try std.testing.expect(!isOffered(spec(.copy), false, false));
+    try std.testing.expect(isOffered(spec(.copy), true, true, false));
+    try std.testing.expect(!isOffered(spec(.copy), false, false, false));
+}
+
+test "a prefab, one entity with no place, is offered nothing that adds, removes, retags or reparents entities, or plays" {
+    for ([_]Id{ .new_entity, .new_child, .paste, .duplicate, .cut, .delete, .rename, .unparent, .save_as_prefab, .new_scene, .play, .restart_play, .brush, .new_project, .open_project }) |id| {
+        try std.testing.expect(!isOffered(spec(id), true, false, true));
+        // The scene offers each.
+        try std.testing.expect(isOffered(spec(id), true, false, false));
+    }
+    // What edits the one entity, saves it and goes back.
+    for ([_]Id{ .save, .revert, .undo, .redo, .copy, .select_all, .frame_selection, .back_to_scene, .grid, .colliders, .build_game }) |id| {
+        try std.testing.expect(isOffered(spec(id), true, false, true));
+    }
 }
 
 test "keys are the game's while it plays and a text field's while it types, but Save and play's are the editor's" {

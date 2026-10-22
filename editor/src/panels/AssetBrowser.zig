@@ -49,6 +49,8 @@ form: MetaDataForm = .{},
 /// application's to do, since opening asks about unsaved edits and registering rereads the registry.
 pub const Request = union(enum) {
     open_scene: RegistryIndex.Scene,
+    /// Opened over the scene, to be edited and saved for every instance.
+    edit_prefab: RegistryIndex.Prefab,
     /// The metadata's strings point into the panel's form, valid until the next draw.
     register: struct { source_path: []const u8, name: ?[]const u8, metadata: asset.MetaData },
 };
@@ -64,7 +66,7 @@ pub fn rescan(self: *AssetBrowser) void {
 }
 
 /// The panel, and what it asks of the application this frame, if anything: a scene double-clicked to
-/// open, or a file to register.
+/// open, a prefab to edit, or a file to register.
 pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) ?Request {
     defer ig.end();
     if (!ig.begin(panels.title(.assets), open, .{})) return null;
@@ -97,9 +99,9 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
             if (ig.selectableEx(entry.name, self.atlas == index, .{}, .{ .x = 0, .y = 0 })) self.atlas = index;
         }
         ig.popID();
-        listDraggable(RegistryIndex.Tilemap, "Tilemaps", registry_index.tilemaps, payload_kinds.tilemap, "Drag into the viewport to place it, or onto a tilemap's Map");
-        listDraggable(RegistryIndex.Prefab, "Prefabs", registry_index.prefabs, payload_kinds.prefab, "Drag into the viewport to place an instance of it");
-        listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, "Drag into the viewport to write text in it, or onto a text's Font");
+        _ = listDraggable(RegistryIndex.Tilemap, "Tilemaps", registry_index.tilemaps, payload_kinds.tilemap, null, "Drag into the viewport to place it, or onto a tilemap's Map");
+        if (listDraggable(RegistryIndex.Prefab, "Prefabs", registry_index.prefabs, payload_kinds.prefab, "Edit prefab", "Drag into the viewport to place an instance of it; double-click to edit it")) |prefab| request = .{ .edit_prefab = prefab };
+        _ = listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, null, "Drag into the viewport to write text in it, or onto a text's Font");
         self.listUnregistered();
     }
     ig.endChild();
@@ -113,23 +115,32 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
     return request;
 }
 
-/// A section of `entries` under `title`, each a drag source offering its handle as `kind`.
-fn listDraggable(comptime Entry: type, comptime title: [:0]const u8, entries: []const Entry, comptime kind: [:0]const u8, comptime tooltip: [:0]const u8) void {
+/// A section of `entries` under `title`, each a drag source offering its handle as `kind`. With an
+/// `edit` label, an entry is also opened to edit, by a double-click or its context menu: the one
+/// returned.
+fn listDraggable(comptime Entry: type, comptime title: [:0]const u8, entries: []const Entry, comptime kind: [:0]const u8, comptime edit: ?[:0]const u8, comptime tooltip: [:0]const u8) ?Entry {
     ig.separatorText(title);
     // Under an ID of its own, so the rows' indices cannot collide with another section's.
     ig.pushID(title);
     defer ig.popID();
+    var chosen: ?Entry = null;
     for (entries, 0..) |entry, index| {
         ig.pushIDInt(@intCast(index));
         defer ig.popID();
-        _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
+        const flags: ig.SelectableFlags = if (edit != null) .{ .allow_double_click = true } else .{};
+        if (ig.selectableEx(entry.name, false, flags, .{ .x = 0, .y = 0 }) and edit != null and ig.isMouseDoubleClicked(.left)) chosen = entry;
         if (ig.beginDragDropSource(.{})) {
             imgui.payload.offer(kind, entry.handle);
             ig.text("%s", entry.name.ptr);
             ig.endDragDropSource();
         }
         ig.setItemTooltip(tooltip);
+        if (edit) |label| if (ig.beginPopupContextItem()) {
+            defer ig.endPopup();
+            if (ig.menuItem(label)) chosen = entry;
+        };
     }
+    return chosen;
 }
 
 /// The files no entry names, each chosen to be registered; a button to look again.

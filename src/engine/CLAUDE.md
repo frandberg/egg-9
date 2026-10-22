@@ -1287,8 +1287,8 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     `.fail` for a load, `.keep_own` for an editor drawing a scene whatever else is wrong.
   - **Nested prefabs are refused** (`error.NestedPrefab`), as is a prefab file of more or fewer than
     one entity (`error.PrefabNotOneEntity`): an explicit failure rather than half a resolution. Not
-    built: nested prefabs, prefabs of several entities, per-field overrides, and editing a prefab in
-    place (the README's Roadmap).
+    built: nested prefabs, prefabs of several entities and per-field overrides (the README's
+    Roadmap).
   - End to end against the real manager in `tests/assets/asset_set.zig`: two instances, one
     overriding, every file unloaded after.
 

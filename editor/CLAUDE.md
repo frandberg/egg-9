@@ -416,7 +416,25 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   made its first instance — those components dropped and the prefab named in their place, so it looks
   the same and now follows the prefab; one undo step for the scene, though the file and its registry
   entry stay. A name whose file is there is refused, never overwritten. Its children stay children.
-- **Not built:** editing a prefab with its instances following, and prefabs of several entities.
+- **A prefab is edited over its scene** (Edit prefab: a double-click on it in the Assets panel, its
+  context menu, or the button under "From <prefab>"): its file opened as a document of its own
+  (`Document.kind`, `Application.prefab_document`), the one entity drawn, framed and picked at the
+  world's origin, which only `resolved` holds, and saved to the prefab's file by a prefab's rules
+  (`writePrefab`, the same write Apply makes). **The scene stays open behind it**, its unsaved edits,
+  selection and undo as they were and its camera put back on Back; `Application.editing` is the
+  document in front, which the panels, the commands, the palette and the frame's history are about,
+  and what is the project's — the view's tile edits, `owned`, play — stays the scene's.
+  - **Opening and leaving happen between history sessions** (`applyPrefabChange`, at the top of
+    `onRender`), so a frame's session begins and commits on one document. Leaving forgets the prefab
+    in the scene's cache, so its instances show the file as saved; with unsaved prefab edits, Back
+    and opening another prefab ask first (`Confirm.leave_prefab`, `.open_prefab`), and closing asks
+    once for everything open and saves both (`saveAll`).
+  - **A prefab is one entity with no place, so its document refuses what would break that**: the
+    commands that add, remove, retag or reparent entities, and Play, are a scene's alone
+    (`Spec.scene_only`, below), a drop on the viewport or the Hierarchy is refused
+    (`Document.add`), and the inspector has no Parent picker. Opening another scene or project waits
+    for Back. Instances do not follow while the prefab is unsaved: the scene is behind it, unseen.
+- **Not built:** prefabs of several entities.
 
 ## Assets
 
@@ -689,11 +707,13 @@ middle button still pans. Painting is inside the map: it does not grow.
   starts; a menu, a button, a key or the palette `ask`s; the application runs what was asked once the
   panels are drawn (`runAsked`), inside the frame's history session, so each is one undo step like any
   other edit.
-- **Two rules, and nothing else** (`isOffered`, `isKeyLive`, each tested): an action that edits the
+- **Three rules, and nothing else** (`isOffered`, `isKeyLive`, each tested): an action that edits the
   scene is off while the game plays, wherever it is offered — an edit mid-play would be recorded
-  against a scene the player cannot see; and a key reaches its command during play, or while a text
-  field has the keyboard (`io.want_text_input`), only if the command says so — Save and the play keys
-  do; the rest are the game's, or the field's own undo, clipboard and letters.
+  against a scene the player cannot see; an action that is a scene's alone (`Spec.scene_only`) — one
+  that adds, removes, retags or reparents entities, or plays — is off while a prefab is edited; and a
+  key reaches its command during play, or while a text field has the keyboard
+  (`io.want_text_input`), only if the command says so — Save and the play keys do; the rest are the
+  game's, or the field's own undo, clipboard and letters.
 - **The keys** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut, paste,
   duplicate; A select all; Shift+N a new entity; Shift+P the palette; B build, R run; Delete or
   Backspace delete; F2 rename; F frames the selection — centres the view on it and zooms out until it
@@ -766,8 +786,7 @@ middle button still pans. Painting is inside the map: it does not grow.
 
 ## Not built
 
-- Editing a prefab with its instances following; prefabs of several entities (a subtree); nested
-  prefabs.
+- Prefabs of several entities (a subtree); nested prefabs.
 - Mixed values shown in a multi-selection.
 - A brush that grows a map.
 - Detaching the view to the editor's camera during play; a captured cursor locked rather than hidden.

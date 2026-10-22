@@ -57,7 +57,7 @@ pub fn show(self: *Palette, app: *Application) !void {
         const score = measureMatch(typed, app.commands.states.get(id).label) orelse continue;
         try matches.append(app.ctx.allocator, .{ .what = .{ .command = id }, .score = score });
     }
-    var tagged = app.document.scene.constQuery(&.{.tag});
+    var tagged = app.editing().scene.constQuery(&.{.tag});
     while (tagged.next()) |entity| {
         // Entities only once something is typed: a list of every one of them is the Hierarchy.
         if (typed.len == 0) break;
@@ -82,7 +82,7 @@ pub fn show(self: *Palette, app: *Application) !void {
         var label: [96]u8 = undefined;
         const text = switch (match.what) {
             .command => |id| std.fmt.bufPrintSentinel(&label, "{s}##command{d}", .{ app.commands.states.get(id).label, index }, 0),
-            .entity => |uuid| std.fmt.bufPrintSentinel(&label, "Go to {s}##entity{d}", .{ app.document.scene.constGet(uuid, .tag).?.text(), index }, 0),
+            .entity => |uuid| std.fmt.bufPrintSentinel(&label, "Go to {s}##entity{d}", .{ app.editing().scene.constGet(uuid, .tag).?.text(), index }, 0),
         } catch continue;
         if (ig.selectableEx(text, index == self.highlighted, .{}, .{ .x = 0, .y = 0 })) chosen = match;
     }
@@ -96,8 +96,8 @@ pub fn show(self: *Palette, app: *Application) !void {
     if (chosen) |match| switch (match.what) {
         .command => |id| app.commands.ask(id),
         .entity => |uuid| {
-            try app.document.selection.set(app.document.allocator, uuid);
-            app.view.frameSelection(&app.document, &app.owned);
+            try app.editing().selection.set(app.ctx.allocator, uuid);
+            app.view.frameSelection(app.editing(), &app.owned);
         },
     };
 }

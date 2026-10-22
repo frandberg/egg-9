@@ -32,10 +32,11 @@ there is to learn here.
   into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
   rename breaks the build instead of the game.
 - **The editor** — a dockable scene view with a gizmo, grid, multi-selection, undo, a hierarchy with
-  drag-to-reparent, an inspector, a tile brush and prefab placement; play the scene with your game's
-  own code without saving; build, run and export the project; and keep it open while you change the
-  game's code — it reloads the game when it is rebuilt, and a game being played carries on where it
-  was on its new code, unless its state's layout changed.
+  drag-to-reparent, an inspector, a tile brush, prefab placement, and prefabs edited with every
+  instance following; play the scene with your game's own code without saving; build, run and export
+  the project; and keep it open while you change the game's code — it reloads the game when it is
+  rebuilt, and a game being played carries on where it was on its new code, unless its state's layout
+  changed.
 - **Projects** — a generator for new ones; each builds its game, a packaged app to ship, and runs
   the editor on itself.
 
@@ -140,8 +141,8 @@ Then, per area, as a game needs them:
 - **Scenes**: prefabs of several entities, nested prefabs, per-field overrides.
 - **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,
   interpolated rendering between fixed steps, crush reporting.
-- **The editor**: a native folder picker; editing a prefab in place; mixed values in a multi-selection; a brush
-  that grows a map; a free camera during play.
+- **The editor**: a native folder picker; mixed values in a multi-selection; a brush that grows a
+  map; a free camera during play.
 - **Light**: shadows; spot and area lights.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.

@@ -28,21 +28,30 @@ add_filter: [32:0]u8 = @splat(0),
 /// Components copied from a header's menu, one of each type at most, to paste onto another entity's.
 copied: Scene.Entity = .{},
 
+/// What the inspector asks of the application: a prefab to edit, over the scene.
+pub const Request = union(enum) {
+    edit_prefab: engine.asset.PrefabHandle,
+};
+
 /// The selection's components, an edit to the primary carried to the rest. `view` is asked why an
 /// entity draws nothing, `owned` holds what the pickers load.
-pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *SceneView, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) void {
+pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *SceneView, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
     defer ig.end();
-    if (!ig.begin(panels.title(.inspector), open, .{})) return;
+    if (!ig.begin(panels.title(.inspector), open, .{})) return null;
+    var request: ?Request = null;
     const primary = document.selection.primary orelse {
         ig.textDisabled(icons.inspector ++ "  Nothing selected.");
         ig.textWrapped("Click something in the viewport, or pick it in the Hierarchy. Its components are edited here.");
-        return;
+        return null;
     };
-    if (!document.scene.contains(primary)) return;
-    // Which entity: its tag, the name everything else calls it by, with its uuid on hover.
+    if (!document.scene.contains(primary)) return null;
+    // Which entity: its tag, the name everything else calls it by, with its uuid on hover — or, in a
+    // prefab, the prefab, which has no tag.
     var text: [96]u8 = undefined;
-    const tag = if (document.scene.get(primary, .tag)) |t| t.text() else "(untagged)";
-    const named: [:0]const u8 = std.fmt.bufPrintSentinel(&text, icons.entity ++ "  {s}", .{tag}, 0) catch "?";
+    const named: [:0]const u8 = switch (document.kind) {
+        .scene => std.fmt.bufPrintSentinel(&text, icons.entity ++ "  {s}", .{if (document.scene.get(primary, .tag)) |t| t.text() else "(untagged)"}, 0),
+        .prefab => std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  Prefab {s}", .{document.findName()}, 0),
+    } catch "?";
     ig.text("%s", named.ptr);
     var uuid_text: [40]u8 = undefined;
     ig.setItemTooltip("%s", (std.fmt.bufPrintSentinel(&uuid_text, "{f}", .{primary}, 0) catch unreachable).ptr);
@@ -50,7 +59,8 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.sameLine();
         ig.textDisabled("and %d more", @as(c_int, @intCast(document.selection.count() - 1)));
     }
-    pickParent(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
+    // A prefab has no parent: where an instance is placed is the instance's.
+    if (document.kind == .scene) pickParent(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
 
     var widgets: Widgets = .{
         .registry_index = registry_index,
@@ -130,6 +140,8 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
         const heading: [:0]const u8 = std.fmt.bufPrintSentinel(&title, "From {s}", .{prefab_name}, 0) catch "From its prefab";
         ig.separatorText(heading.ptr);
+        if (ig.smallButton(icons.prefab ++ "  Edit prefab")) request = .{ .edit_prefab = prefab_handle };
+        ig.setItemTooltip("Open the prefab over the scene: every instance follows when it is saved");
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
             if (comptime component != .tag and component != .prefab) {
@@ -210,6 +222,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             ig.textColored(theme.error_text, "cannot draw text: %s", @errorName(err).ptr);
         }
     }
+    return request;
 }
 
 /// A component header's right-click menu: back to its defaults, removed (`keep`, as its close button

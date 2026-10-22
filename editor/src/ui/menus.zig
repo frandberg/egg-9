@@ -18,6 +18,10 @@ pub fn showMenuBar(self: *Application) !void {
     const commands = &self.commands;
     if (ig.beginMenu("File")) {
         defer ig.endMenu();
+        if (self.prefab_document != null) {
+            commands.menuItem(.back_to_scene);
+            ig.separator();
+        }
         commands.menuItem(.new_scene);
         try showSceneMenus(self);
         ig.separator();
@@ -62,10 +66,10 @@ pub fn showMenuBar(self: *Application) !void {
 }
 
 /// File → Open scene, every scene the registry lists, and File → Recent, the project's scenes opened
-/// last but the one open. Off while the game plays.
+/// last but the one open. Off while the game plays, and while a prefab is edited over the scene.
 fn showSceneMenus(self: *Application) !void {
-    const playing = self.play.playing();
-    if (ig.beginMenuEx(icons.scene ++ "  Open scene", !playing)) {
+    const offered = !self.play.playing() and self.prefab_document == null;
+    if (ig.beginMenuEx(icons.scene ++ "  Open scene", offered)) {
         defer ig.endMenu();
         if (self.registry_index.scenes.len == 0) ig.textDisabled("The registry lists no scenes.");
         for (self.registry_index.scenes) |entry| {
@@ -78,7 +82,7 @@ fn showSceneMenus(self: *Application) !void {
         }
     }
     const open = self.document.scene_path;
-    if (ig.beginMenuEx("Recent", !playing)) {
+    if (ig.beginMenuEx("Recent", offered)) {
         defer ig.endMenu();
         var listed = false;
         var recent = self.settings.findScenesIn(self.paths().build_root);
@@ -102,7 +106,7 @@ fn showSceneMenus(self: *Application) !void {
 
 /// File → Recent projects: the projects opened last but this one. Off while the game plays.
 fn showProjectMenu(self: *Application) !void {
-    if (!ig.beginMenuEx("Recent projects", !self.play.playing())) return;
+    if (!ig.beginMenuEx("Recent projects", !self.play.playing() and self.prefab_document == null)) return;
     defer ig.endMenu();
     var listed = false;
     for (self.recent_projects.projects.paths.items) |project| {
@@ -127,6 +131,11 @@ pub fn showToolbar(self: *Application) void {
     defer ig.end();
     if (!ig.internal.beginViewportSideBar("##toolbar", ig.getMainViewport().?, .up, ig.getFrameHeight() + 8, .{ .no_scrollbar = true, .no_saved_settings = true })) return;
     const commands = &self.commands;
+    if (self.prefab_document != null) {
+        commands.iconButton(.back_to_scene);
+        ig.sameLine();
+        drawSeparator();
+    }
     inline for (.{ .play, .pause, .step }) |id| {
         commands.iconButton(id);
         ig.sameLine();
@@ -180,14 +189,17 @@ pub fn showConfirmDialog(self: *Application) !void {
     defer ig.endPopup();
     var name_buffer: [128:0]u8 = undefined;
     const scene_name = imgui.c_string.terminate(&name_buffer, std.fs.path.basename(self.document.scene_path)).ptr;
+    // What is in front: the prefab over the scene, or the scene.
+    var editing_buffer: [128:0]u8 = undefined;
+    const editing_name = imgui.c_string.terminate(&editing_buffer, self.editing().findName()).ptr;
     switch (action) {
         .quit => {
-            ig.text("Save the changes to %s before closing?", scene_name);
+            if (self.prefab_document != null) ig.text("Save the changes to %s and %s before closing?", editing_name, scene_name) else ig.text("Save the changes to %s before closing?", scene_name);
             ig.separator();
             if (ig.button("Save")) {
-                try self.document.save();
+                try self.saveAll();
                 // A failed save keeps the editor open, with the reason in the status bar and the log.
-                if (!self.document.history.isDirty()) self.quit = true;
+                if (!self.hasUnsavedEdits()) self.quit = true;
                 closeConfirm(self);
             }
             ig.sameLine();
@@ -197,10 +209,42 @@ pub fn showConfirmDialog(self: *Application) !void {
             }
         },
         .revert => {
-            ig.text("Throw away the changes to %s and reload it?", scene_name);
+            ig.text("Throw away the changes to %s and reload it?", editing_name);
             ig.separator();
             if (ig.button("Revert")) {
-                try self.document.revert();
+                try self.editing().revert();
+                closeConfirm(self);
+            }
+        },
+        .open_prefab => |handle| {
+            ig.text("Save the changes to %s before editing another prefab?", editing_name);
+            ig.separator();
+            if (ig.button("Save")) {
+                try self.editing().save();
+                if (!self.editing().history.isDirty()) {
+                    self.openPrefab(handle, true);
+                    closeConfirm(self);
+                }
+            }
+            ig.sameLine();
+            if (ig.button("Don't save")) {
+                self.openPrefab(handle, true);
+                closeConfirm(self);
+            }
+        },
+        .leave_prefab => {
+            ig.text("Save the changes to %s before going back to %s?", editing_name, scene_name);
+            ig.separator();
+            if (ig.button("Save")) {
+                try self.editing().save();
+                if (!self.editing().history.isDirty()) {
+                    self.leavePrefab(true);
+                    closeConfirm(self);
+                }
+            }
+            ig.sameLine();
+            if (ig.button("Don't save")) {
+                self.leavePrefab(true);
                 closeConfirm(self);
             }
         },
@@ -276,11 +320,19 @@ pub fn showStatusBar(self: *Application) void {
     if (!ig.beginMenuBar()) return;
     defer ig.endMenuBar();
     ig.textDisabled("%s", self.paths().name.ptr);
-    const modified: [*:0]const u8 = if (self.document.history.isDirty()) " *" else "";
     var name_buffer: [128:0]u8 = undefined;
     const scene_name = imgui.c_string.terminate(&name_buffer, std.fs.path.basename(self.document.scene_path));
-    ig.text(icons.scene ++ "  %s%s", scene_name.ptr, modified);
-    ig.textDisabled("%d entities", @as(c_int, @intCast(self.document.scene.count())));
+    if (self.prefab_document) |*prefab| {
+        var prefab_buffer: [128:0]u8 = undefined;
+        const prefab_name = imgui.c_string.terminate(&prefab_buffer, prefab.findName());
+        const modified: [*:0]const u8 = if (prefab.history.isDirty()) " *" else "";
+        ig.text(icons.prefab ++ "  %s%s", prefab_name.ptr, modified);
+        ig.textDisabled("over %s%s", scene_name.ptr, @as([*:0]const u8, if (self.document.history.isDirty()) " *" else ""));
+    } else {
+        const modified: [*:0]const u8 = if (self.document.history.isDirty()) " *" else "";
+        ig.text(icons.scene ++ "  %s%s", scene_name.ptr, modified);
+        ig.textDisabled("%d entities", @as(c_int, @intCast(self.document.scene.count())));
+    }
     if (self.play.playing()) {
         const state: [*:0]const u8 = if (self.play.paused) icons.pause ++ "  paused" else icons.play ++ "  playing";
         ig.textColored(theme.playing, "%s", state);

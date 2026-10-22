@@ -71,7 +71,7 @@ At the root:
     mapping, viewports' mapping, drag payloads, the gizmo's matrices;
   - **the editor** (`editor/src/tests.zig`): selection, history, the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
-    written back relative to a parent, the commands' two rules and their keys, the palette's matching,
+    written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file and a prefab document drawn at the origin and saved by a prefab's rules, the palette's matching,
     the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, and the tile caches, tile edits and the overlays
     that serve them, the play session, carrying an edit across a selection, the registry index, text's
@@ -716,7 +716,8 @@ live`).
   inspector, ImGuizmo's handles, viewports that are canvases.
 - **The editor** (`editor/CLAUDE.md`): a project's scenes in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
-  panel, a tile brush, prefab placement and overrides, text placed in a font, animations playing, the
+  panel, a tile brush, prefab placement and overrides, an override applied to its prefab and a prefab
+  edited over its scene, text placed in a font, animations playing, the
   scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
   the world and reparented in place, copied and deleted with their parents. Every action a command,
   defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a
