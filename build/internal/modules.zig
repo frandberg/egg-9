@@ -26,10 +26,10 @@ pub const Modules = struct {
     /// `zig build new-project` and the editor's New project. Not installed: nothing downstream finds it
     /// by name.
     project_init: *std.Build.Step.Compile,
-    /// The registry operations `asset_registry` writes through. Exported only so `build.zig` can give
-    /// it a test step: a module's tests are not collected by a root that merely imports it, so
-    /// `asset_registry`'s step does not cover this one.
-    registry_ops: *std.Build.Module,
+    /// The registry operations `asset_registry` writes through, built for the host as the tool is.
+    /// Exported only so `build.zig` can give it a test step: a module's tests are not collected by a
+    /// root that merely imports it, so `asset_registry`'s step does not cover this one.
+    host_registry_ops: *std.Build.Module,
     /// Exported only so `build.zig` can give it a test step: `engine` merely imports it, and a
     /// module's tests are not collected by a root that merely imports it.
     math: *std.Build.Module,
@@ -365,7 +365,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .asset_registry = registry_tool.tool,
         .asset_baker = asset_baker,
         .project_init = project_init,
-        .registry_ops = registry_tool.ops,
+        .host_registry_ops = registry_tool.ops,
         .math = math,
         .tests = tests,
     };

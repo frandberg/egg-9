@@ -20,7 +20,7 @@ const math = @import("math");
 const asset = @import("asset");
 
 const Gpu = core.Gpu;
-const ImageLoader = @import("image_loader.zig");
+const image_loader = @import("image_loader.zig");
 const mipmaps = @import("mipmaps.zig");
 
 const Config = @import("config").Config;
@@ -91,7 +91,7 @@ const LoadedTilemap = struct {
 };
 
 /// The format's filter as the device names it.
-fn samplerFilter(filter: asset.texture.Filter) Gpu.Sampler.Filter {
+fn toSamplerFilter(filter: asset.texture.Filter) Gpu.Sampler.Filter {
     return switch (filter) {
         .linear => .linear,
         .nearest => .nearest,
@@ -121,7 +121,7 @@ pub fn Manager(comptime config: Config) type {
         artifact_root: []const u8,
         manifest_path: []const u8,
         /// When the manifest was last read, as its file says: what `reloadIfChanged` compares.
-        manifest_changed: ?std.Io.Timestamp = null,
+        manifest_modified: ?std.Io.Timestamp = null,
         /// How many reloads replaced something (`core.Assets.revision`).
         revision: u64 = 0,
         loaded: std.AutoHashMapUnmanaged(asset.Handle, Counted) = .empty,
@@ -140,7 +140,7 @@ pub fn Manager(comptime config: Config) type {
             const owned_root = try arena.allocator().dupe(u8, artifact_root);
             const manifest_path = try std.fs.path.join(arena.allocator(), &.{ owned_root, asset.manifest_file_name });
 
-            const changed = findChange(io, manifest_path);
+            const changed = readModifiedTime(io, manifest_path);
             var manifest_arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer manifest_arena.deinit();
             const manifest = readManifest(io, manifest_arena.allocator(), manifest_path) catch |err| {
@@ -157,7 +157,7 @@ pub fn Manager(comptime config: Config) type {
                 .manifest = manifest,
                 .artifact_root = owned_root,
                 .manifest_path = manifest_path,
-                .manifest_changed = changed,
+                .manifest_modified = changed,
             };
         }
 
@@ -169,7 +169,7 @@ pub fn Manager(comptime config: Config) type {
             return asset.Manifest.parse(allocator, bytes) catch error.AssetManifestInvalid;
         }
 
-        fn findChange(io: std.Io, path: []const u8) ?std.Io.Timestamp {
+        fn readModifiedTime(io: std.Io, path: []const u8) ?std.Io.Timestamp {
             const stat = std.Io.Dir.cwd().statFile(io, path, .{}) catch return null;
             return stat.mtime;
         }
@@ -227,7 +227,7 @@ pub fn Manager(comptime config: Config) type {
             try self.loaded.put(self.allocator, handle, .{ .references = 1, .resource = resource });
         }
 
-        fn resourceFor(self: *const Self, handle: asset.Handle) ?Loaded {
+        fn findResource(self: *const Self, handle: asset.Handle) ?Loaded {
             const entry = self.loaded.get(handle) orelse return null;
             return entry.resource;
         }
@@ -256,7 +256,7 @@ pub fn Manager(comptime config: Config) type {
         /// What `handle`'s artifacts become, read from the manifest as it is now: the work of a first
         /// load, and of a reload.
         fn read(self: *Self, handle: asset.Handle) !Loaded {
-            const entry = try self.entryFor(handle);
+            const entry = try self.findEntry(handle);
             return switch (handle) {
                 .texture => if (comptime config.hasGpu()) .{ .texture = try self.readTexture(entry) } else error.NeedsGpu,
                 .atlas => if (comptime config.hasGpu()) .{ .atlas = try self.readAtlas(entry) } else error.NeedsGpu,
@@ -300,8 +300,8 @@ pub fn Manager(comptime config: Config) type {
             defer self.allocator.free(path);
 
             var image = switch (texels) {
-                .color => try ImageLoader.loadRgba8(self.allocator, self.io, path),
-                .distance => try ImageLoader.loadR8(self.allocator, self.io, path),
+                .color => try image_loader.loadRgba8(self.allocator, self.io, path),
+                .distance => try image_loader.loadR8(self.allocator, self.io, path),
             };
             defer image.deinit(self.allocator);
 
@@ -403,17 +403,17 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Atlas assets require gpu to be configured.");
             }
-            const loaded = self.resourceFor(.{ .atlas = handle }) orelse return null;
+            const loaded = self.findResource(.{ .atlas = handle }) orelse return null;
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.atlas.page.upload_ticket > completed) return null;
             if (loaded.atlas.normal_page) |normal_page| if (normal_page.upload_ticket > completed) return null;
-            const metadata = (self.entryFor(.{ .atlas = handle }) catch return null).metadata.atlas;
+            const metadata = (self.findEntry(.{ .atlas = handle }) catch return null).metadata.atlas;
             return .{
                 .page = loaded.atlas.page.handle,
                 .normal_page = if (loaded.atlas.normal_page) |normal_page| normal_page.handle else null,
                 .layout = loaded.atlas.layout,
                 .pixels_per_unit = metadata.pixels_per_unit,
-                .filter = samplerFilter(metadata.filter),
+                .filter = toSamplerFilter(metadata.filter),
             };
         }
 
@@ -455,7 +455,7 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Font assets require gpu to be configured.");
             }
-            const loaded = self.resourceFor(.{ .font = handle }) orelse return null;
+            const loaded = self.findResource(.{ .font = handle }) orelse return null;
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.font.page.upload_ticket > completed) return null;
             return .{ .page = loaded.font.page.handle, .layout = loaded.font.layout };
@@ -471,11 +471,11 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
-            const loaded = self.resourceFor(.{ .texture = handle }) orelse return null;
+            const loaded = self.findResource(.{ .texture = handle }) orelse return null;
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.texture.upload_ticket > completed) return null;
-            const metadata = (self.entryFor(.{ .texture = handle }) catch return null).metadata.texture;
-            return .{ .handle = loaded.texture.handle, .size = loaded.texture.size, .pixels_per_unit = metadata.pixels_per_unit, .filter = samplerFilter(metadata.filter) };
+            const metadata = (self.findEntry(.{ .texture = handle }) catch return null).metadata.texture;
+            return .{ .handle = loaded.texture.handle, .size = loaded.texture.size, .pixels_per_unit = metadata.pixels_per_unit, .filter = toSamplerFilter(metadata.filter) };
         }
 
         /// Block until `handle`'s upload has completed. Intended for load-time paths where blocking is
@@ -484,7 +484,7 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
-            const loaded = self.resourceFor(handle) orelse return error.AssetNotLoaded;
+            const loaded = self.findResource(handle) orelse return error.AssetNotLoaded;
             const ticket = switch (loaded) {
                 .texture => |loaded_texture| loaded_texture.upload_ticket,
                 .atlas => |loaded_atlas| @max(loaded_atlas.page.upload_ticket, if (loaded_atlas.normal_page) |normal_page| normal_page.upload_ticket else 0),
@@ -499,7 +499,7 @@ pub fn Manager(comptime config: Config) type {
         /// Every level in one write — the image as level 0, `below` after it — each copied row by row
         /// using the pitch the backend handed back. A flat `@memcpy` only works while the staging pitch
         /// happens to be tight.
-        fn upload(self: *Self, gpu_texture: Gpu.Texture.Handle, image: ImageLoader.DecodedImage, below: []const mipmaps.Level) !void {
+        fn upload(self: *Self, gpu_texture: Gpu.Texture.Handle, image: image_loader.DecodedImage, below: []const mipmaps.Level) !void {
             const write = try self.gpu.beginTextureWrite(gpu_texture, .{ .chain = .{ .levels = @intCast(below.len + 1) } });
             errdefer self.gpu.cancelTextureWrite(write);
 
@@ -534,7 +534,7 @@ pub fn Manager(comptime config: Config) type {
 
         /// The loaded SPIR-V, or null if it has not been loaded. Never loads and never fails.
         pub fn shaderCode(self: *const Self, handle: asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode {
-            const loaded = self.resourceFor(.{ .shader = handle }) orelse return null;
+            const loaded = self.findResource(.{ .shader = handle }) orelse return null;
             return loaded.shader;
         }
 
@@ -567,7 +567,7 @@ pub fn Manager(comptime config: Config) type {
         /// The loaded scene file's bytes, or null if it has not been loaded. Never loads and never
         /// fails. Valid until the scene is unloaded.
         pub fn sceneBytes(self: *const Self, handle: asset.SceneHandle) ?[]const u8 {
-            const loaded = self.resourceFor(.{ .scene = handle }) orelse return null;
+            const loaded = self.findResource(.{ .scene = handle }) orelse return null;
             return loaded.scene;
         }
 
@@ -580,7 +580,7 @@ pub fn Manager(comptime config: Config) type {
         /// The loaded prefab file's bytes, or null if it has not been loaded. Never loads and never
         /// fails. Valid until the prefab is unloaded.
         pub fn prefabBytes(self: *const Self, handle: asset.PrefabHandle) ?[]const u8 {
-            const loaded = self.resourceFor(.{ .prefab = handle }) orelse return null;
+            const loaded = self.findResource(.{ .prefab = handle }) orelse return null;
             return loaded.prefab;
         }
 
@@ -624,7 +624,7 @@ pub fn Manager(comptime config: Config) type {
         /// The loaded tilemap, or null if it has not been loaded. Never loads and never fails. The pointer
         /// is valid until the tilemap is unloaded.
         pub fn tilemap(self: *const Self, handle: asset.TilemapHandle) ?*const asset.Tilemap {
-            const loaded = self.resourceFor(.{ .tilemap = handle }) orelse return null;
+            const loaded = self.findResource(.{ .tilemap = handle }) orelse return null;
             return loaded.tilemap.map;
         }
 
@@ -664,7 +664,7 @@ pub fn Manager(comptime config: Config) type {
             self.manifest = manifest;
             self.artifact_root = owned_root;
             self.manifest_path = manifest_path;
-            self.manifest_changed = findChange(self.io, manifest_path);
+            self.manifest_modified = readModifiedTime(self.io, manifest_path);
             self.revision += 1;
         }
 
@@ -673,9 +673,9 @@ pub fn Manager(comptime config: Config) type {
         /// (`reloadChanged`). Whether anything was. A manifest that cannot be read is logged and waited
         /// past: the next install changes its time again.
         pub fn reloadIfChanged(self: *Self) bool {
-            const changed = findChange(self.io, self.manifest_path) orelse return false;
-            if (self.manifest_changed) |seen| if (seen.nanoseconds == changed.nanoseconds) return false;
-            self.manifest_changed = changed;
+            const changed = readModifiedTime(self.io, self.manifest_path) orelse return false;
+            if (self.manifest_modified) |seen| if (seen.nanoseconds == changed.nanoseconds) return false;
+            self.manifest_modified = changed;
             return (self.reloadChanged() catch return false) > 0;
         }
 
@@ -940,7 +940,7 @@ pub fn Manager(comptime config: Config) type {
 
         /// The manifest is keyed by the same kind-tagged handle the caller passes, so this is a direct
         /// lookup — no index of our own.
-        fn entryFor(self: *const Self, handle: asset.Handle) !*const asset.Manifest.Entry {
+        fn findEntry(self: *const Self, handle: asset.Handle) !*const asset.Manifest.Entry {
             return self.manifest.get(handle) orelse error.AssetNotFound;
         }
 

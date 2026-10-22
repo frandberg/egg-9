@@ -156,7 +156,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_registry.root_module })).step);
     // `registry_ops` separately: a module's tests are not collected by a root that imports it, so
     // `asset_registry`'s step above does not reach the shared registry operations.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.registry_ops })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.host_registry_ops })).step);
     // `asset_baker` for its packer and its GPOS kerning reader. Host-targeted like the registry tool,
     // and linking the C shim it bakes through; the bake itself is checked end to end by the pipeline's
     // fixture font below.

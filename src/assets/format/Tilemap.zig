@@ -127,15 +127,15 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
 
 /// Refuses a map that is not whole: an atlas that is not a version-4 uuid (`TilemapAtlasNotUuid`), no
 /// width or height (`TilemapEmpty`), a cell size not positive and finite (`TilemapCellSizeInvalid`), a
-/// cell count that is not `width * height` (`TilemapCellCount`), an empty palette or sprite name, a
+/// cell count that is not `width * height` (`TilemapCellCountMismatch`), an empty palette or sprite name, a
 /// collision field on a tile that is not solid (`TilemapCollisionWithoutSolid`), an inset that is
 /// negative, not finite or leaves nothing of the cell (`TilemapInsetInvalid`), and a cell naming no
-/// palette entry (`TilemapPaletteIndex`).
+/// palette entry (`TilemapPaletteIndexOutOfRange`).
 pub fn validate(self: Tilemap) !void {
     if (!isUuidText(self.atlas)) return error.TilemapAtlasNotUuid;
     if (self.width == 0 or self.height == 0) return error.TilemapEmpty;
     if (!std.math.isFinite(self.cell_size) or self.cell_size <= 0) return error.TilemapCellSizeInvalid;
-    if (self.cells.len != @as(u64, self.width) * self.height) return error.TilemapCellCount;
+    if (self.cells.len != @as(u64, self.width) * self.height) return error.TilemapCellCountMismatch;
     if (self.palette.len == 0) return error.TilemapEmptyPalette;
     for (self.palette) |entry| {
         if (entry.sprite.len == 0) return error.TilemapEmptySpriteName;
@@ -148,7 +148,7 @@ pub fn validate(self: Tilemap) !void {
         if (inset.left + inset.right >= 1 or inset.top + inset.bottom >= 1) return error.TilemapInsetInvalid;
     }
     for (self.cells) |cell| {
-        if (cell > self.palette.len) return error.TilemapPaletteIndex;
+        if (cell > self.palette.len) return error.TilemapPaletteIndexOutOfRange;
     }
 }
 
@@ -317,7 +317,7 @@ test "a malformed tilemap is rejected by name" {
     // Every cell would land on one point, or the grid would turn inside out.
     try expectRejected(error.TilemapCellSizeInvalid, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"cell_size\":0," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapCellSizeInvalid, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"cell_size\":-2," ++ palette ++ ",\"cells\":[1]}");
-    try expectRejected(error.TilemapCellCount, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":2,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
+    try expectRejected(error.TilemapCellCountMismatch, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":2,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     try expectRejected(error.TilemapEmptyPalette, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[],\"cells\":[0]}");
     try expectRejected(error.TilemapEmptySpriteName, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[{\"sprite\":\"\"}],\"cells\":[1]}");
     // One-way and an inset describe a collider, so a tile without one cannot have them.
@@ -325,6 +325,6 @@ test "a malformed tilemap is rejected by name" {
     // Insets that meet leave nothing to collide with.
     try expectRejected(error.TilemapInsetInvalid, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1,\"palette\":[{\"sprite\":\"a\",\"solid\":true,\"inset\":{\"top\":0.5,\"bottom\":0.5}}],\"cells\":[1]}");
     // One past the palette: index n names palette[n - 1], so 2 is out of range for one entry.
-    try expectRejected(error.TilemapPaletteIndex, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[2]}");
+    try expectRejected(error.TilemapPaletteIndexOutOfRange, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[2]}");
     try expectRejected(error.Overflow, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[-1]}");
 }

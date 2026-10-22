@@ -58,12 +58,12 @@ pub fn renderNames(
 
         switch (entry.kind()) {
             .atlas => {
-                const layout_path = pathFor(atlas_names, layout_paths, entry.name) orelse
+                const layout_path = findPath(atlas_names, layout_paths, entry.name) orelse
                     return fail("no --layout given for atlas '{s}'", .{entry.name});
                 try renderAtlasSprites(ctx, writer, entry.name, layout_path);
             },
             .scene => {
-                const scene_path = pathFor(scene_names, scene_paths, entry.name) orelse
+                const scene_path = findPath(scene_names, scene_paths, entry.name) orelse
                     return fail("no --scene-source given for scene '{s}'", .{entry.name});
                 const tagged = asset.scene.readEntityTags(ctx.allocator, try ops.readFile(ctx, scene_path)) catch |err| {
                     return fail("unable to read the entities of scene '{s}' ({s}): {t}", .{ entry.name, scene_path, err });
@@ -87,7 +87,7 @@ pub fn renderNames(
 
 /// The path given for the asset `name`, from the build's `--atlas`/`--layout` or
 /// `--scene`/`--scene-source` pairs.
-fn pathFor(
+fn findPath(
     asset_names: []const []const u8,
     paths: []const []const u8,
     name: []const u8,

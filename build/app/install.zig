@@ -67,7 +67,7 @@ pub const AssetInfo = struct {
 };
 
 pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
-    const step = installStep(info);
+    const step = addInstallStep(info);
 
     switch (info.kind) {
         .default => installDefaultApp(step, info),
@@ -132,7 +132,7 @@ fn installDefaultApp(step: *std.Build.Step, info: InstallInfo) void {
     // `install-<app>-assets`: the assets alone, for an app running while they are rebuilt
     // (`Declaration.reload_assets`) — reinstalling its executable then would write over a running
     // program for nothing.
-    const artifacts = assetArtifacts(info);
+    const artifacts = createAssetArtifacts(info);
     const assets_step = b.step(b.fmt("{s}-assets", .{stepName(info)}), b.fmt("Install the {s} app's assets alone", .{info.app_name}));
     installAssetManifest(assets_step, b, .prefix, assetsDir(info), info.assets, artifacts);
     step.dependOn(assets_step);
@@ -166,7 +166,7 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, macos_info_pl
     });
     step.dependOn(&install_exe.step);
 
-    const artifacts = assetArtifacts(info);
+    const artifacts = createAssetArtifacts(info);
     installAssetManifest(step, b, install_root, paths.assets, info.assets, null);
     installAssetTree(step, b, install_root, artifacts);
 
@@ -219,7 +219,7 @@ fn installPortableAppWindowsLinux(step: *std.Build.Step, info: InstallInfo) void
     });
     step.dependOn(&install_exe.step);
 
-    const artifacts = assetArtifacts(info);
+    const artifacts = createAssetArtifacts(info);
     installAssetManifest(step, b, install_root, paths.assets, info.assets, null);
     installAssetTree(step, b, install_root, artifacts);
 }
@@ -247,7 +247,7 @@ fn installInfoPlist(
 ) void {
     const plist = switch (info_plist) {
         .custom => |path| path,
-        .generated => |config| generatedInfoPlist(b, info, config),
+        .generated => |config| generateInfoPlist(b, info, config),
     };
 
     step.dependOn(&b.addInstallFileWithDir(
@@ -257,7 +257,7 @@ fn installInfoPlist(
     ).step);
 }
 
-fn generatedInfoPlist(b: *std.Build, info: InstallInfo, config: MacOSBundleConfig) std.Build.LazyPath {
+fn generateInfoPlist(b: *std.Build, info: InstallInfo, config: MacOSBundleConfig) std.Build.LazyPath {
     const write_files = b.addWriteFiles();
     return write_files.add("Info.plist", b.fmt(
         \\<?xml version="1.0" encoding="UTF-8"?>
@@ -304,7 +304,7 @@ fn generatedInfoPlist(b: *std.Build, info: InstallInfo, config: MacOSBundleConfi
 
 /// The step everything installing one app hangs off, exposed as `zig build install-<app>` — a
 /// top-level step, since Zig 0.17 has no custom step kind to group with (`build/CLAUDE.md`).
-fn installStep(info: InstallInfo) *std.Build.Step {
+fn addInstallStep(info: InstallInfo) *std.Build.Step {
     return info.b.step(stepName(info), info.b.fmt("Install the {s} app and its assets", .{info.app_name}));
 }
 
@@ -324,7 +324,7 @@ fn appNameFromInfoPlist(info: InstallInfo, info_plist: MacOSInfoPlist) []const u
 /// Built for every kind: a packaged build installs it, and a default build leaves it in the cache
 /// for `manifest.json` to name absolutely. Either way the directory is what guarantees an atlas
 /// page sits beside its layout, which is how the loader derives it.
-fn assetArtifacts(info: InstallInfo) std.Build.LazyPath {
+fn createAssetArtifacts(info: InstallInfo) std.Build.LazyPath {
     // The optimize mode comes off the executable's own root module, never a field beside the registry
     // path, so shaders are always built for the binary's mode.
     const optimize = info.exe.root_module.optimize orelse .debug;

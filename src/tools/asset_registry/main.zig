@@ -194,7 +194,7 @@ fn writeManifest(ctx: Context, parsed: anytype) !void {
     const output = parsed.output orelse return fail("manifest needs --output", .{});
 
     const registry = try ops.load(ctx);
-    const root = if (parsed.@"artifact-root") |dir| try ops.absolute(ctx, dir) else null;
+    const root = if (parsed.@"artifact-root") |dir| try ops.makeAbsolute(ctx, dir) else null;
     const rendered_manifest = asset.Manifest.fromRegistry(ctx.allocator, registry, root) catch |err| {
         return fail("unable to build manifest from '{s}': {t}", .{ ctx.registry_path, err });
     };

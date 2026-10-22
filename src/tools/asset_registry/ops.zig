@@ -257,7 +257,7 @@ fn writeAtomically(io: std.Io, path: []const u8, bytes: []const u8) !void {
 /// `asset_registry manifest` needs this because the build system renders a `Run` path argument relative
 /// to the child's working directory whenever the cache root itself is relative, which it is by
 /// default (`.zig-cache`). Doing it in the child is the only place that cwd is available.
-pub fn absolute(ctx: Context, path: []const u8) ![]const u8 {
+pub fn makeAbsolute(ctx: Context, path: []const u8) ![]const u8 {
     if (std.fs.path.isAbsolute(path)) return path;
 
     const cwd = std.process.currentPathAlloc(ctx.io, ctx.allocator) catch |err| {
